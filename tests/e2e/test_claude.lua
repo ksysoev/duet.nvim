@@ -45,17 +45,15 @@ local function open(child)
   e.wait_for_terminal(child, "⏵⏵ auto mode on")
 end
 
----duet's log so far ("" before there is one): debug lines tell which way a wait ended.
+---Whether the fake agent had event `a` before event `b` (each the first time).
 ---@param child table
----@return string
-local function log_text(child)
-  local file = io.open(child.log_dir .. "/duet.log", "rb")
-  if not file then
-    return ""
-  end
-  local text = file:read("*a")
-  file:close()
-  return text
+---@param a string
+---@param b string
+---@return boolean
+local function before(child, a, b)
+  local events = e.events(child)
+  local ia, ib = vim.fn.index(events, a), vim.fn.index(events, b)
+  return ia >= 0 and ib >= 0 and ia < ib
 end
 
 ---Wait until the adapter reads `want` in the input box (see `e.input_box`).
@@ -144,6 +142,9 @@ for _, where in ipairs({ "above", "below" }) do
     open(child)
     e.cmd(child, "Duet send /copy")
     eq(e.wait_for_prompts(child, 1), { "/copy" })
+    -- The menu's selected row was drawn, on its side of the box, before the command went in.
+    e.wait_for_event(child, "submit")
+    eq(before(child, "menu " .. where, "submit"), true)
     eq(e.record(child), sent("/copy"))
     eq(e.notes(child), {})
   end
@@ -234,23 +235,36 @@ T["a question asked after a prompt"] = ask
 ask["holds the next send until it is answered"] = function()
   local child = ask_child
   open(child)
-  child.lua([[require("duet").send("run it"); require("duet").send("next")]])
+  child.lua([[
+    _G.done = {}
+    local duet = require("duet")
+    duet.send("run it", { on_done = function(err) _G.done.first = err or "ok" end })
+    duet.send("next", { on_done = function(err) _G.done.next = err or "ok" end })
+  ]])
   eq(e.wait_for_prompts(child, 1), { "run it" })
   e.wait_for_event(child, "dialog")
   e.wait_for_terminal(child, " ❯ 1. Yes")
-  -- duet has stopped waiting for the box to change after the first Enter (it never comes
-  -- back while the question is up), so the next send has had its chance to go in.
+  -- duet is done with the first send (it waited for the box to come back after Enter, which
+  -- it doesn't while the question is up), so the next one has had its chance to go in: it
+  -- is held.
   eq(
     h.wait(function()
-      return log_text(child):find("the input did not change after Enter", 1, true) ~= nil
+      return child.lua_get("_G.done.first") ~= vim.NIL
     end, e.TIMEOUT),
     true
   )
+  eq(child.lua_get("_G.done"), { first = "ok" })
   eq(e.record(child), sent("run it"))
   focus_terminal(child)
   e.type(child, "1")
   eq(e.wait_for_prompts(child, 2), { "run it", "next" })
   eq(e.record(child), sent("run it") .. "1" .. sent("next"))
+  eq(
+    h.wait(function()
+      return child.lua_get("_G.done.next") == "ok"
+    end, e.TIMEOUT),
+    true
+  )
   eq(errors(child), {})
 end
 
@@ -264,11 +278,13 @@ paste["is submitted once its summary shows"] = function()
   open(child)
   child.lua([[require("duet").send("a\nb\nc\nd")]])
   eq(e.wait_for_prompts(child, 1), { "a\nb\nc\nd" })
+  -- The summary was drawn before the prompt went in, and duet's Enter came after it: none
+  -- was lost.
+  e.wait_for_event(child, "submit")
+  eq(before(child, "summary", "submit"), true)
   eq(count(child, "enter dropped"), 0)
   eq(e.record(child), sent("a\nb\nc\nd"))
   eq(e.notes(child), {})
-  -- duet saw the summary in the box, rather than giving up waiting for it.
-  eq(log_text(child):find("the paste did not show in the input", 1, true), nil)
 end
 
 -- A paste of three lines is shown as it is, over three rows of the box.

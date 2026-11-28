@@ -29,12 +29,15 @@
 -- Claude Code 2.1.332 (tests/e2e/fixtures/claude_screen.lua has the rows), so the real Claude
 -- adapter can read them. It draws the whole screen from its top on every change, and again
 -- on a resize (event `resized <columns>x<rows>`). The events `ready`, `dialog`, `dialog
--- closed` and `resized` are written once the screen that goes with them is drawn. The logo
--- shows at once; the input box (or the dialog of FAKE_AGENT_DIALOG) after
--- FAKE_AGENT_READY_DELAY_MS, and bytes read before it are dropped (event `input before
--- ready`). In the box:
--- - typed bytes go into the input; `\` then Enter is a newline; Enter submits (event
---   `submit`): the box is emptied and the prompt goes into the transcript;
+-- closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
+-- selected row, above or below the box's prompt line) and `summary` (a paste summary) are
+-- written once the screen that goes with them is drawn (`submit` after the prompt is saved
+-- in the prompts file). The logo shows at once; the input box (or the dialog of
+-- FAKE_AGENT_DIALOG) after FAKE_AGENT_READY_DELAY_MS, and bytes read before it are dropped
+-- (event `input before ready`). In the box:
+-- - typed bytes go into the input (a tab shows as a space, other control characters in
+--   caret notation); `\` then Enter is a newline; Enter submits (event `submit`): the box is
+--   emptied and the prompt goes into the transcript;
 -- - a paste of 3 newlines (4 lines) or more, or a very long line, shows as
 --   `[Pasted text #N +k lines]` (`[Pasted text #N]`) and is submitted as its text;
 --   Backspace right after a summary deletes all of it;
@@ -334,28 +337,11 @@ if claude then
   -- text to add, false a delete.
   local arriving = nil ---@type (string|false)[]|nil
   local announced = {} -- events of the screen being drawn, written once it is (see draw)
+  local menu_seen = false -- the menu has been drawn since the last prompt (event `menu …`)
+  local summary_seen = false -- a paste summary has (event `summary`)
   local taking_command = false -- a slash command is being taken in
   local paste_timer = assert(uv.new_timer())
   local command_timer = assert(uv.new_timer())
-
-  ---Draw the whole screen from its top, in one write. Each row is cleared before it is
-  ---written, then the screen below the last one. No newline follows the last row, which
-  ---never fills the last column (see claude_screen.render), so nothing scrolls.
-  local function draw()
-    -- Exiting: drawing the box again would look ready.
-    if exit_code == nil then
-      local rows = {}
-      for i, row in ipairs(screen.render(state, width, height)) do
-        rows[i] = "\27[2K" .. row
-      end
-      write_all("\27[H" .. table.concat(rows, "\r\n") .. "\27[J")
-    end
-    local names = announced
-    announced = {}
-    for _, name in ipairs(names) do
-      event(name)
-    end
-  end
 
   ---Note an event of the screen being drawn: it is written once the screen is (see draw),
   ---so a test that waits on it finds the screen drawn.
@@ -364,6 +350,44 @@ if claude then
     announced[#announced + 1] = name
   end
   keys.announce = announce
+
+  ---Draw the whole screen from its top, in one write. Each row is cleared before it is
+  ---written, then the screen below the last one. No newline follows the last row, which
+  ---never fills the last column (see claude_screen.render), so nothing scrolls.
+  local function draw()
+    -- Exiting: drawing the box again would look ready.
+    if exit_code == nil then
+      local frame = screen.render(state, width, height)
+      local rows = {}
+      for i, row in ipairs(frame) do
+        rows[i] = "\27[2K" .. row
+      end
+      write_all("\27[H" .. table.concat(rows, "\r\n") .. "\27[J")
+      -- What the frame shows, for a test to check it was drawn: the slash-command menu and
+      -- where its selected row is, above or below the box's prompt line; a paste summary.
+      local menu_at, prompt_at
+      for i, row in ipairs(frame) do
+        if not menu_at and vim.startswith(row, screen.MENU_SELECTED .. "/") then
+          menu_at = i
+        elseif vim.startswith(row, screen.PROMPT) then
+          prompt_at = i
+        end
+      end
+      if menu_at and prompt_at and not menu_seen then
+        menu_seen = true
+        announce("menu " .. (menu_at < prompt_at and "above" or "below"))
+      end
+      if state.summary and not summary_seen then
+        summary_seen = true
+        announce("summary")
+      end
+    end
+    local names = announced
+    announced = {}
+    for _, name in ipairs(names) do
+      event(name)
+    end
+  end
 
   local function show_box()
     if not box_shown then
@@ -417,8 +441,9 @@ if claude then
     state.placeholder = false
     state.summary = false
     pastes = {}
-    event("submit")
+    menu_seen, summary_seen = false, false
     save_prompt(text)
+    announce("submit")
     if text == "/exit" then
       exit_code = 0
     elseif env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then

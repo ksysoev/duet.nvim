@@ -266,7 +266,20 @@ local function menu_rows(commands, width, column)
   return rows
 end
 
----Rows of a text: the first line after `first`, the rest of it wrapped and later lines
+---`text` as the screen shows it, one cell a character: a tab as a space, other control
+---characters but newlines in caret notation (`^[` for ESC), as the generic mode does;
+---written as they are, they would act on the terminal.
+---@param text string
+---@return string
+function M.visible(text)
+  return (
+    text:gsub("\t", " "):gsub("[%z\1-\8\11-\31\127]", function(c)
+      return "^" .. string.char((c:byte() + 64) % 128)
+    end)
+  )
+end
+
+---Rows of a text (see M.visible): the first line after `first`, the rest of it wrapped and later lines
 ---indented by two (M.INDENT), each row at most `width` cells.
 ---@param text string
 ---@param first string
@@ -274,7 +287,7 @@ end
 ---@return string[]
 local function text_rows(text, first, width)
   local rows = {}
-  for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
+  for _, line in ipairs(vim.split(M.visible(text), "\n", { plain = true })) do
     local pieces
     if #rows == 0 then
       local head = math.max(1, width - M.cells(first))
