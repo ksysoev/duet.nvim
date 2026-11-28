@@ -1,5 +1,7 @@
-# TEMP (#97): start a terminal that prints more than its screen holds, many times, and print
-# whether the buffer kept its first line. Not for merging.
+# TEMP (#97): check the fix on Ubuntu / v0.11.7. Not for merging.
+# - suite: the Test job (mise run test), 30 times.
+# - ready-lines: the "ready lines" cases of tests/test_terminal.lua, 100 times in a row.
+# - probe: a plain terminal that prints at once vs. one gated on stdin, 150 times each.
 name: Probe 97
 
 on:
@@ -11,26 +13,74 @@ permissions:
   contents: read
 
 jobs:
-  probe:
-    name: Probe (${{ matrix.nvim }}, ${{ matrix.kind }}, ${{ matrix.shard }})
+  suite:
+    name: Test (ubuntu-latest, nvim v0.11.7) run ${{ matrix.run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        nvim: [v0.11.7, stable]
-        kind: [plain, named, duet]
-        shard: [1, 2]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
     steps:
       - uses: actions/checkout@v7
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
-          version: ${{ matrix.nvim }}
+          version: v0.11.7
       - uses: jdx/mise-action@v5
         with:
           cache: true
-      - run: nvim --version | head -1
+      - uses: actions/cache@v6
+        with:
+          path: .tests
+          key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
+      - run: nvim --version
+      - run: rm tests/test_probe97.lua # the suite as it will merge
+      - run: mise run test
+
+  ready-lines:
+    name: Ready lines x100 (v0.11.7)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: v0.11.7
+      - uses: jdx/mise-action@v5
+        with:
+          cache: true
+      - run: mise run deps
+      - run: |
+          pass=0; fail=0
+          for i in $(seq 100); do
+            if nvim --headless --noplugin -u tests/minimal_init.lua -c "lua MiniTest.run({collect={find_files=function() return {'tests/test_terminal.lua'} end, filter_cases=function(c) return c.desc[2] == 'ready lines' end}})" > out.txt 2>&1 && grep -q 'Fails (0)' out.txt; then
+              pass=$((pass+1))
+            else
+              fail=$((fail+1)); grep -a 'FAIL' out.txt | head -3
+            fi
+          done
+          echo "RESULT ready-lines pass=$pass fail=$fail"
+          [ "$fail" -eq 0 ]
+
+  probe:
+    name: Probe (v0.11.7, ${{ matrix.kind }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [plain, gated]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: v0.11.7
+      - uses: jdx/mise-action@v5
+        with:
+          cache: true
       - run: mise run deps
       - run: sh tests/run.sh 'test_probe97.lua' || true
         env:
@@ -38,5 +88,5 @@ jobs:
           PROBE_KIND: ${{ matrix.kind }}
           PROBE_OUT: ${{ runner.temp }}/probe.txt
       - run: |
-          echo "RESULT nvim=${{ matrix.nvim }} kind=${{ matrix.kind }} pass=$(grep -c ' PASS ' "$RUNNER_TEMP/probe.txt") fail=$(grep -c ' FAIL ' "$RUNNER_TEMP/probe.txt")"
-          grep ' FAIL ' "$RUNNER_TEMP/probe.txt" | head -5 || true
+          echo "RESULT kind=${{ matrix.kind }} pass=$(grep -c ' PASS ' "$RUNNER_TEMP/probe.txt") fail=$(grep -c ' FAIL ' "$RUNNER_TEMP/probe.txt")"
+          grep ' FAIL ' "$RUNNER_TEMP/probe.txt" | head -3 || true

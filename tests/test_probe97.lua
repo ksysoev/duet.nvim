@@ -46,6 +46,12 @@ T["probe"][KIND] = function(i)
       vim.cmd("20split")
       local s = assert(T.Session.new(require("duet.agents").get("tall"), { win = vim.api.nvim_get_current_win() }))
       buf = s.buf
+    elseif kind == "gated" then
+      vim.cmd("20split")
+      vim.cmd("enew")
+      buf = vim.api.nvim_get_current_buf()
+      local job = vim.fn.jobstart({ "sh", "-c", "read go; printf '\\033[2J\\033[H'; " .. script }, { term = true })
+      vim.fn.chansend(job, "\n")
     else
       vim.cmd("20split")
       vim.cmd("enew")
