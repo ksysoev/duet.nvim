@@ -831,7 +831,8 @@ local function replaceable_window()
 end
 
 ---Whether `buf` is for the file `abs`, under this name or another one for the same file
----(a symlink, or `/var` for `/private/var` on macOS).
+---(a symlink, a hard link, or `/var` for `/private/var` on macOS). Like `:edit`, which
+---finds a file's buffer by file id, it compares device and inode.
 ---@param buf integer
 ---@param abs string normalized absolute path
 ---@return boolean
@@ -843,8 +844,9 @@ local function names_file(buf, abs)
   if vim.fs.normalize(name) == abs then
     return true
   end
-  local real = vim.uv.fs_realpath(name)
-  return real ~= nil and real == vim.uv.fs_realpath(abs)
+  local stat = vim.uv.fs_stat(name)
+  local other = stat and vim.uv.fs_stat(abs)
+  return other ~= nil and stat.dev == other.dev and stat.ino == other.ino
 end
 
 ---Whether `win` shows the file `abs` (see names_file()).

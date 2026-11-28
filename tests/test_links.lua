@@ -751,6 +751,18 @@ T["terminal"]["a code window that sets 'winfixbuf'"]["is used when it shows the 
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
 end
 
+T["terminal"]["a code window that sets 'winfixbuf'"]["is used when it shows the file by a hard link"] = function()
+  vim.uv.fs_link(root .. "/a.lua", root .. "/hard.lua")
+  local pinned = show_code("hard.lua", true)
+  agent("printf 'a.lua:1\\n'")
+  child.lua("cursor_on('a.lua')")
+  child.type_keys("gf")
+  eq(child.lua_get("_G.notes"), {})
+  eq(child.lua_get("vim.api.nvim_get_current_win()"), pinned)
+  eq(rel(child.lua_get("vim.api.nvim_buf_get_name(0)")), "hard.lua")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
 ---Show `file` (an unnamed buffer when false or nil) in the current window with 'nohidden', run
 ---`setup`, then change the buffer without saving. Returns the window.
 ---@param file? string|false
@@ -2468,6 +2480,20 @@ T["open()"]["adds a jump from the file the window showed"] = function()
   child.lua([[assert(L.open({ path = "a.lua", line = 1 }))]])
   child.type_keys("<C-o>")
   eq(rel(child.lua_get("vim.api.nvim_buf_get_name(0)")), "lua/duet/init.lua")
+  eq(child.lua_get("vim.fn.line('.')"), 7)
+end
+
+T["open()"]["opens a hard link to the file the window shows"] = function()
+  -- `:edit hard.lua` would re-edit the window's own buffer, which keeps its name.
+  vim.uv.fs_link(root .. "/lua/duet/init.lua", root .. "/hard.lua")
+  child.cmd("edit lua/duet/init.lua")
+  local win = child.lua_get("vim.api.nvim_get_current_win()")
+  child.lua("vim.api.nvim_win_set_cursor(0, { 7, 0 })")
+  eq(child.lua_get("{ L.open({ path = 'hard.lua', line = 5 }) }"), { true })
+  eq(child.lua_get("vim.api.nvim_get_current_win()"), win)
+  eq(rel(child.lua_get("vim.api.nvim_buf_get_name(0)")), "lua/duet/init.lua")
+  eq(child.lua_get("vim.fn.line('.')"), 5)
+  child.type_keys("<C-o>")
   eq(child.lua_get("vim.fn.line('.')"), 7)
 end
 
