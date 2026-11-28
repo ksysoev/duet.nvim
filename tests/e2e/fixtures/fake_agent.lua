@@ -1,0 +1,237 @@
+-- A fake agent TUI for the acceptance suite, written in Lua and run as
+-- `nvim --clean -l tests/e2e/fixtures/fake_agent.lua` in duet's agent terminal.
+--
+-- It puts its tty in raw mode, draws a prompt line, `fake> ` followed by what has been typed
+-- or pasted, and on Enter prints `echo: <input>` and the prompt again. Input is parsed as a
+-- byte stream, so a paste and the Enter after it can arrive in one read, or a marker split
+-- across two reads:
+-- - `ESC [200~` … `ESC [201~` is a bracketed paste: its content goes into the input as is,
+--   newlines included;
+-- - `\r` outside a paste submits the input; a submitted `/exit` exits with code 0;
+-- - DEL or Backspace deletes the last byte of the input;
+-- - other escape sequences and control bytes are ignored.
+-- It redraws the prompt line when the terminal is resized (SIGWINCH).
+--
+-- The test scripts it through the environment:
+--   FAKE_AGENT_RECORD=<path>          append every byte read to <path>
+--   FAKE_AGENT_PRINT=<text>           print <text> at start ("\n" becomes "\r\n")
+--   FAKE_AGENT_WRITE=<path>           write (replace) <path> at start, with
+--   FAKE_AGENT_WRITE_CONTENT=<text>   this content (default empty)
+--   FAKE_AGENT_EXIT=<code>            exit with <code> at start, after the print and the write
+--   FAKE_AGENT_READY_DELAY_MS=<n>     wait <n> ms before drawing the prompt (being ready)
+--   FAKE_AGENT_NEVER_READY=1          never draw the prompt
+--
+-- stdout belongs to the terminal: diagnostics go to stderr.
+
+local uv = vim.uv
+-- Read once: vim.env is not allowed in the fast callbacks below.
+local env = {}
+for _, name in ipairs({ "RECORD", "PRINT", "WRITE", "WRITE_CONTENT", "EXIT", "READY_DELAY_MS", "NEVER_READY" }) do
+  env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
+end
+
+local PROMPT = "fake> "
+local PASTE_START = "\27[200~"
+local PASTE_END = "\27[201~"
+
+local input = "" -- the input box: what has been typed or pasted since the last submit
+local pending = "" -- bytes read but not parsed yet: the start of an escape sequence
+local pasting = false
+local ready = false
+local exit_code = nil ---@type integer|nil
+
+local function out(text)
+  io.write(text)
+  io.flush()
+end
+
+---Report a problem on stderr: stdout is the terminal.
+---@param msg string
+local function warn(msg)
+  -- selene: allow(incorrect_standard_library_use)
+  io.stderr:write("fake_agent: " .. msg .. "\n")
+end
+
+---Draw the prompt line again: the prompt and the input, newlines shown as spaces.
+local function redraw()
+  if ready then
+    out("\r\27[2K" .. PROMPT .. input:gsub("\n", " "))
+  end
+end
+
+local function record(data)
+  local path = env.FAKE_AGENT_RECORD
+  if not path or path == "" then
+    return
+  end
+  local file, err = io.open(path, "ab")
+  if not file then
+    warn("cannot record: " .. tostring(err))
+    return
+  end
+  file:write(data)
+  file:close()
+end
+
+local function submit()
+  local text = input
+  input = ""
+  out("\r\n" .. "echo: " .. text:gsub("\n", "\r\n") .. "\r\n")
+  if text == "/exit" then
+    exit_code = 0
+    return
+  end
+  redraw()
+end
+
+---How many bytes at the end of `data` could start `marker`.
+---@param data string
+---@param marker string
+---@return integer
+local function partial_tail(data, marker)
+  for n = math.min(#marker - 1, #data), 1, -1 do
+    if data:sub(-n) == marker:sub(1, n) then
+      return n
+    end
+  end
+  return 0
+end
+
+---Parse `pending` as far as it goes; an incomplete escape sequence stays in it.
+local function parse()
+  while pending ~= "" do
+    if pasting then
+      local s, e = pending:find(PASTE_END, 1, true)
+      if s then
+        input = input .. pending:sub(1, s - 1)
+        pending = pending:sub(e + 1)
+        pasting = false
+      else
+        local keep = partial_tail(pending, PASTE_END)
+        input = input .. pending:sub(1, #pending - keep)
+        pending = pending:sub(#pending - keep + 1)
+        return
+      end
+    else
+      local byte = pending:byte(1)
+      if byte == 27 then
+        if #pending == 1 then
+          return
+        elseif pending:sub(2, 2) == "[" then
+          local seq = pending:match("^\27%[[0-?]*[ -/]*[@-~]")
+          if not seq then
+            if pending:match("^\27%[[0-?]*[ -/]*$") then
+              return -- the rest of the sequence is still to come
+            end
+            seq = "\27["
+          end
+          pending = pending:sub(#seq + 1)
+          pasting = seq == PASTE_START
+        else
+          pending = pending:sub(3) -- ESC and one byte, e.g. Alt+key
+        end
+      else
+        pending = pending:sub(2)
+        if byte == 13 then
+          submit()
+        elseif byte == 127 or byte == 8 then
+          input = input:sub(1, -2)
+        elseif byte >= 32 then
+          input = input .. string.char(byte)
+        end
+      end
+    end
+  end
+end
+
+local function become_ready()
+  ready = true
+  redraw()
+end
+
+-- stdin is read through a pipe handle, not a tty one: libuv opens a tty again by its name,
+-- and that open never returns once the terminal has hung up (macOS), e.g. when the editor
+-- stops the agent while it starts.
+local stdin = assert(uv.new_pipe(false))
+
+local function start()
+  -- Exit on a hangup (the terminal closed), as a TUI does.
+  local hup = assert(uv.new_signal())
+  hup:start("sighup", function()
+    exit_code = 129
+  end)
+  if env.FAKE_AGENT_PRINT then
+    out((env.FAKE_AGENT_PRINT:gsub("\r?\n", "\r\n")))
+  end
+  if env.FAKE_AGENT_WRITE then
+    local file = assert(io.open(env.FAKE_AGENT_WRITE, "wb"))
+    file:write(env.FAKE_AGENT_WRITE_CONTENT or "")
+    file:close()
+  end
+  if env.FAKE_AGENT_EXIT then
+    exit_code = tonumber(env.FAKE_AGENT_EXIT) or 1
+    return
+  end
+
+  -- Raw mode: every byte as it comes, no echo, no line editing, no output processing.
+  -- os.execute returns 0 (Lua 5.1) or true (LuaJIT with 5.2 compat) on success.
+  local status = os.execute("stty raw -echo 2>/dev/null")
+  if status ~= 0 and status ~= true then
+    warn("cannot put the terminal in raw mode")
+    exit_code = 1
+    return
+  end
+  local opened, open_err = stdin:open(0)
+  if not opened then
+    warn("cannot open stdin: " .. tostring(open_err))
+    exit_code = 1
+    return
+  end
+  -- Ask the terminal to bracket pastes, as agent TUIs do.
+  out("\27[?2004h")
+  local reading, read_err = stdin:read_start(function(err, data)
+    if err or not data then
+      exit_code = exit_code or 0 -- the terminal is gone
+      return
+    end
+    record(data)
+    pending = pending .. data
+    parse()
+    if not pasting then
+      redraw()
+    end
+  end)
+  if not reading then
+    warn("cannot read the terminal: " .. tostring(read_err))
+    exit_code = 1
+    return
+  end
+
+  local winch = assert(uv.new_signal())
+  winch:start("sigwinch", redraw)
+
+  if env.FAKE_AGENT_NEVER_READY == "1" then
+    return
+  end
+  local delay = tonumber(env.FAKE_AGENT_READY_DELAY_MS) or 0
+  if delay > 0 then
+    local timer = assert(uv.new_timer())
+    timer:start(delay, 0, become_ready)
+  else
+    become_ready()
+  end
+end
+
+local parent = uv.os_getppid()
+start()
+-- Also exit once the editor that started it is gone: a hangup that came while Neovim was
+-- still starting up this script can be lost.
+while exit_code == nil do
+  vim.wait(60 * 60 * 1000, function()
+    if uv.os_getppid() ~= parent then
+      exit_code = exit_code or 129
+    end
+    return exit_code ~= nil
+  end, 20)
+end
+os.exit(exit_code)

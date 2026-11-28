@@ -1,6 +1,8 @@
 # Dev tools and tasks for duet.nvim. Run `mise trust && mise install` once, then:
 #   mise run fmt     -- format with StyLua
-#   mise run check   -- lint + test (pre-PR gate)
+#   mise run test    -- unit and integration tests
+#   mise run test:e2e -- acceptance tests (tests/e2e/)
+#   mise run check   -- lint + test + test:e2e (pre-PR gate)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
 # (Don't use $NVIM for this: inside a Neovim terminal it holds the parent's socket path.)
 
@@ -13,21 +15,14 @@ description = "Clone test dependencies (mini.nvim) into .tests/"
 run = "${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c 'qa!'"
 
 [tasks.test]
-description = "Run the mini.test suite headless"
+description = "Run the unit and integration tests (tests/test_*.lua) headless"
 depends = ["deps"]
-# The runner gets its own XDG dirs, so in-process tests leave the real stdpath()s alone
-# (child Neovims are isolated by tests/helpers.lua).
-run = '''
-dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT INT TERM
-mkdir -m 700 "$dir/run"
-code=0
-XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" XDG_STATE_HOME="$dir/state" \
-  XDG_CACHE_HOME="$dir/cache" XDG_RUNTIME_DIR="$dir/run" \
-  ${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c "lua MiniTest.run()" || code=$?
-rm -rf "$dir"
-exit $code
-'''
+run = "sh tests/run.sh 'test_*.lua'"
+
+[tasks."test:e2e"]
+description = "Run the acceptance tests (tests/e2e/) headless"
+depends = ["deps"]
+run = "sh tests/run.sh 'e2e/**/test_*.lua'"
 
 [tasks.lint]
 description = "Check formatting (StyLua) and lint (selene)"
@@ -38,8 +33,11 @@ description = "Format all Lua with StyLua"
 run = "stylua ."
 
 [tasks.check]
-description = "Run lint and tests"
+description = "Run lint, the tests and the acceptance tests"
+# The acceptance tests run after the others, not alongside them: both suites start many
+# child Neovims, and the e2e waits are timed.
 depends = ["lint", "test"]
+run = [{ task = "test:e2e" }]
 
 [tasks.clean]
 description = "Remove downloaded test dependencies"
