@@ -153,6 +153,9 @@ local EXEC_WAIT = [[
 function E.start(child)
   local opts = child.e2e or {}
   child.setup()
+  -- Where duet.log goes, asked now: a dump may find the child gone, and stdpath("log")
+  -- differs across Neovim versions.
+  child.log_dir = child.fn.stdpath("log")
   child.lua(EXEC_WAIT, { h.timeout(E.TIMEOUT) })
   -- The project the case works in, so the agent and duet never touch this repo.
   child.project = child.home .. "/project"
@@ -474,15 +477,9 @@ function E.dump(child, case, errors)
   dump(vim.fs.joinpath(dir, "state.txt"), function()
     return state .. (note and (": " .. note) or "") .. "\n"
   end)
-  -- The child's stdpath("log"), asked while it answers; else where its isolated
-  -- XDG_STATE_HOME puts it (see h.isolated_env).
-  local log_dir = child.home .. "/state/nvim"
-  if state == "alive" then
-    local ok, dir_now = pcall(child.lua_get, "vim.fn.stdpath('log')")
-    if ok and type(dir_now) == "string" then
-      log_dir = dir_now
-    end
-  end
+  -- The child's stdpath("log"), asked when it started (see E.start); else where its
+  -- isolated XDG_STATE_HOME puts it on Neovim 0.11 and 0.12 (see h.isolated_env).
+  local log_dir = child.log_dir or (child.home .. "/state/nvim")
   dump(vim.fs.joinpath(dir, "duet.log"), function()
     local file = assert(io.open(vim.fs.joinpath(log_dir, "duet.log"), "rb"))
     local text = file:read("*a")
