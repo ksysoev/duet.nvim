@@ -8,7 +8,7 @@
 -- - `ESC [200~` … `ESC [201~` is a bracketed paste: its content goes into the input as is,
 --   newlines included;
 -- - `\r` outside a paste submits the input; a submitted `/exit` exits with code 0, and
---   `/exit <code>` with <code>;
+--   `/exit <code>` with <code>, 0 to 255 (another code is a warning on stderr, and no exit);
 -- - DEL or Backspace deletes the last character of the input;
 -- - other escape sequences (CSI, SS3, Alt+key, a lone ESC) and control bytes are ignored.
 -- The prompt line wraps over as many rows as it needs; it is drawn again, over all of them,
@@ -170,7 +170,10 @@ local function write_info()
   end
   file:write(vim.json.encode(info))
   file:close()
-  uv.fs_rename(tmp, path)
+  local renamed, rename_err = uv.fs_rename(tmp, path)
+  if not renamed then
+    warn("cannot write the info: " .. tostring(rename_err))
+  end
 end
 
 ---Cells `text` takes: its UTF-8 characters, all taken as one cell wide.
@@ -245,9 +248,13 @@ local function submit()
   out("\r\n" .. "echo: " .. carets(text):gsub("\n", "\r\n") .. "\r\n")
   drawn = 0
   event("submit")
-  local code = text:match("^/exit%s+(%d+)$")
-  if text == "/exit" or code then
-    exit_code = tonumber(code) or 0
+  local code = tonumber(text:match("^/exit%s+(%d+)$"))
+  if code and code > 255 then
+    -- An exit status is a byte: 256 would wrap to 0.
+    warn(("/exit %d: the code must be 0 to 255"):format(code))
+    code = nil
+  elseif text == "/exit" or code then
+    exit_code = code or 0
     return
   end
   redraw()

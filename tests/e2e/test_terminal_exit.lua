@@ -21,12 +21,22 @@ end
 
 ---Wait until the current session's agent has exited, and its exit has been handled.
 ---@param child table
-local function wait_for_exit(child)
+local function wait_for_agent_exit(child)
   local ok = h.wait(function()
     local session = e.session(child)
     return session == nil or session.exit_code ~= nil
   end, e.TIMEOUT)
   eq(ok, true)
+end
+
+---The bytes the agent has read, once it has read all sent so far: a sentinel line is sent,
+---and its echo waited for.
+---@param child table
+---@return string
+local function record_now(child)
+  e.cmd(child, "Duet send sentinel")
+  e.wait_for_terminal(child, "echo: sentinel")
+  return e.record(child)
 end
 
 ---Whether the child gets into `mode` within a short while: for a mode it must not get into.
@@ -90,7 +100,7 @@ keys["<C-q> leaves Terminal mode"] = function()
   e.type(keys_child, "<C-q>")
   e.wait_for_mode(keys_child, "nt")
   eq(in_terminal(keys_child), true)
-  eq(e.record(keys_child):find("\17", 1, true), nil)
+  eq(record_now(keys_child):find("\17", 1, true), nil)
 end
 
 keys["a key mapped to hide hides the terminal"] = function()
@@ -109,7 +119,7 @@ keys["a key mapped to hide hides the terminal"] = function()
   eq(e.layout(keys_child).layout[1], "leaf")
   eq(keys_child.lua_get("vim.fn.jobwait({ ... }, 0)[1]", { session.job }), -1)
   e.wait_for_mode(keys_child, "n")
-  eq(e.record(keys_child):find("\24", 1, true), nil)
+  eq(record_now(keys_child):find("\24", 1, true), nil)
 end
 
 keys["an action set to false leaves the key to the agent"] = function()
@@ -151,7 +161,7 @@ close["closes or keeps the terminal"] = function(policy, code)
   e.wait_for_event(close_child, "ready")
   local session = e.session(close_child)
   e.cmd(close_child, "Duet send /exit " .. code)
-  wait_for_exit(close_child)
+  wait_for_agent_exit(close_child)
   local closes = policy == "always" or (policy == "success" and code == 0)
   if closes then
     eq(e.session(close_child), nil)
@@ -183,7 +193,7 @@ T["error exit"] = output
 
 output["shows the code, its reason and the last lines of output"] = function()
   e.cmd(out_child, "Duet")
-  wait_for_exit(out_child)
+  wait_for_agent_exit(out_child)
   eq(
     h.wait(function()
       return #e.notes(out_child) > 0
@@ -207,7 +217,7 @@ reasons["names the signal that killed the agent"] = function()
   e.wait_for_event(reason_child, "ready")
   local pid = e.wait_for_info(reason_child).pid
   vim.uv.kill(pid, "sigkill")
-  wait_for_exit(reason_child)
+  wait_for_agent_exit(reason_child)
   local notes = e.notes(reason_child)
   eq(#notes, 1)
   eq(notes[1].level, ERROR)
@@ -220,7 +230,7 @@ reasons["says the command was not found"] = function()
     { { agent = "fake", agents = { fake = { cmd = { "sh", "-c", "exec duet-no-such-command" } } } } }
   )
   e.cmd(reason_child, "Duet")
-  wait_for_exit(reason_child)
+  wait_for_agent_exit(reason_child)
   local notes = e.notes(reason_child)
   eq(#notes, 1)
   eq(notes[1].level, ERROR)
@@ -243,7 +253,7 @@ local function exit_shown(c)
   e.wait_for_event(c, "ready")
   local session = e.session(c)
   e.cmd(c, "Duet send /exit 3")
-  wait_for_exit(c)
+  wait_for_agent_exit(c)
   e.wait_for_mode(c, "nt")
   return session
 end
@@ -323,7 +333,7 @@ unseen["the terminal is shown first, the next open restarts the agent"] = functi
   local old = e.session(unseen_child)
   eq(old.visible, false)
   e.cmd(unseen_child, "Duet send /exit 3")
-  wait_for_exit(unseen_child)
+  wait_for_agent_exit(unseen_child)
   local notes = e.notes(unseen_child)
   eq(#notes, 1)
   local lines = vim.split(notes[1].msg, "\n")

@@ -295,7 +295,62 @@ local hidden, hidden_child = e.new_set({
 })
 T["started hidden"] = hidden
 
----Show the session and check its window has the size the agent started with.
+---The file the agent's wrapper (see setup_probe) writes its pid and pty size to.
+---@param c table
+---@return string
+local function sizes_path(c)
+  return c.home .. "/pty.sizes"
+end
+
+---Set duet up with `layout`, the fake agent started by a shell that first writes its pid and
+---its pty's size (`stty size`) to sizes_path(), then runs the fake in its place (same pid).
+---The shell reads the size within milliseconds of the spawn; the fake, slower to start, may
+---read it only after the editor has shown the terminal and resized it.
+---@param c table
+---@param layout string
+local function setup_probe(c, layout)
+  c.lua(
+    [[
+    local layout, script, sizes = ...
+    local probe = 'echo "$$ $(stty size)" >> "$0"; exec "$@"'
+    require("duet").setup({
+      agent = "fake",
+      terminal = { layout = layout, close_on_exit = "never" },
+      agents = { fake = { cmd = { "sh", "-c", probe, sizes, vim.v.progpath, "--clean", "-l", script } } },
+    })
+  ]],
+    { layout, e.FAKE_AGENT, sizes_path(c) }
+  )
+end
+
+---The pty size the agent `pid` was spawned with, as `{ rows, columns }` (see setup_probe).
+---Fails the case if it isn't written in time.
+---@param c table
+---@param pid integer
+---@return integer[]
+local function spawn_size(c, pid)
+  local size
+  local ok = h.wait(function()
+    local file = io.open(sizes_path(c), "rb")
+    if not file then
+      return false
+    end
+    for line in file:lines() do
+      local p, rows, columns = line:match("^(%d+) (%d+) (%d+)$")
+      if tonumber(p) == pid then
+        size = { tonumber(rows), tonumber(columns) }
+      end
+    end
+    file:close()
+    return size ~= nil
+  end, e.TIMEOUT)
+  if not ok then
+    error(("no pty size for the agent %d"):format(pid), 2)
+  end
+  return size
+end
+
+---Check the terminal's window has the size the agent started with.
 ---@param rows integer
 ---@param columns integer
 local function check_shown(rows, columns)
@@ -304,17 +359,18 @@ local function check_shown(rows, columns)
 end
 
 hidden["by ensure(), the terminal is sized like its window"] = function(layout, rows, columns)
-  setup(hidden_child, { layout = layout, close_on_exit = "never" })
+  setup_probe(hidden_child, layout)
   hidden_child.lua("require('duet.terminal').ensure()")
   local info = e.wait_for_info(hidden_child)
   eq(e.session(hidden_child).visible, false)
+  eq(spawn_size(hidden_child, info.pid), { rows, columns })
   eq({ info.rows, info.columns }, { rows, columns })
   e.cmd(hidden_child, "Duet")
   check_shown(rows, columns)
 end
 
 hidden["by a send to an exited agent, the terminal is sized like its window"] = function(layout, rows, columns)
-  setup(hidden_child, { layout = layout, close_on_exit = "never" })
+  setup_probe(hidden_child, layout)
   e.cmd(hidden_child, "Duet")
   e.wait_for_event(hidden_child, "ready")
   local first = e.wait_for_info(hidden_child).pid
@@ -327,14 +383,14 @@ hidden["by a send to an exited agent, the terminal is sized like its window"] = 
   )
   e.cmd(hidden_child, "Duet") -- hide the exited terminal, seen
   eq(e.session(hidden_child).visible, false)
-  -- The send restarts the agent hidden, then shows it at once: the agent, slower to start
-  -- than that, may read the size of the shown window rather than the one it started in (the
-  -- ensure() case above checks that one).
+  -- The send restarts the agent hidden, then shows it at once: the fake, slower to start
+  -- than that, may read the shown window's size, so check the one the shell read at the
+  -- spawn (see setup_probe).
   e.cmd(hidden_child, "Duet send hi")
   local info = e.wait_for_info(hidden_child, function(i)
     return i.pid ~= first
   end)
-  eq({ info.rows, info.columns }, { rows, columns })
+  eq(spawn_size(hidden_child, info.pid), { rows, columns })
   e.wait_for_terminal(hidden_child, "echo: hi")
   check_shown(rows, columns)
 end

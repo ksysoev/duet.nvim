@@ -234,7 +234,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
   input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
   records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). A submitted
-  `/exit` exits with code 0, `/exit <code>` with that code. At start it writes its arguments, environment, cwd, pid
+  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). At start it writes its arguments, environment, cwd, pid
   and terminal size to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
   write a file, exit with a code, delay or never become ready); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
@@ -259,7 +259,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
     for an agent event.
   - `e.session(child)` is the current session as data (`id`, `buf`, `job`, `exit_code`, `visible`, `window`, …);
-    `e.agent_info(child)` / `e.wait_for_info(child, check?)` read the agent's info file; `e.mode(child)` /
+    `e.agent_info(child)` / `e.wait_for_info(child, check?)` read the agent's info file (by default, wait for the current session's); `e.mode(child)` /
     `e.wait_for_mode(child, mode)` the mode; `e.git_repo(child, rel)` makes another git root under `child.project`;
     `e.process_alive(pid)` and `e.wait_for_exit(child)` (the child Neovim exited; make it quit with
     `child.api.nvim_input()`, not `e.type`) check processes.

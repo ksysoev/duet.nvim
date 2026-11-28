@@ -536,20 +536,33 @@ function E.agent_info(child)
   return ok and info or nil
 end
 
----Wait until the fake agent's info (see `E.agent_info`) passes `check` (default: there is
----one). Fails the case with the info if it doesn't in time.
+---The pid of the current duet session's running job (see `E.session`), or nil.
+---@param child table
+---@return integer|nil
+local function session_pid(child)
+  local pid = child.lua(SESSION_BUF .. [[
+    local ok, pid = pcall(vim.fn.jobpid, s and s.job or -1)
+    return ok and pid or vim.NIL
+  ]])
+  return pid ~= vim.NIL and pid or nil
+end
+
+---Wait until the fake agent's info (see `E.agent_info`) passes `check` (default: it is the
+---current session's agent's, by its pid, not one left by an earlier agent). Fails the case
+---with the info if it doesn't in time.
 ---@param child table
 ---@param check? fun(info: duet.e2e.AgentInfo): boolean
 ---@param ms? integer default `E.TIMEOUT`, scaled
 ---@return duet.e2e.AgentInfo info
 function E.wait_for_info(child, check, ms)
+  check = check or function(i)
+    return i.pid == session_pid(child)
+  end
   local info
-  if
-    not poll(function()
-      info = E.agent_info(child)
-      return info ~= nil and (check == nil or check(info))
-    end, ms)
-  then
+  if not poll(function()
+    info = E.agent_info(child)
+    return info ~= nil and check(info)
+  end, ms) then
     local shown = info and vim.inspect(vim.tbl_extend("force", info, { env = "..." })) or "none"
     error("the agent's info does not pass the check: " .. shown, 2)
   end

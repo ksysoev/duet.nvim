@@ -193,8 +193,13 @@ names["an unknown agent is an error"] = function()
   e.cmd(names_child, "Duet open nosuch")
   e.cmd(names_child, "Duet restart nosuch")
   e.cmd(names_child, "Duet close nosuch")
-  local unknown = "[duet] agents: unknown agent 'nosuch' (available: claude, fake)"
-  eq(e.notes(names_child), {
+  -- The list of available agents that follows grows with the adapters: left out.
+  local unknown = "[duet] agents: unknown agent 'nosuch'"
+  local shown = vim.tbl_map(function(note)
+    local prefix = vim.startswith(note.msg, unknown) and unknown or note.msg
+    return { msg = prefix, level = note.level }
+  end, e.notes(names_child))
+  eq(shown, {
     { msg = unknown, level = vim.log.levels.ERROR },
     { msg = unknown, level = vim.log.levels.ERROR },
     { msg = "[duet] terminal: no nosuch session for this project", level = vim.log.levels.ERROR },
