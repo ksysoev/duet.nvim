@@ -69,7 +69,8 @@ end
 ---@field is_ready? fun(self: duet.Agent, lines: string[]): boolean
 ---@field read_input? fun(self: duet.Agent, lines: string[]): string|nil
 
----Register a fake agent adapter. Its default launch runs `cmd` with `env` and writes `files`.
+---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
+---`env` and the user's `env` over it (`agents.<name>` in setup()), and writes `files`.
 ---@param spec duet.test.FakeAgent
 function H.fake_agent(spec)
   assert(spec.cmd or spec.script, "fake_agent: cmd or script required")
@@ -85,7 +86,9 @@ function H.fake_agent(spec)
         local path = vim.startswith(f, "/") and f or vim.fs.joinpath(launch_spec.run_dir, f)
         list[#list + 1] = { path = path, content = "content of " .. f }
       end
-      return { argv = vim.deepcopy(self.cmd), env = vim.deepcopy(env), files = list }
+      -- As adapters do: the user's `args` after `cmd`, their `env` over the adapter's.
+      local argv = vim.list_extend(vim.deepcopy(self.cmd), self.args or {})
+      return { argv = argv, env = vim.tbl_extend("force", env, self.env or {}), files = list }
     end,
     is_ready = spec.is_ready,
     read_input = spec.read_input,

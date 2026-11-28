@@ -7,7 +7,8 @@
 -- across two reads:
 -- - `ESC [200~` … `ESC [201~` is a bracketed paste: its content goes into the input as is,
 --   newlines included;
--- - `\r` outside a paste submits the input; a submitted `/exit` exits with code 0;
+-- - `\r` outside a paste submits the input; a submitted `/exit` exits with code 0, and
+--   `/exit <code>` with <code>;
 -- - DEL or Backspace deletes the last character of the input;
 -- - other escape sequences (CSI, SS3, Alt+key, a lone ESC) and control bytes are ignored.
 -- The prompt line wraps over as many rows as it needs; it is drawn again, over all of them,
@@ -24,6 +25,10 @@
 --   FAKE_AGENT_EXIT=<code>            exit with <code> at start, after the print and the write
 --   FAKE_AGENT_READY_DELAY_MS=<n>     wait <n> ms before drawing the prompt (being ready)
 --   FAKE_AGENT_NEVER_READY=1          never draw the prompt
+--   FAKE_AGENT_INFO=<path>            write (replace) <path> at start, before the print, with
+--                                     a JSON object: `args` (the script's arguments), `env`
+--                                     (its environment), `cwd`, `pid`, and the terminal's
+--                                     `rows` and `columns` at start
 --
 -- Claude-like mode (FAKE_AGENT_MODE=claude): instead of `fake> `, it draws the screens of
 -- Claude Code 2.1.332 (tests/e2e/fixtures/claude_screen.lua has the rows), so the real Claude
@@ -82,6 +87,7 @@ local NAMES = {
   "EXIT",
   "READY_DELAY_MS",
   "NEVER_READY",
+  "INFO",
   "MODE",
   "PROMPTS",
   "DIALOG",
@@ -138,6 +144,33 @@ local function read_width()
   if rows and rows > 0 then
     height = rows
   end
+end
+
+---Write the info file (FAKE_AGENT_INFO), with the terminal's size now. It is written beside,
+---then renamed over it, so a reader never sees half of it.
+local function write_info()
+  local path = env.FAKE_AGENT_INFO
+  if not path or path == "" then
+    return
+  end
+  local info = {
+    -- selene: allow(global_usage)
+    args = vim.list_slice(_G.arg or {}),
+    env = vim.fn.environ(),
+    cwd = uv.cwd(),
+    pid = uv.os_getpid(),
+    rows = height,
+    columns = width,
+  }
+  local tmp = path .. ".tmp"
+  local file, err = io.open(tmp, "wb")
+  if not file then
+    warn("cannot write the info: " .. tostring(err))
+    return
+  end
+  file:write(vim.json.encode(info))
+  file:close()
+  uv.fs_rename(tmp, path)
 end
 
 ---Cells `text` takes: its UTF-8 characters, all taken as one cell wide.
@@ -212,8 +245,9 @@ local function submit()
   out("\r\n" .. "echo: " .. carets(text):gsub("\n", "\r\n") .. "\r\n")
   drawn = 0
   event("submit")
-  if text == "/exit" then
-    exit_code = 0
+  local code = text:match("^/exit%s+(%d+)$")
+  if text == "/exit" or code then
+    exit_code = tonumber(code) or 0
     return
   end
   redraw()
@@ -712,6 +746,8 @@ local function start()
   hup:start("sighup", function()
     exit_code = 129
   end)
+  read_width()
+  write_info()
   if env.FAKE_AGENT_PRINT then
     out((env.FAKE_AGENT_PRINT:gsub("\r?\n", "\r\n")))
     -- The prompt goes on a line of its own, below the text.
