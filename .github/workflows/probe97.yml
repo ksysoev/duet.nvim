@@ -1,0 +1,39 @@
+# TEMP (#97): run the flaky case many times on Ubuntu / v0.11.7 and print what it saw.
+name: Probe 97
+
+on:
+  push:
+    branches: [fix/97-flaky-tallest-window]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe (${{ matrix.nvim }}, shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        nvim: [v0.11.7]
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+      - uses: jdx/mise-action@v5
+        with:
+          cache: true
+      - run: mise run deps
+      - run: sh tests/run.sh 'test_probe97.lua' || true
+        env:
+          PROBE_N: "150"
+          PROBE_OUT: ${{ runner.temp }}/probe.txt
+      - run: |
+          echo "pass=$(grep -c ' PASS ' "$RUNNER_TEMP/probe.txt") fail=$(grep -c ' FAIL ' "$RUNNER_TEMP/probe.txt")"
+          grep ' FAIL ' "$RUNNER_TEMP/probe.txt" | head -5 || true
+          echo "--- slowest passes (ms from tabnew to ready) ---"
+          head -3 "$RUNNER_TEMP/probe.txt"
