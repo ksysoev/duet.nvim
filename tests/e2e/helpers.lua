@@ -56,7 +56,7 @@ function E.record_path(child)
   return child.home .. "/fake_agent.record"
 end
 
----Path of the fake agent's events file: a line per event (`ready`, `submit`, `escape dropped`).
+---Path of the fake agent's events file: a line per event (see its script).
 ---@param child table
 ---@return string
 function E.events_path(child)
@@ -430,10 +430,31 @@ local function dump(path, get)
   end
 end
 
+---What state the child is in for a dump: "alive" (it answers), "blocked" (it waits for a key
+---at a prompt and answers only fast API calls such as nvim_get_mode; a headless child shows
+---no hit-enter prompt, so this is rare) or "gone" (it exited or crashed: its channel is
+---closed, though `child.is_running()` still says true). `note` says why it doesn't answer.
+---@param child table
+---@return "alive"|"blocked"|"gone" state, string? note
+local function dump_state(child)
+  if not child.is_running() then
+    return "gone", "the child is not running"
+  end
+  local ok, mode = pcall(child.api.nvim_get_mode)
+  if not ok then
+    return "gone", "the child does not answer: " .. tostring(mode)
+  elseif mode.blocking then
+    return "blocked", ("the child is blocked in mode %q (e.g. at a prompt)"):format(mode.mode)
+  end
+  return "alive"
+end
+
 ---Leave what the case saw in its artifacts directory: `screen.txt` (the child's screen),
 ---`terminal.txt` (every terminal buffer), `duet.log`, `notes.txt` (notifications),
 ---`messages.txt` (`:messages`), `record.bin` (bytes the fake agent read) and `fails.txt`
----(the case's errors). Each piece that can't be read says so in its file.
+---(the case's errors), and `state.txt` (whether the child answered). Each piece that can't be
+---read says so in its file: of a child that is gone or blocked, only what the runner reads
+---itself is there (`fails.txt`, `record.bin` and `duet.log`).
 ---@param child table
 ---@param case table MiniTest case
 ---@param errors? string[] errors not in the case's fails yet, e.g. a hook's that is raised later
@@ -442,28 +463,41 @@ function E.dump(child, case, errors)
   local dir = E.case_dir(case)
   vim.fn.delete(dir, "rf")
   vim.fn.mkdir(dir, "p")
-  local alive = child.is_running() and not child.is_blocked()
+  dump(vim.fs.joinpath(dir, "fails.txt"), function()
+    local fails = vim.list_extend(vim.deepcopy(case.exec and case.exec.fails or {}), errors or {})
+    return table.concat(fails, "\n\n") .. "\n"
+  end)
+  dump(vim.fs.joinpath(dir, "record.bin"), function()
+    return E.record(child)
+  end)
+  local state, note = dump_state(child)
+  dump(vim.fs.joinpath(dir, "state.txt"), function()
+    return state .. (note and (": " .. note) or "") .. "\n"
+  end)
   -- The child's stdpath("log"), asked while it answers; else where its isolated
   -- XDG_STATE_HOME puts it (see h.isolated_env).
   local log_dir = child.home .. "/state/nvim"
-  if alive then
+  if state == "alive" then
     local ok, dir_now = pcall(child.lua_get, "vim.fn.stdpath('log')")
     if ok and type(dir_now) == "string" then
       log_dir = dir_now
     end
   end
+  dump(vim.fs.joinpath(dir, "duet.log"), function()
+    local file = assert(io.open(vim.fs.joinpath(log_dir, "duet.log"), "rb"))
+    local text = file:read("*a")
+    file:close()
+    return text
+  end)
+  -- The rest needs a child that answers.
   local function need_child()
-    if not alive then
-      error(child.is_running() and "the child is blocked (e.g. a hit-enter prompt)" or "the child is not running")
+    if state ~= "alive" then
+      error(note, 0)
     end
   end
-  dump(vim.fs.joinpath(dir, "fails.txt"), function()
-    local fails = vim.list_extend(vim.deepcopy(case.exec and case.exec.fails or {}), errors or {})
-    return table.concat(fails, "\n\n") .. "\n"
-  end)
   dump(vim.fs.joinpath(dir, "screen.txt"), function()
-    -- A blocked child still draws its screen.
-    return tostring(child.get_screenshot({ redraw = alive })) .. "\n"
+    need_child()
+    return tostring(child.get_screenshot()) .. "\n"
   end)
   dump(vim.fs.joinpath(dir, "terminal.txt"), function()
     need_child()
@@ -486,20 +520,12 @@ function E.dump(child, case, errors)
     need_child()
     return child.cmd_capture("messages") .. "\n"
   end)
-  dump(vim.fs.joinpath(dir, "record.bin"), function()
-    return E.record(child)
-  end)
-  dump(vim.fs.joinpath(dir, "duet.log"), function()
-    local file = assert(io.open(vim.fs.joinpath(log_dir, "duet.log"), "rb"))
-    local text = file:read("*a")
-    file:close()
-    return text
-  end)
   return dir
 end
 
 ---@class duet.e2e.SetOpts: duet.e2e.ChildOpts
----@field n_retry? integer retry a failing case this many times (e2e sets only)
+---@field n_retry? integer attempts per case, the first included: a case passes if any attempt does
+---  (default 1; e2e sets only)
 ---@field parametrize? table[] see MiniTest.new_set
 ---@field hooks? table more hooks, run after the e2e ones (pre) or before them (post)
 

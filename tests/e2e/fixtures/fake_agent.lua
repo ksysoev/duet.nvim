@@ -16,7 +16,8 @@
 -- The test scripts it through the environment:
 --   FAKE_AGENT_RECORD=<path>          append every byte read to <path>
 --   FAKE_AGENT_EVENTS=<path>          append a line to <path> for each event: `ready`, `submit`,
---                                     `escape dropped` (an escape sequence that never ended)
+--                                     `escape dropped` (an escape sequence that never ended),
+--                                     `escape kept` (a start of the paste marker, waited for)
 --   FAKE_AGENT_PRINT=<text>           print <text> at start ("\n" becomes "\r\n")
 --   FAKE_AGENT_WRITE=<path>           write (replace) <path> at start, with
 --   FAKE_AGENT_WRITE_CONTENT=<text>   this content (default empty)
@@ -100,7 +101,8 @@ end
 ---Draw the prompt line again, over all the rows it took: the prompt and the input (see
 ---display).
 local function redraw()
-  if not ready then
+  -- Exiting: drawing the prompt again would look ready.
+  if not ready or exit_code ~= nil then
     return
   end
   local line = PROMPT .. display(input)
@@ -218,14 +220,30 @@ local function parse()
 end
 
 -- An escape sequence that no more bytes complete soon (a lone ESC is the Escape key, or a
--- prefix such as `ESC [` or `ESC O`) is dropped then, so it doesn't swallow the next key.
+-- prefix such as `ESC [1;` or `ESC O`) is dropped then, so it doesn't swallow the next key.
+-- A longer start of the paste marker (`ESC [`, `ESC [2`, …) is never dropped: a paste split
+-- across reads on a slow machine must stay a paste. A lone ESC is still taken for the Escape
+-- key; duet writes the marker and the text in one write, so a read rarely ends right after
+-- its ESC.
 local ESC_TIMEOUT_MS = 50
 local esc_timer = assert(uv.new_timer())
 
-local function drop_escape()
-  if not pasting and pending:sub(1, 1) == "\27" then
+---Whether the unparsed bytes are the start of an escape sequence (outside a paste).
+---@return boolean
+local function in_escape()
+  return not pasting and pending:sub(1, 1) == "\27"
+end
+
+---When the timeout comes: drop the sequence, or keep a start of the paste marker (see
+---above). Either is an event, so a test can wait past the timeout.
+local function on_escape_timeout()
+  if not in_escape() then
+    return
+  elseif pending == "\27" or PASTE_START:sub(1, #pending) ~= pending then
     pending = ""
     event("escape dropped")
+  else
+    event("escape kept")
   end
 end
 
@@ -271,6 +289,12 @@ local function start()
     exit_code = 1
     return
   end
+  -- Resizes from now on, then the width now: a resize between the two is not missed.
+  local winch = assert(uv.new_signal())
+  winch:start("sigwinch", function()
+    read_width()
+    redraw()
+  end)
   read_width()
   local opened, open_err = stdin:open(0)
   if not opened then
@@ -288,8 +312,8 @@ local function start()
     record(data)
     pending = pending .. data
     parse()
-    if not pasting and pending:sub(1, 1) == "\27" then
-      esc_timer:start(ESC_TIMEOUT_MS, 0, drop_escape)
+    if in_escape() then
+      esc_timer:start(ESC_TIMEOUT_MS, 0, on_escape_timeout)
     else
       esc_timer:stop()
     end
@@ -302,12 +326,6 @@ local function start()
     exit_code = 1
     return
   end
-
-  local winch = assert(uv.new_signal())
-  winch:start("sigwinch", function()
-    read_width()
-    redraw()
-  end)
 
   if env.FAKE_AGENT_NEVER_READY == "1" then
     return

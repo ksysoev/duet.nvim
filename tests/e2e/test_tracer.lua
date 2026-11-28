@@ -52,7 +52,6 @@ T["tracer"]["stopping the agent right after starting it leaves the editor runnin
   for _ = 1, 10 do
     -- One call: the stop comes before the editor has run its event loop again.
     child.lua("vim.cmd('Duet'); vim.cmd('Duet! close')")
-    eq(child.is_running(), true)
     eq(child.lua_get("1 + 1"), 2)
   end
   -- Every start spawned the agent, and the harness waited for each to run exec.

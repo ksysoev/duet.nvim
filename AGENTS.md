@@ -233,8 +233,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   drift across Neovim versions).
 - **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
   input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
-  records every byte it reads and its events (`ready`, `submit`, `escape dropped`). The test scripts it through
-  `FAKE_AGENT_*` env vars (print, write a file, exit with a code, delay or never become ready); its header lists them.
+  records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). The test scripts
+  it through `FAKE_AGENT_*` env vars (print, write a file, exit with a code, delay or never become ready); its header
+  lists them.
 - **E2E helpers**, `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`), on top of the shared ones:
   - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
     an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to
@@ -247,10 +248,11 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
-  sets 3). `n_retry` may be set on e2e sets only.
+  sets 3). `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
 - **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,
-  `record.bin` and `fails.txt` in `$DUET_E2E_ARTIFACTS/<case>/` (default `.tests/e2e-artifacts/`). CI uploads them as
-  the `e2e-artifacts-<os>-<nvim>` artifact.
+  `record.bin`, `fails.txt` and `state.txt` in `$DUET_E2E_ARTIFACTS/<case>/` (default `.tests/e2e-artifacts/`). CI
+  uploads them as the `e2e-artifacts-<os>-<nvim>` artifact. Of a child that crashed (or is blocked at a prompt), only
+  `fails.txt`, `record.bin` and `duet.log` have content; `state.txt` says which.
 
 ### Manual E2E with tmux
 
