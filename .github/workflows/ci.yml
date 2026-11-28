@@ -48,3 +48,41 @@ jobs:
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
       - run: mise run test
+
+  e2e:
+    name: E2E (${{ matrix.os }}, nvim ${{ matrix.nvim }})
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        nvim: [stable, nightly, v0.11.7]
+    env:
+      # Every e2e wait polls a condition; its timeout is scaled by this for CI runners.
+      DUET_TEST_TIMEOUT_SCALE: 3
+    steps:
+      - uses: actions/checkout@v7
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ matrix.nvim }}
+      - uses: jdx/mise-action@v5
+        with:
+          cache: true
+      - uses: actions/cache@v6
+        with:
+          path: .tests
+          key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
+      - run: nvim --version
+      - run: mise run test:e2e
+        env:
+          DUET_E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
+      # What each failed case saw: screen, terminal buffers, duet.log (see tests/e2e/helpers.lua).
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-artifacts-${{ matrix.os }}-${{ matrix.nvim }}
+          path: ${{ runner.temp }}/e2e-artifacts
+          if-no-files-found: ignore

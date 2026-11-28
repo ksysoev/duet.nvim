@@ -1,0 +1,240 @@
+-- Checks of the e2e harness itself (tests/e2e/helpers.lua and the fake agent): what the
+-- acceptance cases rely on.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set()
+
+local STALE = "artifacts from an earlier run are removed"
+local stale_dir -- where the stale case's planted artifacts are, if it was collected
+local saved_artifacts -- $DUET_E2E_ARTIFACTS of the run (false: unset) while planting elsewhere
+
+---Point $DUET_E2E_ARTIFACTS back at the run's directory, once.
+local function restore_artifacts()
+  if saved_artifacts ~= nil then
+    vim.env.DUET_E2E_ARTIFACTS = saved_artifacts or nil
+    saved_artifacts = nil
+  end
+end
+
+local harness, child = e.new_set({
+  hooks = {
+    -- Plant what an earlier failed run of the stale case would have left, in a directory of
+    -- its own: the run's artifacts directory is left alone. Nothing to plant when a filter
+    -- left the case out.
+    pre_once = function()
+      local case = vim.iter(MiniTest.current.all_cases or {}):find(function(c)
+        return c.desc[#c.desc] == STALE
+      end)
+      if not case then
+        return
+      end
+      saved_artifacts = vim.env.DUET_E2E_ARTIFACTS or false
+      vim.env.DUET_E2E_ARTIFACTS = vim.fn.tempname()
+      stale_dir = e.case_dir(case)
+      vim.fn.mkdir(stale_dir, "p")
+      local file = assert(io.open(vim.fs.joinpath(stale_dir, "screen.txt"), "w"))
+      file:write("stale")
+      file:close()
+    end,
+    -- After the e2e pre_case, which removes the planted directory: from then on, failures
+    -- go to the run's artifacts directory. post_case covers an e2e pre_case that failed.
+    pre_case = restore_artifacts,
+    post_case = restore_artifacts,
+    post_once = restore_artifacts,
+  },
+})
+T["harness"] = harness
+
+harness[STALE] = function()
+  eq(vim.uv.fs_stat(stale_dir), nil)
+  eq(child.lua_get("1 + 1"), 2)
+end
+
+---Send bytes straight into the agent's terminal, as a terminal sends keys.
+---@param bytes string
+local function send_keys(bytes)
+  child.lua("vim.api.nvim_chan_send(require('duet.terminal').current().job, ...)", { bytes })
+end
+
+---How many times the fake agent has had `event`.
+---@param name string
+---@return integer
+local function count(name)
+  return #vim.tbl_filter(function(event)
+    return event == name
+  end, e.events(child))
+end
+
+-- The fake agent's parser: an SS3 key (F1), a backspace over a two-byte character, and
+-- escape sequences that never end (a lone ESC, `ESC [1;`, `ESC O`), each dropped before the
+-- next key comes.
+harness["the fake agent parses keys as a terminal sends them"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  send_keys("\27OPx" .. "\195\169\127y" .. "\27")
+  e.wait_for_event(child, "escape dropped", 1)
+  send_keys("z\27[1;")
+  e.wait_for_event(child, "escape dropped", 2)
+  send_keys("w\27O")
+  e.wait_for_event(child, "escape dropped", 3)
+  send_keys("v\r")
+  e.wait_for_terminal(child, "echo: xyzwv")
+  eq(e.record(child), "\27OPx\195\169\127y\27z\27[1;w\27Ov\r")
+end
+
+-- A paste whose start marker is split across two writes, further apart than the escape
+-- timeout (the agent's `escape kept` event says the timeout has passed), stays a paste.
+harness["the fake agent keeps a paste whose marker comes in two parts"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  send_keys("x\27[20")
+  e.wait_for_event(child, "escape kept")
+  send_keys("0~a\rb\27[201~\r")
+  e.wait_for_terminal(child, "echo: xa^Mb")
+  eq(count("escape dropped"), 0)
+end
+
+-- Control characters in a paste are shown, not written to the terminal as they are.
+harness["the fake agent shows control characters of a paste"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  send_keys("\27[200~a\tb\27c\13d\27[201~")
+  e.wait_for_terminal(child, "fake> a b^[c^Md")
+  send_keys("\r")
+  e.wait_for_event(child, "submit")
+  -- The terminal shows the tab as blanks.
+  e.wait_for_terminal(child, "echo: a")
+  local echo = vim.iter(e.terminal_lines(child)):find(function(line)
+    return vim.startswith(line, "echo: ")
+  end)
+  eq(echo:match("^echo: a%s+b%^%[c%^Md$") ~= nil, true)
+end
+
+---Dump the artifacts of a made-up case into a temporary directory.
+---@return string dir, table<string, string> files name -> content
+local function dump_case()
+  local saved = vim.env.DUET_E2E_ARTIFACTS
+  vim.env.DUET_E2E_ARTIFACTS = vim.fn.tempname()
+  local ok, dir = pcall(e.dump, child, { desc = { "dump" }, exec = { fails = { "boom" } } })
+  vim.env.DUET_E2E_ARTIFACTS = saved
+  assert(ok, dir)
+  local files = {}
+  for name in vim.fs.dir(dir) do
+    local file = assert(io.open(vim.fs.joinpath(dir, name), "rb"))
+    files[name] = file:read("*a")
+    file:close()
+  end
+  vim.fn.delete(dir, "rf")
+  return dir, files
+end
+
+harness["the dump of a child that crashed has what the runner can read"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  child.api.nvim_input("<C-\\><C-N>:qa!<CR>")
+  eq(
+    h.wait(function()
+      return not pcall(child.api.nvim_get_mode)
+    end),
+    true
+  )
+  local _, files = dump_case()
+  eq(vim.startswith(files["state.txt"], "gone: "), true)
+  eq(files["fails.txt"], "boom\n")
+  eq(files["duet.log"]:find("started", 1, true) ~= nil, true)
+  eq(files["record.bin"], "")
+  for _, name in ipairs({ "screen.txt", "terminal.txt", "notes.txt", "messages.txt" }) do
+    eq({ name, vim.startswith(files[name], "could not read it: ") }, { name, true })
+  end
+end
+
+-- A headless child shows no hit-enter prompt, and still answers while it waits in getchar():
+-- its dump has everything.
+harness["the dump of a child waiting for a key has everything"] = function()
+  child.api.nvim_input(":echomsg 'three' | let g:key = getchar()<CR>")
+  eq(
+    h.wait(function()
+      return child.cmd_capture("messages"):find("three", 1, true) ~= nil
+    end),
+    true
+  )
+  local _, files = dump_case()
+  eq(files["state.txt"], "alive\n")
+  eq(files["screen.txt"]:find("could not read it", 1, true), nil)
+  eq(files["messages.txt"]:find("three", 1, true) ~= nil, true)
+  eq(files["fails.txt"], "boom\n")
+end
+
+-- Pairs of cases whose artifact directories must differ.
+local CASE_PAIRS = {
+  ["same first 100 characters"] = {
+    { desc = { "file", ("x"):rep(120) .. "a" } },
+    { desc = { "file", ("x"):rep(120) .. "b" } },
+  },
+  ["same description, other parameters"] = {
+    { desc = { "file", "case" }, args = { 1 } },
+    { desc = { "file", "case" }, args = { 2 } },
+  },
+  ["names that sanitize to the same text"] = { { desc = { "file", "a b" } }, { desc = { "file", "a/b" } } },
+}
+
+harness["case directories differ"] = MiniTest.new_set()
+for name, pair in pairs(CASE_PAIRS) do
+  harness["case directories differ"][name] = function()
+    local dir_a, dir_b = e.case_dir(pair[1]), e.case_dir(pair[2])
+    eq(dir_a ~= dir_b, true)
+    for _, dir in ipairs({ dir_a, dir_b }) do
+      eq(vim.fs.dirname(dir), (vim.fs.normalize(e.artifacts_dir()):gsub("/$", "")))
+      eq(#vim.fs.basename(dir) <= 113, true)
+    end
+  end
+end
+
+-- Text the agent prints at start without a newline stays on screen: the prompt goes below.
+local print_set, print_child = e.new_set({ agent_env = { FAKE_AGENT_PRINT = "a.lua:2" } })
+T["print"] = print_set
+
+print_set["keeps printed text without a newline when the prompt is drawn"] = function()
+  e.cmd(print_child, "Duet")
+  e.wait_for_event(print_child, "ready")
+  e.wait_for_terminal(print_child, "fake>")
+  local lines = vim.tbl_filter(function(line)
+    return line ~= ""
+  end, e.terminal_lines(print_child))
+  eq(lines, { "a.lua:2", "fake> " })
+end
+
+-- A submitted /exit ends the agent without drawing the prompt again.
+local exit_set, exit_child = e.new_set({ config = { terminal = { close_on_exit = "never" } } })
+T["exit"] = exit_set
+
+exit_set["/exit leaves no prompt behind"] = function()
+  e.cmd(exit_child, "Duet")
+  e.wait_for_event(exit_child, "ready")
+  local session =
+    exit_child.lua_get("{ buf = require('duet.terminal').current().buf, job = require('duet.terminal').current().job }")
+  local buf = session.buf
+  e.cmd(exit_child, "Duet send /exit")
+  -- The agent has exited, and its last output (written with the echo) is in the buffer.
+  eq(
+    exit_child.lua(
+      "local job = ...; return wait(function() return vim.fn.jobwait({ job }, 0)[1] ~= -1 end)",
+      { session.job }
+    ),
+    true
+  )
+  eq(exit_child.lua("return h.wait_for_text(...)", { buf, "echo: /exit" }), true)
+  local lines = exit_child.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local echo = assert(vim.iter(ipairs(lines)):find(function(_, line)
+    return line == "echo: /exit"
+  end))
+  for i = echo + 1, #lines do
+    eq({ i, vim.startswith(lines[i], "fake>") }, { i, false })
+  end
+end
+
+return T

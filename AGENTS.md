@@ -90,7 +90,8 @@ bridge/
   rpc.lua                  -- connects to the parent via $NVIM
   mcp.lua  hook.lua        -- entry points run with `nvim -l`
 doc/duet.txt
-tests/
+tests/                     -- unit and integration tests; tests/run.sh runs a suite
+  e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
 ```
 
 ## Core contracts
@@ -189,9 +190,15 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 
 ## Testing
 
-- Use `mini.test`, bootstrapped by `tests/minimal_init.lua`. Run with `mise run test` (uses `nvim` on `PATH`, or
-  `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal). CI runs Neovim stable,
-  nightly and the minimum supported 0.11 on Linux and macOS.
+- Use `mini.test`, bootstrapped by `tests/minimal_init.lua`. Tests come at two levels:
+  - **Unit and integration tests**, `tests/**/test_*.lua` outside `tests/e2e/`, run by `mise run test`: modules and
+    their seams, in process or in a child Neovim.
+  - **Acceptance tests**, `tests/e2e/**/test_*.lua`, run by `mise run test:e2e`: a feature walked the way a user does
+    it, from `:Duet` through the agent's terminal and back (see "Acceptance tests" below).
+
+  `mise run check` runs lint and both suites. The tasks use `nvim` on `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`,
+  which holds the parent socket inside a Neovim terminal. CI runs both suites, as the "Test" and "E2E" jobs, on Neovim
+  stable, nightly and the minimum supported 0.11 on Linux and macOS.
 - **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
   instead of defining their own:
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
@@ -213,6 +220,39 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   (`nvim --headless --listen <sock>`) talking to the real bridge. Tests must not require a real agent CLI or network.
 - Every acceptance criterion in an issue maps to a test, or, for manual E2E criteria, a note in the PR describing what
   you ran.
+
+### Acceptance tests
+
+- **The rule**: every acceptance criterion of a feature issue maps to an acceptance test in `tests/e2e/`, written
+  through user entry points. A feature PR without them is not mergeable. A bug fix adds a regression test at the lowest
+  level that reproduces the bug. Criteria that need the real agent CLI are listed under "Manual E2E" in the PR (see
+  below).
+- **Entry points only**: a case drives duet through what a user has: `:Duet …` commands, mapped keys, mouse clicks,
+  `require("duet").setup()` and the documented public API. Reading state for assertions through the API is fine.
+  Assert on terminal-buffer text, buffer contents, window layout and notifications; no reference screenshots (they
+  drift across Neovim versions).
+- **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
+  input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
+  records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). The test scripts
+  it through `FAKE_AGENT_*` env vars (print, write a file, exit with a code, delay or never become ready); its header
+  lists them.
+- **E2E helpers**, `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`), on top of the shared ones:
+  - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
+    an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to
+    `setup()`; `opts.agent_env` goes to the agent. After a failed case it dumps the artifacts, then stops the child.
+  - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?)` act as the user.
+  - `e.wait_for_terminal(child, needle, ms?)` and `e.wait_for_screen(child, needle, ms?)` wait for a text and fail
+    with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),
+    `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
+    for an agent event.
+  - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
+    kill the child (`Caught deadly signal 'SIGHUP'`).
+- **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
+  sets 3). `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
+- **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,
+  `record.bin`, `fails.txt` and `state.txt` in `$DUET_E2E_ARTIFACTS/<case>/` (default `.tests/e2e-artifacts/`). CI
+  uploads them as the `e2e-artifacts-<os>-<nvim>` artifact. Of a child that crashed (or is blocked at a prompt), only
+  `fails.txt`, `record.bin` and `duet.log` have content; `state.txt` says which.
 
 ### Manual E2E with tmux
 
@@ -263,8 +303,9 @@ found bugs that unit tests and reviews missed.
    **Verify them against current docs** rather than relying on memory, and link what you used in the PR:
    - Claude Code: https://docs.anthropic.com/en/docs/claude-code/cli-reference, `…/mcp`, `…/hooks`, `…/settings`
    - MCP: https://modelcontextprotocol.io/specification
-5. Before opening the PR: `mise run fmt` then `mise run check` pass, docs are updated, and the acceptance criteria are
-   checked off.
+5. Before opening the PR: `mise run fmt` then `mise run check` pass (it runs `mise run lint`, `mise run test` and
+   `mise run test:e2e`), docs are updated, and the acceptance criteria are checked off, each with its test (see
+   "Acceptance tests" under Testing).
 6. Commits: imperative subject (`Add broker request lifecycle`), body explaining why. Reference the issue in the PR
    (`Closes #N`). No AI attribution trailers or "generated with" lines.
 

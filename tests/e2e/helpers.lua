@@ -1,0 +1,591 @@
+-- Helpers for the acceptance suite (tests/e2e/). Load with
+-- `local e = dofile("tests/e2e/helpers.lua")`. They build on the shared test helpers
+-- (tests/helpers.lua) and run in the test runner: each drives a child Neovim the way a user
+-- does, with duet set up and the fake agent (tests/e2e/fixtures/fake_agent.lua) as its agent.
+--
+-- A case drives duet only through user entry points (`:Duet …`, keys, clicks, setup() and
+-- the documented API); reading state for assertions through the API is fine. Every wait
+-- polls a condition, with a timeout scaled by $DUET_TEST_TIMEOUT_SCALE.
+
+local h = dofile("tests/helpers.lua")
+local MiniTest = require("mini.test")
+
+local E = {}
+
+---Default timeout of the waits in milliseconds, before scaling (see `h.timeout`).
+E.TIMEOUT = 5000
+
+---Screen size of the child.
+E.COLUMNS = 120
+E.LINES = 40
+
+---The fake agent's script, absolute.
+E.FAKE_AGENT = vim.fn.fnamemodify("tests/e2e/fixtures/fake_agent.lua", ":p")
+
+---Where a failed case leaves its artifacts: one directory per case.
+---@return string
+function E.artifacts_dir()
+  local dir = vim.env.DUET_E2E_ARTIFACTS
+  if not dir or dir == "" then
+    dir = ".tests/e2e-artifacts"
+  end
+  return vim.fn.fnamemodify(dir, ":p")
+end
+
+---@class duet.e2e.ChildOpts
+---@field env? table<string, string> environment of the child Neovim
+---@field agent_env? table<string, string> environment of the fake agent (FAKE_AGENT_*, see its script)
+---@field config? table options for require("duet").setup(), over `{ agent = "fake" }`
+
+---Create a child Neovim for e2e cases. `E.start(child)` (re)starts it; `E.new_set` does that
+---before each case.
+---@param opts? duet.e2e.ChildOpts
+---@return table child MiniTest child Neovim
+function E.new_child(opts)
+  opts = opts or {}
+  local env = vim.tbl_extend("force", { DUET_LOG_LEVEL = "debug" }, opts.env or {})
+  local child = h.new_child(env)
+  child.e2e = opts
+  return child
+end
+
+---Path of the fake agent's record file: every byte the agent has read.
+---@param child table
+---@return string
+function E.record_path(child)
+  return child.home .. "/fake_agent.record"
+end
+
+---Path of the fake agent's events file: a line per event (see its script).
+---@param child table
+---@return string
+function E.events_path(child)
+  return child.home .. "/fake_agent.events"
+end
+
+-- Runs in the child: make jobstart() return only once the job's process has run exec.
+--
+-- Neovim forks a job's process with Neovim's own signal handlers and resets them a few
+-- system calls later, before exec. A hangup in that window, e.g. from a jobstop() right
+-- after the jobstart(), runs libuv's handler in the forked process, which writes into the
+-- signal pipe it shares with Neovim: Neovim then reads a SIGHUP of its own and exits
+-- ("Caught deadly signal 'SIGHUP'"). coder/claudecode.nvim found this race in its tests
+-- (tests/helpers/termopen_wait.lua there), on loaded Linux runners. Real use is not
+-- affected the same way: nobody stops an agent microseconds after starting it.
+--
+-- Until exec, the process's command line is the child's own; it changes at exec (the
+-- fake agent runs `nvim --clean -l …`, never the child's command line). It is read from
+-- /proc where there is one, else with ps. Both are read without running the event loop,
+-- so no callback of the job (e.g. its on_exit) runs inside jobstart().
+local EXEC_WAIT = [[
+  local timeout_ms = ...
+  local real = vim.fn.jobstart
+  local has_proc = vim.uv.fs_stat("/proc/self/cmdline") ~= nil
+
+  local function read(path)
+    local file = io.open(path, "rb")
+    if not file then
+      return nil
+    end
+    local text = file:read("*a")
+    file:close()
+    return text
+  end
+
+  -- The command line of `pid`; nil once the process is gone or a zombie.
+  local function cmdline(pid)
+    if has_proc then
+      local text = read("/proc/" .. pid .. "/cmdline")
+      if text == "" then
+        -- Inside exec, or a zombie.
+        local stat = read("/proc/" .. pid .. "/stat") or ""
+        if stat == "" or stat:match("^%d+ %b() (%a)") == "Z" then
+          return nil
+        end
+      end
+      return text
+    end
+    local ps = io.popen("ps -ww -o args= -p " .. pid .. " 2>/dev/null")
+    if not ps then
+      return nil
+    end
+    local text = vim.trim(ps:read("*a") or "")
+    ps:close()
+    return text ~= "" and text or nil
+  end
+
+  local own = cmdline(vim.fn.getpid())
+  -- Counts, for a case to check the wait ran: jobs waited for, of those seen before exec,
+  -- and waits that timed out.
+  _G.exec_wait = { jobs = 0, forked = 0, timeouts = 0 }
+
+  vim.fn.jobstart = function(...)
+    local job = real(...)
+    local ok, pid = pcall(vim.fn.jobpid, job)
+    if own and ok and pid > 0 then
+      _G.exec_wait.jobs = _G.exec_wait.jobs + 1
+      local forked = false
+      local deadline = vim.uv.hrtime() + timeout_ms * 1e6
+      while true do
+        local now = cmdline(pid)
+        if now == nil or (now ~= own and now ~= "") then
+          break
+        elseif not forked then
+          forked = true
+          _G.exec_wait.forked = _G.exec_wait.forked + 1
+        end
+        if vim.uv.hrtime() > deadline then
+          _G.exec_wait.timeouts = _G.exec_wait.timeouts + 1
+          break
+        end
+        vim.uv.sleep(1)
+      end
+    end
+    return job
+  end
+]]
+
+---(Re)start the child in a fresh isolated environment, in an empty project directory
+---(`child.project`, its cwd), give it a fixed screen size, register the fake agent and set
+---duet up. The child's jobstart() waits until the job has run exec
+---(see EXEC_WAIT above), so a case can stop an agent right after starting it.
+---@param child table made by `E.new_child`
+function E.start(child)
+  local opts = child.e2e or {}
+  child.setup()
+  -- Where duet.log goes, asked now: a dump may find the child gone, and stdpath("log")
+  -- differs across Neovim versions.
+  child.log_dir = child.fn.stdpath("log")
+  child.lua(EXEC_WAIT, { h.timeout(E.TIMEOUT) })
+  -- The project the case works in, so the agent and duet never touch this repo.
+  child.project = child.home .. "/project"
+  vim.fn.mkdir(child.project, "p")
+  child.fn.chdir(child.project)
+  child.o.columns = E.COLUMNS
+  child.o.lines = E.LINES
+  local agent_env = vim.tbl_extend(
+    "force",
+    { FAKE_AGENT_RECORD = E.record_path(child), FAKE_AGENT_EVENTS = E.events_path(child) },
+    opts.agent_env or {}
+  )
+  child.lua(
+    [[
+    local script, agent_env, config = ...
+    -- The prompt is the last thing the agent draws: its input box is the last row that
+    -- starts with it, and the rows below, where a long input wraps.
+    local function input_box(lines)
+      for i = #lines, 1, -1 do
+        if vim.startswith(lines[i], "fake>") then
+          return table.concat(lines, "", i)
+        end
+      end
+      return nil
+    end
+    h.fake_agent({
+      name = "fake",
+      cmd = { vim.v.progpath, "--clean", "-l", script },
+      env = agent_env,
+      -- Ready while the input box is on screen.
+      is_ready = function(_, lines)
+        return input_box(lines) ~= nil
+      end,
+      read_input = function(_, lines)
+        local box = input_box(lines)
+        return box and box:match("^fake> ?(.*)$") or nil
+      end,
+    })
+    require("duet").setup(vim.tbl_deep_extend("force", { agent = "fake" }, config))
+  ]],
+    { E.FAKE_AGENT, agent_env, opts.config or vim.empty_dict() }
+  )
+end
+
+---Run an Ex command in the child, as typed on the command line. A Vim error fails the case;
+---duet's own errors are notifications (see `E.notes`).
+---@param child table
+---@param ex string e.g. "Duet send hello"
+function E.cmd(child, ex)
+  child.cmd(ex)
+end
+
+---Type keys in the child (see MiniTest child.type_keys).
+---@param child table
+---@param ... string|string[]
+function E.type(child, ...)
+  child.type_keys(...)
+end
+
+---Click at `needle` in the terminal of the current duet session (see `h.click`).
+---@param child table
+---@param needle string
+---@param key? string default "<C-LeftMouse>"
+---@param offset? integer cells after the start of `needle`
+function E.click(child, needle, key, offset)
+  child.lua("_G.s = require('duet.terminal').current() or require('duet.terminal').list()[1]")
+  h.click(child, needle, key, offset)
+end
+
+-- Runs in the child: the buffer of the current duet session, else of the latest one.
+local SESSION_BUF = [[
+  local t = require("duet.terminal")
+  local s = t.current() or t.list()[1]
+  local buf = s and s.buf
+]]
+
+---Lines of the current duet session's terminal buffer; {} without a session.
+---@param child table
+---@return string[]
+function E.terminal_lines(child)
+  return child.lua(SESSION_BUF .. [[
+    if not (buf and vim.api.nvim_buf_is_valid(buf)) then
+      return {}
+    end
+    return vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  ]])
+end
+
+---The child's screen as text, one string per row.
+---@param child table
+---@return string[]
+function E.screen_lines(child)
+  local rows = {}
+  for i, row in ipairs(child.get_screenshot().text) do
+    rows[i] = table.concat(row)
+  end
+  return rows
+end
+
+---Wait until `fn` returns true, polling it from the runner, for at most `ms` (scaled).
+---@param fn fun(): boolean
+---@param ms? integer default `E.TIMEOUT`
+---@return boolean
+local function poll(fn, ms)
+  return (h.wait(fn, ms or E.TIMEOUT))
+end
+
+---Wait until the current duet session's terminal (lines joined, so wrapped text counts)
+---shows `needle`. Fails the case with the terminal's text if it doesn't in time.
+---@param child table
+---@param needle string
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_terminal(child, needle, ms)
+  local text = ""
+  local found = poll(function()
+    text = table.concat(E.terminal_lines(child), "")
+    return text:find(needle, 1, true) ~= nil
+  end, ms)
+  if not found then
+    error(("terminal does not show %q:\n%s"):format(needle, table.concat(E.terminal_lines(child), "\n")), 2)
+  end
+end
+
+---Wait until the child's screen shows `needle` on one row. Fails the case with the screen
+---if it doesn't in time.
+---@param child table
+---@param needle string
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_screen(child, needle, ms)
+  local found = poll(function()
+    for _, row in ipairs(E.screen_lines(child)) do
+      if row:find(needle, 1, true) then
+        return true
+      end
+    end
+    return false
+  end, ms)
+  if not found then
+    error(("screen does not show %q:\n%s"):format(needle, tostring(child.get_screenshot())), 2)
+  end
+end
+
+---@class duet.e2e.Window
+---@field buftype string
+---@field filetype string
+---@field duet boolean the buffer is a duet session's terminal
+---@field current boolean
+---@field float boolean
+---@field width integer
+---@field height integer
+
+---The current tab's window layout: `vim.fn.winlayout()` with each window id replaced by a
+---`duet.e2e.Window`, e.g. `{ "row", { { "leaf", <code window> }, { "leaf", <terminal> } } }`.
+---Floating windows are listed in `floats`.
+---@param child table
+---@return { layout: table, floats: duet.e2e.Window[] }
+function E.layout(child)
+  return child.lua([[
+    local function info(win)
+      local buf = vim.api.nvim_win_get_buf(win)
+      return {
+        buftype = vim.bo[buf].buftype,
+        filetype = vim.bo[buf].filetype,
+        duet = vim.b[buf].duet_session ~= nil,
+        current = win == vim.api.nvim_get_current_win(),
+        float = vim.api.nvim_win_get_config(win).relative ~= "",
+        width = vim.api.nvim_win_get_width(win),
+        height = vim.api.nvim_win_get_height(win),
+      }
+    end
+    local function walk(node)
+      if node[1] == "leaf" then
+        return { "leaf", info(node[2]) }
+      end
+      local kids = {}
+      for i, kid in ipairs(node[2]) do
+        kids[i] = walk(kid)
+      end
+      return { node[1], kids }
+    end
+    local floats = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if vim.api.nvim_win_get_config(win).relative ~= "" then
+        floats[#floats + 1] = info(win)
+      end
+    end
+    return { layout = walk(vim.fn.winlayout()), floats = floats }
+  ]])
+end
+
+---Notifications the child has shown, oldest first.
+---@param child table
+---@return { msg: string, level: integer }[]
+function E.notes(child)
+  return child.lua_get("_G.notes")
+end
+
+---Every byte the fake agent has read so far ("" before it read any).
+---@param child table
+---@return string
+function E.record(child)
+  local file = io.open(E.record_path(child), "rb")
+  if not file then
+    return ""
+  end
+  local data = file:read("*a")
+  file:close()
+  return data
+end
+
+---The fake agent's events so far, oldest first (see its script).
+---@param child table
+---@return string[]
+function E.events(child)
+  local file = io.open(E.events_path(child), "rb")
+  if not file then
+    return {}
+  end
+  local text = file:read("*a")
+  file:close()
+  return vim.split(text, "\n", { trimempty = true })
+end
+
+---Wait until the fake agent has had `event` `count` times (default 1). Fails the case with
+---its events if it doesn't in time.
+---@param child table
+---@param event string
+---@param count? integer
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_event(child, event, count, ms)
+  local function seen()
+    return #vim.tbl_filter(function(e)
+      return e == event
+    end, E.events(child))
+  end
+  if not poll(function()
+    return seen() >= (count or 1)
+  end, ms) then
+    error(("the agent had %q %d times, not %d: %s"):format(event, seen(), count or 1, vim.inspect(E.events(child))), 2)
+  end
+end
+
+---A directory name for the case: its description, with anything but letters, digits, `.`,
+---`_` and `-` replaced.
+---@param case table MiniTest case
+---@return string
+local function case_dir_name(case)
+  local name = table.concat(case.desc or {}, "--")
+  if case.args and #case.args > 0 then
+    name = name .. "--" .. vim.inspect(case.args, { newline = "", indent = "" })
+  end
+  -- The readable part is cut short; the hash of the whole name keeps names apart.
+  return name:gsub("[^%w%._-]+", "_"):sub(1, 100) .. "-" .. vim.fn.sha256(name):sub(1, 12)
+end
+
+---The artifacts directory of a case.
+---@param case table MiniTest case
+---@return string
+function E.case_dir(case)
+  return vim.fs.joinpath(E.artifacts_dir(), case_dir_name(case))
+end
+
+---Write `text` to `path`, or the error that made it.
+---@param path string
+---@param get fun(): string
+local function dump(path, get)
+  local ok, text = pcall(get)
+  if not ok then
+    text = "could not read it: " .. tostring(text) .. "\n"
+  end
+  local file = io.open(path, "wb")
+  if file then
+    file:write(text)
+    file:close()
+  end
+end
+
+---What state the child is in for a dump: "alive" (it answers), "blocked" (it waits for a key
+---at a prompt and answers only fast API calls such as nvim_get_mode; a headless child shows
+---no hit-enter prompt, so this is rare) or "gone" (it exited or crashed: its channel is
+---closed, though `child.is_running()` still says true). `note` says why it doesn't answer.
+---@param child table
+---@return "alive"|"blocked"|"gone" state, string? note
+local function dump_state(child)
+  if not child.is_running() then
+    return "gone", "the child is not running"
+  end
+  local ok, mode = pcall(child.api.nvim_get_mode)
+  if not ok then
+    return "gone", "the child does not answer: " .. tostring(mode)
+  elseif mode.blocking then
+    return "blocked", ("the child is blocked in mode %q (e.g. at a prompt)"):format(mode.mode)
+  end
+  return "alive"
+end
+
+---Leave what the case saw in its artifacts directory: `screen.txt` (the child's screen),
+---`terminal.txt` (every terminal buffer), `duet.log`, `notes.txt` (notifications),
+---`messages.txt` (`:messages`), `record.bin` (bytes the fake agent read) and `fails.txt`
+---(the case's errors), and `state.txt` (whether the child answered). Each piece that can't be
+---read says so in its file: of a child that is gone or blocked, only what the runner reads
+---itself is there (`fails.txt`, `record.bin` and `duet.log`).
+---@param child table
+---@param case table MiniTest case
+---@param errors? string[] errors not in the case's fails yet, e.g. a hook's that is raised later
+---@return string dir
+function E.dump(child, case, errors)
+  local dir = E.case_dir(case)
+  vim.fn.delete(dir, "rf")
+  vim.fn.mkdir(dir, "p")
+  dump(vim.fs.joinpath(dir, "fails.txt"), function()
+    local fails = vim.list_extend(vim.deepcopy(case.exec and case.exec.fails or {}), errors or {})
+    return table.concat(fails, "\n\n") .. "\n"
+  end)
+  dump(vim.fs.joinpath(dir, "record.bin"), function()
+    return E.record(child)
+  end)
+  local state, note = dump_state(child)
+  dump(vim.fs.joinpath(dir, "state.txt"), function()
+    return state .. (note and (": " .. note) or "") .. "\n"
+  end)
+  -- The child's stdpath("log"), asked when it started (see E.start); else where its
+  -- isolated XDG_STATE_HOME puts it on Neovim 0.11 and 0.12 (see h.isolated_env).
+  local log_dir = child.log_dir or (child.home .. "/state/nvim")
+  dump(vim.fs.joinpath(dir, "duet.log"), function()
+    local file = assert(io.open(vim.fs.joinpath(log_dir, "duet.log"), "rb"))
+    local text = file:read("*a")
+    file:close()
+    return text
+  end)
+  -- The rest needs a child that answers.
+  local function need_child()
+    if state ~= "alive" then
+      error(note, 0)
+    end
+  end
+  dump(vim.fs.joinpath(dir, "screen.txt"), function()
+    need_child()
+    return tostring(child.get_screenshot()) .. "\n"
+  end)
+  dump(vim.fs.joinpath(dir, "terminal.txt"), function()
+    need_child()
+    return child.lua([[
+      local out = {}
+      for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.bo[buf].buftype == "terminal" then
+          out[#out + 1] = ("==> buffer %d: %s <=="):format(buf, vim.api.nvim_buf_get_name(buf))
+          vim.list_extend(out, vim.api.nvim_buf_get_lines(buf, 0, -1, false))
+        end
+      end
+      return table.concat(out, "\n") .. "\n"
+    ]])
+  end)
+  dump(vim.fs.joinpath(dir, "notes.txt"), function()
+    need_child()
+    return vim.inspect(E.notes(child)) .. "\n"
+  end)
+  dump(vim.fs.joinpath(dir, "messages.txt"), function()
+    need_child()
+    return child.cmd_capture("messages") .. "\n"
+  end)
+  return dir
+end
+
+---@class duet.e2e.SetOpts: duet.e2e.ChildOpts
+---@field n_retry? integer attempts per case, the first included: a case passes if any attempt does
+---  (default 1; e2e sets only)
+---@field parametrize? table[] see MiniTest.new_set
+---@field hooks? table more hooks, run after the e2e ones (pre) or before them (post)
+
+---A MiniTest set for e2e cases, and its child. Before each case the child is started fresh
+---(`E.start`); after a case that failed, its artifacts are dumped (`E.dump`), then the child
+---is stopped.
+---@param opts? duet.e2e.SetOpts
+---@return table set, table child
+function E.new_set(opts)
+  opts = opts or {}
+  local child = E.new_child(opts)
+  local hooks = opts.hooks or {}
+  local cleared = {} -- cases whose artifacts from an earlier run are removed
+  local set = MiniTest.new_set({
+    n_retry = opts.n_retry,
+    parametrize = opts.parametrize,
+    hooks = {
+      pre_once = hooks.pre_once,
+      pre_case = function()
+        -- Artifacts from an earlier run of the case are stale; those of an earlier try in
+        -- this run (n_retry) are kept.
+        local case = MiniTest.current.case
+        if case and not cleared[case] then
+          cleared[case] = true
+          vim.fn.delete(E.case_dir(case), "rf")
+        end
+        E.start(child)
+        if hooks.pre_case then
+          hooks.pre_case()
+        end
+      end,
+      post_case = function()
+        -- The dump and the stop run even when the set's own hook fails; its error is
+        -- raised after them.
+        local ok, hook_err = true, nil
+        if hooks.post_case then
+          ok, hook_err = pcall(hooks.post_case)
+        end
+        local case = MiniTest.current.case
+        if case and case.exec and (#case.exec.fails > 0 or not ok) then
+          local dumped, err = pcall(E.dump, child, case, not ok and { "post_case hook: " .. tostring(hook_err) } or nil)
+          if not dumped then
+            MiniTest.add_note("e2e: cannot dump the artifacts: " .. tostring(err))
+          end
+        end
+        child.stop()
+        if not ok then
+          error(hook_err, 0)
+        end
+      end,
+      post_once = function()
+        local ok, hook_err = true, nil
+        if hooks.post_once then
+          ok, hook_err = pcall(hooks.post_once)
+        end
+        child.stop()
+        if not ok then
+          error(hook_err, 0)
+        end
+      end,
+    },
+  })
+  return set, child
+end
+
+return E
