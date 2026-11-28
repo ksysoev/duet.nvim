@@ -767,6 +767,8 @@ local SPLIT_FROM = { right = "leftabove vnew", left = "rightbelow vnew", bottom 
 ---@class duet.links.Undo what target_window() changed, for when the file does not open
 ---@field win integer the window that was current
 ---@field created? integer the split it opened
+---@field split_from? integer the window it split, when the split failed: the one `win`
+---was, or the code window behind a floating terminal it hid
 ---@field hidden? duet.Session the floating terminal it hid
 ---@field buf? integer the empty buffer the split opened with; a failed `:edit` may
 ---have named it, and a failed split may not show it
@@ -961,6 +963,7 @@ local function target_window(abs, exclude)
       undo.created = w
     end
   end
+  undo.split_from = cur
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     if not bufs[b] and is_blank(b) then
       undo.buf = b
@@ -976,8 +979,9 @@ local function restore_layout(undo)
     -- Not closed while current: Neovim would enter another window, and a failing
     -- BufLeave or WinLeave would stop it. The window it was split from may show the same
     -- buffer, so going back there first may run no autocommand.
-    if vim.api.nvim_get_current_win() == undo.created and vim.api.nvim_win_is_valid(undo.win) then
-      pcall(vim.api.nvim_set_current_win, undo.win)
+    local from = undo.split_from
+    if vim.api.nvim_get_current_win() == undo.created and from and vim.api.nvim_win_is_valid(from) then
+      pcall(vim.api.nvim_set_current_win, from)
     end
     pcall(vim.api.nvim_win_close, undo.created, true)
   end

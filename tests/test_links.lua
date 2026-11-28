@@ -1680,6 +1680,11 @@ T["terminal"]["a split that fails in an autocommand leaves the layout as it was"
   -- autocommand stops.
   if layout == "split" then
     eq(child.lua_get("where().terminal"), true)
+  else
+    eq(
+      child.lua_get("vim.api.nvim_get_current_win() == ... or vim.api.nvim_get_current_win() == s:window()", { pinned }),
+      true
+    )
   end
   eq(rel(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { pinned })), "b.lua")
   eq(child.lua_get("#_G.notes"), 1)
