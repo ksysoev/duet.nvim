@@ -39,9 +39,9 @@ local FILETYPE = "duet_terminal"
 -- is_ready and read_input see at least. They see the terminal's screen down to its last
 -- non-blank row, or the last READY_LINES lines ending there if those reach higher (also for a
 -- terminal started hidden where no float could be opened, see call_hidden()), and no lines
--- while the screen is blank. The live input box is on the screen, however tall typed input
--- makes it; reading no higher keeps old boxes in the scrollback, which could pass for ready
--- while a dialog is open, out of view.
+-- while a screen of known height is blank. The live input box is on the screen, however tall
+-- typed input makes it; reading no higher keeps old boxes in the scrollback, which could pass
+-- for ready while a dialog is open, out of view.
 local READY_POLL_MS = 50
 local READY_LINES = 50
 
@@ -1354,7 +1354,7 @@ end
 
 ---The terminal's lines the adapter's is_ready and read_input see: its screen down to the
 ---last non-blank row, or the last READY_LINES non-blank lines if they reach higher; none
----while the screen is blank (see M.last_lines).
+---while the screen is blank and its height known (see M.last_lines).
 ---@param self duet.Session
 ---@return string[]
 local function ready_lines(self)
