@@ -192,6 +192,20 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - Use `mini.test`, bootstrapped by `tests/minimal_init.lua`. Run with `mise run test` (uses `nvim` on `PATH`, or
   `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal). CI runs Neovim stable,
   nightly and the minimum supported 0.11 on Linux and macOS.
+- **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
+  instead of defining their own:
+  - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
+    dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
+    stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG
+    dirs too (not HOME).
+  - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
+    is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
+  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, is_ready?, read_input? }` registers a
+    fake adapter (in the child). Only `test_agents.lua`, whose subject is the registry, registers adapters itself.
+  - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
+    clicks text in the terminal of the child's `_G.s` session.
+  - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
+    `h.timeout(ms)` for other waits that should scale.
 - Use **table-driven tests** for pure logic (parsers, formatters, protocol, launch plans, `cursor_location`). Name each
   case.
 - Git-dependent tests create temporary repos with fixtures. Never touch the developer's real repo.

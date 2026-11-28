@@ -3,46 +3,22 @@ local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
 local child = h.new_child()
-local run_dir_env
 
--- Start a child with its own stdpath("run"), a notify recorder and a fake adapter.
+-- Start a child with its own stdpaths, a notify recorder and a fake adapter.
 local function start()
-  run_dir_env = h.tmp_dir()
-  local saved = vim.env.XDG_RUNTIME_DIR
-  vim.env.XDG_RUNTIME_DIR = run_dir_env
-  child.restart({ "-u", "tests/minimal_init.lua" })
-  vim.env.XDG_RUNTIME_DIR = saved
+  child.setup()
   -- Wide enough for the default 80-column panel next to a code window.
   child.o.columns, child.o.lines = 200, 50
   child.lua([[
-    _G.notes = {}
-    vim.notify = function(msg, level)
-      table.insert(_G.notes, { msg = msg, level = level })
-    end
     -- Register a fake adapter. `files` are names inside the run dir, or absolute paths.
     _G.fake = function(name, cmd, files, opts)
-      require("duet.agents").register({
-        name = name,
-        cmd = cmd,
-        capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-        launch = function(self, spec)
-          local list = {}
-          for _, f in ipairs(files or {}) do
-            local path = vim.startswith(f, "/") and f or vim.fs.joinpath(spec.run_dir, f)
-            list[#list + 1] = { path = path, content = "content of " .. f }
-          end
-          return { argv = vim.deepcopy(self.cmd), env = { FAKE = "1" }, files = list }
-        end,
-      })
+      h.fake_agent({ name = name, cmd = cmd, files = files, env = { FAKE = "1" } })
       require("duet").setup(vim.tbl_deep_extend("force", { agent = name }, opts or {}))
     end
     _G.T = require("duet.terminal")
-    _G.wait = function(fn, ms)
-      return vim.wait(ms or 3000, fn, 10)
-    end
     -- The terminal's text with lines joined, so wrapped output reads as one line.
     _G.text = function(id)
-      return table.concat(vim.api.nvim_buf_get_lines(T.get(id).buf, 0, -1, false), "")
+      return h.terminal_text(T.get(id).buf)
     end
     _G.running = function(job)
       return vim.fn.jobwait({ job }, 0)[1] == -1
@@ -160,9 +136,7 @@ T["session"]["starts a server when Neovim has none"] = function()
     "vim.opt.rtp:prepend(vim.fn.getcwd())",
     "for _, addr in ipairs(vim.fn.serverlist()) do vim.fn.serverstop(addr) end",
     "local before = vim.v.servername",
-    "require('duet.agents').register({ name = 'fake', cmd = { 'sh', '-c', 'echo \"<NVIM=$NVIM>\"; cat' },",
-    "  capabilities = { mcp = false, plan_hook = false, system_prompt = false },",
-    "  launch = function(self) return { argv = self.cmd, env = {}, files = {} } end })",
+    "dofile('tests/helpers.lua').fake_agent({ script = 'echo \"<NVIM=$NVIM>\"; cat' })",
     "local s = assert(require('duet.terminal').open('fake'))",
     "local line",
     "vim.wait(3000, function()",
@@ -172,7 +146,7 @@ T["session"]["starts a server when Neovim has none"] = function()
     "vim.fn.writefile({ before, vim.v.servername, line or '' }, " .. vim.inspect(out_file) .. ")",
     "require('duet.terminal').stop_all()",
   }, script)
-  h.run({ vim.v.progpath, "--headless", "--clean", "-l", script })
+  h.run({ vim.v.progpath, "--headless", "--clean", "-l", script }, nil, h.isolated_env(h.short_tmp_dir()))
   local out = vim.fn.readfile(out_file)
   eq(out[1], "")
   eq(out[2] ~= "", true)
@@ -614,11 +588,7 @@ end
 
 T["session"]["reports an adapter whose launch throws"] = function()
   child.lua([[
-    require("duet.agents").register({
-      name = "broken", cmd = { "sh" },
-      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-      launch = function() error("boom") end,
-    })
+    h.fake_agent({ name = "broken", cmd = { "sh" }, launch = function() error("boom") end })
   ]])
   local result = child.lua("return { T.open('broken') }")
   eq(result[1], vim.NIL)
@@ -808,28 +778,24 @@ end
 T["session"][":qa quits with an agent running"] = function()
   -- E947 would refuse :qa while a terminal job runs; check that it doesn't, and that
   -- VimLeavePre cleans up, on every Neovim version CI runs.
-  local run = h.tmp_dir()
+  local run = h.short_tmp_dir()
   local marker = vim.fs.joinpath(h.tmp_dir(), "not-quit")
   local script = vim.fs.joinpath(h.tmp_dir(), "script.lua")
   vim.fn.writefile({
     "vim.opt.rtp:prepend(vim.fn.getcwd())",
-    "require('duet.agents').register({ name = 'fake', cmd = { 'sh', '-c', 'cat' },",
-    "  capabilities = { mcp = false, plan_hook = false, system_prompt = false },",
-    "  launch = function(self, spec)",
-    "    return { argv = self.cmd, env = {}, files = { { path = spec.run_dir .. '/f', content = 'x' } } }",
-    "  end })",
+    "dofile('tests/helpers.lua').fake_agent({ cmd = { 'sh', '-c', 'cat' }, files = { 'f' } })",
     "local s = assert(require('duet.terminal').open('fake'))",
     "assert(vim.uv.fs_stat(s.run_dir .. '/f'))",
     "s:hide()",
     "vim.cmd('qa')",
     "vim.fn.writefile({}, " .. vim.inspect(marker) .. ")",
   }, script)
-  local saved = vim.env.XDG_RUNTIME_DIR
-  vim.env.XDG_RUNTIME_DIR = run
-  local result = vim.system({ vim.v.progpath, "--headless", "--clean", "-l", script }, { text = true }):wait(10000)
-  vim.env.XDG_RUNTIME_DIR = saved
+  local env = h.isolated_env(run)
+  local result = vim
+    .system({ vim.v.progpath, "--headless", "--clean", "-l", script }, { env = env, text = true })
+    :wait(10000)
   eq({ result.code, vim.uv.fs_stat(marker) == nil }, { 0, true })
-  eq(vim.fn.glob(vim.fs.joinpath(run, "**", "duet", "*"), true, true), {})
+  eq(vim.fn.glob(vim.fs.joinpath(env.XDG_RUNTIME_DIR, "**", "duet", "*"), true, true), {})
 end
 
 T["session"]["glob characters in argv leave other buffers alone"] = function()
@@ -930,13 +896,9 @@ local function tall_output(opts, rows, script)
       table.insert(_G.got, #lines)
       return vim.tbl_contains(lines, "TOP") and "TOP" or nil
     end
-    require("duet.agents").register({
+    h.fake_agent({
       name = "tall",
       cmd = { "sh", "-c", script .. "; echo END; exec cat" },
-      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-      launch = function(self)
-        return { argv = vim.deepcopy(self.cmd), env = {}, files = {} }
-      end,
       is_ready = function(_, lines)
         return top(lines) ~= nil
       end,

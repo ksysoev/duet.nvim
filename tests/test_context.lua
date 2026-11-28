@@ -798,12 +798,7 @@ C["paths are relative to the session the text goes to"] = function()
   child.lua(
     [[
     local other = ...
-    require("duet.agents").register({
-      name = "fake",
-      cmd = { "sh", "-c", "sleep 30" },
-      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-      launch = function(self) return { argv = vim.deepcopy(self.cmd), env = {}, files = {} } end,
-    })
+    h.fake_agent({ script = "sleep 30" })
     require("duet").setup({ agent = "fake" })
     _G.session = assert(require("duet.terminal").ensure(nil, { show = true }))
     -- Another project in a window of its own, with the agent's terminal still shown.
@@ -841,12 +836,7 @@ end
 
 C["uses the agent asked for"] = function()
   child.lua([[
-    require("duet.agents").register({
-      name = "other",
-      cmd = { "true" },
-      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-      launch = function() return { argv = { "true" }, env = {}, files = {} } end,
-    })
+    h.fake_agent({ name = "other", cmd = { "true" } })
     _G.ctx = require("duet.context").capture({ agent = "other" })
   ]])
   eq(ctx().agent, "other")

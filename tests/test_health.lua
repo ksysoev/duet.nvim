@@ -37,7 +37,7 @@ T["reports config problems"] = MiniTest.new_set({
 })
 
 T["reports config problems"]["%s"] = function(_, opts, expected)
-  child.lua("vim.notify = function() end; require('duet').setup(" .. opts .. ")")
+  child.lua("require('duet').setup(" .. opts .. ")")
   eq(has(checkhealth(), expected), true)
 end
 
@@ -121,7 +121,7 @@ local function fake_bin(output, code)
 end
 
 local function setup_child(opts)
-  child.lua("vim.notify = function() end; require('duet').setup(...)", { opts })
+  child.lua("require('duet').setup(...)", { opts })
 end
 
 T["agents"]["reports a missing binary as an error"] = function()
@@ -178,7 +178,7 @@ end
 
 T["agents"]["lists features a registered agent lacks"] = function()
   child.lua([[
-    require("duet.agents").register({
+    h.fake_agent({
       name = "basic",
       cmd = { "sh" },
       capabilities = { mcp = false, plan_hook = false, system_prompt = true },
