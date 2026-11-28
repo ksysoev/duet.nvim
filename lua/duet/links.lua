@@ -1038,11 +1038,11 @@ local function open_in_window(abs, jump, exclude)
   })
   -- The jump from where the window was, added once `:edit` leaves its buffer: past the
   -- checks that fail without leaving it (e.g. the 'autowriteall' write), where `:edit`
-  -- would add it (see `keepjumps` below) and no API takes one entry out again.
+  -- would add it (see `keepjumps` below) and no API takes one entry out again. Not
+  -- `once`: another window may leave the buffer first, in an autocommand.
   vim.api.nvim_create_autocmd("BufLeave", {
     group = group,
     buffer = buf,
-    once = true,
     callback = function()
       if vim.api.nvim_get_current_win() == win then
         vim.cmd("normal! m'")
