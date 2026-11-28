@@ -76,7 +76,7 @@ jobs:
           path: .tests
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
-      - run: mise run test:e2e
+      - run: for i in $(seq 20); do echo "run $i"; mise run test:e2e || exit 1; done
         env:
           DUET_E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
       # What each failed case saw: screen, terminal buffers, duet.log (see tests/e2e/helpers.lua).
