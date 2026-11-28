@@ -431,28 +431,14 @@ local function start()
     ["b.lua"] = "b\n",
     ["c.lua"] = "c\n",
   })
-  child.restart({ "-u", "tests/minimal_init.lua" })
+  child.setup()
   child.o.columns, child.o.lines = 200, 50
   child.fn.chdir(root)
   child.lua([[
-    _G.notes = {}
-    vim.notify = function(msg, level)
-      table.insert(_G.notes, { msg = msg, level = level })
-    end
     _G.T = require("duet.terminal")
     _G.L = require("duet.links")
-    _G.wait = function(fn, ms)
-      return vim.wait(ms or 3000, fn, 10)
-    end
     _G.agent = function(script, opts)
-      require("duet.agents").register({
-        name = "fake",
-        cmd = { "sh", "-c", script .. "; cat" },
-        capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-        launch = function(self)
-          return { argv = vim.deepcopy(self.cmd), env = {}, files = {} }
-        end,
-      })
+      h.fake_agent({ script = script .. "; cat" })
       local base = { agent = "fake", terminal = { auto_insert = false } }
       require("duet").setup(vim.tbl_deep_extend("force", base, opts or {}))
       _G.s = assert(T.open())
@@ -1742,95 +1728,13 @@ end
 -- printf commands that turn on mouse tracking (SGR), as TUIs such as Claude Code do.
 local TRACK = "printf '\\033[?1000h\\033[?1006h'; "
 
----Wait for `needle` in the terminal and click it with `key` (e.g. "<C-LeftMouse>").
+---Wait for `needle` in the terminal and click it with `key` (see `h.click`).
 ---@param needle string
 ---@param key? string default "<C-LeftMouse>"
 ---@param offset? integer cells after the start of `needle`
 ---@param rest? string keys sent after the press at the same place, e.g. "<C-LeftDrag>"
 local function click(needle, key, offset, rest)
-  -- Where `needle` is on the screen, as {row, col} for nvim_input() (0-based). Taken
-  -- again for each probe: a float laid out again after it opened has moved.
-  child.lua([[_G.locate = function(needle, offset)
-      local row
-      wait(function()
-        row = vim.iter(ipairs(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false))):find(function(_, line)
-          return line:find(needle, 1, true) ~= nil
-        end)
-        return row ~= nil
-      end)
-      assert(row, "not in the terminal: " .. needle)
-      local col = vim.api.nvim_buf_get_lines(s.buf, row - 1, row, false)[1]:find(needle, 1, true)
-      local pos = vim.fn.screenpos(s:window(), row, col)
-      return { pos.row - 1, pos.col - 1 + offset }
-    end]])
-  local pos
-  -- A click lands in a window only once the screen shows it: until then it goes to the
-  -- window below (a new floating terminal), which a slow runner can be clicking. Probe
-  -- with a button no test uses until a probe lands in the terminal's window.
-  -- A probe that misses can leave Terminal mode or focus another window: put both back
-  -- before the next one, as they were before probing.
-  child.lua([[
-    _G.probed = nil
-    _G.modes = {}
-    _G.probe_from = { win = vim.api.nvim_get_current_win(), terminal = vim.api.nvim_get_mode().mode == "t" }
-    _G.probe_au = vim.api.nvim_create_autocmd("ModeChanged", {
-      callback = function()
-        table.insert(_G.modes, vim.v.event.old_mode .. ">" .. vim.v.event.new_mode)
-      end,
-    })
-    vim.keymap.set({ "t", "n" }, "<X1Mouse>", function()
-      _G.probed = vim.fn.getmousepos().winid
-    end, { buffer = s.buf })
-    _G.unprobe = function()
-      _G.probed = nil
-      local mode = vim.api.nvim_get_mode().mode
-      if mode ~= "n" and mode ~= "t" then
-        vim.api.nvim_feedkeys(vim.keycode("<C-\\><C-N>"), "nx", false)
-      end
-      if vim.api.nvim_win_is_valid(_G.probe_from.win) then
-        vim.api.nvim_set_current_win(_G.probe_from.win)
-      end
-      if _G.probe_from.terminal and vim.api.nvim_get_mode().mode ~= "t" then
-        vim.cmd.startinsert()
-        wait(function() return vim.api.nvim_get_mode().mode == "t" end, 500)
-      end
-    end
-  ]])
-  local landed = false
-  for _ = 1, 100 do
-    pos = child.lua_get("_G.locate(...)", { needle, offset or 0 })
-    child.api.nvim_input(("<X1Mouse><%d,%d>"):format(pos[2], pos[1]))
-    if child.lua_get("wait(function() return _G.probed ~= nil end, 100) and _G.probed == s:window()") then
-      landed = true
-      break
-    end
-    child.lua("_G.unprobe(); vim.wait(20)")
-  end
-  child.lua("vim.keymap.del({ 't', 'n' }, '<X1Mouse>', { buffer = s.buf }); vim.api.nvim_del_autocmd(_G.probe_au)")
-  if not landed then
-    -- What the probes saw, for a runner where they never land.
-    landed = child.lua_get(
-      [[vim.inspect({
-        pos = ...,
-        win = s:window(),
-        config = s:window() and vim.api.nvim_win_get_config(s:window()),
-        mode = vim.api.nvim_get_mode().mode,
-        modes = _G.modes,
-        current = vim.api.nvim_get_current_win(),
-        mouse = vim.o.mouse,
-        wins = vim.api.nvim_tabpage_list_wins(0),
-        probed = _G.probed,
-      })]],
-      { pos }
-    )
-  end
-  eq({ needle, landed }, { needle, true })
-  local keys = vim.iter({ key or "<C-LeftMouse>", rest and vim.split(rest, " ") or nil }):flatten():totable()
-  for _, k in ipairs(keys) do
-    child.api.nvim_input(("%s<%d,%d>"):format(k, pos[2], pos[1]))
-  end
-  -- Time for a click that should do nothing to do something; others are waited for.
-  vim.uv.sleep(50)
+  h.click(child, needle, key, offset, rest)
 end
 
 -- Enter Terminal mode in the agent's terminal.

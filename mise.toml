@@ -15,7 +15,18 @@ run = "${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c
 [tasks.test]
 description = "Run the mini.test suite headless"
 depends = ["deps"]
-run = '${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c "lua MiniTest.run()"'
+# The runner gets its own XDG dirs, so in-process tests leave the real stdpath()s alone
+# (child Neovims are isolated by tests/helpers.lua).
+run = '''
+dir=$(mktemp -d)
+mkdir -m 700 "$dir/run"
+code=0
+XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" XDG_STATE_HOME="$dir/state" \
+  XDG_CACHE_HOME="$dir/cache" XDG_RUNTIME_DIR="$dir/run" \
+  ${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c "lua MiniTest.run()" || code=$?
+rm -rf "$dir"
+exit $code
+'''
 
 [tasks.lint]
 description = "Check formatting (StyLua) and lint (selene)"

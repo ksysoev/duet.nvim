@@ -1,21 +1,110 @@
--- Shared test helpers. Require with `local h = dofile("tests/helpers.lua")`.
-
-local MiniTest = require("mini.test")
+-- Shared test helpers. Load with `local h = dofile("tests/helpers.lua")`.
+--
+-- The same file serves both processes: the test runner, and every child Neovim made by
+-- `H.new_child()`, which loads it as `_G.h` when it starts. Child-side fixtures (the
+-- notify recorder, `wait`, fake agents, terminal text) are called there as `h.*`.
+-- mini.test is required lazily, so a plain `nvim -l` process can load this file too.
 
 local H = {}
 
----Replace vim.notify with a recorder.
+---Default wait timeout in milliseconds, before scaling.
+H.TIMEOUT = 3000
+
+---A timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (a number, default 1), for slow runners.
+---@param ms? integer default `H.TIMEOUT`
+---@return integer
+function H.timeout(ms)
+  local scale = tonumber(vim.env.DUET_TEST_TIMEOUT_SCALE) or 1
+  return math.floor((ms or H.TIMEOUT) * scale)
+end
+
+---A vim.notify replacement that appends `{ msg, level }` to `list`.
+---@param list { msg: string, level: integer }[]
+---@return fun(msg: string, level?: integer)
+local function recorder(list)
+  return function(msg, level)
+    table.insert(list, { msg = msg, level = level })
+  end
+end
+
+---Replace vim.notify with a recorder (in-process tests).
 ---@return { messages: { msg: string, level: integer }[], restore: fun() }
 function H.capture_notify()
   local original = vim.notify
   local capture = { messages = {} }
-  vim.notify = function(msg, level)
-    table.insert(capture.messages, { msg = msg, level = level })
-  end
+  vim.notify = recorder(capture.messages)
   function capture.restore()
     vim.notify = original
   end
   return capture
+end
+
+---Replace vim.notify with a recorder into `_G.notes` (in a child; its bootstrap calls this).
+-- selene: allow(global_usage)
+function H.record_notify()
+  _G.notes = {}
+  vim.notify = recorder(_G.notes)
+end
+
+---Wait until `fn` returns true, for at most `ms` (scaled, see `H.timeout`).
+---@param fn fun(): any
+---@param ms? integer default `H.TIMEOUT`
+---@return boolean ok, integer? code as vim.wait() returns them
+function H.wait(fn, ms)
+  return vim.wait(H.timeout(ms), fn, 10)
+end
+
+---@class duet.test.FakeAgent
+---@field name? string default "fake"
+---@field cmd? string[] argv; or use `script`
+---@field script? string run as `{ "sh", "-c", script }` when `cmd` is not set
+---@field env? table<string, string> launch env, default {}
+---@field files? string[] files the launch plan writes: names in the run dir, or absolute paths;
+---  each holds "content of <name>"
+---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean } default all false
+---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
+---@field is_ready? fun(self: duet.Agent, lines: string[]): boolean
+---@field read_input? fun(self: duet.Agent, lines: string[]): string|nil
+
+---Register a fake agent adapter. Its default launch runs `cmd` with `env` and writes `files`.
+---@param spec duet.test.FakeAgent
+function H.fake_agent(spec)
+  local files = spec.files or {}
+  local env = spec.env or {}
+  require("duet.agents").register({
+    name = spec.name or "fake",
+    cmd = spec.cmd or { "sh", "-c", spec.script },
+    capabilities = spec.capabilities or { mcp = false, plan_hook = false, system_prompt = false },
+    launch = spec.launch or function(self, launch_spec)
+      local list = {}
+      for _, f in ipairs(files) do
+        local path = vim.startswith(f, "/") and f or vim.fs.joinpath(launch_spec.run_dir, f)
+        list[#list + 1] = { path = path, content = "content of " .. f }
+      end
+      return { argv = vim.deepcopy(self.cmd), env = vim.deepcopy(env), files = list }
+    end,
+    is_ready = spec.is_ready,
+    read_input = spec.read_input,
+  })
+end
+
+---A terminal buffer's text with its lines joined, so wrapped output reads as one line.
+---@param buf integer
+---@return string
+function H.terminal_text(buf)
+  return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "")
+end
+
+---Wait until a terminal buffer's text (see `H.terminal_text`) contains `needle`.
+---@param buf integer
+---@param needle string
+---@param ms? integer default `H.TIMEOUT`
+---@return boolean found
+function H.wait_for_text(buf, needle, ms)
+  local found = H.wait(function()
+    return H.terminal_text(buf):find(needle, 1, true) ~= nil
+  end, ms)
+  return found
 end
 
 ---Unload all duet modules so the next require starts from a clean state.
@@ -35,12 +124,32 @@ function H.tmp_dir()
   return vim.uv.fs_realpath(dir) or dir
 end
 
+---Environment that keeps a Neovim process away from the developer's real stdpaths and HOME:
+---HOME and every XDG base dir point at a new directory under `dir`, created here.
+---@param dir string
+---@return table<string, string> env
+function H.isolated_env(dir)
+  local env = {
+    HOME = dir .. "/home",
+    XDG_CONFIG_HOME = dir .. "/config",
+    XDG_DATA_HOME = dir .. "/data",
+    XDG_STATE_HOME = dir .. "/state",
+    XDG_CACHE_HOME = dir .. "/cache",
+    XDG_RUNTIME_DIR = dir .. "/run",
+  }
+  for key, path in pairs(env) do
+    vim.fn.mkdir(path, "p", tonumber(key == "XDG_RUNTIME_DIR" and "700" or "755", 8))
+  end
+  return env
+end
+
 ---Run a command synchronously (tests only) and fail the test on a non-zero exit.
 ---@param cmd string[]
 ---@param cwd? string
+---@param env? table<string, string> added to this process's environment
 ---@return string stdout
-function H.run(cmd, cwd)
-  local result = vim.system(cmd, { cwd = cwd, text = true }):wait()
+function H.run(cmd, cwd, env)
+  local result = vim.system(cmd, { cwd = cwd, env = env, text = true }):wait()
   if result.code ~= 0 then
     error(("command failed (%d): %s\n%s"):format(result.code, table.concat(cmd, " "), result.stderr or ""))
   end
@@ -65,17 +174,42 @@ function H.tmp_git_repo(files)
   return root
 end
 
----Create a child Neovim and start it with the test init.
+-- Runs in each child right after it starts.
+local BOOTSTRAP = [[
+  _G.h = dofile("tests/helpers.lua")
+  h.record_notify()
+  _G.wait = h.wait
+]]
+
+---Create a child Neovim. Every child of the suite is made here.
+---
+---`child.setup()` (re)starts it with the test init, in an isolated environment (see
+---`H.isolated_env`) under a fresh per-case directory, `child.home`, overlaid by `env`. The
+---child then has `_G.h` (this file), a notify recorder into `_G.notes` and `_G.wait`.
+---`child.stop()` also removes `child.home`.
 ---@param env? table<string, string> environment variables for the child process
 ---@return table child MiniTest child Neovim
 function H.new_child(env)
-  local child = MiniTest.new_child_neovim()
-  local start = child.restart
-  ---Restart the child with the test init and `env`.
+  local child = require("mini.test").new_child_neovim()
+  local start, stop = child.start, child.stop
+
+  ---Stop the child and remove its directory.
+  function child.stop()
+    stop()
+    if child.home then
+      vim.fn.delete(child.home, "rf")
+      child.home = nil
+    end
+  end
+
+  ---Restart the child with the test init, a fresh directory and `env`.
   function child.setup()
+    child.stop()
+    child.home = H.tmp_dir()
+    local child_env = vim.tbl_extend("force", H.isolated_env(child.home), env or {})
     -- The child inherits this process's environment, so set it around the start.
     local saved = {}
-    for key, value in pairs(env or {}) do
+    for key, value in pairs(child_env) do
       saved[key] = vim.env[key] or false
       vim.env[key] = value
     end
@@ -83,8 +217,103 @@ function H.new_child(env)
     for key, value in pairs(saved) do
       vim.env[key] = value or nil
     end
+    child.lua(BOOTSTRAP)
   end
+
   return child
+end
+
+---Wait for `needle` in the terminal of the child's `_G.s` session and click it with `key`.
+---@param child table MiniTest child Neovim, with the session in `_G.s`
+---@param needle string
+---@param key? string default "<C-LeftMouse>"
+---@param offset? integer cells after the start of `needle`
+---@param rest? string keys sent after the press at the same place, e.g. "<C-LeftDrag>"
+function H.click(child, needle, key, offset, rest)
+  local eq = require("mini.test").expect.equality
+  -- Where `needle` is on the screen, as {row, col} for nvim_input() (0-based). Taken
+  -- again for each probe: a float laid out again after it opened has moved.
+  child.lua([[_G.locate = function(needle, offset)
+      local row
+      wait(function()
+        row = vim.iter(ipairs(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false))):find(function(_, line)
+          return line:find(needle, 1, true) ~= nil
+        end)
+        return row ~= nil
+      end)
+      assert(row, "not in the terminal: " .. needle)
+      local col = vim.api.nvim_buf_get_lines(s.buf, row - 1, row, false)[1]:find(needle, 1, true)
+      local pos = vim.fn.screenpos(s:window(), row, col)
+      return { pos.row - 1, pos.col - 1 + offset }
+    end]])
+  local pos
+  -- A click lands in a window only once the screen shows it: until then it goes to the
+  -- window below (a new floating terminal), which a slow runner can be clicking. Probe
+  -- with a button no test uses until a probe lands in the terminal's window.
+  -- A probe that misses can leave Terminal mode or focus another window: put both back
+  -- before the next one, as they were before probing.
+  child.lua([[
+    _G.probed = nil
+    _G.modes = {}
+    _G.probe_from = { win = vim.api.nvim_get_current_win(), terminal = vim.api.nvim_get_mode().mode == "t" }
+    _G.probe_au = vim.api.nvim_create_autocmd("ModeChanged", {
+      callback = function()
+        table.insert(_G.modes, vim.v.event.old_mode .. ">" .. vim.v.event.new_mode)
+      end,
+    })
+    vim.keymap.set({ "t", "n" }, "<X1Mouse>", function()
+      _G.probed = vim.fn.getmousepos().winid
+    end, { buffer = s.buf })
+    _G.unprobe = function()
+      _G.probed = nil
+      local mode = vim.api.nvim_get_mode().mode
+      if mode ~= "n" and mode ~= "t" then
+        vim.api.nvim_feedkeys(vim.keycode("<C-\\><C-N>"), "nx", false)
+      end
+      if vim.api.nvim_win_is_valid(_G.probe_from.win) then
+        vim.api.nvim_set_current_win(_G.probe_from.win)
+      end
+      if _G.probe_from.terminal and vim.api.nvim_get_mode().mode ~= "t" then
+        vim.cmd.startinsert()
+        wait(function() return vim.api.nvim_get_mode().mode == "t" end, 500)
+      end
+    end
+  ]])
+  local landed = false
+  for _ = 1, 100 do
+    pos = child.lua_get("_G.locate(...)", { needle, offset or 0 })
+    child.api.nvim_input(("<X1Mouse><%d,%d>"):format(pos[2], pos[1]))
+    if child.lua_get("wait(function() return _G.probed ~= nil end, 100) and _G.probed == s:window()") then
+      landed = true
+      break
+    end
+    child.lua("_G.unprobe(); vim.wait(20)")
+  end
+  child.lua("vim.keymap.del({ 't', 'n' }, '<X1Mouse>', { buffer = s.buf }); vim.api.nvim_del_autocmd(_G.probe_au)")
+  if not landed then
+    -- What the probes saw, for a runner where they never land.
+    landed = child.lua_get(
+      [[vim.inspect({
+        pos = ...,
+        win = s:window(),
+        config = s:window() and vim.api.nvim_win_get_config(s:window()),
+        mode = vim.api.nvim_get_mode().mode,
+        modes = _G.modes,
+        current = vim.api.nvim_get_current_win(),
+        mouse = vim.o.mouse,
+        wins = vim.api.nvim_tabpage_list_wins(0),
+        probed = _G.probed,
+      })]],
+      { pos }
+    )
+  end
+  eq({ needle, landed }, { needle, true })
+  local keys = vim.iter({ key or "<C-LeftMouse>", rest and vim.split(rest, " ") or nil }):flatten():totable()
+  for _, k in ipairs(keys) do
+    child.api.nvim_input(("%s<%d,%d>"):format(k, pos[2], pos[1]))
+  end
+  -- Time for a click that should do nothing to do something; others are waited for.
+  vim.uv.sleep(50)
 end
 
 return H

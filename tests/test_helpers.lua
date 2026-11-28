@@ -1,0 +1,222 @@
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+local T = MiniTest.new_set()
+
+-- Isolated children -------------------------------------------------------------
+
+T["new_child()"] = MiniTest.new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })
+
+---@param path string
+---@return string
+local function real(path)
+  return vim.uv.fs_realpath(path) or path
+end
+
+T["new_child()"]["puts stdpath() under the case dir"] = MiniTest.new_set({
+  parametrize = { { "run" }, { "log" }, { "state" }, { "data" }, { "cache" }, { "config" } },
+})
+
+T["new_child()"]["puts stdpath() under the case dir"]["%s"] = function(name)
+  local path = child.lua_get("vim.fn.stdpath(...)", { name })
+  eq(vim.startswith(real(path), real(child.home) .. "/"), true)
+end
+
+T["new_child()"]["puts HOME under the case dir"] = MiniTest.new_set({
+  parametrize = { { "$HOME", "vim.env.HOME" }, { "~", "vim.fn.expand('~')" } },
+})
+
+T["new_child()"]["puts HOME under the case dir"]["%s"] = function(_, expr)
+  local path = child.lua_get(expr)
+  eq(vim.startswith(real(path), real(child.home) .. "/"), true)
+end
+
+T["new_child()"]["leaves this process's environment as it was"] = function()
+  local before = vim.fn.environ()
+  child.setup()
+  eq(vim.fn.environ(), before)
+end
+
+T["new_child()"]["gives each setup a new dir and removes the old one"] = function()
+  local first = child.home
+  child.setup()
+  eq(first ~= child.home, true)
+  eq(vim.uv.fs_stat(first), nil)
+  eq(vim.uv.fs_stat(child.home) ~= nil, true)
+end
+
+T["new_child()"]["removes the case dir on stop"] = function()
+  local dir = child.home
+  child.stop()
+  eq({ vim.uv.fs_stat(dir), child.home }, { nil, nil })
+end
+
+T["new_child()"]["lets env override the isolated paths"] = function()
+  local state = h.tmp_dir()
+  local other = h.new_child({ XDG_STATE_HOME = state })
+  other.setup()
+  local log = other.lua_get("vim.fn.stdpath('log')")
+  other.stop()
+  eq(vim.startswith(real(log), state .. "/"), true)
+end
+
+T["new_child()"]["bootstraps the child-side helpers"] = function()
+  child.lua("vim.notify('hello', vim.log.levels.WARN)")
+  eq(child.lua_get("_G.notes"), { { msg = "hello", level = vim.log.levels.WARN } })
+  eq(child.lua_get("_G.wait == h.wait"), true)
+end
+
+-- Child-side fixtures -----------------------------------------------------------
+
+T["fake_agent()"] = MiniTest.new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })
+
+local fake_cases = {
+  {
+    name = "defaults",
+    spec = { script = "cat" },
+    want = {
+      name = "fake",
+      cmd = { "sh", "-c", "cat" },
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
+      plan = { argv = { "sh", "-c", "cat" }, env = {}, files = {} },
+    },
+  },
+  {
+    name = "cmd, env and files",
+    spec = { name = "other", cmd = { "x", "y" }, env = { A = "1" }, files = { "mcp.json", "/abs/f" } },
+    want = {
+      name = "other",
+      cmd = { "x", "y" },
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
+      plan = {
+        argv = { "x", "y" },
+        env = { A = "1" },
+        files = {
+          { path = "/run/dir/mcp.json", content = "content of mcp.json" },
+          { path = "/abs/f", content = "content of /abs/f" },
+        },
+      },
+    },
+  },
+  {
+    name = "capabilities",
+    spec = { cmd = { "sh" }, capabilities = { mcp = true, plan_hook = false, system_prompt = true } },
+    want = {
+      name = "fake",
+      cmd = { "sh" },
+      capabilities = { mcp = true, plan_hook = false, system_prompt = true },
+      plan = { argv = { "sh" }, env = {}, files = {} },
+    },
+  },
+}
+
+for _, case in ipairs(fake_cases) do
+  T["fake_agent()"][case.name] = function()
+    local got = child.lua(
+      [[
+      h.fake_agent(...)
+      local agent = require("duet.agents").get(select(1, ...).name or "fake")
+      return {
+        name = agent.name,
+        cmd = agent.cmd,
+        capabilities = agent.capabilities,
+        plan = agent:launch({ cwd = "/", session_id = "1", run_dir = "/run/dir" }),
+      }
+    ]],
+      { case.spec }
+    )
+    eq(got, case.want)
+  end
+end
+
+T["fake_agent()"]["passes launch, is_ready and read_input through"] = function()
+  local got = child.lua([[
+    h.fake_agent({
+      cmd = { "sh" },
+      launch = function() return { argv = { "custom" }, env = {}, files = {} } end,
+      is_ready = function(_, lines) return lines[1] == "ready" end,
+      read_input = function(_, lines) return lines[1] end,
+    })
+    local agent = require("duet.agents").get("fake")
+    return { agent:launch({}).argv, agent:is_ready({ "ready" }), agent:read_input({ "box" }) }
+  ]])
+  eq(got, { { "custom" }, true, "box" })
+end
+
+T["terminal text"] = MiniTest.new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })
+
+T["terminal text"]["joins lines and waits for a needle"] = function()
+  local got = child.lua([[
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "wrapped li", "ne here" })
+    vim.defer_fn(function() vim.api.nvim_buf_set_lines(buf, -1, -1, false, { "late" }) end, 50)
+    return { h.terminal_text(buf), h.wait_for_text(buf, "line here"), h.wait_for_text(buf, "late"),
+      h.wait_for_text(buf, "never", 50) }
+  ]])
+  eq(got, { "wrapped line here", true, true, false })
+end
+
+-- Timeouts ----------------------------------------------------------------------
+
+local timeout_cases = {
+  { name = "default", scale = nil, ms = nil, want = 3000 },
+  { name = "explicit ms", scale = nil, ms = 500, want = 500 },
+  { name = "scaled default", scale = "2", ms = nil, want = 6000 },
+  { name = "scaled ms", scale = "1.5", ms = 100, want = 150 },
+  { name = "not a number", scale = "x", ms = 100, want = 100 },
+}
+
+T["timeout()"] = MiniTest.new_set()
+
+for _, case in ipairs(timeout_cases) do
+  T["timeout()"][case.name] = function()
+    local saved = vim.env.DUET_TEST_TIMEOUT_SCALE
+    vim.env.DUET_TEST_TIMEOUT_SCALE = case.scale
+    local got = h.timeout(case.ms)
+    vim.env.DUET_TEST_TIMEOUT_SCALE = saved
+    eq(got, case.want)
+  end
+end
+
+-- The suite uses the helpers ----------------------------------------------------
+
+---Lines of tests/test_*.lua (except `skip`) that match the Lua pattern `pattern`.
+---@param pattern string
+---@param skip? string file name to leave out
+---@return string[] "file:line: text"
+local function grep_tests(pattern, skip)
+  local hits = {}
+  for _, path in ipairs(vim.fn.glob("tests/test_*.lua", true, true)) do
+    local name = vim.fs.basename(path)
+    if name ~= skip and name ~= "test_helpers.lua" then
+      for i, line in ipairs(vim.fn.readfile(path)) do
+        if line:find(pattern) then
+          hits[#hits + 1] = ("%s:%d: %s"):format(name, i, line)
+        end
+      end
+    end
+  end
+  return hits
+end
+
+local grep_cases = {
+  { name = "every child is made by h.new_child", pattern = "new_child_neovim" },
+  { name = "no child is restarted around h.new_child", pattern = "child%.restart%(" },
+  { name = "no second notify recorder", pattern = "vim%.notify = function" },
+  { name = "no second wait poller", pattern = "_G%.wait = function" },
+  -- test_agents tests the registry itself, in this process.
+  { name = "no inline fake agents", pattern = "agents['\"]%)%.register%(", skip = "test_agents.lua" },
+}
+
+T["suite"] = MiniTest.new_set()
+
+for _, case in ipairs(grep_cases) do
+  T["suite"][case.name] = function()
+    eq(grep_tests(case.pattern, case.skip), {})
+  end
+end
+
+return T

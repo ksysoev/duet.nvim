@@ -1,13 +1,12 @@
 local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local child = MiniTest.new_child_neovim()
+local child = h.new_child()
 
 local T = MiniTest.new_set({
   hooks = {
-    pre_case = function()
-      child.restart({ "-u", "tests/minimal_init.lua" })
-    end,
+    pre_case = child.setup,
     post_once = child.stop,
   },
 })

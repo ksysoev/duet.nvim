@@ -32,27 +32,13 @@ local function start(opts, native)
   child.lua(
     [[
     local opts, root = ...
-    _G.notes = {}
-    vim.notify = function(msg, level)
-      table.insert(_G.notes, { msg = msg, level = level })
-    end
     for _, name in ipairs({ "fake", "other" }) do
-      require("duet.agents").register({
-        name = name,
-        cmd = { "sh", "-c", "cat" },
-        capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-        launch = function(self)
-          return { argv = vim.deepcopy(self.cmd), env = {}, files = {} }
-        end,
-      })
+      h.fake_agent({ name = name, cmd = { "sh", "-c", "cat" } })
     end
     require("duet").setup(vim.tbl_deep_extend("force", { agent = "fake" }, opts))
     _G.W = require("duet.watch")
     _G.T = require("duet.terminal")
     _G.root = root
-    _G.wait = function(fn, ms)
-      return vim.wait(ms or 2000, fn, 10)
-    end
     -- Start a hidden session of `name` (default "fake") or one with another command.
     _G.session = function(name, cmd)
       local agent = assert(require("duet.agents").get(name or "fake"))

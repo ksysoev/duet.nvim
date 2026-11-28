@@ -132,21 +132,13 @@ local out
 local AGENT = [[stty raw -echo; printf 'READY\r\n'; exec cat > "$OUT"]]
 
 local function start()
-  local dir = h.tmp_dir()
-  out = dir .. "/out"
-  local saved = vim.env.XDG_RUNTIME_DIR
-  vim.env.XDG_RUNTIME_DIR = dir
-  child.restart({ "-u", "tests/minimal_init.lua" })
-  vim.env.XDG_RUNTIME_DIR = saved
+  out = h.tmp_dir() .. "/out"
+  child.setup()
   child.o.columns, child.o.lines = 200, 50
   child.lua(
     [[
     _G.out = ...
     P, E = "\27[200~", "\27[201~"
-    _G.notes = {}
-    vim.notify = function(msg, level)
-      table.insert(_G.notes, { msg = msg, level = level })
-    end
     _G.writes = {}
     local chan_send = vim.api.nvim_chan_send
     vim.api.nvim_chan_send = function(chan, data)
@@ -168,13 +160,9 @@ local function start()
     end
     -- Register a fake agent running `script` with $OUT set, and make it the default.
     _G.fake = function(script, opts)
-      require("duet.agents").register({
-        name = "fake",
-        cmd = { "sh", "-c", script },
-        capabilities = { mcp = false, plan_hook = false, system_prompt = false },
-        launch = function(self)
-          return { argv = vim.deepcopy(self.cmd), env = { OUT = _G.out }, files = {} }
-        end,
+      h.fake_agent({
+        script = script,
+        env = { OUT = _G.out },
         is_ready = function(...)
           return _G.ready(...)
         end,
@@ -326,12 +314,7 @@ S["does not wait for an agent without is_ready"] = function()
   fake([[sleep 5]])
   child.lua([[
     local base = require("duet.agents").get("fake")
-    require("duet.agents").register({
-      name = "fake",
-      cmd = base.cmd,
-      capabilities = base.capabilities,
-      launch = base.launch,
-    })
+    h.fake_agent({ cmd = base.cmd, capabilities = base.capabilities, launch = base.launch })
   ]])
   child.lua("_G.send('now')")
   child.lua("vim.wait(1000, function() return #_G.writes >= 1 end, 5)")
@@ -439,8 +422,7 @@ local function with_read_input()
       end
       return nil
     end
-    require("duet.agents").register({
-      name = "fake",
+    h.fake_agent({
       cmd = base.cmd,
       capabilities = base.capabilities,
       launch = base.launch,
