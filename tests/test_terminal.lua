@@ -981,6 +981,17 @@ T["ready lines"]["follow the tallest window showing the terminal"] = function()
   eq(child.lua_get("_G.got[#_G.got]"), 82)
 end
 
+T["ready lines"]["follow the tallest window when the pty can't be read"] = function()
+  child.o.lines = 120
+  tall_output({}, 20)
+  child.lua("vim.uv.fs_open = function() return nil, 'ENOENT: stubbed' end")
+  eq(child.lua_get("s:is_ready()"), false)
+  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 20, 50 })
+  child.lua("vim.cmd('tabnew'); vim.api.nvim_win_set_buf(0, s.buf)")
+  eq(child.lua_get("wait(function() return s:is_ready() end)"), true)
+  eq(child.lua_get("{ s.rows == vim.api.nvim_win_get_height(0), _G.got[#_G.got] }"), { true, 82 })
+end
+
 T["ready lines"]["keep the last screen height while the terminal is hidden"] = function()
   child.o.lines = 120
   tall_output({})
@@ -1045,6 +1056,18 @@ T["ready lines"]["keep a shrunk terminal's height until Neovim resizes it"] = fu
   -- Once Neovim has resized it, the new height counts.
   eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 30 end)"), true)
   eq(child.lua_get("{ s:is_ready(), vim.api.nvim_buf_line_count(s.buf) }"), { true, 30 })
+end
+
+T["ready lines"]["follow resizes no check saw, with the agent idle"] = function()
+  child.o.lines = 120
+  tall_output({}, 100, "echo TOP")
+  child.lua("vim.api.nvim_win_set_height(s:window(), 30)")
+  eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 30 end)"), true)
+  -- Grow and shrink with no readiness check until Neovim has resized the terminal each time.
+  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
+  child.lua("vim.api.nvim_win_set_height(s:window(), 10); vim.wait(300)")
+  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
+  eq(child.lua_get("{ s:is_ready(), s.rows }"), { true, 60 })
 end
 
 T["ready lines"]["keep a grown terminal's height until Neovim resizes it"] = function()
