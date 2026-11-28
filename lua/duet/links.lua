@@ -1020,7 +1020,6 @@ local function open_in_window(abs, jump, exclude)
     bufs[b] = true
   end
   local context = vim.fn.getpos("''")
-  vim.cmd("normal! m'")
   -- 'confirm' would ask to save when 'autowriteall' can't write the buffer: without it
   -- `:edit` fails with E37 and another window is tried (see |duet-links|). No OptionSet.
   local confirm = vim.o.confirm and vim.o.autowriteall and vim.bo[buf].modified
@@ -1030,15 +1029,30 @@ local function open_in_window(abs, jump, exclude)
   -- Whether the swap file's ATTENTION prompt came up: only then may the file be left
   -- unloaded by the user's answer. v:swapchoice is left alone.
   local swapped = false
-  local group = vim.api.nvim_create_augroup("duet.links.swap", { clear = true })
+  local group = vim.api.nvim_create_augroup("duet.links.edit", { clear = true })
   vim.api.nvim_create_autocmd("SwapExists", {
     group = group,
     callback = function()
       swapped = true
     end,
   })
-  -- `keepalt`: a failed `:edit` leaves the alternate file as it was.
-  local ok, edit_err = pcall(vim.cmd.edit, { args = { vim.fn.fnameescape(abs) }, mods = { keepalt = true } })
+  -- The jump from where the window was, added once `:edit` leaves its buffer: past the
+  -- checks that fail without leaving it (e.g. the 'autowriteall' write), where `:edit`
+  -- would add it (see `keepjumps` below) and no API takes one entry out again.
+  vim.api.nvim_create_autocmd("BufLeave", {
+    group = group,
+    buffer = buf,
+    once = true,
+    callback = function()
+      if vim.api.nvim_get_current_win() == win then
+        vim.cmd("normal! m'")
+      end
+    end,
+  })
+  -- `keepalt`: a failed `:edit` leaves the alternate file as it was. `keepjumps`: and the
+  -- jumplist, unless it left the buffer.
+  local ok, edit_err =
+    pcall(vim.cmd.edit, { args = { vim.fn.fnameescape(abs) }, mods = { keepalt = true, keepjumps = true } })
   vim.api.nvim_del_augroup_by_id(group)
   -- Unless an autocommand set it meanwhile.
   if confirm and not vim.o.confirm then

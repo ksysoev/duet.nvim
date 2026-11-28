@@ -878,8 +878,10 @@ on for each one that fails, then in a start screen or a split as below. The
 error is reported only when the last try fails too. An interrupt (CTRL-C, or
 Abort at the swap file's |ATTENTION| prompt) or Quit at that prompt is
 reported at once. A window where the file did not open is left as it was,
-with its '' mark and |alternate-file|, and no buffer is left for the file. A
-window that showed an empty buffer, which |:edit| reuses for the file, gets a
+with its '' mark and |alternate-file|, and no buffer is left for the file.
+Its |jumplist| is kept too, unless |:edit| left the buffer: after Quit or
+Abort at the swap file's prompt it has the jump, as without duet. A window
+that showed an empty buffer, which |:edit| reuses for the file, gets a
 new empty one after Quit or Abort.
 (|duet-context|'s `{file}` still refers to a skipped window.) A floating
 terminal is hidden first, so the file isn't behind it. With no such window,

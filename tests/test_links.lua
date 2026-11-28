@@ -1258,6 +1258,22 @@ T["terminal"]["a code window where :edit fails"]["is left for each such code win
   eq(rel(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { other })), "c.lua")
 end
 
+T["terminal"]["a code window where :edit fails"]["keeps the jumplist of each such code window"] = function()
+  -- Without duet, a failed `:edit` adds a jump in its window too.
+  local JUMPS = "vim.fn.getjumplist(vim.api.nvim_win_get_number(...))"
+  local other = show_modified("c.lua", FAILING_WRITE)
+  child.cmd("split")
+  local code = show_modified("b.lua", FAILING_WRITE)
+  local before = { [code] = child.lua_get(JUMPS, { code }), [other] = child.lua_get(JUMPS, { other }) }
+  agent("printf 'a.lua:1\\n'")
+  follow_from(code)
+  eq(child.lua_get("_G.notes"), {})
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 4)
+  for _, win in ipairs({ code, other }) do
+    eq(child.lua_get(JUMPS, { win }), before[win])
+  end
+end
+
 T["terminal"]["a code window where :edit fails"]["is reported once when the split fails too"] = function()
   local code = show_modified("b.lua", FAILING_WRITE)
   local buf = child.lua_get("vim.api.nvim_get_current_buf()")
@@ -2394,6 +2410,15 @@ T["open()"]["adds a jump to the jumplist"] = function()
   ]])
   child.type_keys("<C-o>")
   eq(child.lua_get("vim.fn.line('.')"), 5)
+end
+
+T["open()"]["adds a jump from the file the window showed"] = function()
+  child.cmd("edit lua/duet/init.lua")
+  child.lua("vim.api.nvim_win_set_cursor(0, { 7, 0 })")
+  child.lua([[assert(L.open({ path = "a.lua", line = 1 }))]])
+  child.type_keys("<C-o>")
+  eq(rel(child.lua_get("vim.api.nvim_buf_get_name(0)")), "lua/duet/init.lua")
+  eq(child.lua_get("vim.fn.line('.')"), 7)
 end
 
 T["open()"]["opens a directory"] = function()
