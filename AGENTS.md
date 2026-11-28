@@ -253,7 +253,11 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake.
   - `e.prompts(child)` and `e.wait_for_prompts(child, n, ms?)` read the prompts the Claude-like fake took in;
     `e.input_box(child)` is what the adapter reads in the input box now (`Session:input()`).
-  - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?)` act as the user.
+  - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?, offset?, rest?)` (`rest`: more mouse
+    events at the same place, e.g. the release and second press of a double click), `e.click_at(child, row, col,
+    key?)` (a screen cell, such as another window or a status line) and `e.search(child, needle)` (a typed
+    `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
+    file and `e.where(child)` is the current window, buffer name and cursor.
   - `e.wait_for_terminal(child, needle, ms?)` and `e.wait_for_screen(child, needle, ms?)` wait for a text and fail
     with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),
     `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
@@ -265,8 +269,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     `child.api.nvim_input()`, not `e.type`) check processes; `e.job_running(child, job)` a session's job (false once
     stopped, though its process may live on: wait for `not e.process_alive(pid)` to see it go), and
     `e.wait_for_agent_exit(child)` waits until duet has handled the exit of the current session's agent (it fails
-    without one). `e.setup_terminal(child, terminal)`
-    runs `setup()` again with `terminal` options.
+    without one). `e.setup(child, config)` runs `setup()` again with `config` over the fake agent (per-case
+    agent env: `agents = { fake = { env = … } }`), `e.setup_terminal(child, terminal)` with `terminal` options.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
