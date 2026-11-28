@@ -131,9 +131,11 @@ late["two sent back to back arrive as two prompts"] = function()
   eq(e.notes(child), {})
 end
 
--- #43: the menu's selected row (`  ❯ /copy …`) is not a dialog's choice. Claude Code 2.1.332
--- draws the menu above the box, 2.1.330 below it. The menu is on screen when duet presses
--- Enter: it shows in the frame that shows the paste duet waits for.
+-- #43: the menu's selected row (`  ❯ /copy …`) is not a dialog's choice. Only the `below`
+-- variant (Claude Code 2.1.330's layout) covers that rule of the adapter (in
+-- only_footer_below, which reads below the box); the `above` variant checks the layout of
+-- Claude Code 2.1.332, which draws the menu above the box. The menu is on screen when duet
+-- presses Enter: it shows in the frame that shows the paste duet waits for.
 for _, where in ipairs({ "above", "below" }) do
   local set, child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_MENU = where } })
   T["a slash command, the menu " .. where .. " the box"] = set
@@ -170,7 +172,7 @@ end
 local asking, asking_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_DIALOG = "permission" } })
 T["while a permission question is up"] = asking
 
----The duet session's window, or nil while it is hidden.
+---Whether the duet session's terminal is shown in a window.
 ---@param child table
 ---@return boolean
 local function terminal_shown(child)
@@ -285,8 +287,8 @@ for _, layout in ipairs(LAYOUTS) do
     open(child)
     e.cmd(child, "Duet send one")
     eq(e.wait_for_prompts(child, 1), { "one" })
-    -- Resize the terminal's window as a user does: a split along its free side, a float
-    -- both ways.
+    -- Resize the terminal's window as a user does: a split along its free side (the right
+    -- one narrower, the bottom one taller), a float narrower and lower.
     local size = child.lua(
       [[
       local layout = ...
@@ -298,27 +300,41 @@ for _, layout in ipairs(LAYOUTS) do
         })
       else
         vim.api.nvim_win_call(win, function()
-          vim.cmd(layout == "right" and "vertical resize -20" or "resize -5")
+          vim.cmd(layout == "right" and "vertical resize -20" or "resize +5")
         end)
       end
       return { vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win) }
     ]],
       { layout[1] }
     )
-    -- The agent has read its new size and drawn the screen again, a rule as wide as it.
+    -- The agent has read its new size and drawn the screen again, for that size: the box
+    -- on its last rows, with rules as wide as it. Without a redraw the terminal would only
+    -- have reflowed the old rows (rules cut in two) or added blank rows below the footer.
     e.wait_for_event(child, ("resized %dx%d"):format(size[1], size[2]))
+    local function screen()
+      return child.lua(
+        [[local rows = ...
+        local s = require("duet.terminal").current()
+        return vim.tbl_map(function(line)
+          return (line:gsub(" +$", ""))
+        end, vim.api.nvim_buf_get_lines(s.buf, -rows - 1, -1, false))]],
+        { size[2] }
+      )
+    end
     local rule = string.rep("─", size[1])
-    eq(
-      child.lua(
-        [[local rule = ...
-        return wait(function()
-          local s = require("duet.terminal").current()
-          return vim.tbl_contains(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), rule)
-        end)]],
-        { rule }
-      ),
-      true
-    )
+    local function drawn(rows)
+      local n = #rows
+      return n == size[2]
+        and rows[n - 3] == rule
+        and rows[n - 2] == "❯" .. NBSP
+        and rows[n - 1] == rule
+        and rows[n] == "  ⏵⏵ auto mode on (shift+tab to cycle)"
+    end
+    if not h.wait(function()
+      return drawn(screen())
+    end, e.TIMEOUT) then
+      error("the screen was not drawn again for " .. vim.inspect(size) .. ":\n" .. table.concat(screen(), "\n"))
+    end
     e.cmd(child, "Duet send two")
     eq(e.wait_for_prompts(child, 2), { "one", "two" })
     eq(e.notes(child), {})

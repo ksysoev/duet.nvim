@@ -399,7 +399,12 @@ function E.prompts(child)
   end
   local text = file:read("*a")
   file:close()
-  return vim.tbl_map(vim.json.decode, vim.split(text, "\n", { trimempty = true }))
+  -- Only whole lines: the agent may be writing the last one.
+  local prompts = {}
+  for line in text:gmatch("([^\n]*)\n") do
+    prompts[#prompts + 1] = vim.json.decode(line)
+  end
+  return prompts
 end
 
 ---Wait until the fake agent (Claude-like mode) has taken in `n` prompts. Fails the case with

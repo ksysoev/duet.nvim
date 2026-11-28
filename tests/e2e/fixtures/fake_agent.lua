@@ -28,9 +28,11 @@
 -- Claude-like mode (FAKE_AGENT_MODE=claude): instead of `fake> `, it draws the screens of
 -- Claude Code 2.1.332 (tests/e2e/fixtures/claude_screen.lua has the rows), so the real Claude
 -- adapter can read them. It draws the whole screen from its top on every change, and again
--- on a resize (event `resized <columns>x<rows>`). The logo shows at once; the input box (or
--- the dialog of FAKE_AGENT_DIALOG) after FAKE_AGENT_READY_DELAY_MS, and bytes read before it
--- are dropped (event `input before ready`). In the box:
+-- on a resize (event `resized <columns>x<rows>`). The events `ready`, `dialog`, `dialog
+-- closed` and `resized` are written once the screen that goes with them is drawn. The logo
+-- shows at once; the input box (or the dialog of FAKE_AGENT_DIALOG) after
+-- FAKE_AGENT_READY_DELAY_MS, and bytes read before it are dropped (event `input before
+-- ready`). In the box:
 -- - typed bytes go into the input; `\` then Enter is a newline; Enter submits (event
 --   `submit`): the box is emptied and the prompt goes into the transcript;
 -- - a paste of 3 lines or more, or a very long line, shows as `[Pasted text #N +k lines]`
@@ -48,7 +50,7 @@
 -- in within some 30 ms), but stand for an agent that takes a paste or a command in late,
 -- which is what duet's waits guard against:
 -- - FAKE_AGENT_PASTE_DELAY_MS: a paste shows that long after it is read, and an Enter read
---   before then is dropped (event `enter dropped`);
+--   before then is dropped (event `enter dropped`); keys typed meanwhile go in after it;
 -- - FAKE_AGENT_COMMAND_DELAY_MS: a submitted slash command stays in the box that long, more
 --   input joins it (an Enter is dropped), and what the box holds then is submitted.
 --   FAKE_AGENT_MODE=claude            the Claude-like mode
@@ -326,7 +328,10 @@ if claude then
   local box_shown = false -- the box has shown: `ready` came
   local pastes = {} -- summary -> the pasted text
   local paste_count = 0
-  local arriving = nil ---@type string[]|nil pastes still to show in the box
+  -- Pastes still to show in the box, and the keys typed after them, in order: a string is
+  -- text to add, false a delete.
+  local arriving = nil ---@type (string|false)[]|nil
+  local announced = {} -- events of the screen being drawn, written once it is (see draw)
   local taking_command = false -- a slash command is being taken in
   local paste_timer = assert(uv.new_timer())
   local command_timer = assert(uv.new_timer())
@@ -336,32 +341,44 @@ if claude then
   ---never fills the last column (see claude_screen.render), so nothing scrolls.
   local function draw()
     -- Exiting: drawing the box again would look ready.
-    if exit_code ~= nil then
-      return
+    if exit_code == nil then
+      local rows = {}
+      for i, row in ipairs(screen.render(state, width, height)) do
+        rows[i] = "\27[2K" .. row
+      end
+      write_all("\27[H" .. table.concat(rows, "\r\n") .. "\27[J")
     end
-    local rows = {}
-    for i, row in ipairs(screen.render(state, width, height)) do
-      rows[i] = "\27[2K" .. row
+    local names = announced
+    announced = {}
+    for _, name in ipairs(names) do
+      event(name)
     end
-    write_all("\27[H" .. table.concat(rows, "\r\n") .. "\27[J")
   end
+
+  ---Note an event of the screen being drawn: it is written once the screen is (see draw),
+  ---so a test that waits on it finds the screen drawn.
+  ---@param name string
+  local function announce(name)
+    announced[#announced + 1] = name
+  end
+  keys.announce = announce
 
   local function show_box()
     if not box_shown then
       box_shown = true
-      event("ready")
+      announce("ready")
     end
   end
 
   ---@param kind "trust"|"permission"
   local function open_dialog(kind)
     state.dialog = { kind = kind, selected = 1 }
-    event("dialog")
+    announce("dialog")
   end
 
   local function close_dialog()
     state.dialog = nil
-    event("dialog closed")
+    announce("dialog closed")
     show_box()
   end
 
@@ -406,13 +423,24 @@ if claude then
     end
   end
 
+  ---Whether the box holds a paste summary (the footer then says so).
+  local function update_summary()
+    state.summary = false
+    for summary in pairs(pastes) do
+      state.summary = state.summary or state.input:find(summary, 1, true) ~= nil
+    end
+  end
+
   ---@param text string
   local function add_input(text)
     state.input = state.input .. text
     state.placeholder = false
-    for summary in pairs(pastes) do
-      state.summary = state.summary or state.input:find(summary, 1, true) ~= nil
-    end
+    update_summary()
+  end
+
+  local function delete_input()
+    state.input = drop_last(state.input)
+    update_summary()
   end
 
   keys.char = function(c)
@@ -422,6 +450,9 @@ if claude then
       if state.dialog.kind == "permission" and n and n >= 1 and n <= #screen.PERMISSION.choices then
         choose(n)
       end
+      return
+    elseif arriving then
+      arriving[#arriving + 1] = c -- after the paste still arriving
       return
     end
     add_input(c)
@@ -458,9 +489,13 @@ if claude then
   end
 
   keys.delete = function()
-    if not state.dialog then
-      state.input = drop_last(state.input)
+    if state.dialog then
+      return
+    elseif arriving then
+      arriving[#arriving + 1] = false
+      return
     end
+    delete_input()
   end
 
   keys.escape = function(seq)
@@ -500,7 +535,13 @@ if claude then
     end
     arriving = { shown }
     paste_timer:start(delay, 0, function()
-      add_input(table.concat(arriving))
+      for _, item in ipairs(arriving) do
+        if item then
+          add_input(item)
+        else
+          delete_input()
+        end
+      end
       arriving = nil
       draw()
     end)
@@ -653,7 +694,7 @@ local function start()
   winch:start("sigwinch", function()
     read_width()
     if claude then
-      event(("resized %dx%d"):format(width, height))
+      keys.announce(("resized %dx%d"):format(width, height))
     end
     keys.redraw()
   end)

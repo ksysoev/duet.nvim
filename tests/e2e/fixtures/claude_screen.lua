@@ -77,6 +77,11 @@ M.MENU_OTHER = "    "
 M.MENU_DESC_COLUMN = 38
 M.MENU_DESC_MARGIN = 2
 M.MENU_MAX = 5
+-- Claude Code 2.1.330 drew the menu below the box instead (FAKE_AGENT_MENU=below), in place
+-- of the status line and the footer, with blank rows after it, its descriptions at this
+-- column (the captures in tests/test_agents_claude.lua).
+M.MENU_BELOW_DESC_COLUMN = 32
+M.MENU_BELOW_AFTER = { "", "" }
 
 -- The folder-trust dialog, shown at start in a folder not trusted yet.
 M.TRUST = {
@@ -240,19 +245,20 @@ function M.menu(input)
   return vim.list_slice(found, 1, M.MENU_MAX)
 end
 
----The menu's rows (see M.MENU_DESC_COLUMN).
+---The menu's rows, the descriptions at `column` (see M.MENU_DESC_COLUMN).
 ---@param commands { name: string, desc: string, also?: string[] }[]
 ---@param width integer
+---@param column integer
 ---@return string[]
-local function menu_rows(commands, width)
+local function menu_rows(commands, width, column)
   local rows = {}
   for i, command in ipairs(commands) do
     local name = (i == 1 and M.MENU_SELECTED or M.MENU_OTHER) .. command.name
-    local pad = string.rep(" ", math.max(1, M.MENU_DESC_COLUMN - M.cells(name)))
-    local desc = wrap_words(command.desc, width - M.MENU_DESC_COLUMN - M.MENU_DESC_MARGIN)
+    local pad = string.rep(" ", math.max(1, column - M.cells(name)))
+    local desc = wrap_words(command.desc, width - column - M.MENU_DESC_MARGIN)
     rows[#rows + 1] = name .. pad .. desc[1]
     for k = 2, #desc do
-      rows[#rows + 1] = string.rep(" ", M.MENU_DESC_COLUMN) .. desc[k]
+      rows[#rows + 1] = string.rep(" ", column) .. desc[k]
     end
   end
   return rows
@@ -311,18 +317,20 @@ local function box_rows(state, width, height)
     top = M.scroll_rule("↑", #rows - max, width)
     rows = vim.list_slice(rows, #rows - max + 1)
   end
-  local menu = menu_rows(M.menu(state.input), width)
+  local commands = M.menu(state.input)
   local out = {}
   if state.input:find("\n") then
     out[1] = string.rep(" ", math.max(0, width - 2 - M.cells(M.EDIT_HINT))) .. M.EDIT_HINT
   elseif not state.menu_below then
-    vim.list_extend(out, menu)
+    vim.list_extend(out, menu_rows(commands, width, M.MENU_DESC_COLUMN))
   end
   out[#out + 1] = top
   vim.list_extend(out, rows)
   out[#out + 1] = M.rule(width)
-  if state.menu_below then
-    vim.list_extend(out, menu)
+  if state.menu_below and #commands > 0 then
+    vim.list_extend(out, menu_rows(commands, width, M.MENU_BELOW_DESC_COLUMN))
+    vim.list_extend(out, M.MENU_BELOW_AFTER)
+    return out
   end
   if state.status_line then
     out[#out + 1] = "  " .. state.status_line
@@ -353,7 +361,8 @@ local function dialog_rows(spec, selected, cwd, width)
 end
 
 ---The screen, `height` rows at most, each at most `width` cells, the last one less (so
----drawing it never scrolls): see the header. The transcript, then the logo, give way first.
+---drawing it never scrolls): see the header. When they don't all fit, rows give way from
+---the top: the logo first, then the transcript, oldest first.
 ---@param state duet.e2e.ClaudeState
 ---@param width integer
 ---@param height integer
@@ -365,8 +374,9 @@ function M.render(state, width, height)
     vim.list_extend(rows, dialog_rows(M.TRUST, state.dialog.selected, state.cwd, width))
   else
     local where = state.cwd
-    if state.home and state.home ~= "" and vim.startswith(where, state.home) then
-      where = "~" .. where:sub(#state.home + 1)
+    local home = state.home
+    if home and home ~= "" and (where == home or vim.startswith(where, home .. "/")) then
+      where = "~" .. where:sub(#home + 1)
     end
     local top = { "" }
     for _, row in ipairs(M.LOGO) do
