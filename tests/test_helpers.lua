@@ -167,6 +167,9 @@ local timeout_cases = {
   { name = "scaled default", scale = "2", ms = nil, want = 6000 },
   { name = "scaled ms", scale = "1.5", ms = 100, want = 150 },
   { name = "not a number", scale = "x", ms = 100, want = 100 },
+  { name = "zero scale is ignored", scale = "0", ms = 100, want = 100 },
+  { name = "negative scale is ignored", scale = "-1", ms = 100, want = 100 },
+  { name = "tiny scale waits at least 1 ms", scale = "0.0001", ms = 100, want = 1 },
 }
 
 T["timeout()"] = MiniTest.new_set()
@@ -204,7 +207,7 @@ end
 
 local grep_cases = {
   { name = "every child is made by h.new_child", pattern = "new_child_neovim" },
-  { name = "no child is restarted around h.new_child", pattern = "child%.restart%(" },
+  { name = "no child is restarted around h.new_child", pattern = "child%.restart" },
   { name = "no second notify recorder", pattern = "vim%.notify = function" },
   { name = "no second wait poller", pattern = "_G%.wait = function" },
   -- test_agents tests the registry itself, in this process.

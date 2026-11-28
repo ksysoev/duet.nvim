@@ -14,8 +14,11 @@ H.TIMEOUT = 3000
 ---@param ms? integer default `H.TIMEOUT`
 ---@return integer
 function H.timeout(ms)
-  local scale = tonumber(vim.env.DUET_TEST_TIMEOUT_SCALE) or 1
-  return math.floor((ms or H.TIMEOUT) * scale)
+  local scale = tonumber(vim.env.DUET_TEST_TIMEOUT_SCALE)
+  if not scale or scale <= 0 then
+    scale = 1
+  end
+  return math.max(1, math.floor((ms or H.TIMEOUT) * scale))
 end
 
 ---A vim.notify replacement that appends `{ msg, level }` to `list`.
@@ -69,6 +72,7 @@ end
 ---Register a fake agent adapter. Its default launch runs `cmd` with `env` and writes `files`.
 ---@param spec duet.test.FakeAgent
 function H.fake_agent(spec)
+  assert(spec.cmd or spec.script, "fake_agent: cmd or script required")
   local files = spec.files or {}
   local env = spec.env or {}
   require("duet.agents").register({
@@ -213,9 +217,13 @@ function H.new_child(env)
       saved[key] = vim.env[key] or false
       vim.env[key] = value
     end
-    start({ "-u", "tests/minimal_init.lua" })
+    -- Restore it even when the start fails, or the runner keeps the child's dirs.
+    local ok, err = pcall(start, { "-u", "tests/minimal_init.lua" })
     for key, value in pairs(saved) do
       vim.env[key] = value or nil
+    end
+    if not ok then
+      error(err, 0)
     end
     child.lua(BOOTSTRAP)
   end

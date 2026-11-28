@@ -196,7 +196,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   instead of defining their own:
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
     dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
-    stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` isolates the runner too.
+    stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG
+    dirs too (not HOME).
   - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
     is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
   - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, is_ready?, read_input? }` registers a

@@ -19,6 +19,7 @@ depends = ["deps"]
 # (child Neovims are isolated by tests/helpers.lua).
 run = '''
 dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT INT TERM
 mkdir -m 700 "$dir/run"
 code=0
 XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" XDG_STATE_HOME="$dir/state" \
