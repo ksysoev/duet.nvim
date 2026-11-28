@@ -236,10 +236,22 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). The test scripts
   it through `FAKE_AGENT_*` env vars (print, write a file, exit with a code, delay or never become ready); its header
   lists them.
+- **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
+  their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
+  case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
+  `tests/e2e/fixtures/claude_screen.lua`, copied from captures of the real CLI (version in its header). A change to
+  the adapter's screen reading (`is_ready`, `read_input`), to the waits in `send.lua`, or to the terminal's sizing
+  needs an acceptance case against it. When Claude Code draws a screen differently, capture it from the real CLI and
+  change the fake to match, in the same PR. Knobs that make the fake slower than the real CLI
+  (`FAKE_AGENT_PASTE_DELAY_MS`, `FAKE_AGENT_COMMAND_DELAY_MS`) stand for a late agent and are off by default. The fake
+  does **not** replace the manual run against the real CLI (see "Manual E2E with tmux").
 - **E2E helpers**, `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`), on top of the shared ones:
   - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
     an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to
     `setup()`; `opts.agent_env` goes to the agent. After a failed case it dumps the artifacts, then stops the child.
+    With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake.
+  - `e.prompts(child)` and `e.wait_for_prompts(child, n, ms?)` read the prompts the Claude-like fake took in;
+    `e.input_box(child)` is what the adapter reads in the input box now (`Session:input()`).
   - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?)` act as the user.
   - `e.wait_for_terminal(child, needle, ms?)` and `e.wait_for_screen(child, needle, ms?)` wait for a text and fail
     with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),

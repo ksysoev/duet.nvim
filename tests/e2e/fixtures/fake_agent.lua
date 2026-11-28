@@ -25,12 +25,73 @@
 --   FAKE_AGENT_READY_DELAY_MS=<n>     wait <n> ms before drawing the prompt (being ready)
 --   FAKE_AGENT_NEVER_READY=1          never draw the prompt
 --
+-- Claude-like mode (FAKE_AGENT_MODE=claude): instead of `fake> `, it draws the screens of
+-- Claude Code 2.1.332 (tests/e2e/fixtures/claude_screen.lua has the rows), so the real Claude
+-- adapter can read them. It draws the whole screen from its top on every change, and again
+-- on a resize (event `resized <columns>x<rows>`). The events `ready`, `dialog`, `dialog
+-- closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
+-- selected row, above or below the box's prompt line) and `summary` (a paste summary) are
+-- written once the screen that goes with them is drawn (`submit` after the prompt is saved
+-- in the prompts file). The logo shows at once; the input box (or the dialog of
+-- FAKE_AGENT_DIALOG) after FAKE_AGENT_READY_DELAY_MS, and bytes read before it are dropped
+-- (event `input before ready`). In the box:
+-- - typed bytes go into the input (a tab shows as a space, other control characters in
+--   caret notation); `\` then Enter is a newline; Enter submits (event `submit`): the box is
+--   emptied and the prompt goes into the transcript;
+-- - a paste of 3 newlines (4 lines) or more, or a very long line, shows as
+--   `[Pasted text #N +k lines]` (`[Pasted text #N]`) and is submitted as its text;
+--   Backspace right after a summary deletes all of it;
+-- - while the input is `/` and a word, the slash-command menu shows above the box (below it
+--   with FAKE_AGENT_MENU=below, as Claude Code 2.1.330 drew it); Enter submits its selected
+--   command.
+-- A dialog replaces the box (event `dialog`) and takes the input until it is answered
+-- (event `dialog closed`). The trust dialog takes Up and Down (move the selection) and Enter
+-- (`No, exit` exits with 1); the permission question takes a digit 1 to 4 and Enter, which
+-- answer it. Other keys (Esc included) are ignored there: the fake does not imitate them. The event `ready` comes when the box shows
+-- the first time.
+--
+-- Two knobs make it slower than Claude Code 2.1.332 is: they are NOT what it does (it takes
+-- a paste in at once and queues an Enter that comes right after, and takes a slash command
+-- in within some 30 ms), but stand for an agent that takes a paste or a command in late,
+-- which is what duet's waits guard against:
+-- - FAKE_AGENT_PASTE_DELAY_MS: a paste shows that long after it is read, and an Enter read
+--   before then is dropped (event `enter dropped`); keys typed meanwhile go in after it;
+-- - FAKE_AGENT_COMMAND_DELAY_MS: a submitted slash command stays in the box that long, more
+--   input joins it (an Enter is dropped), and what the box holds then is submitted.
+--   FAKE_AGENT_MODE=claude            the Claude-like mode
+--   FAKE_AGENT_PROMPTS=<path>         append each submitted prompt to <path>, a JSON string a line
+--   FAKE_AGENT_DIALOG=trust|permission  show this dialog instead of the box at start
+--   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
+--   FAKE_AGENT_STATUS_LINE=<text>     a status line below the box
+--   FAKE_AGENT_MENU=below             the slash-command menu below the box
+--   FAKE_AGENT_PASTE_LINES=<n>        newlines that make a paste a summary (default 3)
+--   FAKE_AGENT_PASTE_DELAY_MS=<n>     see above (default 0)
+--   FAKE_AGENT_COMMAND_DELAY_MS=<n>   see above (default 0)
+--
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
 local uv = vim.uv
 -- Read once: vim.env is not allowed in the fast callbacks below.
 local env = {}
-local NAMES = { "RECORD", "EVENTS", "PRINT", "WRITE", "WRITE_CONTENT", "EXIT", "READY_DELAY_MS", "NEVER_READY" }
+local NAMES = {
+  "RECORD",
+  "EVENTS",
+  "PRINT",
+  "WRITE",
+  "WRITE_CONTENT",
+  "EXIT",
+  "READY_DELAY_MS",
+  "NEVER_READY",
+  "MODE",
+  "PROMPTS",
+  "DIALOG",
+  "ASK",
+  "STATUS_LINE",
+  "MENU",
+  "PASTE_LINES",
+  "PASTE_DELAY_MS",
+  "COMMAND_DELAY_MS",
+}
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
 end
@@ -42,6 +103,7 @@ local PASTE_END = "\27[201~"
 local input = "" -- the input box: what has been typed or pasted since the last submit
 local pending = "" -- bytes read but not parsed yet: the start of an escape sequence
 local pasting = false
+local paste = "" -- the text of the paste being read
 local ready = false
 local exit_code = nil ---@type integer|nil
 
@@ -58,18 +120,23 @@ local function warn(msg)
 end
 
 local width = 80 -- the terminal's columns, read at start and on SIGWINCH
+local height = 24 -- and its rows
 local drawn = 0 -- cells of the prompt line as drawn last: it wraps over several rows
 
----Read the terminal's width (`stty` reads stdin, the terminal).
+---Read the terminal's size (`stty` reads stdin, the terminal).
 local function read_width()
   local stty = io.popen("stty size 2>/dev/null")
   if not stty then
     return
   end
-  local columns = tonumber((stty:read("*a") or ""):match("^%s*%d+%s+(%d+)"))
+  local rows, columns = (stty:read("*a") or ""):match("^%s*(%d+)%s+(%d+)")
   stty:close()
+  rows, columns = tonumber(rows), tonumber(columns)
   if columns and columns > 0 then
     width = columns
+  end
+  if rows and rows > 0 then
+    height = rows
   end
 end
 
@@ -165,18 +232,403 @@ local function partial_tail(data, marker)
   return 0
 end
 
----Parse `pending` as far as it goes; an incomplete escape sequence stays in it.
+---`text` without its last UTF-8 character: its lead byte and continuation bytes.
+---@param text string
+---@return string
+local function drop_last(text)
+  local last = text:find("[%z\1-\127\192-\255][\128-\191]*$") or (#text + 1)
+  return text:sub(1, last - 1)
+end
+
+---What the parser hands keys and pastes to: the `fake> ` prompt's, or the Claude-like
+---mode's (below).
+local keys = {
+  ---A printable byte.
+  ---@param c string
+  char = function(c)
+    input = input .. c
+  end,
+  enter = submit,
+  delete = function()
+    input = drop_last(input)
+  end,
+  ---An escape sequence, e.g. an arrow key (`ESC [ B`); ignored.
+  ---@param _ string
+  escape = function(_) end,
+  ---A whole bracketed paste, without its markers.
+  ---@param text string
+  paste = function(text)
+    input = input .. text
+  end,
+  redraw = redraw,
+  become_ready = function()
+    ready = true
+    redraw()
+    event("ready")
+  end,
+}
+
+-- The Claude-like mode (see the header). -------------------------------------
+
+---Whether the Claude-like mode is on.
+local claude = env.FAKE_AGENT_MODE == "claude"
+
+---Append `text` to the prompts file, a JSON string on a line.
+---@param text string
+local function save_prompt(text)
+  local path = env.FAKE_AGENT_PROMPTS
+  if not path or path == "" then
+    return
+  end
+  local file, err = io.open(path, "ab")
+  if not file then
+    warn("cannot save the prompt: " .. tostring(err))
+    return
+  end
+  file:write(vim.json.encode(text) .. "\n")
+  file:close()
+end
+
+---Write all of `data` to the terminal. The terminal's file is non-blocking once stdin is
+---read through libuv (stdin and stdout share it), so a write larger than the pty takes at
+---once comes back short, or with EAGAIN: write the rest until it is all written.
+---@param data string
+local function write_all(data)
+  io.flush()
+  local deadline = uv.hrtime() + 5e9
+  while data ~= "" do
+    local n, err, name = uv.fs_write(1, data)
+    if n then
+      data = data:sub(n + 1)
+    elseif name ~= "EAGAIN" or uv.hrtime() > deadline then
+      warn("cannot write to the terminal: " .. tostring(err))
+      return
+    else
+      uv.sleep(1)
+    end
+  end
+end
+
+if claude then
+  local own_dir = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
+  local screen = dofile(own_dir .. "/claude_screen.lua")
+  local PASTE_LINES = tonumber(env.FAKE_AGENT_PASTE_LINES) or screen.PASTE_LINES
+  local PASTE_DELAY_MS = tonumber(env.FAKE_AGENT_PASTE_DELAY_MS) or 0
+  local COMMAND_DELAY_MS = tonumber(env.FAKE_AGENT_COMMAND_DELAY_MS) or 0
+
+  ---@type duet.e2e.ClaudeState
+  local state = {
+    cwd = uv.cwd() or "",
+    home = os.getenv("HOME"),
+    started = false,
+    transcript = {},
+    input = "",
+    placeholder = true,
+    summary = false,
+    menu_below = env.FAKE_AGENT_MENU == "below",
+  }
+  if env.FAKE_AGENT_STATUS_LINE and env.FAKE_AGENT_STATUS_LINE ~= "" then
+    state.status_line = env.FAKE_AGENT_STATUS_LINE
+  end
+  local box_shown = false -- the box has shown: `ready` came
+  local pastes = {} -- summary -> the pasted text
+  local paste_count = 0
+  -- Pastes still to show in the box, and the keys typed after them, in order: a string is
+  -- text to add, false a delete.
+  local arriving = nil ---@type (string|false)[]|nil
+  local announced = {} -- events of the screen being drawn, written once it is (see draw)
+  local menu_seen = false -- the menu has been drawn since the last prompt (event `menu …`)
+  local summary_seen = false -- a paste summary has (event `summary`)
+  local taking_command = false -- a slash command is being taken in
+  local paste_timer = assert(uv.new_timer())
+  local command_timer = assert(uv.new_timer())
+
+  ---Note an event of the screen being drawn: it is written once the screen is (see draw),
+  ---so a test that waits on it finds the screen drawn.
+  ---@param name string
+  local function announce(name)
+    announced[#announced + 1] = name
+  end
+  keys.announce = announce
+
+  ---Draw the whole screen from its top, in one write. Each row is cleared before it is
+  ---written, then the screen below the last one. No newline follows the last row, which
+  ---never fills the last column (see claude_screen.render), so nothing scrolls.
+  local function draw()
+    -- Exiting: drawing the box again would look ready.
+    if exit_code == nil then
+      local frame = screen.render(state, width, height)
+      local rows = {}
+      for i, row in ipairs(frame) do
+        rows[i] = "\27[2K" .. row
+      end
+      write_all("\27[H" .. table.concat(rows, "\r\n") .. "\27[J")
+      -- What the frame shows, for a test to check it was drawn: the slash-command menu and
+      -- where its selected row is, above or below the box's prompt line; a paste summary.
+      local menu_at, prompt_at
+      for i, row in ipairs(frame) do
+        if not menu_at and vim.startswith(row, screen.MENU_SELECTED .. "/") then
+          menu_at = i
+        elseif vim.startswith(row, screen.PROMPT) then
+          prompt_at = i
+        end
+      end
+      if menu_at and prompt_at and not menu_seen then
+        menu_seen = true
+        announce("menu " .. (menu_at < prompt_at and "above" or "below"))
+      end
+      if state.summary and not summary_seen then
+        summary_seen = true
+        announce("summary")
+      end
+    end
+    local names = announced
+    announced = {}
+    for _, name in ipairs(names) do
+      event(name)
+    end
+  end
+
+  local function show_box()
+    if not box_shown then
+      box_shown = true
+      announce("ready")
+    end
+  end
+
+  ---@param kind "trust"|"permission"
+  local function open_dialog(kind)
+    state.dialog = { kind = kind, selected = 1 }
+    announce("dialog")
+  end
+
+  local function close_dialog()
+    state.dialog = nil
+    announce("dialog closed")
+    show_box()
+  end
+
+  ---Answer the dialog with its choice `n`.
+  ---@param n integer
+  local function choose(n)
+    if state.dialog.kind == "trust" and n == 1 then
+      exit_code = 1 -- No, exit
+      return
+    end
+    close_dialog()
+  end
+
+  ---The prompt with each paste summary replaced by its text.
+  ---@param text string
+  ---@return string
+  local function expand(text)
+    for summary, full in pairs(pastes) do
+      local s, e = text:find(summary, 1, true)
+      while s do
+        text = text:sub(1, s - 1) .. full .. text:sub(e + 1)
+        s, e = text:find(summary, s + #full, true)
+      end
+    end
+    return text
+  end
+
+  ---Take a prompt in: into the transcript, the box emptied.
+  ---@param text string
+  local function take_in(text)
+    text = expand(text)
+    state.transcript[#state.transcript + 1] = text
+    state.input = ""
+    state.placeholder = false
+    state.summary = false
+    pastes = {}
+    menu_seen, summary_seen = false, false
+    save_prompt(text)
+    announce("submit")
+    if text == "/exit" then
+      exit_code = 0
+    elseif env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then
+      open_dialog("permission")
+    end
+  end
+
+  ---Whether the box holds a paste summary (the footer then says so).
+  local function update_summary()
+    state.summary = false
+    for summary in pairs(pastes) do
+      state.summary = state.summary or state.input:find(summary, 1, true) ~= nil
+    end
+  end
+
+  ---@param text string
+  local function add_input(text)
+    state.input = state.input .. text
+    state.placeholder = false
+    update_summary()
+  end
+
+  ---Delete the last character, or the whole paste summary the input ends with.
+  local function delete_input()
+    for summary in pairs(pastes) do
+      if vim.endswith(state.input, summary) then
+        state.input = state.input:sub(1, #state.input - #summary)
+        update_summary()
+        return
+      end
+    end
+    state.input = drop_last(state.input)
+    update_summary()
+  end
+
+  ---Show the pastes still arriving, and the keys typed after them, in order.
+  local function take_arriving()
+    if not arriving then
+      return
+    end
+    paste_timer:stop()
+    local items = arriving
+    arriving = nil
+    for _, item in ipairs(items) do
+      if item then
+        add_input(item)
+      else
+        delete_input()
+      end
+    end
+  end
+
+  keys.char = function(c)
+    if state.dialog then
+      -- The trust dialog takes no digits.
+      local n = tonumber(c)
+      if state.dialog.kind == "permission" and n and n >= 1 and n <= #screen.PERMISSION.choices then
+        choose(n)
+      end
+      return
+    elseif arriving then
+      arriving[#arriving + 1] = c -- after the paste still arriving
+      return
+    end
+    add_input(c)
+  end
+
+  keys.enter = function()
+    if state.dialog then
+      choose(state.dialog.selected)
+      return
+    elseif arriving or taking_command then
+      event("enter dropped")
+      return
+    elseif state.input:sub(-1) == "\\" then
+      state.input = state.input:sub(1, -2) .. "\n"
+      return
+    end
+    local menu = screen.menu(state.input)
+    if #menu > 0 then
+      state.input = menu[1].name
+    end
+    if vim.trim(state.input) == "" then
+      return
+    elseif state.input:sub(1, 1) == "/" and COMMAND_DELAY_MS > 0 then
+      -- Until it is taken in, the command stays in the box, and more input joins it.
+      taking_command = true
+      command_timer:start(COMMAND_DELAY_MS, 0, function()
+        taking_command = false
+        -- A paste that came after the command joins it, even if it hasn't shown yet.
+        take_arriving()
+        take_in(state.input)
+        draw()
+      end)
+      return
+    end
+    take_in(state.input)
+  end
+
+  keys.delete = function()
+    if state.dialog then
+      return
+    elseif arriving then
+      arriving[#arriving + 1] = false
+      return
+    end
+    delete_input()
+  end
+
+  keys.escape = function(seq)
+    local dialog = state.dialog
+    if not dialog or dialog.kind ~= "trust" then
+      return
+    end
+    local move = ({ A = -1, B = 1 })[seq:sub(-1)]
+    if move then
+      dialog.selected = math.min(#screen.TRUST.choices, math.max(1, dialog.selected + move))
+    end
+  end
+
+  keys.paste = function(text)
+    if state.dialog then
+      return
+    end
+    local _, newlines = text:gsub("\n", "")
+    local shown = text
+    if newlines >= PASTE_LINES or #text >= screen.PASTE_LONG then
+      paste_count = paste_count + 1
+      if newlines > 0 then
+        shown = screen.PASTE_SUMMARY:format(paste_count, newlines)
+      else
+        shown = screen.PASTE_SUMMARY_LONG:format(paste_count)
+      end
+      pastes[shown] = text
+    end
+    local delay = PASTE_DELAY_MS
+    if delay <= 0 and not arriving then
+      add_input(shown)
+      return
+    end
+    if arriving then
+      arriving[#arriving + 1] = shown
+      return
+    end
+    arriving = { shown }
+    paste_timer:start(delay, 0, function()
+      take_arriving()
+      draw()
+    end)
+  end
+
+  keys.redraw = draw
+
+  keys.become_ready = function()
+    state.started = true
+    local kind = env.FAKE_AGENT_DIALOG
+    if kind == "trust" or kind == "permission" then
+      open_dialog(kind)
+    else
+      show_box()
+    end
+    draw()
+  end
+
+  ---Whether the box (or a dialog) is up: input before it is dropped.
+  keys.started = function()
+    return state.started
+  end
+end
+
+---Parse `pending` as far as it goes; an incomplete escape sequence stays in it. Keys and
+---pastes go to `keys`.
 local function parse()
   while pending ~= "" do
     if pasting then
       local s, e = pending:find(PASTE_END, 1, true)
       if s then
-        input = input .. pending:sub(1, s - 1)
+        local text = paste .. pending:sub(1, s - 1)
+        paste = ""
         pending = pending:sub(e + 1)
         pasting = false
+        keys.paste(text)
       else
         local keep = partial_tail(pending, PASTE_END)
-        input = input .. pending:sub(1, #pending - keep)
+        paste = paste .. pending:sub(1, #pending - keep)
         pending = pending:sub(#pending - keep + 1)
         return
       end
@@ -195,10 +647,14 @@ local function parse()
           end
           pending = pending:sub(#seq + 1)
           pasting = seq == PASTE_START
+          if not pasting then
+            keys.escape(seq)
+          end
         elseif pending:sub(2, 2) == "O" then
           if #pending < 3 then
             return
           end
+          keys.escape(pending:sub(1, 3))
           pending = pending:sub(4) -- SS3: ESC O and one byte, e.g. an arrow key or F1
         else
           pending = pending:sub(3) -- ESC and one byte, e.g. Alt+key
@@ -206,13 +662,11 @@ local function parse()
       else
         pending = pending:sub(2)
         if byte == 13 then
-          submit()
+          keys.enter()
         elseif byte == 127 or byte == 8 then
-          -- The last UTF-8 character: its lead byte and continuation bytes.
-          local last = input:find("[%z\1-\127\192-\255][\128-\191]*$") or (#input + 1)
-          input = input:sub(1, last - 1)
+          keys.delete()
         elseif byte >= 32 then
-          input = input .. string.char(byte)
+          keys.char(string.char(byte))
         end
       end
     end
@@ -245,12 +699,6 @@ local function on_escape_timeout()
   else
     event("escape kept")
   end
-end
-
-local function become_ready()
-  ready = true
-  redraw()
-  event("ready")
 end
 
 -- stdin is read through a pipe handle, not a tty one: libuv opens a tty again by its name,
@@ -293,9 +741,15 @@ local function start()
   local winch = assert(uv.new_signal())
   winch:start("sigwinch", function()
     read_width()
-    redraw()
+    if claude then
+      keys.announce(("resized %dx%d"):format(width, height))
+    end
+    keys.redraw()
   end)
   read_width()
+  if claude then
+    keys.redraw() -- the logo, at once
+  end
   local opened, open_err = stdin:open(0)
   if not opened then
     warn("cannot open stdin: " .. tostring(open_err))
@@ -310,6 +764,10 @@ local function start()
       return
     end
     record(data)
+    if keys.started and not keys.started() then
+      event("input before ready")
+      return
+    end
     pending = pending .. data
     parse()
     if in_escape() then
@@ -318,7 +776,7 @@ local function start()
       esc_timer:stop()
     end
     if not pasting then
-      redraw()
+      keys.redraw()
     end
   end)
   if not reading then
@@ -333,9 +791,9 @@ local function start()
   local delay = tonumber(env.FAKE_AGENT_READY_DELAY_MS) or 0
   if delay > 0 then
     local timer = assert(uv.new_timer())
-    timer:start(delay, 0, become_ready)
+    timer:start(delay, 0, keys.become_ready)
   else
-    become_ready()
+    keys.become_ready()
   end
 end
 

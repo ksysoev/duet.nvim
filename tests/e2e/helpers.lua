@@ -36,6 +36,8 @@ end
 ---@field env? table<string, string> environment of the child Neovim
 ---@field agent_env? table<string, string> environment of the fake agent (FAKE_AGENT_*, see its script)
 ---@field config? table options for require("duet").setup(), over `{ agent = "fake" }`
+---@field claude? boolean run the real Claude adapter, `agent = "claude"`, with the fake agent in
+---  its Claude-like mode (FAKE_AGENT_MODE=claude) as its `cmd`, instead of the generic fake
 
 ---Create a child Neovim for e2e cases. `E.start(child)` (re)starts it; `E.new_set` does that
 ---before each case.
@@ -54,6 +56,13 @@ end
 ---@return string
 function E.record_path(child)
   return child.home .. "/fake_agent.record"
+end
+
+---Path of the fake agent's prompts file (Claude-like mode): a JSON string per prompt it took in.
+---@param child table
+---@return string
+function E.prompts_path(child)
+  return child.home .. "/fake_agent.prompts"
 end
 
 ---Path of the fake agent's events file: a line per event (see its script).
@@ -147,7 +156,8 @@ local EXEC_WAIT = [[
 
 ---(Re)start the child in a fresh isolated environment, in an empty project directory
 ---(`child.project`, its cwd), give it a fixed screen size, register the fake agent and set
----duet up. The child's jobstart() waits until the job has run exec
+---duet up. With `claude`, no adapter is registered: the real Claude adapter runs the fake
+---agent in its Claude-like mode (the adapter's flags after the script are left in its `arg`). The child's jobstart() waits until the job has run exec
 ---(see EXEC_WAIT above), so a case can stop an agent right after starting it.
 ---@param child table made by `E.new_child`
 function E.start(child)
@@ -168,6 +178,19 @@ function E.start(child)
     { FAKE_AGENT_RECORD = E.record_path(child), FAKE_AGENT_EVENTS = E.events_path(child) },
     opts.agent_env or {}
   )
+  if opts.claude then
+    agent_env.FAKE_AGENT_MODE = "claude"
+    agent_env.FAKE_AGENT_PROMPTS = E.prompts_path(child)
+    child.lua(
+      [[
+      local script, agent_env, config = ...
+      local claude = { cmd = { vim.v.progpath, "--clean", "-l", script }, env = agent_env }
+      require("duet").setup(vim.tbl_deep_extend("force", { agent = "claude", agents = { claude = claude } }, config))
+    ]],
+      { E.FAKE_AGENT, agent_env, opts.config or vim.empty_dict() }
+    )
+    return
+  end
   child.lua(
     [[
     local script, agent_env, config = ...
@@ -364,6 +387,53 @@ function E.record(child)
   local data = file:read("*a")
   file:close()
   return data
+end
+
+---The prompts the fake agent (Claude-like mode) has taken in so far, oldest first.
+---@param child table
+---@return string[]
+function E.prompts(child)
+  local file = io.open(E.prompts_path(child), "rb")
+  if not file then
+    return {}
+  end
+  local text = file:read("*a")
+  file:close()
+  -- Only whole lines: the agent may be writing the last one.
+  local prompts = {}
+  for line in text:gmatch("([^\n]*)\n") do
+    prompts[#prompts + 1] = vim.json.decode(line)
+  end
+  return prompts
+end
+
+---Wait until the fake agent (Claude-like mode) has taken in `n` prompts. Fails the case with
+---its prompts if it doesn't in time.
+---@param child table
+---@param n integer
+---@param ms? integer default `E.TIMEOUT`, scaled
+---@return string[] prompts
+function E.wait_for_prompts(child, n, ms)
+  if not poll(function()
+    return #E.prompts(child) >= n
+  end, ms) then
+    error(("the agent took in %d prompts, not %d: %s"):format(#E.prompts(child), n, vim.inspect(E.prompts(child))), 2)
+  end
+  return E.prompts(child)
+end
+
+---What the adapter reads in the current duet session's input box now (see
+---`duet.Session:input`): nil without a session or an input box on screen.
+---@param child table
+---@return string|nil
+function E.input_box(child)
+  local box = child.lua(SESSION_BUF .. [[
+    return s and s:input()
+  ]])
+  if box == vim.NIL then
+    return nil
+  end
+  return box
 end
 
 ---The fake agent's events so far, oldest first (see its script).
