@@ -880,6 +880,20 @@ local function can_leave(win)
   return vim.o.autowriteall and vim.o.write and not vim.bo[buf].readonly and vim.api.nvim_buf_get_name(buf) ~= ""
 end
 
+---Whether `buf` is an empty, unnamed buffer like `:new` makes: loaded with one empty
+---line, or not loaded yet when the split failed before entering it.
+---@param buf integer
+---@return boolean
+local function is_blank(buf)
+  if vim.api.nvim_buf_get_name(buf) ~= "" then
+    return false
+  end
+  if not vim.api.nvim_buf_is_loaded(buf) then
+    return true
+  end
+  return vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
+end
+
 ---The window to open `abs` in: a code window in the tab, else a start screen window,
 ---else a new split. A code window is skipped unless it already shows the file when
 ---`:edit` would fail there: it sets 'winfixbuf', or its buffer can't be left (see
@@ -934,23 +948,25 @@ local function target_window(abs, exclude)
     bufs[b] = true
   end
   local ok, split_err = pcall(vim.cmd, SPLIT_FROM[vim.w[cur].duet_layout] or "leftabove vnew")
-  -- The split and its empty buffer, found by what the command adds: when an autocommand
-  -- fails, the split may be left unentered (WinLeave), or still showing the buffer it was
-  -- split from (BufLeave) while the empty one is not shown.
+  if ok then
+    undo.created = vim.api.nvim_get_current_win()
+    undo.buf = vim.api.nvim_get_current_buf()
+    return undo.created, undo
+  end
+  -- An autocommand failed: the split may be left unentered (WinLeave), or still showing
+  -- the buffer it was split from (BufLeave) while its empty one is not shown. Both are
+  -- found by what the command added, for restore_layout() to remove.
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     if not wins[w] then
       undo.created = w
     end
   end
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if not bufs[b] then
+    if not bufs[b] and is_blank(b) then
       undo.buf = b
     end
   end
-  if not ok or not undo.created then
-    return nil, undo, split_err or "no window to open it in"
-  end
-  return undo.created, undo
+  return nil, undo, split_err
 end
 
 ---Put the layout back as it was before target_window().
