@@ -1053,7 +1053,13 @@ local function pty_rows(self)
     return nil
   end
   local _, rows = tty:get_winsize()
+  -- libuv reopens a pty slave for its handle and leaves `fd` open; if it couldn't, the handle
+  -- took `fd` and closes it itself.
+  local reopened = tty:fileno() ~= fd
   tty:close()
+  if reopened then
+    vim.uv.fs_close(fd)
+  end
   return type(rows) == "number" and rows > 0 and rows or nil
 end
 

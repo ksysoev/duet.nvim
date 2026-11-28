@@ -981,6 +981,25 @@ T["ready lines"]["follow the tallest window showing the terminal"] = function()
   eq(child.lua_get("_G.got[#_G.got]"), 82)
 end
 
+T["ready lines"]["leave no file descriptor open"] = function()
+  child.o.lines = 120
+  tall_output({})
+  child.lua([[
+    _G.open_fds = function()
+      vim.wait(50) -- a closed handle's fd is released on the next loop iteration
+      local n = 0
+      for fd = 0, 4095 do
+        n = n + (vim.uv.fs_fstat(fd) and 1 or 0)
+      end
+      return n
+    end
+  ]])
+  eq(child.lua_get("s:is_ready()"), true)
+  local before = child.lua_get("open_fds()")
+  child.lua("for _ = 1, 100 do s:is_ready() end")
+  eq(child.lua_get("open_fds()"), before)
+end
+
 T["ready lines"]["follow the tallest window when the pty can't be read"] = function()
   child.o.lines = 120
   tall_output({}, 20)
