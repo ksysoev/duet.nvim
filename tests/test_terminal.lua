@@ -886,6 +886,10 @@ T["ready lines"] = MiniTest.new_set()
 -- is_ready and read_input look for "TOP" and record how many lines they got, in _G.got.
 -- `opts` go to Session.new(); with `rows`, the terminal opens in a split that tall. `script`
 -- replaces what the agent prints before "END".
+-- The agent prints only once Session.new() has returned: Neovim 0.11 drops the rows that
+-- scroll off a terminal while it is still opening (fixed in 0.12, neovim/neovim#37573), so
+-- in a short split "TOP" could be lost before the test looks (#97). It waits for a line
+-- on stdin, then clears the line's echo from the screen.
 local function tall_output(opts, rows, script)
   child.lua(
     [[
@@ -898,7 +902,7 @@ local function tall_output(opts, rows, script)
     end
     h.fake_agent({
       name = "tall",
-      cmd = { "sh", "-c", script .. "; echo END; exec cat" },
+      cmd = { "sh", "-c", "read go; printf '\\033[2J\\033[H'; " .. script .. "; echo END; exec cat" },
       is_ready = function(_, lines)
         return top(lines) ~= nil
       end,
@@ -912,6 +916,7 @@ local function tall_output(opts, rows, script)
       opts.win = vim.api.nvim_get_current_win()
     end
     _G.s = assert(T.Session.new(require("duet.agents").get("tall"), opts))
+    vim.fn.chansend(s.job, "\n")
     assert(wait(function() return text(s.id):find("END", 1, true) ~= nil end))
   ]],
     { opts, rows or false, script or false }
