@@ -136,6 +136,17 @@ for _, case in ipairs(fake_cases) do
   end
 end
 
+T["fake_agent()"]["launches with the user's args and env, as adapters do"] = function()
+  local got = child.lua([[
+    h.fake_agent({ cmd = { "x" }, env = { A = "1", B = "2" } })
+    require("duet").setup({ agents = { fake = { args = { "--flag" }, env = { B = "user", C = "3" } } } })
+    local agent = require("duet.agents").get("fake")
+    local plan = agent:launch({ cwd = "/", session_id = "1", run_dir = "/run/dir" })
+    return { plan.argv, plan.env }
+  ]])
+  eq(got, { { "x", "--flag" }, { A = "1", B = "user", C = "3" } })
+end
+
 T["fake_agent()"]["passes launch, is_ready and read_input through"] = function()
   local got = child.lua([[
     h.fake_agent({

@@ -194,6 +194,19 @@ for name, pair in pairs(CASE_PAIRS) do
   end
 end
 
+-- The info file: what the agent was started with, and its terminal's size.
+harness["the fake agent writes its info at start"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  local info = e.wait_for_info(child)
+  local session = e.session(child)
+  eq(info.pid, child.lua_get("vim.fn.jobpid(...)", { session.job }))
+  eq(info.args, {})
+  eq(info.cwd, child.project)
+  eq(info.env.FAKE_AGENT_INFO, e.info_path(child))
+  eq({ info.rows, info.columns }, { 38, 80 })
+end
+
 -- Text the agent prints at start without a newline stays on screen: the prompt goes below.
 local print_set, print_child = e.new_set({ agent_env = { FAKE_AGENT_PRINT = "a.lua:2" } })
 T["print"] = print_set
@@ -235,6 +248,32 @@ exit_set["/exit leaves no prompt behind"] = function()
   for i = echo + 1, #lines do
     eq({ i, vim.startswith(lines[i], "fake>") }, { i, false })
   end
+end
+
+exit_set["/exit <code> exits with that code"] = function()
+  e.cmd(exit_child, "Duet")
+  e.wait_for_event(exit_child, "ready")
+  e.cmd(exit_child, "Duet send /exit 7")
+  eq(
+    h.wait(function()
+      return (e.session(exit_child) or {}).exit_code == 7
+    end, e.TIMEOUT),
+    true
+  )
+end
+
+exit_set["another /exit… is a warning, and no exit"] = function()
+  e.cmd(exit_child, "Duet")
+  e.wait_for_event(exit_child, "ready")
+  local job = e.session(exit_child).job
+  for _, text in ipairs({ "/exit 256", "/exitx", "/exit  3" }) do
+    e.cmd(exit_child, "Duet send " .. text)
+    e.wait_for_terminal(exit_child, ("fake_agent: %q: not"):format(text))
+  end
+  e.cmd(exit_child, "Duet send sentinel")
+  e.wait_for_terminal(exit_child, "echo: sentinel")
+  eq(e.session(exit_child).exit_code, nil)
+  eq(e.job_running(exit_child, job), true)
 end
 
 return T

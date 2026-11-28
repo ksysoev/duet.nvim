@@ -65,6 +65,14 @@ function E.prompts_path(child)
   return child.home .. "/fake_agent.prompts"
 end
 
+---Path of the fake agent's info file: its arguments, environment, cwd, pid and terminal size
+---(FAKE_AGENT_INFO, see its script).
+---@param child table
+---@return string
+function E.info_path(child)
+  return child.home .. "/fake_agent.info"
+end
+
 ---Path of the fake agent's events file: a line per event (see its script).
 ---@param child table
 ---@return string
@@ -173,11 +181,11 @@ function E.start(child)
   child.fn.chdir(child.project)
   child.o.columns = E.COLUMNS
   child.o.lines = E.LINES
-  local agent_env = vim.tbl_extend(
-    "force",
-    { FAKE_AGENT_RECORD = E.record_path(child), FAKE_AGENT_EVENTS = E.events_path(child) },
-    opts.agent_env or {}
-  )
+  local agent_env = vim.tbl_extend("force", {
+    FAKE_AGENT_RECORD = E.record_path(child),
+    FAKE_AGENT_EVENTS = E.events_path(child),
+    FAKE_AGENT_INFO = E.info_path(child),
+  }, opts.agent_env or {})
   if opts.claude then
     agent_env.FAKE_AGENT_MODE = "claude"
     agent_env.FAKE_AGENT_PROMPTS = E.prompts_path(child)
@@ -254,6 +262,44 @@ local SESSION_BUF = [[
   local s = t.current() or t.list()[1]
   local buf = s and s.buf
 ]]
+
+---@class duet.e2e.Session
+---@field id string
+---@field agent string the agent's name
+---@field root string
+---@field buf integer
+---@field job? integer nil once the agent has exited
+---@field exit_code? integer set once it has
+---@field run_dir string
+---@field visible boolean shown in the current tab
+---@field window? integer its window in the current tab
+
+---The current duet session (`require("duet.terminal").current()`, else the latest one) as
+---data, or nil without one.
+---@param child table
+---@return duet.e2e.Session|nil
+function E.session(child)
+  local session = child.lua(SESSION_BUF .. [[
+    if not s then
+      return vim.NIL
+    end
+    return {
+      id = s.id,
+      agent = s.agent.name,
+      root = s.root,
+      buf = s.buf,
+      job = s.job,
+      exit_code = s.exit_code,
+      run_dir = s.run_dir,
+      visible = s:is_visible(),
+      window = s:window(),
+    }
+  ]])
+  if session == vim.NIL then
+    return nil
+  end
+  return session
+end
 
 ---Lines of the current duet session's terminal buffer; {} without a session.
 ---@param child table
@@ -466,6 +512,166 @@ function E.wait_for_event(child, event, count, ms)
   end, ms) then
     error(("the agent had %q %d times, not %d: %s"):format(event, seen(), count or 1, vim.inspect(E.events(child))), 2)
   end
+end
+
+---@class duet.e2e.AgentInfo
+---@field args string[] the fake agent script's arguments
+---@field env table<string, string> its environment
+---@field cwd string
+---@field pid integer
+---@field rows integer its terminal's size when it started
+---@field columns integer
+
+---What the latest fake agent wrote in its info file (see `E.info_path`), or nil before one did.
+---@param child table
+---@return duet.e2e.AgentInfo|nil
+function E.agent_info(child)
+  local file = io.open(E.info_path(child), "rb")
+  if not file then
+    return nil
+  end
+  local text = file:read("*a")
+  file:close()
+  local ok, info = pcall(vim.json.decode, text)
+  return ok and info or nil
+end
+
+---The pid of the current duet session's running job (see `E.session`), or nil.
+---@param child table
+---@return integer|nil
+local function session_pid(child)
+  local pid = child.lua(SESSION_BUF .. [[
+    local ok, pid = pcall(vim.fn.jobpid, s and s.job or -1)
+    return ok and pid or vim.NIL
+  ]])
+  return pid ~= vim.NIL and pid or nil
+end
+
+---Wait until the fake agent's info (see `E.agent_info`) passes `check` (default: it is the
+---current session's agent's, by its pid, not one left by an earlier agent). Fails the case
+---with the info if it doesn't in time.
+---@param child table
+---@param check? fun(info: duet.e2e.AgentInfo): boolean
+---@param ms? integer default `E.TIMEOUT`, scaled
+---@return duet.e2e.AgentInfo info
+function E.wait_for_info(child, check, ms)
+  check = check or function(i)
+    return i.pid == session_pid(child)
+  end
+  local info
+  if not poll(function()
+    info = E.agent_info(child)
+    return info ~= nil and check(info)
+  end, ms) then
+    local shown = info and vim.inspect(vim.tbl_extend("force", info, { env = "..." })) or "none"
+    error("the agent's info does not pass the check: " .. shown, 2)
+  end
+  return info
+end
+
+---The child's mode now, as `nvim_get_mode().mode` gives it (e.g. "t" in Terminal mode, "nt"
+---in Normal mode in a terminal).
+---@param child table
+---@return string
+function E.mode(child)
+  return child.api.nvim_get_mode().mode
+end
+
+---Wait until the child is in `mode` (see `E.mode`). Fails the case with the mode it is in if
+---it isn't in time: a mode change lands once the child runs its event loop.
+---@param child table
+---@param mode string
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_mode(child, mode, ms)
+  if not poll(function()
+    return E.mode(child) == mode
+  end, ms) then
+    error(("the mode is %q, not %q"):format(E.mode(child), mode), 2)
+  end
+end
+
+---Make a git repository at `rel` under the child's project directory (created), so it goes
+---away with the case's directory.
+---@param child table
+---@param rel string
+---@return string root absolute
+function E.git_repo(child, rel)
+  local root = vim.fs.joinpath(child.project, rel)
+  vim.fn.mkdir(root, "p")
+  h.run({ "git", "init", "-q" }, root)
+  return root
+end
+
+---Whether the process `pid` is still there (a zombie counts until it is reaped).
+---@param pid integer
+---@return boolean
+function E.process_alive(pid)
+  return vim.uv.kill(pid, 0) == 0
+end
+
+---Wait until the child Neovim has exited. Make it exit with keys sent by
+---`child.api.nvim_input()`: `E.type` and `E.cmd` wait for an answer the child, gone, never
+---gives.
+---@param child table
+---@param ms? integer default `E.TIMEOUT`, scaled
+---@return boolean exited
+---@return integer|nil code its exit code, when this process still knows it
+function E.wait_for_exit(child, ms)
+  local code = vim.fn.jobwait({ child.job.id }, h.timeout(ms or E.TIMEOUT))[1]
+  -- -3: the job is gone already, so it has exited; -1: the timeout.
+  if code == -3 then
+    return true, nil
+  end
+  return code >= 0, code >= 0 and code or nil
+end
+
+---Whether job `job` of the child (e.g. a session's `job`) is still running as duet's job. False
+---as soon as the job is stopped (`jobstop`), even if its process has not exited yet: to see the
+---process go, wait for `not E.process_alive(pid)`.
+---@param child table
+---@param job integer
+---@return boolean
+function E.job_running(child, job)
+  return child.lua_get("vim.fn.jobwait({ ... }, 0)[1] == -1", { job })
+end
+
+---Wait until the current session's agent has exited and duet has handled the exit: that
+---session has an `exit_code`, or is gone (closed on exit). Fails the case if there is no
+---current session at the start, or if it does not exit in time.
+---@param child table
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_agent_exit(child, ms)
+  local start = E.session(child)
+  if not start then
+    error("no current session to wait for", 2)
+  end
+  local found
+  if
+    not poll(function()
+      found = child.lua(
+        [[
+        for _, s in ipairs(require("duet.terminal").list()) do
+          if s.id == ... then
+            return { id = s.id, job = s.job, exit_code = s.exit_code }
+          end
+        end
+        return vim.NIL
+      ]],
+        { start.id }
+      )
+      return found == vim.NIL or found.exit_code ~= nil
+    end, ms)
+  then
+    error("the agent has not exited: " .. vim.inspect(found), 2)
+  end
+end
+
+---Set duet up again with `terminal` options and the fake agent as `agent` (setup() starts
+---from the defaults, so the options of `E.new_set` are dropped).
+---@param child table
+---@param terminal table
+function E.setup_terminal(child, terminal)
+  child.lua("require('duet').setup(...)", { { agent = "fake", terminal = terminal } })
 end
 
 ---A directory name for the case: its description, with anything but letters, digits, `.`,
