@@ -262,4 +262,18 @@ exit_set["/exit <code> exits with that code"] = function()
   )
 end
 
+exit_set["another /exit… is a warning, and no exit"] = function()
+  e.cmd(exit_child, "Duet")
+  e.wait_for_event(exit_child, "ready")
+  local job = e.session(exit_child).job
+  for _, text in ipairs({ "/exit 256", "/exitx", "/exit  3" }) do
+    e.cmd(exit_child, "Duet send " .. text)
+    e.wait_for_terminal(exit_child, ("fake_agent: %q: not"):format(text))
+  end
+  e.cmd(exit_child, "Duet send sentinel")
+  e.wait_for_terminal(exit_child, "echo: sentinel")
+  eq(e.session(exit_child).exit_code, nil)
+  eq(e.job_running(exit_child, job), true)
+end
+
 return T

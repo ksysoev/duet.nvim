@@ -10,14 +10,6 @@ local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()
 
----Set duet up again with `terminal` options, the fake agent still the agent (setup() starts
----from the defaults).
----@param child table
----@param terminal table
-local function setup(child, terminal)
-  child.lua("require('duet').setup(...)", { { agent = "fake", terminal = terminal } })
-end
-
 ---The windows of the current tab: the duet terminal (`term`, a split or a float) and the
 ---code window (`code`), as `{ width, height }`; `kind` is the layout's split ("row", "col") or
 ---"leaf"; `index` the terminal's place in it.
@@ -128,7 +120,7 @@ local SPLITS = {
 for _, case in ipairs(SPLITS) do
   local name, opts, want = case[1], case[2], case[3]
   layouts["split: " .. name] = function()
-    setup(child, opts)
+    e.setup_terminal(child, opts)
     e.cmd(child, "Duet")
     e.wait_for_event(child, "ready")
     eq(windows(child), want)
@@ -150,7 +142,7 @@ local FLOATS = {
 for _, case in ipairs(FLOATS) do
   local name, opts, size, want = case[1], case[2], case[3], case[4]
   layouts["float: " .. name] = function()
-    setup(child, { layout = "float", float = opts })
+    e.setup_terminal(child, { layout = "float", float = opts })
     e.cmd(child, "Duet")
     e.wait_for_event(child, "ready")
     local now = windows(child)
@@ -192,7 +184,7 @@ small["a 30-column editor is shared evenly"] = function()
 end
 
 small["a short editor keeps 5 lines of code below"] = function()
-  setup(small_child, { layout = "bottom", split = { height = 30 } })
+  e.setup_terminal(small_child, { layout = "bottom", split = { height = 30 } })
   e.cmd(small_child, "set lines=20")
   e.cmd(small_child, "Duet")
   e.wait_for_event(small_child, "ready")
@@ -200,7 +192,7 @@ small["a short editor keeps 5 lines of code below"] = function()
 end
 
 small["a width above the cap is capped, and grows back with room"] = function()
-  setup(small_child, { split = { width = 200 } })
+  e.setup_terminal(small_child, { split = { width = 200 } })
   e.cmd(small_child, "Duet")
   e.wait_for_event(small_child, "ready")
   wait_for_sizes(small_child, 99, 20)
@@ -209,7 +201,7 @@ small["a width above the cap is capped, and grows back with room"] = function()
 end
 
 small["a fraction is not capped"] = function()
-  setup(small_child, { split = { width = 0.9 } })
+  e.setup_terminal(small_child, { split = { width = 0.9 } })
   e.cmd(small_child, "Duet")
   e.wait_for_event(small_child, "ready")
   wait_for_sizes(small_child, 108, 11)
@@ -263,7 +255,7 @@ resize["an absolute width shrinks with the editor and grows back"] = function()
 end
 
 resize["a fraction follows the editor"] = function()
-  setup(resize_child, { split = { width = 0.5 } })
+  e.setup_terminal(resize_child, { split = { width = 0.5 } })
   e.cmd(resize_child, "Duet")
   e.wait_for_event(resize_child, "ready")
   wait_for_sizes(resize_child, 60, 59)
@@ -272,7 +264,7 @@ resize["a fraction follows the editor"] = function()
 end
 
 resize["a bottom split shrinks with the editor and grows back"] = function()
-  setup(resize_child, { layout = "bottom", split = { height = 30 } })
+  e.setup_terminal(resize_child, { layout = "bottom", split = { height = 30 } })
   e.cmd(resize_child, "Duet")
   e.wait_for_event(resize_child, "ready")
   wait_for_sizes(resize_child, 30, 7, 2)
@@ -375,12 +367,7 @@ hidden["by a send to an exited agent, the terminal is sized like its window"] = 
   e.wait_for_event(hidden_child, "ready")
   local first = e.wait_for_info(hidden_child).pid
   e.cmd(hidden_child, "Duet send /exit")
-  eq(
-    h.wait(function()
-      return e.session(hidden_child).exit_code ~= nil
-    end, e.TIMEOUT),
-    true
-  )
+  e.wait_for_agent_exit(hidden_child)
   e.cmd(hidden_child, "Duet") -- hide the exited terminal, seen
   eq(e.session(hidden_child).visible, false)
   -- The send restarts the agent hidden, then shows it at once: the fake, slower to start

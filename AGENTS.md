@@ -262,7 +262,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     `e.agent_info(child)` / `e.wait_for_info(child, check?)` read the agent's info file (by default, wait for the current session's); `e.mode(child)` /
     `e.wait_for_mode(child, mode)` the mode; `e.git_repo(child, rel)` makes another git root under `child.project`;
     `e.process_alive(pid)` and `e.wait_for_exit(child)` (the child Neovim exited; make it quit with
-    `child.api.nvim_input()`, not `e.type`) check processes.
+    `child.api.nvim_input()`, not `e.type`) check processes; `e.job_running(child, job)` a session's job, and
+    `e.wait_for_agent_exit(child)` waits until duet has handled the agent's exit. `e.setup_terminal(child, terminal)`
+    runs `setup()` again with `terminal` options.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI

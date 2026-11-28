@@ -9,14 +9,6 @@ local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()
 
----Whether job `job` of the child still runs.
----@param child table
----@param job integer
----@return boolean
-local function running(child, job)
-  return child.lua_get("vim.fn.jobwait({ ... }, 0)[1] == -1", { job })
-end
-
 ---Whether buffer `buf` of the child is valid.
 ---@param child table
 ---@param buf integer
@@ -25,22 +17,31 @@ local function buf_valid(child, buf)
   return child.api.nvim_buf_is_valid(buf)
 end
 
----Duet windows in each tab page of the child, in tab order.
+---The sessions shown in each tab page of the child, in tab order: for each tab, the ids of
+---the sessions its windows show.
 ---@param child table
----@return integer[]
-local function duet_windows_per_tab(child)
+---@return string[][]
+local function shown_per_tab(child)
   return child.lua([[
-    local counts = {}
+    local shown = {}
     for i, tab in ipairs(vim.api.nvim_list_tabpages()) do
-      counts[i] = 0
+      shown[i] = {}
       for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-        if vim.b[vim.api.nvim_win_get_buf(win)].duet_session ~= nil then
-          counts[i] = counts[i] + 1
+        local id = vim.b[vim.api.nvim_win_get_buf(win)].duet_session
+        if id ~= nil then
+          table.insert(shown[i], id)
         end
       end
     end
-    return counts
+    return shown
   ]])
+end
+
+---How many sessions the child has.
+---@param child table
+---@return integer
+local function session_count(child)
+  return child.lua_get("#require('duet.terminal').list()")
 end
 
 ---Register a second fake adapter, `other`, that runs the fake agent too.
@@ -83,7 +84,7 @@ toggle["opens on the right, hides with the agent running, shows the same session
   eq(layout.layout[1], "leaf")
   eq(layout.layout[2].duet, false)
   eq(layout.floats, {})
-  eq(running(child, shown.job), true)
+  eq(e.job_running(child, shown.job), true)
   eq(buf_valid(child, shown.buf), true)
 
   e.cmd(child, "Duet")
@@ -91,7 +92,7 @@ toggle["opens on the right, hides with the agent running, shows the same session
   eq({ again.id, again.buf, again.job, again.visible }, { shown.id, shown.buf, shown.job, true })
   eq(e.layout(child).layout[2][2][2].current, true)
   e.wait_for_screen(child, "echo: hello")
-  eq(#child.lua_get("require('duet.terminal').list()"), 1)
+  eq(session_count(child), 1)
   eq(e.notes(child), {})
 end
 
@@ -124,7 +125,7 @@ commands[":Duet close hides the terminal, the agent runs on"] = function(name)
   e.cmd(cmd_child, "Duet close" .. name)
   eq(e.layout(cmd_child).layout[1], "leaf")
   eq(e.session(cmd_child).visible, false)
-  eq(running(cmd_child, session.job), true)
+  eq(e.job_running(cmd_child, session.job), true)
   eq(buf_valid(cmd_child, session.buf), true)
   eq(e.notes(cmd_child), {})
 end
@@ -134,7 +135,7 @@ commands[":Duet! close stops the agent and wipes its buffer"] = function(name)
   e.wait_for_event(cmd_child, "ready")
   local session = e.session(cmd_child)
   e.cmd(cmd_child, "Duet! close" .. name)
-  eq(running(cmd_child, session.job), false)
+  eq(e.job_running(cmd_child, session.job), false)
   eq(buf_valid(cmd_child, session.buf), false)
   eq(e.layout(cmd_child).layout[1], "leaf")
   eq(e.session(cmd_child), nil)
@@ -150,10 +151,10 @@ commands[":Duet restart starts a new session in the same window"] = function(nam
   local new = e.session(cmd_child)
   eq(new.id ~= old.id, true)
   eq({ new.window, new.visible }, { old.window, true })
-  eq(running(cmd_child, old.job), false)
+  eq(e.job_running(cmd_child, old.job), false)
   eq(buf_valid(cmd_child, old.buf), false)
-  eq(running(cmd_child, new.job), true)
-  eq(#cmd_child.lua_get("require('duet.terminal').list()"), 1)
+  eq(e.job_running(cmd_child, new.job), true)
+  eq(session_count(cmd_child), 1)
   eq(e.notes(cmd_child), {})
 end
 
@@ -170,8 +171,8 @@ names["act on the named agent's session"] = function()
   eq({ other.agent, other.visible }, { "other", true })
   eq(other.id ~= fake.id, true)
   -- One terminal per tab: the fake's is hidden, and runs on.
-  eq(duet_windows_per_tab(names_child), { 1 })
-  eq(running(names_child, fake.job), true)
+  eq(shown_per_tab(names_child), { { other.id } })
+  eq(e.job_running(names_child, fake.job), true)
 
   -- Restart the hidden fake: other's session is left alone.
   e.cmd(names_child, "Duet restart fake")
@@ -179,13 +180,13 @@ names["act on the named agent's session"] = function()
   local restarted = e.session(names_child)
   eq({ restarted.agent, restarted.visible }, { "fake", true })
   eq(restarted.id ~= fake.id, true)
-  eq(running(names_child, other.job), true)
+  eq(e.job_running(names_child, other.job), true)
 
   e.cmd(names_child, "Duet! close other")
-  eq(running(names_child, other.job), false)
+  eq(e.job_running(names_child, other.job), false)
   eq(buf_valid(names_child, other.buf), false)
-  eq(running(names_child, restarted.job), true)
-  eq(#names_child.lua_get("require('duet.terminal').list()"), 1)
+  eq(e.job_running(names_child, restarted.job), true)
+  eq(session_count(names_child), 1)
   eq(e.notes(names_child), {})
 end
 
@@ -227,8 +228,8 @@ projects["two git roots get two sessions"] = function()
   local second = e.session(proj_child)
   eq(second.root, b)
   eq(second.id ~= first.id, true)
-  eq(#proj_child.lua_get("require('duet.terminal').list()"), 2)
-  eq(running(proj_child, first.job), true)
+  eq(session_count(proj_child), 2)
+  eq(e.job_running(proj_child, first.job), true)
 end
 
 projects["two directories of one git root share a session"] = function()
@@ -245,7 +246,7 @@ projects["two directories of one git root share a session"] = function()
   e.cmd(proj_child, "Duet")
   local again = e.session(proj_child)
   eq({ again.id, again.job, again.visible }, { first.id, first.job, true })
-  eq(#proj_child.lua_get("require('duet.terminal').list()"), 1)
+  eq(session_count(proj_child), 1)
   eq(#e.events(proj_child), 1)
 end
 
@@ -262,23 +263,22 @@ projects["one duet terminal is shown per tab page"] = function()
   e.wait_for_event(proj_child, "ready", 2)
   local second = e.session(proj_child)
   eq(second.id ~= first.id, true)
-  eq(duet_windows_per_tab(proj_child), { 1 })
-  eq(e.session(proj_child).visible, true)
+  eq(shown_per_tab(proj_child), { { second.id } })
 
   -- In a new tab page, the first project's session shows; the first tab keeps the second's.
   e.cmd(proj_child, "tabnew")
   e.cmd(proj_child, "cd " .. a)
   e.cmd(proj_child, "Duet")
   eq(e.session(proj_child).id, first.id)
-  eq(duet_windows_per_tab(proj_child), { 1, 1 })
+  eq(shown_per_tab(proj_child), { { second.id }, { first.id } })
   e.cmd(proj_child, "wincmd p")
   e.cmd(proj_child, "cd " .. b)
   e.cmd(proj_child, "Duet open fake")
   eq(e.session(proj_child).id, second.id)
-  eq(duet_windows_per_tab(proj_child), { 1, 1 })
+  eq(shown_per_tab(proj_child), { { second.id }, { second.id } })
   e.cmd(proj_child, "tabfirst")
-  eq(duet_windows_per_tab(proj_child), { 1, 1 })
-  eq(#proj_child.lua_get("require('duet.terminal').list()"), 2)
+  eq(shown_per_tab(proj_child), { { second.id }, { second.id } })
+  eq(session_count(proj_child), 2)
 end
 
 -- Criteria 7 and 9 --------------------------------------------------------------------
@@ -361,6 +361,8 @@ quit["exits Neovim and stops the agent"] = function(how)
   eq(e.process_alive(pid), true)
   quit_child.api.nvim_input("<C-\\><C-n>:qa<CR>")
   eq(e.wait_for_exit(quit_child), true)
+  -- The agent would go with the hangup of its pty alone: the pid check passes without duet.
+  -- The run dir, removed when duet stops its sessions on the way out, is what shows it did.
   eq(
     h.wait(function()
       return not e.process_alive(pid)

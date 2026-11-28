@@ -8,7 +8,8 @@
 -- - `ESC [200~` … `ESC [201~` is a bracketed paste: its content goes into the input as is,
 --   newlines included;
 -- - `\r` outside a paste submits the input; a submitted `/exit` exits with code 0, and
---   `/exit <code>` with <code>, 0 to 255 (another code is a warning on stderr, and no exit);
+--   `/exit <code>` (one space) with <code>, 0 to 255; any other input that starts with
+--   `/exit` (`/exit 256`, `/exitx`, `/exit  3`) is a warning on stderr, and no exit;
 -- - DEL or Backspace deletes the last character of the input;
 -- - other escape sequences (CSI, SS3, Alt+key, a lone ESC) and control bytes are ignored.
 -- The prompt line wraps over as many rows as it needs; it is drawn again, over all of them,
@@ -162,7 +163,8 @@ local function write_info()
     rows = height,
     columns = width,
   }
-  local tmp = path .. ".tmp"
+  -- Beside it and per process: two agents (e.g. an exit, then a restart) never share it.
+  local tmp = ("%s.%d.tmp"):format(path, uv.os_getpid())
   local file, err = io.open(tmp, "wb")
   if not file then
     warn("cannot write the info: " .. tostring(err))
@@ -248,14 +250,17 @@ local function submit()
   out("\r\n" .. "echo: " .. carets(text):gsub("\n", "\r\n") .. "\r\n")
   drawn = 0
   event("submit")
-  local code = tonumber(text:match("^/exit%s+(%d+)$"))
-  if code and code > 255 then
-    -- An exit status is a byte: 256 would wrap to 0.
-    warn(("/exit %d: the code must be 0 to 255"):format(code))
-    code = nil
-  elseif text == "/exit" or code then
-    exit_code = code or 0
+  if text == "/exit" then
+    exit_code = 0
     return
+  end
+  local code = tonumber(text:match("^/exit (%d+)$"))
+  -- An exit status is a byte: 256 would wrap to 0.
+  if code and code <= 255 then
+    exit_code = code
+    return
+  elseif vim.startswith(text, "/exit") then
+    warn(("%q: not `/exit` or `/exit <code>` with <code> 0 to 255, no exit"):format(text))
   end
   redraw()
 end

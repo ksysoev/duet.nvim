@@ -625,6 +625,37 @@ function E.wait_for_exit(child, ms)
   return code >= 0, code >= 0 and code or nil
 end
 
+---Whether job `job` of the child (e.g. a session's `job`) still runs.
+---@param child table
+---@param job integer
+---@return boolean
+function E.job_running(child, job)
+  return child.lua_get("vim.fn.jobwait({ ... }, 0)[1] == -1", { job })
+end
+
+---Wait until the current session's agent has exited and duet has handled the exit: the
+---session has an `exit_code`, or is gone (closed on exit). Fails the case if not in time.
+---@param child table
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_agent_exit(child, ms)
+  if
+    not poll(function()
+      local session = E.session(child)
+      return session == nil or session.exit_code ~= nil
+    end, ms)
+  then
+    error("the agent has not exited: " .. vim.inspect(E.session(child)), 2)
+  end
+end
+
+---Set duet up again with `terminal` options and the fake agent as `agent` (setup() starts
+---from the defaults, so the options of `E.new_set` are dropped).
+---@param child table
+---@param terminal table
+function E.setup_terminal(child, terminal)
+  child.lua("require('duet').setup(...)", { { agent = "fake", terminal = terminal } })
+end
+
 ---A directory name for the case: its description, with anything but letters, digits, `.`,
 ---`_` and `-` replaced.
 ---@param case table MiniTest case
