@@ -767,9 +767,11 @@ local SPLIT_FROM = { right = "leftabove vnew", left = "rightbelow vnew", bottom 
 ---@class duet.links.Undo what target_window() changed, for when the file does not open
 ---@field win integer the window that was current
 ---@field created? integer the split it opened
+---@field split_from? integer the window it split, when the split failed: the one `win`
+---was, or the code window behind a floating terminal it hid
 ---@field hidden? duet.Session the floating terminal it hid
 ---@field buf? integer the empty buffer the split opened with; a failed `:edit` may
----have named it
+---have named it, and a failed split may not show it
 ---@field replaced? duet.links.Replaced the start screen the file was to replace
 
 ---@class duet.links.Replaced
@@ -880,6 +882,20 @@ local function can_leave(win)
   return vim.o.autowriteall and vim.o.write and not vim.bo[buf].readonly and vim.api.nvim_buf_get_name(buf) ~= ""
 end
 
+---Whether `buf` is an empty, unnamed buffer like `:new` makes: loaded with one empty
+---line, or not loaded yet when the split failed before entering it.
+---@param buf integer
+---@return boolean
+local function is_blank(buf)
+  if vim.api.nvim_buf_get_name(buf) ~= "" then
+    return false
+  end
+  if not vim.api.nvim_buf_is_loaded(buf) then
+    return true
+  end
+  return vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
+end
+
 ---The window to open `abs` in: a code window in the tab, else a start screen window,
 ---else a new split. A code window is skipped unless it already shows the file when
 ---`:edit` would fail there: it sets 'winfixbuf', or its buffer can't be left (see
@@ -890,7 +906,8 @@ end
 ---failed in
 ---@return integer|nil win
 ---@return duet.links.Undo undo
----@return string|nil err the floating terminal could not be hidden
+---@return string|nil err the floating terminal could not be hidden, or the split failed
+---(e.g. in an autocommand), which `undo` then closes
 local function target_window(abs, exclude)
   local util = require("duet.util")
   local cur = vim.api.nvim_get_current_win()
@@ -925,16 +942,47 @@ local function target_window(abs, exclude)
     undo.replaced = { win = start_screen, buf = vim.api.nvim_win_get_buf(start_screen), bufs = bufs }
     return start_screen, undo
   end
-  vim.cmd(SPLIT_FROM[vim.w[cur].duet_layout] or "leftabove vnew")
-  undo.created = vim.api.nvim_get_current_win()
-  undo.buf = vim.api.nvim_get_current_buf()
-  return undo.created, undo
+  local wins, bufs = {}, {}
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    wins[w] = true
+  end
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    bufs[b] = true
+  end
+  local ok, split_err = pcall(vim.cmd, SPLIT_FROM[vim.w[cur].duet_layout] or "leftabove vnew")
+  if ok then
+    undo.created = vim.api.nvim_get_current_win()
+    undo.buf = vim.api.nvim_get_current_buf()
+    return undo.created, undo
+  end
+  -- An autocommand failed: the split may be left unentered (WinLeave), or still showing
+  -- the buffer it was split from (BufLeave) while its empty one is not shown. Both are
+  -- found by what the command added, for restore_layout() to remove.
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if not wins[w] then
+      undo.created = w
+    end
+  end
+  undo.split_from = cur
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if not bufs[b] and is_blank(b) then
+      undo.buf = b
+    end
+  end
+  return nil, undo, split_err
 end
 
 ---Put the layout back as it was before target_window().
 ---@param undo duet.links.Undo
 local function restore_layout(undo)
   if undo.created and vim.api.nvim_win_is_valid(undo.created) then
+    -- Not closed while current: Neovim would enter another window, and a failing
+    -- BufLeave or WinLeave would stop it. The window it was split from may show the same
+    -- buffer, so going back there first may run no autocommand.
+    local from = undo.split_from
+    if vim.api.nvim_get_current_win() == undo.created and from and vim.api.nvim_win_is_valid(from) then
+      pcall(vim.api.nvim_set_current_win, from)
+    end
     pcall(vim.api.nvim_win_close, undo.created, true)
   end
   local buf = undo.buf
@@ -963,13 +1011,15 @@ local function restore_layout(undo)
       end
     end
   end
+  -- Entering the window runs autocommands, which may fail too: open() still returns its
+  -- error rather than raising one.
   if undo.hidden then
     local win = undo.hidden:show()
     if win then
-      vim.api.nvim_set_current_win(win)
+      pcall(vim.api.nvim_set_current_win, win)
     end
   elseif vim.api.nvim_win_is_valid(undo.win) then
-    vim.api.nvim_set_current_win(undo.win)
+    pcall(vim.api.nvim_set_current_win, undo.win)
   end
 end
 
@@ -1002,9 +1052,10 @@ end
 ---buffer (e.g. 'autowriteall' could not write it), where another window may do; not
 ---for an interrupt or Quit
 local function open_in_window(abs, jump, exclude)
-  local win, undo, hide_err = target_window(abs, exclude)
+  local win, undo, target_err = target_window(abs, exclude)
   if not win then
-    return nil, hide_err
+    restore_layout(undo)
+    return nil, target_err
   end
   vim.api.nvim_set_current_win(win)
   if shows(win, abs) then

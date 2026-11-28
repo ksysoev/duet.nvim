@@ -1643,6 +1643,56 @@ T["terminal"]["a file that fails to open leaves the layout as it was"]["with %s"
   eq(child.lua_get("_G.notes[1].msg"):find("cannot open 'a.lua'", 1, true) ~= nil, true)
 end
 
+T["terminal"]["a split that fails in an autocommand leaves the layout as it was"] = MiniTest.new_set({
+  parametrize = {
+    { "BufLeave", "split" },
+    { "WinLeave", "split" },
+    { "BufLeave", "float" },
+    { "WinLeave", "float" },
+  },
+})
+
+T["terminal"]["a split that fails in an autocommand leaves the layout as it was"]["with %s and a %s terminal"] = function(
+  event,
+  layout
+)
+  -- The only code window can't be used, so the file would open in a new split.
+  local pinned = show_code("b.lua", true)
+  agent("printf 'a.lua:1\\n'", { terminal = { layout = layout == "float" and "float" or nil } })
+  child.lua("cursor_on('a.lua')")
+  local before = child.lua_get("#vim.api.nvim_tabpage_list_wins(0)")
+  local bufs = child.lua_get("#vim.api.nvim_list_bufs()")
+  -- Not when a floating terminal is hidden first, which fails without a split.
+  child.lua(
+    [[vim.api.nvim_create_autocmd(..., {
+      callback = function()
+        if vim.api.nvim_win_get_config(0).relative == "" then error("boom") end
+      end,
+    })]],
+    { event }
+  )
+  child.type_keys("gf")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), before)
+  eq(child.lua_get("#vim.api.nvim_list_bufs()"), bufs)
+  eq(child.lua_get("s:is_visible()"), true)
+  -- Back in the terminal when the window the split came from is the terminal's; a floating
+  -- one is shown again, but going back to it leaves the code window, which the failing
+  -- autocommand stops.
+  if layout == "split" then
+    eq(child.lua_get("where().terminal"), true)
+  else
+    eq(
+      child.lua_get("vim.api.nvim_get_current_win() == ... or vim.api.nvim_get_current_win() == s:window()", { pinned }),
+      true
+    )
+  end
+  eq(rel(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { pinned })), "b.lua")
+  eq(child.lua_get("#_G.notes"), 1)
+  local msg = child.lua_get("_G.notes[1].msg")
+  eq(msg:find("cannot open 'a.lua'", 1, true) ~= nil, true)
+  eq(msg:find("boom", 1, true) ~= nil, true)
+end
+
 T["terminal"]["a floating terminal that cannot be hidden opens nothing"] = function()
   agent("printf 'a.lua:1\\n'", { terminal = { layout = "float" } })
   child.lua("cursor_on('a.lua'); s.hide = function() return nil, 'cannot hide' end")
