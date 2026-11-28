@@ -1,0 +1,408 @@
+-- The screens of the fake agent's Claude-like mode (tests/e2e/fixtures/fake_agent.lua with
+-- FAKE_AGENT_MODE=claude): what Claude Code draws, as rows of text. Pure: no I/O, so the
+-- rows can be printed next to a capture from the real Claude Code.
+--
+-- The literal rows come from captures of Claude Code 2.1.332 in a Neovim terminal (and the
+-- captures in tests/test_agents_claude.lua); they are kept here, in one place, so a new
+-- capture changes them in one place. The adapter that reads them is
+-- lua/duet/agents/claude.lua.
+--
+-- Claude Code 2.1.332 draws fullscreen: the first row blank, the logo, the transcript, then
+-- blank rows down to the input box (or a permission question), whose footer is the last
+-- row. The folder-trust dialog is drawn from the top, without the logo.
+--
+-- Every character is taken as one cell wide (true for all the characters below in a
+-- Neovim terminal with the default 'ambiwidth').
+
+local M = {}
+
+-- A no-break space (U+00A0): Claude Code puts one after the `❯` of the live input box.
+M.NBSP = "\194\160"
+
+M.LOGO = {
+  " ▐▛███▛█   Claude Code v2.1.332",
+  "▝▜██████▀  Opus 5.5 · Claude Max",
+  " ▝▝   ▝▝   %s", -- the working directory, `~` for the home directory
+}
+
+-- The first row of the input box: `❯` and a no-break space, then the input.
+M.PROMPT = "❯" .. M.NBSP
+-- The input box of a fresh session, before anything is typed.
+M.PLACEHOLDER = 'Try "how do I log an error?"'
+-- The rows of the input after the first, wrapped or after a newline.
+M.INDENT = "  "
+M.FOOTER = "  ⏵⏵ auto mode on (shift+tab to cycle)"
+-- The footer while the box holds a paste summary.
+M.FOOTER_PASTE = "  paste again to expand"
+-- Above the top rule while the input has several lines, right-aligned two cells from the
+-- right edge.
+M.EDIT_HINT = "ctrl+g to edit in Vim"
+
+-- A submitted prompt in the transcript (a plain space after `❯`), then the agent's reply.
+M.TRANSCRIPT_PROMPT = "❯ "
+M.REPLY = "⏺ echo: "
+
+-- A paste shown as a summary: one with PASTE_LINES newlines or more, or one line of
+-- PASTE_LONG bytes or more (a capture collapsed one of 1200 characters; the exact limit is
+-- not known). N counts the pastes of the session.
+M.PASTE_LINES = 3
+M.PASTE_LONG = 1000
+M.PASTE_SUMMARY = "[Pasted text #%d +%d lines]"
+M.PASTE_SUMMARY_LONG = "[Pasted text #%d]"
+
+-- The slash-command menu, drawn above the input box's top rule while the input is `/` and
+-- a word: the commands whose names start with it, in this order, and those that list the
+-- typed name in `also` (`/copy` lists `/fork` too). The command typed in full comes first.
+M.COMMANDS = {
+  {
+    name = "/clear",
+    desc = "Start a new session with empty context; loops carry over, and the old one stays in /resume",
+  },
+  { name = "/copy", desc = "Copy the last response to clipboard (/copy 2 for the one before)" },
+  { name = "/color", desc = "Set the prompt bar color for this session" },
+  { name = "/config", desc = "Open settings" },
+  { name = "/compact", desc = "Free up context by summarizing the conversation so far" },
+  { name = "/exit", desc = "Exit the REPL" },
+  {
+    name = "/fork",
+    desc = "Copy this conversation into a new background session and keep working here",
+    also = { "/copy" },
+  },
+  { name = "/help", desc = "Show help and available commands" },
+}
+-- The menu's selected entry and the others; the descriptions start at MENU_DESC_COLUMN
+-- (0-based) and wrap at words, MENU_DESC_MARGIN cells from the right edge.
+M.MENU_SELECTED = "  ❯ "
+M.MENU_OTHER = "    "
+M.MENU_DESC_COLUMN = 38
+M.MENU_DESC_MARGIN = 2
+M.MENU_MAX = 5
+
+-- The folder-trust dialog, shown at start in a folder not trusted yet.
+M.TRUST = {
+  head = {
+    " Accessing workspace:",
+    "",
+    " %s", -- the working directory
+    "",
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a",
+    " well-known open source project, or work from your team). If not, take a moment to review what's in",
+    " this folder first.",
+    "",
+    " Claude Code'll be able to read, edit, and execute files here.",
+    "",
+    " Security guide",
+    "",
+  },
+  choices = { { "No, exit" }, { "Yes, I trust this folder" } },
+  tail = { "", " Enter to confirm · Esc to cancel" },
+}
+
+-- A permission question, as Claude Code asks before it runs a tool: the transcript rows
+-- above it, then its rows.
+M.PERMISSION = {
+  above = { "⏺ Creating empty file created.txt", "  ⎿  $ touch created.txt", "" },
+  head = {
+    " Bash command",
+    ' Tip: auto mode handles these prompts for you — choose "switch to auto mode" below',
+    " Create empty file created.txt",
+    "╌", -- repeated across the width
+    " touch created.txt",
+    "╌",
+    " │ Claude requested permissions to edit",
+    " │ %s/created.txt which is a sensitive",
+    " │ file.",
+    "",
+    " Do you want to proceed?",
+  },
+  choices = {
+    { "1. Yes" },
+    { "2. Yes, and always allow access to %s", "      from this project" },
+    { "3. Yes, and switch to auto mode · auto mode handles these prompts for you" },
+    { "4. No" },
+  },
+  tail = { "", " Esc to cancel · Tab to amend" },
+}
+-- A dialog's selected choice and the others.
+M.CHOICE_SELECTED = " ❯ "
+M.CHOICE_OTHER = "   "
+
+---The UTF-8 characters of `text`.
+---@param text string
+---@return string[]
+local function chars(text)
+  local list = {}
+  for c in text:gmatch("[%z\1-\127\192-\255][\128-\191]*") do
+    list[#list + 1] = c
+  end
+  return list
+end
+
+---Cells `text` takes (see the header).
+---@param text string
+---@return integer
+function M.cells(text)
+  return #chars(text)
+end
+
+---`text` cut to `n` cells.
+---@param text string
+---@param n integer
+---@return string
+local function cut(text, n)
+  local list = chars(text)
+  if #list <= n then
+    return text
+  end
+  return table.concat(list, "", 1, math.max(0, n))
+end
+
+---`text` cut into pieces of at most `n` cells; one empty piece for an empty text.
+---@param text string
+---@param n integer
+---@return string[]
+local function wrap(text, n)
+  n = math.max(1, n)
+  local list = chars(text)
+  local pieces = {}
+  for i = 1, #list, n do
+    pieces[#pieces + 1] = table.concat(list, "", i, math.min(#list, i + n - 1))
+  end
+  if #pieces == 0 then
+    pieces[1] = ""
+  end
+  return pieces
+end
+
+---`text` wrapped at spaces into rows of at most `n` cells (a longer word gets a row of its own).
+---@param text string
+---@param n integer
+---@return string[]
+local function wrap_words(text, n)
+  local rows = {}
+  local row = ""
+  for word in text:gmatch("%S+") do
+    if row == "" then
+      row = word
+    elseif M.cells(row) + 1 + M.cells(word) <= n then
+      row = row .. " " .. word
+    else
+      rows[#rows + 1] = row
+      row = word
+    end
+  end
+  rows[#rows + 1] = row
+  return rows
+end
+
+---`row` with each `%s` replaced by `value`.
+---@param row string
+---@param value string
+---@return string
+local function fill(row, value)
+  return (row:gsub("%%s", function()
+    return value
+  end))
+end
+
+---A plain rule: `─` across the width.
+---@param width integer
+---@return string
+function M.rule(width)
+  return string.rep("─", width)
+end
+
+---A rule with a scroll label, `─── ↑ 12 more ───…`, as many characters as a plain rule.
+---@param arrow string "↑" or "↓"
+---@param n integer
+---@param width integer
+---@return string
+function M.scroll_rule(arrow, n, width)
+  local head = ("─── %s %d more "):format(arrow, n)
+  return head .. string.rep("─", math.max(3, width - M.cells(head)))
+end
+
+---The commands the menu lists for `input` (see M.COMMANDS). Empty if the menu is closed.
+---@param input string
+---@return { name: string, desc: string, also?: string[] }[]
+function M.menu(input)
+  if not input:match("^/%S*$") then
+    return {}
+  end
+  local found = {}
+  for _, command in ipairs(M.COMMANDS) do
+    if command.name == input then
+      table.insert(found, 1, command)
+    elseif vim.startswith(command.name, input) or vim.tbl_contains(command.also or {}, input) then
+      found[#found + 1] = command
+    end
+  end
+  return vim.list_slice(found, 1, M.MENU_MAX)
+end
+
+---The menu's rows (see M.MENU_DESC_COLUMN).
+---@param commands { name: string, desc: string, also?: string[] }[]
+---@param width integer
+---@return string[]
+local function menu_rows(commands, width)
+  local rows = {}
+  for i, command in ipairs(commands) do
+    local name = (i == 1 and M.MENU_SELECTED or M.MENU_OTHER) .. command.name
+    local pad = string.rep(" ", math.max(1, M.MENU_DESC_COLUMN - M.cells(name)))
+    local desc = wrap_words(command.desc, width - M.MENU_DESC_COLUMN - M.MENU_DESC_MARGIN)
+    rows[#rows + 1] = name .. pad .. desc[1]
+    for k = 2, #desc do
+      rows[#rows + 1] = string.rep(" ", M.MENU_DESC_COLUMN) .. desc[k]
+    end
+  end
+  return rows
+end
+
+---Rows of a text: the first line after `first`, wrapped and later lines indented by two.
+---@param text string
+---@param first string
+---@param width integer
+---@return string[]
+local function text_rows(text, first, width)
+  local rows = {}
+  for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
+    for _, piece in ipairs(wrap(line, width - 2)) do
+      rows[#rows + 1] = (#rows == 0 and first or M.INDENT) .. piece
+    end
+  end
+  return rows
+end
+
+---How many rows of input the box shows at most on a screen `height` rows high.
+---@param height integer
+---@return integer
+function M.box_max(height)
+  return math.max(1, math.floor(height / 2) - 5)
+end
+
+---@class duet.e2e.ClaudeState
+---@field cwd string shown in the trust dialog and the permission question
+---@field home? string the home directory, shown as `~` in the logo
+---@field started boolean the box (or a dialog) is up; before, only the logo shows
+---@field transcript string[] prompts submitted so far
+---@field input string the box's text, a paste summary as its summary
+---@field placeholder boolean the box shows the placeholder (nothing typed yet)
+---@field summary boolean the input holds a paste summary
+---@field dialog? { kind: "trust"|"permission", selected: integer } replaces the box
+---@field status_line? string shown below the box, indented by two
+---@field menu_below? boolean draw the menu below the box, as Claude Code 2.1.330 did
+
+---The input box and the rows around it: the menu (or the edit hint), the rules and the
+---input's rows (the last ones if it has too many), the status line and the footer.
+---@param state duet.e2e.ClaudeState
+---@param width integer
+---@param height integer
+---@return string[]
+local function box_rows(state, width, height)
+  local rows
+  if state.placeholder then
+    rows = { M.PROMPT .. M.PLACEHOLDER }
+  else
+    rows = text_rows(state.input, M.PROMPT, width)
+  end
+  local top = M.rule(width)
+  local max = M.box_max(height)
+  if #rows > max then
+    top = M.scroll_rule("↑", #rows - max, width)
+    rows = vim.list_slice(rows, #rows - max + 1)
+  end
+  local menu = menu_rows(M.menu(state.input), width)
+  local out = {}
+  if state.input:find("\n") then
+    out[1] = string.rep(" ", math.max(0, width - 2 - M.cells(M.EDIT_HINT))) .. M.EDIT_HINT
+  elseif not state.menu_below then
+    vim.list_extend(out, menu)
+  end
+  out[#out + 1] = top
+  vim.list_extend(out, rows)
+  out[#out + 1] = M.rule(width)
+  if state.menu_below then
+    vim.list_extend(out, menu)
+  end
+  if state.status_line then
+    out[#out + 1] = "  " .. state.status_line
+  end
+  out[#out + 1] = state.summary and M.FOOTER_PASTE or M.FOOTER
+  return out
+end
+
+---A dialog's rows: `╌` rows across the width, `%s` filled with the working directory.
+---@param spec table M.TRUST or M.PERMISSION
+---@param selected integer
+---@param cwd string
+---@param width integer
+---@return string[]
+local function dialog_rows(spec, selected, cwd, width)
+  local rows = { M.rule(width) }
+  for _, row in ipairs(spec.head) do
+    rows[#rows + 1] = row == "╌" and string.rep("╌", width) or fill(row, cwd)
+  end
+  for i, choice in ipairs(spec.choices) do
+    rows[#rows + 1] = (i == selected and M.CHOICE_SELECTED or M.CHOICE_OTHER) .. fill(choice[1], cwd)
+    for k = 2, #choice do
+      rows[#rows + 1] = choice[k]
+    end
+  end
+  vim.list_extend(rows, spec.tail)
+  return rows
+end
+
+---The screen, `height` rows at most, each at most `width` cells, the last one less (so
+---drawing it never scrolls): see the header. The transcript, then the logo, give way first.
+---@param state duet.e2e.ClaudeState
+---@param width integer
+---@param height integer
+---@return string[]
+function M.render(state, width, height)
+  local rows
+  if state.dialog and state.dialog.kind == "trust" then
+    rows = { "" }
+    vim.list_extend(rows, dialog_rows(M.TRUST, state.dialog.selected, state.cwd, width))
+  else
+    local where = state.cwd
+    if state.home and state.home ~= "" and vim.startswith(where, state.home) then
+      where = "~" .. where:sub(#state.home + 1)
+    end
+    local top = { "" }
+    for _, row in ipairs(M.LOGO) do
+      top[#top + 1] = fill(row, where)
+    end
+    top[#top + 1] = ""
+    top[#top + 1] = ""
+    for _, prompt in ipairs(state.transcript) do
+      vim.list_extend(top, text_rows(prompt, M.TRANSCRIPT_PROMPT, width))
+      top[#top + 1] = ""
+      vim.list_extend(top, text_rows(prompt, M.REPLY, width))
+      top[#top + 1] = ""
+    end
+    local bottom = {}
+    if state.dialog then
+      vim.list_extend(top, M.PERMISSION.above)
+      bottom = dialog_rows(M.PERMISSION, state.dialog.selected, state.cwd, width)
+    elseif state.started then
+      bottom = box_rows(state, width, height)
+    end
+    rows = top
+    if #bottom > 0 then
+      -- Blank rows down to the box, its footer on the last row.
+      for _ = 1, height - #top - #bottom do
+        rows[#rows + 1] = ""
+      end
+      vim.list_extend(rows, bottom)
+    end
+  end
+  if #rows > height then
+    rows = vim.list_slice(rows, #rows - height + 1)
+  end
+  for i, row in ipairs(rows) do
+    rows[i] = cut(row, (i == height) and (width - 1) or width)
+  end
+  return rows
+end
+
+return M
