@@ -60,4 +60,13 @@ T["tracer"]["stopping the agent right after starting it leaves the editor runnin
   eq(e.notes(child), {})
 end
 
+-- TEMP (#98): fails on purpose to show the failure artifacts in CI; removed in the next commit.
+T["tracer"]["TEMP fails on purpose"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_terminal(child, "fake>")
+  e.cmd(child, "Duet send boom")
+  e.wait_for_terminal(child, "echo: boom")
+  e.wait_for_terminal(child, "text that never appears", 500)
+end
+
 return T
