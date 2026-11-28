@@ -981,6 +981,36 @@ T["ready lines"]["follow the tallest window showing the terminal"] = function()
   eq(child.lua_get("_G.got[#_G.got]"), 82)
 end
 
+T["ready lines"]["leave no file descriptor open"] = function()
+  child.o.lines = 120
+  tall_output({})
+  child.lua([[
+    _G.open_fds = function()
+      vim.wait(50) -- a closed handle's fd is released on the next loop iteration
+      local n = 0
+      for fd = 0, 4095 do
+        n = n + (vim.uv.fs_fstat(fd) and 1 or 0)
+      end
+      return n
+    end
+  ]])
+  eq(child.lua_get("s:is_ready()"), true)
+  local before = child.lua_get("open_fds()")
+  child.lua("for _ = 1, 100 do s:is_ready() end")
+  eq(child.lua_get("open_fds()"), before)
+end
+
+T["ready lines"]["follow the tallest window when the pty can't be read"] = function()
+  child.o.lines = 120
+  tall_output({}, 20)
+  child.lua("vim.uv.fs_open = function() return nil, 'ENOENT: stubbed' end")
+  eq(child.lua_get("s:is_ready()"), false)
+  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 20, 50 })
+  child.lua("vim.cmd('tabnew'); vim.api.nvim_win_set_buf(0, s.buf)")
+  eq(child.lua_get("wait(function() return s:is_ready() end)"), true)
+  eq(child.lua_get("{ s.rows == vim.api.nvim_win_get_height(0), _G.got[#_G.got] }"), { true, 82 })
+end
+
 T["ready lines"]["keep the last screen height while the terminal is hidden"] = function()
   child.o.lines = 120
   tall_output({})
@@ -1031,6 +1061,51 @@ T["ready lines"]["take the height the terminal had when it was hidden"] = functi
   eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 50 end)"), true)
   eq(child.lua_get("s:is_ready()"), false)
   eq(child.lua_get("_G.got[1]"), 82)
+end
+
+T["ready lines"]["keep a shrunk terminal's height until Neovim resizes it"] = function()
+  child.o.lines = 120
+  -- Inline output at the top of a 100-row screen, blank rows below it.
+  tall_output({}, 100, "echo TOP")
+  eq(child.lua_get("s:is_ready()"), true)
+  -- Until Neovim's next refresh the buffer still holds the 100-row screen, its bottom 30
+  -- rows blank: the old height still finds TOP.
+  eq(child.lua_get("(function() vim.api.nvim_win_set_height(s:window(), 30); return s:is_ready() end)()"), true)
+  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 100, 2 })
+  -- Once Neovim has resized it, the new height counts.
+  eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 30 end)"), true)
+  eq(child.lua_get("{ s:is_ready(), vim.api.nvim_buf_line_count(s.buf) }"), { true, 30 })
+end
+
+T["ready lines"]["follow resizes no check saw, with the agent idle"] = function()
+  child.o.lines = 120
+  tall_output({}, 100, "echo TOP")
+  child.lua("vim.api.nvim_win_set_height(s:window(), 30)")
+  eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 30 end)"), true)
+  -- Grow and shrink with no readiness check until Neovim has resized the terminal each time.
+  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
+  child.lua("vim.api.nvim_win_set_height(s:window(), 10); vim.wait(300)")
+  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
+  eq(child.lua_get("{ s:is_ready(), s.rows }"), { true, 60 })
+end
+
+T["ready lines"]["keep a grown terminal's height until Neovim resizes it"] = function()
+  child.o.lines = 120
+  -- 100 lines scroll into the scrollback of a 20-row screen; after a key the screen is
+  -- cleared, with nothing drawn again.
+  tall_output(
+    {},
+    20,
+    "i=1; while [ $i -le 100 ]; do echo line $i; i=$((i+1)); done;"
+      .. " echo END; read x; printf '\\033[2J\\033[H'; exec cat"
+  )
+  child.lua("vim.fn.chansend(s.job, '\\r')")
+  eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 0 end)"), true)
+  -- Until Neovim's next refresh the screen is still 20 blank rows: the new height would
+  -- reach 40 rows into the scrollback.
+  child.lua("vim.api.nvim_win_set_height(s:window(), 60); s:is_ready()")
+  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 20, 0 })
+  eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 60 end)"), true)
 end
 
 T["ready lines"]["leave out Neovim's autocmd window"] = function()

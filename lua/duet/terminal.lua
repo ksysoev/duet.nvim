@@ -19,7 +19,8 @@ local M = {}
 ---@field stopping boolean the job is being stopped by duet, so its exit is expected
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
----@field rows integer|nil height of the tallest window last seen showing it, or of its hidden start float
+---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
+---  its hidden start float
 local Session = {}
 Session.__index = Session
 M.Session = Session
@@ -1027,15 +1028,57 @@ local function attach_links(self)
   end
 end
 
----The terminal's screen height: Neovim sizes a terminal to the tallest window showing it, in
+---The terminal's height as its pty has it, or nil if it can't be read (no pty path, e.g. on
+---Windows). Neovim resizes the pty in the same refresh that redraws the buffer at the new
+---size, so this is the height of the screen the buffer holds, also while a window that changed
+---size waits for that refresh.
+---@param self duet.Session
+---@return integer|nil rows
+local function pty_rows(self)
+  local ok, info = pcall(vim.api.nvim_get_chan_info, self.job or 0)
+  local path = ok and info.pty
+  if not path or path == "" then
+    return nil
+  end
+  -- Distinct bits (O_RDONLY is 0), so adding them is a bitwise or. O_NOCTTY keeps the pty from
+  -- becoming the editor's controlling terminal.
+  local flags = vim.uv.constants.O_RDONLY + (vim.uv.constants.O_NOCTTY or 0)
+  local fd = vim.uv.fs_open(path, flags, 0)
+  if not fd then
+    return nil
+  end
+  local tty = vim.uv.new_tty(fd, false)
+  if not tty then
+    vim.uv.fs_close(fd)
+    return nil
+  end
+  local _, rows = tty:get_winsize()
+  -- libuv reopens a pty slave for its handle and leaves `fd` open; if it couldn't, the handle
+  -- took `fd` and closes it itself.
+  local reopened = tty:fileno() ~= fd
+  tty:close()
+  if reopened then
+    vim.uv.fs_close(fd)
+  end
+  return type(rows) == "number" and rows > 0 and rows or nil
+end
+
+---The terminal's screen height: its pty's (see pty_rows()). Where that can't be read, the
+---windows' instead: Neovim sizes a terminal to the tallest window showing it, in
 ---any tab, and keeps that size while no window shows it, so the height last seen stands in
 ---(also recorded when the terminal leaves a window), or the hidden float's for a terminal started
 ---hidden (see call_hidden()). The height leaves out a window's winbar, and Neovim's autocmd
----window (`nvim_buf_call` on a hidden buffer) doesn't count, as in Neovim.
+---window (`nvim_buf_call` on a hidden buffer) doesn't count, as in Neovim. A window's new height
+---counts at once there, before Neovim's refresh resizes the terminal (#87).
 ---@param self duet.Session
 ---@return integer rows 0 if no window has shown the terminal and it started in the autocmd window
 local function screen_rows(self)
-  local rows = 0
+  local rows = pty_rows(self)
+  if rows then
+    self.rows = rows
+    return rows
+  end
+  rows = 0
   for _, win in ipairs(vim.fn.win_findbuf(self.buf)) do
     if vim.fn.win_gettype(win) ~= "autocmd" then
       rows = math.max(rows, vim.fn.getwininfo(win)[1].height)
