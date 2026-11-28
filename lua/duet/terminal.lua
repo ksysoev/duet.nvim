@@ -20,6 +20,8 @@ local M = {}
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
 ---@field rows integer|nil height of the tallest window last seen showing it, or of its hidden start float
+---@field resize? { rows: integer, tick: integer } a new height Neovim has yet to give the terminal, and the
+---  buffer's changedtick when it was seen
 local Session = {}
 Session.__index = Session
 M.Session = Session
@@ -1032,6 +1034,9 @@ end
 ---(also recorded when the terminal leaves a window), or the hidden float's for a terminal started
 ---hidden (see call_hidden()). The height leaves out a window's winbar, and Neovim's autocmd
 ---window (`nvim_buf_call` on a hidden buffer) doesn't count, as in Neovim.
+---A new height counts only once Neovim has resized the terminal: it does so on its next refresh
+---of the buffer, which comes later and changes the buffer's changedtick. Until then the buffer
+---still holds the screen at the old height.
 ---@param self duet.Session
 ---@return integer rows 0 if no window has shown the terminal and it started in the autocmd window
 local function screen_rows(self)
@@ -1041,8 +1046,22 @@ local function screen_rows(self)
       rows = math.max(rows, vim.fn.getwininfo(win)[1].height)
     end
   end
+  local tick = vim.api.nvim_buf_get_changedtick(self.buf)
+  if self.resize and self.resize.tick ~= tick then
+    self.rows = self.resize.rows
+    self.resize = nil
+  end
+  -- While hidden (0 rows) the terminal keeps its height, and a pending resize still lands.
   if rows > 0 then
-    self.rows = rows
+    if rows == self.rows then
+      self.resize = nil
+    elseif not self.rows then
+      self.rows = rows
+    elseif self.resize then
+      self.resize.rows = rows
+    else
+      self.resize = { rows = rows, tick = tick }
+    end
   end
   return self.rows or 0
 end

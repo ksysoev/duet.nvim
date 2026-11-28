@@ -1033,6 +1033,39 @@ T["ready lines"]["take the height the terminal had when it was hidden"] = functi
   eq(child.lua_get("_G.got[1]"), 82)
 end
 
+T["ready lines"]["keep a shrunk terminal's height until Neovim resizes it"] = function()
+  child.o.lines = 120
+  -- Inline output at the top of a 100-row screen, blank rows below it.
+  tall_output({}, 100, "echo TOP")
+  eq(child.lua_get("s:is_ready()"), true)
+  -- Until Neovim's next refresh the buffer still holds the 100-row screen, its bottom 30
+  -- rows blank: the old height still finds TOP.
+  eq(child.lua_get("(function() vim.api.nvim_win_set_height(s:window(), 30); return s:is_ready() end)()"), true)
+  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 100, 2 })
+  -- Once Neovim has resized it, the new height counts.
+  eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 30 end)"), true)
+  eq(child.lua_get("{ s:is_ready(), vim.api.nvim_buf_line_count(s.buf) }"), { true, 30 })
+end
+
+T["ready lines"]["keep a grown terminal's height until Neovim resizes it"] = function()
+  child.o.lines = 120
+  -- 100 lines scroll into the scrollback of a 20-row screen; after a key the screen is
+  -- cleared, with nothing drawn again.
+  tall_output(
+    {},
+    20,
+    "i=1; while [ $i -le 100 ]; do echo line $i; i=$((i+1)); done;"
+      .. " echo END; read x; printf '\\033[2J\\033[H'; exec cat"
+  )
+  child.lua("vim.fn.chansend(s.job, '\\r')")
+  eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 0 end)"), true)
+  -- Until Neovim's next refresh the screen is still 20 blank rows: the new height would
+  -- reach 40 rows into the scrollback.
+  child.lua("vim.api.nvim_win_set_height(s:window(), 60); s:is_ready()")
+  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 20, 0 })
+  eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 60 end)"), true)
+end
+
 T["ready lines"]["leave out Neovim's autocmd window"] = function()
   child.o.lines = 120
   tall_output({})
