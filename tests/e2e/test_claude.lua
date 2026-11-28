@@ -1,0 +1,363 @@
+-- Acceptance cases for the Claude adapter (lua/duet/agents/claude.lua): duet driven from
+-- :Duet through the real adapter, which reads the screens of the fake agent's Claude-like
+-- mode (tests/e2e/fixtures/claude_screen.lua). Each case covers a rule of the adapter's
+-- `is_ready` or `read_input`, or of the waits in duet.send around them.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local NBSP = "\194\160"
+local PASTE_START, PASTE_END = "\27[200~", "\27[201~"
+
+---The bytes duet writes to submit `text`: one bracketed paste, then Enter.
+---@param text string
+---@return string
+local function sent(text)
+  return PASTE_START .. text .. PASTE_END .. "\r"
+end
+
+---How many times the fake agent has had `name`.
+---@param child table
+---@param name string
+---@return integer
+local function count(child, name)
+  return #vim.tbl_filter(function(event)
+    return event == name
+  end, e.events(child))
+end
+
+---Notifications at ERROR level or above.
+---@param child table
+---@return { msg: string, level: integer }[]
+local function errors(child)
+  return vim.tbl_filter(function(note)
+    return note.level >= vim.log.levels.ERROR
+  end, e.notes(child))
+end
+
+---Open the agent and wait until its input box is up.
+---@param child table
+local function open(child)
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  e.wait_for_terminal(child, "⏵⏵ auto mode on")
+end
+
+---duet's log so far ("" before there is one): debug lines tell which way a wait ended.
+---@param child table
+---@return string
+local function log_text(child)
+  local file = io.open(child.log_dir .. "/duet.log", "rb")
+  if not file then
+    return ""
+  end
+  local text = file:read("*a")
+  file:close()
+  return text
+end
+
+---Wait until the adapter reads `want` in the input box (see `e.input_box`).
+---@param child table
+---@param want string
+local function wait_for_box(child, want)
+  local seen = h.wait(function()
+    return e.input_box(child) == want
+  end, e.TIMEOUT)
+  if not seen then
+    eq(e.input_box(child), want)
+  end
+end
+
+---Move into the agent's terminal, in terminal mode (`auto_insert`), to type there as the
+---user does.
+---@param child table
+local function focus_terminal(child)
+  e.cmd(child, "Duet open")
+end
+
+local T = MiniTest.new_set()
+
+-- a. ---------------------------------------------------------------------------------------
+local starting, starting_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_READY_DELAY_MS = "1500" } })
+T["text sent while the agent starts"] = starting
+
+starting["is delivered once the input box appears"] = function()
+  local child = starting_child
+  e.cmd(child, "Duet send hello")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(count(child, "input before ready"), 0)
+  eq(e.record(child), sent("hello"))
+  eq(e.notes(child), {})
+end
+
+-- b. ---------------------------------------------------------------------------------------
+-- Without and with a status line below the box: a `❯` in it is not a dialog's choice.
+for _, variant in ipairs({ { "no status line", false }, { "a status line", "~/dev ❯ main" } }) do
+  local status_line = variant[2]
+  local set, child = e.new_set({
+    claude = true,
+    agent_env = status_line and { FAKE_AGENT_STATUS_LINE = status_line } or nil,
+  })
+  T["a prompt, " .. variant[1]] = set
+
+  set["is pasted and submitted, and the box is empty afterwards"] = function()
+    open(child)
+    if status_line then
+      e.wait_for_terminal(child, "  " .. status_line)
+    end
+    e.cmd(child, "Duet send hello world")
+    eq(e.wait_for_prompts(child, 1), { "hello world" })
+    wait_for_box(child, "❯" .. NBSP)
+    eq(e.record(child), sent("hello world"))
+    eq(e.notes(child), {})
+  end
+end
+
+-- c, d. ------------------------------------------------------------------------------------
+-- #50: an agent that takes a slash command in late (Claude Code did, more so while it
+-- starts): a paste before then would join it.
+local late, late_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_COMMAND_DELAY_MS = "300" } })
+T["slash commands taken in late"] = late
+
+late["two sent back to back arrive as two prompts"] = function()
+  local child = late_child
+  open(child)
+  child.lua([[require("duet").send("/copy"); require("duet").send("/copy")]])
+  eq(e.wait_for_prompts(child, 2), { "/copy", "/copy" })
+  eq(e.record(child), sent("/copy") .. sent("/copy"))
+  eq(count(child, "enter dropped"), 0)
+  eq(e.notes(child), {})
+end
+
+-- #43: the menu's selected row (`  ❯ /copy …`) is not a dialog's choice. Claude Code 2.1.332
+-- draws the menu above the box, 2.1.330 below it. The menu is on screen when duet presses
+-- Enter: it shows in the frame that shows the paste duet waits for.
+for _, where in ipairs({ "above", "below" }) do
+  local set, child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_MENU = where } })
+  T["a slash command, the menu " .. where .. " the box"] = set
+
+  set["is submitted while the menu is open"] = function()
+    open(child)
+    e.cmd(child, "Duet send /copy")
+    eq(e.wait_for_prompts(child, 1), { "/copy" })
+    eq(e.record(child), sent("/copy"))
+    eq(e.notes(child), {})
+  end
+end
+
+-- e. ---------------------------------------------------------------------------------------
+local trust, trust_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_DIALOG = "trust" } })
+T["while the trust dialog is up"] = trust
+
+trust["a send waits until the user answers it"] = function()
+  local child = trust_child
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Yes, I trust this folder")
+  e.cmd(child, "Duet send hello")
+  focus_terminal(child)
+  e.type(child, "<Down>")
+  e.wait_for_terminal(child, " ❯ Yes, I trust this folder")
+  e.type(child, "<CR>")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  -- Nothing but the user's keys came before the answer: the paste waited for the box.
+  eq(e.record(child), "\27[B\r" .. sent("hello"))
+  eq(e.notes(child), {})
+end
+
+local asking, asking_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_DIALOG = "permission" } })
+T["while a permission question is up"] = asking
+
+---The duet session's window, or nil while it is hidden.
+---@param child table
+---@return boolean
+local function terminal_shown(child)
+  return child.lua_get(
+    "require('duet.terminal').current() ~= nil and require('duet.terminal').current():window() ~= nil"
+  )
+end
+
+asking["a hidden agent is shown"] = function()
+  local child = asking_child
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, " ❯ 1. Yes")
+  e.cmd(child, "Duet toggle")
+  eq(terminal_shown(child), false)
+  e.cmd(child, "Duet send hi")
+  eq(
+    child.lua([[return wait(function()
+      local s = require("duet.terminal").current()
+      return s ~= nil and s:window() ~= nil
+    end)]]),
+    true
+  )
+  eq(e.record(child), "")
+end
+
+local timeout, timeout_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_DIALOG = "permission" },
+  config = { send = { ready_timeout_ms = 500 } },
+})
+T["while a question is never answered"] = timeout
+
+timeout["a send times out with an error"] = function()
+  local child = timeout_child
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.cmd(child, "Duet send hello")
+  eq(
+    child.lua([[return wait(function()
+      return vim.iter(_G.notes):any(function(note)
+        return note.level == vim.log.levels.ERROR and note.msg:find("not ready for input after 500 ms", 1, true) ~= nil
+      end)
+    end)]]),
+    true
+  )
+  eq(e.prompts(child), {})
+  eq(e.record(child), "")
+end
+
+local ask, ask_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_ASK = "run it" } })
+T["a question asked after a prompt"] = ask
+
+ask["holds the next send until it is answered"] = function()
+  local child = ask_child
+  open(child)
+  child.lua([[require("duet").send("run it"); require("duet").send("next")]])
+  eq(e.wait_for_prompts(child, 1), { "run it" })
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, " ❯ 1. Yes")
+  -- duet has stopped waiting for the box to change after the first Enter (it never comes
+  -- back while the question is up), so the next send has had its chance to go in.
+  eq(
+    h.wait(function()
+      return log_text(child):find("the input did not change after Enter", 1, true) ~= nil
+    end, e.TIMEOUT),
+    true
+  )
+  eq(e.record(child), sent("run it"))
+  focus_terminal(child)
+  e.type(child, "1")
+  eq(e.wait_for_prompts(child, 2), { "run it", "next" })
+  eq(e.record(child), sent("run it") .. "1" .. sent("next"))
+  eq(errors(child), {})
+end
+
+-- f. ---------------------------------------------------------------------------------------
+-- The summary shows late (FAKE_AGENT_PASTE_DELAY_MS), and an Enter before it would be lost.
+local paste, paste_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_PASTE_DELAY_MS = "300" } })
+T["a multi-line paste"] = paste
+
+paste["is submitted once its summary shows"] = function()
+  local child = paste_child
+  open(child)
+  child.lua([[require("duet").send("a\nb\nc\nd")]])
+  eq(e.wait_for_prompts(child, 1), { "a\nb\nc\nd" })
+  eq(count(child, "enter dropped"), 0)
+  eq(e.record(child), sent("a\nb\nc\nd"))
+  eq(e.notes(child), {})
+  -- duet saw the summary in the box, rather than giving up waiting for it.
+  eq(log_text(child):find("the paste did not show in the input", 1, true), nil)
+end
+
+-- A paste of three lines is shown as it is, over three rows of the box.
+paste["of three lines is submitted once it shows"] = function()
+  local child = paste_child
+  open(child)
+  child.lua([[require("duet").send("a\nb\nc")]])
+  eq(e.wait_for_prompts(child, 1), { "a\nb\nc" })
+  eq(count(child, "enter dropped"), 0)
+  eq(e.record(child), sent("a\nb\nc"))
+  eq(e.notes(child), {})
+end
+
+-- g. ---------------------------------------------------------------------------------------
+local LAYOUTS = { { "right" }, { "bottom" }, { "float" } }
+for _, layout in ipairs(LAYOUTS) do
+  local set, set_child = e.new_set({ claude = true, config = { terminal = { layout = layout[1] } } })
+  T["after a resize, layout " .. layout[1]] = set
+  set["the agent stays ready"] = function()
+    local child = set_child
+    open(child)
+    e.cmd(child, "Duet send one")
+    eq(e.wait_for_prompts(child, 1), { "one" })
+    -- Resize the terminal's window as a user does: a split along its free side, a float
+    -- both ways.
+    local size = child.lua(
+      [[
+      local layout = ...
+      local win = require("duet.terminal").current():window()
+      if layout == "float" then
+        vim.api.nvim_win_set_config(win, {
+          width = vim.api.nvim_win_get_width(win) - 20,
+          height = vim.api.nvim_win_get_height(win) - 5,
+        })
+      else
+        vim.api.nvim_win_call(win, function()
+          vim.cmd(layout == "right" and "vertical resize -20" or "resize -5")
+        end)
+      end
+      return { vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win) }
+    ]],
+      { layout[1] }
+    )
+    -- The agent has read its new size and drawn the screen again, a rule as wide as it.
+    e.wait_for_event(child, ("resized %dx%d"):format(size[1], size[2]))
+    local rule = string.rep("─", size[1])
+    eq(
+      child.lua(
+        [[local rule = ...
+        return wait(function()
+          local s = require("duet.terminal").current()
+          return vim.tbl_contains(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), rule)
+        end)]],
+        { rule }
+      ),
+      true
+    )
+    e.cmd(child, "Duet send two")
+    eq(e.wait_for_prompts(child, 2), { "one", "two" })
+    eq(e.notes(child), {})
+  end
+end
+
+-- h. ---------------------------------------------------------------------------------------
+local ref, ref_child = e.new_set({ claude = true })
+T["{this} with a range"] = ref
+
+ref["reaches the agent as a file reference with its lines"] = function()
+  local child = ref_child
+  vim.fn.writefile({ "1", "2", "3", "4", "5", "6" }, child.project .. "/a.lua")
+  e.cmd(child, "edit a.lua")
+  e.cmd(child, "2,4Duet send explain {this}")
+  eq(e.wait_for_prompts(child, 1), { "explain @a.lua (lines 2-4)" })
+  eq(e.notes(child), {})
+end
+
+-- An input taller than its box. ---------------------------------------------------------
+local tall, tall_child = e.new_set({ claude = true })
+T["an input taller than the box"] = tall
+
+tall["takes a send at its end"] = function()
+  local child = tall_child
+  open(child)
+  focus_terminal(child)
+  for i = 1, 30 do
+    e.type(child, ("line %d\\<CR>"):format(i))
+  end
+  e.wait_for_terminal(child, "  line 30")
+  e.wait_for_terminal(child, " more ─")
+  e.type(child, "<C-\\><C-N>")
+  e.cmd(child, "Duet send end")
+  local prompts = e.wait_for_prompts(child, 1)
+  eq(#prompts, 1)
+  local lines = vim.split(prompts[1], "\n")
+  eq({ #lines, lines[1], lines[#lines] }, { 31, "line 1", "end" })
+  eq(e.notes(child), {})
+end
+
+return T
