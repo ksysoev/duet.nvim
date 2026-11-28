@@ -752,7 +752,7 @@ T["terminal"]["a code window that sets 'winfixbuf'"]["is used when it shows the 
 end
 
 T["terminal"]["a code window that sets 'winfixbuf'"]["is used when it shows the file by a hard link"] = function()
-  vim.uv.fs_link(root .. "/a.lua", root .. "/hard.lua")
+  eq(vim.uv.fs_link(root .. "/a.lua", root .. "/hard.lua"), true)
   local pinned = show_code("hard.lua", true)
   agent("printf 'a.lua:1\\n'")
   child.lua("cursor_on('a.lua')")
@@ -2485,7 +2485,7 @@ end
 
 T["open()"]["opens a hard link to the file the window shows"] = function()
   -- `:edit hard.lua` would re-edit the window's own buffer, which keeps its name.
-  vim.uv.fs_link(root .. "/lua/duet/init.lua", root .. "/hard.lua")
+  eq(vim.uv.fs_link(root .. "/lua/duet/init.lua", root .. "/hard.lua"), true)
   child.cmd("edit lua/duet/init.lua")
   local win = child.lua_get("vim.api.nvim_get_current_win()")
   child.lua("vim.api.nvim_win_set_cursor(0, { 7, 0 })")
