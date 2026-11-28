@@ -31,6 +31,20 @@ T["tracer"]["opens the agent, sends a text and shows the agent's echo"] = functi
   eq(e.notes(child), {})
 end
 
+T["tracer"]["sends a text longer than the terminal is wide"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_terminal(child, "fake>")
+  local width = child.lua_get("vim.api.nvim_win_get_width(require('duet.terminal').current():window())")
+  -- Wraps the input box over several rows.
+  local text = ("0123456789"):rep(math.ceil(width * 2.5 / 10))
+
+  e.cmd(child, "Duet send " .. text)
+  e.wait_for_terminal(child, "echo: " .. text)
+
+  eq(e.record(child), "\27[200~" .. text .. "\27[201~\r")
+  eq(e.notes(child), {})
+end
+
 -- A hangup that reaches a job's process before it has run exec ends the editor (see the
 -- jobstart() wait in tests/e2e/helpers.lua). The harness must keep a case that does this
 -- from killing its child.

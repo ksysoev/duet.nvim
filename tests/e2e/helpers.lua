@@ -157,18 +157,27 @@ function E.start(child)
   child.lua(
     [[
     local script, agent_env, config = ...
+    -- The prompt is the last thing the agent draws: its input box is the last row that
+    -- starts with it, and the rows below, where a long input wraps.
+    local function input_box(lines)
+      for i = #lines, 1, -1 do
+        if vim.startswith(lines[i], "fake>") then
+          return table.concat(lines, "", i)
+        end
+      end
+      return nil
+    end
     h.fake_agent({
       name = "fake",
       cmd = { vim.v.progpath, "--clean", "-l", script },
       env = agent_env,
-      -- Ready while the last line on screen is the prompt.
+      -- Ready while the input box is on screen.
       is_ready = function(_, lines)
-        local last = lines[#lines]
-        return last ~= nil and vim.startswith(last, "fake>")
+        return input_box(lines) ~= nil
       end,
       read_input = function(_, lines)
-        local last = lines[#lines]
-        return last and last:match("^fake> ?(.*)$") or nil
+        local box = input_box(lines)
+        return box and box:match("^fake> ?(.*)$") or nil
       end,
     })
     require("duet").setup(vim.tbl_deep_extend("force", { agent = "fake" }, config))
@@ -352,8 +361,15 @@ local function case_dir_name(case)
   if case.args and #case.args > 0 then
     name = name .. "--" .. vim.inspect(case.args, { newline = "", indent = "" })
   end
-  name = name:gsub("[^%w%._-]+", "_"):sub(1, 150)
-  return name
+  -- The readable part is cut short; the hash of the whole name keeps names apart.
+  return name:gsub("[^%w%._-]+", "_"):sub(1, 100) .. "-" .. vim.fn.sha256(name):sub(1, 12)
+end
+
+---The artifacts directory of a case.
+---@param case table MiniTest case
+---@return string
+function E.case_dir(case)
+  return vim.fs.joinpath(E.artifacts_dir(), case_dir_name(case))
 end
 
 ---Write `text` to `path`, or the error that made it.
@@ -379,7 +395,7 @@ end
 ---@param case table MiniTest case
 ---@return string dir
 function E.dump(child, case)
-  local dir = vim.fs.joinpath(E.artifacts_dir(), case_dir_name(case))
+  local dir = E.case_dir(case)
   vim.fn.delete(dir, "rf")
   vim.fn.mkdir(dir, "p")
   local alive = child.is_running() and not child.is_blocked()
@@ -443,35 +459,53 @@ function E.new_set(opts)
   opts = opts or {}
   local child = E.new_child(opts)
   local hooks = opts.hooks or {}
+  local cleared = {} -- cases whose artifacts from an earlier run are removed
   local set = MiniTest.new_set({
     n_retry = opts.n_retry,
     parametrize = opts.parametrize,
     hooks = {
       pre_once = hooks.pre_once,
       pre_case = function()
+        -- Artifacts from an earlier run of the case are stale; those of an earlier try in
+        -- this run (n_retry) are kept.
+        local case = MiniTest.current.case
+        if case and not cleared[case] then
+          cleared[case] = true
+          vim.fn.delete(E.case_dir(case), "rf")
+        end
         E.start(child)
         if hooks.pre_case then
           hooks.pre_case()
         end
       end,
       post_case = function()
+        -- The dump and the stop run even when the set's own hook fails; its error is
+        -- raised after them.
+        local ok, hook_err = true, nil
         if hooks.post_case then
-          hooks.post_case()
+          ok, hook_err = pcall(hooks.post_case)
         end
         local case = MiniTest.current.case
-        if case and case.exec and #case.exec.fails > 0 then
-          local ok, err = pcall(E.dump, child, case)
-          if not ok then
+        if case and case.exec and (#case.exec.fails > 0 or not ok) then
+          local dumped, err = pcall(E.dump, child, case)
+          if not dumped then
             MiniTest.add_note("e2e: cannot dump the artifacts: " .. tostring(err))
           end
         end
         child.stop()
+        if not ok then
+          error(hook_err, 0)
+        end
       end,
       post_once = function()
+        local ok, hook_err = true, nil
         if hooks.post_once then
-          hooks.post_once()
+          ok, hook_err = pcall(hooks.post_once)
         end
         child.stop()
+        if not ok then
+          error(hook_err, 0)
+        end
       end,
     },
   })

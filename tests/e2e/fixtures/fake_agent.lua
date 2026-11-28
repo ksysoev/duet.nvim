@@ -8,9 +8,10 @@
 -- - `ESC [200~` … `ESC [201~` is a bracketed paste: its content goes into the input as is,
 --   newlines included;
 -- - `\r` outside a paste submits the input; a submitted `/exit` exits with code 0;
--- - DEL or Backspace deletes the last byte of the input;
--- - other escape sequences and control bytes are ignored.
--- It redraws the prompt line when the terminal is resized (SIGWINCH).
+-- - DEL or Backspace deletes the last character of the input;
+-- - other escape sequences (CSI, SS3, Alt+key, a lone ESC) and control bytes are ignored.
+-- The prompt line wraps over as many rows as it needs; it is drawn again, over all of them,
+-- when the input changes or the terminal is resized (SIGWINCH).
 --
 -- The test scripts it through the environment:
 --   FAKE_AGENT_RECORD=<path>          append every byte read to <path>
@@ -52,11 +53,39 @@ local function warn(msg)
   io.stderr:write("fake_agent: " .. msg .. "\n")
 end
 
----Draw the prompt line again: the prompt and the input, newlines shown as spaces.
-local function redraw()
-  if ready then
-    out("\r\27[2K" .. PROMPT .. input:gsub("\n", " "))
+local width = 80 -- the terminal's columns, read at start and on SIGWINCH
+local drawn = 0 -- cells of the prompt line as drawn last: it wraps over several rows
+
+---Read the terminal's width (`stty` reads stdin, the terminal).
+local function read_width()
+  local stty = io.popen("stty size 2>/dev/null")
+  if not stty then
+    return
   end
+  local columns = tonumber((stty:read("*a") or ""):match("^%s*%d+%s+(%d+)"))
+  stty:close()
+  if columns and columns > 0 then
+    width = columns
+  end
+end
+
+---Cells `text` takes: its UTF-8 characters, all taken as one cell wide.
+---@param text string
+---@return integer
+local function cells(text)
+  return #text:gsub("[\128-\191]", "")
+end
+
+---Draw the prompt line again, over all the rows it took: the prompt and the input,
+---newlines shown as spaces.
+local function redraw()
+  if not ready then
+    return
+  end
+  local line = PROMPT .. input:gsub("\n", " ")
+  local up = math.max(1, math.ceil(drawn / width)) - 1
+  out("\r" .. (up > 0 and ("\27[" .. up .. "A") or "") .. "\27[J" .. line)
+  drawn = cells(line)
 end
 
 local function record(data)
@@ -77,6 +106,7 @@ local function submit()
   local text = input
   input = ""
   out("\r\n" .. "echo: " .. text:gsub("\n", "\r\n") .. "\r\n")
+  drawn = 0
   if text == "/exit" then
     exit_code = 0
     return
@@ -127,6 +157,11 @@ local function parse()
           end
           pending = pending:sub(#seq + 1)
           pasting = seq == PASTE_START
+        elseif pending:sub(2, 2) == "O" then
+          if #pending < 3 then
+            return
+          end
+          pending = pending:sub(4) -- SS3: ESC O and one byte, e.g. an arrow key or F1
         else
           pending = pending:sub(3) -- ESC and one byte, e.g. Alt+key
         end
@@ -135,12 +170,25 @@ local function parse()
         if byte == 13 then
           submit()
         elseif byte == 127 or byte == 8 then
-          input = input:sub(1, -2)
+          -- The last UTF-8 character: its lead byte and continuation bytes.
+          local last = input:find("[%z\1-\127\192-\255][\128-\191]*$") or (#input + 1)
+          input = input:sub(1, last - 1)
         elseif byte >= 32 then
           input = input .. string.char(byte)
         end
       end
     end
+  end
+end
+
+-- A lone ESC is the Escape key once no more bytes follow it soon: drop it then, so it
+-- doesn't swallow the next key.
+local ESC_TIMEOUT_MS = 50
+local esc_timer = assert(uv.new_timer())
+
+local function flush_lone_esc()
+  if pending == "\27" and not pasting then
+    pending = ""
   end
 end
 
@@ -181,6 +229,7 @@ local function start()
     exit_code = 1
     return
   end
+  read_width()
   local opened, open_err = stdin:open(0)
   if not opened then
     warn("cannot open stdin: " .. tostring(open_err))
@@ -197,6 +246,11 @@ local function start()
     record(data)
     pending = pending .. data
     parse()
+    if pending == "\27" then
+      esc_timer:start(ESC_TIMEOUT_MS, 0, flush_lone_esc)
+    else
+      esc_timer:stop()
+    end
     if not pasting then
       redraw()
     end
@@ -208,7 +262,10 @@ local function start()
   end
 
   local winch = assert(uv.new_signal())
-  winch:start("sigwinch", redraw)
+  winch:start("sigwinch", function()
+    read_width()
+    redraw()
+  end)
 
   if env.FAKE_AGENT_NEVER_READY == "1" then
     return
