@@ -153,11 +153,13 @@ for _, case in ipairs(FLOATS) do
       -- The border's name, or its parts (the top-left corner first), by Neovim version.
       local shown = type(cfg.border) == "table" and cfg.border[1] or cfg.border
       eq(vim.tbl_contains(want.border, shown), true)
+    elseif type(cfg.border) == "string" then
+      eq(cfg.border, "none")
     else
-      -- Neovim 0.11 leaves the border out for a float without one.
+      -- Neovim 0.11 leaves the border out for a float without one; others give empty parts.
       local parts = vim.tbl_filter(function(part)
         return part ~= ""
-      end, type(cfg.border) == "table" and cfg.border or {})
+      end, cfg.border or {})
       eq(parts, {})
     end
     eq(e.notes(child), {})
@@ -279,12 +281,7 @@ end
 ---@type { [1]: string, [2]: integer, [3]: integer }[] layout, rows, columns of its window
 local HIDDEN = { { "right", 38, 80 }, { "left", 38, 80 }, { "bottom", 15, 120 }, { "float", 32, 106 } }
 
-local hidden, hidden_child = e.new_set({
-  config = { terminal = { close_on_exit = "never" } },
-  parametrize = vim.tbl_map(function(case)
-    return { case[1], case[2], case[3] }
-  end, HIDDEN),
-})
+local hidden, hidden_child = e.new_set({ parametrize = HIDDEN })
 T["started hidden"] = hidden
 
 ---The file the agent's wrapper (see setup_probe) writes its pid and pty size to.

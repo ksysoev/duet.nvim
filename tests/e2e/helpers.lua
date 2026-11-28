@@ -625,7 +625,9 @@ function E.wait_for_exit(child, ms)
   return code >= 0, code >= 0 and code or nil
 end
 
----Whether job `job` of the child (e.g. a session's `job`) still runs.
+---Whether job `job` of the child (e.g. a session's `job`) is still running as duet's job. False
+---as soon as the job is stopped (`jobstop`), even if its process has not exited yet: to see the
+---process go, wait for `not E.process_alive(pid)`.
 ---@param child table
 ---@param job integer
 ---@return boolean
@@ -633,18 +635,34 @@ function E.job_running(child, job)
   return child.lua_get("vim.fn.jobwait({ ... }, 0)[1] == -1", { job })
 end
 
----Wait until the current session's agent has exited and duet has handled the exit: the
----session has an `exit_code`, or is gone (closed on exit). Fails the case if not in time.
+---Wait until the current session's agent has exited and duet has handled the exit: that
+---session has an `exit_code`, or is gone (closed on exit). Fails the case if there is no
+---current session at the start, or if it does not exit in time.
 ---@param child table
 ---@param ms? integer default `E.TIMEOUT`, scaled
 function E.wait_for_agent_exit(child, ms)
+  local start = E.session(child)
+  if not start then
+    error("no current session to wait for", 2)
+  end
+  local found
   if
     not poll(function()
-      local session = E.session(child)
-      return session == nil or session.exit_code ~= nil
+      found = child.lua(
+        [[
+        for _, s in ipairs(require("duet.terminal").list()) do
+          if s.id == ... then
+            return { id = s.id, job = s.job, exit_code = s.exit_code }
+          end
+        end
+        return vim.NIL
+      ]],
+        { start.id }
+      )
+      return found == vim.NIL or found.exit_code ~= nil
     end, ms)
   then
-    error("the agent has not exited: " .. vim.inspect(E.session(child)), 2)
+    error("the agent has not exited: " .. vim.inspect(found), 2)
   end
 end
 

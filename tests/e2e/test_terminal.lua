@@ -134,8 +134,14 @@ commands[":Duet! close stops the agent and wipes its buffer"] = function(name)
   e.cmd(cmd_child, "Duet open")
   e.wait_for_event(cmd_child, "ready")
   local session = e.session(cmd_child)
+  local pid = e.wait_for_info(cmd_child).pid
   e.cmd(cmd_child, "Duet! close" .. name)
-  eq(e.job_running(cmd_child, session.job), false)
+  eq(
+    h.wait(function()
+      return not e.process_alive(pid)
+    end, e.TIMEOUT),
+    true
+  )
   eq(buf_valid(cmd_child, session.buf), false)
   eq(e.layout(cmd_child).layout[1], "leaf")
   eq(e.session(cmd_child), nil)
@@ -146,12 +152,18 @@ commands[":Duet restart starts a new session in the same window"] = function(nam
   e.cmd(cmd_child, "Duet open")
   e.wait_for_event(cmd_child, "ready")
   local old = e.session(cmd_child)
+  local old_pid = e.wait_for_info(cmd_child).pid
   e.cmd(cmd_child, "Duet restart" .. name)
   e.wait_for_event(cmd_child, "ready", 2)
   local new = e.session(cmd_child)
   eq(new.id ~= old.id, true)
   eq({ new.window, new.visible }, { old.window, true })
-  eq(e.job_running(cmd_child, old.job), false)
+  eq(
+    h.wait(function()
+      return not e.process_alive(old_pid)
+    end, e.TIMEOUT),
+    true
+  )
   eq(buf_valid(cmd_child, old.buf), false)
   eq(e.job_running(cmd_child, new.job), true)
   eq(session_count(cmd_child), 1)
@@ -168,6 +180,8 @@ names["act on the named agent's session"] = function()
   local fake = e.session(names_child)
   e.cmd(names_child, "Duet open other")
   local other = e.session(names_child)
+  -- The other agent writes no info file: its pid comes from the job.
+  local other_pid = names_child.lua_get("vim.fn.jobpid(...)", { other.job })
   eq({ other.agent, other.visible }, { "other", true })
   eq(other.id ~= fake.id, true)
   -- One terminal per tab: the fake's is hidden, and runs on.
@@ -183,7 +197,12 @@ names["act on the named agent's session"] = function()
   eq(e.job_running(names_child, other.job), true)
 
   e.cmd(names_child, "Duet! close other")
-  eq(e.job_running(names_child, other.job), false)
+  eq(
+    h.wait(function()
+      return not e.process_alive(other_pid)
+    end, e.TIMEOUT),
+    true
+  )
   eq(buf_valid(names_child, other.buf), false)
   eq(e.job_running(names_child, restarted.job), true)
   eq(session_count(names_child), 1)
@@ -361,8 +380,8 @@ quit["exits Neovim and stops the agent"] = function(how)
   eq(e.process_alive(pid), true)
   quit_child.api.nvim_input("<C-\\><C-n>:qa<CR>")
   eq(e.wait_for_exit(quit_child), true)
-  -- The agent would go with the hangup of its pty alone: the pid check passes without duet.
-  -- The run dir, removed when duet stops its sessions on the way out, is what shows it did.
+  -- Neovim exits, and the agent and its run dir are gone. Which path removed them (duet
+  -- stopping its sessions, or the pty's hangup and the exit handler) is not checked.
   eq(
     h.wait(function()
       return not e.process_alive(pid)

@@ -174,6 +174,7 @@ local function write_info()
   file:close()
   local renamed, rename_err = uv.fs_rename(tmp, path)
   if not renamed then
+    uv.fs_unlink(tmp)
     warn("cannot write the info: " .. tostring(rename_err))
   end
 end
