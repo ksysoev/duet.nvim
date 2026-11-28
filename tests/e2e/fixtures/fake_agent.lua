@@ -35,14 +35,16 @@
 -- ready`). In the box:
 -- - typed bytes go into the input; `\` then Enter is a newline; Enter submits (event
 --   `submit`): the box is emptied and the prompt goes into the transcript;
--- - a paste of 3 lines or more, or a very long line, shows as `[Pasted text #N +k lines]`
---   (`[Pasted text #N]`) and is submitted as its text;
+-- - a paste of 3 newlines (4 lines) or more, or a very long line, shows as
+--   `[Pasted text #N +k lines]` (`[Pasted text #N]`) and is submitted as its text;
+--   Backspace right after a summary deletes all of it;
 -- - while the input is `/` and a word, the slash-command menu shows above the box (below it
 --   with FAKE_AGENT_MENU=below, as Claude Code 2.1.330 drew it); Enter submits its selected
 --   command.
 -- A dialog replaces the box (event `dialog`) and takes the input until it is answered
--- (event `dialog closed`): the trust dialog with Up/Down and Enter (`No, exit` exits with 1),
--- the permission question with Enter or a digit. The event `ready` comes when the box shows
+-- (event `dialog closed`). The trust dialog takes Up and Down (move the selection) and Enter
+-- (`No, exit` exits with 1); the permission question takes a digit 1 to 4 and Enter, which
+-- answer it. Other keys (Esc included) are ignored there: the fake does not imitate them. The event `ready` comes when the box shows
 -- the first time.
 --
 -- Two knobs make it slower than Claude Code 2.1.332 is: they are NOT what it does (it takes
@@ -414,6 +416,7 @@ if claude then
     state.input = ""
     state.placeholder = false
     state.summary = false
+    pastes = {}
     event("submit")
     save_prompt(text)
     if text == "/exit" then
@@ -438,9 +441,34 @@ if claude then
     update_summary()
   end
 
+  ---Delete the last character, or the whole paste summary the input ends with.
   local function delete_input()
+    for summary in pairs(pastes) do
+      if vim.endswith(state.input, summary) then
+        state.input = state.input:sub(1, #state.input - #summary)
+        update_summary()
+        return
+      end
+    end
     state.input = drop_last(state.input)
     update_summary()
+  end
+
+  ---Show the pastes still arriving, and the keys typed after them, in order.
+  local function take_arriving()
+    if not arriving then
+      return
+    end
+    paste_timer:stop()
+    local items = arriving
+    arriving = nil
+    for _, item in ipairs(items) do
+      if item then
+        add_input(item)
+      else
+        delete_input()
+      end
+    end
   end
 
   keys.char = function(c)
@@ -480,6 +508,8 @@ if claude then
       taking_command = true
       command_timer:start(COMMAND_DELAY_MS, 0, function()
         taking_command = false
+        -- A paste that came after the command joins it, even if it hasn't shown yet.
+        take_arriving()
         take_in(state.input)
         draw()
       end)
@@ -535,14 +565,7 @@ if claude then
     end
     arriving = { shown }
     paste_timer:start(delay, 0, function()
-      for _, item in ipairs(arriving) do
-        if item then
-          add_input(item)
-        else
-          delete_input()
-        end
-      end
-      arriving = nil
+      take_arriving()
       draw()
     end)
   end

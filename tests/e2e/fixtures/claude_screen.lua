@@ -131,6 +131,8 @@ M.PERMISSION = {
 -- A dialog's selected choice and the others.
 M.CHOICE_SELECTED = " ❯ "
 M.CHOICE_OTHER = "   "
+-- The rows of a choice after its first.
+M.CHOICE_CONTINUATION = "      "
 
 ---The UTF-8 characters of `text`.
 ---@param text string
@@ -264,7 +266,8 @@ local function menu_rows(commands, width, column)
   return rows
 end
 
----Rows of a text: the first line after `first`, wrapped and later lines indented by two.
+---Rows of a text: the first line after `first`, the rest of it wrapped and later lines
+---indented by two (M.INDENT), each row at most `width` cells.
 ---@param text string
 ---@param first string
 ---@param width integer
@@ -272,8 +275,18 @@ end
 local function text_rows(text, first, width)
   local rows = {}
   for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
-    for _, piece in ipairs(wrap(line, width - 2)) do
-      rows[#rows + 1] = (#rows == 0 and first or M.INDENT) .. piece
+    local pieces
+    if #rows == 0 then
+      local head = math.max(1, width - M.cells(first))
+      local list = chars(line)
+      rows[1] = first .. table.concat(list, "", 1, math.min(#list, head))
+      local rest = table.concat(list, "", head + 1)
+      pieces = rest == "" and {} or wrap(rest, width - M.cells(M.INDENT))
+    else
+      pieces = wrap(line, width - M.cells(M.INDENT))
+    end
+    for _, piece in ipairs(pieces) do
+      rows[#rows + 1] = M.INDENT .. piece
     end
   end
   return rows
@@ -347,16 +360,40 @@ end
 ---@return string[]
 local function dialog_rows(spec, selected, cwd, width)
   local rows = { M.rule(width) }
-  for _, row in ipairs(spec.head) do
-    rows[#rows + 1] = row == "╌" and string.rep("╌", width) or fill(row, cwd)
-  end
-  for i, choice in ipairs(spec.choices) do
-    rows[#rows + 1] = (i == selected and M.CHOICE_SELECTED or M.CHOICE_OTHER) .. fill(choice[1], cwd)
-    for k = 2, #choice do
-      rows[#rows + 1] = choice[k]
+  ---Add `row` wrapped at words, each piece after the row's indent (its leading spaces, and
+  ---a `│` border with the space after it).
+  local function add(row)
+    if row == "" then
+      rows[#rows + 1] = ""
+      return
+    end
+    local indent = row:match("^ │ ") or row:match("^%s*")
+    for _, piece in ipairs(wrap_words(row:sub(#indent + 1), width - M.cells(indent))) do
+      rows[#rows + 1] = indent .. piece
     end
   end
-  vim.list_extend(rows, spec.tail)
+  for _, row in ipairs(spec.head) do
+    if row == "╌" then
+      rows[#rows + 1] = string.rep("╌", width)
+    else
+      add(fill(row, cwd))
+    end
+  end
+  for i, choice in ipairs(spec.choices) do
+    local marker = i == selected and M.CHOICE_SELECTED or M.CHOICE_OTHER
+    -- The choice's text, then its continuation rows (indented by six), wrapped likewise.
+    local text = wrap_words(fill(choice[1], cwd), width - M.cells(marker))
+    rows[#rows + 1] = marker .. text[1]
+    for k = 2, #text do
+      rows[#rows + 1] = M.CHOICE_CONTINUATION .. text[k]
+    end
+    for k = 2, #choice do
+      add(choice[k])
+    end
+  end
+  for _, row in ipairs(spec.tail) do
+    add(row)
+  end
   return rows
 end
 

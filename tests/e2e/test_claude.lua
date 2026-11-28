@@ -196,7 +196,12 @@ asking["a hidden agent is shown"] = function()
     end)]]),
     true
   )
-  eq(e.record(child), "")
+  -- The user answers what they now see; only then does the text go in.
+  focus_terminal(child)
+  e.type(child, "1")
+  eq(e.wait_for_prompts(child, 1), { "hi" })
+  eq(e.record(child), "1" .. sent("hi"))
+  eq(errors(child), {})
 end
 
 local timeout, timeout_child = e.new_set({
