@@ -146,7 +146,7 @@ T["session"]["starts a server when Neovim has none"] = function()
     "vim.fn.writefile({ before, vim.v.servername, line or '' }, " .. vim.inspect(out_file) .. ")",
     "require('duet.terminal').stop_all()",
   }, script)
-  h.run({ vim.v.progpath, "--headless", "--clean", "-l", script }, nil, h.isolated_env(h.tmp_dir()))
+  h.run({ vim.v.progpath, "--headless", "--clean", "-l", script }, nil, h.isolated_env(h.short_tmp_dir()))
   local out = vim.fn.readfile(out_file)
   eq(out[1], "")
   eq(out[2] ~= "", true)
@@ -778,7 +778,7 @@ end
 T["session"][":qa quits with an agent running"] = function()
   -- E947 would refuse :qa while a terminal job runs; check that it doesn't, and that
   -- VimLeavePre cleans up, on every Neovim version CI runs.
-  local run = h.tmp_dir()
+  local run = h.short_tmp_dir()
   local marker = vim.fs.joinpath(h.tmp_dir(), "not-quit")
   local script = vim.fs.joinpath(h.tmp_dir(), "script.lua")
   vim.fn.writefile({
@@ -795,7 +795,7 @@ T["session"][":qa quits with an agent running"] = function()
     .system({ vim.v.progpath, "--headless", "--clean", "-l", script }, { env = env, text = true })
     :wait(10000)
   eq({ result.code, vim.uv.fs_stat(marker) == nil }, { 0, true })
-  eq(vim.fn.glob(vim.fs.joinpath(run, "**", "duet", "*"), true, true), {})
+  eq(vim.fn.glob(vim.fs.joinpath(env.XDG_RUNTIME_DIR, "**", "duet", "*"), true, true), {})
 end
 
 T["session"]["glob characters in argv leave other buffers alone"] = function()

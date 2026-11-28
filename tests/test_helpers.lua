@@ -57,9 +57,13 @@ end
 T["new_child()"]["lets env override the isolated paths"] = function()
   local state = h.tmp_dir()
   local other = h.new_child({ XDG_STATE_HOME = state })
-  other.setup()
-  local log = other.lua_get("vim.fn.stdpath('log')")
+  local ok, log = pcall(function()
+    other.setup()
+    return other.lua_get("vim.fn.stdpath('log')")
+  end)
   other.stop()
+  vim.fn.delete(state, "rf")
+  assert(ok, log)
   eq(vim.startswith(real(log), state .. "/"), true)
 end
 
@@ -205,10 +209,11 @@ local function grep_tests(pattern, skip)
   return hits
 end
 
+-- Best effort: they catch the usual spellings, not every alias (e.g. a local for duet.agents).
 local grep_cases = {
   { name = "every child is made by h.new_child", pattern = "new_child_neovim" },
   { name = "no child is restarted around h.new_child", pattern = "child%.restart" },
-  { name = "no second notify recorder", pattern = "vim%.notify = function" },
+  { name = "no second notify recorder", pattern = "vim%.notify%s*=" },
   { name = "no second wait poller", pattern = "_G%.wait = function" },
   -- test_agents tests the registry itself, in this process.
   { name = "no inline fake agents", pattern = "agents['\"]%)%.register%(", skip = "test_agents.lua" },

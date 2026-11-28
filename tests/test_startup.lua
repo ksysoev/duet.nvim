@@ -42,6 +42,8 @@ local cases = {
         child.cmd("Duet")
       end)
       eq(child.v.errmsg, "")
+      -- The child records notifications instead of showing them, so errors land here.
+      eq(child.lua_get("_G.notes"), {})
     end,
   },
   {

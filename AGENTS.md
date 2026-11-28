@@ -204,7 +204,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     fake adapter (in the child). Only `test_agents.lua`, whose subject is the registry, registers adapters itself.
   - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
     clicks text in the terminal of the child's `_G.s` session.
-  - Waits default to 3000 ms (`h.timeout`), scaled by `$DUET_TEST_TIMEOUT_SCALE` for slow runners.
+  - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
+    `h.timeout(ms)` for other waits that should scale.
 - Use **table-driven tests** for pure logic (parsers, formatters, protocol, launch plans, `cursor_location`). Name each
   case.
 - Git-dependent tests create temporary repos with fixtures. Never touch the developer's real repo.

@@ -42,8 +42,8 @@ function H.capture_notify()
   return capture
 end
 
----Replace vim.notify with a recorder into `_G.notes` (in a child; its bootstrap calls this).
 -- selene: allow(global_usage)
+---Replace vim.notify with a recorder into `_G.notes` (in a child; its bootstrap calls this).
 function H.record_notify()
   _G.notes = {}
   vim.notify = recorder(_G.notes)
@@ -128,6 +128,22 @@ function H.tmp_dir()
   return vim.uv.fs_realpath(dir) or dir
 end
 
+---Create a fresh temporary directory with a short path, for a process's isolated env: a
+---server socket under its XDG_RUNTIME_DIR must fit in sun_path (104 bytes on macOS), and
+---tempname() is long there. Unlike tempname()'s, it is not removed when Neovim exits by
+---itself, so this process removes it on exit.
+---@return string path absolute, symlinks resolved
+function H.short_tmp_dir()
+  local dir = assert(vim.uv.fs_mkdtemp("/tmp/duet-XXXXXX"))
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    once = true,
+    callback = function()
+      vim.fn.delete(dir, "rf")
+    end,
+  })
+  return vim.uv.fs_realpath(dir) or dir
+end
+
 ---Environment that keeps a Neovim process away from the developer's real stdpaths and HOME:
 ---HOME and every XDG base dir point at a new directory under `dir`, created here.
 ---@param dir string
@@ -209,7 +225,7 @@ function H.new_child(env)
   ---Restart the child with the test init, a fresh directory and `env`.
   function child.setup()
     child.stop()
-    child.home = H.tmp_dir()
+    child.home = H.short_tmp_dir()
     local child_env = vim.tbl_extend("force", H.isolated_env(child.home), env or {})
     -- The child inherits this process's environment, so set it around the start.
     local saved = {}
