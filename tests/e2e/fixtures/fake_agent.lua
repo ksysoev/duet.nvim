@@ -15,6 +15,8 @@
 --
 -- The test scripts it through the environment:
 --   FAKE_AGENT_RECORD=<path>          append every byte read to <path>
+--   FAKE_AGENT_EVENTS=<path>          append a line to <path> for each event: `ready`, `submit`,
+--                                     `escape dropped` (an escape sequence that never ended)
 --   FAKE_AGENT_PRINT=<text>           print <text> at start ("\n" becomes "\r\n")
 --   FAKE_AGENT_WRITE=<path>           write (replace) <path> at start, with
 --   FAKE_AGENT_WRITE_CONTENT=<text>   this content (default empty)
@@ -27,7 +29,8 @@
 local uv = vim.uv
 -- Read once: vim.env is not allowed in the fast callbacks below.
 local env = {}
-for _, name in ipairs({ "RECORD", "PRINT", "WRITE", "WRITE_CONTENT", "EXIT", "READY_DELAY_MS", "NEVER_READY" }) do
+local NAMES = { "RECORD", "EVENTS", "PRINT", "WRITE", "WRITE_CONTENT", "EXIT", "READY_DELAY_MS", "NEVER_READY" }
+for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
 end
 
@@ -76,16 +79,48 @@ local function cells(text)
   return #text:gsub("[\128-\191]", "")
 end
 
----Draw the prompt line again, over all the rows it took: the prompt and the input,
----newlines shown as spaces.
+---`text` with its control characters, but newlines and tabs, in caret notation (`^[` for
+---ESC, `^?` for DEL): written as is, they would act on the terminal.
+---@param text string
+---@return string
+local function carets(text)
+  return (text:gsub("[%z\1-\8\11-\31\127]", function(c)
+    return "^" .. string.char((c:byte() + 64) % 128)
+  end))
+end
+
+---The input as the prompt line shows it, one row of cells: newlines and tabs as spaces,
+---other control characters in caret notation (see carets), so each cell is counted.
+---@param text string
+---@return string
+local function display(text)
+  return (carets(text):gsub("[\n\t]", " "))
+end
+
+---Draw the prompt line again, over all the rows it took: the prompt and the input (see
+---display).
 local function redraw()
   if not ready then
     return
   end
-  local line = PROMPT .. input:gsub("\n", " ")
+  local line = PROMPT .. display(input)
   local up = math.max(1, math.ceil(drawn / width)) - 1
   out("\r" .. (up > 0 and ("\27[" .. up .. "A") or "") .. "\27[J" .. line)
   drawn = cells(line)
+end
+
+---Note an event in the events file, for a test to wait on.
+---@param name string
+local function event(name)
+  local path = env.FAKE_AGENT_EVENTS
+  if not path or path == "" then
+    return
+  end
+  local file = io.open(path, "ab")
+  if file then
+    file:write(name .. "\n")
+    file:close()
+  end
 end
 
 local function record(data)
@@ -105,8 +140,9 @@ end
 local function submit()
   local text = input
   input = ""
-  out("\r\n" .. "echo: " .. text:gsub("\n", "\r\n") .. "\r\n")
+  out("\r\n" .. "echo: " .. carets(text):gsub("\n", "\r\n") .. "\r\n")
   drawn = 0
+  event("submit")
   if text == "/exit" then
     exit_code = 0
     return
@@ -181,20 +217,22 @@ local function parse()
   end
 end
 
--- A lone ESC is the Escape key once no more bytes follow it soon: drop it then, so it
--- doesn't swallow the next key.
+-- An escape sequence that no more bytes complete soon (a lone ESC is the Escape key, or a
+-- prefix such as `ESC [` or `ESC O`) is dropped then, so it doesn't swallow the next key.
 local ESC_TIMEOUT_MS = 50
 local esc_timer = assert(uv.new_timer())
 
-local function flush_lone_esc()
-  if pending == "\27" and not pasting then
+local function drop_escape()
+  if not pasting and pending:sub(1, 1) == "\27" then
     pending = ""
+    event("escape dropped")
   end
 end
 
 local function become_ready()
   ready = true
   redraw()
+  event("ready")
 end
 
 -- stdin is read through a pipe handle, not a tty one: libuv opens a tty again by its name,
@@ -210,6 +248,10 @@ local function start()
   end)
   if env.FAKE_AGENT_PRINT then
     out((env.FAKE_AGENT_PRINT:gsub("\r?\n", "\r\n")))
+    -- The prompt goes on a line of its own, below the text.
+    if env.FAKE_AGENT_PRINT ~= "" and not env.FAKE_AGENT_PRINT:find("\n$") then
+      out("\r\n")
+    end
   end
   if env.FAKE_AGENT_WRITE then
     local file = assert(io.open(env.FAKE_AGENT_WRITE, "wb"))
@@ -246,8 +288,8 @@ local function start()
     record(data)
     pending = pending .. data
     parse()
-    if pending == "\27" then
-      esc_timer:start(ESC_TIMEOUT_MS, 0, flush_lone_esc)
+    if not pasting and pending:sub(1, 1) == "\27" then
+      esc_timer:start(ESC_TIMEOUT_MS, 0, drop_escape)
     else
       esc_timer:stop()
     end

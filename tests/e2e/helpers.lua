@@ -56,6 +56,13 @@ function E.record_path(child)
   return child.home .. "/fake_agent.record"
 end
 
+---Path of the fake agent's events file: a line per event (`ready`, `submit`, `escape dropped`).
+---@param child table
+---@return string
+function E.events_path(child)
+  return child.home .. "/fake_agent.events"
+end
+
 -- Runs in the child: make jobstart() return only once the job's process has run exec.
 --
 -- Neovim forks a job's process with Neovim's own signal handlers and resets them a few
@@ -153,7 +160,11 @@ function E.start(child)
   child.fn.chdir(child.project)
   child.o.columns = E.COLUMNS
   child.o.lines = E.LINES
-  local agent_env = vim.tbl_extend("force", { FAKE_AGENT_RECORD = E.record_path(child) }, opts.agent_env or {})
+  local agent_env = vim.tbl_extend(
+    "force",
+    { FAKE_AGENT_RECORD = E.record_path(child), FAKE_AGENT_EVENTS = E.events_path(child) },
+    opts.agent_env or {}
+  )
   child.lua(
     [[
     local script, agent_env, config = ...
@@ -352,6 +363,38 @@ function E.record(child)
   return data
 end
 
+---The fake agent's events so far, oldest first (see its script).
+---@param child table
+---@return string[]
+function E.events(child)
+  local file = io.open(E.events_path(child), "rb")
+  if not file then
+    return {}
+  end
+  local text = file:read("*a")
+  file:close()
+  return vim.split(text, "\n", { trimempty = true })
+end
+
+---Wait until the fake agent has had `event` `count` times (default 1). Fails the case with
+---its events if it doesn't in time.
+---@param child table
+---@param event string
+---@param count? integer
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_event(child, event, count, ms)
+  local function seen()
+    return #vim.tbl_filter(function(e)
+      return e == event
+    end, E.events(child))
+  end
+  if not poll(function()
+    return seen() >= (count or 1)
+  end, ms) then
+    error(("the agent had %q %d times, not %d: %s"):format(event, seen(), count or 1, vim.inspect(E.events(child))), 2)
+  end
+end
+
 ---A directory name for the case: its description, with anything but letters, digits, `.`,
 ---`_` and `-` replaced.
 ---@param case table MiniTest case
@@ -393,19 +436,30 @@ end
 ---(the case's errors). Each piece that can't be read says so in its file.
 ---@param child table
 ---@param case table MiniTest case
+---@param errors? string[] errors not in the case's fails yet, e.g. a hook's that is raised later
 ---@return string dir
-function E.dump(child, case)
+function E.dump(child, case, errors)
   local dir = E.case_dir(case)
   vim.fn.delete(dir, "rf")
   vim.fn.mkdir(dir, "p")
   local alive = child.is_running() and not child.is_blocked()
+  -- The child's stdpath("log"), asked while it answers; else where its isolated
+  -- XDG_STATE_HOME puts it (see h.isolated_env).
+  local log_dir = child.home .. "/state/nvim"
+  if alive then
+    local ok, dir_now = pcall(child.lua_get, "vim.fn.stdpath('log')")
+    if ok and type(dir_now) == "string" then
+      log_dir = dir_now
+    end
+  end
   local function need_child()
     if not alive then
       error(child.is_running() and "the child is blocked (e.g. a hit-enter prompt)" or "the child is not running")
     end
   end
   dump(vim.fs.joinpath(dir, "fails.txt"), function()
-    return table.concat(case.exec and case.exec.fails or {}, "\n\n") .. "\n"
+    local fails = vim.list_extend(vim.deepcopy(case.exec and case.exec.fails or {}), errors or {})
+    return table.concat(fails, "\n\n") .. "\n"
   end)
   dump(vim.fs.joinpath(dir, "screen.txt"), function()
     -- A blocked child still draws its screen.
@@ -436,8 +490,7 @@ function E.dump(child, case)
     return E.record(child)
   end)
   dump(vim.fs.joinpath(dir, "duet.log"), function()
-    -- The child's stdpath("log"): under its isolated XDG_STATE_HOME (see h.isolated_env).
-    local file = assert(io.open(child.home .. "/state/nvim/duet.log", "rb"))
+    local file = assert(io.open(vim.fs.joinpath(log_dir, "duet.log"), "rb"))
     local text = file:read("*a")
     file:close()
     return text
@@ -487,7 +540,7 @@ function E.new_set(opts)
         end
         local case = MiniTest.current.case
         if case and case.exec and (#case.exec.fails > 0 or not ok) then
-          local dumped, err = pcall(E.dump, child, case)
+          local dumped, err = pcall(E.dump, child, case, not ok and { "post_case hook: " .. tostring(hook_err) } or nil)
           if not dumped then
             MiniTest.add_note("e2e: cannot dump the artifacts: " .. tostring(err))
           end

@@ -15,9 +15,9 @@ description = "Clone test dependencies (mini.nvim) into .tests/"
 run = "${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c 'qa!'"
 
 [tasks.test]
-description = "Run the unit and integration tests (tests/test_*.lua) headless"
+description = "Run the unit and integration tests (tests/**/test_*.lua but tests/e2e/) headless"
 depends = ["deps"]
-run = "sh tests/run.sh 'test_*.lua'"
+run = "sh tests/run.sh '**/test_*.lua' e2e"
 
 [tasks."test:e2e"]
 description = "Run the acceptance tests (tests/e2e/) headless"
