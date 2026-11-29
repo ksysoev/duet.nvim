@@ -32,7 +32,8 @@ local clearing = false
 -- still enlarged by Neovim: on WinResized, a current window other than `seen.win` was entered
 -- that way, and its size here is the one it was entered with. A window entered and left again
 -- inside such an autocmd is not seen: no event names it, and telling its growth from the
--- user's resize of a neighbour would take a guess.
+-- user's resize of a neighbour would take a guess. Nor is a window created and entered that
+-- way (`:vsplit` in such an autocmd): it has no size here to compare with.
 ---@type { win?: integer, sizes: table<integer, { width: integer, height: integer }> }
 local seen = { sizes = {} }
 ---@type integer|nil the augroup given to M.autocmds()
@@ -365,6 +366,18 @@ local function note_silent_enter()
   end
 end
 
+---Whether the window of `entry` grew since it was entered on an axis Neovim was to enlarge.
+---@param entry duet.Entered
+---@return boolean
+local function grew(entry)
+  local win = entry.win
+  if not vim.api.nvim_win_is_valid(win) then
+    return false
+  end
+  return (entry.width ~= nil and vim.api.nvim_win_get_width(win) > entry.width)
+    or (entry.height ~= nil and vim.api.nvim_win_get_height(win) > entry.height)
+end
+
 ---Whether a window in `pending` is among `windows`, the ones a WinResized reports, and grew
 ---since it was entered on an axis Neovim was to enlarge: only then is that resize Neovim's
 ---enlargement.
@@ -372,14 +385,8 @@ end
 ---@return boolean
 local function entered_grew(windows)
   for _, entry in ipairs(pending) do
-    local win = entry.win
-    if vim.api.nvim_win_is_valid(win) and vim.tbl_contains(windows, win) then
-      if
-        (entry.width ~= nil and vim.api.nvim_win_get_width(win) > entry.width)
-        or (entry.height ~= nil and vim.api.nvim_win_get_height(win) > entry.height)
-      then
-        return true
-      end
+    if grew(entry) and vim.tbl_contains(windows, entry.win) then
+      return true
     end
   end
   return false
@@ -432,8 +439,11 @@ end
 local function on_win_enter()
   local win = vim.api.nvim_get_current_win()
   local entry = enlargement(win, vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win))
-  -- A window that needs no enlargement leaves the earlier ones pending: one entered before it
-  -- in the same command may have been enlarged, with the WinResized still to come.
+  -- Neovim enlarges a window right after its WinEnter, so an earlier window that has not grown
+  -- by now was not enlarged and is forgotten (in Terminal mode no SafeState would clear it).
+  -- One that grew stays pending, also when this window needs no enlargement: the WinResized
+  -- of its enlargement is still to come (`:wincmd h | wincmd p`).
+  pending = vim.tbl_filter(grew, pending)
   if entry then
     add_pending(entry)
   end
