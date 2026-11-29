@@ -329,6 +329,75 @@ exit_set["another /exit… is a warning, and no exit"] = function()
   eq(e.job_running(exit_child, job), true)
 end
 
+-- The Claude-like mode runs the file commands and `/exit <code>` too, for the cases that use
+-- the real Claude adapter.
+local claude_set, claude_child = e.new_set({ claude = true, config = { terminal = { close_on_exit = "never" } } })
+T["claude mode"] = claude_set
+
+claude_set["the fake agent changes files with its file commands"] = function()
+  e.open_claude(claude_child)
+  local file = claude_child.project .. "/a.txt"
+  e.cmd(claude_child, "Duet send /write a.txt one")
+  e.wait_for_event(claude_child, "done write a.txt")
+  eq(vim.fn.readfile(file), { "one" })
+  -- A warning in this mode is an event, never on the terminal, where it would scroll the
+  -- screen into the scrollback.
+  e.cmd(claude_child, "Duet send /later 50 /replace a.txt two && /rm nosuch")
+  e.wait_for_event(claude_child, "done replace a.txt")
+  e.wait_for_event(claude_child, "later drawn")
+  eq(vim.fn.readfile(file), { "two" })
+  local warnings = vim.tbl_filter(function(name)
+    return vim.startswith(name, "warning /rm nosuch: ")
+  end, e.events(claude_child))
+  eq(#warnings, 1)
+  eq(table.concat(e.terminal_lines(claude_child), "\n"):find("fake_agent:", 1, true), nil)
+  eq(e.wait_for_prompts(claude_child, 2), { "/write a.txt one", "/later 50 /replace a.txt two && /rm nosuch" })
+  e.cmd(claude_child, "Duet send after")
+  eq(e.wait_for_prompts(claude_child, 3)[3], "after")
+  eq(e.notes(claude_child), {})
+end
+
+claude_set["/exit <code> exits with that code"] = function()
+  e.open_claude(claude_child)
+  e.cmd(claude_child, "Duet send /exit 3")
+  eq(
+    h.wait(function()
+      return (e.session(claude_child) or {}).exit_code == 3
+    end, e.TIMEOUT),
+    true
+  )
+  eq(e.prompts(claude_child), { "/exit 3" })
+end
+
+-- FAKE_AGENT_READY_FILE: the box shows, and input is taken, only once the file exists.
+local ready_file = vim.fn.tempname()
+local ready_set, ready_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_READY_FILE = ready_file },
+  hooks = {
+    pre_case = function()
+      vim.fn.delete(ready_file)
+    end,
+    post_once = function()
+      vim.fn.delete(ready_file)
+    end,
+  },
+})
+T["ready file"] = ready_set
+
+ready_set["the agent is ready once the file exists, and not before"] = function()
+  e.cmd(ready_child, "Duet")
+  e.wait_for_terminal(ready_child, "Claude Code v")
+  -- Bytes typed now are dropped: it is running, and not ready.
+  ready_child.lua("vim.api.nvim_chan_send(require('duet.terminal').current().job, 'x')")
+  e.wait_for_event(ready_child, "input before ready")
+  eq(vim.tbl_contains(e.events(ready_child), "ready"), false)
+  vim.fn.writefile({}, ready_file)
+  e.wait_for_event(ready_child, "ready")
+  e.cmd(ready_child, "Duet send later")
+  eq(e.wait_for_prompts(ready_child, 1), { "later" })
+end
+
 -- A bare child: the plugin on 'runtimepath' and nothing else, set up as the other children.
 local bare_set, bare_child = e.new_set({ bare = true })
 T["bare"] = bare_set

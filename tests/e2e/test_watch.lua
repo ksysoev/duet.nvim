@@ -36,49 +36,12 @@ local function path_of(child, rel)
   return vim.fs.joinpath(child.project, rel)
 end
 
----Write `rel` in the project with `lines` and open it in the current window, as the user does.
----@param child table
----@param rel string
----@param lines string[]
-local function open_file(child, rel, lines)
-  e.write_file(child, rel, lines)
-  e.cmd(child, "edit " .. rel)
-end
-
----The lines of the buffer of `rel`; {} without one.
----@param child table
----@param rel string
----@return string[]
-local function buffer_lines(child, rel)
-  return child.lua(
-    [[
-    local buf = vim.fn.bufnr(...)
-    return buf == -1 and {} or vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  ]],
-    { path_of(child, rel) }
-  )
-end
-
 ---The lines of the file `rel` on disk.
 ---@param child table
 ---@param rel string
 ---@return string[]
 local function file_lines(child, rel)
   return vim.fn.readfile(path_of(child, rel))
-end
-
----Wait until the buffer of `rel` holds `lines`, for at most `ms` (scaled). Fails the case
----with what it holds if it doesn't.
----@param child table
----@param rel string
----@param lines string[]
----@param ms? integer default `e.TIMEOUT`
-local function wait_for_buffer(child, rel, lines, ms)
-  if not h.wait(function()
-    return vim.deep_equal(buffer_lines(child, rel), lines)
-  end, ms or e.TIMEOUT) then
-    error(("buffer %s holds %s, not %s"):format(rel, vim.inspect(buffer_lines(child, rel)), vim.inspect(lines)), 2)
-  end
 end
 
 ---Whether `fn` stays true for `ms` (scaled). For what must NOT happen, with nothing that
@@ -104,7 +67,7 @@ local QUIET_MS = 3 * DEBOUNCE_MS + 700
 ---@return boolean
 local function keeps(child, rel, lines)
   return stays(function()
-    return vim.deep_equal(buffer_lines(child, rel), lines)
+    return vim.deep_equal(e.buffer_lines(child, rel), lines)
   end, QUIET_MS)
 end
 
@@ -182,45 +145,6 @@ local function start_agent(child)
   eq(child.lua_get("vim.bo.buftype"), "")
 end
 
----Wait until duet's watcher of the directory `rel` reports changes. macOS starts the
----watching of a directory (FSEvents) on another thread, so a change right after a watch
----starts can go unseen; a real agent writes long after the buffer is opened. A file no
----buffer shows is written there until duet has it pending, then the check of it is waited
----for. Neovim's own watching (0.13+) watches files, with no such delay.
----@param child table
----@param rel string "." for the project
-local function wait_watching(child, rel)
-  if native(child) then
-    return
-  end
-  local dir = vim.fs.normalize(path_of(child, rel))
-  local probe = vim.fs.joinpath(dir, ".probe")
-  local n = 0
-  local function pending()
-    return vim.tbl_contains(child.lua_get("require('duet.watch')._state().pending"), dir)
-  end
-  -- Only the probe may make the directory pending: a check from elsewhere (e.g. leaving the
-  -- terminal) is waited out first.
-  eq(
-    h.wait(function()
-      return not pending()
-    end, e.TIMEOUT),
-    true
-  )
-  local seen = h.wait(function()
-    n = n + 1
-    vim.fn.writefile({ tostring(n) }, probe)
-    return pending()
-  end, e.TIMEOUT)
-  eq({ "watching " .. rel, seen }, { "watching " .. rel, true })
-  eq(
-    h.wait(function()
-      return not pending()
-    end, e.TIMEOUT),
-    true
-  )
-end
-
 ---The warning Neovim gave last ('v:warningmsg'). A child has no UI, so the question about a
 ---changed file (W12, |W11|, |W13|) shows no dialog there: Neovim takes the default answer
 ---(OK, keep the buffer) at once, and the warning is what tells the user.
@@ -251,16 +175,16 @@ T["rewrite"] = rewrite
 
 rewrite["reloads at once, without a question, with 'autoread' on while the agent runs"] = function()
   local child = rewrite_child
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   e.cmd(child, "set noautoread")
   start_agent(child)
   eq(child.lua_get("vim.go.autoread"), true)
   -- Criterion 10: on Neovim 0.13+, the reload below is Neovim's own watching.
   eq(child.lua_get("require('duet.watch')._state().native"), child.fn.has("nvim-0.13") == 1)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   agent_does(child, "/write a.txt v2 from the agent")
   -- Within the debounce, and the time the watcher takes to report the change.
-  wait_for_buffer(child, "a.txt", { "v2 from the agent" }, DEBOUNCE_MS + 900)
+  e.wait_for_buffer(child, "a.txt", { "v2 from the agent" }, DEBOUNCE_MS + 900)
   eq(child.api.nvim_get_mode(), { mode = "n", blocking = false })
   eq(child.lua_get("vim.bo.modified"), false)
   eq(warning(child), "")
@@ -275,29 +199,29 @@ end
 
 rewrite["a file replaced by rename is reloaded"] = function()
   local child = rewrite_child
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   agent_does(child, "/replace a.txt v2 renamed over")
-  wait_for_buffer(child, "a.txt", { "v2 renamed over" })
+  e.wait_for_buffer(child, "a.txt", { "v2 renamed over" })
   eq(warning(child), "")
   -- And again: the file is a new one (inode) now.
   agent_does(child, "/replace a.txt v3 renamed over again")
-  wait_for_buffer(child, "a.txt", { "v3 renamed over again" })
+  e.wait_for_buffer(child, "a.txt", { "v3 renamed over again" })
 end
 
 -- Criterion 3 ------------------------------------------------------------------------
 
 rewrite["unsaved changes are kept, and the user is asked"] = function()
   local child = rewrite_child
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   e.type(child, "ccmine<Esc>")
   e.wait_for_mode(child, "n")
   agent_does(child, "/write a.txt theirs")
   wait_for_warning(child, "W12", "a.txt")
-  eq(buffer_lines(child, "a.txt"), { "mine" })
+  eq(e.buffer_lines(child, "a.txt"), { "mine" })
   eq(child.lua_get("vim.bo.modified"), true)
   eq(file_lines(child, "a.txt"), { "theirs" })
 end
@@ -309,9 +233,9 @@ rewrite["a buffer opened after the agent started is watched"] = function()
   e.write_file(child, "b.txt", { "v1" })
   start_agent(child)
   e.cmd(child, "edit b.txt")
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   agent_does(child, "/write b.txt v2 from the agent")
-  wait_for_buffer(child, "b.txt", { "v2 from the agent" })
+  e.wait_for_buffer(child, "b.txt", { "v2 from the agent" })
 end
 
 rewrite["a file in a directory made after the agent started is reloaded"] = function()
@@ -319,24 +243,24 @@ rewrite["a file in a directory made after the agent started is reloaded"] = func
   start_agent(child)
   agent_does(child, "/mkdir new && /write new/c.txt v1")
   e.cmd(child, "edit new/c.txt")
-  eq(buffer_lines(child, "new/c.txt"), { "v1" })
-  wait_watching(child, "new")
+  eq(e.buffer_lines(child, "new/c.txt"), { "v1" })
+  e.wait_watching(child, "new")
   agent_does(child, "/write new/c.txt v2 from the agent")
-  wait_for_buffer(child, "new/c.txt", { "v2 from the agent" })
+  e.wait_for_buffer(child, "new/c.txt", { "v2 from the agent" })
 end
 
 -- Criterion 5 ------------------------------------------------------------------------
 
 rewrite["a directory removed and created again keeps reloading"] = function()
   local child = rewrite_child
-  open_file(child, "sub/a.txt", { "v1" })
+  e.edit(child, "sub/a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, "sub")
+  e.wait_watching(child, "sub")
   agent_does(child, "/rm sub && /mkdir sub && /write sub/a.txt v2 in a new directory")
-  wait_for_buffer(child, "sub/a.txt", { "v2 in a new directory" })
-  wait_watching(child, "sub")
+  e.wait_for_buffer(child, "sub/a.txt", { "v2 in a new directory" })
+  e.wait_watching(child, "sub")
   agent_does(child, "/write sub/a.txt v3 again")
-  wait_for_buffer(child, "sub/a.txt", { "v3 again" })
+  e.wait_for_buffer(child, "sub/a.txt", { "v3 again" })
   eq(warning(child), "")
 end
 
@@ -357,32 +281,32 @@ T["while the user types"] = typing
 typing["in Insert mode, the question waits until they stop"] = function()
   local child = typing_child
   skip_native(child)
-  open_file(child, "b.txt", { "b1" })
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "b.txt", { "b1" })
+  e.edit(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   -- Typing first, so the change lands while the buffer has unsaved changes.
   e.type(child, "Amine")
   e.wait_for_mode(child, "i")
   eq(child.lua_get("vim.bo.modified"), true)
   agent_does(child, "/write a.txt theirs && /write b.txt b2")
-  wait_for_buffer(child, "b.txt", { "b2" })
+  e.wait_for_buffer(child, "b.txt", { "b2" })
   eq(child.api.nvim_get_mode(), { mode = "i", blocking = false })
   eq(warning(child), "")
-  eq(buffer_lines(child, "a.txt"), { "v1mine" })
+  eq(e.buffer_lines(child, "a.txt"), { "v1mine" })
 
   e.type(child, " typed<Esc>")
   wait_for_warning(child, "W12", "a.txt")
-  eq(buffer_lines(child, "a.txt"), { "v1mine typed" })
+  eq(e.buffer_lines(child, "a.txt"), { "v1mine typed" })
   eq(child.lua_get("vim.bo.modified"), true)
 end
 
 typing["on the command line, the question waits until it is closed"] = function()
   local child = typing_child
   skip_native(child)
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   e.type(child, "ccmine<Esc>")
   e.wait_for_mode(child, "n")
   local done, landed = agent_does_later(child, 1000, "/write a.txt theirs")
@@ -400,7 +324,7 @@ typing["on the command line, the question waits until it is closed"] = function(
   e.type(child, "<CR>")
   wait_for_warning(child, "W12", "a.txt")
   eq(child.lua_get("vim.g.typed"), 1)
-  eq(buffer_lines(child, "a.txt"), { "mine" })
+  eq(e.buffer_lines(child, "a.txt"), { "mine" })
 end
 
 -- Criterion 7 ------------------------------------------------------------------------
@@ -411,7 +335,7 @@ T["leaving the terminal"] = leave
 
 leave["brings the buffers up to date at once"] = function()
   local child = leave_child
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   e.cmd(child, "Duet")
   e.wait_for_event(child, "ready")
   e.wait_for_mode(child, "t")
@@ -422,10 +346,10 @@ leave["brings the buffers up to date at once"] = function()
   -- So on 0.13+ this case only shows the buffer is up to date once the user leaves: duet
   -- does no check of its own there (see |duet-watch|), Neovim's watching reloads it.
   if not native(child) then
-    eq(buffer_lines(child, "a.txt"), { "v1" })
+    eq(e.buffer_lines(child, "a.txt"), { "v1" })
   end
   e.type(child, "<C-\\><C-n><C-w>p")
-  wait_for_buffer(child, "a.txt", { "v2 from the agent" }, 500)
+  e.wait_for_buffer(child, "a.txt", { "v2 from the agent" }, 500)
   eq(warning(child), "")
 end
 
@@ -437,7 +361,7 @@ T["without an agent"] = idle
 idle["a changed file is not reloaded"] = function()
   local child = idle_child
   e.cmd(child, "set noautoread")
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   e.write_file(child, "a.txt", { "v2 not from an agent" })
   eq(keeps(child, "a.txt", { "v1" }), true)
   not_watching(child)
@@ -446,7 +370,7 @@ end
 idle["watching stops when the last session ends"] = function()
   local child = idle_child
   e.cmd(child, "set noautoread")
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   -- Two sessions, one per git root, each hidden once ready: watching goes on while one runs.
   local first, second = e.git_repo(child, "first"), e.git_repo(child, "second")
   for i, root in ipairs({ first, second }) do
@@ -459,7 +383,7 @@ idle["watching stops when the last session ends"] = function()
     e.cmd(child, "Duet")
     e.wait_for_mode(child, "n")
   end
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   e.cmd(child, "Duet send /exit")
   e.wait_for_agent_exit(child)
   eq(e.session(child).root, second)
@@ -469,7 +393,7 @@ idle["watching stops when the last session ends"] = function()
   eq(e.session(child).exit_code, nil)
   -- The first agent's cwd is its root.
   agent_does(child, "/write ../a.txt v2 from the first agent")
-  wait_for_buffer(child, "a.txt", { "v2 from the first agent" })
+  e.wait_for_buffer(child, "a.txt", { "v2 from the first agent" })
 
   e.cmd(child, "Duet send /exit")
   e.wait_for_agent_exit(child)
@@ -487,7 +411,7 @@ T["watch.enabled = false"] = disabled
 disabled["nothing is reloaded and 'autoread' is left alone"] = function()
   local child = disabled_child
   e.cmd(child, "set noautoread")
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   start_agent(child)
   eq(child.lua_get("vim.go.autoread"), false)
   agent_does(child, "/write a.txt v2 from the agent")
@@ -501,7 +425,7 @@ T["watch.autoread = false"] = no_autoread
 no_autoread["'autoread' is left alone"] = function()
   local child = no_autoread_child
   e.cmd(child, "set noautoread")
-  open_file(child, "a.txt", { "v1" })
+  e.edit(child, "a.txt", { "v1" })
   start_agent(child)
   eq(child.lua_get("vim.go.autoread"), false)
   e.cmd(child, "Duet send /exit")
