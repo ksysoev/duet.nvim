@@ -3,9 +3,9 @@
 --- buffer lines of the screen: the last `rows` lines of the terminal buffer. The live input
 --- box is on the screen, however tall typed input makes it; reading no higher keeps old boxes
 --- in the scrollback, which could pass for ready while a dialog is open, out of view. Where the
---- height is unknown (a terminal started hidden where no float could be opened, see
---- call_hidden() in duet.terminal), the last FALLBACK_LINES lines down to the last non-blank
---- one stand in. See |duet-agents|.
+--- height is unknown (its pty's can't be read, e.g. on Windows, and no window or float has
+--- shown the terminal), the last FALLBACK_LINES lines down to the last non-blank one stand
+--- in. See |duet-agents|.
 
 local M = {}
 

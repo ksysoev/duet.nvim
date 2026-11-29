@@ -898,6 +898,33 @@ RS["calls on_done after send() returns, even for a read_screen error"] = functio
   eq(done[1]:find("fake read_screen failed: .*boom") ~= nil, true)
 end
 
+RS["waits after Enter while a redraw leaves the box off a ready screen"] = function()
+  fake()
+  with_read_input()
+  child.lua([[
+    -- The box shows each paste's text 100 ms after it is written. Enter redraws the screen: ready,
+    -- but with no box for 300 ms, then the box comes back cleared.
+    _G.box = "> "
+    _G.read_input = function() return _G.box end
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      chan_send(chan, data)
+      if data == "\r" then
+        _G.box = nil
+        vim.defer_fn(function() _G.box = "> " end, 300)
+      else
+        local text = data:gsub("\27%[20[01]~", "")
+        vim.defer_fn(function() _G.box = "> " .. text end, 100)
+      end
+    end
+    _G.send("x")
+    _G.send("y")
+  ]])
+  eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
+  -- The second paste went in once the box was back, not while it was off screen.
+  eq(child.lua_get("_G.seen[3]"), { P .. "y" .. E, "> " })
+end
+
 local R = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
 T["send() screen reads"] = R
 

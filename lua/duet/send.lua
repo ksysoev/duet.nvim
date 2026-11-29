@@ -228,10 +228,9 @@ local function process(session)
     -- tell when the agent has taken the paste in, then Enter.
     local reading = require("duet.agents").reads_input(session.agent)
     local probe = M.probe(item.text)
-    ---The input box in a read of the screen (see Session:read), or nil. A read that fails,
-    ---or a ready screen with no input box from a `read_screen` adapter (it doesn't read the
-    ---box), turns the waits off for this item: the send goes on as for an adapter that can't
-    ---read the box. A deprecated `read_input` that finds no box keeps the waits on.
+    ---The input box in a read of the screen (see Session:read), or nil. A read that fails
+    ---turns the waits off for this item: the send goes on as for an adapter that can't read
+    ---the box. A box that is missing from a later read counts as not changed yet.
     ---@param state duet.ScreenState|nil
     ---@param read_err? string
     ---@return string|nil
@@ -246,9 +245,6 @@ local function process(session)
           require("duet.log").warn("session %s: %s: not waiting for the input box", session.id, input_err)
         end
         return nil
-      elseif state and state.ready and state.input == nil and session.agent.read_screen then
-        reading = false
-        require("duet.log").debug("session %s: no input box on the ready screen: not waiting for it", session.id)
       end
       return state and state.input
     end
@@ -266,6 +262,14 @@ local function process(session)
     end
     -- The read that found the agent ready shows the box as it is now: no need to read again.
     local before = box_of(ready_state)
+    -- A `read_screen` adapter that gives no box on the screen that found the agent ready
+    -- doesn't read the box: don't wait for it. A deprecated `read_input` that finds no box
+    -- keeps the waits on, as it always did. Later reads without a box count as not changed
+    -- yet (a redraw can leave the box off screen for a moment).
+    if reading and before == nil and session.agent.read_screen then
+      reading = false
+      require("duet.log").debug("session %s: no input box on the ready screen: not waiting for it", session.id)
+    end
     local i = 0
     ---@param seen boolean the paste showed in the box
     ---@param state duet.ScreenState the grace poll's last read, in this loop turn
