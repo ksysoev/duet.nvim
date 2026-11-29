@@ -72,7 +72,13 @@ lua/duet/
   context/init.lua         -- provider registry, capture(), render() of {name} placeholders
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
   context/prompts.lua      -- prompt templates and :Duet ask
-  links.lua  watch.lua     -- path:line links in terminal output; auto checktime
+  links.lua                -- path:line links in terminal output: lookup in buffers, open, follow, jump, highlight
+  links/parse.lua          -- parse references in text (pure)
+  links/resolve.lua        -- resolve a path against the root and the git root
+  links/find.lua           -- references in terminal rows, with the wrap rules (pure)
+  links/osc8.lua           -- OSC 8 hyperlinks the agent prints
+  links/mouse.lua          -- open links with a mouse click; its health report
+  watch.lua                -- auto checktime
   launch.lua               -- builds the LaunchSpec (MCP server, env, system prompt)
   broker.lua               -- tool/prompt/hook registry plus pending requests
   tools/*.lua              -- MCP tools: open_file, get_context, show, request_review, review_document
