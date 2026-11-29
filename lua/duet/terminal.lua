@@ -1545,8 +1545,9 @@ function M.get(id)
 end
 
 ---The session whose terminal `buf` is, or nil for any other buffer. Other modules ask
----this rather than read `b:duet_session`. A buffer whose session has ended (or an invalid
----buffer) gives nil.
+---this rather than read `b:duet_session`. A session whose agent exited is still returned
+---while its terminal is kept; a released (stopped or wiped) session, or an invalid
+---buffer, gives nil.
 ---@param buf integer 0 for the current buffer
 ---@return duet.Session|nil
 function M.session_of(buf)
@@ -1557,9 +1558,11 @@ function M.session_of(buf)
   return id and sessions[id] or nil
 end
 
----The layout duet opened `win` with ("float", "right", "left" or "bottom"), or nil for a
----window duet did not open for a terminal, e.g. one of the user's that shows it. Other
----modules ask this rather than read `w:duet_layout`. An invalid window gives nil.
+---The layout duet gave `win` for a terminal ("float", "right", "left" or "bottom"), or nil
+---for a window it never did, e.g. a split of the user's that shows the terminal. A float
+---a session starts in counts as "float". The window keeps its layout while it shows
+---another buffer. Other modules ask this rather than read `w:duet_layout`. An invalid
+---window gives nil.
 ---@param win integer 0 for the current window
 ---@return "float"|"right"|"left"|"bottom"|nil
 function M.layout_of(win)

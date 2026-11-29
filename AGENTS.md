@@ -175,6 +175,11 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   itself when it loads. Built-in subcommands go in the built-in section at the bottom of `commands.lua`, and health
   checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same
   rule applies to the broker's tools, prompts and hooks. `register()` stays public for runtime and third-party use.
+- **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
+  terminal and its session, `terminal.layout_of(win)` the layout of its window (only the terminal module reads
+  `b:duet_session` and `w:duet_layout`), `util.is_float(win)` a floating window, and `util.file_path(buf)` /
+  `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra
+  conditions on top of them rather than copying their checks.
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;
   `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` to show
   an error.
