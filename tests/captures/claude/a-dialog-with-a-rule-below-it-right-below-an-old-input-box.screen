@@ -2,7 +2,7 @@ name: a dialog with a rule below it, right below an old input box
 version: 2.1.330
 source: variant
 ready: false
-reason: no input box on screen: line 4 under the top rule is not a prompt row
+reason: no input box on screen: no rule above the one at line 7 opens an input box (line 4 under the rule at line 3 is not a prompt row)
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |❯ 

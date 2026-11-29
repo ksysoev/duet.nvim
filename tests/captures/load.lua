@@ -157,7 +157,8 @@ function M.load(path)
   }
 end
 
----Every capture of `agent`, sorted by file name. Names are unique.
+---Every capture of `agent`, sorted by file name. Names are unique. An error if there is
+---none, so a missing directory can't pass for a suite of no cases.
 ---@param agent string
 ---@return duet.test.Capture[]
 function M.all(agent)
@@ -167,6 +168,9 @@ function M.all(agent)
     if type == "file" and name:match("%.screen$") then
       files[#files + 1] = name
     end
+  end
+  if #files == 0 then
+    error(("%s: no .screen file (a missing directory, or the wrong agent?)"):format(dir))
   end
   table.sort(files)
   local captures, names = {}, {}

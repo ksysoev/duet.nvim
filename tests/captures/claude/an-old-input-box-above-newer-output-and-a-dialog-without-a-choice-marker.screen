@@ -3,7 +3,7 @@ version: 2.1.330
 source: variant
 note: An old input box whose closing rule has newer content below it, with no `❯` after it.
 ready: false
-reason: no input box on screen: line 4 under the top rule is not a prompt row
+reason: no input box on screen: no rule above the one at line 5 opens an input box (line 4 under the rule at line 3 is not a prompt row)
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |❯ old

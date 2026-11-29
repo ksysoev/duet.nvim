@@ -2,7 +2,7 @@
 --- First each line is classified into a kind on its own (M.classify), then the screen is
 --- parsed from the kinds (M.parse): the live input box at the bottom of the screen, what is
 --- below it, or the reason there is no live box. No I/O and no other duet modules, so the
---- tests and the fake agent can load it on their own.
+--- adapter tests and tests/captures/capture.lua can load it on their own.
 
 local M = {}
 
@@ -196,7 +196,7 @@ local function not_footer(line, k, prompt)
 end
 
 ---Find the live input box at the bottom of the screen, from the classified lines, read
----from the bottom up. The box is found from the bottom: its closing rule is the last rule on screen,
+---from the bottom up: its closing rule is the last rule on screen,
 ---with only footer rows below it (see not_footer), and its top rule is the nearest rule
 ---above with the same width, with the prompt line right below it. The lines between are
 ---the user's input, so a `❯` there (a pasted shell prompt) or a narrower rule (pasted
@@ -272,7 +272,17 @@ function M.parse(raw)
   elseif up and not continues_input(lines[first]) then
     return fail(no_box("line %d under the ↑ rule is not a row of the input", first))
   elseif not up and lines[first].kind ~= "prompt" then
-    return fail(no_box("line %d under the top rule is not a prompt row", first))
+    -- Only a closing rule gets here: a last rule taken as a top rule has a prompt row under it.
+    -- The rule as wide above it closes an older box (a dialog or output came below that box) or
+    -- tops a broken one.
+    return fail(
+      no_box(
+        "no rule above the one at line %d opens an input box (line %d under the rule at line %d is not a prompt row)",
+        close,
+        first,
+        top
+      )
+    )
   end
 
   -- 4. What is below: footer rows below a closing rule; in a box cut off at the bottom,
