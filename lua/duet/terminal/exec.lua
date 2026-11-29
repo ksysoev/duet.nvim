@@ -23,6 +23,7 @@ local TIMEOUT_MS = 2000
 
 ---@alias duet.ExecState "exec"|"forked"|"gone"
 ---@alias duet.ExecResult "exec"|"gone"|"timeout"
+---@alias duet.ExecWaitResult duet.ExecResult|"unknown"
 
 ---What a process's command line says about it, given Neovim's own.
 ---@param own string Neovim's command line
@@ -274,12 +275,12 @@ end
 ---Wait, blocking the editor, until `pid` has run exec or is gone, for at most `timeout_ms`.
 ---For the one moment that can't wait for a watch: a terminal buffer about to be wiped, whose
 ---pty Neovim closes (hanging its process up) before any later event runs. "exec" at once
----where jobs start without fork (Windows); "timeout" at once when the command lines can't be
----read (ps fails or can't show us), as there is nothing to wait on. It never blocks past
----the deadline: a ps still running then is killed.
+---where jobs start without fork (Windows); "unknown" at once when the command lines can't be
+---read (ps fails or can't show us, or Neovim's own is unreadable), as there is nothing to
+---wait on. It never blocks past the deadline: a ps still running then is killed.
 ---@param pid integer
 ---@param opts? duet.ExecWaitOpts
----@return duet.ExecResult
+---@return duet.ExecWaitResult
 function M.wait(pid, opts)
   opts = opts or {}
   local backend = opts.backend or default_backend()
@@ -302,7 +303,7 @@ function M.wait(pid, opts)
     end
     if not own or own == "" then
       -- Nothing to tell exec by.
-      return "timeout"
+      return "unknown"
     end
     local state = M.classify(own, now)
     if state ~= "forked" then

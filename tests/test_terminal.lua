@@ -811,7 +811,7 @@ local function leave_window(action)
     local waited = {}
     exec.wait = function(p)
       waited[#waited + 1] = p
-      return action == "hide, timeout" and "timeout" or "exec"
+      return ({ ["hide, timeout"] = "timeout", ["hide, unknown"] = "unknown" })[action] or "exec"
     end
     if action == "wipe, not pending" then
       s.exec_pending = false
@@ -850,6 +850,11 @@ end
 
 T["wait for exec"]["a hide that times out keeps the agent running and pending"] = function()
   local r = leave_window("hide, timeout")
+  eq({ r.waited, r.pending, r.running }, { { r.pid }, true, true })
+end
+
+T["wait for exec"]["a hide that can't tell keeps the agent running and pending"] = function()
+  local r = leave_window("hide, unknown")
   eq({ r.waited, r.pending, r.running }, { { r.pid }, true, true })
 end
 

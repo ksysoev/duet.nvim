@@ -450,7 +450,8 @@ found bugs that unit tests and reviews missed.
 ## Don'ts
 
 - Don't write to any agent's global config, or the user's dotfiles.
-- Don't block the main loop waiting for the user or a subprocess.
+- Don't block the main loop waiting for the user or a subprocess (the exceptions are listed under "Don't block the
+  editor" in Conventions).
 - Don't print to stdout from `bridge/*`.
 - Don't add hard dependencies on other plugins.
 - Don't branch on agent name in core modules.

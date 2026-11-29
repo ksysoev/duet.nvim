@@ -176,14 +176,14 @@ T["wait on a failing read"] = MiniTest.new_set({
   },
 })
 
-T["wait on a failing read"]["%s: returns at once"] = function(_, system)
+T["wait on a failing read"]["%s: says it can't tell, at once"] = function(_, system)
   local real = vim.system
   vim.system = system
   local ok, result, elapsed_ms = pcall(timed_wait, vim.uv.os_getpid(), { backend = "ps", timeout_ms = 2000 })
   vim.system = real
   eq(ok, true)
-  eq(result, "timeout")
-  eq(elapsed_ms < 500, true)
+  eq(result, "unknown")
+  eq(elapsed_ms < h.timeout(500), true)
 end
 
 -- A ps that never answers is killed at the deadline, and not waited for after that.

@@ -167,7 +167,9 @@ end
 ---no window gets no event before the hangup: that case is not covered (#153). Past the bound,
 ---a wipe may still end the editor. Not waited for: a session duet stops (released first) or
 ---a restart replaces (released next), whose agent stop_job() kills, nor any while Neovim
----exits (stop_all() kills them).
+---exits: the buffer's BufUnload then releases the session, which kills such an agent,
+---before VimLeavePre's stop_all(). When the command lines can't be read ("unknown"), there
+---is nothing to wait on.
 ---@param self duet.Session
 local function settle_exec(self)
   if not self.exec_pending or self.released or self.replaced or vim.v.exiting ~= vim.NIL then
@@ -181,6 +183,12 @@ local function settle_exec(self)
   if result == "timeout" then
     require("duet.log").warn(
       "session %s (%s): agent not seen to run exec before its window closed",
+      self.id,
+      self.agent.name
+    )
+  elseif result == "unknown" then
+    require("duet.log").debug(
+      "session %s (%s): can't tell whether the agent ran exec as its window closed",
       self.id,
       self.agent.name
     )
