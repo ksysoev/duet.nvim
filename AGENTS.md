@@ -216,7 +216,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
   terminal and its session, `terminal.layout_of(win)` the layout of its window (only the terminal modules
   read `b:duet_session`: `duet.terminal` and `duet.terminal.layout`; only `duet.terminal.layout` reads `w:duet_layout`
-  and the other `w:duet_*` variables),
+  and the other `w:duet_*` variables, and `b:duet_hand`, the hand size kept on the terminal buffer),
   `util.is_float(win)` a floating window, and `util.file_path(buf)` / `util.path_of_name(name)` the real file a
   buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
   their checks.

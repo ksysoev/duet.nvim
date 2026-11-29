@@ -215,12 +215,6 @@ local resize, resize_child = e.new_set()
 T["resize"] = resize
 
 resize["a split resized by hand keeps its size across hide and show"] = function()
-  -- Hiding closes the split's window, which holds the size the user gave it, and showing it
-  -- again opens a window of the configured size (doc/duet.txt: "until the split is closed").
-  MiniTest.skip(
-    "a split resized by hand is back to its configured size after hide and show: "
-      .. "https://github.com/ksysoev/duet.nvim/issues/129"
-  )
   e.cmd(resize_child, "Duet")
   e.wait_for_event(resize_child, "ready")
   e.wait_for_mode(resize_child, "t")

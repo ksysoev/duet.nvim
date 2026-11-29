@@ -628,7 +628,7 @@ T["terminal"]["a split for the file keeps the terminal's size"] = function()
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 3)
   eq(child.lua_get("vim.api.nvim_win_get_width(s:window())"), before)
   -- The split's size was duet's, not taken as one the user made by hand.
-  eq(child.lua_get("vim.w[s:window()].duet_hand"), vim.NIL)
+  eq(child.lua_get("vim.b[s.buf].duet_hand"), vim.NIL)
   eq(child.lua_get("vim.api.nvim_win_get_width(0) >= 20"), true)
 end
 

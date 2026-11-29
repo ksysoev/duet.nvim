@@ -680,6 +680,10 @@ function Session.new(agent, opts)
     exit_seen = false,
     last_used = next_use(),
   }, Session)
+  if opts.replaces then
+    -- A restart keeps the size the user gave the split by hand.
+    layout.carry(opts.replaces.buf, self.buf)
+  end
 
   -- Start in a window when there is one, so the TUI gets its size from the start. Other
   -- windows are left alone until the job runs, so a failed start changes nothing on screen.
