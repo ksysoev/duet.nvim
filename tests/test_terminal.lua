@@ -1157,6 +1157,34 @@ T["session"]["a stop whose last window can't be looked into still wipes the term
   eq(info, { ok = true, stopped = true, valid = false, shown = true, list = 0 })
 end
 
+-- #121: what keeps the last window from being looked into keeps it from showing another
+-- buffer too (as E11 in the command-line window would): a hide must make no empty buffer
+-- that is then left over. Both fail on purpose here (see the case above).
+T["session"]["a hide whose last window can't be looked into makes no buffer"] = function()
+  fake("fake", CAT)
+  local info = child.lua([[
+    -- No empty buffer to reuse: one would be made.
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "text" })
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("only")
+    local bufs = vim.api.nvim_list_bufs()
+    local win_call, set_buf = vim.api.nvim_win_call, vim.api.nvim_win_set_buf
+    vim.api.nvim_win_call = function() error("E11: Invalid in command-line window") end
+    vim.api.nvim_win_set_buf = function() error("E11: Invalid in command-line window") end
+    local ok, hidden, err = pcall(s.hide, s)
+    vim.api.nvim_win_call, vim.api.nvim_win_set_buf = win_call, set_buf
+    return {
+      ok = ok,
+      hidden = hidden,
+      err = type(err) == "string" and err:match("^terminal: cannot hide fake: .*E11") ~= nil,
+      bufs = vim.deep_equal(vim.api.nvim_list_bufs(), bufs),
+      shown = vim.api.nvim_win_get_buf(0) == s.buf,
+    }
+  ]])
+  eq(info, { ok = true, err = true, bufs = true, shown = true })
+end
+
 T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it later"] = function()
   fake("fake", CAT)
   -- Wiping the old buffer fails on purpose, as from the command-line window (E11), where
