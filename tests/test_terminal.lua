@@ -843,6 +843,13 @@ T["wait for exec"]["a wipe of a shown terminal waits for exec before the buffer 
   eq({ r.waited, r.pending, r.buf_valid }, { { r.pid }, false, false })
 end
 
+-- A terminal started hidden is in a hidden float until exec, so a wipe closes a window of
+-- it first (#166).
+T["wait for exec"]["a wipe of a terminal started hidden waits for exec before the buffer goes"] = function()
+  local r = leave_window("wipe hidden")
+  eq({ r.waited, r.pending, r.buf_valid }, { { r.pid }, false, false })
+end
+
 T["wait for exec"]["a hide waits for exec and keeps the agent running"] = function()
   local r = leave_window("hide")
   eq({ r.waited, r.pending, r.running, r.buf_valid }, { { r.pid }, false, true, true })
@@ -860,8 +867,6 @@ end
 
 T["wait for exec"]["does not wait"] = MiniTest.new_set({
   parametrize = {
-    -- No event before the hangup for a terminal in no window: the known gap.
-    { "wipe hidden" },
     { "wipe, not pending" },
     -- duet's own stop kills the process itself; a restart releases (kills) it next.
     { "stop" },
@@ -2236,7 +2241,7 @@ T["hidden start"]["matches the window it is shown in, with a winbar"]["%s"] = fu
   eq(rows, win.height)
 end
 
-T["hidden start"]["leaves no window behind and fires no window autocmds"] = function()
+T["hidden start"]["leaves no window behind once the agent runs, and fires no window autocmds"] = function()
   fake("fake", STTY)
   child.lua([[
     _G.events = {}
@@ -2247,11 +2252,50 @@ T["hidden start"]["leaves no window behind and fires no window autocmds"] = func
     _G.wins = #vim.api.nvim_list_wins()
   ]])
   hidden_size()
+  -- The hidden float the start kept closes once the exec watch has seen the agent run.
+  eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
   eq(child.lua_get("_G.events"), {})
   eq(child.lua_get("#vim.api.nvim_list_wins() == _G.wins"), true)
   eq(child.lua_get("vim.fn.win_findbuf(s.buf)"), {})
   eq(child.lua_get("s:is_visible()"), false)
   eq(child.lua_get("running(s.job)"), true)
+end
+
+-- The float a hidden start keeps until exec (#166) is never the terminal's window: the
+-- terminal is not shown, and showing it closes the float.
+T["hidden start"]["keeps a hidden float until exec that never counts as shown"] = function()
+  fake("fake", CAT)
+  local r = child.lua([[
+    require("duet.terminal.exec").watch = function() end
+    local s = assert(T.Session.new(require("duet.agents").get("fake"), { hidden = true }))
+    _G.s = s
+    local float = vim.fn.win_findbuf(s.buf)
+    local before = {
+      wins = #float,
+      hide = #float == 1 and vim.api.nvim_win_get_config(float[1]).hide,
+      visible = s:is_visible(),
+      window = s:window(),
+      focus = vim.api.nvim_get_current_win() ~= float[1],
+    }
+    assert(s:show())
+    return { before = before, after = vim.fn.win_findbuf(s.buf), win = s:window() }
+  ]])
+  eq(r.before, { wins = 1, hide = true, visible = false, focus = true })
+  eq(r.after, { r.win })
+  eq(child.lua_get("running(s.job)"), true)
+end
+
+T["hidden start"]["drops the float when the session is stopped"] = function()
+  fake("fake", CAT)
+  local r = child.lua([[
+    require("duet.terminal.exec").watch = function() end
+    local wins = #vim.api.nvim_list_wins()
+    local s = assert(T.Session.new(require("duet.agents").get("fake"), { hidden = true }))
+    local kept = #vim.fn.win_findbuf(s.buf)
+    s:stop()
+    return { kept = kept, left = #vim.api.nvim_list_wins() - wins }
+  ]])
+  eq(r, { kept = 1, left = 0 })
 end
 
 T["hidden start"]["keeps the job with 'nohidden'"] = function()

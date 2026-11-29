@@ -361,8 +361,14 @@ review ~
     warning and the wipe may still end Neovim. Hiding or closing the
     terminal's window that soon after the start waits the same way (duet
     can't tell it from a wipe), so the editor may pause briefly. A terminal
-    wiped while it is in no window in its first milliseconds is not
-    covered: Neovim hangs its process up before duet hears of it.
+    started hidden (|duet.terminal.ensure()|, |:Duet-restart| while it is
+    hidden) is kept in a hidden floating window until its process has
+    started its program, so wiping it then (e.g. `:%bwipeout!`) waits the
+    same way. That window never counts as the terminal being shown, and
+    closes once the terminal is shown. Only a terminal you hide yourself
+    and wipe while duet has still not seen its process start its program
+    (after the wait timed out) is not covered: Neovim hangs its process up
+    before duet hears of it.
 
 :Duet restart [{agent}]                                       *:Duet-restart*
     Stop the agent and start it again, in the same window if it is shown.

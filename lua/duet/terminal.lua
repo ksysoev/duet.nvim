@@ -29,6 +29,8 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---  not a lifecycle state, read only by stop_job() and the BufWinLeave wait (settle_exec())
 ---@field replaced boolean a restart is handing this session's window to its new session, which releases
 ---  it next: the BufWinLeave wait is skipped
+---@field start_float integer|nil the hidden float a hidden start keeps the terminal in until its agent has run
+---  exec (see call_hidden()); never the session's window
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
@@ -124,6 +126,17 @@ local function ensure_autocmds()
   layout.autocmds(augroup)
 end
 
+---Close the hidden float a hidden start keeps the terminal in (see call_hidden()), without
+---autocmds: no BufWinLeave wait, and the terminal's height stays as recorded.
+---@param self duet.Session
+local function close_start_float(self)
+  local win = self.start_float
+  self.start_float = nil
+  if win and vim.api.nvim_win_is_valid(win) then
+    pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
+  end
+end
+
 ---Stop the session's job. A process that has not been seen to run exec yet still has
 ---Neovim's signal handlers: the hangup jobstop() sends would end the editor (see
 ---duet.terminal.exec). Such a process is killed with SIGKILL first, which no handler sees;
@@ -165,6 +178,7 @@ end
 local function release(self)
   local running = self:is_running()
   self.released = true
+  close_start_float(self)
   sessions[self.id] = nil
   if running then
     self.stopped = true
@@ -180,8 +194,10 @@ end
 ---the pty, which hangs the process up, in buf_freeall(), before BufUnload: too late for
 ---stop_job()'s SIGKILL. BufWinLeave comes before that for a shown buffer (close_buffer() in
 ---Neovim's buffer.c). It also comes when the window is only closed or the terminal hidden,
----which can't be told apart here, so this waits rather than kills. A terminal wiped while in
----no window gets no event before the hangup: that case is not covered (#153). Past the bound,
+---which can't be told apart here, so this waits rather than kills. A terminal started hidden
+---is kept in a hidden float until then (see call_hidden()), so a wipe closes a window of it
+---first there too (#166); one hidden by the user after its window's wait timed out gets no
+---event before the hangup. Past the bound,
 ---a wipe may still end the editor. Not waited for: a session duet stops (released first) or
 ---a restart replaces (released next), whose agent stop_job() kills, nor any while Neovim
 ---exits: the buffer's BufUnload then releases the session, which kills such an agent,
@@ -295,6 +311,7 @@ end
 ---to it does not), and leaves an empty buffer in it otherwise, so close them first.
 ---@param self duet.Session
 local function close_windows(self)
+  close_start_float(self)
   for _, win in ipairs(vim.fn.win_findbuf(self.buf)) do
     local ok, err = close_window(win, self.buf)
     if not ok then
@@ -618,6 +635,18 @@ local function setup_buffer(self)
       end
     end,
   })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = augroup,
+    buffer = buf,
+    desc = "duet: drop the hidden start float once the terminal is shown",
+    callback = function()
+      -- The terminal now has a window of its own, whose BufWinLeave waits for exec; the
+      -- float would size the terminal (Neovim gives it the largest of its windows).
+      if self.start_float and vim.api.nvim_get_current_win() ~= self.start_float then
+        close_start_float(self)
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("BufWinLeave", {
     group = augroup,
     buffer = buf,
@@ -641,13 +670,19 @@ end
 
 ---Run `fn` in a hidden float that shows the session's buffer, sized like the window the
 ---layout opens, so a job started there gets that screen size: Neovim's autocmd window
----(`nvim_buf_call()`) is only 5 rows tall. The float is opened and closed without autocmds,
----and the size is remembered as the terminal's height (see duet.terminal.screen.rows()).
----Without a float, e.g. when the editor can't open one, `fn` runs in the autocmd window.
+---(`nvim_buf_call()`) is only 5 rows tall. The float is opened without autocmds, and the
+---size is remembered as the terminal's height (see duet.terminal.screen.rows()). Once `fn`
+---has started the job, the caller keeps the float as `start_float` until the agent has run
+---exec, closing it without autocmds then: a wipe of a buffer in no window hangs its process
+---up before any event, but one in a window gets BufWinLeave first, which waits for exec
+---(settle_exec()). The float is hidden and never entered, and Session:window() leaves it
+---out, so the terminal still counts as not shown. Without a float, e.g. when the editor
+---can't open one, `fn` runs in the autocmd window.
 ---@param self duet.Session
 ---@param fn fun(): any
 ---@return boolean ok
 ---@return any result `fn`'s result, or its error
+---@return integer|nil win the float, still open, when `fn` ran in it without an error
 local function call_hidden(self, fn)
   local width, height = layout.hidden_size()
   local opened, win = pcall(vim.api.nvim_open_win, self.buf, false, {
@@ -667,11 +702,12 @@ local function call_hidden(self, fn)
   -- Closing the buffer's only window would unload it, ending the job, with 'nohidden'.
   vim.bo[self.buf].bufhidden = "hide"
   local ok, result = pcall(vim.api.nvim_win_call, win, fn)
-  pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
-  if ok then
-    self.rows = height
+  if not ok then
+    pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
+    return ok, result
   end
-  return ok, result
+  self.rows = height
+  return ok, result, win
 end
 
 ---Start the job in `win`, or hidden if `win` is nil (see call_hidden()).
@@ -692,11 +728,15 @@ local function spawn(self, plan, win)
   local function run()
     return vim.fn.jobstart(plan.argv, job_opts)
   end
-  local ok, job
+  local ok, job, float
   if win then
     ok, job = pcall(vim.api.nvim_win_call, win, run)
   else
-    ok, job = call_hidden(self, run)
+    ok, job, float = call_hidden(self, run)
+  end
+  self.start_float = float
+  if not (ok and type(job) == "number" and job > 0) then
+    close_start_float(self)
   end
   if not ok then
     return nil, ("terminal: cannot start %s: %s"):format(self.agent.name, (tostring(job):gsub("^Vim:", "")))
@@ -711,7 +751,10 @@ local function spawn(self, plan, win)
     self.exec_pending = true
     exec.watch(pid, function()
       self.exec_pending = false
+      close_start_float(self)
     end)
+  else
+    close_start_float(self)
   end
   return true
 end
@@ -940,7 +983,7 @@ function Session:window()
   end
   local tab = vim.api.nvim_get_current_tabpage()
   for _, win in ipairs(vim.fn.win_findbuf(self.buf)) do
-    if vim.api.nvim_win_get_tabpage(win) == tab then
+    if win ~= self.start_float and vim.api.nvim_win_get_tabpage(win) == tab then
       return win
     end
   end
