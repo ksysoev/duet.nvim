@@ -7,6 +7,10 @@ local M = {}
 -- What a call without `include` returns.
 M.DEFAULT_INCLUDE = { "this", "selection", "diagnostics" }
 
+-- Built-in providers about the code window's buffer: without a code window they say so
+-- instead of running on the terminal (or other) buffer.
+local FILE_BOUND = { file = true, this = true, selection = true, diagnostics = true }
+
 ---The providers to run: `include` checked against the known names.
 ---@param include any
 ---@return string[]|nil names
@@ -49,7 +53,9 @@ end
 ---when the code window is in visual mode, else the last one made in its buffer
 ---(|duet.context.last_selection()|); the other providers see the live selection only, so
 ---`this` is the cursor line once visual mode has ended. References are in duet's own
----`path:L10-L20` format, relative to the session's root.
+---`path:L10-L20` format, relative to the session's root. Without a code window in the tab,
+---file, this, selection and diagnostics say "(no file is open in the editor)" and the
+---others run as usual; when only those were asked for, the result is that message alone.
 ---@param args table `{ include? }`
 ---@param req duet.broker.Request
 ---@return string|nil text
@@ -64,15 +70,25 @@ function M.call(args, req)
   local session = req and req.session_id and terminal.get(req.session_id)
   local root = session and session.root or terminal.root()
   local state = context.editor()
-  if not require("duet.util").is_code(state.buf) then
-    return "No file is open in the editor."
+  local has_file = require("duet.util").is_code(state.buf)
+  if not has_file then
+    local any_other = vim.iter(names):any(function(name)
+      return not FILE_BOUND[name]
+    end)
+    if not any_other then
+      return "No file is open in the editor."
+    end
   end
   ---@type duet.Context
   local ctx = { buf = state.buf, win = state.win, cursor = state.cursor, cwd = root, range = state.range }
   local with_last = vim.tbl_extend("force", ctx, { range = state.range or context.last_selection(state.buf) })
   local sections = {}
   for _, name in ipairs(names) do
-    sections[#sections + 1] = section(name, context.get(name, name == "selection" and with_last or ctx))
+    if not has_file and FILE_BOUND[name] then
+      sections[#sections + 1] = ("%s: (no file is open in the editor)"):format(name)
+    else
+      sections[#sections + 1] = section(name, context.get(name, name == "selection" and with_last or ctx))
+    end
   end
   return table.concat(sections, "\n\n")
 end

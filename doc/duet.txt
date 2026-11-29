@@ -854,12 +854,16 @@ The tools ~
                - `line`, `end_line` (optional): 1-based, clamped to the
                  file. `end_line` needs `line` and is at least `line`.
                - `focus` (optional): `true` moves the focus to the file.
-                 By default it goes back to the window you were in (the
-                 agent's terminal, in |Terminal-mode| again if you were in
-                 it). When the terminal floats it is hidden so the file is
-                 not behind it, and the focus stays on the file.
-               The file opens in a code window, as a link does
-               (|duet-links|), with the cursor on `line`. `line` to
+                 By default it goes back to the window you were in, in
+                 the mode you were in: the agent's terminal in
+                 |Terminal-mode|, or in Normal mode if you had left it.
+                 When the terminal floats it is hidden so the file is not
+                 behind it, and the focus goes to the file whatever
+                 `focus` says (the agent is told so).
+               The file opens in a code window, chosen as for a link
+               (|duet-links|: the current window, else the previous one,
+               …), with the cursor on `line`. That may not be the window
+               `get_context` reads, the tab's last code window. `line` to
                `end_line` is highlighted with |hl-DuetOpenRange| until the
                cursor moves in that window, or for 5 seconds; a new call
                replaces it. Returns e.g. "opened src/main.lua:10-20" (the
@@ -881,8 +885,11 @@ The tools ~
                (|duet.context.last_selection()|), which may be old; the
                other names use the cursor line. References are in duet's
                own `path:L10-L20` format, relative to the project root.
-               With no code window in the tab, it returns "No file is open
-               in the editor.".
+               With no code window in the tab, `file`, `this`,
+               `selection` and `diagnostics` say "(no file is open in the
+               editor)" and the other names run as usual; when only those
+               four are asked for (as by default), it returns "No file is
+               open in the editor.".
 
 Both are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, or when you say "this" or "the

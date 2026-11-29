@@ -171,6 +171,45 @@ T["open_file"]["focus = true moves the focus to the file"] = function()
   eq(got, { poll = { state = "done", result = "opened a.lua:2" }, current = true })
 end
 
+T["open_file"]["a floating terminal is hidden and the focus goes to the file"] = function()
+  child.lua([[require("duet").setup({ agent = "fake", terminal = { layout = "float" } })]])
+  edit_then_open()
+  local got = child.lua([[
+    local poll = _G.call("open_file", { path = "a.lua", line = 2 })
+    return {
+      poll = poll,
+      current = vim.api.nvim_get_current_win() == _G.win_of("a.lua"),
+      visible = _G.s:is_visible(),
+    }
+  ]])
+  eq(got, { poll = { state = "done", result = "opened a.lua:2" }, current = true, visible = false })
+  -- The agent is told so.
+  local description = child.lua([[
+    for _, tool in ipairs(require("duet.broker").list_tools()) do
+      if tool.name == "open_file" then
+        return tool.description
+      end
+    end
+  ]])
+  eq(description:find("when this terminal floats over the editor, it is hidden", 1, true) ~= nil, true)
+end
+
+T["open_file"]["a call made in the terminal's Normal mode leaves it in Normal mode"] = function()
+  edit_then_open()
+  child.type_keys([[<C-\><C-n>]])
+  eq(wait_mode("nt"), true)
+  child.lua([[_G.call("open_file", { path = "a.lua", line = 2 })]])
+  eq(child.lua_get("vim.api.nvim_get_current_win() == _G.s:window()"), true)
+  -- auto_insert's Terminal mode, if asked for, lands once the call has returned.
+  eq(
+    h.wait(function()
+      return child.api.nvim_get_mode().mode == "t"
+    end, 300),
+    false
+  )
+  eq(child.api.nvim_get_mode().mode, "nt")
+end
+
 ---The open_file highlights in the buffer of `a.lua`: `{ first row, end row, group }` each
 ---(rows 0-based, the end one exclusive).
 ---@return table[]
@@ -266,6 +305,18 @@ T["get_context"]["no code window: says so"] = function()
   eq(child.lua_get([[_G.call("get_context")]]), { state = "done", result = "No file is open in the editor." })
 end
 
+T["get_context"]["no code window: the file's sections say so, the others run"] = function()
+  child.lua([[
+    vim.cmd.edit("a.lua")
+    vim.cmd("tabnew")
+    vim.bo.buftype = "nofile"
+  ]])
+  eq(child.lua_get([[_G.call("get_context", { include = { "this", "buffers", "diagnostics" } })]]), {
+    state = "done",
+    result = "this: (no file is open in the editor)\n\nbuffers:\na.lua\n\ndiagnostics: (no file is open in the editor)",
+  })
+end
+
 -- The pieces ----------------------------------------------------------------
 
 T["code_window() prefers the tab's last code window to the previous one"] = function()
@@ -290,6 +341,25 @@ T["code_window() prefers the tab's last code window to the previous one"] = func
     }
   ]])
   eq(got, { prev_is_help = true, found = true, not_first = true, editor = true })
+end
+
+T["the last code window moved to another tab is not the tab's any more"] = function()
+  local got = child.lua([[
+    vim.cmd.edit("a.lua")
+    local a = vim.api.nvim_get_current_win()
+    _G.s = assert(require("duet.terminal").ensure())
+    vim.cmd("help")
+    vim.api.nvim_set_current_win(a)
+    -- a.lua's window (its id kept) goes to a second tab, leaving only help in the first.
+    -- (CTRL-W T would make a new window.)
+    vim.cmd("tabnew")
+    vim.api.nvim_win_set_config(a, { split = "right", win = vim.api.nvim_get_current_win() })
+    vim.cmd("tabfirst")
+    local util = require("duet.util")
+    local win, found = util.code_window()
+    return { last = util.last_code_window() or vim.NIL, other_tab = win == a, found = found }
+  ]])
+  eq(got, { last = vim.NIL, other_tab = false, found = false })
 end
 
 T["last_selection()"] = MiniTest.new_set({

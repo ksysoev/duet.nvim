@@ -182,8 +182,14 @@ local function restore_focus(prev, mode)
     vim.api.nvim_set_current_win(prev)
   end
   local buf = vim.api.nvim_win_get_buf(prev)
-  if mode:sub(1, 1) == "t" and vim.bo[buf].buftype == "terminal" and vim.api.nvim_get_mode().mode ~= "t" then
+  if vim.bo[buf].buftype ~= "terminal" then
+    return
+  end
+  if mode:sub(1, 1) == "t" and vim.api.nvim_get_mode().mode ~= "t" then
     vim.cmd.startinsert()
+  elseif mode == "nt" then
+    -- Entering the terminal again starts Terminal mode (`auto_insert`); the user had left it.
+    vim.cmd.stopinsert()
   end
 end
 

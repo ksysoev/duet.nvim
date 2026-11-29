@@ -139,7 +139,12 @@ end
 ---@return integer|nil win
 function M.last_code_window()
   local win = last_code[vim.api.nvim_get_current_tabpage()]
-  if win and vim.api.nvim_win_is_valid(win) then
+  -- A window moved to another tab (nvim_win_set_config() with `win`) keeps its id.
+  if
+    win
+    and vim.api.nvim_win_is_valid(win)
+    and vim.api.nvim_win_get_tabpage(win) == vim.api.nvim_get_current_tabpage()
+  then
     return win
   end
   return nil

@@ -611,7 +611,9 @@ M.register_tool({
     .. 'user at code ("the bug is here", "this is the function that handles X") so they see it '
     .. "without searching. The file opens in their code window with the cursor on `line`; "
     .. "`line`..`end_line` is highlighted for a few seconds. The user's focus stays where it was "
-    .. "(e.g. in this terminal) unless `focus` is true. `path` is relative to the project root, "
+    .. "(e.g. in this terminal) unless `focus` is true; but when this terminal floats over the "
+    .. "editor, it is hidden so the file can be seen, and the focus goes to the file (the user "
+    .. "opens the terminal again to reply). `path` is relative to the project root, "
     .. "or absolute (a file outside the project opens too). Returns what was opened, e.g. "
     .. '"opened src/main.lua:10-20" (the lines clamped to the file), or an error for a missing '
     .. "file or a directory.",
