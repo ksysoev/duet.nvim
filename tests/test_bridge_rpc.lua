@@ -115,7 +115,7 @@ T["the editor exits: closed() turns true, on_close runs once, call() fails"] = f
   eq(fired, 1)
 end
 
-T["close() closes the channel and stops the watch"] = function()
+T["close() closes the channel and stops the watch; later calls say the client is closed"] = function()
   local c = connect()
   local fired = 0
   c:on_close(function()
@@ -127,6 +127,11 @@ T["close() closes the channel and stops the watch"] = function()
   eq(c:closed(), true)
   child.lua("_G.chan = ...", { remote })
   eq(child.lua_get("_G.wait(function() return next(vim.api.nvim_get_chan_info(_G.chan)) == nil end)"), true)
+  -- The client closed it: calls say so, and the editor is not taken for gone.
+  eq({ c:call("list_tools") }, { nil, "rpc: list_tools: the client is closed" })
+  c:on_close(function()
+    fired = fired + 1
+  end, 20)
   vim.wait(100)
   eq(fired, 0)
 end

@@ -36,6 +36,9 @@ M.VERSION = "0.1.0"
 local POLL_FIRST_MS = 25
 local POLL_MAX_MS = 200
 
+-- One round of the main loop's wait.
+local WAIT_ROUND_MS = 0x7fffffff
+
 -- How long the queued writes to stdout get to flush before exit.
 local FLUSH_MS = 1000
 
@@ -102,6 +105,7 @@ local function send(line)
 end
 
 ---@class duet.bridge.Call       -- a tool call in flight
+---@field key string             -- of its JSON-RPC id (`id_key`)
 ---@field broker_id integer
 ---@field tool string
 ---@field done duet.mcp.Done
@@ -130,30 +134,38 @@ local function settle(key, result, err)
   call.done(result, err)
 end
 
+---Whether `call` is still the one in flight with its id: not settled or cancelled since (a
+---later call may have its id), and the bridge is not ending.
+---@param call duet.bridge.Call
+---@return boolean
+local function current(call)
+  return not finished and inflight[call.key] == call
+end
+
 local poll
 
----Poll call `key` once its delay is over; again after a longer delay while it is pending.
----@param key string
-local function schedule_poll(key)
-  local call = inflight[key]
-  if not call then
+---Poll `call` once its delay is over; again after a longer delay while it is pending. Each
+---call has its own chain, which ends once the call is no longer current.
+---@param call duet.bridge.Call
+local function schedule_poll(call)
+  if not current(call) then
     return
   end
   local delay = call.delay
   call.delay = math.min(delay * 2, POLL_MAX_MS)
   vim.defer_fn(function()
-    poll(key)
+    poll(call)
   end, delay)
 end
 
----@param key string
-poll = function(key)
-  local call = inflight[key]
-  if not call then
-    return -- cancelled, or answered since (the editor went away)
+---@param call duet.bridge.Call
+poll = function(call)
+  if not current(call) then
+    return -- cancelled, answered since (the editor went away), or the bridge is ending
   end
+  local key = call.key
   local res, err = client:call("poll", call.broker_id)
-  if inflight[key] ~= call then
+  if not current(call) then
     return
   end
   if not res then
@@ -162,7 +174,7 @@ poll = function(key)
   end
   local answer = res[1] or {}
   if answer.state == "pending" then
-    schedule_poll(key)
+    schedule_poll(call)
   elseif answer.state == "done" then
     settle(key, answer.result)
   elseif answer.state == "cancelled" then
@@ -199,8 +211,9 @@ local tools = {
     end
     local key = id_key(ctx.id)
     log.debug("bridge: call %s (%s) is request %d", key, name, broker_id)
-    inflight[key] = { broker_id = broker_id, tool = name, done = done, delay = POLL_FIRST_MS }
-    schedule_poll(key)
+    local call = { key = key, broker_id = broker_id, tool = name, done = done, delay = POLL_FIRST_MS }
+    inflight[key] = call
+    schedule_poll(call)
   end,
 
   cancel = function(id, reason)
@@ -256,13 +269,16 @@ local prompts = {
 local server = protocol.Server.new({ name = "duet", version = M.VERSION, tools = tools, prompts = prompts })
 
 -- The editor went away: answer every call in flight (fail open toward the agent), then exit.
+-- The exit waits a turn, so lines read already are still handled: their calls fail at once.
 client:on_close(function()
   local keys = vim.tbl_keys(inflight)
   table.sort(keys)
   for _, key in ipairs(keys) do
     settle(key, nil, "duet: the editor is gone")
   end
-  shutdown(1, "the editor is gone")
+  vim.schedule(function()
+    shutdown(1, "the editor is gone")
+  end)
 end)
 
 ---Handle one line from stdin on the main loop, unless the bridge is ending.
@@ -275,7 +291,8 @@ local function handle(line)
   end)
 end
 
-local buffered = ""
+-- The pieces of a line read so far, its newline not yet: each chunk is searched once.
+local partial = {}
 stdin:read_start(function(err, data)
   if err then
     log.error("bridge: cannot read stdin: %s", err)
@@ -283,19 +300,24 @@ stdin:read_start(function(err, data)
       shutdown(1, "stdin read failed")
     end)
   elseif data then
-    buffered = buffered .. data
+    local from = 1
     while true do
-      local nl = buffered:find("\n", 1, true)
+      local nl = data:find("\n", from, true)
       if not nl then
         break
       end
-      handle(buffered:sub(1, nl - 1))
-      buffered = buffered:sub(nl + 1)
+      partial[#partial + 1] = data:sub(from, nl - 1)
+      handle(table.concat(partial))
+      partial = {}
+      from = nl + 1
+    end
+    if from <= #data then
+      partial[#partial + 1] = data:sub(from)
     end
   else
-    if buffered ~= "" then
-      handle(buffered)
-      buffered = ""
+    if #partial > 0 then
+      handle(table.concat(partial))
+      partial = {}
     end
     vim.schedule(function()
       shutdown(0, "stdin closed")
@@ -310,9 +332,13 @@ log.debug(
   client.address
 )
 
-vim.wait(math.huge, function()
-  return finished
-end, 50)
+-- vim.wait() takes a timeout that fits in an int (math.huge does not on every build), so wait
+-- in long rounds.
+while not finished do
+  vim.wait(WAIT_ROUND_MS, function()
+    return finished
+  end, 50)
+end
 
 stdin:read_stop()
 local flushed = false

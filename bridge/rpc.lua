@@ -24,6 +24,7 @@ local CLOSE_CHECK_MS = 200
 ---@field remote_chan integer        -- the same channel as the parent sees it (`chan` for `broker.submit`)
 ---@field address string
 ---@field private is_closed boolean
+---@field private owner_closed boolean  -- close() was called: no more calls, no on_close
 ---@field private timer? uv.uv_timer_t
 ---@field private close_fns fun()[]
 local Client = {}
@@ -88,6 +89,7 @@ function M.connect(address)
     remote_chan = info[1],
     address = address,
     is_closed = false,
+    owner_closed = false,
     close_fns = {},
   }, Client)
 end
@@ -128,6 +130,9 @@ end
 ---@return duet.bridge.Results|nil results
 ---@return string|nil err
 function Client:call(fn, ...)
+  if self.owner_closed then
+    return nil, ("rpc: %s: the client is closed"):format(fn)
+  end
   if self:closed() then
     fire_close(self)
     return nil, ("rpc: %s: the editor is gone"):format(fn)
@@ -160,10 +165,14 @@ function Client:call(fn, ...)
 end
 
 ---Call `fn()` once the channel closes, checked every `interval_ms` (default 200) on the main
----loop, or found by a failed `call`. On a client closed already, `fn` runs on the next check.
+---loop, or found by a failed `call`. On a client closed already, `fn` runs on the next check;
+---after `close()`, never (the channel was not lost).
 ---@param fn fun()
 ---@param interval_ms? integer
 function Client:on_close(fn, interval_ms)
+  if self.owner_closed then
+    return
+  end
   table.insert(self.close_fns, fn)
   if self.timer then
     return
@@ -180,8 +189,10 @@ function Client:on_close(fn, interval_ms)
   end)
 end
 
----Stop watching and close the channel. Safe to call more than once.
+---Stop watching and close the channel: later calls fail with "rpc: <fn>: the client is
+---closed", and the `on_close` functions never run. Safe to call more than once.
 function Client:close()
+  self.owner_closed = true
   if self.timer then
     self.timer:stop()
     self.timer:close()

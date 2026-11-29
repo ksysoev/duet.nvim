@@ -230,10 +230,10 @@ no response.
 `nil, err`; `client:call(fn, ...)` runs `require("duet.broker")[fn](...)` in the parent with `nvim_exec_lua` and returns
 every value, nils in place (`{ n, ... }`), or `nil, "rpc: <fn>: <err>"`; call it on the main loop, never in a luv
 callback. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
-`client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the
+`client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the
 session id it submits with), else it writes why to stderr and exits 1. It reads stdin and writes stdout through luv
 pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
-flight on its own (25 ms, doubling to 200 ms). Its main loop is `vim.wait(math.huge, …)` under `nvim -l`. stdin closed:
+flight on its own (25 ms, doubling to 200 ms). Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
 exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
 result `"duet: the editor is gone"`, then exit 1. It loads only `duet.log` from `lua/` (tag `bridge:<pid>`).
 

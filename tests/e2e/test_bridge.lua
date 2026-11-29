@@ -205,6 +205,43 @@ T["the agent cancels a call: the handler is told, no response comes, a later cal
   eq(bridge:response(1), nil)
 end
 
+T["the agent cancels a call and reuses its id: the new call is polled by one chain"] = function()
+  register_tool("ask")
+  -- Record when each request is polled.
+  child.lua([[
+    local broker = require("duet.broker")
+    local poll = broker.poll
+    _G.polls = {}
+    broker.poll = function(id)
+      _G.polls[id] = _G.polls[id] or {}
+      table.insert(_G.polls[id], vim.uv.hrtime() / 1e6)
+      return poll(id)
+    end
+  ]])
+  local bridge = start()
+  bridge:initialize()
+  bridge:request(1, "tools/call", call("ask"))
+  wait_handler("ask")
+  local first = child.lua_get("_G.reqs.ask.id")
+  bridge:notify("notifications/cancelled", { requestId = 1 })
+  eq(wait_cancelled("ask"), { "cancelled" })
+  bridge:request(1, "tools/call", call("ask"))
+  child.lua("_G.first = ...", { first })
+  eq(child.lua_get("_G.wait(function() return _G.reqs.ask.id ~= _G.first end)"), true)
+  local second = child.lua_get("_G.reqs.ask.id")
+  -- One chain: 25, 50, 100 ms, then every 200 ms. A second chain would poll in between.
+  child.lua("_G.second = ...", { second })
+  eq(child.lua_get("_G.wait(function() return #(_G.polls[_G.second] or {}) >= 8 end, 5000)"), true)
+  local times = child.lua_get("_G.polls[_G.second]")
+  for i = 5, #times do
+    local gap = times[i] - times[i - 1]
+    eq({ "gap before poll " .. i, gap >= 190 }, { "gap before poll " .. i, true })
+  end
+  bridge:request(2, "ping")
+  bridge:wait_response(2)
+  eq(bridge:response(1), nil)
+end
+
 T["errors: an unknown tool, a failing handler, a call the editor cancels, a timeout"] = function()
   register_tool("refuse", "return nil, 'boom'")
   register_tool("ask", [[vim.schedule(function() req:cancel("user gave up") end)]])
