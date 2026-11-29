@@ -236,10 +236,17 @@ large["a text of many chunks arrives whole and in order"] = function()
   end
   local text = table.concat(lines, "\n")
   eq(#text > 100 * 1024, true)
-  eq(api_send(large_child, text).ok, true)
+  -- Pasted only: the fake draws its whole input on the prompt line, which this text takes
+  -- far past the bottom of the screen, so the fake would look not ready when Enter is due
+  -- (Claude Code shows such a paste as a one-line summary). Enter is covered above.
+  eq(api_send(large_child, text, { submit = false }).ok, true)
   eq(wait_for_done(large_child, 1, 20000), { false })
-  e.wait_for_event(large_child, "submit", 1, 20000)
-  local record, want = e.record(large_child), sent(text)
+  local want = pasted(text)
+  -- on_done comes once the text is written; the agent reads it a little later.
+  h.wait(function()
+    return #e.record(large_child) >= #want
+  end, 20000)
+  local record = e.record(large_child)
   eq(#record, #want)
   -- On a mismatch, show where it starts rather than two 100 KB strings.
   local at = 1
