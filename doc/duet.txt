@@ -1521,4 +1521,33 @@ require("duet.broker").cancel_channel({chan} [, {reason}])
 A {reason} (here and for `req:cancel()`) is a string; `vim.NIL` (JSON null)
 gives the default.
 
+The bridge ~
+                                                               *duet-bridge*
+The bridge is duet's MCP server, the process the agent starts: >sh
+    nvim -l <plugin>/bridge/mcp.lua
+<
+It speaks MCP (newline-delimited JSON-RPC) on stdin and stdout, and serves
+the broker's tools and prompts over the editor's socket. Its environment:
+  `NVIM`            the editor's socket; duet sets it for the agent.
+  `DUET_SESSION`    the agent session its tool calls come from (the
+                    request's `session_id`).
+  `DUET_LOG_LEVEL`  the log level (|duet-log|); the bridge logs to the same
+                    file as the editor, tagged `bridge:<pid>`.
+Without `NVIM` or `DUET_SESSION`, or when it cannot connect, it says why on
+stderr and exits 1. Its stdout carries the protocol only.
+
+A tool call is submitted to the broker (|duet.broker.submit()|) and polled
+until it is settled, first after 25 ms and then less often, up to every
+200 ms, so a slow call does not hold up another. A call the agent cancels
+(`notifications/cancelled`) is withdrawn (|duet.broker.cancel()|) and gets
+no response. A request the editor cancels comes back as an error result,
+"cancelled: <reason>"; a failed or timed out one as an error result with its
+message; an unknown tool as a JSON-RPC error.
+
+When the agent closes the bridge's stdin, the bridge exits 0, and the broker
+cancels its pending requests ("bridge gone"). When the editor goes away
+(checked every 200 ms), each call in flight gets the error result "duet: the
+editor is gone", and the bridge exits 1. While the editor is busy, e.g. at a
+prompt, the bridge waits for it.
+
  vim:tw=78:ts=8:noet:ft=help:norl:

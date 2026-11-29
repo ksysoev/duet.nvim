@@ -112,8 +112,8 @@ lua/duet/
   history.lua              -- planned (M5, #26): review history and resume
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
-  rpc.lua                  -- planned (M2, #12): connects to the parent via $NVIM
-  mcp.lua                  -- planned (M2, #12): MCP entry point, run with `nvim -l`
+  rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
+  mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio, tool calls submitted and polled
   hook.lua                 -- planned (M4, #23): hook entry point, run with `nvim -l`
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite
@@ -225,6 +225,17 @@ answers through `respond`, now or later. A tool provider has `list()`, `call(nam
 `cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
 (a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
 no response.
+
+**Bridge** (`bridge/rpc.lua`, `bridge/mcp.lua`): `rpc.connect(address?)` (default `$NVIM`) gives a client or
+`nil, err`; `client:call(fn, ...)` runs `require("duet.broker")[fn](...)` in the parent with `nvim_exec_lua` and returns
+every value, nils in place (`{ n, ... }`), or `nil, "rpc: <fn>: <err>"`; call it on the main loop, never in a luv
+callback. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
+`client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the
+session id it submits with), else it writes why to stderr and exits 1. It reads stdin and writes stdout through luv
+pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
+flight on its own (25 ms, doubling to 200 ms). Its main loop is `vim.wait(math.huge, …)` under `nvim -l`. stdin closed:
+exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
+result `"duet: the editor is gone"`, then exit 1. It loads only `duet.log` from `lua/` (tag `bridge:<pid>`).
 
 **Renderer** (`lua/duet/review/render/*.lua`): `open(file, old, new)`, `cursor_location() -> {side, line}`,
 `goto(side, line)`, `windows()`, `close()`. Annotations must not depend on which renderer is in use.
@@ -427,6 +438,13 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     for the Claude-like fake's input box. `e.wait_watching(child, rel?)` waits until duet's watcher of a project
     directory (default the project) sees changes, before the agent changes a file there (macOS starts watching
     late). `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
+  - `e.start_bridge(child, opts?)` starts the real bridge (`nvim -l bridge/mcp.lua`) with the child as its editor
+    (`opts.address`, `opts.session` for `DUET_SESSION`, `opts.env`; `NVIM = ""` to leave it out), logging to the child's
+    duet.log; the case is the agent. `bridge:request(id, method, params?)`, `bridge:notify(method, params?)` and
+    `bridge:initialize()` write to its stdin, `bridge:close_stdin()` closes it; `bridge:wait_response(id, ms?)`,
+    `bridge:response(id)` and `bridge:responses()` read its stdout (`bridge.lines`, `bridge.stderr`), and
+    `bridge:assert_clean()` fails on a stdout line that is not JSON-RPC; `bridge:wait_exit(ms?)` gives its exit code
+    (`bridge.exited_at`, an hrtime). `e.new_set` kills the bridges still running after each case.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`). duet's own stops are safe from it (see `terminal/exec.lua`),
     but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,
