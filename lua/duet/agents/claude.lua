@@ -125,6 +125,18 @@ function M:launch(spec)
   }
 end
 
+---The text to paste before Enter: Claude Code takes Enter after a `\` as "insert a newline"
+---(and drops the `\`), pasted text included, so a text that ends with one gets a space after
+---it and is submitted as it is.
+---@param text string
+---@return string
+function M:submit_text(text)
+  if text:sub(-1) == "\\" then
+    return text .. " "
+  end
+  return text
+end
+
 ---Refer to a file in a prompt: `@path`, `@path (line 10)` or `@path (lines 10-20)`. A path
 ---with whitespace gets no `@`: the mention would end at the first space and name a file
 ---that doesn't exist, while a plain path still tells Claude which file to read.

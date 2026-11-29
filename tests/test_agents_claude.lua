@@ -178,6 +178,22 @@ T["format_ref()"]["works"] = function(_, args, want)
   eq(claude():format_ref(args.path, args.range), want)
 end
 
+T["submit_text()"] = MiniTest.new_set({
+  parametrize = {
+    { "plain text", "hello", "hello" },
+    { "a trailing backslash", [[look at C:\tmp\]], [[look at C:\tmp\ ]] },
+    { "two trailing backslashes", [[a\\]], [[a\\ ]] },
+    { "a backslash inside", [[a\b]], [[a\b]] },
+    { "a backslash, then a space", [[a\ ]], [[a\ ]] },
+    { "a backslash ending a line in the middle", "a\\\nb", "a\\\nb" },
+    { "a backslash ending the last of several lines", "a\nb\\", "a\nb\\ " },
+  },
+})
+
+T["submit_text()"]["works"] = function(_, text, want)
+  eq(claude():submit_text(text), want)
+end
+
 T["classify()"] = MiniTest.new_set()
 
 local NBSP = "\194\160"

@@ -44,6 +44,8 @@ local M = {}
 ---@field read_input? fun(self: duet.Agent, lines: string[]): string|nil deprecated: use read_screen. The input box
 ---  as shown, nil if none
 ---@field format_ref? fun(self: duet.Agent, path: string, range?: integer[]): string file reference
+---@field submit_text? fun(self: duet.Agent, text: string): string the text to paste before Enter, so the
+---  TUI takes Enter as submit (Claude Code: no `\` at the end)
 ---@field health? fun(self: duet.Agent) extra :checkhealth reports (vim.health.*)
 
 ---What the adapter's read_screen tells from the terminal's screen.
@@ -89,6 +91,7 @@ function M.register(adapter)
   vim.validate("adapter.is_ready", adapter.is_ready, "function", true)
   vim.validate("adapter.read_input", adapter.read_input, "function", true)
   vim.validate("adapter.format_ref", adapter.format_ref, "function", true)
+  vim.validate("adapter.submit_text", adapter.submit_text, "function", true)
   vim.validate("adapter.health", adapter.health, "function", true)
   if adapter.name == "" then
     error("agents: adapter name must not be empty", 2)
@@ -168,6 +171,30 @@ end
 ---@return boolean
 function M.reads_input(agent)
   return agent.read_screen ~= nil or agent.read_input ~= nil
+end
+
+---The text to paste before Enter submits it: the adapter's `submit_text` of `text`, or `text`
+---for an adapter without it. One that fails, or returns no string or a blank one, leaves `text` as it is (the
+---error is logged): the send goes on.
+---@param agent duet.Agent
+---@param text string sanitized text
+---@return string
+function M.submit_text(agent, text)
+  if not agent.submit_text then
+    return text
+  end
+  local ok, result = pcall(agent.submit_text, agent, text)
+  if not ok then
+    require("duet.log").error("agents: %s submit_text failed: %s", agent.name, result)
+    return text
+  elseif type(result) ~= "string" then
+    require("duet.log").error("agents: %s submit_text returned %s, not a string", agent.name, type(result))
+    return text
+  elseif vim.trim(result) == "" then
+    require("duet.log").error("agents: %s submit_text returned blank text", agent.name)
+    return text
+  end
+  return result
 end
 
 ---Read the agent's state from its terminal's screen: one `read_screen` call, or for an
