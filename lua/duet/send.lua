@@ -233,8 +233,12 @@ function M.send(text, opts)
     queue = {}
     queues[session.id] = queue
   end
-  queue[#queue + 1] =
-    { text = clean, submit = opts.submit ~= false, on_done = opts.on_done, timings = vim.deepcopy(opts.timings) }
+  local submit = opts.submit ~= false
+  if submit then
+    -- The adapter may change the text so its TUI takes Enter as submit (see duet.Agent).
+    clean = M.sanitize(require("duet.agents").submit_text(session.agent, clean))
+  end
+  queue[#queue + 1] = { text = clean, submit = submit, on_done = opts.on_done, timings = vim.deepcopy(opts.timings) }
   if idle then
     -- On the next loop turn, so on_done never runs before send() returns.
     vim.schedule(function()
