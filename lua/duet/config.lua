@@ -26,14 +26,9 @@ M.defaults = {
     split = { width = 80, height = 0.4, min_code_width = 20, min_code_height = 5 },
     close_on_exit = "success",
     auto_insert = true,
-    keys = {
-      ["<C-q>"] = "normal_mode",
-      gf = "open_link",
-      ["<CR>"] = "open_link",
-      ["]l"] = "next_link",
-      ["[l"] = "prev_link",
-      ["<C-LeftMouse>"] = "open_link_mouse",
-    },
+    -- Each action's default keys: <C-q>, gf, <CR>, ]l, [l and <C-LeftMouse> (see
+    -- duet.terminal.keys).
+    keys = require("duet.terminal.keys").defaults(),
   },
   send = {
     submit_delay_ms = 100,
@@ -63,7 +58,7 @@ M.defaults = {
 ---@field type duet.config.Validator passed to vim.validate
 ---@field optional? boolean the value may be nil (the option has no default)
 ---@field open? boolean keys below this path are user-defined and not reported as unknown
----@field desc? string short description, reserved for generated docs
+---@field desc? string|fun(): string what the option takes, for the validation error; a function is called when the error needs it
 
 local function validate_level(v)
   return require("duet.log").parse_level(v) ~= nil
@@ -120,10 +115,10 @@ local function validate_border(v)
   return is_string_list(v) and vim.tbl_contains({ 1, 2, 4, 8 }, #v)
 end
 
-local KEY_ACTIONS = { "normal_mode", "hide", "open_link", "open_link_mouse", "next_link", "prev_link" }
-
+-- The actions live in duet.terminal.keys, read at call time: an action added there is
+-- accepted and listed in the error.
 local function validate_key_action(v)
-  return v == false or (type(v) == "string" and vim.tbl_contains(KEY_ACTIONS, v))
+  return require("duet.terminal.keys").valid(v)
 end
 
 ---Schema keyed by dotted path. A `*` segment matches any key, e.g. "agents.*.cmd".
@@ -161,7 +156,9 @@ M.schema = {
   ["terminal.keys"] = { type = "table", open = true },
   ["terminal.keys.*"] = {
     type = validate_key_action,
-    desc = '"normal_mode", "hide", "open_link", "open_link_mouse", "next_link", "prev_link" or false',
+    desc = function()
+      return require("duet.terminal.keys").describe()
+    end,
   },
   links = { type = "table" },
   ["links.highlight"] = { type = "boolean" },
@@ -275,7 +272,11 @@ function M.validate(opts, schema)
       local path = table.concat(segments, ".")
       local entry = lookup(schema, segments)
       if entry then
-        local ok, msg = pcall(vim.validate, path, value, entry.type, entry.optional, entry.desc)
+        local desc = entry.desc
+        if type(desc) == "function" then
+          desc = desc()
+        end
+        local ok, msg = pcall(vim.validate, path, value, entry.type, entry.optional, desc)
         if not ok then
           err = err or msg
         end

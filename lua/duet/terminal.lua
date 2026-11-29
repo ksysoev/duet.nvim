@@ -332,12 +332,12 @@ local function restart_exited(self)
 end
 
 ---Keys the user maps in Normal mode with `terminal.keys`, normalized with vim.keycode().
----`"normal_mode"` maps Terminal-mode only, so it does not count.
+---An action mapped in Terminal mode only (leaving it) does not count.
 ---@return table<string, true>
 local function user_keys()
   local keys = {}
-  for lhs, action in pairs(config().keys) do
-    if action and action ~= "normal_mode" then
+  for lhs, action in pairs(require("duet.terminal.keys").bound()) do
+    if vim.tbl_contains(action.modes, "n") then
       keys[vim.keycode(lhs)] = true
     end
   end
@@ -476,83 +476,13 @@ local function on_exit(self, code)
   end
 end
 
--- Key actions on links (see duet.links), with their descriptions and modes (default:
--- Normal mode). `variants` gives more keys mapped to the action along with `lhs`, unless
--- `terminal.keys` names them itself.
----@type table<string, { desc: string, fn: fun(lhs: string), modes?: string[], variants?: fun(lhs: string): string[] }>
-local LINK_ACTIONS = {
-  open_link = {
-    desc = "duet: open the file link under the cursor",
-    fn = function(lhs)
-      -- <CR> still moves down where there is nothing to open. Other keys say so: their
-      -- built-in action fails in a terminal (gf) or would surprise.
-      local enter = vim.keycode(lhs) == vim.keycode("<CR>")
-      require("duet.links").follow({ fallback = enter and lhs or nil })
-    end,
-  },
-  open_link_mouse = {
-    desc = "duet: open the file link clicked",
-    -- A Terminal-mode mapping gets the click before the agent, even one that tracks the
-    -- mouse, so links open without leaving Terminal mode first.
-    modes = { "t", "n" },
-    fn = function(lhs)
-      require("duet.links").click(lhs)
-    end,
-    -- A CTRL-click right after a plain click at the same place is `<2-C-LeftMouse>`.
-    variants = function(lhs)
-      return require("duet.links").counted_clicks(lhs)
-    end,
-  },
-  next_link = {
-    desc = "duet: next file link",
-    fn = function()
-      require("duet.links").jump(1)
-    end,
-  },
-  prev_link = {
-    desc = "duet: previous file link",
-    fn = function()
-      require("duet.links").jump(-1)
-    end,
-  },
-}
-
+---Map `terminal.keys` in the terminal (see duet.terminal.keys).
 ---@param self duet.Session
 local function set_keymaps(self)
-  local keys = config().keys
-  local mouse = {} -- keys mapped to "open_link_mouse", mapped globally too
-  local named = {} -- keys in terminal.keys, even turned off: variants don't replace them
-  for lhs in pairs(keys) do
-    named[vim.keycode(lhs)] = true
-  end
-  for lhs, action in pairs(keys) do
-    if action == "normal_mode" then
-      vim.keymap.set("t", lhs, [[<C-\><C-n>]], { buffer = self.buf, desc = "duet: leave terminal mode" })
-    elseif action == "hide" then
-      vim.keymap.set({ "t", "n" }, lhs, function()
-        self:hide()
-      end, { buffer = self.buf, desc = "duet: hide the agent terminal" })
-    elseif LINK_ACTIONS[action] then
-      local spec = LINK_ACTIONS[action]
-      local all = { lhs }
-      for _, variant in ipairs(spec.variants and spec.variants(lhs) or {}) do
-        if not named[vim.keycode(variant)] then
-          all[#all + 1] = variant
-        end
-      end
-      for _, key in ipairs(all) do
-        vim.keymap.set(spec.modes or "n", key, function()
-          spec.fn(key)
-        end, { buffer = self.buf, desc = spec.desc })
-        if action == "open_link_mouse" then
-          mouse[#mouse + 1] = key
-        end
-      end
-    end
-  end
+  local clicks = require("duet.terminal.keys").map(self)
   -- In Normal mode in any window too, so a click on a link opens it from a code window;
   -- also with none, to stop mapping the keys no longer bound.
-  require("duet.links.mouse").map_global(mouse)
+  require("duet.links.mouse").map_global(clicks)
 end
 
 ---Follow file links in the terminal: OSC 8 hyperlinks always, and underlining with
