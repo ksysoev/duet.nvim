@@ -1597,6 +1597,37 @@ T["terminal"]["a highlight pass finds a git root made since the last one"] = fun
   eq(got, { before = 0, after = 1 })
 end
 
+-- #121: outside a git repo, a pass whose rows have no relative path must not look for the
+-- git root.
+T["terminal"]["a highlight pass looks for the git root only when a relative path needs it"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    vim.fn.writefile({ "x" }, root .. "/abs.lua")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "nothing here", "see " .. root .. "/abs.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local util, cwd = require("duet.util"), L.cwd
+    local git_root, n = util.git_root, 0
+    util.git_root = function(...)
+      n = n + 1
+      return git_root(...)
+    end
+    L.cwd = function() return root end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function pass()
+      n = 0
+      L.highlight(buf)
+      return { n, #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}) }
+    end
+    local passes = { pass(), pass() }
+    util.git_root, L.cwd = git_root, cwd
+    vim.fn.delete(root, "rf")
+    return passes
+  ]])
+  eq(got, { { 0, 1 }, { 0, 1 } })
+end
+
 -- #121: a pass scheduled before the buffer was unloaded runs after it: it must not keep
 -- lookups for it again, with an autocmd that its unload already ran.
 T["terminal"]["a highlight pass over an unloaded buffer keeps nothing for it"] = function()

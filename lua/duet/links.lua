@@ -332,9 +332,9 @@ end
 -- Highlighting ---------------------------------------------------------------
 
 -- What highlight() looked up in each buffer while its root and git root stay the same: the
--- resolver, and by buffer row and text, the memos of the rows of the last pass (see
--- duet.links.FindOpts). Forgotten when the buffer is unloaded.
----@type table<integer, { cwd: string, git: string|false, resolve: fun(path: string): string|nil, rows: table<string, duet.links.Memo> }>
+-- git root (nil: not looked up yet, false: none), and by buffer row and text, the memos of
+-- the rows of the last pass (see duet.links.FindOpts). Forgotten when the buffer is unloaded.
+---@type table<integer, { cwd: string, git: string|false|nil, rows: table<string, duet.links.Memo> }>
 local looked_up = {}
 
 ---The lookups for a highlight() pass over `buf`, shared by its windows: a row with the text
@@ -356,19 +356,30 @@ local function pass_lookups(buf, cwd)
       end,
     })
   end
-  -- A git root found stays; none is looked for again on each pass, so that a repo made
-  -- since (git init) counts.
-  local git = state and state.cwd == cwd and state.git
-  if not git then
-    git = require("duet.util").git_root(cwd) or false
-  end
-  if not state or state.cwd ~= cwd or state.git ~= git then
-    state = { cwd = cwd, git = git, resolve = M.resolver(cwd, git), rows = {} }
+  if not state or state.cwd ~= cwd then
+    state = { cwd = cwd, rows = {} }
     looked_up[buf] = state
   end
+  -- The git root is looked up only when a relative path needs it, and a found one stays.
+  -- While none is found, each pass after one that needed it looks again, so that a repo
+  -- made since (git init) counts: what was looked up without it is then forgotten.
+  local util = require("duet.util")
+  if state.git == false then
+    local git = util.git_root(cwd)
+    if git then
+      state = { cwd = cwd, git = git, rows = {} }
+      looked_up[buf] = state
+    end
+  end
+  local resolve = M.resolver(cwd, function()
+    if state.git == nil then
+      state.git = util.git_root(cwd) or false
+    end
+    return state.git
+  end)
   local seen = {}
   local lookups = {
-    resolve = state.resolve,
+    resolve = resolve,
     -- By row and text: a new row with the text of another one is looked up afresh.
     memo = function(row, text)
       local key = row .. ":" .. text

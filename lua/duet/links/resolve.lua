@@ -18,7 +18,8 @@ end
 ---A resolve() for many paths from one `cwd`: the git root is looked up once, when the
 ---first path needs it, unless it is given.
 ---@param cwd? string default: the current working directory
----@param git_root? string|false the git root that contains `cwd`, false for none
+---@param git_root? string|false|fun(): string|false the git root that contains `cwd`, false
+---for none, or a function that gives it, called when the first path needs it
 ---@return fun(path: string): string|nil, string|nil
 function M.resolver(cwd, git_root)
   local base, root
@@ -35,6 +36,8 @@ function M.resolver(cwd, git_root)
         base = vim.fs.normalize(vim.fs.abspath(cwd or vim.uv.cwd() or "."))
         if git_root == nil then
           root = require("duet.util").git_root(base) or false
+        elseif type(git_root) == "function" then
+          root = git_root()
         else
           root = git_root
         end
