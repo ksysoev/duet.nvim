@@ -382,7 +382,7 @@ end
 
 ---Underline the links that resolve in every window showing `buf`. A row whose text is
 ---the same as in the last pass keeps what was looked up for it then: a file created since
----is underlined once the row changes.
+---is underlined, and a file deleted since is no longer, once the row changes.
 ---@param buf integer
 function M.highlight(buf)
   -- A pass scheduled before an unload can run after it.

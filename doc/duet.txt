@@ -245,8 +245,8 @@ links ~
         to existing files, with |hl-DuetLink|. It checks the files on
         screen, so it is off by default. Each update checks only the rows
         that changed since the last one: a file created after its row was
-        shown is underlined once that row changes. Read when a terminal
-        starts.
+        shown is underlined once that row changes, and a file deleted
+        stays underlined until then. Read when a terminal starts.
                                                *duet-config-links-debounce_ms*
     debounce_ms ~
         `integer` (default: `100`)
@@ -567,7 +567,8 @@ require("duet.commands").register({name}, {spec})   *duet.commands.register()*
     - `impl`     `fun(args: string[], opts: table)`: runs the subcommand.
                  `opts` are the |nvim_create_user_command()| callback
                  arguments plus `opts.rest`, the raw text after the
-                 subcommand name. May return `nil, err` to show an error.
+                 subcommand name. May return `nil, err` (or `false, err`)
+                 to show an error.
     - `complete` `fun(arglead: string, args: string[]): string[]`
                  (optional): completes the argument being typed. `args` are
                  the words typed before it, after the subcommand name.
