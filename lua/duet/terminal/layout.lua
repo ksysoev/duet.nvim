@@ -1,8 +1,8 @@
 ---@brief The agent terminal's windows: layout options, recorded sizes, hand sizes, re-layout on resize.
 --- This module is the only one that reads or writes the window variables duet keeps on a
---- terminal window: `w:duet_layout`, `w:duet_size` and `w:duet_room`, and of the one on a
---- terminal buffer: `b:duet_hand`, the size the user gave its split by hand, which outlives
---- the window (hide and show). Sizes come from duet.terminal.size; the sessions from
+--- terminal window: `w:duet_layout`, `w:duet_size`, `w:duet_room` and `w:duet_hand`, and of
+--- the one on a terminal buffer: `b:duet_hand`, the last size the user gave one of its
+--- splits by hand, which outlives the window and seeds the next one (hide and show). Sizes come from duet.terminal.size; the sessions from
 --- duet.terminal.
 
 local M = {}
@@ -131,6 +131,8 @@ local function open_window(buf, title)
     return nil, ("terminal: cannot open window: %s"):format(win)
   end
   apply_window_options(win, opts.layout)
+  -- A split opened again for the terminal starts from the size the user last gave one.
+  vim.w[win].duet_hand = vim.b[buf].duet_hand
   record_size(win)
   return win
 end
@@ -150,18 +152,34 @@ local function fit_float(win, opts, editor)
   record_size(win, editor)
 end
 
----The size the user gave the split of terminal `buf` by hand on `axis`, or nil. It is kept on
----the buffer, so a split opened for it again (hide and show) gets it back. It counts only on
----the axis and under the size option it was made with: after setup() changes that option, or
----the layout to one on the other axis, the split takes the configured size.
----@param buf integer
+---Whether a hand size (`w:duet_hand` or `b:duet_hand`) was made on `axis` under the size
+---option `value`.
+---@param hand any
+---@param axis "width"|"height"
+---@param value number
+---@return boolean
+local function hand_counts(hand, axis, value)
+  return type(hand) == "table" and hand.axis == axis and hand.value == value
+end
+
+---The size the user gave split `win` by hand on `axis`, or nil. Each window keeps its own
+---(`w:duet_hand`); a split opened again for the terminal starts from the one its buffer
+---remembers (see open_window()). It counts only on the axis and under the size option it was
+---made with: after setup() changes that option, or the layout to one on the other axis, it
+---is dropped, from the buffer too, and the split takes the configured size.
+---@param win integer
 ---@param axis "width"|"height"
 ---@param value number the size option now (`split.width` or `split.height`)
 ---@return integer|nil
-local function hand_size(buf, axis, value)
-  local hand = vim.b[buf].duet_hand
-  if type(hand) == "table" and hand.axis == axis and hand.value == value then
+local function hand_size(win, axis, value)
+  local hand = vim.w[win].duet_hand
+  if hand_counts(hand, axis, value) then
     return hand.size
+  end
+  vim.w[win].duet_hand = nil
+  local buf = vim.api.nvim_win_get_buf(win)
+  if vim.b[buf].duet_hand ~= nil and not hand_counts(vim.b[buf].duet_hand, axis, value) then
+    vim.b[buf].duet_hand = nil
   end
   return nil
 end
@@ -180,7 +198,7 @@ local function fit_split(win, opts, editor)
     return
   end
   local value = opts.split[axis]
-  local hand = hand_size(vim.api.nvim_win_get_buf(win), axis, value)
+  local hand = hand_size(win, axis, value)
   local target
   if axis == "height" then
     target = size.split_target(value, editor.lines, opts.split.min_code_height, hand)
@@ -293,9 +311,9 @@ end
 
 ---On WinResized: a split whose size changed since duet last recorded it was resized by
 ---the user (or by something else that left the room for windows as it was), so that size
----becomes the one the split keeps and grows back to, in the terminal buffer's `b:duet_hand`
----with the axis and the size option it was made under (see hand_size()). Only windows that show a duet terminal count:
----a panel the user put another buffer in (e.g. with :edit) is not tracked. Resizes that are
+---becomes the one the split keeps and grows back to, in `w:duet_hand` with the axis and the
+---size option it was made under (see hand_size()), and in the terminal buffer's `b:duet_hand`
+---for the next split it opens in. Only windows that show a duet terminal count: a panel the user put another buffer in (e.g. with :edit) is not tracked. Resizes that are
 ---Neovim's are not the user's: those that come with entering a window ('winwidth',
 ---'winheight') are recorded as duet's, and those that come with a change in the room
 ---(the tabline, 'cmdheight', 'laststatus', entering a tab) make duet size the current tab's
@@ -317,7 +335,9 @@ local function on_win_resized()
       if kind == "duet" then
         record_size(win)
       elseif kind == "hand" then
-        vim.b[buf].duet_hand = { axis = axis, size = now, value = config().split[axis] }
+        local hand = { axis = axis, size = now, value = config().split[axis] }
+        vim.w[win].duet_hand = hand
+        vim.b[buf].duet_hand = hand
         vim.w[win].duet_size = now
       end
     end
@@ -417,13 +437,14 @@ function M.hidden_size()
 end
 
 ---Drop the split state duet keeps on a window (see `record_size()`), once its terminal has
----left it, so the window is not sized as a split later. The hand size stays with the
----terminal buffer.
+---left it, so the window is not sized as a split later. The terminal buffer keeps its hand
+---size.
 ---@param win integer
 function M.forget(win)
   vim.w[win].duet_layout = nil
   vim.w[win].duet_size = nil
   vim.w[win].duet_room = nil
+  vim.w[win].duet_hand = nil
 end
 
 ---Give terminal `to` the size the user gave the split of terminal `from` by hand, for a

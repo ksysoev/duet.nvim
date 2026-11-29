@@ -20,9 +20,9 @@ local function start()
     _G.text = function(id)
       return h.terminal_text(T.get(id).buf)
     end
-    -- The size the user gave the split in `win` by hand (kept on its terminal buffer), or nil.
+    -- The size the user gave the split in `win` by hand, or nil.
     _G.hand = function(win)
-      return (vim.b[vim.api.nvim_win_get_buf(win)].duet_hand or {}).size
+      return (vim.w[win].duet_hand or {}).size
     end
     _G.running = function(job)
       return vim.fn.jobwait({ job }, 0)[1] == -1
@@ -1879,6 +1879,30 @@ T["layout"]["a hand size kept across hide and show gives way to"]["%s"] = functi
   child.lua("require('duet').setup(...)", { { agent = "fake", terminal = terminal } })
   child.lua("assert(s:show())")
   eq(child.lua_get(get), size)
+end
+
+T["layout"]["a hand size dropped by setup() does not come back with the old size"] = function()
+  fake("fake", CAT, {}, { terminal = { split = { width = 80 } } })
+  child.lua("_G.s = T.open()")
+  child.lua("vim.api.nvim_win_set_width(s:window(), 30)")
+  child.lua([[require("duet").setup({ agent = "fake", terminal = { split = { width = 60 } } })]])
+  child.lua("vim.cmd('doautocmd VimResized')")
+  eq(child.lua_get("vim.api.nvim_win_get_width(s:window())"), 60)
+  child.lua([[require("duet").setup({ agent = "fake", terminal = { split = { width = 80 } } })]])
+  child.lua("assert(s:hide()); assert(s:show())")
+  eq(child.lua_get("vim.api.nvim_win_get_width(s:window())"), 80)
+end
+
+T["layout"]["splits of one terminal in two tabs keep their own hand sizes"] = function()
+  fake("fake", CAT)
+  child.lua("_G.s = T.open(); _G.one = s:window()")
+  child.lua("vim.api.nvim_win_set_width(one, 40)")
+  -- A split opened in a new tab starts from the last hand size.
+  child.lua("vim.cmd('tabnew'); assert(s:show()); _G.two = s:window()")
+  eq(child.lua_get("vim.api.nvim_win_get_width(two)"), 40)
+  child.lua("vim.api.nvim_win_set_width(two, 100)")
+  child.lua("vim.cmd('doautocmd VimResized')")
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(one), vim.api.nvim_win_get_width(two) }"), { 40, 100 })
 end
 
 T["layout"]["a split Neovim shrinks by itself grows back"] = MiniTest.new_set({
