@@ -356,6 +356,10 @@ local function restart_exited(self)
   if new:is_visible() then
     new:focus()
   end
+  if err then
+    -- The old buffer is wiped later (see Session:restart()).
+    require("duet.util").notify(err, vim.log.levels.WARN)
+  end
 end
 
 ---Keys the user maps in Normal mode with `terminal.keys`, normalized with vim.keycode().
@@ -1274,6 +1278,8 @@ local target = M.target
 ---@return string|nil err
 local function handle(request, name)
   local session, err = target(name), nil
+  -- With a session, a restart's error is a warning: the old buffer is wiped later.
+  local warning
   ---@type duet.SessionLookup
   local state = session and session:state() or "none"
   local decision = lifecycle.decide(request, state, session ~= nil and session:is_visible())
@@ -1308,6 +1314,9 @@ local function handle(request, name)
     return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
   elseif decision.act == "restart" then
     session, err = session:restart()
+    if session then
+      warning = err
+    end
   elseif decision.act == "start" then
     local agent
     agent, err = require("duet.agents").get(name)
@@ -1323,6 +1332,9 @@ local function handle(request, name)
   local ok, show_err = present()
   if not ok then
     return nil, show_err
+  end
+  if warning then
+    require("duet.util").notify(warning, vim.log.levels.WARN)
   end
   return session
 end

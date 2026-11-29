@@ -1129,6 +1129,45 @@ T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it l
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
 end
 
+T["session"]["restarting an exited agent whose old buffer can't be wiped yet warns"] = MiniTest.new_set({
+  parametrize = { { "open" }, { "exit key" } },
+})
+
+T["session"]["restarting an exited agent whose old buffer can't be wiped yet warns"]["%s"] = function(how)
+  -- The first agent exits; the one the restart starts keeps running.
+  local marker = vim.fs.joinpath(h.tmp_dir(), "started")
+  fake("fake", { "sh", "-c", ("test -e %s && exec cat; touch %s; sleep 0.2; exit 3"):format(marker, marker) })
+  child.lua([[
+    _G.old = assert(T.open())
+    wait(function() return old.exit_code ~= nil end)
+    -- Forget the exit's notification (the recorder keeps this table).
+    for i = #_G.notes, 1, -1 do _G.notes[i] = nil end
+    -- Wiping the old buffer fails on purpose, as from the command-line window (E11).
+    local delete = vim.api.nvim_buf_delete
+    _G.restore = function() vim.api.nvim_buf_delete = delete end
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == old.buf then error("E11: Invalid in command-line window") end
+      return delete(buf, opts)
+    end
+  ]])
+  if how == "open" then
+    child.lua("assert(T.open())")
+  else
+    eq(mode_becomes("nt"), "nt")
+    child.type_keys("i")
+  end
+  -- The exit key's restart runs once the key is read: wait for its warning before wiping works.
+  child.lua("wait(function() return #_G.notes > 0 end); restore()")
+  local info = child.lua([[
+    return {
+      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: cannot close fake's buffer: .*E11") ~= nil } end, _G.notes),
+      list = #T.list() == 1 and T.list()[1] == T.current() and T.current() ~= old and T.current():is_running(),
+    }
+  ]])
+  eq(info, { notes = { { vim.log.levels.WARN, true } }, list = true })
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
+end
+
 T["session"]["stop returns an error instead of throwing"] = function()
   fake("fake", CAT)
   -- Deleting a buffer can fail (e.g. E11 from the command-line window on Neovim 0.12; the
