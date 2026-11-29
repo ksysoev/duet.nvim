@@ -159,12 +159,8 @@ click["right after a plain click opens the link once (#61)"] = function()
   eq(opens(child), 1)
   eq({ e.where(child).win, e.where(child).line, child.v.errmsg }, { code, 12, "" })
   -- The agent got the plain click, not the CTRL-click.
-  eq(
-    h.wait(function()
-      return e.record(child):find("\27[<0;", 1, true) ~= nil
-    end),
-    true
-  )
+  agent_read_all(child)
+  eq(e.record(child):find("\27[<0;", 1, true) ~= nil, true)
   eq(agent_got_ctrl_click(child), false)
   eq(e.notes(child), {})
 end

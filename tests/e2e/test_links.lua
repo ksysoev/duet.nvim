@@ -46,22 +46,37 @@ end
 -- Criterion 1 ------------------------------------------------------------------------
 
 -- { form, what the agent prints, where the cursor goes, file opened, line, column }. `%ROOT%`
--- is the project directory, `~` HOME. Without a column, the cursor goes to the first non-blank.
+-- is the project directory, `~` HOME. Without a column, the cursor goes to the first non-blank:
+-- the lines a form points to are indented by two spaces (see `indented`), so that is column 3.
 local FORMS = {
-  { "path:line", "see lua/a.lua:12 now", "lua/a.lua", "lua/a.lua", 12, 1 },
+  { "path:line", "see lua/a.lua:12 now", "lua/a.lua", "lua/a.lua", 12, 3 },
   { "path:line:col", "see lua/a.lua:12:5 now", "lua/a.lua", "lua/a.lua", 12, 5 },
-  { "a line range", "see lua/a.lua:12-20 now", "lua/a.lua", "lua/a.lua", 12, 1 },
-  { "#L10", "see lua/a.lua#L12 now", "lua/a.lua", "lua/a.lua", 12, 1 },
-  { "@path (lines a-b)", "@lua/a.lua (lines 12-20)", "lua/a.lua", "lua/a.lua", 12, 1 },
+  { "a line range", "see lua/a.lua:12-20 now", "lua/a.lua", "lua/a.lua", 12, 3 },
+  { "#L10", "see lua/a.lua#L12 now", "lua/a.lua", "lua/a.lua", 12, 3 },
+  { "@path (lines a-b)", "@lua/a.lua (lines 12-20)", "lua/a.lua", "lua/a.lua", 12, 3 },
   { "a backticked path", "run `Makefile` first", "Makefile", "Makefile", 1, 1 },
   { "a grep/rg match line", "lua/a.lua:12:5:line 12", "lua/a.lua", "lua/a.lua", 12, 5 },
-  { "a grep/rg -C context line", "lua/a.lua:12:line 12\nlua/a.lua-13-line 13", "lua/a.lua-13", "lua/a.lua", 13, 1 },
-  { "a Python traceback line", '  File "py/m.py", line 12, in f', "py/m.py", "py/m.py", 12, 1 },
-  { "a file:// URI", "see file://%ROOT%/lua/a.lua#L12 now", "file://", "lua/a.lua", 12, 1 },
-  { "a ~-relative path", "see ~/notes.lua:3 now", "~/notes.lua", "~/notes.lua", 3, 1 },
-  { "an absolute path", "see %ROOT%/lua/a.lua:12 now", "%ROOT%/lua/a.lua", "lua/a.lua", 12, 1 },
-  { "a reference wrapped in punctuation", "(see lua/a.lua:12).", "lua/a.lua", "lua/a.lua", 12, 1 },
+  { "a grep/rg -C context line", "lua/a.lua:12:line 12\nlua/a.lua-13-line 13", "lua/a.lua-13", "lua/a.lua", 13, 3 },
+  { "a Python traceback line", '  File "py/m.py", line 12, in f', "py/m.py", "py/m.py", 12, 3 },
+  { "a file:// URI", "see file://%ROOT%/lua/a.lua#L12 now", "file://", "lua/a.lua", 12, 3 },
+  { "a ~-relative path", "see ~/notes.lua:3 now", "~/notes.lua", "~/notes.lua", 3, 3 },
+  { "an absolute path", "see %ROOT%/lua/a.lua:12 now", "%ROOT%/lua/a.lua", "lua/a.lua", 12, 3 },
+  { "a reference wrapped in punctuation", "(see lua/a.lua:12).", "lua/a.lua", "lua/a.lua", 12, 3 },
 }
+
+---`n` numbered lines (`line 1`, …) with the lines the forms point to (3, 12 and 13) indented by
+---two spaces.
+---@param n integer
+---@return string[]
+local function indented(n)
+  local lines = e.numbered(n)
+  for _, i in ipairs({ 3, 12, 13 }) do
+    if lines[i] then
+      lines[i] = "  " .. lines[i]
+    end
+  end
+  return lines
+end
 
 local forms, forms_child = e.new_set({ parametrize = FORMS })
 T["gf on a reference"] = forms
@@ -69,10 +84,10 @@ T["gf on a reference"] = forms
 forms["opens %s at its line and column"] = function(_, text, needle, file, line, col)
   local child = forms_child
   local home = child.lua_get("vim.env.HOME")
-  e.write_file(child, "lua/a.lua", e.numbered(40))
-  e.write_file(child, "py/m.py", e.numbered(40))
+  e.write_file(child, "lua/a.lua", indented(40))
+  e.write_file(child, "py/m.py", indented(40))
   e.write_file(child, "Makefile", { "all:" })
-  vim.fn.writefile(e.numbered(10), home .. "/notes.lua")
+  vim.fn.writefile(indented(10), home .. "/notes.lua")
   local root = child.project
   e.open_agent(child, (text:gsub("%%ROOT%%", root)))
   normal_mode(child)
@@ -205,7 +220,10 @@ resolve["relative to the project root opens"] = function()
   eq({ e.where(child).name, e.where(child).line }, { child.project .. "/lua/a.lua", 3 })
 end
 
-resolve["relative to the git root that contains the working directory opens"] = function()
+-- The session's root is always the git root that contains the working directory
+-- (terminal.root()), so the resolver's fallback from the project root to the containing git
+-- root can't be reached through :Duet; tests/test_links.lua covers it (resolve()).
+resolve["relative to the session's git root, from a subdirectory, opens"] = function()
   local child = resolve_child
   local repo = e.git_repo(child, "repo")
   e.write_file(child, "repo/top.lua", e.numbered(10))
@@ -262,7 +280,16 @@ after["the cursor is on the line, centred, and the line flashes"] = MiniTest.new
 after["the cursor is on the line, centred, and the line flashes"]["for %s"] = function(_, ref, first, last)
   local child = after_child
   e.write_file(child, "lua/a.lua", e.numbered(200))
+  -- The code window shows the line already, near its top: Neovim leaves the view as it is,
+  -- so only duet's `zz` centres it.
+  e.cmd(child, "edit lua/a.lua")
+  e.cmd(child, "90")
+  e.cmd(child, "normal! zt")
+  local code = child.api.nvim_get_current_win()
   e.open_agent(child, "see " .. ref .. " now")
+  local view = "{ vim.fn.line('w0', ...), vim.fn.line('w$', ...) }"
+  local shown = child.lua_get(view, { code })
+  eq({ shown[1], shown[2] >= last }, { 90, true })
   record_flashes(child)
   normal_mode(child)
   e.search(child, ref)
@@ -270,8 +297,8 @@ after["the cursor is on the line, centred, and the line flashes"]["for %s"] = fu
   local at = e.where(child)
   eq({ at.name, at.line, at.terminal }, { child.project .. "/lua/a.lua", first, false })
   -- Centred: the line is in the middle row of the window, as after `zz`.
-  local view = child.lua_get("{ row = vim.fn.winline(), height = vim.api.nvim_win_get_height(0) }")
-  eq(math.abs(view.row - math.ceil(view.height / 2)) <= 1, true)
+  local centre = child.lua_get("{ row = vim.fn.winline(), height = vim.api.nvim_win_get_height(0) }")
+  eq({ e.where(child).win, math.abs(centre.row - math.ceil(centre.height / 2)) <= 1 }, { code, true })
   eq(child.lua_get("_G.flashes"), {
     { name = at.name, start = { first - 1, 0 }, finish = { last - 1, 0 }, shown = true },
   })
