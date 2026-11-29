@@ -66,6 +66,9 @@ T["call() returns every value of the broker function, nils in place"] = function
   child.lua([[
     require("duet.broker").register_prompt({ name = "p", handler = function() return "text of p" end })
   ]])
+  -- duet's built-in tools, as the editor lists them.
+  local tools = child.lua_get("require('duet.broker').list_tools()")
+  eq(#tools > 0, true)
   local cases = {
     {
       name = "an unknown tool",
@@ -73,7 +76,7 @@ T["call() returns every value of the broker function, nils in place"] = function
       args = { "s1", "nope" },
       want = { n = 3, [2] = "broker: unknown tool: nope", [3] = "unknown" },
     },
-    { name = "no tools", fn = "list_tools", args = {}, want = { n = 1, [1] = {} } },
+    { name = "the tools", fn = "list_tools", args = {}, want = { n = 1, [1] = tools } },
     { name = "a nil argument", fn = "cancel", args = { 99, nil }, n = 2, want = { n = 1, [1] = false } },
     { name = "a prompt, nil args", fn = "get_prompt", args = { "p", nil }, n = 2, want = { n = 1, [1] = "text of p" } },
   }
@@ -90,7 +93,7 @@ T["call() of a function that throws fails with its error; the client stays open"
   eq(vim.startswith(err, "rpc: submit: "), true)
   eq(err:find("session_id", 1, true) ~= nil, true)
   eq(c:closed(), false)
-  eq(c:call("list_tools"), { n = 1, [1] = {} })
+  eq(c:call("list_prompts"), { n = 1, [1] = {} })
 end
 
 T["the editor exits: closed() turns true, on_close runs once, call() fails"] = function()

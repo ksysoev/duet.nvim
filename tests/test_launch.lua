@@ -287,6 +287,165 @@ T["prepare()"]["fails with no run dir left when the RPC server cannot start"] = 
   eq(exists(spec.run_dir), false)
 end
 
+-- options() ------------------------------------------------------------------
+
+local saved_level
+
+T["options()"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      saved_level = vim.env.DUET_LOG_LEVEL
+    end,
+    post_case = function()
+      vim.env.DUET_LOG_LEVEL = saved_level
+    end,
+  },
+})
+
+---options() for session "s1" in "/w", after setup(`config`) and, with `env`, $DUET_LOG_LEVEL set.
+---@param config? table
+---@param env? string
+---@return duet.LaunchOpts
+local function options(config, env)
+  require("duet.config").setup(config or {})
+  vim.env.DUET_LOG_LEVEL = env
+  local opts, err = launch().options("s1", "/w")
+  eq(err, nil)
+  return assert(opts, "no options")
+end
+
+T["options()"]["names the bridge, run by this Neovim, with the socket and the session in its env"] = function()
+  local opts = options()
+  local root = vim.fs.normalize(vim.fn.getcwd())
+  local script = root .. "/bridge/mcp.lua"
+  eq(opts.mcp, {
+    name = "duet",
+    command = { vim.v.progpath, "-l", script },
+    env = { NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
+  })
+  eq(vim.v.servername ~= "", true)
+  eq(vim.fn.filereadable(script), 1)
+  eq(launch().plugin_root(), root)
+  eq({ opts.cwd, opts.session_id }, { "/w", "s1" })
+end
+
+local option_cases = {
+  {
+    name = "the defaults: an hour's tool timeout and the built-in prompt",
+    want = { tool_timeout_ms = 3600000, prompt = "`duet_ping` checks the connection", level = "warn" },
+  },
+  {
+    name = "tool_timeout_ms, system_prompt and log_level from setup()",
+    config = { tool_timeout_ms = 5000, system_prompt = "mine", log_level = "debug" },
+    want = { tool_timeout_ms = 5000, prompt = "^mine$", level = "debug" },
+  },
+  {
+    name = "system_prompt = false sends none",
+    config = { system_prompt = false },
+    want = { tool_timeout_ms = 3600000, level = "warn" },
+  },
+  {
+    name = "$DUET_LOG_LEVEL wins over log_level for the bridge",
+    config = { log_level = "debug" },
+    env = "ERROR",
+    want = { tool_timeout_ms = 3600000, prompt = "duet_ping", level = "error" },
+  },
+}
+
+for _, case in ipairs(option_cases) do
+  T["options()"][case.name] = function()
+    local opts = options(case.config, case.env)
+    eq(opts.tool_timeout_ms, case.want.tool_timeout_ms)
+    eq(opts.mcp.env.DUET_LOG_LEVEL, case.want.level)
+    if case.want.prompt then
+      eq({ opts.system_prompt, opts.system_prompt:find(case.want.prompt) ~= nil }, { opts.system_prompt, true })
+    else
+      eq(opts.system_prompt, nil)
+    end
+  end
+end
+
+T["options()"]["adds registered parts to the built-in prompt, in order, a replaced one in its place"] = function()
+  local L = launch()
+  L.register_system_prompt("one", "first part")
+  L.register_system_prompt("two", function()
+    return "second part"
+  end)
+  L.register_system_prompt("none", function()
+    return nil
+  end)
+  L.register_system_prompt("boom", function()
+    error("broken part")
+  end)
+  L.register_system_prompt("one", "first part, replaced")
+  local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
+  eq(#parts, 3)
+  eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
+  eq({ parts[2], parts[3] }, { "first part, replaced", "second part" })
+  -- A string option replaces them all.
+  eq(options({ system_prompt = "only this" }).system_prompt, "only this")
+end
+
+T["options()"]["fails when the RPC server cannot start"] = function()
+  local L = launch()
+  local servername = L.servername
+  L.servername = function()
+    error("Vim:E5555: no socket", 0)
+  end
+  local opts, err = L.options("s1", "/w")
+  L.servername = servername
+  eq({ opts, err }, { nil, "launch: cannot start the RPC server: E5555: no socket" })
+end
+
+T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool timeout"] = function()
+  local opts = options({ tool_timeout_ms = 7000 })
+  local claude = require("duet.agents").get("claude")
+  local spec = launch().spec(claude, opts)
+  local plan = claude:launch(spec)
+  local config = spec.run_dir .. "/mcp.json"
+  eq(plan.argv, { "claude", "--mcp-config", config, "--append-system-prompt", opts.system_prompt })
+  eq(plan.env, { MCP_TOOL_TIMEOUT = "7000" })
+  eq(#plan.files, 1)
+  eq(plan.files[1].path, config)
+  eq(vim.json.decode(plan.files[1].content), {
+    mcpServers = {
+      duet = {
+        type = "stdio",
+        command = vim.v.progpath,
+        args = { "-l", opts.mcp.command[3] },
+        env = { NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
+      },
+    },
+  })
+end
+
+T["options()"]["give an agent without the capabilities none of them"] = function()
+  local spec = launch().spec(agent(NONE), options())
+  eq(spec, base())
+end
+
+-- redact() -------------------------------------------------------------------
+
+local LONG = string.rep("x", 201)
+
+T["redact()"] = MiniTest.new_set({
+  parametrize = {
+    { "a plain command line", { "claude", "--model", "opus" }, { "claude", "--model", "opus" } },
+    { "the value after --api-key", { "a", "--api-key", "sk-1", "b" }, { "a", "--api-key", "<redacted>", "b" } },
+    { "the value after a flag, in any case", { "a", "-TOKEN", "t" }, { "a", "-TOKEN", "<redacted>" } },
+    { "a --flag=value", { "--auth-token=abc", "--x=1" }, { "--auth-token=<redacted>", "--x=1" } },
+    { "a NAME=value", { "env", "MY_SECRET=s", "PATH=/bin" }, { "env", "MY_SECRET=<redacted>", "PATH=/bin" } },
+    { "a password flag at the end", { "a", "--password" }, { "a", "--password" } },
+    { "a word with = and spaces", { "a key=b c" }, { "a key=b c" } },
+    { "a long word, cut", { "a", LONG }, { "a", string.rep("x", 60) .. "… (201 bytes)" } },
+    { "200 bytes, kept", { string.rep("y", 200) }, { string.rep("y", 200) } },
+  },
+})
+
+T["redact()"]["%s"] = function(_, argv, want)
+  eq(launch().redact(argv), want)
+end
+
 -- remove() -------------------------------------------------------------------
 
 local child = h.new_child()

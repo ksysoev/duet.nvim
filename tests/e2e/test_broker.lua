@@ -257,6 +257,12 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
     tools = {
       vim.tbl_extend("force", tool, { name = "a_tool" }),
       vim.tbl_extend("force", tool, { name = "b_tool" }),
+      -- duet's own, built in.
+      {
+        name = "duet_ping",
+        title = "Ping duet",
+        description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
+      },
     },
   })
   eq(request(bridge, { op = "prompts" }), {

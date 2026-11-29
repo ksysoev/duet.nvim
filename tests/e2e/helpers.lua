@@ -951,8 +951,10 @@ local bridges = {}
 ---@field address? string the editor's socket, `NVIM` (default the child's `v:servername`)
 ---@field session? string `DUET_SESSION` (default "test-session")
 ---@field env? table<string, string> more environment, over the rest (`NVIM = ""` unsets it in effect)
+---@field command? string[] the command that starts it (default `nvim -l bridge/mcp.lua`), e.g. the one
+---  duet gave the agent
 
----@class duet.e2e.Bridge            -- a bridge process (bridge/mcp.lua) the case talks MCP to
+---@class duet.e2e.Bridge           -- a bridge process (bridge/mcp.lua) the case talks MCP to
 ---@field proc vim.SystemObj
 ---@field lines string[]             -- every line it wrote to stdout
 ---@field messages table[]           -- those lines decoded; a line that is not JSON is `{ raw = line }`
@@ -980,7 +982,7 @@ function E.start_bridge(child, opts)
   }, opts.env or {})
   local bridge = setmetatable({ lines = {}, messages = {}, stderr = "" }, Bridge)
   local pending = ""
-  bridge.proc = vim.system({ vim.v.progpath, "-l", E.BRIDGE }, {
+  bridge.proc = vim.system(opts.command or { vim.v.progpath, "-l", E.BRIDGE }, {
     stdin = true,
     env = env,
     stdout = function(_, data)

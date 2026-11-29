@@ -2,7 +2,9 @@
 --- Builds the duet.LaunchSpec (optional parts only when the adapter's capabilities allow
 --- them), asks the adapter for its duet.LaunchPlan, checks it, writes its files (mode 0600)
 --- into a new run dir (mode 0700) and adds `$NVIM` to its env. The terminal spawns the plan.
---- See |duet-agents|.
+--- M.options() gives what a session offers the agent: duet's MCP server (the bridge,
+--- `nvim -l <plugin>/bridge/mcp.lua`), the system prompt and the tool timeout.
+--- See |duet-agents| and |duet-launch|.
 
 local M = {}
 
@@ -31,6 +33,172 @@ function M.servername()
     vim.fn.serverstart()
   end
   return vim.v.servername
+end
+
+---Start the RPC server if needed, with an error message rather than a throw.
+---@return string|nil address
+---@return string|nil err
+local function server()
+  local ok, result = pcall(M.servername)
+  if not ok then
+    return nil, ("launch: cannot start the RPC server: %s"):format((tostring(result):gsub("^Vim:", "")))
+  end
+  return result
+end
+
+---The plugin's root directory, the one with `lua/` and `bridge/`, absolute.
+---@return string
+function M.plugin_root()
+  -- This file is <root>/lua/duet/launch.lua.
+  local file = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
+  return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(file)))
+end
+
+---The command that starts duet's MCP server, the bridge: this Neovim as a Lua interpreter.
+---@return string[]
+function M.bridge_command()
+  return { vim.v.progpath, "-l", vim.fs.joinpath(M.plugin_root(), "bridge", "mcp.lua") }
+end
+
+-- Parts of the built-in system prompt, in the order they were first registered.
+---@type { name: string, text: string|fun(): string|nil }[]
+local prompt_parts = {}
+
+---Add a part to the built-in system prompt, or replace the part with the same name (it keeps
+---its place). Parts are joined with a blank line, in the order they were first registered.
+---A function is called when a session starts; a nil or empty result (or an error, logged)
+---leaves its part out.
+---@param name string
+---@param text string|fun(): string|nil
+function M.register_system_prompt(name, text)
+  vim.validate("name", name, "string")
+  vim.validate("text", text, { "string", "function" })
+  for _, part in ipairs(prompt_parts) do
+    if part.name == name then
+      part.text = text
+      return
+    end
+  end
+  prompt_parts[#prompt_parts + 1] = { name = name, text = text }
+end
+
+---The system prompt a session starts with: the `system_prompt` option when it is a string,
+---none when it is `false`, else the registered parts joined with a blank line (nil if none).
+---@return string|nil
+function M.system_prompt()
+  local option = require("duet.config").get().system_prompt
+  if option == false then
+    return nil
+  elseif type(option) == "string" then
+    return option
+  end
+  local texts = {}
+  for _, part in ipairs(prompt_parts) do
+    local text = part.text
+    if type(text) == "function" then
+      local ok, result = pcall(text)
+      if not ok then
+        require("duet.log").error("launch: system prompt part %s failed: %s", part.name, result)
+        result = nil
+      end
+      text = result
+    end
+    if type(text) == "string" and text ~= "" then
+      texts[#texts + 1] = text
+    end
+  end
+  if #texts == 0 then
+    return nil
+  end
+  return table.concat(texts, "\n\n")
+end
+
+---The name of the editor's log level, for the bridge's `$DUET_LOG_LEVEL`.
+---@return string
+local function log_level_name()
+  local log = require("duet.log")
+  local level = log.parse_level(vim.env.DUET_LOG_LEVEL or "")
+    or log.parse_level(require("duet.config").get().log_level)
+    or log.levels.warn
+  for name, value in pairs(log.levels) do
+    if value == level then
+      return name
+    end
+  end
+  return "warn"
+end
+
+---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
+---with the editor's socket, the session id and the editor's log level in its env), the
+---system prompt and the tool timeout. M.spec() keeps the parts the adapter's capabilities
+---allow.
+---@param session_id string
+---@param cwd string
+---@return duet.LaunchOpts|nil opts
+---@return string|nil err the RPC server cannot start
+function M.options(session_id, cwd)
+  local address, err = server()
+  if not address then
+    return nil, err
+  end
+  return {
+    cwd = cwd,
+    session_id = session_id,
+    mcp = {
+      name = "duet",
+      command = M.bridge_command(),
+      env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = log_level_name() },
+    },
+    system_prompt = M.system_prompt(),
+    tool_timeout_ms = require("duet.config").get().tool_timeout_ms,
+  }
+end
+
+-- Argument and variable names whose values redact() hides, matched in any case.
+local SECRET_NAMES = { "key", "token", "secret", "password", "passwd", "auth", "credential" }
+-- Longer words are cut by redact(), e.g. the system prompt.
+local MAX_WORD = 200
+local REDACTED = "<redacted>"
+
+---@param name string
+---@return boolean
+local function is_secret(name)
+  name = name:lower()
+  for _, secret in ipairs(SECRET_NAMES) do
+    if name:find(secret, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+---A command line to show: values that look secret hidden, long words cut. Pure. A value is
+---secret when it is the word after a flag (`-x`, `--name`) whose name has key, token,
+---secret, password, passwd, auth or credential in it (any case), or the value of such a
+---`--name=value` or `NAME=value` word. A word longer than 200 bytes is cut to its first 60,
+---with its length.
+---@param argv string[]
+---@return string[]
+function M.redact(argv)
+  local out = {}
+  local hide_next = false
+  for _, word in ipairs(argv) do
+    local shown = word
+    local name = word:match("^(%-*[%w_][%w_.-]*)=")
+    if hide_next then
+      shown = REDACTED
+      hide_next = false
+    elseif name and is_secret(name) then
+      shown = name .. "=" .. REDACTED
+    elseif not name and word:match("^%-") and is_secret(word) then
+      hide_next = true
+    end
+    if #shown > MAX_WORD then
+      shown = ("%s… (%d bytes)"):format(shown:sub(1, 60), #shown)
+    end
+    out[#out + 1] = shown
+  end
+  return out
 end
 
 ---Whether `path` is strictly inside `dir`.
@@ -194,16 +362,25 @@ function M.prepare(agent, spec)
     return nil, err
   end
   -- Before the files are written, so a failure here leaves no run dir behind.
-  local server_ok, server = pcall(M.servername)
-  if not server_ok then
-    return nil, ("launch: cannot start the RPC server: %s"):format((tostring(server):gsub("^Vim:", "")))
+  local address, server_err = server()
+  if not address then
+    return nil, server_err
   end
   local written, write_err = M.write(spec.run_dir, plan.files)
   if not written then
     return nil, write_err
   end
-  plan.env = vim.tbl_extend("force", plan.env, { NVIM = server })
+  plan.env = vim.tbl_extend("force", plan.env, { NVIM = address })
   return plan
 end
+
+-- The built-in system prompt. A feature adds its part here, with M.register_system_prompt(),
+-- and describes only the tools that exist.
+
+M.register_system_prompt(
+  "duet",
+  "You are running in a terminal inside the user's Neovim editor, started by duet.nvim. "
+    .. "The tools of the `duet` MCP server act on that editor; `duet_ping` checks the connection."
+)
 
 return M

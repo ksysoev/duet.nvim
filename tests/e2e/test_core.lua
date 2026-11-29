@@ -246,6 +246,15 @@ bad["an unknown key gives one warning and the rest applies"] = function()
   eq(#e.notes(child), 1)
 end
 
+-- Issue #13: an agent whose adapter has no MCP gets no agent → editor tools, and the health
+-- report says so.
+fake[":checkhealth duet reports the features an agent without MCP goes without"] = function()
+  expect_report(checkhealth(child), {
+    "OK fake (default): ",
+    "fake: not supported, so disabled: agent → editor tools (MCP), plan review, system prompt",
+  })
+end
+
 -- Criterion 6
 
 local dispatcher = MiniTest.new_set()
@@ -255,7 +264,7 @@ dispatcher["an unknown subcommand shows an error with the available ones"] = fun
   e.cmd(child, "Duet nosuch")
   eq(e.notes(child), {
     {
-      msg = "[duet] unknown subcommand 'nosuch'. Available: ask, close, open, prompt, restart, send, toggle",
+      msg = "[duet] unknown subcommand 'nosuch'. Available: ask, close, info, open, prompt, restart, send, toggle",
       level = ERROR,
     },
   })
@@ -266,7 +275,7 @@ end
 
 dispatcher["completes subcommands, agent names and prompt names"] = function()
   e.setup(child, { prompts = { mine = "Mine {file}" } })
-  expect_cmdline(child, "Duet <C-a>", "Duet ask close open prompt restart send toggle")
+  expect_cmdline(child, "Duet <C-a>", "Duet ask close info open prompt restart send toggle")
   expect_cmdline(child, "Duet o<Tab>", "Duet open")
   expect_cmdline(child, "Duet open <C-a>", "Duet open claude fake")
   expect_cmdline(child, "Duet open f<Tab>", "Duet open fake")

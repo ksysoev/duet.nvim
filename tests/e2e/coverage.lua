@@ -23,6 +23,9 @@ return {
     open = { case = "tests/e2e/test_terminal.lua: :Duet open starts the agent, and focuses it when it runs" },
     close = { case = "tests/e2e/test_terminal.lua: :Duet close hides the terminal, the agent runs on" },
     restart = { case = "tests/e2e/test_terminal.lua: :Duet restart starts a new session in the same window" },
+    info = {
+      case = "tests/e2e/test_launch.lua: :Duet info shows the session, its command line with the secret hidden, and its files",
+    },
     send = { case = "tests/e2e/test_send.lua: sends the text as one paste, then Enter" },
     ask = { case = "tests/e2e/test_context.lua: shows a picker with the templates and sends the chosen one" },
     prompt = { case = "tests/e2e/test_context.lua: sends the text typed into the input" },
@@ -37,6 +40,8 @@ return {
     ["agents.*.cmd"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
     ["agents.*.args"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
     ["agents.*.env"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
+    tool_timeout_ms = { case = "tests/e2e/test_launch.lua: a timeout and a prompt of the user's" },
+    system_prompt = { case = "tests/e2e/test_launch.lua: system_prompt = false" },
     terminal = { reason = "a table of the terminal.* options, each listed here" },
     ["terminal.layout"] = { case = "tests/e2e/test_terminal_layout.lua: bottom, default" },
     ["terminal.float"] = { reason = "a table of the terminal.float.* options, each listed here" },

@@ -16,6 +16,8 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---@field agent duet.Agent adapter instance the session was started with
 ---@field root string project root, the agent's working directory
 ---@field run_dir string absolute path of the per-session directory
+---@field argv string[] the command line the agent was started with (see |:Duet-info|)
+---@field files string[] paths of the files written into the run dir for the agent
 ---@field buf integer terminal buffer
 ---@field job integer|nil job id while the agent runs
 ---@field exit_code integer|nil exit code once the job has exited
@@ -975,7 +977,11 @@ function Session.new(agent, opts)
   local id = new_id()
   local root = opts.root or M.root()
   local launch = require("duet.launch")
-  local spec = launch.spec(agent, { cwd = root, session_id = id })
+  local options, options_err = launch.options(id, root)
+  if not options then
+    return nil, ("terminal: %s launch failed: %s"):format(agent.name, options_err)
+  end
+  local spec = launch.spec(agent, options)
   local plan, launch_err = launch.prepare(agent, spec)
   if not plan then
     return nil, ("terminal: %s launch failed: %s"):format(agent.name, launch_err)
@@ -986,6 +992,10 @@ function Session.new(agent, opts)
     agent = agent,
     root = root,
     run_dir = spec.run_dir,
+    argv = plan.argv,
+    files = vim.tbl_map(function(file)
+      return file.path
+    end, plan.files),
     buf = vim.api.nvim_create_buf(false, false),
     released = false,
     stopped = false,
@@ -1042,7 +1052,7 @@ function Session.new(agent, opts)
     discard(self, opts.replaces)
     return nil, err
   end
-  require("duet.log").debug("session %s: started %s in %s", id, table.concat(plan.argv, " "), root)
+  require("duet.log").debug("session %s: started %s in %s", id, table.concat(launch.redact(plan.argv), " "), root)
   sessions[id] = self
   if opts.replaces then
     release(opts.replaces)
@@ -1711,6 +1721,49 @@ M.cmd_restart = with_agent(M.restart)
 ---@return string|nil err
 function M.cmd_close(args, opts)
   return M.close({ stop = (opts or {}).bang, agent = args[1] })
+end
+
+---What `:Duet info` shows of `session`: its id, agent and state, root, run dir, command
+---line (secrets hidden, long words cut: see duet.launch's redact()) and files.
+---@param session duet.Session
+---@return string[]
+local function info_lines(session)
+  local state, detail = session:state()
+  if detail.code then
+    state = ("%s, code %d"):format(state, detail.code)
+  end
+  local lines = {
+    "session: " .. session.id,
+    ("agent:   %s (%s)"):format(session.agent.name, state),
+    "root:    " .. session.root,
+    "run dir: " .. session.run_dir,
+    "argv:",
+  }
+  for _, word in ipairs(require("duet.launch").redact(session.argv)) do
+    lines[#lines + 1] = "  " .. word
+  end
+  lines[#lines + 1] = "files:" .. (#session.files == 0 and " none" or "")
+  for _, path in ipairs(session.files) do
+    lines[#lines + 1] = "  " .. path
+  end
+  return lines
+end
+
+---`:Duet info [agent]`: show the session commands act on (see M.target()).
+---@param args string[]
+---@return boolean|nil
+---@return string|nil err
+function M.cmd_info(args)
+  local name = args[1]
+  local session = target(name)
+  if not session then
+    if name then
+      return nil, ("terminal: no %s session for this project"):format(name)
+    end
+    return nil, "terminal: no agent session"
+  end
+  vim.api.nvim_echo({ { table.concat(info_lines(session), "\n") } }, true, {})
+  return true
 end
 
 return M
