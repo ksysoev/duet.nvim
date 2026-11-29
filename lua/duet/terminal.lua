@@ -9,6 +9,7 @@ local M = {}
 
 local size = require("duet.terminal.size")
 local layout = require("duet.terminal.layout")
+local lifecycle = require("duet.terminal.lifecycle")
 
 ---@class duet.Session
 ---@field id string session id, also the name of its run dir
@@ -20,7 +21,8 @@ local layout = require("duet.terminal.layout")
 ---@field exit_code integer|nil exit code once the job has exited
 ---@field exit_seen boolean the terminal has been shown since the job exited
 ---@field last_used integer order of last use, higher is more recent
----@field stopping boolean the job is being stopped by duet, so its exit is expected
+---@field released boolean duet let go of the session (stop, restart, wiping the buffer, a failed start), so
+---  its exit is expected
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
@@ -113,12 +115,13 @@ local function ensure_autocmds()
   layout.autocmds(augroup)
 end
 
----Mark the job as stopped by duet and clean up now. Safe to call more than once.
+---Let go of the session: stop its job, forget it and clean up now. Safe to call more than once.
 ---@param self duet.Session
 local function release(self)
-  self.stopping = true
+  local running = self:is_running()
+  self.released = true
   sessions[self.id] = nil
-  if self.job then
+  if running then
     self.stopped = true
     pcall(vim.fn.jobstop, self.job)
   end
@@ -314,7 +317,8 @@ end
 ---Restart an exited session from its terminal, in the same window.
 ---@param self duet.Session
 local function restart_exited(self)
-  if sessions[self.id] ~= self or self.job then
+  local state = self:state()
+  if state ~= "exited" and state ~= "exited_seen" then
     return
   end
   local new, err = self:restart()
@@ -423,7 +427,7 @@ local function on_exit(self, code)
   self.exit_code = code
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
-  if self.stopping then
+  if self:state() == "released" then
     return
   end
   require("duet.log").debug("session %s (%s) exited with code %d", self.id, self.agent.name, code)
@@ -438,7 +442,7 @@ local function on_exit(self, code)
     if code == 0 then
       return
     end
-    local hint = keys and M.exit_hint(keys, not self.exit_seen) or nil
+    local hint = keys and M.exit_hint(keys, self:state() == "exited") or nil
     require("duet.util").notify(M.exit_message(self.agent.name, code, lines, hint), vim.log.levels.ERROR)
   end
 
@@ -461,7 +465,7 @@ local function on_exit(self, code)
       desc = "duet: close the exited agent terminal",
       callback = function()
         vim.schedule(function()
-          if not self.stopping and vim.api.nvim_buf_is_valid(self.buf) then
+          if self:state() ~= "released" and vim.api.nvim_buf_is_valid(self.buf) then
             finish()
           end
         end)
@@ -578,7 +582,7 @@ local function setup_buffer(self)
     buffer = buf,
     desc = "duet: enter terminal mode",
     callback = function()
-      if config().auto_insert and self.job then
+      if config().auto_insert and self:is_running() then
         vim.cmd.startinsert()
       end
     end,
@@ -675,7 +679,7 @@ end
 ---Throw away a session that never started: its buffer and run dir.
 ---@param self duet.Session
 local function discard(self)
-  self.stopping = true
+  self.released = true
   require("duet.launch").remove(self.run_dir)
   if vim.api.nvim_buf_is_valid(self.buf) then
     vim.api.nvim_buf_delete(self.buf, { force = true })
@@ -706,6 +710,8 @@ end
 ---@field root? string project root (default: M.root())
 ---@field win? integer start the agent in this window instead of opening one
 ---@field hidden? boolean start the agent without showing it
+---@field replaces? duet.Session the session this one takes over from (see Session:restart()): released when
+---  this one is registered, in the same step, so a lookup never finds both
 
 ---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
 ---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
@@ -731,7 +737,7 @@ function Session.new(agent, opts)
     root = root,
     run_dir = spec.run_dir,
     buf = vim.api.nvim_create_buf(false, false),
-    stopping = false,
+    released = false,
     stopped = false,
     seen_ready = false,
     exit_seen = false,
@@ -772,6 +778,9 @@ function Session.new(agent, opts)
   end
   require("duet.log").debug("session %s: started %s in %s", id, table.concat(plan.argv, " "), root)
   sessions[id] = self
+  if opts.replaces then
+    release(opts.replaces)
+  end
   setup_buffer(self)
   require("duet.watch").refresh()
   if win then
@@ -780,10 +789,35 @@ function Session.new(agent, opts)
   return self
 end
 
----Whether the agent is still running.
+---@class duet.SessionDetail
+---@field code? integer the agent's exit code, once it has exited
+---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
+---@field was_ready boolean the agent's TUI has been ready for input at least once
+
+---The session's lifecycle state (see duet.SessionState), and the details of how it got
+---there. The one place that reads the lifecycle fields (`job`, `exit_code`, `exit_seen`,
+---`released`, `stopped`, `seen_ready`); other code asks this, or Session:is_running(). A
+---released session is "released" even while its job is still being stopped.
+---@return duet.SessionState state
+---@return duet.SessionDetail detail
+function Session:state()
+  local detail = { code = self.exit_code, stopped = self.stopped, was_ready = self.seen_ready }
+  if self.released then
+    return "released", detail
+  elseif self.job then
+    return self.seen_ready and "running" or "starting", detail
+  elseif self.exit_seen then
+    return "exited_seen", detail
+  end
+  return "exited", detail
+end
+
+---Whether the agent is still running: its session is "starting" or "running" (see
+---Session:state()). A released session is not, even while its job is being stopped.
 ---@return boolean
 function Session:is_running()
-  return self.job ~= nil
+  local state = self:state()
+  return state == "starting" or state == "running"
 end
 
 ---The session's window in the current tab, if it is shown there.
@@ -811,13 +845,14 @@ end
 ---@param self duet.Session
 ---@return string|nil err the agent exited, or was stopped
 local function gone(self)
-  if sessions[self.id] == self and self.job and vim.api.nvim_buf_is_valid(self.buf) then
+  local _, detail = self:state()
+  if self:is_running() and vim.api.nvim_buf_is_valid(self.buf) then
     return nil
   end
   local name = self.agent.name
-  if self.stopped then
+  if detail.stopped then
     return ("terminal: %s was stopped"):format(name)
-  elseif self.seen_ready then
+  elseif detail.was_ready then
     return ("terminal: %s exited"):format(name)
   end
   return ("terminal: %s exited before it was ready for input"):format(name)
@@ -852,7 +887,9 @@ function Session:read()
   if input_err then
     state.input_err = "terminal: " .. input_err
   end
-  self.seen_ready = self.seen_ready or state.ready
+  if state.ready then
+    self.seen_ready = true
+  end
   self.last_reason = not state.ready and state.reason or nil
   return state
 end
@@ -1003,7 +1040,7 @@ function Session:show()
     end
     take_screen(self, win)
   end
-  if not self.job then
+  if self:state() == "exited" then
     self.exit_seen = true
   end
   return win
@@ -1018,7 +1055,7 @@ function Session:focus()
     return nil, err
   end
   vim.api.nvim_set_current_win(win)
-  if config().auto_insert and self.job then
+  if config().auto_insert and self:is_running() then
     vim.cmd.startinsert()
   end
   return win
@@ -1068,8 +1105,10 @@ end
 
 ---Start a new session for the same agent and root, then stop this one. The new session
 ---takes over this one's window if it is shown, and starts hidden otherwise; focus does not
----move. Reads the adapter and config again. If the new session fails to start, this one
----is left as it was.
+---move. Reads the adapter and config again. This one is released as the new one is
+---registered, so a lookup by agent and project finds the new one from then on, while this
+---one's job is still being stopped. If the new session fails to start, this one is left as
+---it was.
 ---@return duet.Session|nil session the new session
 ---@return string|nil err
 function Session:restart()
@@ -1078,7 +1117,7 @@ function Session:restart()
     return nil, err
   end
   local win = self:window()
-  local new, new_err = Session.new(agent, { root = self.root, win = win, hidden = win == nil })
+  local new, new_err = Session.new(agent, { root = self.root, win = win, hidden = win == nil, replaces = self })
   if not new then
     return nil, new_err
   end
@@ -1185,6 +1224,67 @@ end
 
 local target = M.target
 
+---Carry out `request` for `name`'s session (see duet.terminal.lifecycle): what it does
+---depends only on the session's state (Session:state()) and whether it is shown.
+---@param request duet.SessionRequest
+---@param name? string agent name
+---@return duet.Session|nil
+---@return string|nil err
+local function handle(request, name)
+  local session, err = target(name), nil
+  ---@type duet.SessionLookup
+  local state = session and session:state() or "none"
+  local decision = lifecycle.decide(request, state, session ~= nil and session:is_visible())
+
+  ---Show or focus the session as the decision says.
+  ---@return boolean|nil ok
+  ---@return string|nil err
+  local function present()
+    if not decision.show then
+      return true
+    end
+    local win, show_err
+    if decision.show == "focus" then
+      win, show_err = session:focus()
+    else
+      win, show_err = session:show()
+    end
+    return win ~= nil, show_err
+  end
+
+  if decision.act == "hide" then
+    local ok, hide_err = session:hide()
+    if not ok then
+      return nil, hide_err
+    end
+    return session
+  elseif decision.act == "fail" then
+    local ok, show_err = present()
+    if not ok then
+      return nil, show_err
+    end
+    return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
+  elseif decision.act == "restart" then
+    session, err = session:restart()
+  elseif decision.act == "start" then
+    local agent
+    agent, err = require("duet.agents").get(name)
+    session = nil
+    if agent then
+      session, err = Session.new(agent, { hidden = decision.show == nil })
+    end
+  end
+  if not session then
+    return nil, err
+  end
+  -- The session started or restarted above, or the one found.
+  local ok, show_err = present()
+  if not ok then
+    return nil, show_err
+  end
+  return session
+end
+
 ---Open and focus the agent's session for the current root, starting it if needed.
 ---A session whose agent has exited is restarted, unless its terminal has not been seen
 ---since the exit: then it is shown, so the agent's last output can be read.
@@ -1192,24 +1292,7 @@ local target = M.target
 ---@return duet.Session|nil
 ---@return string|nil err
 function M.open(name)
-  local session, err = target(name), nil
-  if session and not session:is_running() and session.exit_seen then
-    session, err = session:restart()
-  elseif not session then
-    local agent
-    agent, err = require("duet.agents").get(name)
-    if agent then
-      session, err = Session.new(agent)
-    end
-  end
-  if not session then
-    return nil, err
-  end
-  local win, focus_err = session:focus()
-  if not win then
-    return nil, focus_err
-  end
-  return session
+  return handle("open", name)
 end
 
 ---The agent's running session for the current root, started if there is none, or restarted
@@ -1221,37 +1304,7 @@ end
 ---@return duet.Session|nil
 ---@return string|nil err
 function M.ensure(name, opts)
-  opts = opts or {}
-  local session, err = target(name), nil
-  if session and session:is_running() then
-    return session
-  end
-  if session and not session.exit_seen then
-    local win, show_err = session:show()
-    if not win then
-      return nil, show_err
-    end
-    return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
-  end
-  if session then
-    session, err = session:restart()
-  else
-    local agent
-    agent, err = require("duet.agents").get(name)
-    if agent then
-      session, err = Session.new(agent, { hidden = not opts.show })
-    end
-  end
-  if not session then
-    return nil, err
-  end
-  if opts.show then
-    local win, show_err = session:show()
-    if not win then
-      return nil, show_err
-    end
-  end
-  return session
+  return handle((opts or {}).show and "send" or "ensure", name)
 end
 
 ---Hide the session if it is visible in the current tab, otherwise open it.
@@ -1259,15 +1312,7 @@ end
 ---@return duet.Session|nil
 ---@return string|nil err
 function M.toggle(name)
-  local session = target(name)
-  if session and session:is_visible() then
-    local ok, err = session:hide()
-    if not ok then
-      return nil, err
-    end
-    return session
-  end
-  return M.open(name)
+  return handle("toggle", name)
 end
 
 ---Hide the session, or stop it with `opts.stop`.

@@ -72,6 +72,7 @@ lua/duet/
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
+  terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
   send.lua                 -- bracketed paste, submit, readiness
   context/init.lua         -- provider registry, editor(), target(), capture(), render() of {name}
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
@@ -166,6 +167,14 @@ is not read). `is_ready()` and `input()` are one read each; `when_ready(ms, cb, 
 ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send.lua` takes
 readiness and the box from the same `read()`, reuses the read a poll ended on, and starts the next item on a new turn.
+
+**Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
+lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_ready`) and gives `"starting"`,
+`"running"`, `"exited"` (not seen since), `"exited_seen"` or `"released"`, with the exit code and how it got there;
+`session:is_running()` is `starting` or `running`. Other code asks these (the job id is still read as a channel
+handle). `lifecycle.decide(request, state, visible)` (pure) says what `open`, `toggle`, `ensure` and `send` do in each
+state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the old session in the same step that
+registers the new one, so a lookup by agent and project never finds both.
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
 resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_cancel(fn)`. The bridge calls

@@ -663,6 +663,76 @@ T["session"]["restart starts a new session in the same window"] = function()
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["session"]["state follows the session's lifecycle"] = function()
+  fake("fake", CAT)
+  local states = child.lua([[
+    local states = {}
+    local function record(s)
+      local state, detail = s:state()
+      states[#states + 1] = { state, detail.code, detail.stopped, detail.was_ready, s:is_running() }
+    end
+    local s = assert(T.open())
+    record(s)
+    -- The fake adapter can't read the screen: the first read finds it ready.
+    s:read()
+    record(s)
+    s:hide()
+    vim.fn.jobstop(s.job)
+    wait(function() return s.exit_code ~= nil end)
+    record(s)
+    s:show()
+    record(s)
+    s:stop()
+    record(s)
+    -- Stopped while it runs.
+    local r = assert(T.open())
+    r:stop()
+    record(r)
+    return states
+  ]])
+  eq(states[1], { "starting", vim.NIL, false, false, true })
+  eq(states[2], { "running", vim.NIL, false, true, true })
+  eq({ states[3][1], type(states[3][2]), states[3][5] }, { "exited", "number", false })
+  eq(states[4][1], "exited_seen")
+  eq({ states[5][1], states[5][3], states[5][5] }, { "released", false, false })
+  eq({ states[6][1], states[6][3], states[6][5] }, { "released", true, false })
+end
+
+T["session"]["a restart is never found next to the session it replaces"] = function()
+  fake("fake", CAT)
+  local got = child.lua([[
+    local old = assert(T.open())
+    local root = old.root
+    local seen = {}
+    -- Runs while the restart sets up the new session's buffer, before the old one is stopped.
+    vim.api.nvim_create_autocmd("FileType", {
+      pattern = "duet_terminal",
+      once = true,
+      callback = function()
+        local same = vim.tbl_filter(function(s) return s.root == root end, T.list())
+        seen = {
+          found = T.find("fake", root).id, current = T.current().id, count = #same,
+          old_exited = old.exit_code ~= nil, old_buf = vim.api.nvim_buf_is_valid(old.buf),
+          old_state = (old:state()),
+        }
+      end,
+    })
+    local new = assert(T.restart())
+    local after = { found = T.find("fake", root).id, old_exited = old.exit_code ~= nil }
+    return { old = old.id, new = new.id, seen = seen, after = after }
+  ]])
+  eq(got.new ~= got.old, true)
+  eq(got.seen, {
+    found = got.new,
+    current = got.new,
+    count = 1,
+    old_exited = false,
+    old_buf = true,
+    old_state = "released",
+  })
+  eq(got.after, { found = got.new, old_exited = false })
+end
+
 T["session"]["opening an exited session restarts it"] = function()
   fake("fake", { "sh", "-c", "exit 0" })
   local old = child.lua([[
