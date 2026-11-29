@@ -3,6 +3,15 @@
 
 local M = {}
 
+---Remove whitespace, no-break spaces included: an agent's input box may wrap a text,
+---indent its rows, or put a no-break space after a mode character (Claude Code shows `!ls`
+---as `!` and U+00A0 then `ls`). Pure.
+---@param text string
+---@return string
+function M.compact(text)
+  return (text:gsub("%s", ""):gsub("\194\160", ""))
+end
+
 ---Whether `box` shows the text whose probe is `probe` (see duet.send.probe): it has changed
 ---since `before`, and holds the text when it has a probe. Pasted text goes at the end of the
 ---box, so a placeholder that only holds the same words, such as Claude Code's
@@ -16,7 +25,7 @@ function M.paste_shown(box, before, probe)
   if box == nil or box == before then
     return false
   end
-  return not probe or vim.endswith(require("duet.send").compact(box), probe)
+  return not probe or vim.endswith(M.compact(box), probe)
 end
 
 ---Whether a check of the grace poll (between the paste and Enter) passes: the agent is
@@ -51,7 +60,7 @@ end
 ---@param at duet.send.EnterAt
 ---@return boolean
 function M.enter_taken(box, at)
-  local compact = require("duet.send").compact
+  local compact = M.compact
   if box == nil or box == at.shown then
     return false
   elseif box == at.before then

@@ -875,6 +875,44 @@ S["ends the delivery when the session ends while it settles, the next send with 
   eq(child.lua_get("vim.uv.now() - _G.t0 < 5000"), true)
 end
 
+S["delivers a paste without submit when the session ends right after it"] = function()
+  fake()
+  stop_on_write("", 0)
+  child.lua("_G.send('draft', { submit = false })")
+  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
+  child.lua("vim.wait(300)")
+  eq(child.lua_get("_G.done"), { "ok" })
+  eq(child.lua_get("#_G.writes - _G.stopped_at"), 0)
+end
+
+S["ends the wait after Enter when the session ends, for a paste that showed late"] = function()
+  fake()
+  with_read_input()
+  child.lua([[
+    -- The box shows each paste 400 ms after it is written (after the grace time): Enter
+    -- waits out the settle time.
+    _G.box = "> "
+    _G.read_input = function() return _G.box end
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      if data ~= "\r" then
+        vim.defer_fn(function() _G.box = "> " .. data end, 400)
+      end
+      return chan_send(chan, data)
+    end
+  ]])
+  stop_on_write("\r", 100)
+  child.lua([[
+    local timings = { grace_ms = 200, settle_ms = 10000 }
+    _G.t0 = vim.uv.now()
+    _G.send("x", { timings = timings })
+    _G.send("y", { timings = timings })
+  ]])
+  expect_ended(2)
+  eq(child.lua_get("_G.done[1]"), "ok")
+  eq(child.lua_get("vim.uv.now() - _G.t0 < 5000"), true)
+end
+
 S["shows an exit not seen yet instead of restarting"] = function()
   fake(
     [[if [ -e "$OUT.started" ]; then stty raw -echo; printf 'READY\r\n'; exec cat > "$OUT"; fi; touch "$OUT.started"; exit 3]]
@@ -916,6 +954,9 @@ S["reports a failure to show an exit not seen yet"] = function()
   -- Seen now: the next send restarts the agent.
   eq(child.lua_get("_G.send('hi')"), true)
   eq(child.lua_get("require('duet.terminal').list()[1] ~= _G.first"), true)
+  -- Let the new agent (`exit 3`) exit before the case ends: stopping the child while the
+  -- job starts would kill it with SIGHUP and leave the runner waiting.
+  eq(child.lua_get("vim.wait(3000, function() return #_G.done == 1 end, 10)"), true)
 end
 
 S["finds the prompt above many blank lines"] = function()

@@ -8,7 +8,7 @@
 --- until the agent has taken it in. A send without submit is done after the paste. Each step
 --- runs through Delivery:go, which first checks once that the session still runs: one that
 --- has ended ends the delivery with the terminal's reason, before anything more is written
---- (once Enter is written, the item counts as delivered: the next one reports the end).
+--- (once Enter is written, or without submit the whole paste, the item counts as delivered: the next one reports the end).
 --- The delivery's state is in its fields; `on_end` is called once.
 
 local M = {}
@@ -53,7 +53,8 @@ end
 ---@field shown? string the input box when Enter went in
 ---@field seen boolean the paste showed in the box before Enter
 ---@field last? duet.ScreenState the grace poll's last read
----@field submitted boolean Enter has been written: the item is delivered
+---@field delivered boolean the item is delivered: Enter has been written, or without submit the
+---  whole paste
 ---@field ended boolean on_end has been called
 local Delivery = {}
 Delivery.__index = Delivery
@@ -73,7 +74,7 @@ function Delivery.new(session, item, opts, on_end)
     next_write = 0,
     reading = false,
     seen = false,
-    submitted = false,
+    delivered = false,
     ended = false,
   }, Delivery)
 end
@@ -89,7 +90,7 @@ function Delivery:finish(err)
 end
 
 ---Run step `step` with `...`, unless the delivery has ended. A session that no longer runs
----ends it instead, with the terminal's reason (without an error once Enter is written):
+---ends it instead, with the terminal's reason (without an error once the item is delivered):
 ---nothing more is written to it. Every step,
 ---and every callback that goes on with the next one, goes through here.
 ---@param step "ready"|"paste"|"shown"|"enter"|"settle"|"done"|"fail"
@@ -100,9 +101,10 @@ function Delivery:go(step, ...)
   end
   local err = self.session:ended()
   if err then
-    if self.submitted then
-      -- Enter went in: the text is delivered, and the waits after it only pace the next
-      -- send, which reports the end. A text such as `/exit` ends the agent on purpose.
+    if self.delivered then
+      -- Enter went in (or, without submit, the whole paste): the text is delivered, and the
+      -- waits after it only pace the next send, which reports the end. A text such as
+      -- `/exit` ends the agent on purpose.
       self:finish(nil)
     else
       self:finish(err)
@@ -248,6 +250,9 @@ function Delivery:paste(ready_state)
     self:finish(err)
     return
   end
+  if not self.item.submit and self.next_write == #self.writes then
+    self.delivered = true
+  end
   vim.schedule(function()
     self:go("paste")
   end)
@@ -305,15 +310,18 @@ function Delivery:enter(timed_out)
     self:finish(err)
     return
   end
-  self.submitted = true
+  self.delivered = true
   local wait = require("duet.send.box").after_enter(self.reading, self.seen)
   if wait == "done" then
     self:go("done")
   elseif wait == "wait" then
-    -- Drawn later, the paste would pass for Enter taken in: wait the whole time.
-    vim.defer_fn(function()
+    -- Drawn later, the paste would pass for Enter taken in: wait the whole time, unless
+    -- the session ends first.
+    self.session:poll(self.timings.settle_ms, function()
+      return self.session:ended() ~= nil
+    end, function()
       self:go("done")
-    end, self.timings.settle_ms)
+    end, { later = true })
   else
     self:go("settle")
   end

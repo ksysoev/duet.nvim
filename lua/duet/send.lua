@@ -107,9 +107,7 @@ end
 ---as `!` and U+00A0 then `ls`). Pure.
 ---@param text string
 ---@return string
-function M.compact(text)
-  return (text:gsub("%s", ""):gsub("\194\160", ""))
-end
+M.compact = require("duet.send.box").compact
 
 ---What the agent's input box ends with, compacted (see M.compact), while `text` is in it:
 ---the whole text. nil for text with several lines or more than PROBE_TEXT_MAX bytes, which
@@ -192,6 +190,20 @@ function M.send(text, opts)
   vim.validate("text", text, "string")
   vim.validate("opts", opts, "table", true)
   opts = opts or {}
+  vim.validate("opts.timings", opts.timings, function(t)
+    if t == nil then
+      return true
+    elseif type(t) ~= "table" then
+      return false
+    end
+    for _, key in ipairs({ "grace_ms", "settle_ms" }) do
+      local v = t[key]
+      if v ~= nil and not (type(v) == "number" and v >= 0 and v == math.floor(v)) then
+        return false
+      end
+    end
+    return true
+  end, "table of non-negative integers (grace_ms, settle_ms)")
   local clean = M.sanitize(text)
   if vim.trim(clean) == "" then
     return nil, "send: nothing to send"
