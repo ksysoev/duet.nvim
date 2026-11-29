@@ -112,8 +112,12 @@ T["file_path()"]["gives the path only for a buffer of a real file"] = function()
     {
       name = "terminal",
       make = function()
-        vim.cmd("terminal")
-        return vim.api.nvim_get_current_buf(), false
+        -- A plain `sh`, not :terminal, which would start the user's $SHELL.
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.api.nvim_buf_call(buf, function()
+          vim.fn.jobstart({ "sh", "-c", "sleep 30" }, { term = true })
+        end)
+        return buf, false
       end,
     },
     {
@@ -150,10 +154,30 @@ T["file_path()"]["gives the path only for a buffer of a real file"] = function()
     },
   }
   local util = require("duet.util")
+  local before = {}
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    before[b] = true
+  end
+  local win = vim.api.nvim_get_current_win()
+  local function clean_up()
+    vim.fn.setqflist({})
+    vim.cmd("silent! cclose | silent! helpclose")
+    vim.api.nvim_set_current_win(win)
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      if not before[b] then
+        vim.api.nvim_buf_delete(b, { force = true }) -- also stops a terminal's job
+      end
+    end
+  end
   for _, case in ipairs(cases) do
-    local buf, want = case.make()
-    eq({ case.name, util.file_path(buf) }, { case.name, want or nil })
-    vim.cmd("silent! only")
+    local ok, err = pcall(function()
+      local buf, want = case.make()
+      eq({ case.name, util.file_path(buf) }, { case.name, want or nil })
+    end)
+    clean_up()
+    if not ok then
+      error(err, 0)
+    end
   end
   local wiped = vim.api.nvim_create_buf(false, false)
   vim.api.nvim_buf_delete(wiped, { force = true })

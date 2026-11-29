@@ -1279,17 +1279,24 @@ T["session_of() and layout_of()"]["tell a duet terminal and its window from othe
   eq(info, { by_buf = true, current = true, layout = "right", current_layout = "right" })
 end
 
-T["session_of() and layout_of()"]["a float has the float layout; a closed session is gone"] = function()
+T["session_of() and layout_of()"]["a float has the float layout; no session gives nil"] = function()
   fake("fake", CAT, {}, { terminal = { layout = "float" } })
   local info = child.lua([[
     local s = assert(T.open())
     local layout = T.layout_of(s:window())
-    local buf = s.buf
-    s:stop()
-    wait(function() return T.get(s.id) == nil end)
-    return { layout = layout, after = vim.api.nvim_buf_is_valid(buf) and T.session_of(buf) or nil }
+    -- A buffer that claims a session duet does not have, e.g. one left after it ended.
+    local stale = vim.api.nvim_create_buf(false, true)
+    vim.b[stale].duet_session = "no-such-session"
+    local wiped = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_delete(wiped, { force = true })
+    return {
+      layout = layout,
+      stale = T.session_of(stale),
+      wiped = T.session_of(wiped),
+      live = T.session_of(s.buf) == s,
+    }
   ]])
-  eq(info, { layout = "float" })
+  eq(info, { layout = "float", live = true })
 end
 
 T["current()"] = MiniTest.new_set()

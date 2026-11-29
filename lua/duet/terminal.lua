@@ -1545,10 +1545,14 @@ function M.get(id)
 end
 
 ---The session whose terminal `buf` is, or nil for any other buffer. Other modules ask
----this rather than read `b:duet_session`.
+---this rather than read `b:duet_session`. A buffer whose session has ended (or an invalid
+---buffer) gives nil.
 ---@param buf integer 0 for the current buffer
 ---@return duet.Session|nil
 function M.session_of(buf)
+  if buf ~= 0 and not vim.api.nvim_buf_is_valid(buf) then
+    return nil
+  end
   local id = vim.b[buf].duet_session
   return id and sessions[id] or nil
 end
