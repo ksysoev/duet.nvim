@@ -2107,6 +2107,64 @@ T["layout"]["a window enlarged on enter is not a hand size"]["%s"] = function(_,
   eq(child.lua_get("vim.api.nvim_win_get_width(win)"), 80)
 end
 
+T["layout"]["a window enlarged on enter, then left in the same command, is not a hand size"] = function()
+  fake("fake", CAT)
+  child.o.columns = 30
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  -- One call, like `:wincmd h | wincmd p`: Neovim widens the code to 'winwidth', then the
+  -- panel, which needs no enlargement, is entered before the WinResized.
+  child.lua("vim.api.nvim_set_current_win(code); vim.api.nvim_set_current_win(win)")
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(code), hand(win) or false }"), { 20, false })
+  child.o.columns = 200
+  eq(child.lua_get("vim.api.nvim_win_get_width(win)"), 80)
+end
+
+T["layout"]["a window entered from an autocmd, with no WinEnter, is not a hand size"] = function()
+  fake("fake", CAT)
+  child.o.columns = 30
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  -- An autocmd that is not nested enters the code window: no WinEnter comes, and Neovim still
+  -- widens it to 'winwidth'.
+  child.lua([[
+    _G.entered = 0
+    vim.api.nvim_create_autocmd("WinEnter", { callback = function() _G.entered = _G.entered + 1 end })
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "DuetTestEnter",
+      callback = function()
+        vim.api.nvim_set_current_win(code)
+      end,
+    })
+    vim.api.nvim_exec_autocmds("User", { pattern = "DuetTestEnter" })
+  ]])
+  eq(
+    child.lua_get("{ _G.entered, vim.api.nvim_get_current_win() == code, vim.api.nvim_win_get_width(code) }"),
+    { 0, true, 20 }
+  )
+  eq(child.lua_get("hand(win) or false"), false)
+  child.o.columns = 200
+  eq(child.lua_get("vim.api.nvim_win_get_width(win)"), 80)
+end
+
+T["layout"]["the buffer of a session duet let go of gets no hand size"] = function()
+  fake("fake", CAT)
+  -- The stop fails to wipe the buffer (as E11 does in the command-line window), so it
+  -- survives its session; the panel shows another buffer meanwhile, so it stays open.
+  child.lua([[
+    local s = T.open()
+    _G.win, _G.buf = s:window(), s.buf
+    vim.api.nvim_win_set_buf(win, vim.api.nvim_create_buf(true, false))
+    local delete = vim.api.nvim_buf_delete
+    vim.api.nvim_buf_delete = function() error("E11: Invalid in command-line window") end
+    T.close({ stop = true })
+    vim.api.nvim_buf_delete = delete
+    vim.api.nvim_win_set_buf(win, buf)
+  ]])
+  eq(child.lua_get("{ #T.list(), T.session_of(buf) or false, vim.w[win].duet_layout }"), { 0, false, "right" })
+  -- A separate call, so WinResized sees the resize.
+  child.lua("vim.api.nvim_win_set_width(win, 50)")
+  eq(child.lua_get("{ hand(win) or false, vim.b[buf].duet_hand or false }"), { false, false })
+end
+
 T["layout"]["a resize by hand after an enlargement is still noticed"] = function()
   fake("fake", CAT)
   child.o.columns = 30
