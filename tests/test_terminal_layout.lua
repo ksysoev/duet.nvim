@@ -43,7 +43,8 @@ T["resize_kind()"] = MiniTest.new_set({
     { "a size other than the recorded one", resize({ recorded = 40, size = 30 }), "hand" },
     { "no recorded size", resize({ size = 30 }), "hand" },
     { "the recorded size", resize({ recorded = 40, size = 40 }), false },
-    { "no room change, for the event", resize({ enlarging = true }), false },
+    { "enlarging, the entered window did not grow, for the event", resize({ enlarging = true }), false },
+    { "nothing changed, for the event", resize({}), false },
   },
 })
 
