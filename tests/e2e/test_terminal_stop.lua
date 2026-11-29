@@ -37,6 +37,34 @@ T["wiping the terminal right after starting it never kills the editor"] = functi
   cycles("vim.cmd('Duet'); vim.cmd('bwipeout!')", 200)
 end
 
+-- A terminal started hidden (duet.terminal.ensure(), a restart while hidden) is in no window,
+-- so duet keeps it in a hidden float until the agent has run exec: wiping it then closes
+-- that float first, and duet waits there as for a shown terminal (#166).
+T["wiping the terminal right after a hidden start never kills the editor"] = function()
+  cycles("vim.cmd('bwipeout! ' .. require('duet.terminal').ensure().buf)", 200)
+end
+
+T["wiping every buffer right after a hidden start never kills the editor"] = function()
+  cycles("require('duet.terminal').ensure(); vim.cmd('silent! %bwipeout!')", 100)
+end
+
+-- The float is never the terminal's window: the terminal is not shown until the user opens
+-- it, and then only in the window duet opens, which sizes it.
+T["a hidden start is shown only once the user opens it"] = function()
+  child.lua([[
+    local s = require("duet.terminal").ensure()
+    _G.before = s:is_visible()
+    vim.cmd("Duet")
+    _G.wins = vim.fn.win_findbuf(s.buf)
+  ]])
+  eq(child.lua_get("_G.before"), false)
+  local s = e.session(child)
+  eq({ s.visible, child.lua_get("_G.wins") }, { true, { s.window } })
+  eq(child.lua_get("vim.fn.win_findbuf(...)", { s.buf }), { s.window })
+  eq(e.job_running(child, s.job), true)
+  eq(e.notes(child), {})
+end
+
 T["hiding the terminal right after starting it keeps the agent running"] = function()
   child.lua("vim.cmd('Duet'); vim.cmd('Duet')")
   eq(child.lua_get("1 + 1"), 2)
