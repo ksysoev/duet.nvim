@@ -419,6 +419,61 @@ T["a cancelled call is forwarded to the provider and gets no response"] = functi
   eq(responses, { text_result(7, "now", false) })
 end
 
+T["the done of a cancelled call does not answer a later call with its id"] = function()
+  local dones = {}
+  local server = new_server({
+    tools = {
+      wait = {
+        tool = { name = "wait" },
+        run = function(args, done)
+          dones[args.n] = done
+        end,
+      },
+    },
+  })
+  local responses = {}
+  local function send(line)
+    table.insert(responses, vim.json.decode(line))
+  end
+  for _, line in ipairs({
+    [[{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"wait","arguments":{"n":"first"}}}]],
+    [[{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":5}}]],
+    [[{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"wait","arguments":{"n":"second"}}}]],
+  }) do
+    server:handle_line(line, send)
+  end
+  dones.first("stale")
+  eq(responses, {})
+  dones.second("fresh")
+  eq(responses, { text_result(5, "fresh", false) })
+end
+
+T["a schema without a type is listed as an object"] = function()
+  local server = new_server({
+    tools = { untyped = { tool = { name = "untyped", input_schema = vim.empty_dict() }, run = function() end } },
+  })
+  local sent = feed(server, { [[{"jsonrpc":"2.0","id":1,"method":"tools/list"}]] })
+  eq(sent[1].result.tools[1].inputSchema, { type = "object", properties = EMPTY })
+end
+
+T["arrays are not objects"] = MiniTest.new_set({
+  parametrize = {
+    {
+      [[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo","arguments":[1,2]}}]],
+      err(1, -32602, "tools/call: arguments must be an object"),
+    },
+    {
+      [[{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"x","arguments":["a"]}}]],
+      err(2, -32602, "prompts/get: arguments must be an object"),
+    },
+    { [[{"jsonrpc":"2.0","id":3,"method":"ping","params":[1]}]], err(3, -32602, "ping: params must be an object") },
+  },
+})
+
+T["arrays are not objects"]["as params or arguments"] = function(line, expected)
+  eq(feed(new_server(), { line }), { expected })
+end
+
 T["a call whose id is pending is rejected"] = function()
   local server = new_server({
     tools = { wait = { tool = { name = "wait" }, run = function() end } },

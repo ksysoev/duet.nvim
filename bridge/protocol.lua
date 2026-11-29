@@ -96,7 +96,7 @@ end
 
 ---@class duet.mcp.Server
 ---@field private opts duet.mcp.ServerOpts
----@field private pending table<string, boolean>  -- tool calls waiting for `done`, by id key
+---@field private pending table<string, table>  -- tool calls waiting for `done`: a token per call, by id key
 local Server = {}
 Server.__index = Server
 M.Server = Server
@@ -154,6 +154,14 @@ end
 ---@return table
 local function result_response(id, result)
   return { jsonrpc = "2.0", id = id, result = result }
+end
+
+---Whether a decoded JSON value is an object: a table that is not a non-empty array (an empty
+---`[]` and `{}` decode the same).
+---@param value any
+---@return boolean
+local function is_object(value)
+  return type(value) == "table" and not (vim.islist(value) and next(value) ~= nil)
 end
 
 ---A JSON object, also when empty (an empty Lua table encodes as `[]`).
@@ -245,6 +253,10 @@ methods["tools/list"] = function(self, id)
   local out = {}
   for _, tool in ipairs(tools) do
     local schema = normalize_schema(tool.input_schema or { type = "object" })
+    -- MCP requires an object schema; clients that validate the list drop it all otherwise.
+    if schema.type == nil then
+      schema.type = "object"
+    end
     if schema.properties == nil then
       schema.properties = vim.empty_dict()
     end
@@ -265,17 +277,19 @@ methods["tools/call"] = function(self, id, params, respond)
   local args = params.arguments
   if args == nil or args == vim.NIL then
     args = {}
-  elseif type(args) ~= "table" then
+  elseif not is_object(args) then
     return error_response(id, M.errors.INVALID_PARAMS, "tools/call: arguments must be an object")
   end
   local key = id_key(id)
   if self.pending[key] then
     return error_response(id, M.errors.INVALID_REQUEST, "tools/call: id " .. tostring(id) .. " is in use")
   end
-  self.pending[key] = true
+  -- A token of its own, so the `done` of a cancelled call cannot answer a later call with its id.
+  local token = {}
+  self.pending[key] = token
 
   local function done(result, err)
-    if not self.pending[key] then
+    if self.pending[key] ~= token then
       return -- answered already, or cancelled
     end
     self.pending[key] = nil
@@ -322,7 +336,7 @@ methods["prompts/get"] = function(self, id, params)
   local args = params.arguments
   if args == nil or args == vim.NIL then
     args = {}
-  elseif type(args) ~= "table" then
+  elseif not is_object(args) then
     return error_response(id, M.errors.INVALID_PARAMS, "prompts/get: arguments must be an object")
   end
   local result, err = protect((self.opts.prompts or NO_PROMPTS).get, params.name, args)
@@ -354,7 +368,9 @@ end
 
 ---Handles one decoded message. Returns the response to a request, or nil for a notification, a
 ---response from the client, or a `tools/call`, whose response goes to `respond` (once, now or later).
----A cancelled `tools/call` gets no response.
+---A cancelled `tools/call` gets no response. A `tools/call` with the id of one still pending gets an
+---error with that id (a client error the spec forbids), and the pending call keeps its own answer.
+---`respond` must not throw: a throw from it inside a tool's `done` would lose the response.
 ---@param msg any a decoded JSON-RPC message
 ---@param respond duet.mcp.Respond gets the response of a `tools/call`
 ---@return table|nil response
@@ -381,12 +397,12 @@ function Server:handle(msg, respond)
   end
   if id == nil then
     local notify = notifications[msg.method]
-    if notify and type(params) == "table" then
+    if notify and is_object(params) then
       notify(self, params)
     end
     return nil -- a notification gets no response, not even an error
   end
-  if type(params) ~= "table" then
+  if not is_object(params) then
     return error_response(id, M.errors.INVALID_PARAMS, msg.method .. ": params must be an object")
   end
   local method = methods[msg.method]
@@ -417,7 +433,7 @@ end
 ---for it to `send` as an encoded line (see `M.encode`), now or, for a `tools/call`, later. A blank
 ---line is skipped; a line that is not JSON gets a parse error.
 ---@param line string one line, without or with its newline
----@param send fun(line: string)
+---@param send fun(line: string) must not throw (see `Server:handle`)
 function Server:handle_line(line, send)
   if line:match("^%s*$") then
     return
