@@ -1109,16 +1109,34 @@ function Session:toggle()
   return win and true, err
 end
 
+---Modes whose buffer-local mappings are taken off a terminal that can't be wiped yet.
+local MAP_MODES = { "n", "x", "s", "o", "i", "c", "t" }
+
+---Take the duet state off a stopped session's buffer that can't be wiped yet: it is no
+---longer the session's terminal (`b:duet_session`) and its keys are unmapped.
+---@param self duet.Session
+local function forget_buffer(self)
+  local buf = self.buf
+  vim.b[buf].duet_session = nil
+  for _, mode in ipairs(MAP_MODES) do
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, mode)) do
+      pcall(vim.api.nvim_buf_del_keymap, buf, mode, map.lhs)
+    end
+  end
+end
+
 ---Stop the agent and wipe its buffer. The run dir is removed. The agent is stopped even
----if the buffer can't be wiped (e.g. E11 in the command-line window).
+---if the buffer can't be wiped (e.g. E11 in the command-line window): the buffer is then
+---no longer the session's terminal, has none of its keys, and is wiped once it can be.
 ---@return boolean|nil ok
----@return string|nil err
+---@return string|nil err the buffer could not be wiped yet
 function Session:stop()
   release(self)
   if vim.api.nvim_buf_is_valid(self.buf) then
     close_windows(self)
-    local ok, err = pcall(vim.api.nvim_buf_delete, self.buf, { force = true })
+    local ok, err = wipe(self.buf)
     if not ok then
+      forget_buffer(self)
       return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
     end
   end
@@ -1130,9 +1148,11 @@ end
 ---move. Reads the adapter and config again. This one is released as the new one is
 ---registered, so a lookup by agent and project finds the new one from then on, while this
 ---one's job is still being stopped. If the new session fails to start, this one is left as
----it was.
+---it was. When this one's buffer can't be wiped yet (see Session:stop()), the new session
+---is returned with that error as a warning.
 ---@return duet.Session|nil session the new session
----@return string|nil err
+---@return string|nil err why the new session did not start, or, with a session, why the
+---  old buffer is not wiped yet
 function Session:restart()
   local agent, err = require("duet.agents").get(self.agent.name)
   if not agent then
@@ -1143,8 +1163,8 @@ function Session:restart()
   if not new then
     return nil, new_err
   end
-  self:stop()
-  return new
+  local _, stop_err = self:stop()
+  return new, stop_err
 end
 
 -- Module API ----------------------------------------------------------------
@@ -1356,7 +1376,8 @@ function M.close(opts)
   return session:hide()
 end
 
----Restart the session, or start one if there is none.
+---Restart the session, or start one if there is none. When the old buffer can't be wiped
+---yet (see Session:stop()), that is shown as a warning.
 ---@param name? string agent name
 ---@return duet.Session|nil
 ---@return string|nil err
@@ -1372,6 +1393,9 @@ function M.restart(name)
   local win, focus_err = new:focus()
   if not win then
     return nil, focus_err
+  end
+  if err then
+    require("duet.util").notify(err, vim.log.levels.WARN)
   end
   return new
 end

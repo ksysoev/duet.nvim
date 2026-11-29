@@ -1060,6 +1060,75 @@ T["session"]["a failed start in the command-line window leaves nothing behind on
   )
 end
 
+-- #121: from the command-line window the buffer can't be wiped (E11): it must not stay a
+-- duet terminal meanwhile.
+T["session"]["a stop in the command-line window forgets the buffer, then wipes it once it is left"] = function()
+  fake("fake", CAT, { "mcp.json" })
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("wincmd p")
+    _G.job = s.job
+  ]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  local info = child.lua([[
+    local maps = 0
+    for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
+      maps = maps + #vim.api.nvim_buf_get_keymap(s.buf, mode)
+    end
+    assert(maps > 0)
+    local ok, err = s:stop()
+    maps = 0
+    for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
+      maps = maps + #vim.api.nvim_buf_get_keymap(s.buf, mode)
+    end
+    return {
+      ok = ok == nil,
+      err = type(err) == "string" and err:match("^terminal: cannot close fake's buffer: .*E11") ~= nil,
+      valid = vim.api.nvim_buf_is_valid(s.buf),
+      var = vim.b[s.buf].duet_session == nil,
+      maps = maps,
+      list = #T.list(),
+      dir = vim.uv.fs_stat(s.run_dir) == nil,
+    }
+  ]])
+  eq(info, { ok = true, err = true, valid = true, var = true, maps = 0, list = 0, dir = true })
+  child.type_keys("<C-c>")
+  eq(child.fn.getcmdwintype(), "")
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
+  eq(child.lua_get("{ list = #T.list(), stopped = wait(function() return not running(_G.job) end) }"), {
+    list = 0,
+    stopped = true,
+  })
+end
+
+T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it later"] = function()
+  fake("fake", CAT)
+  -- Wiping the old buffer fails on purpose, as from the command-line window (E11), where
+  -- the new session could not take the window.
+  local info = child.lua([[
+    local old = assert(T.open())
+    local delete = vim.api.nvim_buf_delete
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == old.buf then error("E11: Invalid in command-line window") end
+      return delete(buf, opts)
+    end
+    local new, err = T.restart()
+    vim.api.nvim_buf_delete = delete
+    _G.old = old
+    return {
+      new = new ~= nil and new ~= old and new:is_running(),
+      err = err,
+      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: cannot close fake's buffer: .*E11") ~= nil } end, _G.notes),
+      var = vim.b[old.buf].duet_session == nil,
+      list = #T.list() == 1 and T.list()[1] == new,
+    }
+  ]])
+  eq(info, { new = true, notes = { { vim.log.levels.WARN, true } }, var = true, list = true })
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
+end
+
 T["session"]["stop returns an error instead of throwing"] = function()
   fake("fake", CAT)
   -- Deleting a buffer can fail (e.g. E11 from the command-line window on Neovim 0.12; the

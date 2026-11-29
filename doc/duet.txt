@@ -354,7 +354,10 @@ review ~
 
 :Duet restart [{agent}]                                       *:Duet-restart*
     Stop the agent and start it again, in the same window if it is shown.
-    Starts it if it is not running.
+    Starts it if it is not running. If the old terminal buffer can't be
+    wiped yet (e.g. from the command-line window), duet warns, takes its
+    keys and `b:duet_session` off it, and wipes it once it can. The same
+    goes for `:Duet! close`, which then shows the error.
 
 :[range]Duet send {text}                                          *:Duet-send*
 :[range]Duet! send {text}
