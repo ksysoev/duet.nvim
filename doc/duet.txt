@@ -682,6 +682,9 @@ session:read()
     |duet-agents-adapter|). Returns the state, `{ ready, input?, reason? }`,
     or `nil` and an error message if the agent is gone or the adapter
     failed. An adapter without any of them is ready whenever the agent runs.
+    When a deprecated `read_input` fails, the state has `input_err`, the
+    error message, and no `input`: `input` is `nil` then not because no box
+    is on screen.
 
                                                      *duet-session-when_ready*
 session:when_ready({timeout_ms}, {cb} [, {opts}])

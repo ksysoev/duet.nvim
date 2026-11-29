@@ -1271,12 +1271,26 @@ end
 ---What the agent's input box holds now, as the adapter reads it from the terminal's screen
 ---(see Session:read): nil if no input box is on screen, or if the adapter can't read it (see
 ---duet.agents.reads_input), the agent is gone, or the adapter failed (`err` tells which of
----the last two).
+---the last two). With the deprecated `read_input` (and no `read_screen`), only `read_input`
+---runs, on one snapshot: a failing `is_ready` doesn't keep the box from being read.
 ---@return string|nil input
 ---@return string|nil err
 function Session:input()
-  if not require("duet.agents").reads_input(self.agent) then
+  local agent = self.agent
+  if not require("duet.agents").reads_input(agent) then
     return nil
+  end
+  if not agent.read_screen then
+    local gone_err = gone(self)
+    if gone_err then
+      return nil, gone_err
+    end
+    local lines = require("duet.terminal.screen").snapshot(self).lines
+    local ok, result = pcall(agent.read_input, agent, lines)
+    if not ok then
+      return nil, ("terminal: %s read_input failed: %s"):format(agent.name, result)
+    end
+    return type(result) == "string" and result or nil
   end
   local state, err = self:read()
   if not state then

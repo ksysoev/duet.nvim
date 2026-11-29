@@ -117,6 +117,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
 ---@field input? string                 -- input box as shown; send waits for it to change. nil: can't read it
 ---@field reason? string                -- why not ready, logged when a wait times out
+---@field input_err? string             -- set by the core only (session:read()): a deprecated read_input failed
 
 ---@class duet.LaunchSpec              -- built by the core
 ---@field cwd string

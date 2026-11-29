@@ -170,8 +170,9 @@ function M.reads_input(agent)
   return agent.read_screen ~= nil or agent.read_input ~= nil
 end
 
----Read the agent's state from its terminal's screen with one adapter call: `read_screen`, or
----for an adapter without it the deprecated `is_ready` (ready if it has none) and `read_input`.
+---Read the agent's state from its terminal's screen: one `read_screen` call, or for an
+---adapter without it the deprecated `is_ready` (ready if it has none) and `read_input`, on the
+---same lines.
 ---The result is normalised: `ready` is a boolean, `input` and `reason` strings or nil.
 ---@param agent duet.Agent
 ---@param lines string[] the terminal's screen (see duet.terminal.screen)

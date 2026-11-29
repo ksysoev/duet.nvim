@@ -916,8 +916,8 @@ end
 T["ready lines"] = MiniTest.new_set()
 
 -- Start an agent that prints "TOP", 80 more lines and "END", with an adapter whose
--- is_ready and read_input look for "TOP"; is_ready records how many lines it got, in _G.got
--- (once per read of the screen: the core calls both on each read).
+-- is_ready and read_input look for "TOP"; read_input records how many lines it got, in _G.got
+-- (once per read of the screen: the core calls it on each read, is_ready only on some).
 -- `opts` go to Session.new(); with `rows`, the terminal opens in a split that tall. `script`
 -- replaces what the agent prints before "END".
 -- The agent prints only once Session.new() has returned: Neovim 0.11 drops the rows that
@@ -937,10 +937,10 @@ local function tall_output(opts, rows, script)
       name = "tall",
       cmd = { "sh", "-c", "read go; printf '\\033[2J\\033[H'; " .. script .. "; echo END; exec cat" },
       is_ready = function(_, lines)
-        table.insert(_G.got, #lines)
         return top(lines) ~= nil
       end,
       read_input = function(_, lines)
+        table.insert(_G.got, #lines)
         return top(lines)
       end,
     })
@@ -1262,6 +1262,16 @@ T["readiness"]["a legacy read_input that fails leaves the state"] = function()
   eq(got[1].ready, true)
   eq(got[1].input_err:match("^terminal: screen read_input failed: .*boom$") ~= nil, true)
   eq(got[2], vim.NIL)
+end
+
+T["readiness"]["input() reads a legacy box when is_ready fails"] = function()
+  ready_agent([[
+    return {
+      is_ready = function() error("boom") end,
+      read_input = function() return "> box" end,
+    }
+  ]])
+  eq(child.lua_get("{ s:input(), _G.ttys }"), { "> box", 1 })
 end
 
 T["readiness"]["a timeout logs the adapter's last reason"] = function()

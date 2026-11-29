@@ -248,12 +248,14 @@ local function process(session)
       end
       return state and state.input
     end
-    ---The input box now, or nil (see box_of).
+    ---The input box now, as Session:input reads it: with a deprecated `read_input`, only it
+    ---runs, so a failing `is_ready` doesn't stop the waits on the box.
     local function input()
       if not reading then
         return nil
       end
-      return box_of(session:read())
+      local box, input_err = session:input()
+      return box_of({ ready = true, input = box }, input_err)
     end
     ---Whether `box` shows the text: it has changed since `from`, and holds the text when
     ---it has a probe.
