@@ -505,9 +505,17 @@ T["redact()"]["%s"] = function(_, argv, want)
   eq(launch().redact(argv), want)
 end
 
-T["options()"]["the built-in prompt is shown whole by redact()"] = function()
+T["options()"]["the built-in prompt is not redacted by redact(), only cut"] = function()
   local prompt = options().system_prompt
-  eq(launch().redact({ "--append-system-prompt", prompt }), { "--append-system-prompt", prompt })
+  -- Longer than a shown word: cut, with its start as it is.
+  local shown = launch().redact({ "--append-system-prompt", prompt })
+  eq(shown[1], "--append-system-prompt")
+  eq(shown[2]:match("^(.-)… %((%d+) bytes%)$") ~= nil, true)
+  eq(vim.startswith(prompt, (shown[2]:match("^(.-)… "))), true)
+  eq(tonumber(shown[2]:match("(%d+) bytes")), #prompt)
+  -- No word of it looks secret.
+  local words = vim.split(prompt, "%s+")
+  eq(launch().redact(words), words)
 end
 
 T["options()"]["the bridge gets the level duet.log writes at, not $DUET_LOG_LEVEL set later"] = function()

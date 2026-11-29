@@ -1,0 +1,330 @@
+-- Integration tests of the built-in tools open_file and get_context (issue #14), through the
+-- broker (submit, then poll) in a child Neovim, with no agent on the other end: a fake agent
+-- (`cat`) runs in the terminal so the calls come from a real session. Also the pieces they
+-- rest on: the tab's last code window (duet.util) and the last selection (duet.context).
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+-- In the child: a project with files, a session of the fake agent, and `_G.call(tool, args)`,
+-- which submits from that session and waits for the result.
+local PRELUDE = [[
+  local project = ...
+  vim.fn.mkdir(project .. "/lua", "p")
+  local lines = {}
+  for i = 1, 10 do
+    lines[i] = "line " .. i
+  end
+  vim.fn.writefile(lines, project .. "/a.lua")
+  vim.fn.writefile({ "local b = 1", "return b" }, project .. "/lua/b.lua")
+  vim.cmd.cd(project)
+  _G.project = vim.fs.normalize(vim.uv.fs_realpath(project))
+  h.fake_agent({ script = "cat" })
+  require("duet").setup({ agent = "fake" })
+  _G.call = function(tool, args, session_id)
+    local broker = require("duet.broker")
+    local id = assert(broker.submit(session_id or (_G.s and _G.s.id) or "none", tool, args or vim.NIL))
+    local poll
+    assert(_G.wait(function()
+      poll = broker.poll(id)
+      return poll.state ~= "pending"
+    end))
+    return poll
+  end
+  -- The window and buffer of a file, by its name relative to the project.
+  _G.win_of = function(rel)
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local name = vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win))
+      if name == vim.fs.joinpath(_G.project, rel) then
+        return win
+      end
+    end
+  end
+]]
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua(PRELUDE, { child.home .. "/project" })
+    end,
+    post_case = child.stop,
+  },
+})
+
+---Wait until the child is in `mode`. Terminal mode starts once a call into the child has
+---returned, so the wait is done from here.
+---@param mode string
+---@return boolean
+local function wait_mode(mode)
+  return h.wait(function()
+    return child.api.nvim_get_mode().mode == mode
+  end)
+end
+
+---Edit `rel` in the first window (`false`: keep the current file), then open the agent's
+---terminal (focused, Terminal mode).
+---@param rel? string|false
+local function edit_then_open(rel)
+  child.lua(
+    [[
+    if ... then
+      vim.cmd.edit(...)
+    end
+    _G.code = vim.api.nvim_get_current_win()
+    _G.s = assert(require("duet.terminal").open())
+  ]],
+    { rel == nil and "lua/b.lua" or rel }
+  )
+  eq(wait_mode("t"), true)
+end
+
+-- open_file -----------------------------------------------------------------
+
+T["open_file"] = MiniTest.new_set()
+
+T["open_file"]["opens an existing file with the cursor on the line; focus stays in the terminal"] = function()
+  edit_then_open()
+  local got = child.lua([[
+    local poll = _G.call("open_file", { path = "a.lua", line = 4 })
+    local win = _G.win_of("a.lua")
+    return {
+      poll = poll,
+      cursor = win and vim.api.nvim_win_get_cursor(win),
+      in_terminal = vim.api.nvim_get_current_win() == _G.s:window(),
+    }
+  ]])
+  eq(got.poll, { state = "done", result = "opened a.lua:4" })
+  eq(got.cursor, { 4, 0 })
+  eq(got.in_terminal, true)
+  eq(wait_mode("t"), true)
+end
+
+T["open_file"]["a missing file is an error result"] = function()
+  edit_then_open()
+  local poll = child.lua_get([[_G.call("open_file", { path = "nope.lua", line = 1 })]])
+  eq(poll.state, "error")
+  eq(poll.result, "open_file: no such file: " .. child.lua_get("_G.project") .. "/nope.lua")
+end
+
+T["open_file"]["results"] = MiniTest.new_set({
+  parametrize = {
+    { "no line", { path = "a.lua" }, "opened a.lua" },
+    { "a range", { path = "a.lua", line = 2, end_line = 5 }, "opened a.lua:2-5" },
+    { "a range past the end is clamped", { path = "a.lua", line = 9, end_line = 50 }, "opened a.lua:9-10" },
+    { "a line past the end is clamped", { path = "a.lua", line = 50 }, "opened a.lua:10" },
+    { "relative to the session's root", { path = "lua/b.lua", line = 2 }, "opened lua/b.lua:2" },
+    { "./ and .. are resolved", { path = "./lua/../a.lua", line = 1 }, "opened a.lua:1" },
+  },
+})
+
+T["open_file"]["results"]["%s"] = function(_, args, want)
+  edit_then_open("a.lua")
+  eq(child.lua_get("_G.call('open_file', ...)", { args }), { state = "done", result = want })
+end
+
+T["open_file"]["an absolute path, in the project or outside it"] = function()
+  edit_then_open()
+  local got = child.lua([[
+    local outside = vim.fn.tempname() .. ".txt"
+    vim.fn.writefile({ "x", "y" }, outside)
+    outside = vim.fs.normalize(vim.uv.fs_realpath(outside))
+    return {
+      inside = _G.call("open_file", { path = _G.project .. "/a.lua", line = 3 }),
+      outside = _G.call("open_file", { path = outside, line = 2 }),
+      path = outside,
+    }
+  ]])
+  eq(got.inside, { state = "done", result = "opened a.lua:3" })
+  eq(got.outside, { state = "done", result = "opened " .. got.path .. ":2 (outside the project)" })
+end
+
+T["open_file"]["errors"] = MiniTest.new_set({
+  parametrize = {
+    { "no path", {}, "open_file: path must be a non-empty string" },
+    { "an empty path", { path = "" }, "open_file: path must be a non-empty string" },
+    { "line 0", { path = "a.lua", line = 0 }, "open_file: line must be an integer of at least 1" },
+    { "a string line", { path = "a.lua", line = "3" }, "open_file: line must be an integer of at least 1" },
+    { "a fractional line", { path = "a.lua", line = 1.5 }, "open_file: line must be an integer of at least 1" },
+    { "end_line without line", { path = "a.lua", end_line = 3 }, "open_file: end_line needs line" },
+    { "end_line before line", { path = "a.lua", line = 5, end_line = 3 }, "open_file: end_line 3 is before line 5" },
+    { "a non-boolean focus", { path = "a.lua", focus = "yes" }, "open_file: focus must be a boolean" },
+    { "a directory", { path = "lua" }, "open_file: %s/lua is a directory, not a file" },
+  },
+})
+
+T["open_file"]["errors"]["%s"] = function(_, args, want)
+  edit_then_open()
+  local poll = child.lua_get("_G.call('open_file', ...)", { args })
+  eq(poll, { state = "error", result = want:format(child.lua_get("_G.project")) })
+end
+
+T["open_file"]["focus = true moves the focus to the file"] = function()
+  edit_then_open()
+  local got = child.lua([[
+    local poll = _G.call("open_file", { path = "a.lua", line = 2, focus = true })
+    return { poll = poll, current = vim.api.nvim_get_current_win() == _G.win_of("a.lua") }
+  ]])
+  eq(got, { poll = { state = "done", result = "opened a.lua:2" }, current = true })
+end
+
+---The open_file highlights in the buffer of `a.lua`: `{ first row, end row, group }` each
+---(rows 0-based, the end one exclusive).
+---@return table[]
+local function highlights()
+  return child.lua([[
+    local buf = vim.fn.bufnr(_G.project .. "/a.lua")
+    local ns = vim.api.nvim_create_namespace("duet.open_file")
+    return vim.tbl_map(function(mark)
+      return { mark[2], mark[4].end_row, mark[4].hl_group }
+    end, vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true }))
+  ]])
+end
+
+---Wait until no open_file highlight is left.
+---@return boolean
+local function wait_cleared()
+  return h.wait(function()
+    return #highlights() == 0
+  end)
+end
+
+T["open_file"]["highlights the range, one at a time, until the timeout"] = function()
+  edit_then_open()
+  child.lua([[require("duet.tools.open_file").highlight_ms = 300]])
+  child.lua([[_G.call("open_file", { path = "a.lua", line = 2, end_line = 4 })]])
+  eq(highlights(), { { 1, 4, "DuetOpenRange" } })
+  -- A new call replaces it; the last line is highlighted too.
+  child.lua([[_G.call("open_file", { path = "a.lua", line = 10 })]])
+  eq(highlights(), { { 9, 10, "DuetOpenRange" } })
+  eq(wait_cleared(), true)
+  -- No line: nothing to highlight.
+  child.lua([[_G.call("open_file", { path = "a.lua" })]])
+  eq(highlights(), {})
+end
+
+T["open_file"]["the highlight goes when the cursor moves in the window, not when it is entered"] = function()
+  edit_then_open()
+  child.lua([[_G.call("open_file", { path = "a.lua", line = 3, end_line = 5 })]])
+  eq(wait_mode("t"), true)
+  child.lua([[vim.api.nvim_set_current_win(_G.win_of("a.lua"))]])
+  eq(wait_mode("n"), true)
+  -- CursorMoved of the enter has fired by now.
+  child.type_keys("<Esc>")
+  eq(highlights(), { { 2, 5, "DuetOpenRange" } })
+  child.type_keys("j")
+  eq(wait_cleared(), true)
+end
+
+-- get_context ---------------------------------------------------------------
+
+T["get_context"] = MiniTest.new_set()
+
+T["get_context"]["the selection made before focusing the terminal, the cursor line and diagnostics"] = function()
+  child.lua([[
+    vim.cmd.edit("a.lua")
+    local ns = vim.api.nvim_create_namespace("test")
+    vim.diagnostic.set(ns, 0, { { lnum = 4, col = 0, severity = vim.diagnostic.severity.ERROR, message = "bad" } })
+  ]])
+  -- Select lines 2 and 3, leave visual mode, move on, then open the terminal.
+  child.type_keys("2G", "V", "j", "<Esc>", "6G")
+  edit_then_open(false)
+  local poll = child.lua_get([[_G.call("get_context")]])
+  eq(poll, {
+    state = "done",
+    result = table.concat({
+      "this: a.lua:L6",
+      "selection:\na.lua:L2-L3\n```lua\nline 2\nline 3\n```",
+      "diagnostics:\na.lua:5: [ERROR] bad",
+    }, "\n\n"),
+  })
+end
+
+T["get_context"]["include picks the sections; an unknown name is an error"] = function()
+  edit_then_open("lua/b.lua")
+  eq(
+    child.lua_get([[_G.call("get_context", { include = { "file", "selection" } })]]),
+    { state = "done", result = "file: lua/b.lua\n\nselection: (none)" }
+  )
+  local poll = child.lua_get([[_G.call("get_context", { include = { "this", "nope" } })]])
+  eq(poll.state, "error")
+  eq(poll.result:find("get_context: unknown include 'nope' (known: buffers, ", 1, true) ~= nil, true)
+  eq(
+    child.lua_get([[_G.call("get_context", { include = "this" })]]),
+    { state = "error", result = "get_context: include must be a non-empty list of names" }
+  )
+end
+
+T["get_context"]["no code window: says so"] = function()
+  child.lua([[
+    vim.cmd("tabnew")
+    vim.bo.buftype = "nofile"
+  ]])
+  eq(child.lua_get([[_G.call("get_context")]]), { state = "done", result = "No file is open in the editor." })
+end
+
+-- The pieces ----------------------------------------------------------------
+
+T["code_window() prefers the tab's last code window to the previous one"] = function()
+  -- Windows: c.lua (first in the tab), a.lua, then help; the user goes a.lua → help → terminal.
+  local got = child.lua([[
+    vim.cmd.edit("lua/b.lua")
+    local first = vim.api.nvim_get_current_win()
+    vim.cmd("vsplit a.lua")
+    local a = vim.api.nvim_get_current_win()
+    -- The session starts here, so tracking starts with a.lua current.
+    _G.s = assert(require("duet.terminal").ensure())
+    vim.cmd("help")
+    local help = vim.api.nvim_get_current_win()
+    assert(_G.s:show())
+    vim.api.nvim_set_current_win(_G.s:window())
+    local util = require("duet.util")
+    return {
+      prev_is_help = vim.fn.win_getid(vim.fn.winnr("#")) == help,
+      found = util.code_window() == a,
+      not_first = a ~= first,
+      editor = require("duet.context").editor().win == a,
+    }
+  ]])
+  eq(got, { prev_is_help = true, found = true, not_first = true, editor = true })
+end
+
+T["last_selection()"] = MiniTest.new_set({
+  parametrize = {
+    { "none yet", {}, vim.NIL },
+    { "line-wise", { "2G", "V", "j", "<Esc>" }, { start_line = 2, end_line = 3, mode = "line" } },
+    {
+      "character-wise",
+      { "2G", "3|", "v", "j", "<Esc>" },
+      { start_line = 2, end_line = 3, mode = "char", start_col = 3, end_col = 3 },
+    },
+    {
+      "block-wise",
+      { "2G", "2|", "<C-v>", "j", "l", "<Esc>" },
+      { start_line = 2, end_line = 3, mode = "block", start_col = 2, end_col = 3 },
+    },
+    {
+      "a block made with $ ends at its last line's end",
+      { "2G", "2|", "<C-v>", "j", "$", "<Esc>" },
+      { start_line = 2, end_line = 3, mode = "block", start_col = 2, end_col = 6 },
+    },
+    {
+      "lines deleted since are dropped",
+      { "8G", "V", "2j", "<Esc>", ":9,$d<CR>" },
+      { start_line = 8, end_line = 8, mode = "line" },
+    },
+  },
+})
+
+T["last_selection()"]["%s"] = function(_, keys, want)
+  child.lua([[vim.cmd.edit("a.lua")]])
+  if #keys > 0 then
+    child.type_keys(unpack(keys))
+  end
+  eq(child.lua_get([[require("duet.context").last_selection(0)]]), want)
+end
+
+return T

@@ -1,0 +1,131 @@
+-- Acceptance tests of the tools open_file and get_context (issue #14), through the real bridge
+-- (`nvim -l bridge/mcp.lua`) started for the session, as the agent does: the case is the
+-- agent and writes MCP requests to the bridge. The user edits a file, selects lines and runs
+-- `:Duet`; the agent reads the selection with get_context and shows the user another file
+-- with open_file, while the focus stays in the agent's terminal.
+--
+-- Criterion 3 (Claude Code calls open_file when asked to "open the function that handles X")
+-- needs the real CLI: see "Manual E2E" in the PR.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local eq = MiniTest.expect.equality
+
+---@type duet.e2e.Bridge|nil
+local current
+
+local T, child = e.new_set({
+  hooks = {
+    post_case = function()
+      if current then
+        local bridge = current
+        current = nil
+        bridge:assert_clean()
+      end
+    end,
+  },
+})
+
+---Run `:Duet` and wait for the agent, in Terminal mode; then start the bridge for its
+---session and initialize it.
+---@return duet.e2e.Bridge
+local function open_and_connect()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  e.wait_for_mode(child, "t")
+  current = e.start_bridge(child, { session = e.session(child).id })
+  current:initialize()
+  return current
+end
+
+local next_id = 10
+
+---Call `tool` through the bridge and return `{ text, is_error }`.
+---@param bridge duet.e2e.Bridge
+---@param tool string
+---@param args? table
+---@return table
+local function call(bridge, tool, args)
+  next_id = next_id + 1
+  bridge:request(next_id, "tools/call", { name = tool, arguments = args or vim.empty_dict() })
+  local response = bridge:wait_response(next_id)
+  assert(response.result, "not a result: " .. vim.inspect(response))
+  return { response.result.content[1].text, response.result.isError }
+end
+
+-- Criteria 2 and 7
+T["get_context returns the selection made before :Duet focused the terminal"] = function()
+  e.edit(child, "src/main.lua", e.numbered(20))
+  e.type(child, "5G", "V", "2j", "<Esc>", "12G")
+  local bridge = open_and_connect()
+
+  bridge:request(1, "tools/list")
+  local tools = {}
+  for _, tool in ipairs(bridge:wait_response(1).result.tools) do
+    tools[tool.name] = tool
+  end
+  eq(tools.open_file.inputSchema.required, { "path" })
+  eq(tools.get_context.inputSchema.properties.include.type, "array")
+
+  eq(call(bridge, "get_context"), {
+    table.concat({
+      "this: src/main.lua:L12",
+      "selection:\nsrc/main.lua:L5-L7\n```lua\nline 5\nline 6\nline 7\n```",
+      "diagnostics: (none)",
+    }, "\n\n"),
+    false,
+  })
+  eq(call(bridge, "get_context", { include = { "selection" } })[1]:find("line 6", 1, true) ~= nil, true)
+  -- The user stays in the agent's terminal.
+  eq(e.where(child).terminal, true)
+  e.wait_for_mode(child, "t")
+end
+
+-- Criteria 1, 4 and 5
+T["open_file shows the file at the line, highlighted, and the focus stays in the terminal"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  e.write_file(child, "lib/util.lua", e.numbered(30))
+  local bridge = open_and_connect()
+
+  eq(call(bridge, "open_file", { path = "lib/util.lua", line = 12, end_line = 14 }), {
+    "opened lib/util.lua:12-14",
+    false,
+  })
+  local shown = child.lua(
+    [[
+    local buf = vim.fn.bufnr(...)
+    local win = vim.fn.win_findbuf(buf)[1]
+    local ns = vim.api.nvim_create_namespace("duet.open_file")
+    local marks = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })
+    return {
+      cursor = win and vim.api.nvim_win_get_cursor(win),
+      highlight = marks[1] and { marks[1][2], marks[1][4].end_row },
+    }
+  ]],
+    { vim.fs.joinpath(child.project, "lib/util.lua") }
+  )
+  eq(shown, { cursor = { 12, 0 }, highlight = { 11, 14 } })
+  eq(e.where(child).terminal, true)
+  e.wait_for_mode(child, "t")
+
+  -- A missing file is an error result, and nothing moves.
+  local missing = call(bridge, "open_file", { path = "lib/nope.lua", line = 1 })
+  eq(missing, { "open_file: no such file: " .. vim.fs.joinpath(child.project, "lib/nope.lua"), true })
+  eq(e.where(child).terminal, true)
+end
+
+-- Criterion 5
+T["open_file with focus = true moves the focus to the file"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  e.write_file(child, "lib/util.lua", e.numbered(30))
+  local bridge = open_and_connect()
+
+  eq(call(bridge, "open_file", { path = "lib/util.lua", line = 20, focus = true }), {
+    "opened lib/util.lua:20",
+    false,
+  })
+  local where = e.where(child)
+  eq({ where.name, where.line, where.terminal }, { vim.fs.joinpath(child.project, "lib/util.lua"), 20, false })
+end
+
+return T

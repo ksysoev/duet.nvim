@@ -1,0 +1,80 @@
+---@brief The `get_context` MCP tool: the agent reads what the user is looking at in the editor,
+--- through the context providers of |duet-context|: the code window's file and cursor, the
+--- selection (the last one when visual mode has ended) and its diagnostics. See |duet-tools|.
+
+local M = {}
+
+-- What a call without `include` returns.
+M.DEFAULT_INCLUDE = { "this", "selection", "diagnostics" }
+
+---The providers to run: `include` checked against the known names.
+---@param include any
+---@return string[]|nil names
+---@return string|nil err
+local function names_of(include)
+  if include == nil or include == vim.NIL then
+    return M.DEFAULT_INCLUDE
+  end
+  if type(include) ~= "table" or not vim.islist(include) or #include == 0 then
+    return nil, "get_context: include must be a non-empty list of names"
+  end
+  local context = require("duet.context")
+  local known = context.names()
+  for _, name in ipairs(include) do
+    if not vim.tbl_contains(known, name) then
+      return nil, ("get_context: unknown include '%s' (known: %s)"):format(tostring(name), table.concat(known, ", "))
+    end
+  end
+  return include
+end
+
+---One section of the result: `name: text`, with block text on lines of its own.
+---@param name string
+---@param result duet.ContextResult|nil
+---@param err string|nil
+---@return string
+local function section(name, result, err)
+  if err then
+    return ("%s: (failed: %s)"):format(name, (err:gsub("^context: ", "")))
+  elseif not result then
+    return ("%s: (none)"):format(name)
+  elseif result.block or result.text:find("\n", 1, true) then
+    return ("%s:\n%s"):format(name, result.text)
+  end
+  return ("%s: %s"):format(name, result.text)
+end
+
+---Run `get_context`: one section per name in `include`, separated by blank lines. The
+---code window is the one |duet.context.editor()| takes. `selection` is the live selection
+---when the code window is in visual mode, else the last one made in its buffer
+---(|duet.context.last_selection()|); the other providers see the live selection only, so
+---`this` is the cursor line once visual mode has ended. References are in duet's own
+---`path:L10-L20` format, relative to the session's root.
+---@param args table `{ include? }`
+---@param req duet.broker.Request
+---@return string|nil text
+---@return string|nil err
+function M.call(args, req)
+  local names, err = names_of((args or {}).include)
+  if not names then
+    return nil, err
+  end
+  local context = require("duet.context")
+  local terminal = require("duet.terminal")
+  local session = req and req.session_id and terminal.get(req.session_id)
+  local root = session and session.root or terminal.root()
+  local state = context.editor()
+  if not require("duet.util").is_code(state.buf) then
+    return "No file is open in the editor."
+  end
+  ---@type duet.Context
+  local ctx = { buf = state.buf, win = state.win, cursor = state.cursor, cwd = root, range = state.range }
+  local with_last = vim.tbl_extend("force", ctx, { range = state.range or context.last_selection(state.buf) })
+  local sections = {}
+  for _, name in ipairs(names) do
+    sections[#sections + 1] = section(name, context.get(name, name == "selection" and with_last or ctx))
+  end
+  return table.concat(sections, "\n\n")
+end
+
+return M

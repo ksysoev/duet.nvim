@@ -616,6 +616,19 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     without a range. A call from visual or Select mode takes the
     selection, unless {opts} gives a range (`range`, `line1`, `line2`).
     It knows nothing of sessions or agents.
+    The code window: the current window when it shows code, else the
+    last window in the tab that showed code (tracked once a session has
+    started, so a help or quickfix window entered on the way to the
+    terminal does not hide it), else the previous window, else the first
+    one in the tab that shows code.
+
+require("duet.context").last_selection({buf})
+                                            *duet.context.last_selection()*
+    The last selection made in buffer {buf} once Visual mode has ended,
+    as a range (|duet-context-ctx|), from its |'<| and |'>| marks and its
+    |visualmode()|; `nil` when none was made. It may be old. Lines deleted
+    since are left out. The marks do not keep a `$`: a block made with it
+    ends at its last line's end.
 
 require("duet.context").get({name}, {ctx})            *duet.context.get()*
     Run the provider of `{name}` with context {ctx}. Returns its result
@@ -832,7 +845,48 @@ The tools ~
                                                               *duet-tools*
   `duet_ping`  Check that the agent reaches the editor: returns
                "pong (Neovim <version>)". Ask the agent to call it.
-More tools come with upcoming features. Add your own with
+
+                                                     *duet-tools-open_file*
+  `open_file`  Show the user a file, or lines of it. Arguments:
+               - `path` (required): relative to the session's project root
+                 (|duet-terminal|), absolute, or `~/…`. A file outside the
+                 project opens too, and the result says so.
+               - `line`, `end_line` (optional): 1-based, clamped to the
+                 file. `end_line` needs `line` and is at least `line`.
+               - `focus` (optional): `true` moves the focus to the file.
+                 By default it goes back to the window you were in (the
+                 agent's terminal, in |Terminal-mode| again if you were in
+                 it). When the terminal floats it is hidden so the file is
+                 not behind it, and the focus stays on the file.
+               The file opens in a code window, as a link does
+               (|duet-links|), with the cursor on `line`. `line` to
+               `end_line` is highlighted with |hl-DuetOpenRange| until the
+               cursor moves in that window, or for 5 seconds; a new call
+               replaces it. Returns e.g. "opened src/main.lua:10-20" (the
+               lines as clamped), with "(outside the project)" and the
+               absolute path for a file outside it. Errors: "no such
+               file", a directory, bad arguments.
+
+                                                   *duet-tools-get_context*
+  `get_context` Read what you are looking at: one section per name in
+               `include`, separated by a blank line, such as
+               "this: src/main.lua:L42", or "selection:" with the lines
+               below it, or "(none)". `include` is a list of placeholder
+               names (|duet-context-providers|, without braces); by
+               default `this`, `selection` and `diagnostics`. The code
+               window is the one |duet.context.editor()| takes: the tab's
+               last code window when the terminal is focused. `selection`
+               is the live selection when that window is in Visual mode,
+               else the last one made in its buffer
+               (|duet.context.last_selection()|), which may be old; the
+               other names use the cursor line. References are in duet's
+               own `path:L10-L20` format, relative to the project root.
+               With no code window in the tab, it returns "No file is open
+               in the editor.".
+
+Both are described in duet's built-in system prompt, so the agent calls
+them when it points you at code, or when you say "this" or "the
+selection". More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 
                                          *duet.launch.register_system_prompt()*
@@ -1321,6 +1375,10 @@ DuetLink          Links underlined with |duet-config-links-highlight|.
                                                             *hl-DuetLinkFlash*
 DuetLinkFlash     The line or range briefly highlighted when a link opens.
                   Linked to |hl-IncSearch|.
+                                                           *hl-DuetOpenRange*
+DuetOpenRange     The lines the agent opened with `open_file`
+                  (|duet-tools-open_file|), until the cursor moves there.
+                  Linked to |hl-Visual|.
 
 Lua API ~
                                                           *duet.links.parse()*

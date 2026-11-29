@@ -604,4 +604,65 @@ M.register_tool({
   end,
 })
 
+M.register_tool({
+  name = "open_file",
+  title = "Open a file in the editor",
+  description = "Show the user a file, or lines of it, in their Neovim editor. Call it when you point the "
+    .. 'user at code ("the bug is here", "this is the function that handles X") so they see it '
+    .. "without searching. The file opens in their code window with the cursor on `line`; "
+    .. "`line`..`end_line` is highlighted for a few seconds. The user's focus stays where it was "
+    .. "(e.g. in this terminal) unless `focus` is true. `path` is relative to the project root, "
+    .. "or absolute (a file outside the project opens too). Returns what was opened, e.g. "
+    .. '"opened src/main.lua:10-20" (the lines clamped to the file), or an error for a missing '
+    .. "file or a directory.",
+  input_schema = {
+    type = "object",
+    properties = {
+      path = { type = "string", description = "The file: relative to the project root, or absolute." },
+      line = { type = "integer", minimum = 1, description = "1-based line to put the cursor on." },
+      end_line = {
+        type = "integer",
+        minimum = 1,
+        description = "Last line of the range to highlight (at least `line`; needs `line`).",
+      },
+      focus = {
+        type = "boolean",
+        description = "Move the user's focus to the file. Default false: only when they asked to go there.",
+      },
+    },
+    required = { "path" },
+  },
+  handler = function(args, req)
+    return require("duet.tools.open_file").call(args, req)
+  end,
+})
+
+M.register_tool({
+  name = "get_context",
+  title = "Read the editor's context",
+  description = "Read what the user is looking at in their Neovim editor: the file and cursor line of their "
+    .. "code window, their selection and its file's diagnostics. Call it when the user refers to "
+    .. 'the editor without details ("this", "here", "this function", "the selection", "fix '
+    .. 'this error"). The selection is the one shown now, else the last one they made in that file, '
+    .. "which may be old: check it fits what they ask. Returns one section per `include` name, "
+    .. 'e.g. "this: src/main.lua:L42", "selection:" with a path:L10-L20 line and a code block, '
+    .. '"diagnostics:" with one line each; "(none)" when a section is empty. Paths are relative '
+    .. "to the project root.",
+  input_schema = {
+    type = "object",
+    properties = {
+      include = {
+        type = "array",
+        items = { type = "string" },
+        description = 'What to read (default ["this", "selection", "diagnostics"]): this (file '
+          .. "and cursor line), file, selection, diagnostics (the file's), diagnostics_all (every "
+          .. "buffer's), quickfix, buffers (the open files).",
+      },
+    },
+  },
+  handler = function(args, req)
+    return require("duet.tools.get_context").call(args, req)
+  end,
+})
+
 return M
