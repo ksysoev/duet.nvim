@@ -88,7 +88,7 @@ local function module_map_gaps()
     if not indent then
       indent, paths = line:match("^(%s*)(.-)%s*$")
     end
-    local planned = line:find("%-%- planned") ~= nil
+    local planned = line:find("%-%- planned %(") ~= nil
     for path in paths:gmatch("%S+") do
       local full = (indent == "" and "" or base) .. path
       if indent == "" and path:sub(-1) == "/" then

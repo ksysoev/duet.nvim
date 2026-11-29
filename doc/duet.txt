@@ -256,9 +256,10 @@ terminal ~
           The defaults `]l` and `[l` replace Neovim's |]l| and |[l| in the
           agent's terminal only.
         - `false`: no mapping, e.g. to turn off a default.
-        The keys are mapped when a terminal starts, so a change applies to
-        sessions started afterwards: a running one keeps its mappings until
-        it is restarted (|:Duet-restart|).
+        The terminal's own mappings are set when it starts, so a change
+        applies to sessions started afterwards: a running one keeps them
+        until it is restarted (|:Duet-restart|). The click mapping in other
+        windows is global and follows the session started last.
 
                                                            *duet-config-links*
 links ~
@@ -746,8 +747,8 @@ per-session directory), and optionally `mcp` (`{ name, command, env }`),
 `hooks.plan_review` (`{ command, timeout_s? }`), `system_prompt` and
 `tool_timeout_ms`.
 
-The returned plan (a `duet.LaunchPlan`) has `argv`, `env`, and `files`, a
-list of `{ path, content }`. duet writes the files with mode 0600 before it
+The returned plan (a `duet.LaunchPlan`) has `argv`, and optionally `env`
+and `files`, a list of `{ path, content }`. duet writes the files with mode 0600 before it
 starts the agent. Every path must be inside `spec.run_dir`.
 
 ==============================================================================

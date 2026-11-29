@@ -252,9 +252,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `config.defaults` when it has one, and a vimdoc entry. In the schema, mark maps keyed by the user with
   `open = true`, use `*` for per-entry fields (`["agents.*.cmd"]`), and `optional = true` for options with no default.
   Read options with `config.get()` at call time rather than caching them. Some options set something up when a session
-  starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the mappings),
-  `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends) and `watch.autoread`
-  (read when watching starts, i.e. when a session starts while none runs). Their vimdoc entries say so; a new option of this kind does too.
+  starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
+  mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends) and
+  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs). Their vimdoc entries say
+  so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
