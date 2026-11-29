@@ -122,6 +122,86 @@ T["chunks()"]["joins back to the input"] = function()
   end
 end
 
+-- The input box decisions (duet.send.box). Each case is { name, { inputs…, want } }: a
+-- table, so a nil input (no box on screen, no probe) is a missing field.
+
+T["box.paste_shown()"] = MiniTest.new_set({
+  parametrize = {
+    { "no box on screen (a dialog replaced it)", { before = "> ", probe = "x", want = false } },
+    { "empty box, unchanged", { box = "> ", before = "> ", probe = "x", want = false } },
+    { "empty box before, the text now", { box = "> x", before = "> ", probe = "x", want = true } },
+    { "a redraw with other text", { box = '> Try "something"', before = "> ", probe = "/copy", want = false } },
+    {
+      "a placeholder that shares a word",
+      { box = '> Try "write a test for it" ', before = '> Try "write a test for it"', probe = "test", want = false },
+    },
+    { "a paste summary, no probe", { box = "> [Pasted text #1 +2 lines]", before = "> ", want = true } },
+    { "text longer than the box: part of it, no probe", { box = "> [Pas", before = "> ", want = true } },
+    {
+      "a wrapped, indented box",
+      { box = "> see https://a/\n  b", before = "> ", probe = "seehttps://a/b", want = true },
+    },
+    { "no box before (read_input), the text now", { box = "> x", probe = "x", want = true } },
+  },
+})
+
+T["box.paste_shown()"]["works"] = function(_, c)
+  eq(require("duet.send.box").paste_shown(c.box, c.before, c.probe), c.want)
+end
+
+T["box.paste_check()"] = MiniTest.new_set({
+  parametrize = {
+    { "a dialog replacing the box", { ready = false, reading = true, before = "> ", probe = "x", want = false } },
+    { "a dialog, no input reading", { ready = false, reading = false, want = false } },
+    { "no input reading: the timed fallback", { ready = true, reading = false, want = true } },
+    { "the paste shown", { ready = true, reading = true, box = "> x", before = "> ", probe = "x", want = true } },
+    { "box unchanged", { ready = true, reading = true, box = "> ", before = "> ", probe = "x", want = false } },
+    { "ready, box off screen", { ready = true, reading = true, before = "> ", probe = "x", want = false } },
+  },
+})
+
+T["box.paste_check()"]["works"] = function(_, c)
+  eq(require("duet.send.box").paste_check(c.ready, c.reading, c.box, c.before, c.probe), c.want)
+end
+
+T["box.enter_taken()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "box off screen (a redraw, or a dialog replaced it)",
+      { at = { before = "> ", shown = "> x", probe = "x" }, want = false },
+    },
+    { "box unchanged since Enter", { box = "> x", at = { before = "> ", shown = "> x", probe = "x" }, want = false } },
+    { "back to the empty box", { box = "> ", at = { before = "> ", shown = "> x", probe = "x" }, want = true } },
+    { "still shows the text", { box = "> x ", at = { before = "> ", shown = "> x", probe = "x" }, want = false } },
+    {
+      "a new placeholder that holds the text",
+      { box = '> Try "why is y set?"', at = { before = "> ", shown = "> y", probe = "y" }, want = true },
+    },
+    {
+      "a summary drawn late, no probe",
+      { box = "> [Pasted text #1 +2 lines]", at = { before = "> ", shown = "> [Pas" }, want = false },
+    },
+    { "text longer than the box: shrunk, no probe", { box = "> [P", at = { shown = "> [Pas" }, want = true } },
+    { "nothing shown at Enter, no probe", { box = "> a", at = { before = "> " }, want = false } },
+  },
+})
+
+T["box.enter_taken()"]["works"] = function(_, c)
+  eq(require("duet.send.box").enter_taken(c.box, c.at), c.want)
+end
+
+T["box.after_enter()"] = MiniTest.new_set({
+  parametrize = {
+    { "no input reading: the timed fallback", false, false, "done" },
+    { "the paste never showed: wait the settle time", true, false, "wait" },
+    { "the paste showed: poll the box", true, true, "poll" },
+  },
+})
+
+T["box.after_enter()"]["works"] = function(_, reading, seen, want)
+  eq(require("duet.send.box").after_enter(reading, seen), want)
+end
+
 -- With a fake agent -------------------------------------------------------------
 
 local child = h.new_child()
@@ -333,7 +413,7 @@ S["starts the agent and waits until it is ready"] = function()
   eq(child.api.nvim_get_current_win(), win)
   eq(child.lua_get("#_G.writes"), 0)
   eq(wait_out(P .. "hello" .. E .. "\r"), P .. "hello" .. E .. "\r")
-  eq(child.lua_get("require('duet.terminal').list()[1].seen_ready"), true)
+  eq(child.lua_get("require('duet.terminal').list()[1]:is_ready()"), true)
 end
 
 S["does not wait for an agent without is_ready"] = function()
@@ -491,9 +571,8 @@ S["presses Enter anyway when the paste never shows"] = function()
   fake()
   with_read_input()
   child.lua([[
-    require("duet.send").SUBMIT_GRACE_MS = 200
     _G.read_input = function() return "> unchanged" end
-    _G.send("x")
+    _G.send("x", { timings = { grace_ms = 200 } })
   ]])
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
   eq(wait_out(P .. "x" .. E .. "\r"), P .. "x" .. E .. "\r")
@@ -503,7 +582,6 @@ S["goes on when the input does not change after Enter"] = function()
   fake()
   with_read_input()
   child.lua([[
-    require("duet.send").SUBMIT_SETTLE_MS = 300
     -- The box shows each paste, and keeps it after Enter.
     _G.box = "> "
     _G.read_input = function() return _G.box end
@@ -516,8 +594,8 @@ S["goes on when the input does not change after Enter"] = function()
       end
       return chan_send(chan, data)
     end
-    _G.send("one")
-    _G.send("two")
+    _G.send("one", { timings = { settle_ms = 300 } })
+    _G.send("two", { timings = { settle_ms = 300 } })
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
   local want = P .. "one" .. E .. "\r" .. P .. "two" .. E .. "\r"
@@ -585,7 +663,6 @@ S["takes a new placeholder that holds the text for Enter taken in"] = function()
   fake()
   with_read_input()
   child.lua([[
-    require("duet.send").SUBMIT_SETTLE_MS = 3000
     -- The box shows the paste at once; Enter clears it to a placeholder that holds "y".
     _G.box = "> "
     _G.read_input = function() return _G.box end
@@ -596,8 +673,8 @@ S["takes a new placeholder that holds the text for Enter taken in"] = function()
       table.insert(_G.at, vim.uv.now())
       _G.box = data == "\r" and '> Try "why is y set?"' or "> y"
     end
-    _G.send("y")
-    _G.send("y")
+    _G.send("y", { timings = { settle_ms = 3000 } })
+    _G.send("y", { timings = { settle_ms = 3000 } })
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
   eq(child.lua_get("_G.at[3] - _G.at[2] < 1000"), true)
@@ -634,8 +711,7 @@ S["waits the whole settle time when the paste showed late"] = function()
   fake()
   with_read_input()
   child.lua([[
-    local send = require("duet.send")
-    send.SUBMIT_GRACE_MS, send.SUBMIT_SETTLE_MS = 200, 600
+    local timings = { grace_ms = 200, settle_ms = 600 }
     -- The box shows each paste 400 ms after it is written (after the grace time), and
     -- never clears it.
     _G.box = "> "
@@ -649,8 +725,8 @@ S["waits the whole settle time when the paste showed late"] = function()
       end
       return chan_send(chan, data)
     end
-    _G.send("one")
-    _G.send("two")
+    _G.send("one", { timings = timings })
+    _G.send("two", { timings = timings })
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
   eq(child.lua_get("_G.at[3] - _G.at[2] >= 600"), true)
@@ -698,6 +774,107 @@ S["fails queued sends when the agent dies"] = function()
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "terminal: fake exited" })
 end
 
+-- A session that ends at a step of a delivery: stop it once a write `match` ("" for any)
+-- has gone out, after `delay` ms (0: on the next loop turn). _G.stopped_at is how many
+-- writes had gone out then.
+local function stop_on_write(match, delay)
+  child.lua(
+    [[
+    local match, delay = ...
+    local chan_send = vim.api.nvim_chan_send
+    local armed = true
+    vim.api.nvim_chan_send = function(chan, data)
+      local r = chan_send(chan, data)
+      if armed and (match == "" or data == match) then
+        armed = false
+        local function stop()
+          require("duet.terminal").list()[1]:stop()
+          _G.stopped_at = #_G.writes
+        end
+        if delay == 0 then vim.schedule(stop) else vim.defer_fn(stop, delay) end
+      end
+      return r
+    end
+  ]],
+    { match, delay }
+  )
+end
+
+-- The delivery ended with the stop: on_done got the terminal's error, as its `n`th call and
+-- only once, and nothing was written after the stop.
+local function expect_ended(n)
+  local done = child.lua_get("_G.wait_done(...)", { n })
+  eq(done[n], "terminal: fake was stopped")
+  child.lua("vim.wait(300)")
+  eq(#child.lua_get("_G.done"), n)
+  eq(child.lua_get("#_G.writes - _G.stopped_at"), 0)
+end
+
+S["ends the delivery when the session ends before the paste"] = function()
+  fake()
+  child.lua("_G.send('one')")
+  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
+  child.lua([[
+    _G.dialog = true
+    _G.send("two")
+    vim.wait(200)
+    require("duet.terminal").list()[1]:stop()
+    _G.stopped_at = #_G.writes
+  ]])
+  expect_ended(2)
+end
+
+S["ends the delivery when the session ends during the paste"] = function()
+  fake()
+  child.lua("_G.send('warm-up', { submit = false })")
+  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
+  stop_on_write("", 0)
+  -- Several writes: the session ends after the first one.
+  child.lua("_G.send(string.rep('x', 3 * 4096))")
+  expect_ended(2)
+  eq(child.lua_get("_G.stopped_at > 1"), true)
+end
+
+S["ends the delivery when the session ends between the paste and Enter"] = function()
+  fake()
+  with_read_input()
+  -- The box never shows the paste: Enter waits out the grace time.
+  child.lua([[_G.read_input = function() return "> unchanged" end]])
+  stop_on_write(P .. "x" .. E, 200)
+  child.lua("_G.send('x', { timings = { grace_ms = 5000 } })")
+  expect_ended(1)
+  eq(vim.tbl_contains(child.lua_get("_G.writes"), "\r"), false)
+end
+
+S["ends the delivery when the session ends while it settles, the next send with an error"] = function()
+  fake()
+  with_read_input()
+  child.lua([[
+    -- The box shows the paste, and keeps it after Enter: the delivery waits out the settle
+    -- time.
+    _G.box = "> "
+    _G.read_input = function() return _G.box end
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      if data ~= "\r" then
+        _G.box = "> x"
+      end
+      return chan_send(chan, data)
+    end
+  ]])
+  stop_on_write("\r", 200)
+  child.lua([[
+    _G.t0 = vim.uv.now()
+    _G.send("x", { timings = { settle_ms = 10000 } })
+    _G.send("y", { timings = { settle_ms = 10000 } })
+  ]])
+  -- Enter went in: "x" is delivered. "y", queued after it, gets the end.
+  expect_ended(2)
+  eq(child.lua_get("_G.done[1]"), "ok")
+  -- Without waiting out the settle time.
+  eq(child.lua_get("vim.uv.now() - _G.t0 < 5000"), true)
+end
+
 S["shows an exit not seen yet instead of restarting"] = function()
   fake(
     [[if [ -e "$OUT.started" ]; then stty raw -echo; printf 'READY\r\n'; exec cat > "$OUT"; fi; touch "$OUT.started"; exit 3]]
@@ -727,14 +904,18 @@ S["reports a failure to show an exit not seen yet"] = function()
     end
   ]])
   eq(child.lua_get("{ require('duet').send('hi') }"), { vim.NIL, "terminal: cannot open window: boom" })
-  eq(child.lua_get("_G.first.exit_seen"), false)
+  -- Not seen yet: the session is kept, not restarted.
+  eq(child.lua_get("{ #require('duet.terminal').list(), require('duet.terminal').list()[1] == _G.first }"), { 1, true })
   -- Once it can be shown, it is shown first instead of being restarted.
   child.lua("_G.first.show = nil")
   eq(
     child.lua_get("{ require('duet').send('hi') }"),
     { vim.NIL, "terminal: fake exited: see its terminal, then try again" }
   )
-  eq(child.lua_get("{ _G.first:is_visible(), _G.first.exit_seen }"), { true, true })
+  eq(child.lua_get("_G.first:is_visible()"), true)
+  -- Seen now: the next send restarts the agent.
+  eq(child.lua_get("_G.send('hi')"), true)
+  eq(child.lua_get("require('duet.terminal').list()[1] ~= _G.first"), true)
 end
 
 S["finds the prompt above many blank lines"] = function()
@@ -1006,8 +1187,7 @@ R["read the screen at most once per loop turn over whole sends"] = function()
         return { ready = _G.ready(self, lines), input = _G.box }
       end,
     })
-    local send = require("duet.send")
-    send.SUBMIT_GRACE_MS, send.SUBMIT_SETTLE_MS = 300, 300
+    _G.timings = { grace_ms = 300, settle_ms = 300 }
     _G.s = assert(require("duet.terminal").ensure())
     assert(vim.wait(3000, function() return _G.s:is_ready() end, 10))
     local chan_send = vim.api.nvim_chan_send
@@ -1049,11 +1229,11 @@ R["read the screen at most once per loop turn over whole sends"] = function()
   child.lua([[
     _G.dialog = true
     vim.defer_fn(function() _G.dialog = false end, 200)
-    _G.send("one")
-    _G.send("two")
+    _G.send("one", { timings = _G.timings })
+    _G.send("two", { timings = _G.timings })
   ]])
   eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
-  child.lua("_G.stuck = true; _G.send('three')")
+  child.lua("_G.stuck = true; _G.send('three', { timings = _G.timings })")
   eq(child.lua_get("_G.wait_done(3)"), { "ok", "ok", "ok" })
   local turns = child.lua_get("_G.turns")
   eq(#turns >= 10, true)

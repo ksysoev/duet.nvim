@@ -156,7 +156,7 @@ end
 ---When the input is taller than the box and scrolls (see duet.agents.claude.screen), these
 ---are the rows shown, from the first one under the top rule. A paste that only changes the
 ---counts of hidden lines in the labels then reads as no change, so send waits out its grace
----time (SUBMIT_GRACE_MS in duet.send) before it presses Enter.
+---time (`grace_ms` in duet.send.delivery) before it presses Enter.
 ---nil if no input box is on screen (see duet.agents.claude.screen).
 ---@param lines string[] terminal buffer lines
 ---@return string|nil

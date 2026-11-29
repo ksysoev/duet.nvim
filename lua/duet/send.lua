@@ -15,15 +15,6 @@ M.PASTE_END = "\27[201~"
 M.SUBMIT = "\r"
 -- Bytes per nvim_chan_send call.
 M.CHUNK_SIZE = 4096
--- How long the agent may look not ready when Enter is due before duet takes it for a
--- dialog: a redraw, e.g. after a large paste, can leave the input box off screen for a
--- while. A real dialog only makes the send fail later.
--- It is also how long the agent may take to show the paste in its input box (with an
--- adapter that reads the input box) before duet presses Enter anyway.
-M.SUBMIT_GRACE_MS = 2000
--- With an adapter that reads the input box: how long the agent may take to show that it took
--- Enter in (its input box changes) before the next send goes on anyway.
-M.SUBMIT_SETTLE_MS = 2000
 -- The longest single-line text that duet looks for in the input box (see M.probe).
 M.PROBE_TEXT_MAX = 200
 
@@ -33,11 +24,13 @@ M.PROBE_TEXT_MAX = 200
 ---@field agent? string agent name (default: the current session's agent, else the `agent` option)
 ---@field session? duet.Session send to this session instead; it must be running
 ---@field on_done? fun(err?: string) called once the text is written, or with an error if it could not be
+---@field timings? duet.SendTimings internal, for tests; not part of |duet.send()|
 
 ---@class duet.SendItem
 ---@field text string sanitized text
 ---@field submit boolean
 ---@field on_done? fun(err?: string)
+---@field timings? duet.SendTimings internal, for tests (see duet.send.delivery)
 
 ---Pending sends per session id, written one at a time.
 ---@type table<string, duet.SendItem[]>
@@ -132,31 +125,6 @@ function M.probe(text)
   return probe ~= "" and probe or nil
 end
 
----Whether the input box `box` shows the text whose probe is `probe` (see M.probe): pasted
----text goes at the end of the box, so a placeholder that only holds the same words, such
----as Claude Code's `Try "write a test…"`, doesn't count.
----@param box string
----@param probe string
----@return boolean
-local function shows(box, probe)
-  return vim.endswith(M.compact(box), probe)
-end
-
----@param session duet.Session
----@param data string
----@return boolean|nil ok
----@return string|nil err
-local function write(session, data)
-  if not session.job then
-    return nil, ("send: %s exited"):format(session.agent.name)
-  end
-  local ok, err = pcall(vim.api.nvim_chan_send, session.job, data)
-  if not ok then
-    return nil, ("send: cannot write to %s: %s"):format(session.agent.name, err)
-  end
-  return true
-end
-
 ---Report how each item ended: through its `on_done`, or a notification for items without
 ---one (only once, however many failed together).
 ---@param items duet.SendItem[]
@@ -178,20 +146,8 @@ local function finish(items, err)
   end
 end
 
----Show the session if it is hidden, without moving the cursor, so the user sees what
----the agent is asking.
----@param session duet.Session
-local function reveal(session)
-  if session:is_visible() then
-    return
-  end
-  local win, err = session:show()
-  if not win then
-    require("duet.log").warn("session %s: cannot show the terminal: %s", session.id, err)
-  end
-end
-
----Write the session's queued items one after another, until its queue is empty.
+---Write the session's queued items one after another (see duet.send.delivery), until its
+---queue is empty.
 ---@param session duet.Session
 local function process(session)
   local queue = queues[session.id]
@@ -200,198 +156,23 @@ local function process(session)
     queues[session.id] = nil
     return
   end
-
-  ---Finish the item and go on with the next one, on the next loop turn: this one may have
-  ---read the screen already.
-  local function done()
+  require("duet.send.delivery").run(session, item, { timings = item.timings }, function(err)
+    if err then
+      -- Drop everything queued for the session: later text must not arrive without the
+      -- text before it.
+      queues[session.id] = nil
+      require("duet.log").warn("session %s: %s", session.id, err)
+      finish(queue, err)
+      return
+    end
+    -- Finish the item and go on with the next one, on the next loop turn: this one may have
+    -- read the screen already.
     table.remove(queue, 1)
     finish({ item })
     vim.schedule(function()
       process(session)
     end)
-  end
-
-  -- Drop everything queued for the session: later text must not arrive without the
-  -- text before it.
-  local function fail(err)
-    queues[session.id] = nil
-    require("duet.log").warn("session %s: %s", session.id, err)
-    finish(queue, err)
-  end
-
-  ---Write the item, once the agent is ready for input.
-  ---@param ready_state duet.ScreenState the read that found it ready, in this loop turn
-  local function deliver(ready_state)
-    local writes = M.writes(item.text)
-    require("duet.log").debug("session %s: sending %d bytes in %d writes", session.id, #item.text, #writes)
-    -- With an adapter that reads the input box: what the box showed before the paste, to
-    -- tell when the agent has taken the paste in, then Enter.
-    local reading = require("duet.agents").reads_input(session.agent)
-    local probe = M.probe(item.text)
-    ---The input box in a read of the screen (see Session:read), or nil. A read that fails
-    ---turns the waits off for this item: the send goes on as for an adapter that can't read
-    ---the box. A box that is missing from a later read counts as not changed yet.
-    ---@param state duet.ScreenState|nil
-    ---@param read_err? string
-    ---@return string|nil
-    local function box_of(state, read_err)
-      local input_err = state and state.input_err or read_err
-      if not reading then
-        return nil
-      elseif input_err then
-        reading = false
-        -- A session that is gone is reported by the write, or by the next item.
-        if session:is_running() then
-          require("duet.log").warn("session %s: %s: not waiting for the input box", session.id, input_err)
-        end
-        return nil
-      end
-      return state and state.input
-    end
-    ---The input box now, as Session:input reads it: with a deprecated `read_input`, only it
-    ---runs, so a failing `is_ready` doesn't stop the waits on the box.
-    local function input()
-      if not reading then
-        return nil
-      end
-      local box, input_err = session:input()
-      return box_of({ ready = true, input = box }, input_err)
-    end
-    ---Whether `box` shows the text: it has changed since `from`, and holds the text when
-    ---it has a probe.
-    local function holds(box, from)
-      return box ~= nil and box ~= from and (not probe or shows(box, probe))
-    end
-    -- The read that found the agent ready shows the box as it is now: no need to read again.
-    local before = box_of(ready_state)
-    -- A `read_screen` adapter that gives no box on the screen that found the agent ready
-    -- doesn't read the box: don't wait for it. A deprecated `read_input` that finds no box
-    -- keeps the waits on, as it always did. Later reads without a box count as not changed
-    -- yet (a redraw can leave the box off screen for a moment).
-    if reading and before == nil and session.agent.read_screen then
-      reading = false
-      require("duet.log").debug("session %s: no input box on the ready screen: not waiting for it", session.id)
-    end
-    local i = 0
-    ---@param seen boolean the paste showed in the box
-    ---@param state duet.ScreenState the grace poll's last read, in this loop turn
-    local function press_enter(seen, state)
-      local shown = box_of(state)
-      local ok, err = write(session, M.SUBMIT)
-      if not ok then
-        fail(err)
-        return
-      end
-      if not reading then
-        done()
-        return
-      elseif not seen then
-        -- Drawn later, the paste would pass for Enter taken in: wait the whole time.
-        vim.defer_fn(done, M.SUBMIT_SETTLE_MS)
-        return
-      end
-      -- Wait until the agent has taken Enter in: the box has changed, and is back to what
-      -- it showed before the paste, or no longer shows the text (without a probe: holds
-      -- less than at Enter, so a summary drawn late doesn't count). Until then, a paste
-      -- would land in the text being submitted (Claude Code submits a slash command after
-      -- a moment, more so while it starts).
-      local shown_size = #M.compact(shown or "")
-      -- From the next check on: the agent can't have drawn anything since `shown` was read.
-      session:poll(M.SUBMIT_SETTLE_MS, function()
-        local box = input()
-        if not reading then
-          return true
-        elseif box == nil or box == shown then
-          return false
-        elseif box == before then
-          return true
-        elseif probe then
-          return not shows(box, probe)
-        end
-        return #M.compact(box) < shown_size
-      end, function(_, timed_out)
-        if timed_out then
-          require("duet.log").debug("session %s: the input did not change after Enter", session.id)
-        end
-        done()
-      end, { later = true })
-    end
-    local function submit()
-      -- Wait until the agent shows the paste in its input: Enter before it has taken the
-      -- paste in would be checked against an old screen. The agent may also have started
-      -- asking something (a permission dialog) since the paste: Enter would answer it.
-      -- Leave the text in its input instead, and drop the sends queued after it, which
-      -- would be pasted after it and submitted with it.
-      local seen = false
-      -- The last check's read, made in the loop turn the poll ends in: what Enter goes by.
-      local last
-      session:poll(M.SUBMIT_GRACE_MS, function()
-        -- One read of the screen gives both whether the agent is ready and its input box.
-        local state, check_err = session:read()
-        last = state
-        if not state then
-          return nil, check_err
-        elseif not state.ready then
-          return false
-        end
-        local box = box_of(state)
-        seen = reading and holds(box, before)
-        return seen or not reading
-      end, function(poll_err, timed_out)
-        if poll_err then
-          fail(poll_err)
-          return
-        elseif timed_out then
-          if not last.ready then
-            reveal(session)
-            fail(("send: %s is asking something: the text was pasted but not submitted"):format(session.agent.name))
-            return
-          end
-          -- Ready, but the paste never showed: press Enter anyway, as for an agent
-          -- whose input duet can't read.
-          require("duet.log").debug("session %s: the paste did not show in the input", session.id)
-        end
-        press_enter(seen, last)
-      end)
-    end
-    local function write_next()
-      i = i + 1
-      if i > #writes then
-        if item.submit then
-          vim.defer_fn(submit, require("duet.config").get().send.submit_delay_ms)
-        else
-          done()
-        end
-        return
-      end
-      local ok, err = write(session, writes[i])
-      if not ok then
-        fail(err)
-        return
-      end
-      vim.schedule(write_next)
-    end
-    write_next()
-  end
-
-  -- One read: ready now, or the agent is starting up or asking something (a dialog): let
-  -- the user see it, and wait.
-  local state, read_err = session:read()
-  if not state then
-    fail(read_err)
-    return
-  elseif state.ready then
-    deliver(state)
-    return
-  end
-  reveal(session)
-  session:when_ready(require("duet.config").get().send.ready_timeout_ms, function(ready_err, _, ready_state)
-    if ready_err then
-      fail(ready_err)
-      return
-    end
-    deliver(ready_state)
-  end, { later = true })
+  end)
 end
 
 ---Send text to the agent as one paste, and submit it. Returns once the text is queued;
@@ -440,7 +221,7 @@ function M.send(text, opts)
     queue = {}
     queues[session.id] = queue
   end
-  queue[#queue + 1] = { text = clean, submit = opts.submit ~= false, on_done = opts.on_done }
+  queue[#queue + 1] = { text = clean, submit = opts.submit ~= false, on_done = opts.on_done, timings = opts.timings }
   if idle then
     -- On the next loop turn, so on_done never runs before send() returns.
     vim.schedule(function()

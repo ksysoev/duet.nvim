@@ -70,7 +70,9 @@ lua/duet/
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, toggle, layouts)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
-  send.lua                 -- bracketed paste, submit, readiness
+  send.lua                 -- bracketed paste, submit, readiness; the queue per session
+  send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
+  send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session
   context/init.lua         -- provider registry, capture(), render() of {name} placeholders
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
   context/prompts.lua      -- prompt templates and :Duet ask
@@ -160,9 +162,10 @@ defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()`, which
 wraps the deprecated `is_ready`/`read_input` for old adapters (an adapter with none of them is ready and its screen
-is not read). `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
+is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
+the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
 ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
-the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send.lua` takes
+the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send/delivery.lua` takes
 readiness and the box from the same `read()`, reuses the read a poll ended on, and starts the next item on a new turn.
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
