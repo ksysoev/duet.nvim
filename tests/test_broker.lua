@@ -78,6 +78,62 @@ T["register_tool()"]["rejects an invalid spec"] = function()
   eq(run("return broker.list_tools()"), {})
 end
 
+-- MCP's rule for tool names (1 to 128 of A-Z a-z 0-9 _ - .), for tools and prompts alike.
+T["names"] = MiniTest.new_set({
+  parametrize = {
+    { "letters and digits", "getUser", true },
+    { "underscores", "DATA_EXPORT_v2", true },
+    { "dots", "admin.tools.list", true },
+    { "a hyphen", "open-file", true },
+    { "128 characters", string.rep("a", 128), true },
+    { "empty", "", false },
+    { "129 characters", string.rep("a", 129), false },
+    { "a space", "a b", false },
+    { "a comma", "a,b", false },
+    { "a slash", "a/b", false },
+    { "a non-ASCII letter", "t\195\182ol", false },
+  },
+})
+
+T["names"]["%s"] = function(_, name, valid)
+  local got = run(
+    [[
+    local name = ...
+    local tool = pcall(broker.register_tool, { name = name, handler = function() end })
+    local prompt = pcall(broker.register_prompt, { name = name, handler = function() end })
+    return { tool, prompt }
+  ]],
+    { name }
+  )
+  eq(got, { valid, valid })
+end
+
+T["register_tool()"]["keeps a copy of the spec"] = function()
+  run([[
+    _G.spec = {
+      name = "t",
+      description = "first",
+      input_schema = { type = "object" },
+      handler = function() return "first" end,
+    }
+    broker.register_tool(_G.spec)
+    _G.spec.description = "changed"
+    _G.spec.input_schema.type = "changed"
+    _G.spec.handler = function() return "changed" end
+    _G.pspec = { name = "p", arguments = { { name = "a" } }, handler = function() return "first" end }
+    broker.register_prompt(_G.pspec)
+    _G.pspec.arguments[1].name = "changed"
+    _G.pspec.handler = function() return "changed" end
+    _G.id = broker.submit("s", "t")
+    vim.schedule(function() _G.after = true end)
+  ]])
+  wait_for("_G.after")
+  eq(run("return broker.list_tools()"), { { name = "t", description = "first", input_schema = { type = "object" } } })
+  eq(run("return broker.poll(_G.id)"), { state = "done", result = "first" })
+  eq(run("return broker.list_prompts()"), { { name = "p", arguments = { { name = "a" } } } })
+  eq(run("return broker.get_prompt('p')"), "first")
+end
+
 T["register_tool()"]["lists the tools sorted by name, as copies"] = function()
   run([[
     _G.tool("b", nil, { title = "B", description = "the b tool", input_schema = { type = "object" } })
@@ -104,6 +160,28 @@ T["register_tool()"]["replaces a tool registered under the same name"] = functio
 end
 
 T["submit()"] = MiniTest.new_set()
+
+T["submit()"]["rejects a channel that is not a positive integer, and arguments that are not a table"] = function()
+  run("_G.tool('t')")
+  local cases = {
+    { "a fractional channel", "{}, { chan = 1.5 }" },
+    { "a zero channel", "{}, { chan = 0 }" },
+    { "a negative channel", "{}, { chan = -3 }" },
+    { "a string channel", "{}, { chan = '3' }" },
+    { "string arguments", "'x'" },
+  }
+  for _, case in ipairs(cases) do
+    local ok = run(("return pcall(broker.submit, 's', 't', %s)"):format(case[2]))
+    eq({ case[1], ok }, { case[1], false })
+  end
+  eq(run("return broker.poll(1)"), { state = "error", result = "broker: unknown request 1" })
+end
+
+T["submit()"]["takes JSON null arguments as none"] = function()
+  run("_G.tool('t', 'return vim.inspect(args)'); _G.id = broker.submit('s', 't', vim.NIL)")
+  wait_for("#_G.ran > 0")
+  eq(run("return broker.poll(_G.id)"), { state = "done", result = "{}" })
+end
 
 T["submit()"]["returns an id at once and runs the handler on a later turn"] = function()
   run("_G.tool('t')")
@@ -142,6 +220,14 @@ T["submit()"]["settles the request from what the handler returns or throws"] = f
     { "an error table thrown", "error({ message = 'bad args' })", { state = "error", result = "t: bad args" } },
     { "reject() with a table", "req:reject({ message = 'denied' })", { state = "error", result = "denied" } },
     { "reject() with nil", "req:reject()", { state = "error", result = "t: failed" } },
+    {
+      "reject() with a table without a message",
+      "req:reject({ code = 1 })",
+      { state = "error", result = "t: failed" },
+    },
+    { "nil and a table without a message", "return nil, {}", { state = "error", result = "t: failed" } },
+    { "a table without a message thrown", "error({ code = 1 })", { state = "error", result = "t: failed" } },
+    { "reject() with a number", "req:reject(42)", { state = "error", result = "42" } },
   }
   for _, case in ipairs(cases) do
     run("_G.ran = {}; _G.tool('t', ...); _G.id = broker.submit('s', 't', { who = 'you' })", { case[2] })
@@ -175,11 +261,14 @@ T["Request"]["ignores a second resolve or reject, with a log entry"] = function(
   eq(text:find("broker: request 1 (t) is done already; reject ignored", 1, true) ~= nil, true)
 end
 
-T["Request"]["resolve() needs a string"] = function()
-  run("_G.tool('t'); broker.submit('s', 't')")
+T["Request"]["resolve() with a non-string fails the request, then raises"] = function()
+  run("_G.tool('t'); _G.id = broker.submit('s', 't')")
   wait_for("#_G.ran > 0")
-  eq(run("return pcall(_G.req.resolve, _G.req, { 1 })"), false)
-  eq(run("return _G.req:pending()"), true)
+  local got = run("local ok, err = pcall(_G.req.resolve, _G.req, { 1 }); return { ok, err }")
+  eq(got[1], false)
+  eq(got[2]:find("broker: resolve() needs a string, got a table", 1, true) ~= nil, true)
+  -- The bridge is not left waiting.
+  eq(run("return broker.poll(_G.id)"), { state = "error", result = "t: resolve() needs a string, got a table" })
 end
 
 T["Request"]["cancel() from the editor: kept until polled as cancelled, with the reason"] = function()
@@ -357,7 +446,7 @@ T["bridge channel"]["closed: its requests are cancelled and forgotten, others ke
   run("vim.fn.jobstop(_G.other)")
 end
 
-T["bridge channel"]["a check that fails: the watch starts again"] = function()
+T["bridge channel"]["a check that fails: the watch keeps going"] = function()
   run([[
     _G.tool('t')
     _G.bridge = vim.fn.jobstart({ "cat" })
@@ -376,10 +465,12 @@ T["bridge channel"]["a check that fails: the watch starts again"] = function()
   wait_for("_G.checks >= 1", 5000)
   eq(run("return broker.poll(_G.id)"), { state = "pending" })
   run("vim.fn.jobstop(_G.bridge)")
-  -- Restarted a second after the failure, then checked a second later.
-  wait_for("#_G.cancelled > 0", 8000)
+  -- Checked again on the next tick.
+  wait_for("#_G.cancelled > 0", 5000)
   eq(run("return _G.cancelled"), { "bridge gone" })
-  eq(log_text():find("broker: bridge watch: check failed: ", 1, true) ~= nil, true)
+  local text = log_text()
+  eq(text:find("broker: bridge watch: ", 1, true) ~= nil and text:find("stub failure", 1, true) ~= nil, true)
+  eq(text:find("check failed", 1, true), nil)
 end
 
 T["bridge channel"]["cancel_channel() cancels that channel's requests"] = function()
@@ -436,6 +527,9 @@ T["prompts"]["get_prompt() gives the prompt or an error"] = function()
       empty = function() end,
       number = function() return 1 end,
       table_err = function() return nil, { message = "no access" } end,
+      no_message = function() return nil, { code = 1 } end,
+      with_kind = function() return nil, "with_kind: no such file", "invalid_params" end,
+      bad_kind = function() return nil, "bad_kind: odd", "weird" end,
     }) do
       broker.register_prompt({ name = name, handler = body })
     end
@@ -456,6 +550,9 @@ T["prompts"]["get_prompt() gives the prompt or an error"] = function()
     { "empty", {}, { err = "empty: the prompt returned nothing" } },
     { "number", {}, { err = "number: the prompt returned a number" } },
     { "table_err", {}, { err = "no access" } },
+    { "no_message", {}, { err = "no_message: the prompt returned nothing" } },
+    { "with_kind", {}, { err = "with_kind: no such file", kind = "invalid_params" } },
+    { "bad_kind", {}, { err = "bad_kind: odd" } },
     { "unknown", {}, { err = "broker: unknown prompt: unknown", kind = "unknown" } },
     { "needs", { note = "x" }, { err = "needs: missing argument: file", kind = "invalid_params" } },
   }
@@ -469,12 +566,17 @@ T["prompts"]["get_prompt() gives the prompt or an error"] = function()
   -- A required argument missing: the handler did not run.
   eq(run("return _G.prompt_ran"), false)
   eq(run("return broker.get_prompt('needs', { file = 'a.lua' })"), "file a.lua")
+  -- JSON null arguments are none; arguments that are not a table are a programmer error.
+  eq(
+    run("local prompt, err, kind = broker.get_prompt('needs', vim.NIL); return { err = err, kind = kind }"),
+    { err = "needs: missing argument: file", kind = "invalid_params" }
+  )
+  eq(run("return pcall(broker.get_prompt, 'needs', 'file')"), false)
 end
 
 T["prompts"]["register_prompt() rejects an invalid spec"] = function()
   local cases = {
     { "no name", "{ handler = function() end }" },
-    { "a name with a space", "{ name = 'a b', handler = function() end }" },
     { "no handler", "{ name = 'x' }" },
     { "arguments that are not a table", "{ name = 'x', handler = function() end, arguments = 'file' }" },
   }

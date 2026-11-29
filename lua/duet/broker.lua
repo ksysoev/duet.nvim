@@ -15,7 +15,7 @@ local M = {}
 local WATCH_INTERVAL_MS = 1000
 
 ---@class duet.broker.ToolSpec
----@field name string                -- no whitespace
+---@field name string                -- 1 to 128 of A-Z a-z 0-9 _ - . (MCP tool names)
 ---@field title? string
 ---@field description? string
 ---@field input_schema? table        -- JSON Schema of the arguments
@@ -25,12 +25,13 @@ local WATCH_INTERVAL_MS = 1000
 ---@field handler fun(args: table, req: duet.broker.Request): string|nil, string|nil
 
 ---@class duet.broker.PromptSpec
----@field name string                -- no whitespace
+---@field name string                -- 1 to 128 of A-Z a-z 0-9 _ - . (MCP tool names)
 ---@field title? string
 ---@field description? string
 ---@field arguments? duet.mcp.PromptArgument[]
----Returns the prompt (one user message, or a whole `prompts/get` result), or `nil, err`.
----@field handler fun(args: table<string, string>): string|duet.mcp.PromptResult|nil, string|nil
+---Returns the prompt (one user message, or a whole `prompts/get` result), or `nil, err, kind?`
+---(kind "unknown" or "invalid_params", for the JSON-RPC error).
+---@field handler fun(args: table<string, string>): string|duet.mcp.PromptResult|nil, string|nil, duet.broker.ErrorKind|nil
 
 ---@alias duet.broker.State "pending"|"done"|"error"|"cancelled"
 
@@ -105,14 +106,15 @@ local function stop_timeout(req)
   end
 end
 
----The message of an error value: a string as it is, a table's string `message`, nil for nil.
+---The message of an error value: a string as it is, a table's string `message`; nil for nil
+---or a table without one (the caller then says what failed).
 ---@param err any
 ---@return string|nil
 local function error_text(err)
   if type(err) == "string" then
     return err
-  elseif type(err) == "table" and type(err.message) == "string" then
-    return err.message
+  elseif type(err) == "table" then
+    return type(err.message) == "string" and err.message or nil
   elseif err == nil then
     return nil
   end
@@ -138,12 +140,16 @@ local function settle(req, state, result, what)
 end
 
 ---Settle the request with `text` as its result. Ignored, with a log entry, when it is no
----longer pending.
+---longer pending. A `text` that is not a string is a programmer error: the request fails
+---("<tool>: resolve() needs a string, got a <type>") so the bridge is not left waiting, and
+---the error is raised.
 ---@param text string
 ---@return boolean settled
 function Request:resolve(text)
   if type(text) ~= "string" then
-    error(("broker: resolve() needs a string, got a %s"):format(type(text)), 2)
+    local msg = ("resolve() needs a string, got a %s"):format(type(text))
+    settle(self, "error", ("%s: %s"):format(self.tool, msg), "resolve")
+    error("broker: " .. msg, 2)
   end
   return settle(self, "done", text, "resolve")
 end
@@ -223,6 +229,10 @@ function Request:cancel(reason)
   return true
 end
 
+-- MCP's rule for tool names, which duet applies to prompt names too: 1 to 128 ASCII
+-- letters, digits, `_`, `-` and `.`.
+local MAX_NAME = 128
+
 ---@param spec table
 ---@param what string "tool" or "prompt"
 local function validate_spec(spec, what)
@@ -231,8 +241,8 @@ local function validate_spec(spec, what)
   vim.validate("spec.title", spec.title, "string", true)
   vim.validate("spec.description", spec.description, "string", true)
   vim.validate("spec.handler", spec.handler, "function")
-  if spec.name == "" or spec.name:find("%s") then
-    error(("broker: invalid %s name %q"):format(what, spec.name), 3)
+  if not spec.name:match("^[%w_.-]+$") or #spec.name > MAX_NAME then
+    error(("broker: invalid %s name %q: use 1 to %d of A-Z a-z 0-9 _ - ."):format(what, spec.name, MAX_NAME), 3)
   end
 end
 
@@ -245,7 +255,15 @@ function M.register_tool(spec)
   if spec.timeout_ms and (spec.timeout_ms <= 0 or spec.timeout_ms % 1 ~= 0) then
     error(("broker: tool %s: timeout_ms must be a positive integer"):format(spec.name), 2)
   end
-  tools[spec.name] = spec
+  -- A copy, so the caller changing its table later changes nothing here.
+  tools[spec.name] = {
+    name = spec.name,
+    title = spec.title,
+    description = spec.description,
+    input_schema = vim.deepcopy(spec.input_schema),
+    timeout_ms = spec.timeout_ms,
+    handler = spec.handler,
+  }
 end
 
 ---Remove a tool. Removing an unknown name does nothing. Its pending requests run on.
@@ -281,7 +299,13 @@ end
 function M.register_prompt(spec)
   validate_spec(spec, "prompt")
   vim.validate("spec.arguments", spec.arguments, "table", true)
-  prompts[spec.name] = spec
+  prompts[spec.name] = {
+    name = spec.name,
+    title = spec.title,
+    description = spec.description,
+    arguments = vim.deepcopy(spec.arguments),
+    handler = spec.handler,
+  }
 end
 
 ---Remove a prompt. Removing an unknown name does nothing.
@@ -310,8 +334,13 @@ end
 ---@return string|duet.mcp.PromptResult|nil prompt
 ---@return string|nil err e.g. "broker: unknown prompt: x", "x: missing argument: file", or
 ---  "<name>: <why it failed>"
----@return duet.broker.ErrorKind|nil kind "unknown" or "invalid_params" (the handler did not run)
+---@return duet.broker.ErrorKind|nil kind "unknown" or "invalid_params": from the broker (the
+---  handler did not run), or from the handler's third return value
 function M.get_prompt(name, args)
+  if args == vim.NIL then
+    args = nil
+  end
+  vim.validate("args", args, "table", true)
   local spec = prompts[name]
   if not spec then
     return nil, "broker: unknown prompt: " .. tostring(name), "unknown"
@@ -322,13 +351,16 @@ function M.get_prompt(name, args)
       return nil, ("%s: missing argument: %s"):format(name, arg.name), "invalid_params"
     end
   end
-  local ok, prompt, err = pcall(spec.handler, args)
+  local ok, prompt, err, kind = pcall(spec.handler, args)
   if not ok then
     log.warn("broker: prompt %s failed: %s", name, tostring(prompt))
     return nil, ("%s: %s"):format(name, error_text(prompt) or "failed")
   end
   if prompt == nil then
-    return nil, error_text(err) or ("%s: the prompt returned nothing"):format(name)
+    if kind ~= "unknown" and kind ~= "invalid_params" then
+      kind = nil
+    end
+    return nil, error_text(err) or ("%s: the prompt returned nothing"):format(name), kind
   end
   if type(prompt) ~= "string" and type(prompt) ~= "table" then
     return nil, ("%s: the prompt returned a %s"):format(name, type(prompt))
@@ -337,7 +369,7 @@ function M.get_prompt(name, args)
 end
 
 ---Whether channel `chan` is open: a closed one's info is empty. An error is not taken for a
----closed channel: it ends the check, and the watch starts again later.
+---closed channel: check_channels() logs it and checks again on the next tick.
 ---@param chan integer
 ---@return boolean
 local function chan_open(chan)
@@ -354,19 +386,26 @@ local function any_chan()
   return false
 end
 
----Cancel the requests of every closed channel. Done once no request has a channel.
+---Cancel the requests of every closed channel. Done once no request has a channel. An
+---error is logged and the watch goes on: a check that threw would end it.
 ---@return boolean
 local function check_channels()
-  local seen = {}
-  for _, req in pairs(requests) do
-    if req.chan and seen[req.chan] == nil then
-      seen[req.chan] = chan_open(req.chan)
+  local ok, err = pcall(function()
+    local seen = {}
+    for _, req in pairs(requests) do
+      if req.chan and seen[req.chan] == nil then
+        seen[req.chan] = chan_open(req.chan)
+      end
     end
-  end
-  for chan, open in pairs(seen) do
-    if not open then
-      M.cancel_channel(chan, "bridge gone")
+    for chan, open in pairs(seen) do
+      if not open then
+        M.cancel_channel(chan, "bridge gone")
+      end
     end
+  end)
+  if not ok then
+    log.error("broker: bridge watch: %s", tostring(err))
+    return false
   end
   return not any_chan()
 end
@@ -376,17 +415,8 @@ local function start_watch()
   if watch and watch:pending() then
     return
   end
-  watch = require("duet.util").poll(nil, check_channels, function(err)
+  watch = require("duet.util").poll(nil, check_channels, function()
     watch = nil
-    if err then
-      -- A check that failed (util.poll logged it) ends the watch: start it again, later,
-      -- while it has work.
-      vim.defer_fn(function()
-        if any_chan() then
-          start_watch()
-        end
-      end, WATCH_INTERVAL_MS)
-    end
   end, { interval_ms = WATCH_INTERVAL_MS, later = true, name = "broker: bridge watch" })
 end
 
@@ -436,10 +466,16 @@ end
 function M.submit(session_id, tool, args, opts)
   vim.validate("session_id", session_id, "string")
   vim.validate("tool", tool, "string")
+  if args == vim.NIL then
+    args = nil
+  end
   vim.validate("args", args, "table", true)
   vim.validate("opts", opts, "table", true)
   opts = opts or {}
   vim.validate("opts.chan", opts.chan, "number", true)
+  if opts.chan and (opts.chan <= 0 or opts.chan % 1 ~= 0) then
+    error(("broker: opts.chan must be a positive integer, got %s"):format(opts.chan), 2)
+  end
   local spec = tools[tool]
   if not spec then
     return nil, "broker: unknown tool: " .. tool, "unknown"

@@ -1395,9 +1395,12 @@ cancelled: a bridge should pass its channel.
 
 A handler gets the request as its second argument, with these methods:
   `req:resolve({text})`  settle it with the string {text} as its result.
+                         Anything else is a programmer error: the request
+                         fails ("<tool>: resolve() needs a string, got a
+                         <type>") and the error is raised.
   `req:reject({err})`    fail it with {err} as its message: a string, or a
-                         table with a string `message`; without one,
-                         "<tool>: failed".
+                         table with a string `message`; nil or a table
+                         without one is "<tool>: failed".
   `req:cancel([{reason}])` cancel it from the editor, e.g. when the user
                          gives up (default reason `"cancelled"`). The
                          bridge's next poll gets `cancelled` and the reason.
@@ -1414,7 +1417,8 @@ one that is settled or cancelled already they do nothing and log a warning
 require("duet.broker").register_tool({spec})
     Add an MCP tool, or replace the one with the same name. {spec} is a
     table with:
-    - `name`         `string`: the tool's name, without whitespace.
+    - `name`         `string`: the tool's name, 1 to 128 ASCII letters,
+                     digits, `_`, `-` and `.` (MCP's rule for tool names).
     - `title`        `string` (optional): a name to show.
     - `description`  `string` (optional): what the tool does, for the agent.
     - `input_schema` `table` (optional): JSON Schema of the arguments.
@@ -1453,11 +1457,14 @@ require("duet.broker").list_tools()               *duet.broker.list_tools()*
                                                *duet.broker.register_prompt()*
 require("duet.broker").register_prompt({spec})
     Add an MCP prompt, or replace the one with the same name. {spec} has
-    `name`, `title`, `description` as for a tool, `arguments` (optional, a
-    list of `{ name, description?, required? }`) and `handler`, a
-    `fun(args: table<string, string>)` that returns the prompt text, a whole
-    MCP `prompts/get` result (`{ description?, messages }`), or `nil, err`.
-    It runs when the prompt is asked for, so keep it quick.
+    `name` (the same rule as a tool's), `title`, `description` as for a
+    tool, `arguments` (optional, a list of `{ name, description?,
+    required? }`) and `handler`, a `fun(args: table<string, string>)` that
+    returns the prompt text, a whole MCP `prompts/get` result
+    (`{ description?, messages }`), or `nil, err` and optionally a kind,
+    `"unknown"` or `"invalid_params"` (see |duet.broker.get_prompt()|). It
+    runs when the prompt is asked for, so keep it quick. duet keeps a copy
+    of {spec} (and of a tool's): changing the table later changes nothing.
                                              *duet.broker.unregister_prompt()*
 require("duet.broker").unregister_prompt({name})
     Remove a prompt.
@@ -1474,15 +1481,17 @@ require("duet.broker").get_prompt({name} [, {args}])
     - "broker: unknown prompt: <name>" and `"unknown"`;
     - "<name>: missing argument: <arg>" and `"invalid_params"` when a
       required argument is not in {args} (the handler does not run);
-    - the handler's error, or "<name>: <message>" when it throws, and no
-      third value.
+    - the handler's error and the kind it gave (another kind is dropped),
+      or "<name>: <message>" when it throws, and no kind.
+    {args} may be `vim.NIL` (JSON null), taken as none.
 
 The bridge's side ~
 These are what the bridge calls over RPC.
                                                         *duet.broker.submit()*
 require("duet.broker").submit({session_id}, {tool} [, {args} [, {opts}]])
     Submit a call of {tool} with {args} (a table) from the agent session
-    {session_id}. {opts} may set `chan`, the bridge's RPC channel id, so its
+    {session_id} ({args} may be `vim.NIL`, JSON null: none). {opts} may set
+    `chan`, the bridge's RPC channel id (a positive integer), so its
     requests are cancelled when it goes away. Returns the request id, an
     integer, or `nil`, "broker: unknown tool: <tool>" and `"unknown"`. The
     handler runs after this returns.
