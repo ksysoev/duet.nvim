@@ -1610,8 +1610,9 @@ T["terminal"]["a highlight pass finds a git root made since the last one"] = fun
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see top.lua:1" })
     vim.api.nvim_set_current_buf(buf)
-    local cwd = L.cwd
+    local cwd, now, t = L.cwd, L._now, 0
     L.cwd = function() return inner end
+    L._now = function() return t end
     local ns = vim.api.nvim_create_namespace("duet.links")
     local function marks()
       L.highlight(buf)
@@ -1619,8 +1620,9 @@ T["terminal"]["a highlight pass finds a git root made since the last one"] = fun
     end
     local before = marks()
     vim.fn.mkdir(top .. "/.git", "p")
+    t = t + 1000 -- the row's miss is looked up again
     local after = marks()
-    L.cwd = cwd
+    L.cwd, L._now = cwd, now
     vim.fn.delete(top, "rf")
     return { before = before, after = after }
   ]])
@@ -1656,6 +1658,35 @@ T["terminal"]["a highlight pass looks for the git root only when a relative path
     return passes
   ]])
   eq(got, { { 0, 1 }, { 0, 1 } })
+end
+
+-- #121: outside a git repo, a pass whose rows all come from the last one's memos must not
+-- look for the git root again.
+T["terminal"]["a highlight pass of unchanged rows does not look for the git root again"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see nope.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local util, cwd = require("duet.util"), L.cwd
+    local git_root, n = util.git_root, 0
+    util.git_root = function(...)
+      n = n + 1
+      return git_root(...)
+    end
+    L.cwd = function() return root end
+    local function pass()
+      n = 0
+      L.highlight(buf)
+      return n
+    end
+    local passes = { pass(), pass() }
+    util.git_root, L.cwd = git_root, cwd
+    vim.fn.delete(root, "rf")
+    return passes
+  ]])
+  eq(got, { 1, 0 })
 end
 
 -- #121: a pass scheduled before the buffer was unloaded runs after it: it must not keep

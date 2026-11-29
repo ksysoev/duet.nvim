@@ -397,23 +397,21 @@ local function pass_lookups(buf, cwd)
     looked_up[buf] = state
   end
   -- The git root is looked up only when a relative path needs it, and a found one stays.
-  -- While none is found, each pass after one that needed it looks again, so that a repo
-  -- made since (git init) counts: what was looked up without it is then forgotten.
+  -- While none is found, each pass whose resolver needs it looks again, so that a repo made
+  -- since (git init) counts: what was looked up without it is then forgotten, and looked up
+  -- afresh by the next pass.
   local util = require("duet.util")
-  if state.git == false then
-    local git = util.git_root(cwd)
-    if git then
-      state = { cwd = cwd, git = git, rows = {} }
-      looked_up[buf] = state
-    end
-  end
+  local seen, now = {}, M._now()
   local resolve = M.resolver(cwd, function()
-    if state.git == nil then
-      state.git = util.git_root(cwd) or false
+    if not state.git then
+      local git = util.git_root(cwd) or false
+      if git and state.git == false then
+        state.rows, seen = {}, {}
+      end
+      state.git = git
     end
     return state.git
   end)
-  local seen, now = {}, M._now()
   local lookups = {
     resolve = resolve,
     -- By row and text: a new row with the text of another one is looked up afresh.
