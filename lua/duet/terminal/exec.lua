@@ -234,6 +234,39 @@ end
 -- soon as it runs, so this is a few milliseconds unless the machine is very busy.
 local WAIT_TIMEOUT_MS = 500
 
+---Run ps for `own_pid` and `pid` and wait for its output until `deadline` (hrtime) at most.
+---A ps still running then is killed and not waited for (SystemObj:wait() would wait again
+---after its own timeout). Empty output when ps fails to start or fails.
+---@param own_pid integer
+---@param pid integer
+---@param deadline number
+---@return table<integer, string>|nil lines nil at the deadline
+local function ps_until(own_pid, pid, deadline)
+  local res
+  local ok, proc = pcall(vim.system, { "ps", "-ww", "-o", "pid=,args=", "-p", own_pid .. "," .. pid }, {
+    text = true,
+  }, function(r)
+    res = r
+  end)
+  if not ok then
+    return {}
+  end
+  local left_ms = math.max(0, math.ceil((deadline - vim.uv.hrtime()) / 1e6))
+  -- Fast events only (ps's exit among them), as SystemObj:wait() does: no RPC request,
+  -- scheduled callback or timer runs while a window closes. vim.wait() can fail where it is
+  -- not allowed (a fast callback): then this is the deadline.
+  pcall(vim.wait, left_ms, function()
+    return res ~= nil
+  end, 1, true)
+  if not res then
+    pcall(function()
+      proc:kill("sigkill")
+    end)
+    return nil
+  end
+  return parse_ps(res.stdout or "")
+end
+
 ---@class duet.ExecWaitOpts
 ---@field timeout_ms? integer give up after this long (default 500)
 ---@field backend? "proc"|"ps" how to read command lines (default: /proc where there is one, else ps)
@@ -242,7 +275,8 @@ local WAIT_TIMEOUT_MS = 500
 ---For the one moment that can't wait for a watch: a terminal buffer about to be wiped, whose
 ---pty Neovim closes (hanging its process up) before any later event runs. "exec" at once
 ---where jobs start without fork (Windows); "timeout" at once when the command lines can't be
----read (ps fails or can't show us), as there is nothing to wait on.
+---read (ps fails or can't show us), as there is nothing to wait on. It never blocks past
+---the deadline: a ps still running then is killed.
 ---@param pid integer
 ---@param opts? duet.ExecWaitOpts
 ---@return duet.ExecResult
@@ -260,13 +294,10 @@ function M.wait(pid, opts)
     if backend == "proc" then
       now = proc_cmdline(pid)
     else
-      local left_ms = math.max(1, math.ceil((deadline - vim.uv.hrtime()) / 1e6))
-      local ok, res = pcall(function()
-        return vim
-          .system({ "ps", "-ww", "-o", "pid=,args=", "-p", own_pid .. "," .. pid }, { text = true })
-          :wait(left_ms)
-      end)
-      local lines = parse_ps(ok and res and res.stdout or "")
+      local lines = ps_until(own_pid, pid, deadline)
+      if not lines then
+        return "timeout"
+      end
       own, now = lines[own_pid], lines[pid]
     end
     if not own or own == "" then

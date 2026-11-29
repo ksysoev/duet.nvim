@@ -26,7 +26,9 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
 ---@field exec_pending boolean the job's process has not been seen to run exec yet (see duet.terminal.exec);
----  not a lifecycle state, read only by stop_job() to choose how to stop it
+---  not a lifecycle state, read only by stop_job() and the BufWinLeave wait (settle_exec())
+---@field replaced boolean a restart is handing this session's window to its new session, which releases
+---  it next: the BufWinLeave wait is skipped
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
@@ -162,12 +164,13 @@ end
 ---stop_job()'s SIGKILL. BufWinLeave comes before that for a shown buffer (close_buffer() in
 ---Neovim's buffer.c). It also comes when the window is only closed or the terminal hidden,
 ---which can't be told apart here, so this waits rather than kills. A terminal wiped while in
----no window gets no event before the hangup: that case is not covered (#153). A stop duet
----makes releases the session first and kills such a process itself, so it is not waited for;
----a restart hands the window to the new session before it releases this one, so it waits.
+---no window gets no event before the hangup: that case is not covered (#153). Past the bound,
+---a wipe may still end the editor. Not waited for: a session duet stops (released first) or
+---a restart replaces (released next), whose agent stop_job() kills, nor any while Neovim
+---exits (stop_all() kills them).
 ---@param self duet.Session
 local function settle_exec(self)
-  if not self.exec_pending or self.released then
+  if not self.exec_pending or self.released or self.replaced or vim.v.exiting ~= vim.NIL then
     return
   end
   local ok, pid = pcall(vim.fn.jobpid, self.job)
@@ -176,7 +179,7 @@ local function settle_exec(self)
   end
   local result = require("duet.terminal.exec").wait(pid)
   if result == "timeout" then
-    require("duet.log").debug(
+    require("duet.log").warn(
       "session %s (%s): agent not seen to run exec before its window closed",
       self.id,
       self.agent.name
@@ -742,9 +745,14 @@ local function wipe(buf)
   return nil, err
 end
 
----Throw away a session that never started: its buffer and run dir.
+---Throw away a session that never started: its buffer and run dir. The session it was to
+---replace is left as it was.
 ---@param self duet.Session
-local function discard(self)
+---@param replaces? duet.Session
+local function discard(self, replaces)
+  if replaces then
+    replaces.replaced = false
+  end
   self.released = true
   require("duet.launch").remove(self.run_dir)
   wipe(self.buf)
@@ -805,12 +813,16 @@ function Session.new(agent, opts)
     stopped = false,
     seen_ready = false,
     exec_pending = false,
+    replaced = false,
     exit_seen = false,
     last_used = next_use(),
   }, Session)
   if opts.replaces then
     -- A restart keeps the size the user gave the split by hand.
     layout.carry(opts.replaces.buf, self.buf)
+    -- Its window is handed over next, and it is released (its agent killed if not seen to
+    -- run exec) once this one starts: no need to wait for exec as it leaves the window.
+    opts.replaces.replaced = true
   end
 
   -- Start in a window when there is one, so the TUI gets its size from the start. Other
@@ -821,7 +833,7 @@ function Session.new(agent, opts)
     -- The window can refuse the buffer, e.g. it sets 'winfixbuf' (E1513).
     local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, win, self.buf)
     if not set_ok then
-      discard(self)
+      discard(self, opts.replaces)
       return nil,
         ("terminal: cannot start %s in window %d: %s"):format(agent.name, win, (tostring(set_err):gsub("^Vim:", "")))
     end
@@ -832,7 +844,7 @@ function Session.new(agent, opts)
     local open_err
     win, open_err = layout.open(self.buf, title(agent))
     if not win then
-      discard(self)
+      discard(self, opts.replaces)
       return nil, open_err
     end
     opened = true
@@ -848,7 +860,7 @@ function Session.new(agent, opts)
       local keep = prev_buf and vim.api.nvim_buf_is_valid(prev_buf) and prev_buf or vim.api.nvim_create_buf(true, false)
       pcall(vim.api.nvim_win_set_buf, win, keep)
     end
-    discard(self)
+    discard(self, opts.replaces)
     return nil, err
   end
   require("duet.log").debug("session %s: started %s in %s", id, table.concat(plan.argv, " "), root)

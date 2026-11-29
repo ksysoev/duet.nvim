@@ -683,13 +683,11 @@ local function stop_agent(action, pending)
   local script = ('trap "echo hup > %s; exit 0" HUP TERM; echo started; while :; do sleep 0.05; done'):format(trap)
   fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
   if pending then
-    -- Nor does the stop's own look (/proc), nor the wait as a restart takes the window
-    -- (BufWinLeave): to duet, the process is still just forked.
+    -- Nor does the stop's own look (/proc): to duet, the process is still just forked.
     child.lua([[
       local exec = require('duet.terminal.exec')
       exec.watch = function() end
       exec.check = function() return nil end
-      exec.wait = function() return "timeout" end
     ]])
   end
   local pid = child.lua(
@@ -784,7 +782,9 @@ end
 
 -- A wipe hangs the terminal's process up before BufUnload (see above): for a shown terminal
 -- whose agent is not seen to run exec yet, BufWinLeave waits for exec first (#153). The
--- watch never reports here, and exec.wait() is a stub that records the pid it got.
+-- watch never reports here, and exec.wait() is a stub that records the pid it got. Each
+-- case first waits (with the real exec.wait()) until the agent has run exec, so no wipe or
+-- hangup here reaches a process that still has Neovim's signal handlers.
 T["wait for exec"] = MiniTest.new_set()
 
 ---Start an agent the watch never sees run exec, do `action` to it, and say what exec.wait()
@@ -795,28 +795,32 @@ local function leave_window(action)
   fake("fake", CAT)
   return child.lua(
     [[
-    local action = ...
+    local action, timeout_ms = ...
     local exec = require('duet.terminal.exec')
+    local real_wait = exec.wait
     exec.watch = function() end
     exec.check = function() return nil end
-    local waited = {}
-    exec.wait = function(pid)
-      waited[#waited + 1] = pid
-      return action == "hide, timeout" and "timeout" or "exec"
-    end
     local s
     if action == "wipe hidden" then
       s = assert(T.Session.new(require("duet.agents").get("fake"), { hidden = true }))
     else
       s = assert(T.open())
     end
+    local pid = vim.fn.jobpid(s.job)
+    assert(real_wait(pid, { timeout_ms = timeout_ms }) == "exec", "the agent did not run exec")
+    local waited = {}
+    exec.wait = function(p)
+      waited[#waited + 1] = p
+      return action == "hide, timeout" and "timeout" or "exec"
+    end
     if action == "wipe, not pending" then
       s.exec_pending = false
     end
-    local pid = vim.fn.jobpid(s.job)
     local job = s.job
     if action == "stop" then
       s:stop()
+    elseif action == "restart" then
+      assert(T.restart())
     elseif vim.startswith(action, "hide") then
       assert(s:hide())
     else
@@ -830,7 +834,7 @@ local function leave_window(action)
       buf_valid = vim.api.nvim_buf_is_valid(s.buf),
     }
   ]],
-    { action }
+    { action, h.timeout(5000) }
   )
 end
 
@@ -854,14 +858,41 @@ T["wait for exec"]["does not wait"] = MiniTest.new_set({
     -- No event before the hangup for a terminal in no window: the known gap.
     { "wipe hidden" },
     { "wipe, not pending" },
-    -- duet's own stop kills the process itself.
+    -- duet's own stop kills the process itself; a restart releases (kills) it next.
     { "stop" },
+    { "restart" },
   },
 })
 
 T["wait for exec"]["does not wait"]["%s"] = function(action)
   local r = leave_window(action)
   eq({ r.waited, r.buf_valid }, { {}, false })
+end
+
+-- Neovim leaves the terminal's window on the way out too, with v:exiting set; stop_all()
+-- kills the agents then.
+T["wait for exec"]["does not wait while Neovim exits"] = function()
+  fake("fake", CAT)
+  local marker = vim.fs.joinpath(h.tmp_dir(), "waited")
+  child.lua(
+    [[
+    local marker, timeout_ms = ...
+    local exec = require('duet.terminal.exec')
+    local real_wait = exec.wait
+    exec.watch = function() end
+    exec.check = function() return nil end
+    local s = assert(T.open())
+    assert(real_wait(vim.fn.jobpid(s.job), { timeout_ms = timeout_ms }) == "exec", "the agent did not run exec")
+    exec.wait = function()
+      vim.fn.writefile({ "waited" }, marker)
+      return "exec"
+    end
+  ]],
+    { marker, h.timeout(5000) }
+  )
+  child.api.nvim_input([[<C-\><C-n>:qa!<CR>]])
+  eq(vim.fn.jobwait({ child.job.id }, h.timeout(5000))[1] ~= -1, true)
+  eq(vim.fn.filereadable(marker), 0)
 end
 
 T["session"]["state follows the session's lifecycle"] = function()
