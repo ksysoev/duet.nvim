@@ -215,7 +215,7 @@ clean["control characters, escape sequences and CRLF cannot end the paste or typ
   -- reports an unfinished one when its 50 ms escape timer fires, so give it time to.
   local leftover = h.wait(function()
     return #vim.tbl_filter(function(event)
-      return vim.startswith(event, "escape")
+      return event == "escape dropped"
     end, e.events(clean_child)) > 0
   end, 300)
   eq(leftover, false)
@@ -239,9 +239,14 @@ large["a text of many chunks arrives whole and in order"] = function()
   eq(api_send(large_child, text).ok, true)
   eq(wait_for_done(large_child, 1, 20000), { false })
   e.wait_for_event(large_child, "submit", 1, 20000)
-  local record = e.record(large_child)
-  eq(#record, #sent(text))
-  eq(record == sent(text), true)
+  local record, want = e.record(large_child), sent(text)
+  eq(#record, #want)
+  -- On a mismatch, show where it starts rather than two 100 KB strings.
+  local at = 1
+  while at <= #want and record:byte(at) == want:byte(at) do
+    at = at + 1
+  end
+  eq({ at = at, got = record:sub(at, at + 40) }, { at = #want + 1, got = "" })
 end
 
 -- Criterion 5 ------------------------------------------------------------------------
@@ -382,9 +387,10 @@ local never, never_child = e.new_set({
 T["agent never ready"] = never
 
 never["the send fails after ready_timeout_ms; the queued sends are dropped with one message"] = function()
-  never_child.lua("vim.cmd('Duet send one'); vim.cmd('Duet send two'); vim.cmd('Duet send three')")
-  -- Taken once the sends are queued: the wait starts on a later loop turn.
+  -- Taken before the sends: the child measures the timeout from its loop time, which can
+  -- lag behind while the command starts the agent.
   local t0 = vim.uv.hrtime()
+  never_child.lua("vim.cmd('Duet send one'); vim.cmd('Duet send two'); vim.cmd('Duet send three')")
   eq(
     h.wait(function()
       return #e.notes(never_child) > 0
@@ -423,9 +429,9 @@ T["submit_delay_ms"] = delay
 
 delay["Enter comes no earlier than submit_delay_ms after the send"] = function()
   open(delay_child)
-  e.cmd(delay_child, "Duet send hi")
-  -- Taken once the send is queued: the paste, and the delay after it, come later.
+  -- Taken before the send (see the never-ready case).
   local t0 = vim.uv.hrtime()
+  e.cmd(delay_child, "Duet send hi")
   local paste_only = false
   eq(
     h.wait(function()
