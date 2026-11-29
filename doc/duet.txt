@@ -1072,8 +1072,8 @@ require("duet.open").open({loc})
     mode.
     Returns the window and its buffer, or `nil`, an error and, when the file
     did not open, the reason without the path. The errors are
-    `open: no such file '<path>'` (a relative path only) and
-    `open: cannot open '<path>': <reason>`.
+    `open: no path` (an empty `path`), `open: no such file '<path>'` (a
+    relative path only) and `open: cannot open '<path>': <reason>`.
     It never shows a notification.
 
 ==============================================================================

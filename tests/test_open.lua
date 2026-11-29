@@ -139,6 +139,13 @@ T["open()"]["returns an error for a missing file without a notification"] = func
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["open()"]["returns an error for an empty path without a notification"] = function()
+  child.cmd("edit b.lua")
+  local got = open({ path = "" })
+  eq({ got.win, got.buf, rel(got.name) }, { nil, "open: no path", "b.lua" })
+  eq(child.lua_get("_G.notes"), {})
+end
+
 T["open()"]["returns an error for a file that fails to open without a notification"] = function()
   child.cmd("edit b.lua")
   local code = child.lua_get("vim.api.nvim_get_current_win()")
@@ -233,6 +240,36 @@ T["open()"]["a failure to enter the split from the terminal of `from` puts the l
   eq(got.buf:find("^open: cannot open '") ~= nil and got.reason:find("boom", 1, true) ~= nil, true)
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), before)
   eq(child.lua_get("_G.layout(nil, ...)", { scratch }), { "row", { "scratch", "term" } })
+  eq(child.lua_get("_G.notes"), {})
+end
+
+T["open()"]["a file that fails to open after a split from the terminal of `from` does not enter it"] = function()
+  -- Closing the split while it is current makes Neovim enter the window that gets its
+  -- room, which can be the terminal (it starts Insert mode with `auto_insert`): here,
+  -- with the terminal's width not fixed.
+  local scratch = child.lua_get("_G.scratch()")
+  child.lua("_G.agent(...)", { { terminal = { auto_insert = true } } })
+  child.lua([[
+    local term = s:window()
+    vim.wo[term].winfixwidth = false
+    _G.term_enters = 0
+    vim.api.nvim_create_autocmd("WinEnter", {
+      callback = function()
+        if vim.api.nvim_get_current_win() == term then _G.term_enters = _G.term_enters + 1 end
+      end,
+    })
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/a.lua",
+      callback = function() error("cannot read") end,
+    })
+  ]])
+  local before = child.lua_get("#vim.api.nvim_tabpage_list_wins(0)")
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq({ got.win, got.cur }, { nil, scratch })
+  eq(got.reason:find("cannot read", 1, true) ~= nil, true)
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), before)
+  eq(child.lua_get("vim.api.nvim_get_mode().mode"), "n")
+  eq(child.lua_get("_G.term_enters"), 0)
   eq(child.lua_get("_G.notes"), {})
 end
 

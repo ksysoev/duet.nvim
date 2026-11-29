@@ -11,8 +11,10 @@ local SPLIT_FROM = { right = "leftabove vnew", left = "rightbelow vnew", bottom 
 ---@class duet.open.Undo what target_window() changed, for when the file does not open
 ---@field win integer the window that was current
 ---@field created? integer the split it opened
----@field split_from? integer the window it split, when the split failed: the one `win`
----was, the code window behind a floating terminal it hid, or the terminal's window
+---@field split_from? integer where to go before closing the split: when the split failed,
+---the window it split (the one `win` was, the code window behind a floating terminal it
+---hid, or the terminal's window); for a split made from a window that was not current,
+---`win`
 ---@field hidden? duet.Session the floating terminal it hid
 ---@field buf? integer the empty buffer the split opened with; a failed `:edit` may
 ---have named it, and a failed split may not show it
@@ -249,6 +251,9 @@ local function target_window(abs, exclude, from)
     if ok and created and created ~= split_win and vim.api.nvim_win_is_valid(created) then
       undo.created = created
       undo.buf = vim.api.nvim_win_get_buf(created)
+      -- Where restore_layout() goes before closing the split, so that it does not go
+      -- through the terminal (BufEnter starts Insert mode with `auto_insert`).
+      undo.split_from = undo.win
       return created, undo
     end
     if ok then
@@ -541,11 +546,15 @@ end
 ---@param loc duet.Location
 ---@return integer|nil win the window that shows the file, or nil
 ---@return integer|string|nil buf_or_err its buffer; when `win` is nil, the error:
----`open: no such file '…'` (for a relative path only) or `open: cannot open '…': …`
+---`open: no path`, `open: no such file '…'` (for a relative path only) or
+---`open: cannot open '…': …`
 ---@return string|nil reason when the file did not open: why, without the path (nil for
 ---a missing file)
 function M.open(loc)
   local path = loc.path
+  if path == nil or path == "" then
+    return nil, "open: no path"
+  end
   local abs
   if vim.startswith(path, "/") or path == "~" or vim.startswith(path, "~/") then
     -- As it is, like `:edit`: a caller such as duet.links has already resolved it.
