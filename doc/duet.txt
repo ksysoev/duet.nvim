@@ -57,7 +57,12 @@ Defaults: >lua
       terminal = {
         layout = "right",
         float = { width = 0.9, height = 0.9, border = "rounded" },
-        split = { width = 80, height = 0.4 },
+        split = {
+          width = 80,
+          height = 0.4,
+          min_code_width = 20,
+          min_code_height = 5,
+        },
         close_on_exit = "success",
         auto_insert = true,
         keys = {
@@ -69,7 +74,18 @@ Defaults: >lua
           ["<C-LeftMouse>"] = "open_link_mouse",
         },
       },
-      links = { highlight = false, debounce_ms = 100 },
+      links = {
+        highlight = false,
+        debounce_ms = 100,
+        replace_filetypes = {
+          "snacks_dashboard",
+          "alpha",
+          "dashboard",
+          "ministarter",
+          "startify",
+        },
+      },
+      watch = { enabled = true, debounce_ms = 100, autoread = true },
       send = { submit_delay_ms = 100, ready_timeout_ms = 10000 },
       prompts = {
         explain = "Explain {this}",
@@ -141,6 +157,9 @@ terminal ~
         (full-width horizontal split, with 'winfixheight') or `"float"`.
         A side panel keeps the code you talk about in view.
                                                   *duet-config-terminal-float*
+                                            *duet-config-terminal-float-width*
+                                           *duet-config-terminal-float-height*
+                                           *duet-config-terminal-float-border*
     float ~
         `{ width, height, border }` (default:
         `{ width = 0.9, height = 0.9, border = "rounded" }`)
@@ -149,6 +168,10 @@ terminal ~
         |nvim_open_win()|: a name, or a list of 1, 2, 4 or 8 strings. An
         unknown name is reported when the terminal opens.
                                                   *duet-config-terminal-split*
+                                            *duet-config-terminal-split-width*
+                                           *duet-config-terminal-split-height*
+                                   *duet-config-terminal-split-min_code_width*
+                                  *duet-config-terminal-split-min_code_height*
     split ~
         `{ width, height, min_code_width, min_code_height }` (default:
         `{ width = 80, height = 0.4,`
@@ -233,6 +256,9 @@ terminal ~
           The defaults `]l` and `[l` replace Neovim's |]l| and |[l| in the
           agent's terminal only.
         - `false`: no mapping, e.g. to turn off a default.
+        The keys are mapped when a terminal starts, so a change applies to
+        sessions started afterwards: a running one keeps its mappings until
+        it is restarted (|:Duet-restart|).
 
                                                            *duet-config-links*
 links ~
@@ -248,7 +274,8 @@ links ~
         others once a second has passed: a file created after its row was
         shown is underlined by the first update a second later, and a file
         deleted stays underlined until its row changes. Read when a
-        terminal starts.
+        terminal starts, so a change applies to sessions started
+        afterwards.
                                                *duet-config-links-debounce_ms*
     debounce_ms ~
         `integer` (default: `100`)
@@ -267,6 +294,9 @@ links ~
 watch ~
     `table`
     Reloading buffers when the agent changes their files. See |duet-watch|.
+    `enabled` and `autoread` are read when a session starts or ends, which
+    is when watching starts or stops, so a change applies from the next
+    session start or end. `debounce_ms` applies at once.
                                                    *duet-config-watch-enabled*
     enabled ~
         `boolean` (default: `true`)
