@@ -8,7 +8,8 @@
 --- until the agent has taken it in. A send without submit is done after the paste. Each step
 --- runs through Delivery:go, which first checks once that the session still runs: one that
 --- has ended ends the delivery with the terminal's reason, before anything more is written
---- (once Enter is written, or without submit the whole paste, the item counts as delivered: the next one reports the end).
+--- (once Enter is written, or without submit the whole paste, the item counts as delivered:
+--- the next one reports the end).
 --- The delivery's state is in its fields; `on_end` is called once.
 
 local M = {}

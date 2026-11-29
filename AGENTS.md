@@ -165,8 +165,9 @@ wraps the deprecated `is_ready`/`read_input` for old adapters (an adapter with n
 is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
 the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
 ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
-the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send/delivery.lua` takes
-readiness and the box from the same `read()`, reuses the read a poll ended on, and starts the next item on a new turn.
+the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send/delivery.lua`
+takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
+next item on a new turn.
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
 resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_cancel(fn)`. The bridge calls

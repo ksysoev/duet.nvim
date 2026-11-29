@@ -198,7 +198,7 @@ function M.send(text, opts)
     end
     for _, key in ipairs({ "grace_ms", "settle_ms" }) do
       local v = t[key]
-      if v ~= nil and not (type(v) == "number" and v >= 0 and v == math.floor(v)) then
+      if v ~= nil and not (type(v) == "number" and v >= 0 and v < math.huge and v == math.floor(v)) then
         return false
       end
     end
@@ -233,7 +233,8 @@ function M.send(text, opts)
     queue = {}
     queues[session.id] = queue
   end
-  queue[#queue + 1] = { text = clean, submit = opts.submit ~= false, on_done = opts.on_done, timings = opts.timings }
+  queue[#queue + 1] =
+    { text = clean, submit = opts.submit ~= false, on_done = opts.on_done, timings = vim.deepcopy(opts.timings) }
   if idle then
     -- On the next loop turn, so on_done never runs before send() returns.
     vim.schedule(function()
