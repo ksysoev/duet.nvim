@@ -182,6 +182,56 @@ T["a bridge started without $NVIM or $DUET_SESSION, or with a dead socket, exits
   end
 end
 
+---The server socket of the bridge (its `v:servername`), from its start line in the child's
+---duet.log (the bridge logs there at debug).
+---@param bridge duet.e2e.Bridge
+---@return string|nil
+local function server_of(bridge)
+  local file = io.open(child.log_dir .. "/duet.log", "rb")
+  if not file then
+    return nil
+  end
+  local text = file:read("*a")
+  file:close()
+  local tag = ("[bridge:%d] bridge: start, server "):format(bridge.proc.pid)
+  for line in text:gmatch("[^\n]+") do
+    local at = line:find(tag, 1, true)
+    if at then
+      return line:sub(at + #tag)
+    end
+  end
+  return nil
+end
+
+T["the bridge exits, 0 or 1: its own server socket is removed"] = function()
+  local cases = {
+    {
+      name = "stdin closed",
+      code = 0,
+      run = function()
+        local bridge = start()
+        bridge:initialize()
+        bridge:close_stdin()
+        return bridge
+      end,
+    },
+    {
+      name = "no DUET_SESSION",
+      code = 1,
+      run = function()
+        return start({ env = { DUET_SESSION = "" } })
+      end,
+    },
+  }
+  for _, case in ipairs(cases) do
+    local bridge = case.run()
+    eq({ case.name, bridge:wait_exit() }, { case.name, case.code })
+    local server = server_of(bridge)
+    eq({ case.name, type(server), server ~= "" }, { case.name, "string", true })
+    eq({ case.name, server, vim.uv.fs_stat(server) == nil }, { case.name, server, true })
+  end
+end
+
 T["a call carries the bridge's session id"] = function()
   register_tool("who", "return req.session_id")
   local bridge = start({ session = "session-42" })

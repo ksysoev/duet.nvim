@@ -183,7 +183,8 @@ the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, op
 ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
 `pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
-turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own. Read the screen at most once per event-loop turn: `send/delivery.lua`
+turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
+(`bridge/*`), which do not load `duet.util` and use luv timers and `vim.defer_fn`. Read the screen at most once per event-loop turn: `send/delivery.lua`
 takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
 next item on a new turn.
 
@@ -235,7 +236,7 @@ session id it submits with), else it writes why to stderr and exits 1. It reads 
 pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
 flight on its own (25 ms, doubling to 200 ms). Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
 exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
-result `"duet: the editor is gone"`, then exit 1. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
+result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
 `$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).
 
 **Renderer** (`lua/duet/review/render/*.lua`): `open(file, old, new)`, `cursor_location() -> {side, line}`,

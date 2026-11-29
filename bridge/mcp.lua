@@ -45,6 +45,7 @@ local WAIT_ROUND_MS = 0x7fffffff
 local FLUSH_MS = 1000
 
 log.set_tag("bridge:" .. vim.fn.getpid())
+log.debug("bridge: start, server %s", vim.v.servername)
 
 local exit_code = 0
 local finished = false
@@ -61,13 +62,20 @@ local function shutdown(code, why)
   log.debug("bridge: exit %d: %s", code, why)
 end
 
+---Exit with `code` the way Neovim quits, so it removes its own server socket (`v:servername`,
+---which `nvim -l` listens on too) and its temp dir; `os.exit()` would leave both behind.
+---@param code integer
+local function exit(code)
+  vim.cmd("cquit " .. code)
+end
+
 ---A fatal error at start: say it on stderr and in the log, and exit 1.
 ---@param msg string
 local function fail(msg)
   log.error("bridge: %s", msg)
   -- selene: allow(incorrect_standard_library_use)
   io.stderr:write("duet bridge: " .. msg .. "\n")
-  os.exit(1)
+  exit(1)
 end
 
 local session_id = os.getenv("DUET_SESSION")
@@ -144,6 +152,17 @@ local function current(call)
   return not finished and inflight[call.key] == call
 end
 
+---The error a tool call gets when the editor could not be asked: "duet: the editor is gone"
+---once it is, as `on_close` answers the calls in flight, else the RPC error.
+---@param err string
+---@return string
+local function transport_error(err)
+  if client:closed() then
+    return "duet: the editor is gone"
+  end
+  return "duet: " .. err
+end
+
 local poll
 
 ---Poll `call` once its delay is over; again after a longer delay while it is pending. Each
@@ -178,7 +197,7 @@ poll = function(call)
         log.warn("bridge: cancel of request %d failed: %s", call.broker_id, cancel_err)
       end
     end
-    settle(key, nil, "duet: " .. err)
+    settle(key, nil, transport_error(err))
     return
   end
   local answer = res[1] or {}
@@ -206,7 +225,7 @@ local tools = {
   call = function(name, args, ctx, done)
     local res, err = client:call("submit", session_id, name, args, { chan = client.remote_chan })
     if not res then
-      done(nil, "duet: " .. err)
+      done(nil, transport_error(err))
       return
     end
     local broker_id = res[1]
@@ -280,6 +299,9 @@ local server = protocol.Server.new({ name = "duet", version = M.VERSION, tools =
 -- The editor went away: answer every call in flight (fail open toward the agent), then exit.
 -- The exit waits a turn, so lines read already are still handled: their calls fail at once.
 client:on_close(function()
+  if finished then
+    return -- ending already: nothing more is written
+  end
   local keys = vim.tbl_keys(inflight)
   -- In the order they were submitted.
   table.sort(keys, function(a, b)
@@ -305,7 +327,7 @@ end
 
 -- The pieces of a line read so far, its newline not yet: each chunk is searched once.
 local partial = {}
-stdin:read_start(function(err, data)
+local read_ok, read_err = stdin:read_start(function(err, data)
   if err then
     log.error("bridge: cannot read stdin: %s", err)
     vim.schedule(function()
@@ -337,6 +359,10 @@ stdin:read_start(function(err, data)
   end
 end)
 
+if not read_ok then
+  fail(("cannot read stdin: %s"):format(tostring(read_err)))
+end
+
 log.debug(
   "bridge: ready in %d ms (session %s, editor %s)",
   (vim.uv.hrtime() - started) / 1e6,
@@ -361,4 +387,4 @@ vim.wait(FLUSH_MS, function()
   return flushed
 end, 10)
 client:close()
-os.exit(exit_code)
+exit(exit_code)
