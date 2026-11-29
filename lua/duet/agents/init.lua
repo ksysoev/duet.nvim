@@ -174,7 +174,7 @@ function M.reads_input(agent)
 end
 
 ---The text to paste before Enter submits it: the adapter's `submit_text` of `text`, or `text`
----for an adapter without it. One that fails or returns no string leaves `text` as it is (the
+---for an adapter without it. One that fails, or returns no string or a blank one, leaves `text` as it is (the
 ---error is logged): the send goes on.
 ---@param agent duet.Agent
 ---@param text string sanitized text
@@ -189,6 +189,9 @@ function M.submit_text(agent, text)
     return text
   elseif type(result) ~= "string" then
     require("duet.log").error("agents: %s submit_text returned %s, not a string", agent.name, type(result))
+    return text
+  elseif vim.trim(result) == "" then
+    require("duet.log").error("agents: %s submit_text returned blank text", agent.name)
     return text
   end
   return result

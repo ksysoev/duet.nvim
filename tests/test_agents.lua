@@ -259,6 +259,15 @@ local submit_text_cases = {
     },
     want = "a\\",
   },
+  {
+    name = "one that returns blank text: the text as it is",
+    methods = {
+      submit_text = function()
+        return " \n"
+      end,
+    },
+    want = "a\\",
+  },
 }
 
 T["submit_text()"] = MiniTest.new_set()
