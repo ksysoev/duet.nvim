@@ -453,6 +453,9 @@ idle["watching stops when the last session ends"] = function()
     e.cmd(child, "cd " .. root)
     e.cmd(child, "Duet")
     e.wait_for_event(child, "ready", i)
+    -- The agent's ready once its terminal shows the prompt: a send before that reveals it
+    -- (the agent is still starting up), and `:Duet send` would then target it from `first`.
+    e.wait_for_terminal(child, "fake>")
     e.cmd(child, "Duet")
     e.wait_for_mode(child, "n")
   end
@@ -460,6 +463,7 @@ idle["watching stops when the last session ends"] = function()
   e.cmd(child, "Duet send /exit")
   e.wait_for_agent_exit(child)
   eq(e.session(child).root, second)
+  eq(e.session(child).visible, false)
   e.cmd(child, "cd " .. first)
   eq(e.session(child).root, first)
   eq(e.session(child).exit_code, nil)
