@@ -1,0 +1,334 @@
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+-- The child has an isolated stdpath("state"), where the stores are saved.
+local child = h.new_child()
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua([[
+        _G.S = require("duet.review.store")
+        -- A store that saves only when flushed (in a test's time).
+        _G.open = function(key, opts)
+          return S.Store.new(key or "k", opts or { debounce_ms = 60000 })
+        end
+        _G.mode = function(path)
+          local stat = vim.uv.fs_stat(path)
+          return stat and stat.mode % 512 or nil
+        end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+-- Run `code` in the child with `...` as its arguments and return its value.
+local function lua(code, ...)
+  return child.lua(code, { ... })
+end
+
+-- key() ----------------------------------------------------------------------
+
+T["key()"] = MiniTest.new_set()
+
+local key_cases = {
+  { name = "plain root", root = "/p/duet.nvim", scope = "main..HEAD", slug = "duet.nvim" },
+  { name = "unsafe characters", root = "/p/my proj (1)", scope = "x", slug = "my_proj__1_" },
+  { name = "long name", root = "/p/" .. ("a"):rep(60), scope = "x", slug = ("a"):rep(40) },
+  { name = "filesystem root", root = "/", scope = "x", slug = "review" },
+}
+
+for _, case in ipairs(key_cases) do
+  T["key()"][case.name] = function()
+    local key = lua("return S.key(...)", case.root, case.scope)
+    eq(key:match("^[%w._-]+$") ~= nil, true)
+    eq(key:sub(1, #case.slug + 1), case.slug .. "-")
+    eq(#key, #case.slug + 1 + 16)
+    eq(lua("return S.key(...)", case.root, case.scope), key)
+  end
+end
+
+T["key()"]["differs by root and by scope"] = function()
+  local keys = lua([[return { S.key("/p/a", "x"), S.key("/q/a", "x"), S.key("/p/a", "y") }]])
+  eq(keys[1] ~= keys[2], true)
+  eq(keys[1] ~= keys[3], true)
+end
+
+T["key()"]["a key that is not filename-safe is a programmer error"] = function()
+  eq(lua([[return (pcall(S.Store.new, "a/b"))]]), false)
+end
+
+-- The model ------------------------------------------------------------------
+
+T["model"] = MiniTest.new_set()
+
+T["model"]["add() gives ids and the fields; get() returns a copy"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "a.go", side = "+", start_line = 4, text = "x" })
+    local b = s:add({ file = "a.go", file_level = true, text = "f" })
+    local copy = s:get(a.id)
+    copy.text = "changed"
+    return { a = a, b = b, get = s:get(a.id), count = s:count(), missing = s:get(99) or false }
+  ]])
+  eq(got.a.id, 1)
+  eq(got.b.id, 2)
+  eq(type(got.a.created_at), "number")
+  eq({ got.a.file, got.a.file_level, got.a.side, got.a.start_line, got.a.text }, { "a.go", false, "+", 4, "x" })
+  eq({ got.b.file_level, got.b.side, got.b.start_line }, { true, nil, nil })
+  eq(got.get, got.a)
+  eq(got.count, 2)
+  eq(got.missing, false)
+end
+
+T["model"]["add() at the same place replaces the text and range, keeping the id"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "a.go", side = "+", start_line = 4, end_line = 9, text = "old" })
+    s:add({ file = "a.go", side = "-", start_line = 4, text = "other side" })
+    s:add({ file = "a.go", file_level = true, text = "file" })
+    local b = s:add({ file = "a.go", side = "+", start_line = 4, text = "new" })
+    local c = s:add({ file = "a.go", file_level = true, text = "file 2" })
+    return { a = a, b = b, c = c, count = s:count() }
+  ]])
+  eq(got.b.id, got.a.id)
+  eq({ got.b.text, got.b.end_line }, { "new", nil })
+  eq({ got.c.id, got.c.text }, { 3, "file 2" })
+  eq(got.count, 3)
+end
+
+T["model"]["update() changes the text and end line only"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "a.go", side = "+", start_line = 4, text = "x" })
+    local r = {}
+    r.text = s:update(a.id, { text = "y" })
+    r.range = s:update(a.id, { end_line = 8 })
+    r.no_range = s:update(a.id, { end_line = false })
+    r.side = { s:update(a.id, { side = "-" }) }
+    r.bad_end = { s:update(a.id, { end_line = 2 }) }
+    r.missing = { s:update(42, { text = "z" }) }
+    r.after = s:get(a.id)
+    return r
+  ]])
+  eq({ got.text.text, got.text.end_line }, { "y", nil })
+  eq(got.range.end_line, 8)
+  eq(got.no_range.end_line, nil)
+  eq(got.side, { vim.NIL, "store: cannot update field 'side'" })
+  eq(got.bad_end[1], vim.NIL)
+  eq(got.bad_end[2]:find("bad end line", 1, true) ~= nil, true)
+  eq(got.missing, { vim.NIL, "store: no annotation 42" })
+  eq({ got.after.text, got.after.end_line }, { "y", nil })
+end
+
+T["model"]["delete()"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "a.go", side = "+", start_line = 4, text = "x" })
+    s:add({ file = "b.go", side = "+", start_line = 1, text = "y" })
+    return { s:delete(a.id), s:delete(a.id), s:count(), s:get(a.id) or false }
+  ]])
+  eq(got, { true, false, 1, false })
+end
+
+T["model"]["list() is sorted as format() writes it, files() in the same order"] = function()
+  local got = lua([[
+    local s = open()
+    s:add({ file = "b.go", side = "+", start_line = 1, text = "b" })
+    s:add({ file = "a.go", side = "+", start_line = 9, text = "a9" })
+    s:add({ file = "a.go", side = "-", start_line = 2, text = "a2" })
+    s:add({ file = "a.go", file_level = true, text = "af" })
+    local texts = function(list)
+      return vim.tbl_map(function(a) return a.text end, list)
+    end
+    local list = s:list()
+    list[1].text = "mutated"
+    return { all = texts(s:list()), a = texts(s:list("a.go")), files = s:files() }
+  ]])
+  eq(got.all, { "af", "a2", "a9", "b" })
+  eq(got.a, { "af", "a2", "a9" })
+  eq(got.files, { "a.go", "b.go" })
+end
+
+local invalid_cases = {
+  { name = "not a table", input = "x", err = "must be a table" },
+  { name = "no file", input = { side = "+", start_line = 1, text = "x" }, err = "needs a file" },
+  { name = "empty file", input = { file = "", side = "+", start_line = 1, text = "x" }, err = "needs a file" },
+  { name = "newline in file", input = { file = "a\nb", side = "+", start_line = 1, text = "x" }, err = "newline" },
+  { name = "no text", input = { file = "a", side = "+", start_line = 1 }, err = "text must be a string" },
+  { name = "bad side", input = { file = "a", side = "x", start_line = 1, text = "x" }, err = "bad side" },
+  { name = "no side", input = { file = "a", start_line = 1, text = "x" }, err = "bad side" },
+  { name = "no start line", input = { file = "a", side = "+", text = "x" }, err = "bad start line" },
+  { name = "line zero", input = { file = "a", side = "+", start_line = 0, text = "x" }, err = "bad start line" },
+  {
+    name = "fractional line",
+    input = { file = "a", side = "+", start_line = 1.5, text = "x" },
+    err = "bad start line",
+  },
+  {
+    name = "end line not after start",
+    input = { file = "a", side = "+", start_line = 3, end_line = 3, text = "x" },
+    err = "bad end line",
+  },
+  {
+    name = "file-level with a line",
+    input = { file = "a", file_level = true, start_line = 3, text = "x" },
+    err = "no side or lines",
+  },
+}
+
+for _, case in ipairs(invalid_cases) do
+  T["model"]["add() rejects bad input: " .. case.name] = function()
+    local got = lua(
+      [[
+      local s = open()
+      local a, err = s:add(...)
+      return { a or false, err, s:count() }
+    ]],
+      case.input
+    )
+    eq(got[1], false)
+    eq(vim.startswith(got[2], "store: "), true)
+    eq(got[2]:find(case.err, 1, true) ~= nil, true)
+    eq(got[3], 0)
+  end
+end
+
+-- Persistence ------------------------------------------------------------------
+
+T["persistence"] = MiniTest.new_set()
+
+T["persistence"]["flush() saves; a new Store with the same key lists the same annotations"] = function()
+  local got = lua([[
+    local s = open("proj-1")
+    s:add({ file = "a.go", side = "+", start_line = 4, end_line = 6, text = "range\n## body" })
+    s:add({ file = "a.go", file_level = true, text = "file" })
+    local gone = s:add({ file = "b.go", side = "-", start_line = 2, text = "gone" })
+    s:add({ file = "c.go", side = " ", start_line = 1, text = "ctx" })
+    s:delete(gone.id)
+    local before = s:list()
+    local saved = vim.uv.fs_stat(s:path()) ~= nil
+    assert(s:flush())
+    local again = assert(open("proj-1"))
+    local next = again:add({ file = "z.go", side = "+", start_line = 1, text = "z" })
+    return {
+      saved_before_flush = saved,
+      path = s:path(),
+      mode = mode(s:path()),
+      dir_mode = mode(S.dir()),
+      before = before,
+      after = again:list(),
+      next_id = next.id,
+      other = assert(open("proj-2")):count(),
+    }
+  ]])
+  eq(got.saved_before_flush, false)
+  eq(got.path, lua([[return vim.fn.stdpath("state") .. "/duet/reviews/proj-1.json"]]))
+  eq(got.mode, 384)
+  eq(got.dir_mode, 448)
+  table.insert(got.before, got.after[#got.after])
+  eq(got.after, got.before)
+  eq(got.next_id, 5)
+  eq(got.other, 0)
+end
+
+T["persistence"]["a change is saved after the debounce, without flush()"] = function()
+  lua([[
+    _G.s = open("timed", { debounce_ms = 20 })
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+  ]])
+  lua([[wait(function() return vim.uv.fs_stat(s:path()) ~= nil end)]])
+  eq(lua([[return assert(open("timed")):list()[1].text]]), "x")
+  -- A later change is saved too.
+  lua([[s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })]])
+  lua([[wait(function() return assert(open("timed")):count() == 2 end)]])
+end
+
+T["persistence"]["changes are flushed when Neovim exits"] = function()
+  local path = lua([[
+    local s = open("exit")
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    return s:path()
+  ]])
+  eq(vim.uv.fs_stat(path), nil)
+  -- Keep the child's dirs: child.stop() would remove them with the file.
+  local home = child.home
+  child.home = nil
+  child.stop()
+  eq(vim.uv.fs_stat(path) ~= nil, true)
+  vim.fn.delete(home, "rf")
+end
+
+T["persistence"]["clear() removes the file at once; deleting the last annotation does too"] = function()
+  local got = lua([[
+    local s = open("c")
+    local a = s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    assert(s:flush())
+    local before = vim.uv.fs_stat(s:path()) ~= nil
+    assert(s:clear())
+    local cleared = vim.uv.fs_stat(s:path()) == nil
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    assert(s:flush())
+    s:delete(s:list()[1].id)
+    assert(s:close())
+    return { before, cleared, vim.uv.fs_stat(s:path()) == nil, s:count(), assert(open("c")):count() }
+  ]])
+  eq(got, { true, true, true, 0, 0 })
+end
+
+local corrupt_cases = {
+  { name = "not JSON", content = "{nope" },
+  { name = "wrong version", content = [[{"version":2,"next_id":1,"annotations":[]}]] },
+  { name = "no annotations", content = [[{"version":1,"next_id":1}]] },
+  {
+    name = "bad annotation",
+    content = [[{"version":1,"next_id":2,"annotations":[{"id":1,"created_at":0,"file":"a","side":"?","start_line":1,"text":"x"}]}]],
+  },
+  {
+    name = "id not below next_id",
+    content = [[{"version":1,"next_id":1,"annotations":[{"id":1,"created_at":0,"file":"a","file_level":true,"text":"x"}]}]],
+  },
+}
+
+for _, case in ipairs(corrupt_cases) do
+  T["persistence"]["a file that cannot be read is an error and is kept: " .. case.name] = function()
+    local got = lua(
+      [[
+      local content = ...
+      local path = S.dir() .. "/bad.json"
+      vim.fn.mkdir(S.dir(), "p")
+      vim.fn.writefile({ content }, path)
+      local s, err = open("bad")
+      return { s or false, err, vim.fn.readfile(path)[1] }
+    ]],
+      case.content
+    )
+    eq(got[1], false)
+    eq(vim.startswith(got[2], "store: cannot read "), true)
+    eq(got[3], case.content)
+  end
+end
+
+T["persistence"]["a timed save that fails warns once"] = function()
+  local got = lua([[
+    -- A file where the store's directory should be.
+    vim.fn.mkdir(vim.fs.dirname(S.dir()), "p")
+    vim.fn.writefile({}, S.dir())
+    local s = open("w", { debounce_ms = 10 })
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    wait(function() return #notes > 0 end)
+    s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })
+    vim.wait(100)
+    local ok, err = s:flush()
+    return { #notes, notes[1].level, ok or false, err }
+  ]])
+  eq(got[1], 1)
+  eq(got[2], vim.log.levels.WARN)
+  eq(got[3], false)
+  eq(vim.startswith(got[4], "store: cannot write "), true)
+end
+
+return T

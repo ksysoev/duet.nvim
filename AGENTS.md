@@ -107,8 +107,9 @@ lua/duet/
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
   show.lua                 -- planned (M2, #15): scratch document buffers
   review/source.lua        -- planned (M3, #16): git ranges → files and old/new contents (pure plumbing)
-  review/store.lua         -- planned (M3, #17): annotation model and persistence
-  review/format.lua        -- planned (M3, #17): revdiff format (format and parse)
+  review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
+                           --   (debounced, flushed on exit); key(root, scope) names a review
+  review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
   review/ui.lua            -- planned (M3, #18): review tab, file panel
   review/render/*.lua      -- planned (M3 #18, M5 #27): renderers behind duet.Renderer (native, codediff)
   review/annotate.lua      -- planned (M3, #19): add/edit/delete/navigate annotations
