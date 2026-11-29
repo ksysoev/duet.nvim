@@ -1197,4 +1197,30 @@ for _, case in ipairs(input_cases) do
   end
 end
 
+-- read_screen tells in one call what is_ready and read_input tell: the same cases.
+T["read_screen()"] = MiniTest.new_set()
+
+local NOT_READY = { ready = false, reason = "no input box on screen (starting up, or a dialog is open)" }
+
+for _, case in ipairs(ready_cases) do
+  T["read_screen()"]["ready: " .. case.name] = function()
+    local got = claude():read_screen(case.lines)
+    eq(got.ready, case.ready)
+    if not case.ready then
+      eq(got, NOT_READY)
+    end
+  end
+end
+
+for _, case in ipairs(input_cases) do
+  T["read_screen()"]["input: " .. case.name] = function()
+    local got = claude():read_screen(case.lines)
+    if case.input == vim.NIL then
+      eq(got, NOT_READY)
+    else
+      eq(got, { ready = true, input = case.input })
+    end
+  end
+end
+
 return T

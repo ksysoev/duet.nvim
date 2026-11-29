@@ -346,7 +346,22 @@ local function live_box(lines)
   return nil
 end
 
----Whether the TUI shows its input prompt, not a dialog (see live_box).
+---The input box's rows from `first` to the line above its closing rule `close` (or the
+---last line, if the box is cut off), with trailing spaces removed (see M:read_input).
+---@param lines string[]
+---@param first integer
+---@param close integer|nil
+---@return string
+local function box_text(lines, first, close)
+  local rows = {}
+  for i = first, (close or #lines + 1) - 1 do
+    rows[#rows + 1] = (lines[i]:gsub("%s+$", ""))
+  end
+  return table.concat(rows, "\n")
+end
+
+---Whether the TUI shows its input prompt, not a dialog (see live_box). The core reads the
+---screen with M:read_screen; this stays for callers of the deprecated method.
 ---@param lines string[] terminal buffer lines
 ---@return boolean
 function M:is_ready(lines)
@@ -368,11 +383,20 @@ function M:read_input(lines)
   if not first then
     return nil
   end
-  local rows = {}
-  for i = first, (close or #lines + 1) - 1 do
-    rows[#rows + 1] = (lines[i]:gsub("%s+$", ""))
+  return box_text(lines, first, close)
+end
+
+---The TUI's state on its screen, in one read: ready while its input box is live (see
+---live_box), with the box's text as M:read_input reads it; not ready while it starts up or
+---shows a dialog.
+---@param lines string[] the terminal's screen
+---@return duet.ScreenState
+function M:read_screen(lines)
+  local first, close = live_box(lines)
+  if not first then
+    return { ready = false, reason = "no input box on screen (starting up, or a dialog is open)" }
   end
-  return table.concat(rows, "\n")
+  return { ready = true, input = box_text(lines, first, close) }
 end
 
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` or

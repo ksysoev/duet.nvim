@@ -22,6 +22,8 @@ local M = {}
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
+---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
+---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
 local Session = {}
 Session.__index = Session
 M.Session = Session
@@ -37,15 +39,11 @@ local augroup
 local enlarging = false
 
 local FILETYPE = "duet_terminal"
--- Readiness polling (Session:when_ready): how often, and how many lines the adapter's
--- is_ready and read_input see at least. They see the terminal's screen down to its last
--- non-blank row, or the last READY_LINES lines ending there if those reach higher (also for a
--- terminal started hidden where no float could be opened, see call_hidden()), and no lines
--- while a screen of known height is blank. The live input box is on the screen, however tall
--- typed input makes it; reading no higher keeps old boxes in the scrollback, which could pass
--- for ready while a dialog is open, out of view.
+-- How often Session:poll checks (readiness, the input box). Each check that reads the screen
+-- takes one snapshot of it (see Session:read and duet.terminal.screen): the screen's rows
+-- when its height is known, never the scrollback above them, else the last lines down to the
+-- last non-blank one.
 local READY_POLL_MS = 50
-local READY_LINES = 50
 
 local function config()
   return require("duet.config").get().terminal
@@ -954,68 +952,6 @@ local function attach_links(self)
   end
 end
 
----The terminal's height as its pty has it, or nil if it can't be read (no pty path, e.g. on
----Windows). Neovim resizes the pty in the same refresh that redraws the buffer at the new
----size, so this is the height of the screen the buffer holds, also while a window that changed
----size waits for that refresh.
----@param self duet.Session
----@return integer|nil rows
-local function pty_rows(self)
-  local ok, info = pcall(vim.api.nvim_get_chan_info, self.job or 0)
-  local path = ok and info.pty
-  if not path or path == "" then
-    return nil
-  end
-  -- Distinct bits (O_RDONLY is 0), so adding them is a bitwise or. O_NOCTTY keeps the pty from
-  -- becoming the editor's controlling terminal.
-  local flags = vim.uv.constants.O_RDONLY + (vim.uv.constants.O_NOCTTY or 0)
-  local fd = vim.uv.fs_open(path, flags, 0)
-  if not fd then
-    return nil
-  end
-  local tty = vim.uv.new_tty(fd, false)
-  if not tty then
-    vim.uv.fs_close(fd)
-    return nil
-  end
-  local _, rows = tty:get_winsize()
-  -- libuv reopens a pty slave for its handle and leaves `fd` open; if it couldn't, the handle
-  -- took `fd` and closes it itself.
-  local reopened = tty:fileno() ~= fd
-  tty:close()
-  if reopened then
-    vim.uv.fs_close(fd)
-  end
-  return type(rows) == "number" and rows > 0 and rows or nil
-end
-
----The terminal's screen height: its pty's (see pty_rows()). Where that can't be read, the
----windows' instead: Neovim sizes a terminal to the tallest window showing it, in
----any tab, and keeps that size while no window shows it, so the height last seen stands in
----(also recorded when the terminal leaves a window), or the hidden float's for a terminal started
----hidden (see call_hidden()). The height leaves out a window's winbar, and Neovim's autocmd
----window (`nvim_buf_call` on a hidden buffer) doesn't count, as in Neovim. A window's new height
----counts at once there, before Neovim's refresh resizes the terminal (#87).
----@param self duet.Session
----@return integer rows 0 if no window has shown the terminal and it started in the autocmd window
-local function screen_rows(self)
-  local rows = pty_rows(self)
-  if rows then
-    self.rows = rows
-    return rows
-  end
-  rows = 0
-  for _, win in ipairs(vim.fn.win_findbuf(self.buf)) do
-    if vim.fn.win_gettype(win) ~= "autocmd" then
-      rows = math.max(rows, vim.fn.getwininfo(win)[1].height)
-    end
-  end
-  if rows > 0 then
-    self.rows = rows
-  end
-  return self.rows or 0
-end
-
 ---@param self duet.Session
 local function setup_buffer(self)
   local buf = self.buf
@@ -1049,7 +985,7 @@ local function setup_buffer(self)
     buffer = buf,
     desc = "duet: remember the terminal's height while it is hidden",
     callback = function()
-      screen_rows(self)
+      require("duet.terminal.screen").rows(self)
     end,
   })
   -- BufUnload comes first for :bdelete, :bunload and :bwipeout, so the session is
@@ -1067,8 +1003,8 @@ end
 ---Run `fn` in a hidden float that shows the session's buffer, sized like the window the
 ---layout opens, so a job started there gets that screen size: Neovim's autocmd window
 ---(`nvim_buf_call()`) is only 5 rows tall. The float is opened and closed without autocmds,
----and the size is remembered as the terminal's height (see screen_rows()). Without a float,
----e.g. when the editor can't open one, `fn` runs in the autocmd window.
+---and the size is remembered as the terminal's height (see duet.terminal.screen.rows()).
+---Without a float, e.g. when the editor can't open one, `fn` runs in the autocmd window.
 ---@param self duet.Session
 ---@param fn fun(): any
 ---@return boolean ok
@@ -1269,55 +1205,6 @@ function Session:is_visible()
   return self:window() ~= nil
 end
 
----The terminal's last `n` lines, trailing blank lines left out. A TUI that renders inline
----leaves the rows below its output blank.
----With `rows`, the screen's height: the last non-blank line is looked for on the screen only,
----so a blank screen (a TUI cleared it before redrawing) gives no lines rather than the
----scrollback's. Above `n`, the lines start from the screen's top row instead, or are the last
----`n` lines if they reach higher (output that ends near the top of a tall screen).
----@param buf integer
----@param n integer
----@param rows? integer 0 or nil if unknown
----@return string[]
-function M.last_lines(buf, n, rows)
-  -- Find the last non-blank line, reading back a block at a time: a tall terminal can
-  -- have many blank rows below the output.
-  local count = vim.api.nvim_buf_line_count(buf)
-  local top = (rows and rows > 0) and math.max(0, count - rows) or 0
-  local last = count
-  local block = 100
-  while last > top do
-    local first = math.max(top, last - block)
-    local lines = vim.api.nvim_buf_get_lines(buf, first, last, false)
-    local i = #lines
-    while i > 0 and vim.trim(lines[i]) == "" do
-      i = i - 1
-    end
-    if i > 0 then
-      last = first + i
-      break
-    end
-    last = first
-  end
-  if last == top then
-    return {}
-  end
-  local first = last - n
-  if rows and rows > n then
-    first = math.min(first, count - rows)
-  end
-  return vim.api.nvim_buf_get_lines(buf, math.max(0, first), last, false)
-end
-
----The terminal's lines the adapter's is_ready and read_input see: its screen down to the
----last non-blank row, or the last READY_LINES non-blank lines if they reach higher; none
----while the screen is blank and its height known (see M.last_lines).
----@param self duet.Session
----@return string[]
-local function ready_lines(self)
-  return M.last_lines(self.buf, READY_LINES, screen_rows(self))
-end
-
 ---Why the session's agent no longer runs in its terminal, or nil while it does.
 ---@param self duet.Session
 ---@return string|nil err the agent exited, or was stopped
@@ -1334,46 +1221,62 @@ local function gone(self)
   return ("terminal: %s exited before it was ready for input"):format(name)
 end
 
----Whether the agent's TUI accepts input now, as the adapter's `is_ready` tells from the
----terminal's screen (see ready_lines): false while it starts up or shows a dialog. An agent without
----`is_ready` is ready whenever it runs.
----@return boolean|nil ready
----@return string|nil err the agent is gone, or the adapter's is_ready failed
-function Session:is_ready()
+---The agent's state on its terminal's screen, in one read: one snapshot of the screen (its
+---height read once, see duet.terminal.screen) and one adapter call (`read_screen`, or the
+---deprecated `is_ready` and `read_input`, see duet.agents.read_screen). Records whether the
+---agent has been ready, and why it is not, for the log (see Session:when_ready).
+---`state.input_err` is set when the deprecated `read_input` failed (`state.input` is nil).
+---@return duet.ScreenState|nil state
+---@return string|nil err the agent is gone, or the adapter's read_screen or is_ready failed
+function Session:read()
   local err = gone(self)
   if err then
     return nil, err
   end
-  local ready = true
-  if self.agent.is_ready then
-    local ok, result = pcall(self.agent.is_ready, self.agent, ready_lines(self))
-    if not ok then
-      return nil, ("terminal: %s is_ready failed: %s"):format(self.agent.name, result)
-    end
-    ready = result == true
+  local snapshot = require("duet.terminal.screen").snapshot(self)
+  local state, read_err, input_err = require("duet.agents").read_screen(self.agent, snapshot.lines)
+  self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }
+  if not state then
+    return nil, "terminal: " .. read_err
   end
-  self.seen_ready = self.seen_ready or ready
-  return ready
+  if input_err then
+    state.input_err = "terminal: " .. input_err
+  end
+  self.seen_ready = self.seen_ready or state.ready
+  self.last_reason = not state.ready and state.reason or nil
+  return state
 end
 
----What the agent's input box holds now, as the adapter's `read_input` reads it from the
----terminal's screen (see ready_lines): nil if no input box is on screen, or if the adapter has no
----`read_input`, the agent is gone, or `read_input` failed (`err` tells which of the last two).
+---Whether the agent's TUI accepts input now, as the adapter tells from the terminal's screen
+---(see Session:read): false while it starts up or shows a dialog. An agent whose adapter can't
+---tell is ready whenever it runs.
+---@return boolean|nil ready
+---@return string|nil err the agent is gone, or the adapter's read_screen or is_ready failed
+function Session:is_ready()
+  local state, err = self:read()
+  if not state then
+    return nil, err
+  end
+  return state.ready
+end
+
+---What the agent's input box holds now, as the adapter reads it from the terminal's screen
+---(see Session:read): nil if no input box is on screen, or if the adapter can't read it (see
+---duet.agents.reads_input), the agent is gone, or the adapter failed (`err` tells which of
+---the last two).
 ---@return string|nil input
 ---@return string|nil err
 function Session:input()
-  if not self.agent.read_input then
+  if not require("duet.agents").reads_input(self.agent) then
     return nil
   end
-  local err = gone(self)
-  if err then
+  local state, err = self:read()
+  if not state then
     return nil, err
+  elseif state.input_err then
+    return nil, state.input_err
   end
-  local ok, result = pcall(self.agent.read_input, self.agent, ready_lines(self))
-  if not ok then
-    return nil, ("terminal: %s read_input failed: %s"):format(self.agent.name, result)
-  end
-  return type(result) == "string" and result or nil
+  return state.input
 end
 
 ---Call `check` now and then every few milliseconds, without blocking, until it returns
@@ -1423,7 +1326,8 @@ end
 
 ---Call `cb` once the agent's TUI accepts input (see Session:is_ready). Polls without
 ---blocking; `cb` gets an error after `timeout_ms` (with `timed_out` set), or if the job
----exits or is stopped first.
+---exits or is stopped first. On a timeout, the log gets (at debug level) why the adapter
+---last said it was not ready, and the size of the screen it read.
 ---@param timeout_ms integer
 ---@param cb fun(err?: string, timed_out?: boolean)
 function Session:when_ready(timeout_ms, cb)
@@ -1431,6 +1335,15 @@ function Session:when_ready(timeout_ms, cb)
     return self:is_ready()
   end, function(err, timed_out)
     if timed_out then
+      local screen = self.last_screen or { rows = 0, lines = 0 }
+      require("duet.log").debug(
+        "session %s: not ready for input after %d ms: %s (screen: %d rows, %d lines)",
+        self.id,
+        timeout_ms,
+        self.last_reason or "no reason given",
+        screen.rows,
+        screen.lines
+      )
       err = ("terminal: %s is not ready for input after %d ms (answer its prompt in the terminal, then try again)"):format(
         self.agent.name,
         timeout_ms
