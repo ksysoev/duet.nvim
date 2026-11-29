@@ -287,6 +287,337 @@ T["prepare()"]["fails with no run dir left when the RPC server cannot start"] = 
   eq(exists(spec.run_dir), false)
 end
 
+-- options() ------------------------------------------------------------------
+
+local saved_level
+
+T["options()"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      saved_level = vim.env.DUET_LOG_LEVEL
+    end,
+    post_case = function()
+      vim.env.DUET_LOG_LEVEL = saved_level
+    end,
+  },
+})
+
+local EVERY = { mcp = true, plan_hook = true, system_prompt = true }
+
+---options() for an agent with every capability, session "s1" in "/w", after setup(`config`)
+---and, with `env`, $DUET_LOG_LEVEL set.
+---@param config? table
+---@param env? string
+---@return duet.LaunchOpts
+local function options(config, env)
+  -- Before duet.log loads: it reads $DUET_LOG_LEVEL once.
+  vim.env.DUET_LOG_LEVEL = env
+  require("duet.config").setup(config or {})
+  local opts, err = launch().options(agent(EVERY), "s1", "/w")
+  eq(err, nil)
+  return assert(opts, "no options")
+end
+
+T["options()"]["names the bridge, run by this Neovim, with the socket and the session in its env"] = function()
+  local opts = options()
+  local root = vim.fs.normalize(vim.fn.getcwd())
+  local script = root .. "/bridge/mcp.lua"
+  eq(opts.mcp, {
+    name = "duet",
+    command = { vim.v.progpath, "-l", script },
+    env = { NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
+  })
+  eq(vim.v.servername ~= "", true)
+  eq(vim.fn.filereadable(script), 1)
+  eq(launch().plugin_root(), root)
+  eq({ opts.cwd, opts.session_id }, { "/w", "s1" })
+end
+
+local option_cases = {
+  {
+    name = "the defaults: an hour's tool timeout and the built-in prompt",
+    want = { tool_timeout_ms = 3600000, prompt = "`duet_ping` checks the connection", level = "warn" },
+  },
+  {
+    name = "tool_timeout_ms, system_prompt and log_level from setup()",
+    config = { tool_timeout_ms = 5000, system_prompt = "mine", log_level = "debug" },
+    want = { tool_timeout_ms = 5000, prompt = "^mine$", level = "debug" },
+  },
+  {
+    name = "system_prompt = false sends none",
+    config = { system_prompt = false },
+    want = { tool_timeout_ms = 3600000, level = "warn" },
+  },
+  {
+    name = "an empty system_prompt sends none",
+    config = { system_prompt = "" },
+    want = { tool_timeout_ms = 3600000, level = "warn" },
+  },
+  {
+    name = "$DUET_LOG_LEVEL wins over log_level for the bridge",
+    config = { log_level = "debug" },
+    env = "ERROR",
+    want = { tool_timeout_ms = 3600000, prompt = "duet_ping", level = "error" },
+  },
+}
+
+for _, case in ipairs(option_cases) do
+  T["options()"][case.name] = function()
+    local opts = options(case.config, case.env)
+    eq(opts.tool_timeout_ms, case.want.tool_timeout_ms)
+    eq(opts.mcp.env.DUET_LOG_LEVEL, case.want.level)
+    if case.want.prompt then
+      eq({ opts.system_prompt, opts.system_prompt:find(case.want.prompt) ~= nil }, { opts.system_prompt, true })
+    else
+      eq(opts.system_prompt, nil)
+    end
+  end
+end
+
+T["options()"]["adds registered parts to the built-in prompt, in order, a replaced one in its place"] = function()
+  local L = launch()
+  L.register_system_prompt("one", "first part")
+  L.register_system_prompt("two", function()
+    return "second part"
+  end)
+  L.register_system_prompt("none", function()
+    return nil
+  end)
+  L.register_system_prompt("boom", function()
+    error("broken part")
+  end)
+  L.register_system_prompt("one", "first part, replaced")
+  local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
+  eq(#parts, 3)
+  eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
+  eq({ parts[2], parts[3] }, { "first part, replaced", "second part" })
+  -- A string option replaces them all.
+  eq(options({ system_prompt = "only this" }).system_prompt, "only this")
+end
+
+T["options()"]["fails when the RPC server cannot start"] = function()
+  local L = launch()
+  local servername = L.servername
+  L.servername = function()
+    error("Vim:E5555: no socket", 0)
+  end
+  local opts, err = L.options(agent(EVERY), "s1", "/w")
+  L.servername = servername
+  eq({ opts, err }, { nil, "launch: cannot start the RPC server: E5555: no socket" })
+end
+
+T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool timeout"] = function()
+  local opts = options({ tool_timeout_ms = 7000 })
+  local claude = require("duet.agents").get("claude")
+  local spec = launch().spec(claude, opts)
+  local plan = claude:launch(spec)
+  local config = spec.run_dir .. "/mcp.json"
+  eq(plan.argv, { "claude", "--mcp-config", config, "--append-system-prompt", opts.system_prompt })
+  eq(plan.env, { MCP_TOOL_TIMEOUT = "7000" })
+  eq(#plan.files, 1)
+  eq(plan.files[1].path, config)
+  eq(vim.json.decode(plan.files[1].content), {
+    mcpServers = {
+      duet = {
+        type = "stdio",
+        command = vim.v.progpath,
+        args = { "-l", opts.mcp.command[3] },
+        env = { NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
+      },
+    },
+  })
+end
+
+T["options()"]["give an agent without the capabilities none of them"] = function()
+  local spec = launch().spec(agent(NONE), options())
+  eq(spec, base())
+end
+
+-- redact() -------------------------------------------------------------------
+
+local LONG = string.rep("x", 201)
+
+T["redact()"] = MiniTest.new_set({
+  parametrize = {
+    { "a plain command line", { "claude", "--model", "opus" }, { "claude", "--model", "opus" } },
+    { "the value after --api-key", { "a", "--api-key", "sk-1", "b" }, { "a", "--api-key", "<redacted>", "b" } },
+    { "the value after a flag, in any case", { "a", "-TOKEN", "t" }, { "a", "-TOKEN", "<redacted>" } },
+    { "a --flag=value", { "--auth-token=abc", "--x=1" }, { "--auth-token=<redacted>", "--x=1" } },
+    { "a NAME=value", { "env", "MY_SECRET=s", "PATH=/bin" }, { "env", "MY_SECRET=<redacted>", "PATH=/bin" } },
+    { "a password flag at the end", { "a", "--password" }, { "a", "--password" } },
+    -- Not a NAME=value word, but a secret-like name before "=": hidden whole (|:Duet-info|).
+    { "a word with key= after a space", { "a key=b c" }, { "<redacted>" } },
+    { "a word with = and spaces", { "a b=c d" }, { "a b=c d" } },
+    { "a long word, cut", { "a", LONG }, { "a", string.rep("x", 60) .. "… (201 bytes)" } },
+    { "200 bytes, kept", { string.rep("y", 200) }, { string.rep("y", 200) } },
+    -- "я" is 2 bytes: 60 bytes would end inside one, so the cut takes 59.
+    {
+      "a long word of UTF-8, cut between characters",
+      { "x" .. string.rep("я", 150) },
+      { "x" .. string.rep("я", 29) .. "… (301 bytes)" },
+    },
+    {
+      "a flag after a secret-named flag",
+      { "--no-auth", "--model", "opus" },
+      { "--no-auth", "--model", "opus" },
+    },
+    {
+      "a value with a leading - after a secret-named flag",
+      { "--api-key", "-Xk3y", "x" },
+      { "--api-key", "<redacted>", "x" },
+    },
+    {
+      "a secret-named flag after a secret-named flag",
+      { "--no-auth", "--token", "t", "x" },
+      { "--no-auth", "--token", "<redacted>", "x" },
+    },
+    {
+      "a header value of a plain flag",
+      { "--header", "Authorization: Bearer abc", "--header", "Accept: text/plain" },
+      { "--header", "<redacted>", "--header", "Accept: text/plain" },
+    },
+    {
+      "a JSON value with a token",
+      { "--mcp", '{"env":{"GITHUB_TOKEN":"ghp_1"}}', '{"env":{"HOME":"/h"}}' },
+      { "--mcp", "<redacted>", '{"env":{"HOME":"/h"}}' },
+    },
+    { "a --flag=header", { "--header=Authorization: x" }, { "<redacted>" } },
+    { "a URL", { "https://example.com/a" }, { "https://example.com/a" } },
+    -- Names are split into segments: only a whole secret segment (or one ending in key or
+    -- token) counts, and a name that starts with "no" turns something off.
+    {
+      "flags that only contain a secret name",
+      { "--author", "me", "--keybindings", "vim", "--no-auth", "x" },
+      { "--author", "me", "--keybindings", "vim", "--no-auth", "x" },
+    },
+    { "an API key flag", { "--api-key", "k" }, { "--api-key", "<redacted>" } },
+    { "an API key variable", { "OPENAI_API_KEY=k" }, { "OPENAI_API_KEY=<redacted>" } },
+    { "a header-like flag", { "--x-auth-token", "t" }, { "--x-auth-token", "<redacted>" } },
+    {
+      "a segment ending in key",
+      { "--apikey", "k", "--authToken", "t" },
+      { "--apikey", "<redacted>", "--authToken", "<redacted>" },
+    },
+  },
+})
+
+T["redact()"]["%s"] = function(_, argv, want)
+  eq(launch().redact(argv), want)
+end
+
+T["options()"]["the built-in prompt is shown whole by redact()"] = function()
+  local prompt = options().system_prompt
+  eq(launch().redact({ "--append-system-prompt", prompt }), { "--append-system-prompt", prompt })
+end
+
+T["options()"]["the bridge gets the level duet.log writes at, not $DUET_LOG_LEVEL set later"] = function()
+  vim.env.DUET_LOG_LEVEL = nil
+  require("duet.config").setup({ log_level = "info" })
+  eq(require("duet.log").level_name(), "info")
+  -- duet.log read the variable when it loaded: a later change does not reach it.
+  vim.env.DUET_LOG_LEVEL = "error"
+  local opts = assert(launch().options(agent(EVERY), "s1", "/w"), "no options")
+  eq(opts.mcp.env.DUET_LOG_LEVEL, "info")
+end
+
+---Run `fn` with duet.log's warnings recorded, and return them.
+---@param fn fun()
+---@return string[]
+local function warnings(fn)
+  local log = require("duet.log")
+  local warn, got = log.warn, {}
+  log.warn = function(fmt, ...)
+    got[#got + 1] = fmt:format(...)
+  end
+  local ok, err = pcall(fn)
+  log.warn = warn
+  assert(ok, err)
+  return got
+end
+
+T["options()"]["a DUET_LOG_LEVEL in the agent's env sets the bridge's level"] = function()
+  require("duet.config").setup({ log_level = "info" })
+  local with_env = agent(EVERY)
+  with_env.env = { DUET_LOG_LEVEL = "trace" }
+  eq(assert(launch().options(with_env, "s1", "/w"), "no options").mcp.env.DUET_LOG_LEVEL, "trace")
+  eq(assert(launch().options(agent(EVERY), "s1", "/w"), "no options").mcp.env.DUET_LOG_LEVEL, "info")
+end
+
+T["options()"]["warns in the log when the bridge file is not readable"] = function()
+  local L = launch()
+  eq(
+    warnings(function()
+      L.options(agent(EVERY), "s1", "/w")
+    end),
+    {}
+  )
+  L.bridge_path = function()
+    return "/nonexistent/bridge/mcp.lua"
+  end
+  local got = warnings(function()
+    eq(L.options(agent(EVERY), "s1", "/w").mcp.command[3], "/nonexistent/bridge/mcp.lua")
+  end)
+  eq(got, { "launch: the MCP bridge /nonexistent/bridge/mcp.lua is not readable: the agent cannot reach the editor" })
+end
+
+T["options()"]["warns in the log about a prompt part that is not a string"] = function()
+  local L = launch()
+  L.register_system_prompt("number", function()
+    return 42
+  end)
+  local prompt
+  local got = warnings(function()
+    prompt = options().system_prompt
+  end)
+  eq(got, { "launch: system prompt part number gave a number, not a string: left out" })
+  eq(prompt:find("42", 1, true), nil)
+end
+
+T["options()"]["builds no system prompt for an agent without the capability"] = function()
+  local L = launch()
+  local calls = 0
+  L.register_system_prompt("counted", function()
+    calls = calls + 1
+    return "counted part"
+  end)
+  local opts = assert(L.options(agent(NONE), "s1", "/w"), "no options")
+  eq({ opts.system_prompt, calls }, { nil, 0 })
+  opts = assert(L.options(agent(EVERY), "s1", "/w"), "no options")
+  eq({ opts.system_prompt:find("counted part", 1, true) ~= nil, calls }, { true, 1 })
+end
+
+-- plugin_root() is fixed when duet.launch loads, so a relative 'runtimepath' entry and a later
+-- :cd don't move the bridge.
+local rel_child = h.new_child()
+
+T["plugin_root()"] = MiniTest.new_set({ hooks = { pre_case = rel_child.setup, post_case = rel_child.stop } })
+
+T["plugin_root()"]["stays the plugin's after a :cd, with a relative 'runtimepath' entry"] = function()
+  local repo = vim.fs.normalize(vim.fn.getcwd())
+  local got = rel_child.lua(
+    [[
+    local repo, elsewhere = ...
+    vim.fn.chdir(repo)
+    for name in pairs(package.loaded) do
+      if name == "duet" or name:find("^duet%.") then
+        package.loaded[name] = nil
+      end
+    end
+    -- First on 'runtimepath', so `require` finds the module through it: a relative source.
+    vim.opt.runtimepath:prepend(".")
+    local L = require("duet.launch")
+    local source = debug.getinfo(L.plugin_root, "S").source
+    vim.fn.chdir(elsewhere)
+    return { source = source, root = L.plugin_root(), bridge = L.bridge_command()[3] }
+  ]],
+    { repo, h.tmp_dir() }
+  )
+  -- The case means something only if the module was loaded through the relative entry.
+  eq(vim.startswith(got.source, "@./") or vim.startswith(got.source, "@lua/"), true)
+  eq(got.root, repo)
+  eq(got.bridge, repo .. "/bridge/mcp.lua")
+end
+
 -- remove() -------------------------------------------------------------------
 
 local child = h.new_child()

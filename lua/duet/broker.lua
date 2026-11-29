@@ -595,4 +595,13 @@ end
 -- Built-in tools and prompts. Each is registered here with a handler that `require`s its
 -- feature module only when it runs (open_file #14, get_context #14, show #15, …).
 
+M.register_tool({
+  name = "duet_ping",
+  title = "Ping duet",
+  description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
+  handler = function()
+    return ("pong (Neovim %s)"):format(tostring(vim.version()))
+  end,
+})
+
 return M

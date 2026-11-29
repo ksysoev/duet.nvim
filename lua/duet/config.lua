@@ -8,6 +8,8 @@ local M = {}
 ---@field log_level string|integer log level name or vim.log.levels number
 ---@field agent string name of the default agent adapter
 ---@field agents table<string, table> per-agent overrides, keyed by agent name
+---@field tool_timeout_ms integer how long the agent waits for a duet tool call, in ms
+---@field system_prompt? string|false the system prompt: a string replaces the built-in one, false sends none
 ---@field terminal table agent terminal options
 ---@field send table options for sending text to the agent
 ---@field prompts table<string, string|false> prompt templates for :Duet ask, by name
@@ -20,6 +22,8 @@ M.defaults = {
   log_level = "warn",
   agent = "claude",
   agents = {},
+  -- An hour: a tool call can wait for the user, e.g. for a review.
+  tool_timeout_ms = 3600000,
   terminal = {
     layout = "right",
     float = { width = 0.9, height = 0.9, border = "rounded" },
@@ -134,6 +138,20 @@ M.schema = {
   ["agents.*.cmd"] = { type = validate_cmd, desc = "non-empty list of strings" },
   ["agents.*.args"] = { type = is_string_list, desc = "list of strings" },
   ["agents.*.env"] = { type = validate_string_map, desc = "table of string to string" },
+  tool_timeout_ms = {
+    -- At most 2^31 - 1, the largest timer delay agents (e.g. Node's setTimeout) take.
+    type = function(v)
+      return validate_count(v) and v > 0 and v <= 2147483647
+    end,
+    desc = "positive integer up to 2147483647",
+  },
+  system_prompt = {
+    type = function(v)
+      return type(v) == "string" or v == false
+    end,
+    optional = true,
+    desc = "string or false",
+  },
   terminal = { type = "table" },
   ["terminal.layout"] = {
     type = one_of({ "float", "right", "left", "bottom" }),

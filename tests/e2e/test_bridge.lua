@@ -106,6 +106,13 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
 
   bridge:request(2, "tools/list")
   eq(bridge:wait_response(2).result.tools, {
+    -- duet's own, built in.
+    {
+      name = "duet_ping",
+      title = "Ping duet",
+      description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
+      inputSchema = { type = "object", properties = {} },
+    },
     {
       name = "echo",
       description = "the tool echo",

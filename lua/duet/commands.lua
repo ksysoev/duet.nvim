@@ -191,6 +191,14 @@ M.register("restart", {
   complete = complete_agent,
 })
 
+M.register("info", {
+  desc = "Show the agent session: id, agent, command line and files",
+  impl = function(args, opts)
+    return require("duet.terminal").cmd_info(args, opts)
+  end,
+  complete = complete_agent,
+})
+
 M.register("send", {
   desc = "Send text, with {placeholders} expanded, to the agent (:Duet! send only pastes it)",
   impl = function(args, opts)

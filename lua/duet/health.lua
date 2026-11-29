@@ -72,6 +72,16 @@ local function check_core()
   end
 
   vim.health.info("log file: " .. require("duet.log").path())
+
+  local bridge = require("duet.launch").bridge_path()
+  if vim.fn.filereadable(bridge) == 1 then
+    vim.health.ok("MCP bridge: " .. bridge)
+  else
+    vim.health.error(
+      "MCP bridge not readable: " .. bridge .. " (agents cannot reach the editor)",
+      { "Reinstall duet.nvim: its bridge/ directory is missing" }
+    )
+  end
 end
 
 -- Built-in checks. Add feature checks here with a lazy require, e.g.:

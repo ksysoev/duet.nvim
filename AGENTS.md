@@ -96,8 +96,10 @@ lua/duet/
   open/txn.lua             -- state captured once per open, one rollback after a failed attempt
   open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept)
   watch.lua                -- auto checktime
-  launch.lua               -- LaunchSpec (parts gated on capabilities), plan check, $NVIM, run dir files
-  broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23)
+  launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
+                           --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction
+  broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
+                           --   built-in tools at the bottom (duet_ping)
   tools/*.lua              -- planned (M2–M4, #14 #15 #21 #22): MCP tools: open_file, get_context, show,
                            --   request_review, review_document
   show.lua                 -- planned (M2, #15): scratch document buffers
@@ -172,7 +174,13 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
-0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan.
+0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan. What a session offers comes from
+`launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
+env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `tool_timeout_ms`
+(config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
+`false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
+bottom of `launch.lua`; a feature adds its part there and describes only tools that exist). The session keeps the
+plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
 
 **Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
@@ -293,8 +301,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `open = true`, use `*` for per-entry fields (`["agents.*.cmd"]`), and `optional = true` for options with no default.
   Read options with `config.get()` at call time rather than caching them. Some options set something up when a session
   starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
-  mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends) and
-  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs). Their vimdoc entries say
+  mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends),
+  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), and `tool_timeout_ms`,
+  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts). Their vimdoc entries say
   so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.

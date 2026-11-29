@@ -105,6 +105,13 @@ local launch_cases = {
     files = {},
   },
   {
+    name = "a large tool timeout, in digits",
+    spec = { tool_timeout_ms = 1e15 },
+    argv = { "claude" },
+    env = { MCP_TOOL_TIMEOUT = "1000000000000000" },
+    files = {},
+  },
+  {
     name = "everything, with user args after cmd and before duet's flags",
     opts = { args = { "--model", "opus" }, env = { EXTRA = "1" } },
     spec = { mcp = MCP, hooks = { plan_review = HOOK }, system_prompt = "hi", tool_timeout_ms = 1000 },

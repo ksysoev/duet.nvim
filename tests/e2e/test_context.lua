@@ -539,19 +539,37 @@ local LISTS = {
   end,
 }
 
-local cap, cap_child = e.new_set({ parametrize = { { "diagnostics" }, { "quickfix" } } })
+-- A big float on a big screen: the fake draws its whole input on its prompt row, and the
+-- capped list (~4600 bytes) must not wrap the `fake>` row off the screen, or the next send
+-- waits for a ready agent that never shows (#178).
+local cap, cap_child = e.new_set({
+  parametrize = { { "diagnostics" }, { "quickfix" } },
+  config = { terminal = { layout = "float", float = { width = 0.95, height = 0.95 } } },
+})
 T["item cap"] = cap
+
+---Make the child's screen big enough for the capped list (see above).
+local function big_screen(child)
+  child.o.columns = 240
+  child.o.lines = 80
+end
 
 cap["a longer list is cut with '… and N more'"] = function(name)
   edit(cap_child, e.numbered(COUNT + 5))
   local max = cap_child.lua_get("require('duet.context').MAX_ITEMS")
   eq(max, 200)
   local items = LISTS[name](cap_child)
-  -- Pasted only: the long text takes the fake's input past the bottom of its screen.
+  big_screen(cap_child)
+  -- Pasted only, so the case does not depend on how the fake shows a long submit.
   prompt(cap_child, "Duet! prompt {" .. name .. "}", "<CR>", "duet> {" .. name .. "}")
   local want = vim.list_slice(items, 1, max)
   want[#want + 1] = ("… and %d more"):format(COUNT - max)
   expect_record(cap_child, pasted(lines(want)))
+  -- The fake keeps its `fake>` row on screen with the paste in its input, so the next send
+  -- sees it ready (#178).
+  h.wait(function()
+    return cap_child.lua_get("require('duet.terminal').current():is_ready()")
+  end, e.TIMEOUT)
   expect_pasted_only(cap_child, lines(want))
   eq(e.notes(cap_child), {})
 end
