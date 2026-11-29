@@ -1103,6 +1103,34 @@ T["session"]["a stop in the command-line window forgets the buffer, then wipes i
   })
 end
 
+-- #121: the wipe left for later must take the terminal's window state with it, as a stop
+-- that wipes at once does: a tab's last window keeps no fixed size or layout state.
+T["session"]["a stop in the command-line window leaves no terminal state in the tab's last window"] = function()
+  fake("fake", CAT)
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("only")
+    _G.win = s:window()
+    assert(vim.wo[win].winfixwidth or vim.wo[win].winfixheight)
+    assert(vim.w[win].duet_layout ~= nil)
+  ]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  eq(child.lua_get("select(1, s:stop())"), vim.NIL)
+  child.type_keys("<C-c>")
+  eq(child.fn.getcmdwintype(), "")
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
+  eq(
+    child.lua_get([[{
+      valid = vim.api.nvim_win_is_valid(win),
+      fixed = vim.wo[win].winfixwidth or vim.wo[win].winfixheight,
+      layout = vim.w[win].duet_layout == nil,
+    }]]),
+    { valid = true, fixed = false, layout = true }
+  )
+end
+
 T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it later"] = function()
   fake("fake", CAT)
   -- Wiping the old buffer fails on purpose, as from the command-line window (E11), where

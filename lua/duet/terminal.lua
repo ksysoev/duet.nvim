@@ -654,7 +654,7 @@ end
 
 ---Wipe `buf`. When it can't be wiped now, e.g. from the command-line window (E11), try
 ---again once the editor is back in its main loop and out of that window, until it is
----wiped or gone. Never throws.
+---wiped or gone, closing its windows first (see close_window). Never throws.
 ---@param buf integer
 ---@return boolean ok false if the buffer is still there for now
 ---@return string|nil err
@@ -679,6 +679,10 @@ local function wipe(buf)
           return
         end
         if vim.api.nvim_buf_is_valid(buf) then
+          -- As a stop does first: a window left to the wipe would keep the terminal's state.
+          for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+            close_window(win, buf)
+          end
           local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
           if not wiped then
             log.debug("terminal: cannot wipe buffer %d yet: %s", buf, retry_err)
