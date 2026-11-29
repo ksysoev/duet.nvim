@@ -36,6 +36,8 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---  its hidden start float
 ---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
 ---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
+---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
+---  has not landed yet (see start_insert())
 local Session = {}
 Session.__index = Session
 M.Session = Session
@@ -74,12 +76,14 @@ local function new_id()
 end
 
 ---Directory that holds every session's run dir.
+---Internal: not part of the public API (|duet-terminal|); duet's modules and tests may use it.
 ---@return string
 function M.run_root()
   return require("duet.launch").run_root()
 end
 
 ---The parent's RPC address, starting a server if Neovim has none (e.g. `--headless`).
+---Internal: not part of the public API (|duet-terminal|); duet's modules and tests may use it.
 ---@return string
 function M.servername()
   return require("duet.launch").servername()
@@ -627,6 +631,21 @@ local function on_exit(self, code)
   end
 end
 
+---Enter Terminal mode in the session's terminal, the current buffer. `:startinsert` takes
+---effect only once the command that asked for it ends, in whichever window is current then:
+---a wipe or hide of the terminal in the same command would leave the editor in Insert mode
+---in another buffer (#168). So the request is remembered, and taken back if the terminal is
+---left before it lands (see setup_buffer()). Not when Insert or Terminal mode is already on:
+---then the mode is the user's, not duet's to take back, and no TermEnter would clear it.
+---@param self duet.Session
+local function start_insert(self)
+  local mode = vim.api.nvim_get_mode().mode
+  if not (mode:match("^[iRt]") or mode:match("^ni")) then
+    self.insert_pending = true
+  end
+  vim.cmd.startinsert()
+end
+
 ---Map `terminal.keys` in the terminal (see duet.terminal.keys).
 ---@param self duet.Session
 local function set_keymaps(self)
@@ -671,7 +690,26 @@ local function setup_buffer(self)
     desc = "duet: enter terminal mode",
     callback = function()
       if config().auto_insert and self:is_running() then
-        vim.cmd.startinsert()
+        start_insert(self)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("TermEnter", {
+    group = augroup,
+    buffer = buf,
+    desc = "duet: Terminal mode has landed",
+    callback = function()
+      self.insert_pending = false
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufLeave", {
+    group = augroup,
+    buffer = buf,
+    desc = "duet: take back a Terminal mode that has not landed",
+    callback = function()
+      if self.insert_pending then
+        self.insert_pending = false
+        vim.cmd.stopinsert()
       end
     end,
   })
@@ -898,6 +936,8 @@ end
 
 ---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
 ---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
+---Internal: not part of the public API, which starts sessions with |duet.open()|,
+---|duet.terminal.ensure()| and the other functions in |duet-terminal|; tests may call it.
 ---@param agent duet.Agent
 ---@param opts? duet.SessionOpts
 ---@return duet.Session|nil session
@@ -1248,7 +1288,7 @@ function Session:focus()
   end
   vim.api.nvim_set_current_win(win)
   if config().auto_insert and self:is_running() then
-    vim.cmd.startinsert()
+    start_insert(self)
   end
   return win
 end

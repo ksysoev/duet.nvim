@@ -56,6 +56,44 @@ insert["on: Terminal mode when the terminal opens and when its window is entered
   eq(in_terminal(child), true)
 end
 
+-- The Terminal mode asked for as the terminal opens must not land in the window the cursor
+-- moves to when the terminal goes in the same call (#168).
+insert["on: Normal mode in the window left current after an immediate wipe"] = function()
+  e.edit(child, "a.txt", { "one" })
+  child.lua("vim.cmd('Duet'); vim.cmd('bwipeout!')")
+  eq({ in_terminal(child), settled_mode(child) }, { false, "n" })
+  eq(vim.fs.basename(e.where(child).name), "a.txt")
+end
+
+insert["on: Normal mode in the window left current after an immediate hide"] = function()
+  e.edit(child, "a.txt", { "one" })
+  child.lua("vim.cmd('Duet'); vim.cmd('Duet')")
+  eq({ in_terminal(child), settled_mode(child) }, { false, "n" })
+  eq(e.session(child).visible, false)
+  eq(vim.fs.basename(e.where(child).name), "a.txt")
+end
+
+-- Only a Terminal mode duet asked for is taken back: not one already on when it asked, nor
+-- the user's own Insert mode.
+insert["on: leaving the terminal keeps an Insert mode asked for elsewhere"] = function()
+  e.edit(child, "a.txt", { "one" })
+  e.cmd(child, "Duet")
+  e.wait_for_mode(child, "t")
+  -- Already in Terminal mode: nothing for duet to ask.
+  child.lua("vim.cmd('Duet open')")
+  e.normal_mode(child)
+  child.lua("vim.cmd('startinsert'); vim.cmd('wincmd p')")
+  eq({ in_terminal(child), settled_mode(child) }, { false, "i" })
+end
+
+insert["on: the user's Insert mode survives the terminal opened and left in one call"] = function()
+  e.edit(child, "a.txt", { "one" })
+  e.type(child, "i")
+  e.wait_for_mode(child, "i")
+  child.lua("vim.cmd('Duet'); vim.cmd('wincmd p')")
+  eq({ in_terminal(child), settled_mode(child) }, { false, "i" })
+end
+
 insert["off: Normal mode when the terminal opens and when its window is entered"] = function()
   e.setup_terminal(child, { auto_insert = false })
   e.cmd(child, "Duet")
