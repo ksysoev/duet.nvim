@@ -974,6 +974,43 @@ T["session"]["a failed start in a lent window keeps that window"] = function()
   eq(info, { s = true, err = true, valid = true })
 end
 
+-- #121: a window that sets 'winfixbuf' refuses the new buffer (E1513).
+T["session"]["a restart in a window that sets 'winfixbuf' fails and leaves nothing behind"] = MiniTest.new_set({
+  parametrize = { { "Session:restart()" }, { ":Duet restart" } },
+})
+T["session"]["a restart in a window that sets 'winfixbuf' fails and leaves nothing behind"]["%s"] = function(how)
+  fake("fake", CAT, { "mcp.json" })
+  local info = child.lua(
+    [[
+    local s = assert(T.open())
+    vim.wo[s:window()].winfixbuf = true
+    local bufs, entries = vim.api.nvim_list_bufs(), run_entries()
+    local result
+    if ... == ":Duet restart" then
+      vim.cmd("Duet restart")
+      result = { nil, _G.notes[1] and _G.notes[1].msg }
+    else
+      result = { s:restart() }
+    end
+    return {
+      new = result[1] == nil,
+      err = type(result[2]) == "string" and result[2]:match("E1513") ~= nil,
+      bufs = vim.deep_equal(vim.api.nvim_list_bufs(), bufs),
+      entries = vim.deep_equal(run_entries(), entries),
+      list = #T.list() == 1 and T.list()[1] == s,
+      current = T.current() == s,
+      running = s:is_running(),
+      shown = vim.api.nvim_win_get_buf(s:window()) == s.buf,
+    }
+  ]],
+    { how }
+  )
+  eq(
+    info,
+    { new = true, err = true, bufs = true, entries = true, list = true, current = true, running = true, shown = true }
+  )
+end
+
 T["session"]["stop returns an error instead of throwing"] = function()
   fake("fake", CAT)
   -- Deleting a buffer can fail (e.g. E11 from the command-line window on Neovim 0.12; the

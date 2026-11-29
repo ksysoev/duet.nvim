@@ -726,7 +726,13 @@ function Session.new(agent, opts)
   local win, prev_buf, opened = opts.win, nil, false
   if win then
     prev_buf = vim.api.nvim_win_get_buf(win)
-    vim.api.nvim_win_set_buf(win, self.buf)
+    -- The window can refuse the buffer, e.g. it sets 'winfixbuf' (E1513).
+    local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, win, self.buf)
+    if not set_ok then
+      discard(self)
+      return nil,
+        ("terminal: cannot start %s in window %d: %s"):format(agent.name, win, (tostring(set_err):gsub("^Vim:", "")))
+    end
     -- A window duet opened keeps its layout. Any other window, e.g. one of the user's that
     -- showed the terminal, is not made a split: duet would size it as one.
     layout.adopt(win)
