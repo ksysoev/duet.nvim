@@ -397,4 +397,58 @@ tall["takes a send at its end"] = function()
   eq(e.notes(child), {})
 end
 
+-- #114: the adapter sees exactly the terminal's screen, read once per check. On a short
+-- split the box is on the last rows, with older output above them: two sends back to back,
+-- taken in late, still arrive as two prompts.
+local short, short_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_COMMAND_DELAY_MS = "300" },
+  config = { terminal = { layout = "bottom" } },
+})
+T["on a short split"] = short
+
+short["two sends back to back arrive as two prompts"] = function()
+  local child = short_child
+  open(child)
+  e.cmd(child, "Duet send one")
+  eq(e.wait_for_prompts(child, 1), { "one" })
+  local size = child.lua([[
+    local win = require("duet.terminal").current():window()
+    vim.api.nvim_win_set_height(win, 10)
+    return { vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win) }
+  ]])
+  e.wait_for_event(child, ("resized %dx%d"):format(size[1], size[2]))
+  child.lua([[require("duet").send("/copy"); require("duet").send("/copy")]])
+  eq(e.wait_for_prompts(child, 3), { "one", "/copy", "/copy" })
+  eq(count(child, "enter dropped"), 0)
+  eq(e.notes(child), {})
+end
+
+-- #114: a send that times out waiting for the agent leaves the adapter's reason in duet.log.
+local reason, reason_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_DIALOG = "permission" },
+  config = { log_level = "debug", send = { ready_timeout_ms = 500 } },
+})
+T["a send that times out"] = reason
+
+reason["logs why the agent was not ready"] = function()
+  local child = reason_child
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.cmd(child, "Duet send hello")
+  eq(
+    child.lua([[return wait(function()
+      local file = io.open(vim.fs.joinpath(vim.fn.stdpath("log"), "duet.log"), "rb")
+      local text = file and file:read("*a") or ""
+      if file then
+        file:close()
+      end
+      return text:find("not ready for input after 500 ms: no input box on screen", 1, true) ~= nil
+    end)]]),
+    true
+  )
+  eq(e.record(child), "")
+end
+
 return T

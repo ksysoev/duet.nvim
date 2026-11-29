@@ -153,7 +153,81 @@ local bad_adapters = {
   { name = "cmd is a string", adapter = fake("x", { cmd = "x" }) },
   { name = "missing launch", adapter = fake("x", { launch = 1 }) },
   { name = "is_ready not a function", adapter = fake("x", { is_ready = true }) },
+  { name = "read_screen not a function", adapter = fake("x", { read_screen = true }) },
 }
+
+local read_screen_cases = {
+  { name = "no screen methods: ready", methods = {}, state = { ready = true }, reads = false },
+  {
+    name = "read_screen, normalised",
+    methods = {
+      read_screen = function()
+        return { ready = 1, input = 2, reason = "busy" }
+      end,
+    },
+    state = { ready = false, reason = "busy" },
+    reads = true,
+  },
+  {
+    name = "read_screen wins over is_ready and read_input",
+    methods = {
+      read_screen = function(_, lines)
+        return { ready = true, input = lines[1], reason = "ignored" }
+      end,
+      is_ready = function()
+        return false
+      end,
+      read_input = function()
+        return "old"
+      end,
+    },
+    state = { ready = true, input = "box" },
+    reads = true,
+  },
+  {
+    name = "is_ready and read_input",
+    methods = {
+      is_ready = function()
+        return false
+      end,
+      read_input = function(_, lines)
+        return lines[1]
+      end,
+    },
+    state = { ready = false, input = "box", reason = "is_ready returned false" },
+    reads = true,
+  },
+  {
+    name = "read_input only",
+    methods = {
+      read_input = function()
+        return 3
+      end,
+    },
+    state = { ready = true },
+    reads = true,
+  },
+}
+
+T["read_screen()"] = MiniTest.new_set()
+for _, case in ipairs(read_screen_cases) do
+  T["read_screen()"][case.name] = function()
+    local agent = fake("x", case.methods)
+    local state, err, input_err = agents().read_screen(agent, { "box" })
+    eq({ state, err, input_err, agents().reads_input(agent) }, { case.state, nil, nil, case.reads })
+  end
+end
+
+T["read_screen()"]["reports a failing read_input apart"] = function()
+  local agent = fake("x", {
+    read_input = function()
+      error("boom")
+    end,
+  })
+  local state, err, input_err = agents().read_screen(agent, {})
+  eq({ state, err }, { { ready = true }, nil })
+  eq(input_err:match("^x read_input failed: .*boom$") ~= nil, true)
+end
 
 for _, case in ipairs(bad_adapters) do
   T["register()"]["rejects " .. case.name] = function()
