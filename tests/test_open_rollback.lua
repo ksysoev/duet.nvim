@@ -336,7 +336,13 @@ T["what an autocommand did meanwhile"]["keeps an empty buffer it made before a s
       end,
     })
     _G.unwritable("b.lua")
-    vim.api.nvim_create_autocmd("WinNew", { callback = function() error("no split") end })
+    _G.no_split = true
+    -- The split fails, as nvim_open_win() does without room (E36).
+    local open_win = vim.api.nvim_open_win
+    vim.api.nvim_open_win = function(buf, enter, config)
+      if _G.no_split and config.split then error("no split") end
+      return open_win(buf, enter, config)
+    end
   ]])
   eq(child.lua_get("_G.open()"), vim.NIL)
   eq(child.lua_get("_G.reason"):find("no split", 1, true) ~= nil, true)
@@ -379,11 +385,12 @@ T["what an autocommand did meanwhile"]["keeps a sidebar an earlier attempt opene
       end,
     })
     _G.unwritable("b.lua")
-    vim.api.nvim_create_autocmd("WinNew", {
-      callback = function()
-        if _G.no_split then error("no split") end
-      end,
-    })
+    -- The split fails, as nvim_open_win() does without room (E36).
+    local open_win = vim.api.nvim_open_win
+    vim.api.nvim_open_win = function(buf, enter, config)
+      if _G.no_split and config.split then error("no split") end
+      return open_win(buf, enter, config)
+    end
   ]])
   eq(child.lua_get("_G.open()"), vim.NIL)
   eq(child.lua_get("_G.reason"):find("no split", 1, true) ~= nil, true)
@@ -441,11 +448,53 @@ T["what an autocommand did meanwhile"]["is not taken for the split when it enter
     _G.unreadable()
   ]])
   local layout = child.lua_get("vim.fn.winlayout()")
-  child.lua([[vim.api.nvim_create_autocmd("WinEnter", { once = true, command = "wincmd p" })]])
+  -- Each time: the split is entered twice, then given up.
+  child.lua([[vim.api.nvim_create_autocmd("WinEnter", {
+    callback = function()
+      if vim.api.nvim_get_current_win() ~= _G.user then vim.cmd("wincmd p") end
+    end,
+  })]])
   eq(child.lua_get("_G.open()"), vim.NIL)
-  eq(child.lua_get("_G.reason"), "the split was not made")
+  eq(child.lua_get("_G.reason"), "an autocommand left the window")
   eq(child.lua_get("vim.api.nvim_win_is_valid(_G.user)"), true)
   eq(child.lua_get("vim.fn.winlayout()"), layout)
+end
+
+T["what an autocommand did meanwhile"]["does not fail the split when it errors in WinNew"] = function()
+  -- nvim_open_win() reports an autocommand's error without failing: the split is made, and
+  -- the file opens there. A split that fails is one nvim_open_win() refuses (see above).
+  child.lua([[
+    _G.scratch()
+    vim.api.nvim_create_autocmd("WinNew", { once = true, callback = function() error("in WinNew") end })
+  ]])
+  local win = child.lua_get("_G.open()")
+  eq(win ~= vim.NIL, true)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
+T["what an autocommand did meanwhile"]["keeps a window it opened and entered during the split (#142)"] = function()
+  -- The split is the window nvim_open_win() gives, not the one current after it: the
+  -- rollback closes the split and keeps the sidebar and its buffer.
+  child.lua([[
+    _G.scratch()
+    _G.user = vim.api.nvim_get_current_win()
+    _G.unreadable()
+    vim.api.nvim_create_autocmd("WinNew", {
+      once = true,
+      callback = function()
+        _G.sidebar_buf = vim.api.nvim_create_buf(false, false)
+        _G.sidebar = vim.api.nvim_open_win(_G.sidebar_buf, true, { split = "right", win = _G.user })
+      end,
+    })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"):find("cannot read", 1, true) ~= nil, true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.sidebar)"), true)
+  eq(child.lua_get("vim.api.nvim_buf_is_valid(_G.sidebar_buf)"), true)
+  eq(child.lua_get("vim.api.nvim_win_get_buf(_G.sidebar) == _G.sidebar_buf"), true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.user)"), true)
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
 end
 
 return T

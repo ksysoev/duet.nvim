@@ -1039,11 +1039,19 @@ function Session:focus()
 end
 
 ---Hide the session's window in the current tab. The job keeps running.
+---@param win? integer the window to close, when the session is shown in more than one
+---(e.g. a split and a float); default: Session:window(). A window that does not show the
+---session, or is in another tab, is left alone
 ---@return boolean|nil ok
 ---@return string|nil err e.g. E11 in the command-line window
-function Session:hide()
-  local win = self:window()
-  if not win then
+function Session:hide(win)
+  win = win or self:window()
+  if
+    not win
+    or not vim.api.nvim_win_is_valid(win)
+    or vim.api.nvim_win_get_buf(win) ~= self.buf
+    or vim.api.nvim_win_get_tabpage(win) ~= vim.api.nvim_get_current_tabpage()
+  then
     return true
   end
   local ok, err = close_window(win, self.buf)
