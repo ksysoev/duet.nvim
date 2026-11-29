@@ -8,9 +8,10 @@
 --
 -- The slug is letters, digits, `.` and `-` (e.g. `real-2.1.332-ready-start`). The list is
 -- `[slug, version?, name?, note?]`; a dict `{'slug': …, 'version': …, 'name': …,
--- 'note': …, 'force': v:true}` works too. A v:null in either leaves that option out. It
--- takes the screen of the current session (the one in the current buffer, else the most
--- recent one for the project root; an error if there is none, or its agent is not claude)
+-- 'note': …, 'force': v:true}` works too, with no other keys (`force` is v:true or
+-- v:false). A v:null in either leaves that option out. It takes the screen of the current
+-- session (the one in the current buffer, else the most recent one for the project root;
+-- an error if there is none, or its agent is not claude)
 -- as the core does (duet.terminal.screen.snapshot, then the adapter's read_screen through
 -- duet.agents), and writes tests/captures/claude/<slug>.screen with:
 --   name     `name`, or the slug with spaces for dashes; no other capture may have it
@@ -23,8 +24,10 @@
 --            Claude screen parser finds them (duet.agents.claude.screen); the reason must
 --            be a string.
 -- Name, version and note can't hold a line break. It won't overwrite a file unless `force`
--- is set. It writes a temporary file in the same directory, loads it, and only then renames
--- it into place. It returns a summary of what it wrote.
+-- is v:true. It writes a temporary file in the same directory, loads it, and only then renames
+-- it into place. It returns a summary of what it wrote, with a warning when the file shows
+-- the home directory or the session's root: scrub those before committing. Another capture
+-- file that does not load is skipped when the name is checked.
 
 ---@class duet.test.CaptureOpts
 ---@field slug string
@@ -35,6 +38,8 @@
 
 local here = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local captures = dofile(vim.fs.joinpath(here, "load.lua"))
+
+local KEYS = { slug = true, version = true, name = true, note = true, force = true }
 
 local USAGE = "usage: capture(slug), capture([slug, version?, name?, note?])"
   .. " or capture({slug = …, version = …, name = …, note = …, force = …})"
@@ -96,6 +101,9 @@ local function options(arg)
     opts = { slug = arg[1], version = arg[2], name = arg[3], note = arg[4] }
   else
     opts = vim.deepcopy(arg)
+    for key in pairs(opts) do
+      assert(KEYS[key], ("capture: unknown option %s; %s"):format(vim.inspect(key), USAGE))
+    end
   end
   for key, value in pairs(opts) do
     if value == vim.NIL then
@@ -111,24 +119,50 @@ local function options(arg)
     assert(value == nil or type(value) == "string", "capture: " .. key .. " is not a string")
     assert(not (value and value:find("[\r\n]")), "capture: " .. key .. " has a line break")
   end
+  assert(opts.force == nil or type(opts.force) == "boolean", "capture: force is not v:true or v:false")
   return opts
 end
 
----The file of the capture of `agent` other than `path` that is named `name`, if any.
+---The file of the capture of `agent` other than `path` that is named `name`, if any. A file
+---that does not load is skipped, so one bad capture doesn't block writing another.
 ---@param agent string
 ---@param name string
 ---@param path string
 ---@return string|nil
 local function named(agent, name, path)
-  if not vim.uv.fs_stat(vim.fs.joinpath(captures.dir, agent)) then
+  local dir = vim.fs.joinpath(captures.dir, agent)
+  if not vim.uv.fs_stat(dir) then
     return nil
   end
-  for _, capture in ipairs(captures.all(agent)) do
-    if capture.name == name and vim.fs.normalize(capture.file) ~= vim.fs.normalize(path) then
-      return capture.file
+  for file, type in vim.fs.dir(dir) do
+    local full = vim.fs.joinpath(dir, file)
+    if type == "file" and file:match("%.screen$") and vim.fs.normalize(full) ~= vim.fs.normalize(path) then
+      local ok, capture = pcall(captures.load, full)
+      if ok and capture.name == name then
+        return full
+      end
     end
   end
   return nil
+end
+
+---A warning when `text` shows a personal path: the home directory or the session's root.
+---@param text string
+---@param root string
+---@return string|nil
+local function personal(text, root)
+  local found = {}
+  for _, path in ipairs({ vim.env.HOME, root }) do
+    if path and path ~= "" and path ~= "/" and text:find(path, 1, true) then
+      found[#found + 1] = path
+    end
+  end
+  if #found == 0 then
+    return nil
+  end
+  return ("warning: it shows %s: scrub personal paths (same length) before committing"):format(
+    table.concat(found, " and ")
+  )
 end
 
 ---Write `text` to `path` through a temporary file in the same directory, which must load as
@@ -171,7 +205,10 @@ return function(arg)
 
   local dir = vim.fs.joinpath(captures.dir, agent.name)
   local path = vim.fs.joinpath(dir, opts.slug .. ".screen")
-  assert(opts.force or not vim.uv.fs_stat(path), "capture: " .. path .. " exists (pass force to overwrite)")
+  assert(
+    opts.force == true or not vim.uv.fs_stat(path),
+    "capture: " .. path .. " exists (pass force = v:true to overwrite)"
+  )
   local name = opts.name or (opts.slug:gsub("%-", " "))
   local other = named(agent.name, name, path)
   assert(not other, ("capture: %s already has the name %q"):format(tostring(other), name))
@@ -209,11 +246,14 @@ return function(arg)
   end
 
   vim.fn.mkdir(dir, "p")
-  local capture = write(path, table.concat(out, "\n") .. "\n")
-  return ("wrote %s: %d rows, ready=%s, %s"):format(
+  local text = table.concat(out, "\n") .. "\n"
+  local capture = write(path, text)
+  local summary = ("wrote %s: %d rows, ready=%s, %s"):format(
     path,
     #capture.lines,
     tostring(capture.ready),
     capture.ready and ("input " .. vim.inspect(capture.input)) or capture.reason
   )
+  local warning = personal(text, session.root)
+  return warning and (summary .. "\n" .. warning) or summary
 end

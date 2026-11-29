@@ -23,6 +23,8 @@
 --
 -- Each row of the screen is `|` and the row, so blank rows and trailing spaces survive. The
 -- file ends with a newline after the last row; an empty screen is `screen:` with no rows.
+-- A capture may have fewer rows than the height in `size`: the snapshot drops the blank rows
+-- at the bottom of the screen.
 -- The expected input is the rows in the `input` range with trailing spaces removed, joined
 -- with "\n". A malformed file is an error naming it.
 

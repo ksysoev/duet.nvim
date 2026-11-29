@@ -276,7 +276,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `tests/captures/<agent>/<slug>.screen` with the adapter's current reading as the expectation: check `ready`, `input`
   and `reason` by eye, and correct them if the adapter is wrong (the test then fails until the adapter is fixed).
   Replace personal paths (home dir, user name, scratch dirs) in `cwd` and the rows with a neutral path of the **same
-  length**, so wrapping and rule widths stay valid. Then run `mise run test`.
+  length**, so wrapping and rule widths stay valid (the helper's summary warns when the file shows the home dir or the
+  session's root). Then run `mise run test`.
 
 ### Acceptance tests
 

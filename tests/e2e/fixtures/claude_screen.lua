@@ -144,6 +144,12 @@ local function dialog(capture)
   -- The head shows the working directory in exactly one row.
   local filled = 0
   while lines[k] and not vim.startswith(lines[k], M.CHOICE_SELECTED) do
+    -- The first choice must be the selected one: an unselected choice before it would be
+    -- taken for a row of the head.
+    assert(
+      not lines[k]:match("^" .. M.CHOICE_OTHER .. "%S"),
+      ("%s: row %d is a choice above the selected one (the first must be selected)"):format(capture.file, k)
+    )
     local row = unfill(capture, lines[k])
     filled = filled + (row and 1 or 0)
     spec.head[#spec.head + 1] = row or lines[k]
