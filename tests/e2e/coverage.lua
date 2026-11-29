@@ -1,0 +1,127 @@
+-- Coverage map of duet's user-facing behaviour: every `:Duet` subcommand, config option
+-- (each key of `config.schema`), default terminal key, `{placeholder}`, default prompt
+-- template and `:checkhealth duet` section, with the case that covers it.
+--
+-- Each entry has exactly one of:
+--   case = "<file>: <name>"  the case that covers it: <file> relative to the repository,
+--                            <name> the case's name as the file writes it (for a
+--                            parametrized or generated case, the name of its entry). Prefer
+--                            an acceptance case in tests/e2e/; a case outside it needs
+--                            `note = "lower level because …"`.
+--   reason = "…"             why no case covers it.
+--
+-- The rule: the PR that adds a subcommand, option, key, placeholder, template or health
+-- check adds its entry here. tests/e2e/test_coverage.lua fails while one has none, or an
+-- entry names something that is gone, or a case that its file does not have.
+
+return {
+  -- require("duet.commands").names()
+  commands = {
+    toggle = {
+      case = "tests/e2e/test_terminal.lua: opens on the right, hides with the agent running, shows the same session again",
+    },
+    open = { case = "tests/e2e/test_terminal.lua: :Duet open starts the agent, and focuses it when it runs" },
+    close = { case = "tests/e2e/test_terminal.lua: :Duet close hides the terminal, the agent runs on" },
+    restart = { case = "tests/e2e/test_terminal.lua: :Duet restart starts a new session in the same window" },
+    send = { case = "tests/e2e/test_send.lua: sends the text as one paste, then Enter" },
+    ask = { case = "tests/e2e/test_context.lua: shows a picker with the templates and sends the chosen one" },
+    prompt = { case = "tests/e2e/test_context.lua: sends the text typed into the input" },
+  },
+
+  -- require("duet.config").schema
+  options = {
+    log_level = { case = "tests/e2e/test_core.lua: log_level = 'debug' writes debug lines" },
+    agent = { case = "tests/e2e/test_core.lua: :Duet opens the default agent" },
+    agents = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
+    ["agents.*"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
+    ["agents.*.cmd"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
+    ["agents.*.args"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
+    ["agents.*.env"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
+    terminal = { reason = "a table of the terminal.* options, each listed here" },
+    ["terminal.layout"] = { case = "tests/e2e/test_terminal_layout.lua: bottom, default" },
+    ["terminal.float"] = { reason = "a table of the terminal.float.* options, each listed here" },
+    ["terminal.float.width"] = { case = "tests/e2e/test_terminal_layout.lua: an absolute size" },
+    ["terminal.float.height"] = { case = "tests/e2e/test_terminal_layout.lua: an absolute size" },
+    ["terminal.float.border"] = { case = "tests/e2e/test_terminal_layout.lua: a single border" },
+    ["terminal.split"] = { reason = "a table of the terminal.split.* options, each listed here" },
+    ["terminal.split.width"] = { case = "tests/e2e/test_terminal_layout.lua: right, an absolute width" },
+    ["terminal.split.height"] = { case = "tests/e2e/test_terminal_layout.lua: bottom, an absolute height" },
+    ["terminal.split.min_code_width"] = {
+      case = "tests/test_terminal.lua: min_code_width = 0",
+      note = "lower level because the e2e cases use the default; setting it is checked in-process",
+    },
+    ["terminal.split.min_code_height"] = {
+      case = "tests/test_terminal.lua: the code keeps min_code_height when lines are taken",
+      note = "lower level because the e2e cases use the default; setting it is checked in-process",
+    },
+    ["terminal.close_on_exit"] = { case = "tests/e2e/test_terminal_exit.lua: closes or keeps the terminal" },
+    ["terminal.auto_insert"] = {
+      case = "tests/e2e/test_terminal_exit.lua: off: Normal mode when the terminal opens and when its window is entered",
+    },
+    ["terminal.keys"] = { case = "tests/e2e/test_terminal_exit.lua: a key mapped to hide hides the terminal" },
+    ["terminal.keys.*"] = {
+      case = "tests/e2e/test_terminal_exit.lua: an action set to false leaves the key to the agent",
+    },
+    links = { reason = "a table of the links.* options, each listed here" },
+    ["links.highlight"] = { case = "tests/e2e/test_links.lua: %s: links in new output are underlined, or not" },
+    ["links.debounce_ms"] = {
+      case = "tests/test_links.lua: highlights links while output keeps coming",
+      note = "lower level because it times the highlighter against output, which e2e waits would make slow",
+    },
+    ["links.replace_filetypes"] = {
+      case = "tests/e2e/test_links_window.lua: listed in links.replace_filetypes is replaced (#46)",
+    },
+    watch = { reason = "a table of the watch.* options, each listed here" },
+    ["watch.enabled"] = { case = "tests/e2e/test_watch.lua: nothing is reloaded and 'autoread' is left alone" },
+    ["watch.debounce_ms"] = {
+      case = "tests/test_watch.lua: a burst of writes is checked once",
+      note = "lower level because it counts the checks of a burst of writes, which only the module can see",
+    },
+    ["watch.autoread"] = { case = "tests/e2e/test_watch.lua: 'autoread' is left alone" },
+    send = { reason = "a table of the send.* options, each listed here" },
+    ["send.submit_delay_ms"] = {
+      case = "tests/e2e/test_send.lua: Enter comes no earlier than submit_delay_ms after the send",
+    },
+    ["send.ready_timeout_ms"] = {
+      case = "tests/e2e/test_send.lua: the send fails after ready_timeout_ms; the queued sends are dropped with one message",
+    },
+    prompts = { case = "tests/e2e/test_context.lua: adds a template that :Duet ask <name> sends" },
+    ["prompts.*"] = { case = "tests/e2e/test_context.lua: false removes a default from the picker and the completion" },
+    review = { reason = "no review option exists yet: the table is reserved for upcoming features" },
+  },
+
+  -- require("duet.config").defaults.terminal.keys
+  keys = {
+    ["<C-q>"] = { case = "tests/e2e/test_terminal_exit.lua: <C-q> leaves Terminal mode" },
+    gf = { case = "tests/e2e/test_links.lua: opens %s at its line and column" },
+    ["<CR>"] = { case = "tests/e2e/test_links.lua: <CR> opens the link under the cursor" },
+    ["]l"] = { case = "tests/e2e/test_links.lua: ]l and [l move between links, with a count, past a missing file" },
+    ["[l"] = { case = "tests/e2e/test_links.lua: ]l and [l move between links, with a count, past a missing file" },
+    ["<C-LeftMouse>"] = { case = "tests/e2e/test_links_mouse.lua: on a link opens it from Terminal mode" },
+  },
+
+  -- require("duet.context").names(), the built-in providers
+  placeholders = {
+    file = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+    this = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+    selection = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+    diagnostics = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+    diagnostics_all = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+    quickfix = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+    buffers = { case = "tests/e2e/test_context.lua: render in a sent prompt" },
+  },
+
+  -- require("duet.config").defaults.prompts
+  templates = {
+    explain = { case = "tests/e2e/test_context.lua: a name sends that default template" },
+    fix = { case = "tests/e2e/test_context.lua: a name sends that default template" },
+    review = { case = "tests/e2e/test_context.lua: a name sends that default template" },
+  },
+
+  -- The sections `:checkhealth duet` starts (require("duet.health").check())
+  health = {
+    duet = { case = "tests/e2e/test_core.lua: :checkhealth duet reports the core, the links and the agent" },
+    agents = { case = "tests/e2e/test_core.lua: :checkhealth duet reports a missing agent command as an error" },
+    links = { case = "tests/e2e/test_links.lua: with 'mouse' set to %q" },
+  },
+}

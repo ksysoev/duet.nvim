@@ -99,6 +99,8 @@ bridge/
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
+  e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
+  e2e/coverage.lua         -- coverage map: each user-facing name and its case (test_coverage.lua checks it)
 ```
 
 ## Core contracts
@@ -258,6 +260,14 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   through user entry points. A feature PR without them is not mergeable. A bug fix adds a regression test at the lowest
   level that reproduces the bug. Criteria that need the real agent CLI are listed under "Manual E2E" in the PR (see
   below).
+- **The coverage map**, `tests/e2e/coverage.lua`, lists every `:Duet` subcommand, config option (each
+  `config.schema` key), default terminal key, placeholder, default prompt template and `:checkhealth duet` section,
+  each with the case that covers it (`"<file>: <case name>"`) or a `reason`. Update it in the PR that adds, renames or
+  removes one of them: `tests/e2e/test_coverage.lua` fails while a name has no entry, an entry names something gone,
+  or a case is not in its file. A case outside `tests/e2e/` needs `note = "lower level because …"`.
+- **Journeys**, `tests/e2e/test_journeys.lua`: a few cross-feature paths (pair loop, background send, crash and
+  recover, two projects, float layout), one case each. A change that breaks a path a user takes through several
+  features should fail one of them; add a journey for a new such path.
 - **Entry points only**: a case drives duet through what a user has: `:Duet …` commands, mapped keys, mouse clicks,
   `require("duet").setup()` and the documented public API. Reading state for assertions through the API is fine.
   Assert on terminal-buffer text, buffer contents, window layout and notifications; no reference screenshots (they
@@ -265,11 +275,11 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
   input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
   records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). A submitted
-  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In the `fake> ` mode, submitted file commands
-  (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`) make its own process
-  change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part that is not one, is an
-  event `fs error`. At start it writes its arguments, environment, cwd, pid
-  and terminal size to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
+  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In both modes (`fake> ` and Claude-like),
+  submitted file commands (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`)
+  make its own process change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part
+  that is not one, is an event `fs error`. At start it writes its arguments, environment, cwd, pid and terminal size
+  to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
   write a file, exit with a code, delay or never become ready); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
   their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
