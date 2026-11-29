@@ -448,7 +448,12 @@ T["what an autocommand did meanwhile"]["is not taken for the split when it enter
     _G.unreadable()
   ]])
   local layout = child.lua_get("vim.fn.winlayout()")
-  child.lua([[vim.api.nvim_create_autocmd("WinEnter", { once = true, command = "wincmd p" })]])
+  -- Each time: the split is entered twice, then given up.
+  child.lua([[vim.api.nvim_create_autocmd("WinEnter", {
+    callback = function()
+      if vim.api.nvim_get_current_win() ~= _G.user then vim.cmd("wincmd p") end
+    end,
+  })]])
   eq(child.lua_get("_G.open()"), vim.NIL)
   eq(child.lua_get("_G.reason"), "an autocommand left the window")
   eq(child.lua_get("vim.api.nvim_win_is_valid(_G.user)"), true)

@@ -235,9 +235,8 @@ T["open()"]["shows the float of `from` shown in a split too again when the file 
   eq(child.lua_get("{ vim.api.nvim_win_get_config(0).relative, vim.api.nvim_win_get_width(0) }"), { "editor", 60 })
 end
 
-T["open()"]["opens in a code window whose WinEnter enters another window"] = function()
-  -- An autocommand that leaves the window does not make open() give up: the file is
-  -- shown there already, or another window is tried.
+T["open()"]["opens in a code window whose WinEnter enters another window once"] = function()
+  -- The window is entered again, so the file and the cursor are there, and focused.
   child.cmd("edit a.lua")
   local shows = child.lua_get("vim.api.nvim_get_current_win()")
   child.cmd("botright new")
@@ -248,7 +247,42 @@ T["open()"]["opens in a code window whose WinEnter enters another window"] = fun
     { got.win, rel(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { shows })) },
     { shows, "a.lua" }
   )
-  eq(got.reason, nil)
+  eq({ got.cur, got.reason }, { shows, nil })
+end
+
+T["open()"]["tries the next window when WinEnter always enters another one"] = function()
+  -- A focus guard that keeps leaving the first code window: the file opens in the next.
+  child.cmd("edit b.lua")
+  local guarded = child.lua_get("vim.api.nvim_get_current_win()")
+  child.cmd("rightbelow vsplit c.lua")
+  local other = child.lua_get("vim.api.nvim_get_current_win()")
+  child.cmd("botright new")
+  child.lua("_G.scratch()")
+  local scratch = child.lua_get("vim.api.nvim_get_current_win()")
+  child.lua(
+    [[local guarded, scratch = ...
+    vim.api.nvim_set_current_win(guarded)
+    vim.api.nvim_set_current_win(scratch)
+    vim.api.nvim_create_autocmd("WinEnter", {
+      callback = function()
+        if vim.api.nvim_get_current_win() == guarded then vim.cmd("wincmd p") end
+      end,
+    })]],
+    { guarded, scratch }
+  )
+  local got = open({ path = root .. "/a.lua", line = 1 })
+  eq({ got.win, got.cur, rel(got.name) }, { other, other, "a.lua" })
+  eq(rel(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { guarded })), "b.lua")
+end
+
+T["open()"]["splits beside the split of `from` shown in a float too"] = function()
+  -- The float is hidden; the split goes on the other side of the terminal's split.
+  local scratch = child.lua_get("_G.scratch()")
+  child.lua("_G.agent({ terminal = { layout = 'left' } })")
+  child.lua([[vim.api.nvim_open_win(s.buf, true, { relative = "editor", row = 5, col = 5, width = 60, height = 10 })]])
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq({ got.win == got.cur, rel(got.name) }, { true, "a.lua" })
+  eq(child.lua_get("_G.layout(...)", { got.win, scratch }), { "row", { "term", "new", "scratch" } })
 end
 
 T["open()"]["splits on the other side of the terminal of `from`"] = MiniTest.new_set({
