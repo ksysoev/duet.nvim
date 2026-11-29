@@ -385,7 +385,8 @@ end
 ---is underlined once the row changes.
 ---@param buf integer
 function M.highlight(buf)
-  if not vim.api.nvim_buf_is_valid(buf) then
+  -- A pass scheduled before an unload can run after it.
+  if not vim.api.nvim_buf_is_loaded(buf) then
     return
   end
   ensure_highlights()

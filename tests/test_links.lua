@@ -1569,6 +1569,25 @@ T["terminal"]["a highlight pass finds a git root made since the last one"] = fun
   eq(got, { before = 0, after = 1 })
 end
 
+-- #121: a pass scheduled before the buffer was unloaded runs after it: it must not keep
+-- lookups for it again, with an autocmd that its unload already ran.
+T["terminal"]["a highlight pass over an unloaded buffer keeps nothing for it"] = function()
+  local got = child.lua([[
+    local buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see a.lua:1" })
+    L.highlight(buf)
+    local function forget()
+      return #vim.api.nvim_get_autocmds({ event = "BufUnload", buffer = buf })
+    end
+    local loaded = forget()
+    vim.cmd.bunload({ args = { tostring(buf) }, bang = true })
+    local unloaded = forget()
+    L.highlight(buf)
+    return { loaded = loaded, unloaded = unloaded, after = forget() }
+  ]])
+  eq(got, { loaded = 1, unloaded = 0, after = 0 })
+end
+
 T["terminal"]["attaching the highlighter twice leaves no timer once the buffer is wiped"] = function()
   local counts = child.lua([[
     local function timers()
