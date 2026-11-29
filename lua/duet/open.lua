@@ -59,16 +59,16 @@ local function attempt(candidate, abs, jump)
   if not entered then
     return nil, "failed", enter_err, undo
   end
-  -- They may also have entered another window (e.g. `wincmd p` in WinEnter), where
-  -- `:edit` would open the file.
-  if vim.api.nvim_get_current_win() ~= win then
-    return nil, "failed", "an autocommand left the window", undo
-  end
   if require("duet.open.facts").names_file(vim.api.nvim_win_get_buf(win), abs) then
     if jump then
       vim.cmd("normal! m'")
     end
     return win, "opened", nil, undo
+  end
+  -- They may also have entered another window (e.g. `wincmd p` in WinEnter), where
+  -- `:edit` would open the file: this window is left as it was, and the next one is tried.
+  if vim.api.nvim_get_current_win() ~= win then
+    return nil, "kept", "an autocommand left the window", undo
   end
   local outcome
   outcome, err = require("duet.open.edit").edit(win, abs)
@@ -119,8 +119,12 @@ local function open_in_window(abs, jump, from)
   local plan = require("duet.open.plan")
   local before = vim.api.nvim_get_current_win()
   local snap = facts.snapshot(from)
-  local hidden
+  local hidden, float_config
   if plan.hides(snap) then
+    -- Shown in a split too: Session:show() would not bring the float back after a failure.
+    if from:window() ~= snap.from_win then
+      float_config = vim.api.nvim_win_get_config(snap.from_win)
+    end
     -- The float, which may not be the session's first window: it is shown in a split too.
     local ok, err = from:hide(snap.from_win)
     if not ok then
@@ -169,7 +173,16 @@ local function open_in_window(abs, jump, from)
     -- Entering the window runs autocommands, which may fail too: open() still returns
     -- its error rather than raising one. The window the request came from, unless it was
     -- the floating terminal, now closed.
-    local win = hidden:show()
+    local win
+    if float_config and hidden:is_visible() then
+      local ok, float = pcall(vim.api.nvim_open_win, hidden.buf, false, float_config)
+      if ok then
+        require("duet.terminal.layout").adopt(float)
+        win = float
+      end
+    else
+      win = hidden:show()
+    end
     if vim.api.nvim_win_is_valid(before) then
       pcall(vim.api.nvim_set_current_win, before)
     elseif win then

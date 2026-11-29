@@ -211,6 +211,46 @@ T["open()"]["hides the float of `from` shown in a split too (#142)"] = function(
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["open()"]["shows the float of `from` shown in a split too again when the file does not open"] = function()
+  -- Session:show() would find the split and leave the float closed.
+  child.cmd("edit b.lua")
+  child.lua("_G.agent()")
+  local split = child.lua_get("s:window()")
+  child.lua([[
+    vim.api.nvim_open_win(s.buf, true, { relative = "editor", row = 5, col = 5, width = 60, height = 10 })
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/a.lua",
+      callback = function() error("cannot read") end,
+    })
+  ]])
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq(got.win, nil)
+  eq(got.reason:find("cannot read", 1, true) ~= nil, true)
+  local shown = child.lua_get([[vim.tbl_map(function(win)
+    return { win = win, float = require("duet.util").is_float(win) }
+  end, vim.fn.win_findbuf(s.buf))]])
+  eq(#shown, 2)
+  eq(shown[1], { win = split, float = false })
+  eq(shown[2].float, true)
+  eq(child.lua_get("{ vim.api.nvim_win_get_config(0).relative, vim.api.nvim_win_get_width(0) }"), { "editor", 60 })
+end
+
+T["open()"]["opens in a code window whose WinEnter enters another window"] = function()
+  -- An autocommand that leaves the window does not make open() give up: the file is
+  -- shown there already, or another window is tried.
+  child.cmd("edit a.lua")
+  local shows = child.lua_get("vim.api.nvim_get_current_win()")
+  child.cmd("botright new")
+  child.lua("_G.scratch()")
+  child.lua([[vim.api.nvim_create_autocmd("WinEnter", { once = true, command = "wincmd p" })]])
+  local got = open({ path = root .. "/a.lua", line = 1 })
+  eq(
+    { got.win, rel(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { shows })) },
+    { shows, "a.lua" }
+  )
+  eq(got.reason, nil)
+end
+
 T["open()"]["splits on the other side of the terminal of `from`"] = MiniTest.new_set({
   parametrize = {
     { "right", { "row", { "scratch", "new", "term" } } },

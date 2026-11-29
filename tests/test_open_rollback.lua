@@ -455,6 +455,19 @@ T["what an autocommand did meanwhile"]["is not taken for the split when it enter
   eq(child.lua_get("vim.fn.winlayout()"), layout)
 end
 
+T["what an autocommand did meanwhile"]["does not fail the split when it errors in WinNew"] = function()
+  -- nvim_open_win() reports an autocommand's error without failing: the split is made, and
+  -- the file opens there. A split that fails is one nvim_open_win() refuses (see above).
+  child.lua([[
+    _G.scratch()
+    vim.api.nvim_create_autocmd("WinNew", { once = true, callback = function() error("in WinNew") end })
+  ]])
+  local win = child.lua_get("_G.open()")
+  eq(win ~= vim.NIL, true)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
 T["what an autocommand did meanwhile"]["keeps a window it opened and entered during the split (#142)"] = function()
   -- The split is the window nvim_open_win() gives, not the one current after it: the
   -- rollback closes the split and keeps the sidebar and its buffer.

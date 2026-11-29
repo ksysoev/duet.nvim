@@ -190,7 +190,7 @@ local function start_screen(snap)
   return best and best.win
 end
 
----The window a split is made from, and the command: from the terminal's window, else the
+---The window a split is made from, and the side it goes on: from the terminal's window, else the
 ---current one; not from a float (e.g. a picker), where Neovim would put it anywhere: then
 ---from the previous window if it does not float, else the tab's first window that does
 ---not. The split goes on the other side of the terminal.
