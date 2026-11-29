@@ -123,5 +123,6 @@ return {
     duet = { case = "tests/e2e/test_core.lua: :checkhealth duet reports the core, the links and the agent" },
     agents = { case = "tests/e2e/test_core.lua: :checkhealth duet reports a missing agent command as an error" },
     links = { case = "tests/e2e/test_links.lua: with 'mouse' set to %q" },
+    watch = { case = "tests/e2e/test_watch.lua: shows the mode and how many directories are watched" },
   },
 }

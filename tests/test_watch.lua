@@ -297,6 +297,72 @@ T["lifecycle"]["a directory that cannot be watched is logged once"] = function()
   eq(child.lua_get("W._state().dirs"), { dir })
 end
 
+-- :checkhealth duet ---------------------------------------------------------------
+
+---The "watch" section of `:checkhealth duet` in the child.
+---@return string
+local function watch_report()
+  child.cmd("checkhealth duet")
+  local section
+  for _, line in ipairs(child.api.nvim_buf_get_lines(0, 0, -1, false)) do
+    if line:match("^%S.* ~$") then
+      section = line == "watch ~" and {} or nil
+    elseif section then
+      section[#section + 1] = line
+    end
+  end
+  assert(section, "no watch section")
+  return table.concat(section, "\n")
+end
+
+T["health"] = MiniTest.new_set({ hooks = { pre_case = start } })
+
+T["health"]["warns about a directory that cannot be watched"] = function()
+  -- The watch of the second directory fails to start, as at the inotify limit.
+  child.lua([[
+    local new_fs_event = vim.uv.new_fs_event
+    vim.uv.new_fs_event = function()
+      local handle = new_fs_event()
+      return setmetatable({
+        start = function(_, path, ...)
+          if path == root .. "/sub" then
+            return nil, "ENOSPC: no space left on device"
+          end
+          return handle:start(path, ...)
+        end,
+      }, {
+        __index = function(_, key)
+          return function(_, ...)
+            return handle[key](handle, ...)
+          end
+        end,
+      })
+    end
+    vim.cmd.edit(root .. "/a.txt")
+    vim.cmd.edit(root .. "/sub/b.txt")
+    session()
+  ]])
+  eq(child.lua_get("W._state().failed"), { dir .. "/sub" })
+  local report = watch_report()
+  for _, needle in ipairs({
+    "mode: duet watches the directories of file buffers",
+    "OK watching 1 directory",
+    "WARNING cannot watch " .. dir .. "/sub: ENOSPC: no space left on device",
+    "Its buffers are still checked when you leave the agent's terminal",
+  }) do
+    eq({ needle = needle, found = report:find(needle, 1, true) ~= nil }, { needle = needle, found = true })
+  end
+  local linux = child.lua_get("vim.fn.has('linux') == 1")
+  local advice = "raise `fs.inotify.max_user_watches`, e.g. `sudo sysctl fs.inotify.max_user_watches=524288`"
+  eq(report:find(advice, 1, true) ~= nil, linux)
+end
+
+T["health"]["says nothing is watched without a session"] = function()
+  local report = watch_report()
+  eq(report:find("no agent session runs: nothing is watched now", 1, true) ~= nil, true)
+  eq(report:find("OK watching", 1, true), nil)
+end
+
 T["lifecycle disabled"] = function()
   start({ watch = { enabled = false } })
   child.lua("vim.cmd.edit(root .. '/a.txt'); session()")

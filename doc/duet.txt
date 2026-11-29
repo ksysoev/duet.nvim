@@ -384,6 +384,11 @@ Run `:checkhealth duet` to check:
   its command can be found (on your PATH, or at the path you set) and
   which file it resolves to, its version (for Claude Code, from
   `claude --version`), and which duet features it does not support.
+- reloading changed files (|duet-watch|): whether it is disabled, whether
+  duet or Neovim itself (0.13 and later) watches, and while an agent
+  session runs how many directories are watched, with a warning for each
+  directory that could not be watched, its error, and on Linux advice for
+  the inotify limit.
 
 ==============================================================================
 6. LOG FILE                                                         *duet-log*
@@ -1233,6 +1238,7 @@ what is described above about checks waiting while you type does not apply.
 On Linux each directory uses one inotify watch. If the system limit
 (`fs.inotify.max_user_watches`) is reached, duet logs it once and the
 directory is only checked on |TermLeave| and |FocusGained| until watching
-starts again.
+starts again. While a session runs, `:checkhealth duet` lists each such
+directory with its error (|duet-health|).
 
  vim:tw=78:ts=8:noet:ft=help:norl:

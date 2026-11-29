@@ -83,5 +83,8 @@ end)
 M.register("links", function()
   require("duet.links").health()
 end)
+M.register("watch", function()
+  require("duet.watch").health()
+end)
 
 return M
