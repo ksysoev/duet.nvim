@@ -67,10 +67,8 @@ local function keep_rest(buf, lhs)
   end
   local plain = assert(M.click_keys(("<%s%sMouse>"):format(keys.count, keys.button)))
   local skip = {}
-  for other, action in pairs(require("duet.config").get().terminal.keys) do
-    if action then
-      skip[vim.keycode(other)] = true
-    end
+  for other in pairs(require("duet.terminal.keys").bound()) do
+    skip[vim.keycode(other)] = true
   end
   local mapped = {}
   for _, key in ipairs({ keys.drag, keys.release, plain.drag, plain.release }) do
@@ -505,15 +503,13 @@ end
 -- Health ---------------------------------------------------------------------
 
 ---Report on opening links with a mouse click (for |duet-health|): the keys bound to
----`"open_link_mouse"`, and whether 'mouse' lets the click reach Neovim: Terminal and
----Normal mode get clicks with its `n` flag (or `a`).
+---the action mapped in every window (see duet.terminal.keys), and whether 'mouse' lets the
+---click reach Neovim: Terminal and Normal mode get clicks with its `n` flag (or `a`).
 function M.health()
-  local keys = {}
-  for lhs, action in pairs(require("duet.config").get().terminal.keys) do
-    if action == "open_link_mouse" then
-      keys[#keys + 1] = lhs
-    end
-  end
+  local bound = require("duet.terminal.keys").bound(function(action)
+    return action.everywhere == true
+  end)
+  local keys = vim.tbl_keys(bound)
   if #keys == 0 then
     vim.health.info("no key in terminal.keys opens a link with a mouse click")
     return
@@ -523,7 +519,9 @@ function M.health()
   for _, lhs in ipairs(keys) do
     if not M.click_keys(lhs) then
       vim.health.warn(("%s opens the link under the mouse but is not a mouse click"):format(lhs), {
-        "Bind `open_link_mouse` to a mouse key such as `<C-LeftMouse>`: in Terminal mode this key no longer reaches the agent",
+        ("Bind `%s` to a mouse key such as `<C-LeftMouse>`: in Terminal mode this key no longer reaches the agent"):format(
+          bound[lhs].name
+        ),
       })
     end
   end

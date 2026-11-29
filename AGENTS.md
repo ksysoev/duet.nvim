@@ -73,6 +73,7 @@ lua/duet/
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
+  terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
   send.lua                 -- bracketed paste, submit, readiness
   context/init.lua         -- provider registry, editor(), target(), capture(), render() of {name}
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
