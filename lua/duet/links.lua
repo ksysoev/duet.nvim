@@ -340,10 +340,19 @@ function M.highlight(buf)
   end
 end
 
+-- The buffers attach_highlighter() keeps underlined, until they are unloaded.
+---@type table<integer, true>
+local highlighted = {}
+
 ---Keep the links in `buf` underlined while its output changes or it scrolls, at most once
----per `links.debounce_ms`. Stops when the buffer is unloaded.
+---per `links.debounce_ms`. Stops when the buffer is unloaded. A buffer already attached
+---is left as it is.
 ---@param buf integer
 function M.attach_highlighter(buf)
+  if highlighted[buf] then
+    return
+  end
+  highlighted[buf] = true
   local timer = assert(vim.uv.new_timer())
   local group = vim.api.nvim_create_augroup("duet.links.buf" .. buf, { clear = true })
   local function schedule()
@@ -383,6 +392,7 @@ function M.attach_highlighter(buf)
     buffer = buf,
     desc = "duet: stop highlighting links",
     callback = function()
+      highlighted[buf] = nil
       timer:stop()
       timer:close()
       pcall(vim.api.nvim_del_augroup_by_id, group)

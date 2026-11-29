@@ -1500,6 +1500,42 @@ T["terminal"]["does not highlight by default"] = function()
   eq(count, 0)
 end
 
+T["terminal"]["attaching the highlighter twice leaves no timer once the buffer is wiped"] = function()
+  local counts = child.lua([[
+    local function timers()
+      local n = 0
+      vim.uv.walk(function(handle)
+        if handle:get_type() == "timer" and not handle:is_closing() then n = n + 1 end
+      end)
+      return n
+    end
+    local buf = vim.api.nvim_create_buf(false, true)
+    local before = timers()
+    L.attach_highlighter(buf)
+    L.attach_highlighter(buf)
+    local attached = timers() - before
+    vim.api.nvim_buf_delete(buf, { force = true })
+    return { attached, timers() - before }
+  ]])
+  eq(counts, { 1, 0 })
+end
+
+T["terminal"]["attaching OSC 8 tracking twice adds one buffer listener"] = function()
+  local count = child.lua([[
+    local buf = vim.api.nvim_create_buf(false, true)
+    local attach, n = vim.api.nvim_buf_attach, 0
+    vim.api.nvim_buf_attach = function(b, ...)
+      if b == buf then n = n + 1 end
+      return attach(b, ...)
+    end
+    L.attach_osc8(buf)
+    L.attach_osc8(buf)
+    vim.api.nvim_buf_attach = attach
+    return n
+  ]])
+  eq(count, 1)
+end
+
 T["terminal"]["follows OSC 8 hyperlinks"] = MiniTest.new_set({
   parametrize = { { "file URI" }, { "relative path" } },
 })

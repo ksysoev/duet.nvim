@@ -211,9 +211,12 @@ end
 ---in the buffer yet, so an extmark marks the row at once (it moves with the line when the
 ---scrollback is trimmed), and the text and its byte columns are taken when the terminal
 ---next writes that line. A span remembers its text; once the program writes over it, the
----span no longer counts.
+---span no longer counts. A buffer already attached is left as it is, with its spans.
 ---@param buf integer
 function M.attach_osc8(buf)
+  if osc8_spans[buf] then
+    return
+  end
   local open
   local group = vim.api.nvim_create_augroup("duet.links.osc8." .. buf, { clear = true })
   osc8_spans[buf] = { by_id = {}, order = {}, count = 0, pending = {} }
