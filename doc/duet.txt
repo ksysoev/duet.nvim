@@ -208,7 +208,8 @@ terminal ~
         `table<string, string|false>` (default: `<C-q>` leaves
         terminal mode, `gf` and `<CR>` open a link, `]l` and `[l` move
         between links, CTRL-click opens the link clicked)
-        Buffer-local mappings in the terminal, keyed by {lhs}. Your keys
+        Buffer-local mappings in the terminal (and a global normal
+        mode one for `"open_link_mouse"`), keyed by {lhs}. Your keys
         are added to the defaults, and replace a default for the same key
         however it is spelled (`<cr>` replaces `<CR>`). Actions:
         - `"normal_mode"`: leave |Terminal-mode| (terminal mode only).
@@ -221,7 +222,9 @@ terminal ~
           it reads where the mouse is, and a key such as `gf` would no
           longer reach the agent in terminal mode. Its double, triple and
           quadruple clicks (`<2-C-LeftMouse>`, …) are mapped too, unless
-          you name them here. See |duet-links-mouse|.
+          you name them here. These keys are also mapped globally in
+          normal mode, so the click opens a link from any window. See
+          |duet-links-mouse|.
         - `"next_link"`, `"prev_link"`: move to the next or previous file
           link in the visible output; a count repeats it (normal mode).
           The defaults `]l` and `[l` replace Neovim's |]l| and |[l| in the
@@ -1038,7 +1041,8 @@ Opening a link with the mouse ~
                                                             *duet-links-mouse*
 CTRL-click (`<C-LeftMouse>`) on a link in the agent's terminal opens it, as
 `gf` does, without leaving |Terminal-mode| first. It also works in normal
-mode, and when the agent uses the mouse itself: duet gets the CTRL-click
+mode, from any window (the click need not focus the terminal first), and when
+the agent uses the mouse itself: duet gets the CTRL-click
 before the agent does, and a plain click still goes to the agent. A
 CTRL-click on text in the terminal that is not a link, or names a file that
 does not exist, does nothing: until the button is let go, duet also keeps
@@ -1062,9 +1066,15 @@ it does without duet: your own global mapping of the key (for example
 `<C-LeftMouse>` for LSP go-to-definition), else Neovim's built-in action, with
 the register and count typed before it in normal mode. As Neovim does, in
 |Terminal-mode| with no Terminal-mode mapping of the key, the click leaves
-Terminal mode and gets your normal mode mapping. Only a click in a window
-showing the agent's terminal while that terminal is the current buffer is
-seen: from another window, it is Neovim's own CTRL-click.
+Terminal mode and gets your normal mode mapping.
+
+For the click to work from another window, duet also maps the key and its
+double, triple and quadruple clicks globally in normal mode, once a terminal
+starts. Your own global normal mode mapping of the key from before still
+runs off the terminal's text, and comes back when the key is no longer bound
+to `"open_link_mouse"` (at the next terminal start). A buffer-local mapping of
+the key in a buffer, such as one an LSP plugin sets, wins in that buffer: a
+click from there on the terminal is that mapping's.
 
 The terminal gets clicks only when 'mouse' has the `n` or `a` flag (the
 default "nvi" does): Neovim reads them in |Terminal-mode| as in normal mode.
