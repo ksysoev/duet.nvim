@@ -334,16 +334,8 @@ end
 local claude_set, claude_child = e.new_set({ claude = true, config = { terminal = { close_on_exit = "never" } } })
 T["claude mode"] = claude_set
 
----Open the agent and wait until its input box is up.
----@param c table child
-local function open_claude(c)
-  e.cmd(c, "Duet")
-  e.wait_for_event(c, "ready")
-  e.wait_for_terminal(c, "⏵⏵ auto mode on")
-end
-
 claude_set["the fake agent changes files with its file commands"] = function()
-  open_claude(claude_child)
+  e.open_claude(claude_child)
   local file = claude_child.project .. "/a.txt"
   e.cmd(claude_child, "Duet send /write a.txt one")
   e.wait_for_event(claude_child, "done write a.txt")
@@ -359,7 +351,7 @@ claude_set["the fake agent changes files with its file commands"] = function()
 end
 
 claude_set["/exit <code> exits with that code"] = function()
-  open_claude(claude_child)
+  e.open_claude(claude_child)
   e.cmd(claude_child, "Duet send /exit 3")
   eq(
     h.wait(function()

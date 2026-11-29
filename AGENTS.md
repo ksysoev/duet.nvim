@@ -322,7 +322,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     without one). `e.setup(child, config)` runs `setup()` again with `config` over the fake agent (per-case
     agent env: `agents = { fake = { env = … } }`), `e.setup_terminal(child, terminal)` with `terminal` options;
     `e.open_agent(child, text, config?)` sets up with the fake agent printing `text`, runs `:Duet` and waits until it
-    is ready in Terminal mode. `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
+    is ready in Terminal mode; `e.open_claude(child, ready?)` runs `:Duet` in a `{ claude = true }` set and waits
+    for the Claude-like fake's input box. `e.wait_watching(child, rel?)` waits until duet's watcher of a project
+    directory (default the project) sees changes, before the agent changes a file there (macOS starts watching
+    late). `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI

@@ -827,6 +827,57 @@ function E.open_agent(child, text, config)
   E.wait_for_mode(child, "t")
 end
 
+---Open the agent of a `{ claude = true }` set with `:Duet` and wait until the Claude-like
+---fake shows its input box.
+---@param child table
+---@param ready? integer how many agents have been ready by then (default 1)
+function E.open_claude(child, ready)
+  E.cmd(child, "Duet")
+  E.wait_for_event(child, "ready", ready)
+  E.wait_for_terminal(child, "⏵⏵ auto mode on")
+end
+
+---Wait until duet's watcher of the directory `rel` of the project reports changes. macOS
+---starts the watching of a directory (FSEvents) on another thread, so a change right after
+---a watch starts can go unseen; a real agent writes long after the buffer is opened. A file
+---no buffer shows is written there until duet has it pending, then the check of it is
+---waited for. Neovim's own watching (0.13+) watches files, with no such delay.
+---@param child table
+---@param rel? string a directory relative to the project (default ".", the project)
+function E.wait_watching(child, rel)
+  rel = rel or "."
+  if child.lua_get("require('duet.watch').native()") then
+    return
+  end
+  local eq = MiniTest.expect.equality
+  local dir = vim.fs.normalize(vim.fs.joinpath(child.project, rel))
+  local probe = vim.fs.joinpath(dir, ".probe")
+  local n = 0
+  local function pending()
+    return vim.tbl_contains(child.lua_get("require('duet.watch')._state().pending"), dir)
+  end
+  -- Only the probe may make the directory pending: a check from elsewhere (e.g. leaving the
+  -- terminal) is waited out first.
+  eq(
+    h.wait(function()
+      return not pending()
+    end, E.TIMEOUT),
+    true
+  )
+  local seen = h.wait(function()
+    n = n + 1
+    vim.fn.writefile({ tostring(n) }, probe)
+    return pending()
+  end, E.TIMEOUT)
+  eq({ "watching " .. rel, seen }, { "watching " .. rel, true })
+  eq(
+    h.wait(function()
+      return not pending()
+    end, E.TIMEOUT),
+    true
+  )
+end
+
 ---`n` lines `line 1` … `line <n>`, for a file whose lines are easy to tell apart.
 ---@param n integer
 ---@return string[]

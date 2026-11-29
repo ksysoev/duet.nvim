@@ -22,9 +22,7 @@ local T = MiniTest.new_set()
 ---@param child table
 ---@param ready? integer how many agents have been ready by then (default 1)
 local function open(child, ready)
-  e.cmd(child, "Duet")
-  e.wait_for_event(child, "ready", ready)
-  e.wait_for_terminal(child, "⏵⏵ auto mode on")
+  e.open_claude(child, ready)
   e.wait_for_mode(child, "t")
 end
 
@@ -70,42 +68,6 @@ local function wait_for_buffer(child, path, lines)
   end, e.TIMEOUT) then
     error(("buffer %s holds %s, not %s"):format(path, vim.inspect(buffer_lines(child, path)), vim.inspect(lines)), 2)
   end
-end
-
----Wait until duet's watcher of the project reports changes (as in test_watch.lua): macOS
----starts watching a directory on another thread, so a change right after the watch starts
----can go unseen, where a real agent writes long after. A probe file is written until the
----directory is pending, then its check is waited out. Neovim 0.13+ watches files itself.
----@param child table
-local function wait_watching(child)
-  if child.lua_get("require('duet.watch').native()") then
-    return
-  end
-  local dir = vim.fs.normalize(child.project)
-  local function pending()
-    return vim.tbl_contains(child.lua_get("require('duet.watch')._state().pending"), dir)
-  end
-  local n = 0
-  eq(
-    h.wait(function()
-      return not pending()
-    end, e.TIMEOUT),
-    true
-  )
-  eq(
-    h.wait(function()
-      n = n + 1
-      vim.fn.writefile({ tostring(n) }, vim.fs.joinpath(dir, ".probe"))
-      return pending()
-    end, e.TIMEOUT),
-    true
-  )
-  eq(
-    h.wait(function()
-      return not pending()
-    end, e.TIMEOUT),
-    true
-  )
 end
 
 ---Whether a window of the current tab shows a duet terminal, split or float.
@@ -178,7 +140,7 @@ pair["ask about a selection, follow the reply's link, see the agent's rewrite, h
   eq({ at.win, at.name, at.line, at.terminal }, { code, file, 2, false })
 
   -- The agent rewrites the file: its buffer shows the new text, without :edit.
-  wait_watching(child)
+  e.wait_watching(child)
   e.cmd(child, "Duet send /write a.lua rewritten by the agent")
   e.wait_for_event(child, "done write a.lua")
   wait_for_buffer(child, file, { "rewritten by the agent" })
@@ -195,7 +157,10 @@ end
 
 -- 2. Background send --------------------------------------------------------------------
 
-local background, background_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_READY_DELAY_MS = "1000" } })
+-- The agent takes a while to be ready (scaled, as the waits are), so the user's edit comes
+-- before it.
+local background, background_child =
+  e.new_set({ claude = true, agent_env = { FAKE_AGENT_READY_DELAY_MS = tostring(h.timeout(1000)) } })
 T["background send"] = background
 
 -- doc/duet.txt (|duet-send|): with no agent running, a send starts it and shows its terminal
@@ -220,6 +185,7 @@ background["a send with no agent starts it, the user keeps editing, :Duet shows 
   -- The user keeps editing while the agent starts.
   e.type(child, "Gonew line<Esc>")
   eq(buffer_lines(child, file), { "line 1", "line 2", "line 3", "line 4", "new line" })
+  eq(vim.tbl_contains(e.events(child), "ready"), false)
 
   -- The prompt is delivered once the agent is ready, with the lines selected before.
   eq(e.wait_for_prompts(child, 1), { "Refactor\na.lua:L2-L3\n```lua\nline 2\nline 3\n```" })
@@ -393,7 +359,7 @@ float["the pair loop in a float: a link hides it, :Duet brings it back"] = funct
   eq({ e.layout(child).floats, e.session(child).visible }, { {}, false })
 
   -- The agent rewrites the file while the float is hidden.
-  wait_watching(child)
+  e.wait_watching(child)
   e.cmd(child, "Duet send /write a.lua rewritten by the agent")
   e.wait_for_event(child, "done write a.lua")
   wait_for_buffer(child, file, { "rewritten by the agent" })

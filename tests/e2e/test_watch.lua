@@ -182,45 +182,6 @@ local function start_agent(child)
   eq(child.lua_get("vim.bo.buftype"), "")
 end
 
----Wait until duet's watcher of the directory `rel` reports changes. macOS starts the
----watching of a directory (FSEvents) on another thread, so a change right after a watch
----starts can go unseen; a real agent writes long after the buffer is opened. A file no
----buffer shows is written there until duet has it pending, then the check of it is waited
----for. Neovim's own watching (0.13+) watches files, with no such delay.
----@param child table
----@param rel string "." for the project
-local function wait_watching(child, rel)
-  if native(child) then
-    return
-  end
-  local dir = vim.fs.normalize(path_of(child, rel))
-  local probe = vim.fs.joinpath(dir, ".probe")
-  local n = 0
-  local function pending()
-    return vim.tbl_contains(child.lua_get("require('duet.watch')._state().pending"), dir)
-  end
-  -- Only the probe may make the directory pending: a check from elsewhere (e.g. leaving the
-  -- terminal) is waited out first.
-  eq(
-    h.wait(function()
-      return not pending()
-    end, e.TIMEOUT),
-    true
-  )
-  local seen = h.wait(function()
-    n = n + 1
-    vim.fn.writefile({ tostring(n) }, probe)
-    return pending()
-  end, e.TIMEOUT)
-  eq({ "watching " .. rel, seen }, { "watching " .. rel, true })
-  eq(
-    h.wait(function()
-      return not pending()
-    end, e.TIMEOUT),
-    true
-  )
-end
-
 ---The warning Neovim gave last ('v:warningmsg'). A child has no UI, so the question about a
 ---changed file (W12, |W11|, |W13|) shows no dialog there: Neovim takes the default answer
 ---(OK, keep the buffer) at once, and the warning is what tells the user.
@@ -257,7 +218,7 @@ rewrite["reloads at once, without a question, with 'autoread' on while the agent
   eq(child.lua_get("vim.go.autoread"), true)
   -- Criterion 10: on Neovim 0.13+, the reload below is Neovim's own watching.
   eq(child.lua_get("require('duet.watch')._state().native"), child.fn.has("nvim-0.13") == 1)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   agent_does(child, "/write a.txt v2 from the agent")
   -- Within the debounce, and the time the watcher takes to report the change.
   wait_for_buffer(child, "a.txt", { "v2 from the agent" }, DEBOUNCE_MS + 900)
@@ -277,7 +238,7 @@ rewrite["a file replaced by rename is reloaded"] = function()
   local child = rewrite_child
   open_file(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   agent_does(child, "/replace a.txt v2 renamed over")
   wait_for_buffer(child, "a.txt", { "v2 renamed over" })
   eq(warning(child), "")
@@ -292,7 +253,7 @@ rewrite["unsaved changes are kept, and the user is asked"] = function()
   local child = rewrite_child
   open_file(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   e.type(child, "ccmine<Esc>")
   e.wait_for_mode(child, "n")
   agent_does(child, "/write a.txt theirs")
@@ -309,7 +270,7 @@ rewrite["a buffer opened after the agent started is watched"] = function()
   e.write_file(child, "b.txt", { "v1" })
   start_agent(child)
   e.cmd(child, "edit b.txt")
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   agent_does(child, "/write b.txt v2 from the agent")
   wait_for_buffer(child, "b.txt", { "v2 from the agent" })
 end
@@ -320,7 +281,7 @@ rewrite["a file in a directory made after the agent started is reloaded"] = func
   agent_does(child, "/mkdir new && /write new/c.txt v1")
   e.cmd(child, "edit new/c.txt")
   eq(buffer_lines(child, "new/c.txt"), { "v1" })
-  wait_watching(child, "new")
+  e.wait_watching(child, "new")
   agent_does(child, "/write new/c.txt v2 from the agent")
   wait_for_buffer(child, "new/c.txt", { "v2 from the agent" })
 end
@@ -331,10 +292,10 @@ rewrite["a directory removed and created again keeps reloading"] = function()
   local child = rewrite_child
   open_file(child, "sub/a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, "sub")
+  e.wait_watching(child, "sub")
   agent_does(child, "/rm sub && /mkdir sub && /write sub/a.txt v2 in a new directory")
   wait_for_buffer(child, "sub/a.txt", { "v2 in a new directory" })
-  wait_watching(child, "sub")
+  e.wait_watching(child, "sub")
   agent_does(child, "/write sub/a.txt v3 again")
   wait_for_buffer(child, "sub/a.txt", { "v3 again" })
   eq(warning(child), "")
@@ -360,7 +321,7 @@ typing["in Insert mode, the question waits until they stop"] = function()
   open_file(child, "b.txt", { "b1" })
   open_file(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   -- Typing first, so the change lands while the buffer has unsaved changes.
   e.type(child, "Amine")
   e.wait_for_mode(child, "i")
@@ -382,7 +343,7 @@ typing["on the command line, the question waits until it is closed"] = function(
   skip_native(child)
   open_file(child, "a.txt", { "v1" })
   start_agent(child)
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   e.type(child, "ccmine<Esc>")
   e.wait_for_mode(child, "n")
   local done, landed = agent_does_later(child, 1000, "/write a.txt theirs")
@@ -459,7 +420,7 @@ idle["watching stops when the last session ends"] = function()
     e.cmd(child, "Duet")
     e.wait_for_mode(child, "n")
   end
-  wait_watching(child, ".")
+  e.wait_watching(child, ".")
   e.cmd(child, "Duet send /exit")
   e.wait_for_agent_exit(child)
   eq(e.session(child).root, second)

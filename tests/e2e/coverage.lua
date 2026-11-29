@@ -51,7 +51,7 @@ return {
       note = "lower level because the e2e cases use the default; setting it is checked in-process",
     },
     ["terminal.split.min_code_height"] = {
-      case = "tests/test_terminal.lua: the code keeps min_code_height when lines are taken",
+      case = "tests/test_terminal.lua: a hand size survives lines being taken",
       note = "lower level because the e2e cases use the default; setting it is checked in-process",
     },
     ["terminal.close_on_exit"] = { case = "tests/e2e/test_terminal_exit.lua: closes or keeps the terminal" },

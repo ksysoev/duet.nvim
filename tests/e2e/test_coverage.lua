@@ -81,6 +81,33 @@ names["every one of %s duet has, and no other"] = function(kind)
   eq(problems, {})
 end
 
+---Whether the Lua source `text` has `name` as a whole string literal ("name", 'name' or
+---[[name]]) outside a comment: a name only inside a longer one, or in a comment, is not a
+---case of the file.
+---@param text string
+---@param name string
+---@return boolean
+local function has_case(text, name)
+  for _, literal in ipairs({ '"' .. name .. '"', "'" .. name .. "'", "[[" .. name .. "]]" }) do
+    local from = 1
+    while true do
+      local at = text:find(literal, from, true)
+      if not at then
+        break
+      end
+      local line_start = at
+      while line_start > 1 and text:sub(line_start - 1, line_start - 1) ~= "\n" do
+        line_start = line_start - 1
+      end
+      if not text:sub(line_start, at - 1):find("--", 1, true) then
+        return true
+      end
+      from = at + 1
+    end
+  end
+  return false
+end
+
 ---What is wrong with one entry of the map, or nil.
 ---@param entry table
 ---@return string|nil
@@ -104,7 +131,7 @@ local function check_entry(entry)
   end
   local text = f:read("*a")
   f:close()
-  if not text:find(name, 1, true) then
+  if not has_case(text, name) then
     return ("names a case %s does not have: %q"):format(file, name)
   end
   local lower = not vim.startswith(file, "tests/e2e/")
@@ -128,6 +155,31 @@ T["each entry"]["names a case its file has, or a reason"] = function()
   end
   table.sort(problems)
   eq(problems, {})
+end
+
+T["each entry"]["names a case as a whole string, not in a comment"] = MiniTest.new_set({
+  parametrize = {
+    { "double quotes", 'T["a case"] = function() end', true },
+    { "single quotes", "T['a case'] = function() end", true },
+    { "long brackets", "T[ [[a case]] ] = function() end", true },
+    { "after a comment line", '-- a case\nT["a case"] = function() end', true },
+    { "only in a longer name", 'T["a case of mine"] = function() end', false },
+    { "only in a comment", "-- see a case\nlocal x = 1", false },
+    { "quoted in a comment", '-- T["a case"] was here\nlocal x = 1', false },
+    { "bare", "local a case = 1", false },
+  },
+})
+
+T["each entry"]["names a case as a whole string, not in a comment"]["%s"] = function(_, text, want)
+  eq(has_case(text, "a case"), want)
+end
+
+T["each entry"]["is reported when its case is only in a longer name or a comment"] = function()
+  local file = vim.fn.tempname() .. ".lua"
+  vim.fn.writefile({ "-- a case", 'T["a case of mine"] = function() end' }, file)
+  local problem = check_entry({ case = file .. ": a case", note = "lower level because it is a test" })
+  vim.fn.delete(file)
+  eq(problem, ("names a case %s does not have: %q"):format(file, "a case"))
 end
 
 T["each entry"]["of the map's kinds only"] = function()
