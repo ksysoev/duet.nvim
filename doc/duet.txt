@@ -176,8 +176,11 @@ terminal ~
         that no longer leaves that room shrinks, and grows back toward its
         size when there is room again. A split in another tab page is sized
         when you enter it. If you resize the split by hand, that size is the
-        one it keeps, shrinks from and grows back to, until the split is
-        closed or `setup()` changes `width` or `height`. Any other change to
+        one it keeps, shrinks from and grows back to, also when you hide
+        and show the terminal or restart the agent, until `setup()` changes
+        `width` or `height`, or `layout` to one that sets the other size.
+        A split opened in another tab page starts from the last size you
+        gave one, and each keeps its own after that. Any other change to
         its size counts as yours, except one that comes with a change in the
         room: dragging the last status line to resize the command line
         leaves the split's size alone. A change made in the same instant as
@@ -208,7 +211,8 @@ terminal ~
         `table<string, string|false>` (default: `<C-q>` leaves
         terminal mode, `gf` and `<CR>` open a link, `]l` and `[l` move
         between links, CTRL-click opens the link clicked)
-        Buffer-local mappings in the terminal, keyed by {lhs}. Your keys
+        Buffer-local mappings in the terminal (and a global normal
+        mode one for `"open_link_mouse"`), keyed by {lhs}. Your keys
         are added to the defaults, and replace a default for the same key
         however it is spelled (`<cr>` replaces `<CR>`). Actions:
         - `"normal_mode"`: leave |Terminal-mode| (terminal mode only).
@@ -221,7 +225,9 @@ terminal ~
           it reads where the mouse is, and a key such as `gf` would no
           longer reach the agent in terminal mode. Its double, triple and
           quadruple clicks (`<2-C-LeftMouse>`, …) are mapped too, unless
-          you name them here. See |duet-links-mouse|.
+          you name them here. These keys are also mapped globally in
+          normal mode, so the click opens a link from any window. See
+          |duet-links-mouse|.
         - `"next_link"`, `"prev_link"`: move to the next or previous file
           link in the visible output; a count repeats it (normal mode).
           The defaults `]l` and `[l` replace Neovim's |]l| and |[l| in the
@@ -337,6 +343,14 @@ review ~
     Hide the agent terminal; the agent keeps running. With `!`, stop the
     agent and wipe its terminal buffer. Without {agent}, acts on the shown
     session, else the current one.
+    duet stops an agent with a hangup, so it can clean up. A stop right
+    after the start, before duet has seen the agent's process start its
+    program, kills that process (SIGKILL) instead: a hangup before that
+    point would end Neovim. duet watches for at most 2 seconds after the
+    start; without /proc (e.g. macOS) it looks with `ps`, so a stop within
+    the first few milliseconds kills the agent even if it has started.
+    This applies to every stop duet makes (`:Duet! close`, |:Duet-restart|,
+    quitting Neovim), not to a terminal buffer you wipe yourself.
 
 :Duet restart [{agent}]                                       *:Duet-restart*
     Stop the agent and start it again, in the same window if it is shown.
@@ -384,6 +398,11 @@ Run `:checkhealth duet` to check:
   its command can be found (on your PATH, or at the path you set) and
   which file it resolves to, its version (for Claude Code, from
   `claude --version`), and which duet features it does not support.
+- reloading changed files (|duet-watch|): whether it is disabled, whether
+  duet or Neovim itself (0.13 and later) watches, and while an agent
+  session runs how many directories are watched, with a warning for each
+  directory that could not be watched, its error, and on Linux advice for
+  the inotify limit.
 
 ==============================================================================
 6. LOG FILE                                                         *duet-log*
@@ -464,6 +483,76 @@ require("duet.context").unregister({name})       *duet.context.unregister()*
     Remove a placeholder. Removing one you registered over a built-in
     brings the built-in back; removing a built-in itself hides it, and
     `{name}` is then sent as typed.
+
+require("duet.context").capture([{opts}])         *duet.context.capture()*
+    Capture the context (|duet-context-ctx|) for a command or a call from
+    a mapping: the editor state, as |duet.context.editor()| gives it, plus
+    the agent and the root of the session the text would go to, as
+    |duet.send()| picks it (or that a session started for the send would
+    get). Call it before anything changes windows. {opts} may set:
+    - `range`, `line1`, `line2`: the range given to a command, as in the
+                 |nvim_create_user_command()| callback arguments.
+    - `agent`    an agent name, or an adapter from `agents.get()`: whose
+                 references to write (default: the current session's).
+    - `root`     the root that paths are relative to (default: that of
+                 the session).
+    With an adapter and a root, no session is looked up: a tool the agent
+    calls passes its own. Returns the context, or `nil` and an error
+    message for an unknown agent name.
+
+require("duet.context").editor([{opts}])           *duet.context.editor()*
+    Capture only the editor state: a table with `buf`, `win`, `cursor`
+    and `range`, as in |duet-context-ctx|. From the agent's terminal (or
+    another buffer that isn't code) it takes the code window instead,
+    without a range. A call from visual or Select mode takes the
+    selection, unless {opts} gives a range (`range`, `line1`, `line2`).
+    It knows nothing of sessions or agents.
+
+require("duet.context").get({name}, {ctx})            *duet.context.get()*
+    Run the provider of `{name}` with context {ctx}. Returns its result
+    (`{ text, data, block? }`), or `nil` when it has nothing to add, and
+    as a second value an error message when it failed or {name} is not a
+    placeholder.
+
+require("duet.context").expand({text}, {ctx})      *duet.context.expand()*
+    Replace the placeholders in {text} with context {ctx}, as
+    |:Duet-send| does. Returns the text, or `nil` and an error message
+    when every placeholder in it was empty (e.g. "nothing to send:
+    {selection} is empty"). A third value warns about placeholders that
+    failed while the text is returned anyway.
+
+Helpers for providers ~
+                                                     *duet.context.ref()*
+require("duet.context").ref({ctx}, {path} [, {range}])
+    A reference to the file at absolute {path}, relative to `ctx.cwd`, in
+    the agent's format (`format_ref`, see |duet-agents-adapter|), else
+    as |duet.context.location()| writes it. {range} is
+    `{ start_line, end_line }`.
+                                                 *duet.context.buf_path()*
+require("duet.context").buf_path({buf})
+    The absolute path of the file in {buf}, or `nil` for a buffer that
+    isn't a file (no name, a special 'buftype', a `scheme://` name).
+                                                  *duet.context.relpath()*
+require("duet.context").relpath({ctx}, {path})
+    {path} relative to `ctx.cwd`, or absolute when it is outside it.
+                                                 *duet.context.location()*
+require("duet.context").location({path} [, {range}])
+    `path`, `path:L10` or `path:L10-L20`, for {range}
+    `{ start_line, end_line }`.
+                                                 *duet.context.truncate()*
+require("duet.context").truncate({items})
+    The first 200 of {items}, and how many were left out.
+                                                *duet.context.list_text()*
+require("duet.context").list_text({lines}, {dropped})
+    {lines} joined with newlines, with "… and N more" after them when
+    {dropped} is more than 0. With |duet.context.truncate()|: >lua
+        local items, dropped = context.truncate(items)
+        local lines = vim.tbl_map(function(item)
+          return context.ref(ctx, item.path, { item.lnum, item.lnum })
+        end, items)
+        return { text = context.list_text(lines, dropped),
+          data = { items = items, dropped = dropped }, block = true }
+<
 
 require("duet.config").get()                              *duet.config.get()*
     Return the current configuration (treat it as read-only).
@@ -918,8 +1007,9 @@ explorer plugin).
 
 Where the file opens: in the current window if it shows a file (as when
 |duet.links.open()| is called from one), else the previous window if it does,
-else the first window in the tab that does. A window is skipped, unless it
-already shows the file, when its buffer can't change: it sets 'winfixbuf', or
+else the first window in the tab that does, never a floating one (such as a
+preview). A window is skipped, unless it already shows the file, when its
+buffer can't change: it sets 'winfixbuf', or
 its buffer is modified and |:edit| would refuse to leave it (E37): the buffer
 is in no other window, and neither 'bufhidden' set to "hide", 'hidden' (when
 'bufhidden' is empty) nor 'autowriteall' lets it go. With 'confirm', the
@@ -955,7 +1045,8 @@ Opening a link with the mouse ~
                                                             *duet-links-mouse*
 CTRL-click (`<C-LeftMouse>`) on a link in the agent's terminal opens it, as
 `gf` does, without leaving |Terminal-mode| first. It also works in normal
-mode, and when the agent uses the mouse itself: duet gets the CTRL-click
+mode, from any window (the click need not focus the terminal first), and when
+the agent uses the mouse itself: duet gets the CTRL-click
 before the agent does, and a plain click still goes to the agent. A
 CTRL-click on text in the terminal that is not a link, or names a file that
 does not exist, does nothing: until the button is let go, duet also keeps
@@ -979,9 +1070,15 @@ it does without duet: your own global mapping of the key (for example
 `<C-LeftMouse>` for LSP go-to-definition), else Neovim's built-in action, with
 the register and count typed before it in normal mode. As Neovim does, in
 |Terminal-mode| with no Terminal-mode mapping of the key, the click leaves
-Terminal mode and gets your normal mode mapping. Only a click in a window
-showing the agent's terminal while that terminal is the current buffer is
-seen: from another window, it is Neovim's own CTRL-click.
+Terminal mode and gets your normal mode mapping.
+
+For the click to work from another window, duet also maps the key and its
+double, triple and quadruple clicks globally in normal mode, once a terminal
+starts. Your own global normal mode mapping of the key from before still
+runs off the terminal's text, and comes back when the key is no longer bound
+to `"open_link_mouse"` (at the next terminal start). A buffer-local mapping of
+the key in a buffer, such as one an LSP plugin sets, wins in that buffer: a
+click from there on the terminal is that mapping's.
 
 The terminal gets clicks only when 'mouse' has the `n` or `a` flag (the
 default "nvi" does): Neovim reads them in |Terminal-mode| as in normal mode.
@@ -1163,6 +1260,7 @@ what is described above about checks waiting while you type does not apply.
 On Linux each directory uses one inotify watch. If the system limit
 (`fs.inotify.max_user_watches`) is reached, duet logs it once and the
 directory is only checked on |TermLeave| and |FocusGained| until watching
-starts again.
+starts again. While a session runs, `:checkhealth duet` lists each such
+directory with its error (|duet-health|).
 
  vim:tw=78:ts=8:noet:ft=help:norl:

@@ -7,6 +7,10 @@
 
 local M = {}
 
+local size = require("duet.terminal.size")
+local layout = require("duet.terminal.layout")
+local lifecycle = require("duet.terminal.lifecycle")
+
 ---@class duet.Session
 ---@field id string session id, also the name of its run dir
 ---@field agent duet.Agent adapter instance the session was started with
@@ -17,9 +21,12 @@ local M = {}
 ---@field exit_code integer|nil exit code once the job has exited
 ---@field exit_seen boolean the terminal has been shown since the job exited
 ---@field last_used integer order of last use, higher is more recent
----@field stopping boolean the job is being stopped by duet, so its exit is expected
+---@field released boolean duet let go of the session (stop, restart, wiping the buffer, a failed start), so
+---  its exit is expected
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
+---@field exec_pending boolean the job's process has not been seen to run exec yet (see duet.terminal.exec);
+---  not a lifecycle state, read only by stop_job() to choose how to stop it
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
@@ -34,9 +41,6 @@ local id_counter = 0
 local use_counter = 0
 ---@type integer|nil
 local augroup
--- Set on WinEnter when Neovim is about to enlarge the window entered to 'winwidth' or
--- 'winheight', and cleared by the WinResized that follows: that resize is not the user's.
-local enlarging = false
 
 local FILETYPE = "duet_terminal"
 -- How often Session:poll checks (readiness, the input box). Each check that reads the screen
@@ -79,389 +83,21 @@ function M.root(cwd)
   return require("duet.util").git_root(cwd) or vim.fs.normalize(vim.fs.abspath(cwd))
 end
 
--- Layout --------------------------------------------------------------------
-
----Resolve a size option: a number <= 1 is a fraction of `total`, larger numbers are
----absolute. The result is clamped to [1, total].
----@param value number
----@param total integer
----@return integer
-function M.resolve_size(value, total)
-  local size = value <= 1 and math.floor(value * total) or math.floor(value)
-  return math.max(1, math.min(size, total))
-end
-
----Largest size an absolute split may take so the other windows keep `keep` cells, plus
----one for the separator or status line between them and the split. When `total` is too
----small for both, the split and the rest share it evenly. Pure.
----@param total integer editor columns, or lines available for windows
----@param keep? integer `split.min_code_width` or `split.min_code_height` (default 0)
----@return integer
-function M.split_cap(total, keep)
-  keep = keep or 0
-  return math.max(1, total - keep - 1, math.floor((total - 1) / 2))
-end
-
----Size a split should have. A fraction (`value <= 1`) is its share of `total` and is not
----capped. An absolute size is the user's own size `hand` when they resized the split by
----hand, otherwise `value`, capped by `split_cap()`. Pure.
----@param value number `split.width` or `split.height`
----@param total integer editor columns, or lines available for windows
----@param keep? integer `split.min_code_width` or `split.min_code_height` (default 0)
----@param hand? integer the size the user gave the split by hand
----@return integer
-function M.split_target(value, total, keep, hand)
-  if value <= 1 then
-    return M.resolve_size(value, total)
-  end
-  return math.max(1, math.min(hand or math.floor(value), M.split_cap(total, keep)))
-end
-
----Cells a border takes on each side. Pure. A list repeats to 8 parts (corners and edges,
----clockwise from the top-left), as in |nvim_open_win()|; an empty edge takes no space.
----@param border? string|(string|string[])[]
----@return integer top
----@return integer right
----@return integer bottom
----@return integer left
-function M.border_size(border)
-  if border == nil or border == "" or border == "none" then
-    return 0, 0, 0, 0
-  elseif border == "shadow" then
-    return 0, 1, 1, 0
-  elseif type(border) == "string" then
-    return 1, 1, 1, 1
-  end
-  local function edge(i)
-    local part = border[(i - 1) % #border + 1]
-    if type(part) == "table" then
-      part = part[1]
-    end
-    return (part ~= nil and part ~= "") and 1 or 0
-  end
-  return edge(2), edge(4), edge(6), edge(8)
-end
-
----@class duet.EditorSize
----@field columns integer editor width
----@field lines integer rows available for windows
----@field top? integer rows taken above them (the tabline)
----@field winbar? boolean a new split has a winbar (it copies the current window's 'winbar')
-
----Window config for a layout. Pure: depends only on its arguments.
----@param layout "float"|"right"|"left"|"bottom"
----@param opts table the `terminal` config
----@param editor duet.EditorSize
----@param title? string float title, shown when the border has a top edge
----@return vim.api.keyset.win_config
-function M.win_config(layout, opts, editor, title)
-  local columns, lines = editor.columns, editor.lines
-  if layout == "float" then
-    local border = opts.float.border
-    local top, right, bottom, left = M.border_size(border)
-    local pad_w, pad_h = left + right, top + bottom
-    local width = M.resolve_size(opts.float.width, math.max(1, columns - pad_w))
-    local height = M.resolve_size(opts.float.height, math.max(1, lines - pad_h))
-    local cfg = {
-      relative = "editor",
-      style = "minimal",
-      border = border,
-      width = width,
-      height = height,
-      row = (editor.top or 0) + math.max(0, math.floor((lines - height - pad_h) / 2)),
-      col = math.max(0, math.floor((columns - width - pad_w) / 2)),
-    }
-    if title and top > 0 then
-      cfg.title = title
-      cfg.title_pos = "center"
-    end
-    return cfg
-  elseif layout == "bottom" then
-    return { split = "below", win = -1, height = M.split_target(opts.split.height, lines, opts.split.min_code_height) }
-  end
-  return { split = layout, win = -1, width = M.split_target(opts.split.width, columns, opts.split.min_code_width) }
-end
-
----Size of the window a layout opens, for a terminal started without one: the float's size,
----a side split's width by the rows windows have, or a bottom split's height by the editor's
----width. A split's height leaves out its winbar. Pure.
----@param layout "float"|"right"|"left"|"bottom"
----@param opts table the `terminal` config
----@param editor duet.EditorSize
----@return integer width
----@return integer height
-function M.layout_size(layout, opts, editor)
-  local cfg = M.win_config(layout, opts, editor)
-  if layout == "float" then
-    return cfg.width, cfg.height
-  end
-  local bar = editor.winbar and 1 or 0
-  if layout == "bottom" then
-    return editor.columns, math.max(1, cfg.height - bar)
-  end
-  return cfg.width, math.max(1, editor.lines - bar)
-end
-
----The editor area windows can use: the tabline, the command line and a status line are
----left out.
----@return duet.EditorSize
-local function editor_size()
-  local tabline = vim.o.showtabline == 2 or (vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1)
-  local top = tabline and 1 or 0
-  local status = vim.o.laststatus == 0 and 0 or 1
-  return {
-    columns = vim.o.columns,
-    lines = math.max(1, vim.o.lines - vim.o.cmdheight - status - top),
-    top = top,
-    winbar = vim.o.winbar ~= "",
-  }
-end
-
----The room windows have, as a string to compare: it changes with the editor size, the
----tabline, 'cmdheight' and 'laststatus'.
----@param editor duet.EditorSize
----@return string
-local function room_key(editor)
-  return ("%d:%d:%d"):format(editor.columns, editor.lines, editor.top or 0)
-end
+-- Sizes of the terminal's windows live in duet.terminal.size, and their layout state in
+-- duet.terminal.layout. The pure size functions stay available here.
+M.resolve_size = size.resolve_size
+M.split_cap = size.split_cap
+M.split_target = size.split_target
+M.border_size = size.border_size
+M.win_config = size.win_config
+M.layout_size = size.layout_size
 
 local is_float = require("duet.util").is_float
-
----Set the terminal's window options. They are local to the window's current buffer
----(`vim.wo[win][0]`, like :setlocal), so call this again after putting a new buffer in
----the window. `w:duet_layout` records the layout for resizing. Without a layout, e.g. a
----window of the user's that shows the terminal, only the display options are set, so
----duet does not size the window or fix its width.
----@param win integer
----@param layout? "float"|"right"|"left"|"bottom"
-local function apply_window_options(win, layout)
-  local wo = vim.wo[win][0]
-  wo.number = false
-  wo.relativenumber = false
-  wo.signcolumn = "no"
-  wo.foldcolumn = "0"
-  wo.spell = false
-  wo.wrap = false
-  wo.list = false
-  wo.cursorline = false
-  wo.colorcolumn = ""
-  wo.statuscolumn = ""
-  -- Only a split fixes its size. Any other window keeps its own values, e.g. a sidebar of
-  -- the user's that shows the terminal.
-  if layout == "bottom" then
-    wo.winfixheight = true
-  elseif layout == "right" or layout == "left" then
-    wo.winfixwidth = true
-  end
-  vim.w[win].duet_layout = layout
-end
-
----The size a split's layout sets: "height" for `"bottom"`, "width" for `"right"` and
----`"left"`, nil for a float or a window that is not a duet terminal.
----@param win integer
----@return "width"|"height"|nil
-local function split_axis(win)
-  local layout = vim.w[win].duet_layout
-  if layout == "bottom" then
-    return "height"
-  elseif layout == "right" or layout == "left" then
-    return "width"
-  end
-end
-
----@param win integer
----@param axis "width"|"height"
----@return integer
-local function get_size(win, axis)
-  return axis == "height" and vim.api.nvim_win_get_height(win) or vim.api.nvim_win_get_width(win)
-end
-
----Record what duet sized a window for. For a split, `w:duet_size` is the size duet
----accounts for: a later change to any other size, while the room stays the same, is the
----user's (see `on_win_resized()`). For a split or a float, `w:duet_room` is the room it
----was sized for (see `room_key()`). A window without a layout, e.g. one of the user's that
----shows the terminal, is not recorded.
----@param win integer
----@param editor? duet.EditorSize default: editor_size()
-local function record_size(win, editor)
-  local axis = split_axis(win)
-  if axis then
-    vim.w[win].duet_size = get_size(win, axis)
-  end
-  if vim.w[win].duet_layout then
-    vim.w[win].duet_room = room_key(editor or editor_size())
-  end
-end
-
----Open a window for `buf` with the configured layout. Focus does not move.
----@param buf integer
----@param title string
----@return integer|nil win
----@return string|nil err e.g. an invalid border, or E11 in the command-line window
-local function open_window(buf, title)
-  local opts = config()
-  local cfg = M.win_config(opts.layout, opts, editor_size(), title)
-  local ok, win = pcall(vim.api.nvim_open_win, buf, false, cfg)
-  if not ok then
-    return nil, ("terminal: cannot open window: %s"):format(win)
-  end
-  apply_window_options(win, opts.layout)
-  record_size(win)
-  return win
-end
 
 ---@param agent duet.Agent
 ---@return string
 local function title(agent)
   return (" %s "):format(agent.name)
-end
-
----Centre and size a float again for the editor size.
----@param win integer
----@param opts table the `terminal` config
----@param editor duet.EditorSize
-local function fit_float(win, opts, editor)
-  -- Use the border the window has, which a later setup() may have changed in config.
-  -- Neovim 0.11 leaves `border` out of the config of a window without one.
-  local border = vim.api.nvim_win_get_config(win).border or "none"
-  local float = vim.tbl_extend("force", opts.float, { border = border })
-  local cfg = M.win_config("float", vim.tbl_extend("force", opts, { float = float }), editor)
-  cfg.title, cfg.title_pos, cfg.border = nil, nil, nil
-  vim.api.nvim_win_set_config(win, cfg)
-  record_size(win, editor)
-end
-
----Give a split the size `split_target()` says for the editor size: a fraction gets its
----share, an absolute size is capped to leave room for the code and grows back up to the
----configured size, or to the user's own size once they resized the split by hand. The
----size it ends up with is recorded as duet's, so `on_win_resized()` does not take it for
----the user's. Does nothing for a float or a window that is not a duet split.
----@param win integer
----@param opts table the `terminal` config
----@param editor duet.EditorSize
-local function fit_split(win, opts, editor)
-  local axis = split_axis(win)
-  if not axis or is_float(win) then
-    return
-  end
-  local value = opts.split[axis]
-  -- A hand size counts only under the size option it was made with: after setup()
-  -- changes that option, the split takes the new size.
-  local hand = vim.w[win].duet_hand_for == value and vim.w[win].duet_hand or nil
-  local size
-  if axis == "height" then
-    size = M.split_target(value, editor.lines, opts.split.min_code_height, hand)
-  else
-    size = M.split_target(value, editor.columns, opts.split.min_code_width, hand)
-  end
-  if size ~= get_size(win, axis) then
-    if axis == "height" then
-      vim.api.nvim_win_set_height(win, size)
-    else
-      vim.api.nvim_win_set_width(win, size)
-    end
-  end
-  record_size(win, editor)
-end
-
----The windows that show a duet terminal with a layout duet gave them, optionally only
----those in one tab.
----@param tab? integer
----@return integer[]
-local function terminal_windows(tab)
-  local wins = {}
-  for _, session in pairs(sessions) do
-    for _, win in ipairs(vim.fn.win_findbuf(session.buf)) do
-      if vim.w[win].duet_layout and (not tab or vim.api.nvim_win_get_tabpage(win) == tab) then
-        wins[#wins + 1] = win
-      end
-    end
-  end
-  return wins
-end
-
----@class duet.RelayoutOpts
----@field tab? integer only the windows in this tab (default: every tab)
----@field stale_only? boolean only the windows sized for a room other than the current one
-
----Size duet terminal windows again for the room windows have: floats with fit_float(),
----splits with fit_split(). Whatever Neovim did to a split's size meanwhile is recorded as
----duet's. VimResized sizes every window, in every tab. A change in the room without an
----editor resize, e.g. from the tabline, 'cmdheight' or 'laststatus', is caught on
----WinResized and sizes only the current tab's windows: another tab may have its own
----'cmdheight', and Neovim resizes its windows when it is entered, which then comes here.
----@param opts? duet.RelayoutOpts
-local function relayout(opts)
-  opts = opts or {}
-  local cfg = config()
-  local editor = editor_size()
-  local room = room_key(editor)
-  for _, win in ipairs(terminal_windows(opts.tab)) do
-    if not (opts.stale_only and vim.w[win].duet_room == room) then
-      if is_float(win) then
-        fit_float(win, cfg, editor)
-      else
-        fit_split(win, cfg, editor)
-      end
-    end
-  end
-end
-
----Whether a duet terminal window in the current tab was sized for a room other than the
----current one.
----@return boolean
-local function room_changed()
-  local room = room_key(editor_size())
-  for _, win in ipairs(terminal_windows(vim.api.nvim_get_current_tabpage())) do
-    if vim.w[win].duet_room ~= room then
-      return true
-    end
-  end
-  return false
-end
-
----On WinResized: a split whose size changed since duet last recorded it was resized by
----the user (or by something else that left the room for windows as it was), so that size
----becomes the one the split keeps and grows back to, in `w:duet_hand`. `w:duet_hand_for`
----records the size option it was made under. Only windows that show a duet terminal count:
----a panel the user put another buffer in (e.g. with :edit) is not tracked. Resizes that are
----Neovim's are not the user's: those that come with entering a window ('winwidth',
----'winheight') are recorded as duet's, and those that come with a change in the room
----(the tabline, 'cmdheight', 'laststatus', entering a tab) make duet size the current tab's
----windows again.
-local function on_win_resized()
-  if room_changed() then
-    relayout({ tab = vim.api.nvim_get_current_tabpage(), stale_only = true })
-    enlarging = false
-    return
-  end
-  for _, win in ipairs(vim.v.event.windows or {}) do
-    local axis = vim.api.nvim_win_is_valid(win) and split_axis(win)
-    if axis and not is_float(win) and vim.b[vim.api.nvim_win_get_buf(win)].duet_session then
-      local size = get_size(win, axis)
-      if enlarging then
-        record_size(win)
-      elseif size ~= vim.w[win].duet_size then
-        vim.w[win].duet_hand = size
-        vim.w[win].duet_hand_for = config().split[axis]
-        vim.w[win].duet_size = size
-      end
-    end
-  end
-  enlarging = false
-end
-
----On WinEnter, before Neovim sizes the window entered: whether it will enlarge it, which
----it does for a window narrower than 'winwidth' or lower than 'winheight' whose size is
----not fixed.
-local function on_win_enter()
-  local win = vim.api.nvim_get_current_win()
-  if is_float(win) then
-    return
-  end
-  local wo = vim.wo[win]
-  enlarging = (vim.api.nvim_win_get_width(win) < vim.o.winwidth and not wo.winfixwidth)
-    or (vim.api.nvim_win_get_height(win) < vim.o.winheight and not wo.winfixheight)
 end
 
 -- Sessions ------------------------------------------------------------------
@@ -478,33 +114,43 @@ local function ensure_autocmds()
       M.stop_all()
     end,
   })
-  vim.api.nvim_create_autocmd("VimResized", {
-    group = augroup,
-    desc = "duet: resize agent terminals",
-    callback = function()
-      relayout()
-    end,
-  })
-  vim.api.nvim_create_autocmd("WinResized", {
-    group = augroup,
-    desc = "duet: remember agent terminals resized by hand, follow changes in the room",
-    callback = on_win_resized,
-  })
-  vim.api.nvim_create_autocmd("WinEnter", {
-    group = augroup,
-    desc = "duet: tell window enlargement from resizes by hand",
-    callback = on_win_enter,
-  })
+  layout.autocmds(augroup)
 end
 
----Mark the job as stopped by duet and clean up now. Safe to call more than once.
+---Stop the session's job. A process that has not been seen to run exec yet still has
+---Neovim's signal handlers: the hangup jobstop() sends would end the editor (see
+---duet.terminal.exec). Such a process is killed with SIGKILL first, which no handler sees;
+---jobstop() then does Neovim's bookkeeping and closes the pty. An agent that runs its
+---program gets the hangup, as before, so it can clean up. Where the process can be read at
+---once (/proc), one that has run exec since the watch last looked gets the hangup too.
+---@param self duet.Session
+local function stop_job(self)
+  if self.exec_pending then
+    local ok, pid = pcall(vim.fn.jobpid, self.job)
+    local state = ok and pid > 0 and require("duet.terminal.exec").check(pid) or nil
+    if state == "exec" or state == "gone" then
+      self.exec_pending = false
+    elseif ok and pid > 0 then
+      pcall(vim.uv.kill, pid, "sigkill")
+      require("duet.log").debug(
+        "session %s (%s): stopped before its agent ran exec, killed it",
+        self.id,
+        self.agent.name
+      )
+    end
+  end
+  pcall(vim.fn.jobstop, self.job)
+end
+
+---Let go of the session: stop its job, forget it and clean up now. Safe to call more than once.
 ---@param self duet.Session
 local function release(self)
-  self.stopping = true
+  local running = self:is_running()
+  self.released = true
   sessions[self.id] = nil
-  if self.job then
+  if running then
     self.stopped = true
-    pcall(vim.fn.jobstop, self.job)
+    stop_job(self)
   end
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
@@ -547,17 +193,6 @@ local function empty_buffer(except)
   return vim.api.nvim_create_buf(true, false)
 end
 
----Drop the split state duet keeps on a window (see `record_size()` and `on_win_resized()`),
----once its terminal has left it, so the window is not sized as a split later.
----@param win integer
-local function forget_window(win)
-  vim.w[win].duet_layout = nil
-  vim.w[win].duet_size = nil
-  vim.w[win].duet_room = nil
-  vim.w[win].duet_hand = nil
-  vim.w[win].duet_hand_for = nil
-end
-
 ---Take `buf` out of `win`: close the window, or, when it is the last window of its tab
 ---and can't be closed, show the alternate buffer (or a new empty one) in it.
 ---@param win integer
@@ -577,14 +212,14 @@ local function close_window(win, buf)
   -- A buffer put in a window takes over the local values of the one it replaces, unless it
   -- was shown there before. Turn a split's fixed size off first, so neither the buffer put
   -- here nor the terminal, if it comes back to this window, keeps it.
-  local axis = split_axis(win)
+  local axis = layout.axis(win)
   if axis then
     vim.wo[win][0].winfixwidth = false
     vim.wo[win][0].winfixheight = false
   end
   local ok, err = pcall(vim.api.nvim_win_set_buf, win, alt)
   if ok then
-    forget_window(win)
+    layout.forget(win)
   elseif axis then
     vim.wo[win][0].winfixwidth = axis == "width"
     vim.wo[win][0].winfixheight = axis == "height"
@@ -709,7 +344,8 @@ end
 ---Restart an exited session from its terminal, in the same window.
 ---@param self duet.Session
 local function restart_exited(self)
-  if sessions[self.id] ~= self or self.job then
+  local state = self:state()
+  if state ~= "exited" and state ~= "exited_seen" then
     return
   end
   local new, err = self:restart()
@@ -723,12 +359,12 @@ local function restart_exited(self)
 end
 
 ---Keys the user maps in Normal mode with `terminal.keys`, normalized with vim.keycode().
----`"normal_mode"` maps Terminal-mode only, so it does not count.
+---An action mapped in Terminal mode only (leaving it) does not count.
 ---@return table<string, true>
 local function user_keys()
   local keys = {}
-  for lhs, action in pairs(config().keys) do
-    if action and action ~= "normal_mode" then
+  for lhs, action in pairs(require("duet.terminal.keys").bound()) do
+    if vim.tbl_contains(action.modes, "n") then
       keys[vim.keycode(lhs)] = true
     end
   end
@@ -818,7 +454,7 @@ local function on_exit(self, code)
   self.exit_code = code
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
-  if self.stopping then
+  if self:state() == "released" then
     return
   end
   require("duet.log").debug("session %s (%s) exited with code %d", self.id, self.agent.name, code)
@@ -833,7 +469,7 @@ local function on_exit(self, code)
     if code == 0 then
       return
     end
-    local hint = keys and M.exit_hint(keys, not self.exit_seen) or nil
+    local hint = keys and M.exit_hint(keys, self:state() == "exited") or nil
     require("duet.util").notify(M.exit_message(self.agent.name, code, lines, hint), vim.log.levels.ERROR)
   end
 
@@ -856,7 +492,7 @@ local function on_exit(self, code)
       desc = "duet: close the exited agent terminal",
       callback = function()
         vim.schedule(function()
-          if not self.stopping and vim.api.nvim_buf_is_valid(self.buf) then
+          if self:state() ~= "released" and vim.api.nvim_buf_is_valid(self.buf) then
             finish()
           end
         end)
@@ -867,76 +503,13 @@ local function on_exit(self, code)
   end
 end
 
--- Key actions on links (see duet.links), with their descriptions and modes (default:
--- Normal mode). `variants` gives more keys mapped to the action along with `lhs`, unless
--- `terminal.keys` names them itself.
----@type table<string, { desc: string, fn: fun(lhs: string), modes?: string[], variants?: fun(lhs: string): string[] }>
-local LINK_ACTIONS = {
-  open_link = {
-    desc = "duet: open the file link under the cursor",
-    fn = function(lhs)
-      -- <CR> still moves down where there is nothing to open. Other keys say so: their
-      -- built-in action fails in a terminal (gf) or would surprise.
-      local enter = vim.keycode(lhs) == vim.keycode("<CR>")
-      require("duet.links").follow({ fallback = enter and lhs or nil })
-    end,
-  },
-  open_link_mouse = {
-    desc = "duet: open the file link clicked",
-    -- A Terminal-mode mapping gets the click before the agent, even one that tracks the
-    -- mouse, so links open without leaving Terminal mode first.
-    modes = { "t", "n" },
-    fn = function(lhs)
-      require("duet.links").click(lhs)
-    end,
-    -- A CTRL-click right after a plain click at the same place is `<2-C-LeftMouse>`.
-    variants = function(lhs)
-      return require("duet.links").counted_clicks(lhs)
-    end,
-  },
-  next_link = {
-    desc = "duet: next file link",
-    fn = function()
-      require("duet.links").jump(1)
-    end,
-  },
-  prev_link = {
-    desc = "duet: previous file link",
-    fn = function()
-      require("duet.links").jump(-1)
-    end,
-  },
-}
-
+---Map `terminal.keys` in the terminal (see duet.terminal.keys).
 ---@param self duet.Session
 local function set_keymaps(self)
-  local keys = config().keys
-  local named = {} -- keys in terminal.keys, even turned off: variants don't replace them
-  for lhs in pairs(keys) do
-    named[vim.keycode(lhs)] = true
-  end
-  for lhs, action in pairs(keys) do
-    if action == "normal_mode" then
-      vim.keymap.set("t", lhs, [[<C-\><C-n>]], { buffer = self.buf, desc = "duet: leave terminal mode" })
-    elseif action == "hide" then
-      vim.keymap.set({ "t", "n" }, lhs, function()
-        self:hide()
-      end, { buffer = self.buf, desc = "duet: hide the agent terminal" })
-    elseif LINK_ACTIONS[action] then
-      local spec = LINK_ACTIONS[action]
-      local all = { lhs }
-      for _, variant in ipairs(spec.variants and spec.variants(lhs) or {}) do
-        if not named[vim.keycode(variant)] then
-          all[#all + 1] = variant
-        end
-      end
-      for _, key in ipairs(all) do
-        vim.keymap.set(spec.modes or "n", key, function()
-          spec.fn(key)
-        end, { buffer = self.buf, desc = spec.desc })
-      end
-    end
-  end
+  local clicks = require("duet.terminal.keys").map(self)
+  -- In Normal mode in any window too, so a click on a link opens it from a code window;
+  -- also with none, to stop mapping the keys no longer bound.
+  require("duet.links.mouse").map_global(clicks)
 end
 
 ---Follow file links in the terminal: OSC 8 hyperlinks always, and underlining with
@@ -973,7 +546,7 @@ local function setup_buffer(self)
     buffer = buf,
     desc = "duet: enter terminal mode",
     callback = function()
-      if config().auto_insert and self.job then
+      if config().auto_insert and self:is_running() then
         vim.cmd.startinsert()
       end
     end,
@@ -1008,7 +581,7 @@ end
 ---@return boolean ok
 ---@return any result `fn`'s result, or its error
 local function call_hidden(self, fn)
-  local width, height = M.layout_size(config().layout, config(), editor_size())
+  local width, height = layout.hidden_size()
   local opened, win = pcall(vim.api.nvim_open_win, self.buf, false, {
     relative = "editor",
     row = 0,
@@ -1064,13 +637,21 @@ local function spawn(self, plan, win)
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
   end
   self.job = job
+  local exec = require("duet.terminal.exec")
+  local pid_ok, pid = pcall(vim.fn.jobpid, job)
+  if exec.needed() and pid_ok and pid > 0 then
+    self.exec_pending = true
+    exec.watch(pid, function()
+      self.exec_pending = false
+    end)
+  end
   return true
 end
 
 ---Throw away a session that never started: its buffer and run dir.
 ---@param self duet.Session
 local function discard(self)
-  self.stopping = true
+  self.released = true
   require("duet.launch").remove(self.run_dir)
   if vim.api.nvim_buf_is_valid(self.buf) then
     vim.api.nvim_buf_delete(self.buf, { force = true })
@@ -1094,13 +675,15 @@ end
 ---@param win integer the session's window
 local function take_screen(self, win)
   hide_others(self)
-  fit_split(win, config(), editor_size())
+  layout.fit(win)
 end
 
 ---@class duet.SessionOpts
 ---@field root? string project root (default: M.root())
 ---@field win? integer start the agent in this window instead of opening one
 ---@field hidden? boolean start the agent without showing it
+---@field replaces? duet.Session the session this one takes over from (see Session:restart()): released when
+---  this one is registered, in the same step, so a lookup never finds both
 
 ---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
 ---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
@@ -1126,12 +709,17 @@ function Session.new(agent, opts)
     root = root,
     run_dir = spec.run_dir,
     buf = vim.api.nvim_create_buf(false, false),
-    stopping = false,
+    released = false,
     stopped = false,
     seen_ready = false,
+    exec_pending = false,
     exit_seen = false,
     last_used = next_use(),
   }, Session)
+  if opts.replaces then
+    -- A restart keeps the size the user gave the split by hand.
+    layout.carry(opts.replaces.buf, self.buf)
+  end
 
   -- Start in a window when there is one, so the TUI gets its size from the start. Other
   -- windows are left alone until the job runs, so a failed start changes nothing on screen.
@@ -1141,11 +729,10 @@ function Session.new(agent, opts)
     vim.api.nvim_win_set_buf(win, self.buf)
     -- A window duet opened keeps its layout. Any other window, e.g. one of the user's that
     -- showed the terminal, is not made a split: duet would size it as one.
-    apply_window_options(win, vim.w[win].duet_layout or (is_float(win) and "float" or nil))
-    record_size(win)
+    layout.adopt(win)
   elseif not opts.hidden then
     local open_err
-    win, open_err = open_window(self.buf, title(agent))
+    win, open_err = layout.open(self.buf, title(agent))
     if not win then
       discard(self)
       return nil, open_err
@@ -1168,6 +755,9 @@ function Session.new(agent, opts)
   end
   require("duet.log").debug("session %s: started %s in %s", id, table.concat(plan.argv, " "), root)
   sessions[id] = self
+  if opts.replaces then
+    release(opts.replaces)
+  end
   setup_buffer(self)
   require("duet.watch").refresh()
   if win then
@@ -1176,10 +766,35 @@ function Session.new(agent, opts)
   return self
 end
 
----Whether the agent is still running.
+---@class duet.SessionDetail
+---@field code? integer the agent's exit code, once it has exited
+---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
+---@field was_ready boolean the agent's TUI has been ready for input at least once
+
+---The session's lifecycle state (see duet.SessionState), and the details of how it got
+---there. The one place that reads the lifecycle fields (`job`, `exit_code`, `exit_seen`,
+---`released`, `stopped`, `seen_ready`); other code asks this, or Session:is_running(). A
+---released session is "released" even while its job is still being stopped.
+---@return duet.SessionState state
+---@return duet.SessionDetail detail
+function Session:state()
+  local detail = { code = self.exit_code, stopped = self.stopped, was_ready = self.seen_ready }
+  if self.released then
+    return "released", detail
+  elseif self.job then
+    return self.seen_ready and "running" or "starting", detail
+  elseif self.exit_seen then
+    return "exited_seen", detail
+  end
+  return "exited", detail
+end
+
+---Whether the agent is still running: its session is "starting" or "running" (see
+---Session:state()). A released session is not, even while its job is being stopped.
 ---@return boolean
 function Session:is_running()
-  return self.job ~= nil
+  local state = self:state()
+  return state == "starting" or state == "running"
 end
 
 ---The session's window in the current tab, if it is shown there.
@@ -1206,13 +821,14 @@ end
 ---Why the session's agent no longer runs in its terminal, or nil while it does.
 ---@return string|nil err the agent exited, or was stopped
 function Session:ended()
-  if sessions[self.id] == self and self.job and vim.api.nvim_buf_is_valid(self.buf) then
+  local _, detail = self:state()
+  if self:is_running() and vim.api.nvim_buf_is_valid(self.buf) then
     return nil
   end
   local name = self.agent.name
-  if self.stopped then
+  if detail.stopped then
     return ("terminal: %s was stopped"):format(name)
-  elseif self.seen_ready then
+  elseif detail.was_ready then
     return ("terminal: %s exited"):format(name)
   end
   return ("terminal: %s exited before it was ready for input"):format(name)
@@ -1247,7 +863,9 @@ function Session:read()
   if input_err then
     state.input_err = "terminal: " .. input_err
   end
-  self.seen_ready = self.seen_ready or state.ready
+  if state.ready then
+    self.seen_ready = true
+  end
   self.last_reason = not state.ready and state.reason or nil
   return state
 end
@@ -1392,13 +1010,13 @@ function Session:show()
   local win = self:window()
   if not win then
     local err
-    win, err = open_window(self.buf, title(self.agent))
+    win, err = layout.open(self.buf, title(self.agent))
     if not win then
       return nil, err
     end
     take_screen(self, win)
   end
-  if not self.job then
+  if self:state() == "exited" then
     self.exit_seen = true
   end
   return win
@@ -1413,18 +1031,26 @@ function Session:focus()
     return nil, err
   end
   vim.api.nvim_set_current_win(win)
-  if config().auto_insert and self.job then
+  if config().auto_insert and self:is_running() then
     vim.cmd.startinsert()
   end
   return win
 end
 
 ---Hide the session's window in the current tab. The job keeps running.
+---@param win? integer the window to close, when the session is shown in more than one
+---(e.g. a split and a float); default: Session:window(). A window that does not show the
+---session, or is in another tab, is left alone
 ---@return boolean|nil ok
 ---@return string|nil err e.g. E11 in the command-line window
-function Session:hide()
-  local win = self:window()
-  if not win then
+function Session:hide(win)
+  win = win or self:window()
+  if
+    not win
+    or not vim.api.nvim_win_is_valid(win)
+    or vim.api.nvim_win_get_buf(win) ~= self.buf
+    or vim.api.nvim_win_get_tabpage(win) ~= vim.api.nvim_get_current_tabpage()
+  then
     return true
   end
   local ok, err = close_window(win, self.buf)
@@ -1463,8 +1089,10 @@ end
 
 ---Start a new session for the same agent and root, then stop this one. The new session
 ---takes over this one's window if it is shown, and starts hidden otherwise; focus does not
----move. Reads the adapter and config again. If the new session fails to start, this one
----is left as it was.
+---move. Reads the adapter and config again. This one is released as the new one is
+---registered, so a lookup by agent and project finds the new one from then on, while this
+---one's job is still being stopped. If the new session fails to start, this one is left as
+---it was.
 ---@return duet.Session|nil session the new session
 ---@return string|nil err
 function Session:restart()
@@ -1473,7 +1101,7 @@ function Session:restart()
     return nil, err
   end
   local win = self:window()
-  local new, new_err = Session.new(agent, { root = self.root, win = win, hidden = win == nil })
+  local new, new_err = Session.new(agent, { root = self.root, win = win, hidden = win == nil, replaces = self })
   if not new then
     return nil, new_err
   end
@@ -1512,10 +1140,7 @@ end
 ---@param win integer 0 for the current window
 ---@return "float"|"right"|"left"|"bottom"|nil
 function M.layout_of(win)
-  if win ~= 0 and not vim.api.nvim_win_is_valid(win) then
-    return nil
-  end
-  return vim.w[win].duet_layout
+  return layout.of(win)
 end
 
 ---All sessions, most recently used first.
@@ -1583,6 +1208,67 @@ end
 
 local target = M.target
 
+---Carry out `request` for `name`'s session (see duet.terminal.lifecycle): what it does
+---depends only on the session's state (Session:state()) and whether it is shown.
+---@param request duet.SessionRequest
+---@param name? string agent name
+---@return duet.Session|nil
+---@return string|nil err
+local function handle(request, name)
+  local session, err = target(name), nil
+  ---@type duet.SessionLookup
+  local state = session and session:state() or "none"
+  local decision = lifecycle.decide(request, state, session ~= nil and session:is_visible())
+
+  ---Show or focus the session as the decision says.
+  ---@return boolean|nil ok
+  ---@return string|nil err
+  local function present()
+    if not decision.show then
+      return true
+    end
+    local win, show_err
+    if decision.show == "focus" then
+      win, show_err = session:focus()
+    else
+      win, show_err = session:show()
+    end
+    return win ~= nil, show_err
+  end
+
+  if decision.act == "hide" then
+    local ok, hide_err = session:hide()
+    if not ok then
+      return nil, hide_err
+    end
+    return session
+  elseif decision.act == "fail" then
+    local ok, show_err = present()
+    if not ok then
+      return nil, show_err
+    end
+    return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
+  elseif decision.act == "restart" then
+    session, err = session:restart()
+  elseif decision.act == "start" then
+    local agent
+    agent, err = require("duet.agents").get(name)
+    session = nil
+    if agent then
+      session, err = Session.new(agent, { hidden = decision.show == nil })
+    end
+  end
+  if not session then
+    return nil, err
+  end
+  -- The session started or restarted above, or the one found.
+  local ok, show_err = present()
+  if not ok then
+    return nil, show_err
+  end
+  return session
+end
+
 ---Open and focus the agent's session for the current root, starting it if needed.
 ---A session whose agent has exited is restarted, unless its terminal has not been seen
 ---since the exit: then it is shown, so the agent's last output can be read.
@@ -1590,24 +1276,7 @@ local target = M.target
 ---@return duet.Session|nil
 ---@return string|nil err
 function M.open(name)
-  local session, err = target(name), nil
-  if session and not session:is_running() and session.exit_seen then
-    session, err = session:restart()
-  elseif not session then
-    local agent
-    agent, err = require("duet.agents").get(name)
-    if agent then
-      session, err = Session.new(agent)
-    end
-  end
-  if not session then
-    return nil, err
-  end
-  local win, focus_err = session:focus()
-  if not win then
-    return nil, focus_err
-  end
-  return session
+  return handle("open", name)
 end
 
 ---The agent's running session for the current root, started if there is none, or restarted
@@ -1619,37 +1288,7 @@ end
 ---@return duet.Session|nil
 ---@return string|nil err
 function M.ensure(name, opts)
-  opts = opts or {}
-  local session, err = target(name), nil
-  if session and session:is_running() then
-    return session
-  end
-  if session and not session.exit_seen then
-    local win, show_err = session:show()
-    if not win then
-      return nil, show_err
-    end
-    return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
-  end
-  if session then
-    session, err = session:restart()
-  else
-    local agent
-    agent, err = require("duet.agents").get(name)
-    if agent then
-      session, err = Session.new(agent, { hidden = not opts.show })
-    end
-  end
-  if not session then
-    return nil, err
-  end
-  if opts.show then
-    local win, show_err = session:show()
-    if not win then
-      return nil, show_err
-    end
-  end
-  return session
+  return handle((opts or {}).show and "send" or "ensure", name)
 end
 
 ---Hide the session if it is visible in the current tab, otherwise open it.
@@ -1657,15 +1296,7 @@ end
 ---@return duet.Session|nil
 ---@return string|nil err
 function M.toggle(name)
-  local session = target(name)
-  if session and session:is_visible() then
-    local ok, err = session:hide()
-    if not ok then
-      return nil, err
-    end
-    return session
-  end
-  return M.open(name)
+  return handle("toggle", name)
 end
 
 ---Hide the session, or stop it with `opts.stop`.

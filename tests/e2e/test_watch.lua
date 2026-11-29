@@ -4,6 +4,8 @@
 -- a check that would ask waits while the user types; leaving the agent's terminal checks at
 -- once; nothing is reloaded without an agent, after the last one ends, or with
 -- `watch.enabled = false`; 'autoread' is turned on while watching and put back.
+-- `:checkhealth duet` shows the mode and how many directories are watched, or that watching
+-- is disabled (issue #120).
 --
 -- The fake agent changes the files itself, with its file commands (see its header), sent
 -- with `:Duet send`. On Neovim 0.13 and later, Neovim watches 'autoread' files itself and
@@ -403,6 +405,63 @@ idle["watching stops when the last session ends"] = function()
   not_watching(child)
 end
 
+-- :checkhealth duet (issue #120) ------------------------------------------------------
+
+---The "watch" section of `:checkhealth duet`, run as the user does.
+---@param child table
+---@return string
+local function health_report(child)
+  e.cmd(child, "checkhealth duet")
+  local section
+  for _, line in ipairs(child.api.nvim_buf_get_lines(0, 0, -1, false)) do
+    if line:match("^%S.* ~$") then
+      section = line == "watch ~" and {} or nil
+    elseif section then
+      section[#section + 1] = line
+    end
+  end
+  if not section then
+    error("the report has no watch section", 2)
+  end
+  return table.concat(section, "\n")
+end
+
+---Check that the watch section `report` has each of `needles`; fails the case with it if not.
+---@param report string
+---@param needles string[]
+local function expect_report(report, needles)
+  for _, needle in ipairs(needles) do
+    if not report:find(needle, 1, true) then
+      error(("the watch section does not have %q:\n%s"):format(needle, report), 2)
+    end
+  end
+end
+
+local health, health_child = e.new_set()
+T["checkhealth duet"] = health
+
+health["shows the mode and how many directories are watched"] = function()
+  local child = health_child
+  e.write_file(child, "sub/b.txt", { "two" })
+  e.edit(child, "a.txt", { "one" })
+  e.cmd(child, "edit sub/b.txt")
+  local report = health_report(child)
+  expect_report(report, { "no agent session runs: nothing is watched now" })
+  e.cmd(child, "tabclose")
+  start_agent(child)
+  if native(child) then
+    expect_report(health_report(child), {
+      "mode: Neovim watches the files of 'autoread' buffers itself",
+      "OK watching while an agent session runs",
+    })
+  else
+    expect_report(health_report(child), {
+      "mode: duet watches the directories of file buffers",
+      "OK watching 2 directories",
+    })
+  end
+end
+
 -- Criterion 9 ------------------------------------------------------------------------
 
 local disabled, disabled_child = e.new_set({ config = { watch = { enabled = false } } })
@@ -417,6 +476,15 @@ disabled["nothing is reloaded and 'autoread' is left alone"] = function()
   agent_does(child, "/write a.txt v2 from the agent")
   eq(keeps(child, "a.txt", { "v1" }), true)
   not_watching(child)
+end
+
+disabled[":checkhealth duet says watching is disabled"] = function()
+  local child = disabled_child
+  e.edit(child, "a.txt", { "v1" })
+  start_agent(child)
+  local report = health_report(child)
+  expect_report(report, { "watching is disabled (watch.enabled = false)" })
+  eq(report:find("OK watching", 1, true), nil)
 end
 
 local no_autoread, no_autoread_child = e.new_set({ config = { watch = { autoread = false } } })

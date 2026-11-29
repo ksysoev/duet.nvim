@@ -4,42 +4,26 @@
 
 local M = {}
 
----Make the split `candidate` names. From the current window it is entered; from another
----one it is not, and attempt() enters it.
+---Make the split `candidate` names, with a new empty buffer as `:vnew` has, without
+---entering it or the window it is split from: entering a terminal could start Insert mode
+---(`auto_insert`), and the previous window stays the one the request came from. attempt()
+---then enters the split. It is the window nvim_open_win() gives, whatever window its
+---autocommands enter or open.
 ---@param candidate duet.open.Candidate
----@param wins_before table<integer, true> the tab's windows before the split
 ---@return integer|nil win
----@return string|nil err the split failed (e.g. in an autocommand); the rollback removes
----what it added
-local function make_split(candidate, wins_before)
-  if candidate.win == vim.api.nvim_get_current_win() then
-    local ok, err = pcall(vim.cmd, candidate.cmd)
-    if not ok then
-      return nil, err
-    end
-    -- An autocommand may have entered another window (e.g. `wincmd p` in WinEnter): only
-    -- a new one is the split.
-    local created = vim.api.nvim_get_current_win()
-    if wins_before[created] then
-      return nil, "the split was not made"
-    end
-    return created
-  end
-  -- In another window without entering it: entering a terminal could start Insert mode
-  -- (`auto_insert`), and the previous window stays the one the request came from.
-  -- attempt() then enters the split; the rollback goes back to the window that was current.
-  local created
-  local ok, err = pcall(vim.api.nvim_win_call, candidate.win, function()
-    vim.cmd(candidate.cmd)
-    created = vim.api.nvim_get_current_win()
-  end)
+---@return integer|string|nil buf_or_err the split's empty buffer; when `win` is nil, why
+---the split failed (e.g. no room); the rollback removes what it added
+local function make_split(candidate)
+  local ok, buf = pcall(vim.api.nvim_create_buf, true, false)
   if not ok then
-    return nil, err
+    return nil, buf
   end
-  if created and created ~= candidate.win and vim.api.nvim_win_is_valid(created) then
-    return created
+  local win
+  ok, win = pcall(vim.api.nvim_open_win, buf, false, { split = candidate.side, win = candidate.win })
+  if not ok then
+    return nil, win
   end
-  return nil, "the split was not made"
+  return win, buf
 end
 
 ---Open `abs` in the window `candidate` names, which is then current.
@@ -61,19 +45,33 @@ local function attempt(candidate, abs, jump)
     for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
       wins_before[w] = true
     end
-    win, err = make_split(candidate, wins_before)
+    local made
+    win, made = make_split(candidate)
     if not win then
       undo.split_failed, undo.last_buf, undo.wins_before = true, last_buf, wins_before
-      return nil, "failed", err, undo
+      return nil, "failed", made, undo
     end
-    -- A failed `:edit` may have named it, and a failed enter may not show it.
-    undo.split, undo.made = win, { vim.api.nvim_win_get_buf(win) }
+    -- A failed `:edit` may have named it, and a failed enter may not show it. An
+    -- autocommand may have put another buffer in the split: its own empty one goes too.
+    undo.split, undo.made = win, { vim.api.nvim_win_get_buf(win), made }
   end
   -- Entering it runs autocommands (WinLeave of the window the request came from, when the
   -- split was made without entering the terminal), which may fail: the layout goes back.
   local entered, enter_err = pcall(vim.api.nvim_set_current_win, win)
   if not entered then
     return nil, "failed", enter_err, undo
+  end
+  -- They may also have entered another window (e.g. `wincmd p` in WinEnter), where
+  -- `:edit` and the cursor would go: it is entered once more (a `once` autocommand is
+  -- done), else this window is left as it was and the next one is tried.
+  if vim.api.nvim_get_current_win() ~= win then
+    entered, enter_err = pcall(vim.api.nvim_set_current_win, win)
+    if not entered then
+      return nil, "failed", enter_err, undo
+    end
+    if vim.api.nvim_get_current_win() ~= win then
+      return nil, "kept", "an autocommand left the window", undo
+    end
   end
   if require("duet.open.facts").names_file(vim.api.nvim_win_get_buf(win), abs) then
     if jump then
@@ -130,9 +128,16 @@ local function open_in_window(abs, jump, from)
   local plan = require("duet.open.plan")
   local before = vim.api.nvim_get_current_win()
   local snap = facts.snapshot(from)
-  local hidden
+  local hidden, float_config, duet_float
   if plan.hides(snap) then
-    local ok, err = from:hide()
+    -- Shown in a split too: Session:show() would not bring the float back after a failure,
+    -- and the split the file may open in goes on the other side of the terminal's split.
+    if from:window() ~= snap.from_win then
+      float_config = vim.api.nvim_win_get_config(snap.from_win)
+      duet_float = require("duet.terminal").layout_of(snap.from_win) == "float"
+    end
+    -- The float, which may not be the session's first window: it is shown in a split too.
+    local ok, err = from:hide(snap.from_win)
     if not ok then
       -- Closing the float may have entered another window before it failed.
       if vim.api.nvim_win_is_valid(before) then
@@ -141,8 +146,9 @@ local function open_in_window(abs, jump, from)
       return nil, err, true
     end
     hidden = from
-    -- Without `from`: its window is gone, and the split is made from the current one.
-    snap = facts.snapshot()
+    -- Without `from` unless it is still shown: its window is gone, and the split is made
+    -- from the current one.
+    snap = facts.snapshot(float_config and from or nil)
   end
   local tx = require("duet.open.txn").begin(abs)
   local target = facts.target(abs)
@@ -167,7 +173,8 @@ local function open_in_window(abs, jump, from)
   if fallback then
     -- Planned now, from the windows as the failed attempts left them (their autocommands
     -- may have closed a start screen, or the window to split).
-    local candidate = plan.fallback(tx.rolled_back and facts.snapshot(not hidden and from or nil) or snap)
+    local candidate =
+      plan.fallback(tx.rolled_back and facts.snapshot((not hidden or float_config) and from or nil) or snap)
     local win, undo
     win, _, err, undo = attempt(candidate, abs, jump)
     if win then
@@ -179,7 +186,21 @@ local function open_in_window(abs, jump, from)
     -- Entering the window runs autocommands, which may fail too: open() still returns
     -- its error rather than raising one. The window the request came from, unless it was
     -- the floating terminal, now closed.
-    local win = hidden:show()
+    local win
+    if float_config and hidden:is_visible() then
+      -- The float as it was: duet's own layout only for one duet opened.
+      local ok, float = pcall(vim.api.nvim_open_win, hidden.buf, false, float_config)
+      if ok then
+        if duet_float then
+          require("duet.terminal.layout").adopt(float)
+        end
+        win = float
+      else
+        require("duet.log").warn("open: cannot show the floating terminal again: %s", float)
+      end
+    else
+      win = hidden:show()
+    end
     if vim.api.nvim_win_is_valid(before) then
       pcall(vim.api.nvim_set_current_win, before)
     elseif win then

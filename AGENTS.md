@@ -68,12 +68,17 @@ lua/duet/
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
-  terminal.lua             -- agent sessions (spawn, toggle, layouts)
+  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
+  terminal/exec.lua        -- whether a just-started job's process has run exec (async watch); a stop before that SIGKILLs
+  terminal/size.lua        -- split and float sizes, window configs (pure)
+  terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
+  terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
+  terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
   send.lua                 -- bracketed paste, submit, readiness; the queue per session
   send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
   send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session
-  context/init.lua         -- provider registry, capture(), render() of {name} placeholders
+  context/init.lua         -- provider registry, editor(), target(), capture(), render() of {name}
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
   context/prompts.lua      -- prompt templates and :Duet ask
   links.lua                -- path:line links in terminal output: lookup in buffers, open, follow, jump, highlight
@@ -169,6 +174,14 @@ the first interval on with `{ later = true }`. Read the screen at most once per 
 takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
 next item on a new turn.
 
+**Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
+lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_ready`) and gives `"starting"`,
+`"running"`, `"exited"` (not seen since), `"exited_seen"` or `"released"`, with the exit code and how it got there;
+`session:is_running()` is `starting` or `running`. Other code asks these (the job id is still read as a channel
+handle). `lifecycle.decide(request, state, visible)` (pure) says what `open`, `toggle`, `ensure` and `send` do in each
+state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the old session in the same step that
+registers the new one, so a lookup by agent and project never finds both.
+
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
 resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_cancel(fn)`. The bridge calls
 `submit / poll / cancel / list_tools`. Handlers run on the main loop and must never wait synchronously for the user.
@@ -206,10 +219,12 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same
   rule applies to the broker's tools, prompts and hooks. `register()` stays public for runtime and third-party use.
 - **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
-  terminal and its session, `terminal.layout_of(win)` the layout of its window (only the terminal module reads
-  `b:duet_session` and `w:duet_layout`), `util.is_float(win)` a floating window, and `util.file_path(buf)` /
-  `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra
-  conditions on top of them rather than copying their checks.
+  terminal and its session, `terminal.layout_of(win)` the layout of its window (only the terminal modules
+  read `b:duet_session`: `duet.terminal` and `duet.terminal.layout`; only `duet.terminal.layout` reads `w:duet_layout`
+  and the other `w:duet_*` variables, and `b:duet_hand`, the last hand size, kept on the terminal buffer),
+  `util.is_float(win)` a floating window, and `util.file_path(buf)` / `util.path_of_name(name)` the real file a
+  buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
+  their checks.
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;
   `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` to show
   an error.
@@ -367,7 +382,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     directory (default the project) sees changes, before the agent changes a file there (macOS starts watching
     late). `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
-    kill the child (`Caught deadly signal 'SIGHUP'`).
+    kill the child (`Caught deadly signal 'SIGHUP'`). duet's own stops are safe from it (see `terminal/exec.lua`),
+    but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,
+    for a case about that race (`test_terminal_stop.lua`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
   sets 3). `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
 - **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,

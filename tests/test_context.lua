@@ -820,6 +820,77 @@ C["paths are relative to the session the text goes to"] = function()
   eq(child.lua_get("_G.got.claude"), { true, "claude" })
 end
 
+C["capturing the editor loads no session or agent module"] = function()
+  child.lua([[
+    local root = vim.fn.getcwd()
+    local function loaded()
+      return { terminal = package.loaded["duet.terminal"] ~= nil, agents = package.loaded["duet.agents"] ~= nil }
+    end
+    _G.before = loaded()
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    local context = require("duet.context")
+    _G.state = context.editor()
+    -- An adapter and a root the caller has: no session is looked up.
+    local mine = {
+      name = "mine",
+      format_ref = function(_, path, range)
+        return ("<%s:%d>"):format(path, range[1])
+      end,
+    }
+    _G.text = context.render("{this}", assert(context.capture({ agent = mine, root = root })))
+    _G.after = loaded()
+  ]])
+  eq(child.lua_get("_G.before"), { terminal = false, agents = false })
+  eq(
+    child.lua_get("{ _G.state.win == _G.code_win, _G.state.buf == _G.code_buf, _G.state.cursor }"),
+    { true, true, { 2, 0 } }
+  )
+  eq(child.lua_get("_G.text"), "<src/a.lua:2>")
+  eq(child.lua_get("_G.after"), { terminal = false, agents = false })
+end
+
+C["renders for the agent and root given, not the current target"] = function()
+  local other = h.tmp_git_repo({ ["b.lua"] = "x\ny\n" })
+  child.lua(
+    [[
+    local other = ...
+    h.fake_agent({ script = "sleep 30" })
+    require("duet").setup({ agent = "fake" })
+    _G.session = assert(require("duet.terminal").ensure(nil, { show = true }))
+    -- The fake's session, on the first repo, stays the target send() would pick.
+    vim.cmd("wincmd p")
+    vim.cmd.edit(vim.fs.joinpath(other, "b.lua"))
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    local context = require("duet.context")
+    local claude = assert(require("duet.agents").get("claude"))
+    local ctx = assert(context.capture({ agent = claude, root = other }))
+    _G.got = {
+      target = require("duet.terminal").target() == _G.session,
+      text = context.render("{file} {this}", ctx),
+      default = context.render("{file}", assert(context.capture())),
+    }
+  ]],
+    { other }
+  )
+  eq(child.lua_get("_G.got.target"), true)
+  eq(child.lua_get("_G.got.text"), "@b.lua @b.lua (line 2)")
+  -- The current target writes the fake's references, relative to its own root.
+  eq(child.lua_get("_G.got.default"), vim.fs.joinpath(other, "b.lua"))
+end
+
+C["an unknown agent is an error"] = function()
+  child.lua([[
+    _G.ctx, _G.err = require("duet.context").capture({ agent = "nope" })
+    _G.ok, _G.ask_err = require("duet").ask("explain", { agent = "nope" })
+    _G.typo = select(2, require("duet").ask("explian", { agent = "nope" }))
+  ]])
+  local unknown = "agents: unknown agent 'nope' (available: claude)"
+  eq(child.lua_get("{ _G.ctx == nil, _G.err }"), { true, unknown })
+  eq(child.lua_get("{ _G.ok == nil, _G.ask_err }"), { true, unknown })
+  -- An unknown prompt is reported first, as before the agent was resolved at capture.
+  eq(child.lua_get("_G.typo"):match("^ask: unknown prompt 'explian'") ~= nil, true)
+end
+
 C["a tab with only a terminal gives no range"] = function()
   child.lua([[
     vim.cmd("tabnew | terminal printf 'agent line 1\\nagent line 2\\n'; sleep 5")

@@ -120,8 +120,11 @@ end
 ---@return string|nil err
 function Delivery:write(data)
   local session = self.session
-  if not session.job then
-    return nil, ("send: %s exited"):format(session.agent.name)
+  if not session:is_running() then
+    -- Stopped by duet (stop, restart) while it ran, though its job may still be ending.
+    local _, detail = session:state()
+    local how = detail.stopped and "was stopped" or "exited"
+    return nil, ("send: %s %s"):format(session.agent.name, how)
   end
   local ok, err = pcall(vim.api.nvim_chan_send, session.job, data)
   if not ok then

@@ -4,9 +4,9 @@
 
 local M = {}
 
--- Splits a new code window opens with, by the layout of the terminal it opens from: the
--- file goes on the other side.
-local SPLIT_FROM = { right = "leftabove vnew", left = "rightbelow vnew", bottom = "leftabove new" }
+-- The side of the window it is made from that a split goes on, by the layout of the
+-- terminal it opens from: the file goes on the other side.
+local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 
 ---@class duet.open.WinFacts what the planner knows of a window in the current tab
 ---@field win integer
@@ -44,7 +44,7 @@ local SPLIT_FROM = { right = "leftabove vnew", left = "rightbelow vnew", bottom 
 ---@field kind "shows"|"code"|"start"|"split" a code window that shows the file, one
 ---`:edit` may leave, a start screen to replace, or a window to split
 ---@field win integer the window to open the file in; for "split", the window to split
----@field cmd? string for "split": the split command, e.g. "leftabove vnew"
+---@field side? "left"|"right"|"above" for "split": the side of `win` it goes on
 
 ---@param snap duet.open.Snapshot
 ---@param win? integer
@@ -136,9 +136,9 @@ function M.accepts(facts, target, options)
   return facts.code and (M.shows(facts, target) or (not facts.winfixbuf and M.can_leave(facts, options)))
 end
 
----The code windows the file may open in, in util.code_window() order: the current window
----when it shows code (even a float), then the previous window, then the tab's windows,
----neither floating. A code window is skipped unless it already shows the file when
+---The code windows the file may open in: the current window when it shows code, then the
+---previous window, then the tab's windows, none of them floating (a float, e.g. a
+---preview, is never `:edit`ed into). A code window is skipped unless it already shows the file when
 ---`:edit` would fail there: it sets 'winfixbuf', or its buffer can't be left (see
 ---can_leave()).
 ---@param snap duet.open.Snapshot
@@ -146,8 +146,8 @@ end
 ---@return duet.open.Candidate[]
 function M.code_windows(snap, target)
   local list, seen = {}, {}
-  local function consider(facts, allow_float)
-    if not facts or seen[facts.win] or not facts.code or (facts.float and not allow_float) then
+  local function consider(facts)
+    if not facts or seen[facts.win] or not facts.code or facts.float then
       return
     end
     seen[facts.win] = true
@@ -155,10 +155,10 @@ function M.code_windows(snap, target)
       table.insert(list, { kind = M.shows(facts, target) and "shows" or "code", win = facts.win })
     end
   end
-  consider(facts_of(snap, snap.current), true)
-  consider(facts_of(snap, snap.previous), false)
+  consider(facts_of(snap, snap.current))
+  consider(facts_of(snap, snap.previous))
   for _, facts in ipairs(snap.wins) do
-    consider(facts, false)
+    consider(facts)
   end
   return list
 end
@@ -190,7 +190,7 @@ local function start_screen(snap)
   return best and best.win
 end
 
----The window a split is made from, and the command: from the terminal's window, else the
+---The window a split is made from, and the side it goes on: from the terminal's window, else the
 ---current one; not from a float (e.g. a picker), where Neovim would put it anywhere: then
 ---from the previous window if it does not float, else the tab's first window that does
 ---not. The split goes on the other side of the terminal.
@@ -214,7 +214,7 @@ local function split(snap)
     end
     facts = facts_of(snap, win)
   end
-  return { kind = "split", win = win, cmd = SPLIT_FROM[facts and facts.layout] or "leftabove vnew" }
+  return { kind = "split", win = win, side = SPLIT_FROM[facts and facts.layout] or "left" }
 end
 
 ---Where the file opens when no code window will do: a start screen window when there is

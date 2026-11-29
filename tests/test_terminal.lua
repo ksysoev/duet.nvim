@@ -20,6 +20,10 @@ local function start()
     _G.text = function(id)
       return h.terminal_text(T.get(id).buf)
     end
+    -- The size the user gave the split in `win` by hand, or nil.
+    _G.hand = function(win)
+      return (vim.w[win].duet_hand or {}).size
+    end
     _G.running = function(job)
       return vim.fn.jobwait({ job }, 0)[1] == -1
     end
@@ -661,6 +665,189 @@ T["session"]["restart starts a new session in the same window"] = function()
   eq(child.lua_get("T.get(...) == nil", { old.id }), true)
   child.lua("vim.wait(100)")
   eq(child.lua_get("_G.notes"), {})
+end
+
+-- How a stop reaches the agent's process (see duet.terminal.exec): one not seen to run exec
+-- is killed with SIGKILL, one that runs its program gets the hangup. The agent records a
+-- hangup or termination in a file; a SIGKILL leaves it empty. Every stop duet makes goes
+-- through the same release. Wiping the buffer is not one of them: Neovim closes the
+-- terminal's pty, which hangs its process up, before BufUnload runs (buf_freeall()).
+T["stop"] = MiniTest.new_set()
+
+---Start an agent that traps the hangup, wait until it runs, then stop it with `action`.
+---@param action string
+---@param pending boolean whether the exec watch never reports (the process looks just forked)
+---@return { trapped: string, alive: boolean, logged: boolean }
+local function stop_agent(action, pending)
+  local trap = vim.fs.joinpath(h.tmp_dir(), "trapped")
+  local script = ('trap "echo hup > %s; exit 0" HUP TERM; echo started; while :; do sleep 0.05; done'):format(trap)
+  fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
+  if pending then
+    -- Nor does the stop's own look (/proc): to duet, the process is still just forked.
+    child.lua([[
+      local exec = require('duet.terminal.exec')
+      exec.watch = function() end
+      exec.check = function() return nil end
+    ]])
+  end
+  local pid = child.lua(
+    [[
+    local s = assert(T.open())
+    local action, pending = ...
+    wait(function() return text(s.id):find("started", 1, true) ~= nil end)
+    if not pending then
+      -- The real watch has seen the trap's shell run.
+      assert(wait(function() return not s.exec_pending end), "the watch did not see exec")
+    end
+    local pid = vim.fn.jobpid(s.job)
+    if action == "stop" then
+      s:stop()
+    elseif action == "restart" then
+      assert(T.restart())
+    elseif action == "wipe" then
+      vim.cmd("bwipeout! " .. s.buf)
+    else
+      T.stop_all()
+    end
+    return pid
+  ]],
+    { action, pending }
+  )
+  h.wait(function()
+    return vim.uv.kill(pid, 0) ~= 0
+  end, 5000)
+  -- A trapped hangup writes once the shell's sleep returns.
+  h.wait(function()
+    return (vim.fn.filereadable(trap) == 1) ~= pending
+  end, 1000)
+  local log = child.lua_get("vim.fn.readfile(require('duet.log').path())")
+  return {
+    trapped = vim.fn.filereadable(trap) == 1 and vim.fn.readfile(trap)[1] or "",
+    alive = vim.uv.kill(pid, 0) == 0,
+    logged = table.concat(log, "\n"):find("stopped before its agent ran exec, killed it", 1, true) ~= nil,
+  }
+end
+
+T["stop"]["kills an agent not seen to run exec"] = MiniTest.new_set({
+  parametrize = { { "stop" }, { "restart" }, { "stop_all" } },
+})
+
+T["stop"]["kills an agent not seen to run exec"]["%s"] = function(action)
+  eq(stop_agent(action, true), { trapped = "", alive = false, logged = true })
+end
+
+T["stop"]["hangs up an agent that runs its program"] = MiniTest.new_set({
+  parametrize = { { "stop" }, { "restart" }, { "wipe" }, { "stop_all" } },
+})
+
+T["stop"]["hangs up an agent that runs its program"]["%s"] = function(action)
+  eq(stop_agent(action, false), { trapped = "hup", alive = false, logged = false })
+end
+
+-- The watch looks on a timer, so a stop in the same event-loop turn as the start finds it
+-- pending. Where /proc can be read at once, the stop looks itself: an agent that has run
+-- exec by then gets the hangup.
+T["stop"]["hangs up an agent that ran exec before the watch looked"] = function()
+  if not vim.uv.fs_stat("/proc/self/cmdline") then
+    MiniTest.skip("needs /proc")
+  end
+  local dir = h.tmp_dir()
+  local trap, ready = vim.fs.joinpath(dir, "trapped"), vim.fs.joinpath(dir, "ready")
+  local script = ('trap "echo hup > %s; exit 0" HUP TERM; : > %s; while :; do sleep 0.05; done'):format(trap, ready)
+  fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
+  local result = child.lua(
+    [[
+    local ready, timeout_ms = ...
+    local s = assert(T.open())
+    -- Wait without running the event loop, so the watch's timer can't fire.
+    local deadline = vim.uv.hrtime() + timeout_ms * 1e6
+    while not vim.uv.fs_stat(ready) and vim.uv.hrtime() < deadline do
+      vim.uv.sleep(5)
+    end
+    local pending = s.exec_pending
+    local pid = vim.fn.jobpid(s.job)
+    s:stop()
+    return { pending = pending, pid = pid }
+  ]],
+    { ready, h.timeout(5000) }
+  )
+  eq(result.pending, true)
+  h.wait(function()
+    return vim.fn.filereadable(trap) == 1
+  end, 5000)
+  eq(vim.fn.readfile(trap), { "hup" })
+  local log = child.lua_get("vim.fn.readfile(require('duet.log').path())")
+  eq(table.concat(log, "\n"):find("killed it", 1, true), nil)
+end
+
+T["session"]["state follows the session's lifecycle"] = function()
+  fake("fake", CAT)
+  local states = child.lua([[
+    local states = {}
+    local function record(s)
+      local state, detail = s:state()
+      states[#states + 1] = { state, detail.code, detail.stopped, detail.was_ready, s:is_running() }
+    end
+    local s = assert(T.open())
+    record(s)
+    -- The fake adapter can't read the screen: the first read finds it ready.
+    s:read()
+    record(s)
+    s:hide()
+    vim.fn.jobstop(s.job)
+    wait(function() return s.exit_code ~= nil end)
+    record(s)
+    s:show()
+    record(s)
+    s:stop()
+    record(s)
+    -- Stopped while it runs.
+    local r = assert(T.open())
+    r:stop()
+    record(r)
+    return states
+  ]])
+  eq(states[1], { "starting", vim.NIL, false, false, true })
+  eq(states[2], { "running", vim.NIL, false, true, true })
+  eq({ states[3][1], type(states[3][2]), states[3][5] }, { "exited", "number", false })
+  eq(states[4][1], "exited_seen")
+  eq({ states[5][1], states[5][3], states[5][5] }, { "released", false, false })
+  eq({ states[6][1], states[6][3], states[6][5] }, { "released", true, false })
+end
+
+T["session"]["a restart is never found next to the session it replaces"] = function()
+  fake("fake", CAT)
+  local got = child.lua([[
+    local old = assert(T.open())
+    local root = old.root
+    local seen = {}
+    -- Runs while the restart sets up the new session's buffer, before the old one is stopped.
+    vim.api.nvim_create_autocmd("FileType", {
+      pattern = "duet_terminal",
+      once = true,
+      callback = function()
+        local same = vim.tbl_filter(function(s) return s.root == root end, T.list())
+        seen = {
+          found = T.find("fake", root).id, current = T.current().id, count = #same,
+          old_exited = old.exit_code ~= nil, old_buf = vim.api.nvim_buf_is_valid(old.buf),
+          old_state = (old:state()),
+        }
+      end,
+    })
+    local new = assert(T.restart())
+    local after = { found = T.find("fake", root).id, old_exited = old.exit_code ~= nil }
+    return { old = old.id, new = new.id, seen = seen, after = after }
+  ]])
+  eq(got.new ~= got.old, true)
+  eq(got.seen, {
+    found = got.new,
+    current = got.new,
+    count = 1,
+    old_exited = false,
+    old_buf = true,
+    old_state = "released",
+  })
+  eq(got.after, { found = got.new, old_exited = false })
 end
 
 T["session"]["opening an exited session restarts it"] = function()
@@ -1752,6 +1939,85 @@ T["layout"]["a split resized by hand keeps its size until it no longer fits"] = 
   eq(widths, { 40, 40, 29, 40 })
 end
 
+-- Ways a split goes and comes back: { name, code run with the session `s` }. `s` is the
+-- session shown afterwards.
+local SHOWN_AGAIN = {
+  { "hide and show", "assert(s:hide()); assert(s:show())" },
+  { "restart while shown", "_G.s = assert(s:restart())" },
+  { "restart while hidden", "assert(s:hide()); _G.s = assert(s:restart()); assert(s:show())" },
+}
+
+T["layout"]["a split resized by hand keeps its size when"] = MiniTest.new_set({
+  parametrize = {
+    { "right, " .. SHOWN_AGAIN[1][1], "right", SHOWN_AGAIN[1][2] },
+    { "bottom, " .. SHOWN_AGAIN[1][1], "bottom", SHOWN_AGAIN[1][2] },
+    { "right, " .. SHOWN_AGAIN[2][1], "right", SHOWN_AGAIN[2][2] },
+    { "right, " .. SHOWN_AGAIN[3][1], "right", SHOWN_AGAIN[3][2] },
+  },
+})
+
+T["layout"]["a split resized by hand keeps its size when"]["%s"] = function(_, where, again)
+  fake("fake", CAT, {}, { terminal = { layout = where, split = { width = 80, height = 20 } } })
+  local get = where == "bottom" and "vim.api.nvim_win_get_height(s:window())"
+    or "vim.api.nvim_win_get_width(s:window())"
+  local set = where == "bottom" and "nvim_win_set_height" or "nvim_win_set_width"
+  child.lua("_G.s = T.open()")
+  -- A separate call, so WinResized sees the resize by hand.
+  child.lua(("vim.api.%s(s:window(), 10)"):format(set))
+  child.lua(again)
+  eq(child.lua_get(get), 10)
+  -- It is still the size the split keeps: it grows back to it, not to the configured one.
+  child.o.columns, child.o.lines = 100, 30
+  child.o.columns, child.o.lines = 200, 50
+  eq(child.lua_get(get), 10)
+end
+
+T["layout"]["a hand size kept across hide and show gives way to"] = MiniTest.new_set({
+  parametrize = {
+    { "a new size", { layout = "right", split = { width = 60 } }, "vim.api.nvim_win_get_width(s:window())", 60 },
+    {
+      "a layout on the other axis",
+      { layout = "bottom", split = { height = 15 } },
+      "vim.api.nvim_win_get_height(s:window())",
+      15,
+    },
+  },
+})
+
+T["layout"]["a hand size kept across hide and show gives way to"]["%s"] = function(_, terminal, get, size)
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80, height = 15 } } })
+  child.lua("_G.s = T.open()")
+  child.lua("vim.api.nvim_win_set_width(s:window(), 30)")
+  child.lua("assert(s:hide())")
+  child.lua("require('duet').setup(...)", { { agent = "fake", terminal = terminal } })
+  child.lua("assert(s:show())")
+  eq(child.lua_get(get), size)
+end
+
+T["layout"]["a hand size dropped by setup() does not come back with the old size"] = function()
+  fake("fake", CAT, {}, { terminal = { split = { width = 80 } } })
+  child.lua("_G.s = T.open()")
+  child.lua("vim.api.nvim_win_set_width(s:window(), 30)")
+  child.lua([[require("duet").setup({ agent = "fake", terminal = { split = { width = 60 } } })]])
+  child.lua("vim.cmd('doautocmd VimResized')")
+  eq(child.lua_get("vim.api.nvim_win_get_width(s:window())"), 60)
+  child.lua([[require("duet").setup({ agent = "fake", terminal = { split = { width = 80 } } })]])
+  child.lua("assert(s:hide()); assert(s:show())")
+  eq(child.lua_get("vim.api.nvim_win_get_width(s:window())"), 80)
+end
+
+T["layout"]["splits of one terminal in two tabs keep their own hand sizes"] = function()
+  fake("fake", CAT)
+  child.lua("_G.s = T.open(); _G.one = s:window()")
+  child.lua("vim.api.nvim_win_set_width(one, 40)")
+  -- A split opened in a new tab starts from the last hand size.
+  child.lua("vim.cmd('tabnew'); assert(s:show()); _G.two = s:window()")
+  eq(child.lua_get("vim.api.nvim_win_get_width(two)"), 40)
+  child.lua("vim.api.nvim_win_set_width(two, 100)")
+  child.lua("vim.cmd('doautocmd VimResized')")
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(one), vim.api.nvim_win_get_width(two) }"), { 40, 100 })
+end
+
 T["layout"]["a split Neovim shrinks by itself grows back"] = MiniTest.new_set({
   parametrize = {
     { "min_code_width = 0", { split = { width = 80, min_code_width = 0 } }, "", 50 },
@@ -1815,7 +2081,7 @@ T["layout"]["a window the terminal left is not a split any more"] = function()
     { valid = true, layout = false, fix = false }
   )
   child.lua("vim.cmd('vsplit')")
-  eq(child.lua_get("vim.w[win].duet_hand or false"), false)
+  eq(child.lua_get("hand(win) or false"), false)
   -- Shown there again and restarted, it is not sized as a panel.
   child.lua("vim.api.nvim_win_set_buf(win, buf); assert(T.restart())")
   eq(child.lua_get("{ vim.w[win].duet_layout or false, vim.wo[win].winfixwidth }"), { false, false })
@@ -1836,7 +2102,7 @@ T["layout"]["a window enlarged on enter is not a hand size"]["%s"] = function(_,
   -- open() focuses the panel; moving back makes Neovim widen the code to 'winwidth'.
   child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
   child.lua("vim.api.nvim_set_current_win(code)")
-  eq(child.lua_get("{ vim.api.nvim_win_get_width(code), vim.w[win].duet_hand or false }"), { 20, false })
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(code), hand(win) or false }"), { 20, false })
   child.o.columns = 200
   eq(child.lua_get("vim.api.nvim_win_get_width(win)"), 80)
 end
@@ -1847,9 +2113,46 @@ T["layout"]["a resize by hand after an enlargement is still noticed"] = function
   child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
   -- Neovim widens the code to 'winwidth' and takes the columns from the panel.
   child.lua("vim.api.nvim_set_current_win(code)")
-  eq(child.lua_get("{ vim.api.nvim_win_get_width(win), vim.w[win].duet_hand or false }"), { 9, false })
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(win), hand(win) or false }"), { 9, false })
   child.lua("vim.api.nvim_win_set_width(win, 5)")
-  eq(child.lua_get("vim.w[win].duet_hand or false"), 5)
+  eq(child.lua_get("hand(win) or false"), 5)
+end
+
+T["layout"]["a resize by hand after an enlargement Neovim did not make is noticed"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "bottom" } })
+  child.o.columns = 80
+  child.o.winwidth = 100
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  -- The code window is narrower than 'winwidth', but already as wide as the editor: Neovim
+  -- can't widen it, so no WinResized follows the WinEnter.
+  child.lua("vim.api.nvim_set_current_win(code)")
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(code), hand(win) or false }"), { 80, false })
+  child.lua("vim.api.nvim_win_set_height(win, 5)")
+  eq(child.lua_get("hand(win) or false"), 5)
+end
+
+T["layout"]["a resize by hand right after entering a window Neovim does not enlarge is noticed"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "bottom" } })
+  child.o.columns = 80
+  child.o.winwidth = 100
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  child.lua("_G.taller = vim.api.nvim_win_get_height(win) + 3")
+  -- One call: no SafeState comes between entering the code window and the resize, and the
+  -- code window gets lower, not wider.
+  child.lua("vim.api.nvim_set_current_win(code); vim.api.nvim_win_set_height(win, taller)")
+  eq(child.lua_get("hand(win) == taller"), true)
+end
+
+T["layout"]["a window entered for its width that grows taller by hand is not enlarged"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "bottom" } })
+  child.o.columns = 80
+  child.o.winwidth = 100
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  child.lua("_G.lower = vim.api.nvim_win_get_height(win) - 3")
+  -- One call: Neovim was to widen the code window, which can't grow wider; it grows taller
+  -- by hand, and the split gets lower.
+  child.lua("vim.api.nvim_set_current_win(code); vim.cmd('resize +3')")
+  eq(child.lua_get("{ vim.api.nvim_win_get_height(win) == lower, hand(win) == lower }"), { true, true })
 end
 
 T["layout"]["restarting in a sidebar of the user's keeps its fixed width"] = function()
@@ -1872,7 +2175,7 @@ T["layout"]["a panel showing another buffer is not tracked"] = function()
   child.lua("_G.win = T.open():window(); vim.api.nvim_win_set_buf(win, vim.api.nvim_create_buf(true, false))")
   -- A separate call, so WinResized sees the resize.
   child.lua("vim.api.nvim_win_set_width(win, 50)")
-  eq(child.lua_get("vim.w[win].duet_hand or false"), false)
+  eq(child.lua_get("hand(win) or false"), false)
 end
 
 T["layout"]["a split in another tab follows editor resizes"] = function()
@@ -1880,11 +2183,11 @@ T["layout"]["a split in another tab follows editor resizes"] = function()
   child.lua("_G.win = T.open():window(); vim.cmd('tabnew')")
   child.o.columns = 90
   child.lua("vim.cmd('tabprevious')")
-  local shrunk = child.lua_get("{ vim.api.nvim_win_get_width(win), vim.w[win].duet_hand or false }")
+  local shrunk = child.lua_get("{ vim.api.nvim_win_get_width(win), hand(win) or false }")
   child.lua("vim.cmd('tabnext')")
   child.o.columns = 200
   child.lua("vim.cmd('tabprevious')")
-  local grown = child.lua_get("{ vim.api.nvim_win_get_width(win), vim.w[win].duet_hand or false }")
+  local grown = child.lua_get("{ vim.api.nvim_win_get_width(win), hand(win) or false }")
   eq({ shrunk, grown }, { { 69, false }, { 80, false } })
 end
 
@@ -1970,7 +2273,7 @@ T["layout"]["switching sessions gives the new split its full size"] = function()
     return child.lua_get([[{
       panel = vim.api.nvim_win_get_width(win),
       code = vim.api.nvim_win_get_width(code),
-      hand = vim.w[win].duet_hand or false,
+      hand = hand(win) or false,
     }]])
   end
   eq(sizes(), { panel = 80, code = 39, hand = false })
@@ -2016,7 +2319,7 @@ T["layout"]["the code keeps min_code_height when lines are taken"]["%s"] = funct
   run_all(undo)
   eq({ opened[2], taken[2], sizes() }, { 5, 5, opened })
   eq(taken[1] < opened[1], true)
-  eq(child.lua_get("vim.w[win].duet_hand or false"), false)
+  eq(child.lua_get("hand(win) or false"), false)
 end
 
 T["layout"]["a hand size survives lines being taken"] = MiniTest.new_set({ parametrize = LINES_TAKEN })
@@ -2025,12 +2328,12 @@ T["layout"]["a hand size survives lines being taken"]["%s"] = function(_, change
   -- With no minimum, the split can take every line but the code's 'winminheight'.
   open_bottom({ height = 10, min_code_height = 0 })
   child.lua("vim.api.nvim_win_set_height(win, 100)")
-  local hand = child.lua_get("vim.w[win].duet_hand")
+  local hand = child.lua_get("hand(win)")
   eq(hand, child.lua_get("vim.api.nvim_win_get_height(win)"))
   run_all(change)
-  eq(child.lua_get("vim.w[win].duet_hand"), hand)
+  eq(child.lua_get("hand(win)"), hand)
   run_all(undo)
-  eq(child.lua_get("{ vim.api.nvim_win_get_height(win), vim.w[win].duet_hand }"), { hand, hand })
+  eq(child.lua_get("{ vim.api.nvim_win_get_height(win), hand(win) }"), { hand, hand })
 end
 
 T["layout"]["a float moved by hand stays put when the room does not change"] = function()
@@ -2058,7 +2361,7 @@ T["layout"]["a change in the room leaves the splits of other tabs alone"] = func
   child.lua("vim.o.cmdheight = 1")
   eq(child.lua_get(sizes), before)
   child.lua("vim.cmd('tabprevious')")
-  eq(child.lua_get("{ vim.api.nvim_win_get_height(code), vim.w[win].duet_hand or false }"), { 5, false })
+  eq(child.lua_get("{ vim.api.nvim_win_get_height(code), hand(win) or false }"), { 5, false })
 end
 
 T["layout"]["entering a tab with its own cmdheight keeps room for code"] = function()

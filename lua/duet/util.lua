@@ -87,8 +87,13 @@ end
 ---@param buf integer
 ---@return boolean
 function M.is_code(buf)
-  -- Required here, not at load: duet.terminal requires this module when it loads.
-  return vim.bo[buf].buftype == "" and require("duet.terminal").session_of(buf) == nil
+  if vim.bo[buf].buftype ~= "" then
+    return false
+  end
+  -- Sessions live in duet.terminal: before it loads there are none, so no buffer is a
+  -- session's terminal, and capturing the editor (duet.context) need not load it.
+  local terminal = package.loaded["duet.terminal"]
+  return terminal == nil or terminal.session_of(buf) == nil
 end
 
 ---The window that shows code: the current one when it does, else the previous window,

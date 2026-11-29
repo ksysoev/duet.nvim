@@ -38,11 +38,25 @@ M.MAX_ITEMS = 200
 ---@field empty string[] those of them that rendered empty (failed ones included)
 ---@field errors table<string, string> why a provider failed, by name, e.g. "{mine} failed: …"
 
----@class duet.CaptureOpts
+---@class duet.EditorState
+---@field buf integer buffer the context is about
+---@field win integer window showing `buf`
+---@field cursor integer[] `{ line, col }` in `win`: 1-based line, 0-based byte column
+---@field range? duet.Range lines (or region) the command was given
+
+---@class duet.Target
+---@field agent? duet.Agent adapter of the session the text goes to (nil: no adapter for its name)
+---@field cwd string root of that session, or the root a session started for the send would get
+
+---@class duet.EditorOpts
 ---@field range? integer number of range items given to the command (0, 1 or 2)
 ---@field line1? integer first line of the range
 ---@field line2? integer last line of the range
----@field agent? string agent whose references to use (default: the current session's)
+
+---@class duet.CaptureOpts: duet.EditorOpts
+---@field agent? string|duet.Agent agent whose references to use: a name, or an adapter as
+---agents.get() returns it (default: the current session's)
+---@field root? string root that paths are made relative to (default: the target session's)
 
 ---Built-in providers: name → module. Each module returns a table of providers by name.
 ---@type table<string, string>
@@ -172,7 +186,7 @@ end
 ---columns would be a guess. Without one, a call from visual mode (a `<Cmd>` mapping, Lua)
 ---uses the live selection, columns included.
 ---@param buf integer
----@param opts duet.CaptureOpts
+---@param opts duet.EditorOpts
 ---@param mode string mode() when the call came
 ---@return duet.Range|nil
 local function command_range(buf, opts, mode)
@@ -192,14 +206,15 @@ local function command_range(buf, opts, mode)
   return range
 end
 
----Capture the context for a command or API call: the buffer, window, cursor and range,
----as they are now. Call it before anything changes windows (showing the agent, opening a
----picker). From the agent's terminal (or another non-code buffer) it captures the code
----window instead, and ignores the range, which was about the terminal; with no code
----window in the tab, it captures the current window without a range.
----@param opts? duet.CaptureOpts
----@return duet.Context
-function M.capture(opts)
+---Capture the editor state for a command or API call: the buffer, window, cursor and
+---range, as they are now. Call it before anything changes windows (showing the agent,
+---opening a picker). From the agent's terminal (or another non-code buffer) it captures
+---the code window instead, and ignores the range, which was about the terminal; with no
+---code window in the tab, it captures the current window without a range. It knows
+---nothing of sessions or agents: see target() and capture().
+---@param opts? duet.EditorOpts
+---@return duet.EditorState
+function M.editor(opts)
   opts = opts or {}
   local mode = vim.fn.mode()
   local win = code_window()
@@ -209,27 +224,70 @@ function M.capture(opts)
   if win == vim.api.nvim_get_current_win() and is_code(buf) then
     range = command_range(buf, opts, mode)
   end
+  return { buf = buf, win = win, cursor = vim.api.nvim_win_get_cursor(win), range = range }
+end
 
-  -- The session the text will go to, as send() picks it: references are relative to its
-  -- root, or to the root a session started for the send would get.
+---The root of the session the text will go to, as send() picks it, or the root a session
+---started for the send would get; and that session.
+---@param name? string agent name (default: the current session's agent)
+---@return string root
+---@return duet.Session|nil session
+local function target_root(name)
   local terminal = require("duet.terminal")
-  local session = terminal.target(opts.agent)
-  local agent
-  if opts.agent then
-    agent = require("duet.agents").get(opts.agent)
+  local session = terminal.target(name)
+  return session and session.root or terminal.root(), session
+end
+
+---The target of a send: the agent and root that send() would use, so references are
+---written the way that agent reads them, relative to that root.
+---@param name? string agent name (default: the current session's agent, else the `agent`
+---option)
+---@return duet.Target|nil
+---@return string|nil err `name` is not a known agent
+function M.target(name)
+  local cwd, session = target_root(name)
+  local agent, err
+  if name then
+    agent, err = require("duet.agents").get(name)
+    if not agent then
+      return nil, err
+    end
   elseif session then
     agent = session.agent
   else
+    -- An unknown `agent` option leaves references in duet's own format; send() reports it.
     agent = require("duet.agents").get()
   end
-  local cwd = session and session.root or terminal.root()
+  return { agent = agent or nil, cwd = cwd }
+end
+
+---Capture the context for a command or API call: the editor state (see editor()) and the
+---target of the send (see target()). A caller that knows the agent and the root already
+---(a tool the agent called) passes them as `opts.agent` (an adapter) and `opts.root`:
+---then no session is looked up.
+---@param opts? duet.CaptureOpts
+---@return duet.Context|nil
+---@return string|nil err `opts.agent` is not a known agent
+function M.capture(opts)
+  opts = opts or {}
+  local state = M.editor(opts)
+  local agent, cwd = opts.agent, opts.root
+  if type(agent) ~= "table" then
+    local target, err = M.target(agent)
+    if not target then
+      return nil, err
+    end
+    agent, cwd = target.agent, cwd or target.cwd
+  elseif not cwd then
+    cwd = target_root(agent.name)
+  end
   return {
-    buf = buf,
-    win = win,
-    cursor = vim.api.nvim_win_get_cursor(win),
+    buf = state.buf,
+    win = state.win,
+    cursor = state.cursor,
     cwd = cwd,
-    agent = agent or nil,
-    range = range,
+    agent = agent,
+    range = state.range,
   }
 end
 
