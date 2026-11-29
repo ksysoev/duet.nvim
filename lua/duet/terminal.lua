@@ -658,8 +658,8 @@ local function spawn(self, plan, win)
 end
 
 ---Wipe `buf`. When it can't be wiped now, e.g. from the command-line window (E11), try
----again once the editor is back in its main loop and out of that window, until it is
----wiped or gone, closing its windows first (see close_window). Never throws.
+---once more when the editor is back in its main loop and out of that window, closing its
+---windows first (see close_window). Never throws.
 ---@param buf integer
 ---@return boolean ok false if the buffer is still there for now
 ---@return string|nil err
@@ -683,6 +683,9 @@ local function wipe(buf)
         if not id or vim.fn.getcmdwintype() ~= "" then
           return
         end
+        -- Once only: what still keeps it from being wiped would on every later event too.
+        pcall(vim.api.nvim_del_autocmd, id)
+        id = nil
         if vim.api.nvim_buf_is_valid(buf) then
           -- As a stop does first: a window left to the wipe would keep the terminal's state.
           for _, win in ipairs(vim.fn.win_findbuf(buf)) do
@@ -690,12 +693,9 @@ local function wipe(buf)
           end
           local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
           if not wiped then
-            log.debug("terminal: cannot wipe buffer %d yet: %s", buf, retry_err)
-            return
+            log.warn("terminal: cannot wipe buffer %d: %s", buf, retry_err)
           end
         end
-        pcall(vim.api.nvim_del_autocmd, id)
-        id = nil
       end)
     end,
   })
@@ -1140,7 +1140,7 @@ end
 
 ---Stop the agent and wipe its buffer. The run dir is removed. The agent is stopped even
 ---if the buffer can't be wiped (e.g. E11 in the command-line window): the buffer is then
----no longer the session's terminal, has none of its keys, and is wiped once it can be.
+---no longer the session's terminal, has none of its keys, and is wiped later (see wipe).
 ---@return boolean|nil ok
 ---@return string|nil err the buffer could not be wiped yet
 function Session:stop()

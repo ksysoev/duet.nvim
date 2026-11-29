@@ -1044,7 +1044,7 @@ T["session"]["a failed start in the command-line window leaves nothing behind on
   )
   eq(result, { new = true, err = true })
   child.type_keys("<C-c>")
-  eq(child.fn.getcmdwintype(), "")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
   child.lua("wait(function() return #vim.api.nvim_list_bufs() == #_G.bufs - 1 end)")
   eq(
     child.lua_get([[{
@@ -1095,7 +1095,7 @@ T["session"]["a stop in the command-line window forgets the buffer, then wipes i
   ]])
   eq(info, { ok = true, err = true, valid = true, var = true, maps = 0, list = 0, dir = true })
   child.type_keys("<C-c>")
-  eq(child.fn.getcmdwintype(), "")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
   eq(child.lua_get("{ list = #T.list(), stopped = wait(function() return not running(_G.job) end) }"), {
     list = 0,
@@ -1119,7 +1119,7 @@ T["session"]["a stop in the command-line window leaves no terminal state in the 
   eq(child.fn.getcmdwintype(), ":")
   eq(child.lua_get("select(1, s:stop())"), vim.NIL)
   child.type_keys("<C-c>")
-  eq(child.fn.getcmdwintype(), "")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
   eq(
     child.lua_get([[{
@@ -1276,11 +1276,15 @@ T["session"]["restarting an exited agent whose old buffer can't be wiped yet war
     wait(function() return old.exit_code ~= nil end)
     -- Forget the exit's notification (the recorder keeps this table).
     for i = #_G.notes, 1, -1 do _G.notes[i] = nil end
-    -- Wiping the old buffer fails on purpose, as from the command-line window (E11).
-    local delete = vim.api.nvim_buf_delete
+    -- Wiping the old buffer fails once on purpose, as from the command-line window (E11):
+    -- the one later try may come before restore().
+    local delete, failed = vim.api.nvim_buf_delete, false
     _G.restore = function() vim.api.nvim_buf_delete = delete end
     vim.api.nvim_buf_delete = function(buf, opts)
-      if buf == old.buf then error("E11: Invalid in command-line window") end
+      if buf == old.buf and not failed then
+        failed = true
+        error("E11: Invalid in command-line window")
+      end
       return delete(buf, opts)
     end
   ]])
@@ -1300,6 +1304,41 @@ T["session"]["restarting an exited agent whose old buffer can't be wiped yet war
   ]])
   eq(info, { notes = { { vim.log.levels.WARN, true } }, list = true })
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
+end
+
+-- #121: a wipe left for later is tried once more: one that keeps failing (here on purpose)
+-- must not be tried again on every event.
+T["session"]["a wipe that fails again is not tried a third time"] = function()
+  fake("fake", CAT)
+  local info = child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    local delete = vim.api.nvim_buf_delete
+    _G.deletes = 0
+    _G.restore = function() vim.api.nvim_buf_delete = delete end
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == s.buf then
+        _G.deletes = _G.deletes + 1
+        error("E11: Invalid in command-line window")
+      end
+      return delete(buf, opts)
+    end
+    local ok = s:stop()
+    return { ok = ok == nil, deletes = _G.deletes }
+  ]])
+  eq(info, { ok = true, deletes = 1 })
+  local function retries()
+    return child.lua_get([[#vim.tbl_filter(function(au)
+      return au.desc == "duet: wipe a terminal buffer that could not be wiped"
+    end, vim.api.nvim_get_autocmds({ group = "duet.terminal" }))]])
+  end
+  child.lua("wait(function() return _G.deletes >= 2 end)")
+  eq(retries(), 0)
+  -- More events in the main loop.
+  child.type_keys("<Esc>")
+  child.type_keys("<Esc>")
+  eq(child.lua_get("{ _G.deletes, vim.api.nvim_buf_is_valid(s.buf) }"), { 2, true })
+  child.lua("restore(); vim.api.nvim_buf_delete(s.buf, { force = true })")
 end
 
 T["session"]["stop returns an error instead of throwing"] = function()
