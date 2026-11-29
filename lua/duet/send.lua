@@ -148,7 +148,9 @@ end
 ---@return string|nil err
 local function write(session, data)
   if not session:is_running() then
-    return nil, ("send: %s exited"):format(session.agent.name)
+    -- Released: duet stopped it (stop, restart), though its job may still be ending.
+    local how = session:state() == "released" and "was stopped" or "exited"
+    return nil, ("send: %s %s"):format(session.agent.name, how)
   end
   local ok, err = pcall(vim.api.nvim_chan_send, session.job, data)
   if not ok then

@@ -71,6 +71,13 @@ T["decide"]["covers every request and state"] = function()
   end
 end
 
+T["decide"]["gives a new table each time"] = function()
+  local first = lifecycle.decide("open", "running", false)
+  first.show = nil
+  eq(lifecycle.decide("toggle", "running", false), KEEP_FOCUS)
+  eq(lifecycle.decide("open", "running", false), KEEP_FOCUS)
+end
+
 T["decide"]["throws on an unknown request or state"] = function()
   eq(pcall(lifecycle.decide, "close", "running", false), false)
   eq(pcall(lifecycle.decide, "open", "gone", false), false)

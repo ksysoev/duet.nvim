@@ -77,7 +77,8 @@ function M.decide(request, state, visible)
   if request == "toggle" and visible and state ~= "none" and state ~= "released" then
     return { act = "hide" }
   end
-  return decision
+  -- A copy: the tables above are shared (toggle is open).
+  return { act = decision.act, show = decision.show }
 end
 
 return M
