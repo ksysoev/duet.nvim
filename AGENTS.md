@@ -110,8 +110,8 @@ lua/duet/
   review/session.lua       -- planned (M3, #20): review lifecycle: submit / discard / flush
   plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
   history.lua              -- planned (M5, #26): review history and resume
-bridge/                    -- the bridge processes; empty until M2
-  protocol.lua             -- planned (M2, #10): MCP JSON-RPC server, pure and testable
+bridge/                    -- the bridge processes, run with `nvim -l`
+  protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
   rpc.lua                  -- planned (M2, #12): connects to the parent via $NVIM
   mcp.lua                  -- planned (M2, #12): MCP entry point, run with `nvim -l`
   hook.lua                 -- planned (M4, #23): hook entry point, run with `nvim -l`
@@ -198,6 +198,14 @@ registers the new one, so a lookup by agent and project never finds both.
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
 resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_cancel(fn)`. The bridge calls
 `submit / poll / cancel / list_tools`. Handlers run on the main loop and must never wait synchronously for the user.
+
+**MCP protocol** (`bridge/protocol.lua`, pure): `Server.new{ name, version, instructions?, tools?, prompts? }`;
+`server:handle_line(line, send)` decodes one line and gives `send` each response as an encoded line, and
+`server:handle(msg, respond)` takes a decoded message and returns its response, except for a `tools/call`, which
+answers through `respond`, now or later. A tool provider has `list()`, `call(name, args, ctx, done)` and optional
+`cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
+(a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
+no response.
 
 **Renderer** (`lua/duet/review/render/*.lua`): `open(file, old, new)`, `cursor_location() -> {side, line}`,
 `goto(side, line)`, `windows()`, `close()`. Annotations must not depend on which renderer is in use.
