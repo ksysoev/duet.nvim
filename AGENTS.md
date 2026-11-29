@@ -73,7 +73,13 @@ lua/duet/
   context/init.lua         -- provider registry, capture(), render() of {name} placeholders
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
   context/prompts.lua      -- prompt templates and :Duet ask
-  links.lua  watch.lua     -- path:line links in terminal output; auto checktime
+  links.lua                -- path:line links in terminal output: lookup in buffers, open, follow, jump, highlight
+  links/parse.lua          -- parse references in text (pure)
+  links/resolve.lua        -- resolve a path against the root and the git root
+  links/find.lua           -- references in terminal rows, with the wrap rules (pure given a resolver)
+  links/osc8.lua           -- OSC 8 hyperlinks the agent prints
+  links/mouse.lua          -- open links with a mouse click; its health report
+  watch.lua                -- auto checktime
   launch.lua               -- LaunchSpec (parts gated on capabilities), plan check, $NVIM, run dir files
   broker.lua               -- tool/prompt/hook registry plus pending requests
   tools/*.lua              -- MCP tools: open_file, get_context, show, request_review, review_document
@@ -254,7 +260,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
   input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
   records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). A submitted
-  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). At start it writes its arguments, environment, cwd, pid
+  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In the `fake> ` mode, submitted file commands
+  (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`) make its own process
+  change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part that is not one, is an
+  event `fs error`. At start it writes its arguments, environment, cwd, pid
   and terminal size to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
   write a file, exit with a code, delay or never become ready); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
@@ -335,7 +344,9 @@ found bugs that unit tests and reviews missed.
   position from `vim.fn.screenpos()` (1-based). Don't use `send-keys -l` or `paste-buffer`: `paste-buffer` turns ESC
   into a literal `^[`. To see what Neovim read, record `vim.fn.keytrans(typed)` in a `vim.on_key()` callback.
 - **Compare with `main`** in the same session, so the difference is the change: load the old module with
-  `package.loaded["duet.links"] = dofile(<copy of git show main:…>)`, or delete the mapping the change adds.
+  `package.loaded["duet.links"] = dofile(<copy of git show main:…>)`, or delete the mapping the change adds. A facade
+  such as `duet.links` copies its sub-modules' functions when it loads: for an old `duet.links.mouse`, set
+  `package.loaded["duet.links.mouse"]`, then clear `package.loaded["duet.links"]` so the next `require` reloads it.
 - **Logs**: grep `stdpath("log")/duet.log` (with `DUET_LOG_LEVEL=debug`) for timeouts and errors. Messages shown with
   `notify` are in `--remote-expr 'execute("messages")'`.
 - **Clean up** with `tmux kill-session -t duet-e2e`.
