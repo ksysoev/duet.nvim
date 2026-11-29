@@ -314,6 +314,9 @@ end
 local function on_win_enter()
   local win = vim.api.nvim_get_current_win()
   if is_float(win) then
+    -- Neovim does not enlarge a float: forget an earlier window's enlargement, as for any
+    -- other window that needs none.
+    enlarging, entered = false, nil
     return
   end
   local wo = vim.wo[win]
