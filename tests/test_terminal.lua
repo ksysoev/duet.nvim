@@ -1255,6 +1255,55 @@ T["hidden start"]["restart of a hidden session keeps the size"] = function()
   eq(child.lua_get("s:is_visible()"), false)
 end
 
+T["session_of() and layout_of()"] = MiniTest.new_set()
+
+T["session_of() and layout_of()"]["tell a duet terminal and its window from others"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right" } })
+  local info = child.lua([[
+    local code_win, code_buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+    -- A terminal that is not duet's, with a plain `sh` rather than the user's $SHELL.
+    local other_term = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_call(other_term, function()
+      vim.fn.jobstart({ "sh", "-c", "sleep 30" }, { term = true })
+    end)
+    local s = assert(T.open())
+    local win = s:window()
+    return {
+      by_buf = T.session_of(s.buf) == s,
+      current = vim.api.nvim_get_current_win() == win and T.session_of(0) == s,
+      code = T.session_of(code_buf),
+      other_term = T.session_of(other_term),
+      layout = T.layout_of(win),
+      current_layout = T.layout_of(0),
+      code_layout = T.layout_of(code_win),
+    }
+  ]])
+  eq(info, { by_buf = true, current = true, layout = "right", current_layout = "right" })
+end
+
+T["session_of() and layout_of()"]["a float has the float layout; no session gives nil"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "float" } })
+  local info = child.lua([[
+    local s = assert(T.open())
+    local layout = T.layout_of(s:window())
+    -- A buffer that claims a session duet does not have, e.g. one left after it ended.
+    local stale = vim.api.nvim_create_buf(false, true)
+    vim.b[stale].duet_session = "no-such-session"
+    local wiped = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_delete(wiped, { force = true })
+    local closed = vim.api.nvim_open_win(stale, false, { split = "below" })
+    vim.api.nvim_win_close(closed, true)
+    return {
+      layout = layout,
+      stale = T.session_of(stale),
+      wiped = T.session_of(wiped),
+      closed = T.layout_of(closed),
+      live = T.session_of(s.buf) == s,
+    }
+  ]])
+  eq(info, { layout = "float", live = true })
+end
+
 T["current()"] = MiniTest.new_set()
 
 T["current()"]["follows the project root"] = function()
