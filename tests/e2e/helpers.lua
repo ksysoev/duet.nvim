@@ -692,7 +692,8 @@ end
 ---@return string path absolute
 function E.edit(child, rel, lines)
   local path = E.write_file(child, rel, lines)
-  E.cmd(child, "edit " .. vim.fn.fnameescape(rel))
+  -- Relative to the child's cwd when under it, as the user types it; else absolute.
+  E.cmd(child, "edit " .. vim.fn.fnameescape(child.fn.fnamemodify(path, ":.")))
   return path
 end
 

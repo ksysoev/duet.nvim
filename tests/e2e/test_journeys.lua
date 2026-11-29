@@ -51,7 +51,10 @@ local function terminal_shown(child)
   end
   local layout = e.layout(child)
   walk(layout.layout)
-  return found or #layout.floats > 0
+  for _, win in ipairs(layout.floats) do
+    found = found or win.duet
+  end
+  return found
 end
 
 ---Select lines `first` and `first + 1` of the code window and run `:Duet ask explain` on
@@ -127,6 +130,8 @@ end
 local ready_file = vim.fn.tempname()
 local background, background_child = e.new_set({
   claude = true,
+  -- The send waits for the agent as long as the case's waits do, also on a slow runner.
+  config = { send = { ready_timeout_ms = h.timeout(10000) } },
   agent_env = { FAKE_AGENT_READY_FILE = ready_file },
   hooks = {
     pre_case = function()

@@ -340,17 +340,17 @@ claude_set["the fake agent changes files with its file commands"] = function()
   e.cmd(claude_child, "Duet send /write a.txt one")
   e.wait_for_event(claude_child, "done write a.txt")
   eq(vim.fn.readfile(file), { "one" })
-  -- /later draws the whole screen again, over what its commands wrote: a warning here.
+  -- A warning in this mode is an event, never on the terminal, where it would scroll the
+  -- screen into the scrollback.
   e.cmd(claude_child, "Duet send /later 50 /replace a.txt two && /rm nosuch")
   e.wait_for_event(claude_child, "done replace a.txt")
   e.wait_for_event(claude_child, "later drawn")
   eq(vim.fn.readfile(file), { "two" })
-  eq(
-    h.wait(function()
-      return not table.concat(e.screen_lines(claude_child), "\n"):find("fake_agent:", 1, true)
-    end, e.TIMEOUT),
-    true
-  )
+  local warnings = vim.tbl_filter(function(name)
+    return vim.startswith(name, "warning /rm nosuch: ")
+  end, e.events(claude_child))
+  eq(#warnings, 1)
+  eq(table.concat(e.terminal_lines(claude_child), "\n"):find("fake_agent:", 1, true), nil)
   eq(e.wait_for_prompts(claude_child, 2), { "/write a.txt one", "/later 50 /replace a.txt two && /rm nosuch" })
   e.cmd(claude_child, "Duet send after")
   eq(e.wait_for_prompts(claude_child, 3)[3], "after")

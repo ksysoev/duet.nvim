@@ -72,8 +72,8 @@
 --   is submitted as it is (what Claude Code does with a command it does not know is not
 --   imitated);
 -- - a submitted `/exit` or `/exit <code>`, and the file commands, act as in the `fake> ` mode;
---   their warnings on stderr are drawn over by the next draw of the screen, so a case reads
---   the events (`fs error`, `done <verb> <path>`) or the exit code instead.
+--   their warnings (and all others in this mode) are not written to the terminal, where
+--   they would scroll the screen, but are events `warning <msg>`.
 -- A dialog replaces the box (event `dialog`) and takes the input until it is answered
 -- (event `dialog closed`). The trust dialog takes Up and Down (move the selection) and Enter
 -- (`No, exit` exits with 1); the permission question takes a digit 1 to 4 and Enter, which
@@ -147,9 +147,29 @@ local function out(text)
   io.flush()
 end
 
----Report a problem on stderr: stdout is the terminal.
+---Note an event in the events file, for a test to wait on.
+---@param name string
+local function event(name)
+  local path = env.FAKE_AGENT_EVENTS
+  if not path or path == "" then
+    return
+  end
+  local file = io.open(path, "ab")
+  if file then
+    file:write(name .. "\n")
+    file:close()
+  end
+end
+
+---Report a problem on stderr: stdout is the terminal. The Claude-like mode draws a full
+---screen, which a line on the terminal would scroll into the scrollback, so there it is an
+---event `warning <msg>` instead.
 ---@param msg string
 local function warn(msg)
+  if claude then
+    event("warning " .. msg)
+    return
+  end
   -- selene: allow(incorrect_standard_library_use)
   io.stderr:write("fake_agent: " .. msg .. "\n")
 end
@@ -243,20 +263,6 @@ local function redraw()
   local up = math.max(1, math.ceil(drawn / width)) - 1
   out("\r" .. (up > 0 and ("\27[" .. up .. "A") or "") .. "\27[J" .. line)
   drawn = cells(line)
-end
-
----Note an event in the events file, for a test to wait on.
----@param name string
-local function event(name)
-  local path = env.FAKE_AGENT_EVENTS
-  if not path or path == "" then
-    return
-  end
-  local file = io.open(path, "ab")
-  if file then
-    file:write(name .. "\n")
-    file:close()
-  end
 end
 
 local function record(data)

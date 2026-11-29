@@ -133,20 +133,41 @@ local function lex(text)
 end
 
 ---Whether the Lua source `text` has a case named `name`: a key set to a value (`T["name"] =`,
----`["name"] =` in a table), the first string of a parametrize row (`{ "name", …`), or the
----`name` field of a row of cases that a loop makes sets of (`{ name = "name", …`). The
----name anywhere else (an argument, only part of a longer name, a comment) does not count.
+---`["name"] =` in a table), the first string of a row of a `parametrize = { … }` table or
+---of a table of cases a loop makes cases of (`local CASES = { … }`), the row `{ "name", …` or
+---`{ "name" }`, or the `name` field of such a row (`{ name = "name", …`). The name anywhere
+---else (an argument, a table that is not such a row, only part of a longer name, a comment)
+---does not count.
 ---@param text string
 ---@param name string
 ---@return boolean
 local function has_case(text, name)
   local tokens = lex(text)
+  -- One entry per open `{`: whether it opens a table of rows, `parametrize = { … }` or
+  -- `local CASES = { … }`.
+  local open = {}
+  local tail = ""
   for k, token in ipairs(tokens) do
+    if token.code then
+      local code = token.code
+      for at = 1, #code do
+        local c = code:sub(at, at)
+        if c == "{" then
+          local head = tail .. code:sub(1, at - 1)
+          open[#open + 1] = head:match("parametrize%s*=%s*$") ~= nil or head:match("local%s+[%w_]+%s*=%s*$") ~= nil
+        elseif c == "}" then
+          open[#open] = nil
+        end
+      end
+      tail = tail .. code
+    else
+      tail = ""
+    end
     if token.string == name then
       local before = vim.trim((tokens[k - 1] or {}).code or "")
       local after = (tokens[k + 1] or {}).code or ""
       local key = vim.endswith(before, "[") and after:match("^%s*%]%s*=") and not after:match("^%s*%]%s*==")
-      local row = vim.endswith(before, "{") and after:match("^%s*,")
+      local row = vim.endswith(before, "{") and open[#open - 1] == true and after:match("^%s*[,}]")
       local named_row = before:match("[{,]%s*name%s*=$") and after:match("^%s*[,}]")
       if key or row or named_row then
         return true
@@ -230,6 +251,13 @@ T["each entry"]["names a case by its key or parametrize row only"] = MiniTest.ne
     { "a compared key", 'if t["a case"] == 1 then end', false },
     { "a read key", 'local x = t["a case"]', false },
     { "a later row string", 'parametrize = { { "first", "a case" } }', false },
+    { "a row with no other value", 'parametrize = { { "first" }, { "a case" } }', true },
+    { "a later parametrize row", 'parametrize = {\n  { "first", 1 },\n  -- {\n  { "a case", 2 },\n}', true },
+    { "a table eq() argument", 'eq(x, { "a case", 1 })', false },
+    { "a table in a row", 'parametrize = { { "first", { "a case", 1 } } }', false },
+    { "a table after parametrize", 'parametrize = { { "first" } }\neq(x, { "a case" })', false },
+    { "a row of a local table", 'local CASES = {\n  { "first", 1 },\n  { "a case", 2 },\n}', true },
+    { "a local table, not a row", 'local x = { "a case", 1 }', false },
     { "a row's name field", 'local cases = { { name = "a case", x = 1 } }', true },
     { "another field", 'local cases = { { name = "first", title = "a case" } }', false },
     { "bare", "local a case = 1", false },
