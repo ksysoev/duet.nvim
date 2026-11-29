@@ -44,13 +44,15 @@ local HOOK = { command = { "nvim", "-l", "hook.lua" }, timeout_s = 5 }
 local ALL = {
   cwd = "/w",
   session_id = "s1",
-  run_root = "/run/duet",
   mcp = MCP,
   hooks = { plan_review = HOOK },
   system_prompt = "be nice",
   tool_timeout_ms = 1000,
 }
-local BASE = { cwd = "/w", session_id = "s1", run_dir = "/run/duet/s1" }
+-- The base fields every spec has; the run dir is always under run_root(), so remove() can delete it.
+local function base()
+  return { cwd = "/w", session_id = "s1", run_dir = vim.fs.joinpath(launch().run_root(), "s1") }
+end
 
 local spec_cases = {
   { name = "no capabilities keeps only the base fields", caps = NONE, want = {} },
@@ -78,16 +80,16 @@ local spec_cases = {
 
 for _, case in ipairs(spec_cases) do
   T["spec()"][case.name] = function()
-    eq(launch().spec(agent(case.caps), ALL), vim.tbl_extend("force", BASE, case.want))
+    eq(launch().spec(agent(case.caps), ALL), vim.tbl_extend("force", base(), case.want))
   end
 end
 
 T["spec()"]["keeps no optional part the caller did not pass"] = function()
   local all = { mcp = true, plan_hook = true, system_prompt = true }
-  eq(launch().spec(agent(all), { cwd = "/w", session_id = "s1", run_root = "/run/duet" }), BASE)
+  eq(launch().spec(agent(all), { cwd = "/w", session_id = "s1" }), base())
 end
 
-T["spec()"]["puts the run dir under run_root() by default"] = function()
+T["spec()"]["puts the run dir under run_root()"] = function()
   local spec = launch().spec(agent(), { cwd = "/w", session_id = "s1" })
   eq(spec.run_dir, vim.fs.joinpath(launch().run_root(), "s1"))
   eq(launch().run_root(), vim.fs.joinpath(vim.fn.stdpath("run"), "duet"))

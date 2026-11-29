@@ -60,7 +60,6 @@ end
 ---@class duet.LaunchOpts
 ---@field cwd string working directory of the agent
 ---@field session_id string duet session id, also the name of its run dir
----@field run_root? string directory for the run dir (default: run_root())
 ---@field mcp? { name: string, command: string[], env: table<string, string> }
 ---@field hooks? { plan_review?: duet.HookSpec }
 ---@field system_prompt? string
@@ -78,7 +77,7 @@ function M.spec(agent, opts)
   local spec = {
     cwd = opts.cwd,
     session_id = opts.session_id,
-    run_dir = vim.fs.joinpath(opts.run_root or M.run_root(), opts.session_id),
+    run_dir = vim.fs.joinpath(M.run_root(), opts.session_id),
   }
   for field, cap in pairs(SPEC_GATES) do
     if opts[field] ~= nil and caps[cap] then
