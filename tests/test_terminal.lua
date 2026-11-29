@@ -1243,7 +1243,7 @@ T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it l
     return {
       new = new ~= nil and new ~= old and new:is_running(),
       err = err,
-      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: cannot close fake's buffer: .*E11") ~= nil } end, _G.notes),
+      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: restarted fake; its old buffer is wiped once it can be: .*E11") ~= nil } end, _G.notes),
       var = vim.b[old.buf].duet_session == nil,
       list = #T.list() == 1 and T.list()[1] == new,
     }
@@ -1296,7 +1296,7 @@ T["session"]["a restart that can't show the new session still warns"]["%s"] = fu
     return {
       new = new == nil and type(err) == "string" and err:match("E36") ~= nil,
       notes = vim.tbl_map(function(n)
-        return { n.level, n.msg:match("^%%[duet%%] terminal: cannot close fake's buffer: .*E11") ~= nil }
+        return { n.level, n.msg:match("^%%[duet%%] terminal: restarted fake; its old buffer is wiped once it can be: .*E11") ~= nil }
       end, _G.notes),
     }
   ]]):format(how == "restart" and "restart" or "open"))
@@ -1339,7 +1339,7 @@ T["session"]["restarting an exited agent whose old buffer can't be wiped yet war
   child.lua("wait(function() return #_G.notes > 0 end); restore()")
   local info = child.lua([[
     return {
-      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: cannot close fake's buffer: .*E11") ~= nil } end, _G.notes),
+      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: restarted fake; its old buffer is wiped once it can be: .*E11") ~= nil } end, _G.notes),
       list = #T.list() == 1 and T.list()[1] == T.current() and T.current() ~= old and T.current():is_running(),
     }
   ]])

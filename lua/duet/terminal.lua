@@ -1141,20 +1141,32 @@ local function forget_buffer(self)
   end
 end
 
----Stop the agent and wipe its buffer. The run dir is removed. The agent is stopped even
----if the buffer can't be wiped (e.g. E11 in the command-line window): the buffer is then
----no longer the session's terminal, has none of its keys, and is wiped later (see wipe).
----@return boolean|nil ok
----@return string|nil err the buffer could not be wiped yet
-function Session:stop()
+---Session:stop(), with why the buffer could not be wiped as it came.
+---@param self duet.Session
+---@return boolean ok
+---@return string|nil err
+local function stop(self)
   release(self)
   if vim.api.nvim_buf_is_valid(self.buf) then
     close_windows(self)
     local ok, err = wipe(self.buf)
     if not ok then
       forget_buffer(self)
-      return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
+      return false, err
     end
+  end
+  return true
+end
+
+---Stop the agent and wipe its buffer. The run dir is removed. The agent is stopped even
+---if the buffer can't be wiped (e.g. E11 in the command-line window): the buffer is then
+---no longer the session's terminal, has none of its keys, and is wiped later (see wipe).
+---@return boolean|nil ok
+---@return string|nil err the buffer could not be wiped yet
+function Session:stop()
+  local ok, err = stop(self)
+  if not ok then
+    return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
   end
   return true
 end
@@ -1165,10 +1177,10 @@ end
 ---registered, so a lookup by agent and project finds the new one from then on, while this
 ---one's job is still being stopped. If the new session fails to start, this one is left as
 ---it was. When this one's buffer can't be wiped yet (see Session:stop()), the new session
----is returned with that error as a warning.
+---is returned with a warning that says so.
 ---@return duet.Session|nil session the new session
----@return string|nil err why the new session did not start, or, with a session, why the
----  old buffer is not wiped yet
+---@return string|nil err why the new session did not start, or, with a session, a warning:
+---  the old buffer is wiped later
 function Session:restart()
   local agent, err = require("duet.agents").get(self.agent.name)
   if not agent then
@@ -1179,8 +1191,11 @@ function Session:restart()
   if not new then
     return nil, new_err
   end
-  local _, stop_err = self:stop()
-  return new, stop_err
+  local stopped, stop_err = stop(self)
+  if not stopped then
+    return new, ("terminal: restarted %s; its old buffer is wiped once it can be: %s"):format(self.agent.name, stop_err)
+  end
+  return new
 end
 
 -- Module API ----------------------------------------------------------------
