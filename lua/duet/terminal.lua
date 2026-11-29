@@ -516,6 +516,7 @@ local LINK_ACTIONS = {
 ---@param self duet.Session
 local function set_keymaps(self)
   local keys = config().keys
+  local mouse = {} -- keys mapped to "open_link_mouse", mapped globally too
   local named = {} -- keys in terminal.keys, even turned off: variants don't replace them
   for lhs in pairs(keys) do
     named[vim.keycode(lhs)] = true
@@ -539,9 +540,15 @@ local function set_keymaps(self)
         vim.keymap.set(spec.modes or "n", key, function()
           spec.fn(key)
         end, { buffer = self.buf, desc = spec.desc })
+        if action == "open_link_mouse" then
+          mouse[#mouse + 1] = key
+        end
       end
     end
   end
+  -- In Normal mode in any window too, so a click on a link opens it from a code window;
+  -- also with none, to stop mapping the keys no longer bound.
+  require("duet.links.mouse").map_global(mouse)
 end
 
 ---Follow file links in the terminal: OSC 8 hyperlinks always, and underlining with

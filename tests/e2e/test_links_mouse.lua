@@ -227,6 +227,139 @@ mapping["still works in another window, clicked from the terminal in %s"] = func
   eq(desc, "duet: open the file link clicked")
 end
 
+-- Issue #135: a click from a code window, which duet maps globally in Normal mode.
+
+---Leave the terminal for the window before it (the code window), in Normal mode.
+---@param child table
+---@return integer win the code window
+local function to_code_window(child)
+  e.normal_mode(child)
+  e.cmd(child, "wincmd p")
+  eq(e.where(child).terminal, false)
+  e.wait_for_mode(child, "n")
+  return child.api.nvim_get_current_win()
+end
+
+---CTRL-click `needle` in the visible agent terminal from the current window: unlike
+---`e.click`, which probes the terminal as the current buffer, the press and release go
+---straight to the screen cell.
+---@param child table
+---@param needle string
+---@param offset? integer cells after the start of `needle`
+local function click_from_code(child, needle, offset)
+  e.wait_for_terminal(child, needle)
+  local pos = child.lua_get(
+    [[(function(buf, win, needle)
+      for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+        local col = line:find(needle, 1, true)
+        if col then
+          local p = vim.fn.screenpos(win, row, col)
+          return { p.row, p.col }
+        end
+      end
+    end)(...)]],
+    { e.session(child).buf, e.session(child).window, needle }
+  )
+  e.click_at(child, pos[1], pos[2] + (offset or 0))
+  e.click_at(child, pos[1], pos[2] + (offset or 0), "<C-LeftRelease>")
+end
+
+---CTRL-click the code window `win`, at the start of its first line.
+---@param child table
+---@param win integer
+local function click_code(child, win)
+  local pos = child.fn.win_screenpos(win)
+  e.click_at(child, pos[1], pos[2] + 1)
+  e.click_at(child, pos[1], pos[2] + 1, "<C-LeftRelease>")
+end
+
+-- Your own global mapping of the click: it records the window clicked in `_G.hit`.
+local MAP_HIT = [[lua vim.keymap.set("n", "<C-LeftMouse>", function() _G.hit = vim.fn.getmousepos().winid end)]]
+
+---Wait until the mapping of `MAP_HIT` has run, and return `_G.hit`.
+---@param child table
+---@return integer
+local function wait_hit(child)
+  eq(
+    h.wait(function()
+      return child.lua_get("_G.hit ~= nil")
+    end),
+    true
+  )
+  return child.lua_get("_G.hit")
+end
+
+local DESC = "duet: open the file link clicked"
+
+---The Normal-mode mapping of `key` in the current buffer: its description and whether it
+---is buffer-local, or nil.
+---@param child table
+---@param key string
+---@return { desc?: string, buffer: integer }|nil
+local function normal_map(child, key)
+  return child.lua_get(
+    "(function(m) return m.lhs and { desc = m.desc, buffer = m.buffer } or nil end)(vim.fn.maparg(..., 'n', false, true))",
+    { key }
+  )
+end
+
+local from_code, from_code_child = e.new_set()
+T["CTRL-click from a code window"] = from_code
+
+from_code["on a link in the terminal opens it (#135)"] = function()
+  local child = from_code_child
+  open_agent(child, "see lua/a.lua:2 now")
+  local code = to_code_window(child)
+  click_from_code(child, "lua/a.lua:2", 3)
+  eq(
+    h.wait(function()
+      return e.where(child).name == child.project .. "/lua/a.lua"
+    end),
+    true
+  )
+  local at = e.where(child)
+  eq({ at.win, at.line, opens(child) }, { code, 2, 1 })
+  eq({ e.mode(child), child.v.errmsg }, { "n", "" })
+  eq(e.notes(child), {})
+end
+
+from_code["on text in the terminal that is not a link does nothing"] = function()
+  local child = from_code_child
+  open_agent(child, "nothing here")
+  local code = to_code_window(child)
+  local before = e.where(child)
+  click_from_code(child, "nothing", 2)
+  eq(opens(child), 0)
+  local at = e.where(child)
+  eq({ at.win, at.name, at.line, e.mode(child), child.v.errmsg }, { code, before.name, before.line, "n", "" })
+  eq(e.notes(child), {})
+end
+
+from_code["in the code window runs Neovim's own CTRL-click"] = function()
+  local child = from_code_child
+  open_agent(child, "see lua/a.lua:2 now")
+  local code = to_code_window(child)
+  e.edit(child, "lua/b.lua", { "word" })
+  click_code(child, code)
+  e.type(child, "<Ignore>")
+  -- The built-in tag jump to the word clicked: there is no tags file.
+  local err = child.v.errmsg
+  eq({ err:find("E433", 1, true) ~= nil or err:find("E426", 1, true) ~= nil, err }, { true, err })
+  eq({ e.where(child).win, opens(child) }, { code, 0 })
+end
+
+from_code["in the code window runs your own mapping from before the terminal"] = function()
+  local child = from_code_child
+  e.cmd(child, MAP_HIT)
+  open_agent(child, "see lua/a.lua:2 now")
+  local code = to_code_window(child)
+  click_code(child, code)
+  eq(wait_hit(child), code)
+  eq({ opens(child), child.v.errmsg }, { 0, "" })
+  -- duet's global mapping is back, and yours is not left in the code buffer.
+  eq(normal_map(child, "<C-LeftMouse>"), { desc = DESC, buffer = 0 })
+end
+
 local keys, keys_child = e.new_set()
 T["open_link_mouse"] = keys
 
@@ -251,6 +384,29 @@ keys["turned off with false: CTRL-click goes to the agent"] = function()
   e.click(child, "lua/a.lua")
   eq(agent_got_ctrl_click(child, true), true)
   eq({ e.where(child).terminal, e.mode(child), opens(child) }, { true, "t", 0 })
+end
+
+keys["turned off at the next start: your own global mapping comes back"] = function()
+  local child = keys_child
+  e.cmd(child, MAP_HIT)
+  open_agent(child, "see lua/a.lua:2 now")
+  -- duet's global mapping took the place of yours.
+  local global = [[vim.iter(vim.api.nvim_get_keymap("n")):find(function(m)
+      return m.lhs == "<C-LeftMouse>"
+    end).desc]]
+  eq(child.lua_get(global), DESC)
+  e.setup(child, {
+    agents = { fake = { env = { FAKE_AGENT_PRINT = "see lua/a.lua:2 now" } } },
+    terminal = { keys = { ["<C-LeftMouse>"] = false } },
+  })
+  e.cmd(child, "Duet restart")
+  e.wait_for_event(child, "ready", 2)
+  e.wait_for_terminal(child, "fake>")
+  local code = to_code_window(child)
+  eq(normal_map(child, "<2-C-LeftMouse>"), vim.NIL)
+  eq(normal_map(child, "<C-LeftMouse>"), { buffer = 0 })
+  click_code(child, code)
+  eq(wait_hit(child), code)
 end
 
 return T
