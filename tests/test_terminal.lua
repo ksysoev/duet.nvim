@@ -1183,6 +1183,58 @@ T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it l
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
 end
 
+-- #121: a restart whose old buffer can't be wiped yet warns, also when the new session then
+-- can't be shown (no room for its split, E36): the warning must not be lost.
+T["session"]["a restart that can't show the new session still warns"] = MiniTest.new_set({
+  parametrize = { { "restart" }, { "open exited" } },
+})
+
+T["session"]["a restart that can't show the new session still warns"]["%s"] = function(how)
+  if how == "restart" then
+    fake("fake", CAT)
+    child.lua([[
+      _G.old = assert(T.open())
+      vim.cmd("stopinsert")
+      assert(old:hide())
+    ]])
+  else
+    -- The first agent exits; the one the restart starts keeps running.
+    local marker = vim.fs.joinpath(h.tmp_dir(), "started")
+    fake("fake", { "sh", "-c", ("test -e %s && exec cat; touch %s; sleep 0.2; exit 3"):format(marker, marker) })
+    child.lua([[
+      _G.old = assert(T.open())
+      wait(function() return old.exit_code ~= nil end)
+      vim.cmd("stopinsert")
+      assert(old:hide())
+      assert(old:state() == "exited_seen")
+    ]])
+  end
+  local info = child.lua(([[
+    for i = #_G.notes, 1, -1 do _G.notes[i] = nil end
+    -- Wiping the old buffer fails on purpose, as from the command-line window (E11).
+    local delete = vim.api.nvim_buf_delete
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == old.buf then error("E11: Invalid in command-line window") end
+      return delete(buf, opts)
+    end
+    -- No room for the new session's split.
+    vim.o.winwidth = vim.o.columns
+    vim.o.winminwidth = vim.o.columns
+    local new, err = T.%s()
+    vim.api.nvim_buf_delete = delete
+    vim.o.winminwidth = 1
+    vim.o.winwidth = 20
+    return {
+      new = new == nil and type(err) == "string" and err:match("E36") ~= nil,
+      notes = vim.tbl_map(function(n)
+        return { n.level, n.msg:match("^%%[duet%%] terminal: cannot close fake's buffer: .*E11") ~= nil }
+      end, _G.notes),
+    }
+  ]]):format(how == "restart" and "restart" or "open"))
+  eq(info, { new = true, notes = { { vim.log.levels.WARN, true } } })
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
+end
+
 T["session"]["restarting an exited agent whose old buffer can't be wiped yet warns"] = MiniTest.new_set({
   parametrize = { { "open" }, { "exit key" } },
 })

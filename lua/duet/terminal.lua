@@ -1282,8 +1282,6 @@ local target = M.target
 ---@return string|nil err
 local function handle(request, name)
   local session, err = target(name), nil
-  -- With a session, a restart's error is a warning: the old buffer is wiped later.
-  local warning
   ---@type duet.SessionLookup
   local state = session and session:state() or "none"
   local decision = lifecycle.decide(request, state, session ~= nil and session:is_visible())
@@ -1318,8 +1316,10 @@ local function handle(request, name)
     return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
   elseif decision.act == "restart" then
     session, err = session:restart()
-    if session then
-      warning = err
+    if session and err then
+      -- With a session, the error is a warning: the old buffer is wiped later. Show it
+      -- now, so that a failed present() below does not lose it.
+      require("duet.util").notify(err, vim.log.levels.WARN)
     end
   elseif decision.act == "start" then
     local agent
@@ -1336,9 +1336,6 @@ local function handle(request, name)
   local ok, show_err = present()
   if not ok then
     return nil, show_err
-  end
-  if warning then
-    require("duet.util").notify(warning, vim.log.levels.WARN)
   end
   return session
 end
@@ -1406,12 +1403,13 @@ function M.restart(name)
   if not new then
     return nil, err
   end
+  if err then
+    -- Before focusing, so that a failed focus does not lose it.
+    require("duet.util").notify(err, vim.log.levels.WARN)
+  end
   local win, focus_err = new:focus()
   if not win then
     return nil, focus_err
-  end
-  if err then
-    require("duet.util").notify(err, vim.log.levels.WARN)
   end
   return new
 end
