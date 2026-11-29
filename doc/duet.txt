@@ -390,7 +390,7 @@ show ~
         Where a tab's document window opens, the first time one is shown
         there: `"split"`, a vertical split right of the code window (a
         floating agent terminal is hidden first, and the focus goes to the
-        document); `"float"`, a floating window with the title, which
+        document if the terminal had it); `"float"`, a floating window with the title, which
         takes the focus; `"tab"`, a new tab, which takes the focus (the
         next documents go in that tab while its document window lives).
         Each tab has one document window, which the next documents reuse
@@ -614,16 +614,21 @@ require("duet").show({opts})                                    *duet.show()*
                  ('buftype' `nofile`, 'bufhidden' `hide`, not modifiable).
     - `path`     `string`: a file to show instead: absolute, `~/…`, or
                  relative to `root`. A file you have not loaded is loaded
-                 read-only (as |:view| does); one you have is shown as it
-                 is. Give exactly one of `content` and `path`.
-    - `filetype` `string` (default: `"markdown"`): the content's filetype.
-                 A file keeps its own.
+                 read-only (as |:view| does), with the `q` mapping below,
+                 until it leaves the document window: once another window
+                 shows it, or `q` closes the document window, 'readonly'
+                 is off and `q` is Vim's again. One you have loaded is shown as it is. Give
+                 exactly one of `content` and `path`.
+    - `filetype` `string` (default: `"markdown"`): the content's filetype:
+                 letters, digits, `.`, `_` and `-`, as 'filetype' takes. A
+                 file keeps its own.
     - `reuse`    `boolean` (default: `true`): replace the content of the
                  document shown with the same title, in its buffer.
                  `false` makes another buffer, named `… (2)`, `… (3)`, ….
     - `focus`    `boolean` (default: `false`): move the cursor into the
                  document. A float or a new tab takes it anyway, as does a
-                 split when a floating agent terminal was hidden.
+                 split when a floating agent terminal that had the focus
+                 was hidden. Insert mode ends when the focus moves there.
     - `root`     `string` (default: the project root): what a relative
                  `path` is relative to.
     The document goes in the current tab's document window, else in a
@@ -631,7 +636,8 @@ require("duet").show({opts})                                    *duet.show()*
     there. `q` in Normal mode closes it (in a file duet loaded, only in the
     document window; elsewhere `q` records a macro as usual). In the last
     window of the editor, an empty buffer takes its place instead. Returns
-    the buffer, or `nil` and an error message.
+    the buffer, or `nil` and an error message; after an error the focus is
+    back in the tab and window it was in, and no tab is left over.
 
 require("duet.context").register({name}, {fn})     *duet.context.register()*
     Add a placeholder `{name}` (letters, digits and `_`), or replace one,
@@ -964,7 +970,8 @@ The tools ~
                replaces the document. The focus stays where it was, as
                for `open_file`, unless `focus` is true, the document
                floats or opens a tab (|duet-config-show-layout|), or a
-               floating agent terminal is hidden for it. Returns "shown"
+               floating agent terminal that had the focus is hidden for
+               it. Returns "shown"
                at once; errors: bad arguments, "no such file", a
                directory. Reopen recent documents with |:Duet-shown|.
 

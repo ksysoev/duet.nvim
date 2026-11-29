@@ -228,8 +228,8 @@ M.register("shown", {
   impl = function(args, opts)
     return require("duet.show").cmd_shown(args, opts)
   end,
-  complete = function(arglead)
-    return require("duet.show").complete(arglead)
+  complete = function(arglead, args)
+    return require("duet.show").complete(arglead, args)
   end,
 })
 

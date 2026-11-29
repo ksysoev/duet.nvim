@@ -34,6 +34,15 @@ local PRELUDE = [[
       modifiable = vim.bo[buf].modifiable,
     }
   end
+  -- Whether `buf` has its own Normal-mode `q` mapping.
+  _G.has_q = function(buf)
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, "n")) do
+      if map.lhs == "q" then
+        return true
+      end
+    end
+    return false
+  end
   -- The windows of the current tab showing `buf`.
   _G.wins_of = function(buf)
     return vim.tbl_filter(function(win)
@@ -225,6 +234,17 @@ T["errors"] = MiniTest.new_set({
     { "a missing file", { title = "t", path = "nope.md" }, "show: no such file: %s/nope.md" },
     { "a directory", { title = "t", path = "lua" }, "show: %s/lua is a directory, not a file" },
     { "an empty filetype", { title = "t", content = "x", filetype = "" }, "show: filetype must be a non-empty string" },
+    -- Review round 1, finding 2: Neovim rejects it (E474) once the buffer is named.
+    {
+      "a filetype Neovim rejects",
+      { title = "t", content = "x", filetype = "plain text" },
+      [[show: filetype "plain text" may have only letters, digits, '.', '_' and '-']],
+    },
+    {
+      "a filetype with +",
+      { title = "t", content = "x", filetype = "c++" },
+      [[show: filetype "c++" may have only letters, digits, '.', '_' and '-']],
+    },
     { "reuse not a boolean", { title = "t", content = "x", reuse = "yes" }, "show: reuse must be a boolean" },
     { "focus not a boolean", { title = "t", content = "x", focus = 1 }, "show: focus must be a boolean" },
   },
@@ -403,6 +423,158 @@ T["history"][":Duet shown <title> reopens; an unknown title or no history says s
   child.cmd("Duet shown nope")
   eq(child.lua_get("_G.notes[2]"), { msg = "[duet] show: no document named 'nope'", level = vim.log.levels.ERROR })
   eq(child.lua_get([[vim.fn.getcompletion("Duet shown M", "cmdline")]]), { "My doc" })
+end
+
+-- Review round 1 ---------------------------------------------------------------
+
+T["regressions"] = MiniTest.new_set()
+
+T["regressions"]["a file duet loaded read-only is the user's again in another window: writable, no q"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "n", path = "lua/notes.md" }))
+    local in_doc = { readonly = vim.bo[buf].readonly, q = _G.has_q(buf) }
+    vim.api.nvim_set_current_win(_G.code)
+    vim.cmd.buffer(buf)
+    _G.wait(function()
+      return not vim.bo[buf].readonly
+    end)
+    vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "# Changed" })
+    local ok, err = pcall(vim.cmd.write)
+    return {
+      in_doc = in_doc,
+      readonly = vim.bo[buf].readonly,
+      q = _G.has_q(buf),
+      write = { ok, err },
+      file = vim.fn.readfile(_G.project .. "/lua/notes.md")[1],
+    }
+  ]])
+  eq(
+    got,
+    { in_doc = { readonly = true, q = true }, readonly = false, q = false, write = { true, "" }, file = "# Changed" }
+  )
+end
+
+T["regressions"]["closing the document gives a file duet loaded back"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "n", path = "lua/notes.md" }))
+    _G.S.close()
+    return { vim.bo[buf].readonly, _G.has_q(buf), #vim.api.nvim_tabpage_list_wins(0) }
+  ]])
+  eq(got, { false, false, 1 })
+end
+
+T["regressions"]["a new buffer that fails is wiped: the title keeps its name"] = function()
+  local got = child.lua([[
+    local id = vim.api.nvim_create_autocmd("BufFilePost", {
+      pattern = "duet://show/*",
+      callback = function()
+        error("no names today")
+      end,
+    })
+    local buf, err = _G.show({ title = "T", content = "x" })
+    vim.api.nvim_del_autocmd(id)
+    local again = assert(_G.show({ title = "T", content = "y" }))
+    return {
+      failed = buf == nil and err:find("^show: cannot show T: ") ~= nil,
+      name = vim.api.nvim_buf_get_name(again),
+      named = #vim.tbl_filter(function(b)
+        return vim.api.nvim_buf_get_name(b):find("^duet://show/") ~= nil
+      end, vim.api.nvim_list_bufs()),
+    }
+  ]])
+  eq(got, { failed = true, name = "duet://show/T", named = 1 })
+end
+
+T["regressions"]["the focus moved from Insert mode in a code buffer is in Normal mode"] = function()
+  child.lua([[require("duet").setup({ show = { layout = "float" } })]])
+  child.type_keys("i")
+  eq(child.api.nvim_get_mode().mode, "i")
+  child.lua([[_G.doc = assert(_G.show({ title = "t", content = "x" }))]])
+  eq(
+    h.wait(function()
+      return child.api.nvim_get_mode().mode == "n"
+    end),
+    true
+  )
+  eq(child.lua_get("vim.api.nvim_get_current_buf() == _G.doc"), true)
+  -- Typing is a Normal-mode motion, not text for the document (E21).
+  child.type_keys("l")
+  eq(child.lua_get("{ vim.v.errmsg, vim.api.nvim_buf_get_lines(_G.doc, 0, -1, false) }"), { "", { "x" } })
+end
+
+T["regressions"]["split: a floating terminal hidden while the focus is in a code window leaves it there"] = function()
+  child.lua([[
+    h.fake_agent({ script = "cat" })
+    require("duet").setup({ agent = "fake", terminal = { layout = "float" } })
+    _G.s = assert(require("duet.terminal").open())
+    vim.api.nvim_set_current_win(_G.code)
+  ]])
+  local got = child.lua([[
+    assert(_G.show({ title = "Doc", content = "x" }))
+    return { visible = _G.s:is_visible(), current = vim.api.nvim_get_current_win() == _G.code }
+  ]])
+  eq(got, { visible = false, current = true })
+end
+
+T["regressions"]["tab: a failure goes back to the tab the call came from, with no tab left over"] = function()
+  child.lua([[require("duet").setup({ show = { layout = "tab" } })]])
+  local got = child.lua([[
+    local id = vim.api.nvim_create_autocmd("BufWinEnter", {
+      pattern = "duet://show/*",
+      callback = function()
+        error("not now")
+      end,
+    })
+    local bufs = #vim.api.nvim_list_bufs()
+    local buf, err = _G.show({ title = "A", content = "a" })
+    local first = {
+      failed = buf == nil and err ~= nil,
+      tabs = #vim.api.nvim_list_tabpages(),
+      current = vim.api.nvim_get_current_win() == _G.code,
+      -- The document's own buffer stays (for the next call); no empty buffer of :tabnew.
+      bufs = #vim.api.nvim_list_bufs() - bufs,
+    }
+    -- The document tab exists, the call comes from the first tab and fails to reuse it.
+    vim.api.nvim_del_autocmd(id)
+    assert(_G.show({ title = "A", content = "a" }))
+    vim.cmd.tabfirst()
+    id = vim.api.nvim_create_autocmd("BufWinEnter", {
+      pattern = "duet://show/*",
+      callback = function()
+        error("not now")
+      end,
+    })
+    buf = _G.show({ title = "B", content = "b" })
+    vim.api.nvim_del_autocmd(id)
+    return {
+      first = first,
+      second = {
+        failed = buf == nil,
+        tabs = #vim.api.nvim_list_tabpages(),
+        current = vim.api.nvim_get_current_win() == _G.code,
+      },
+    }
+  ]])
+  eq(got, {
+    first = { failed = true, tabs = 1, current = true, bufs = 1 },
+    second = { failed = true, tabs = 2, current = true },
+  })
+end
+
+T["regressions"]["completion of titles with spaces"] = function()
+  child.lua([[
+    assert(_G.show({ title = "My doc", content = "x" }))
+    assert(_G.show({ title = "My other doc", content = "y" }))
+    assert(_G.show({ title = "Plan", content = "z" }))
+  ]])
+  local function complete(line)
+    return child.lua_get("vim.fn.getcompletion(..., 'cmdline')", { line })
+  end
+  eq(complete("Duet shown M"), { "My other doc", "My doc" })
+  eq(complete("Duet shown My "), { "other doc", "doc" })
+  eq(complete("Duet shown My o"), { "other doc" })
+  eq(complete("Duet shown My other d"), { "doc" })
+  eq(complete("Duet shown Plan x"), {})
 end
 
 -- The tool ---------------------------------------------------------------------

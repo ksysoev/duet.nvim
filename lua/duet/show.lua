@@ -44,6 +44,13 @@ local doc_tab
 ---@type duet.show.Entry[]
 local history = {}
 
+-- The files duet loaded read-only, with the `q` mapping, until they leave the document
+-- window (see release()).
+---@type table<integer, true>
+local loaded_readonly = {}
+
+local augroup
+
 local PREFIX = "duet://show/"
 
 ---Check the options.
@@ -70,6 +77,10 @@ local function check(opts)
   end
   if opts.filetype ~= nil and (type(opts.filetype) ~= "string" or opts.filetype == "") then
     return "show: filetype must be a non-empty string"
+  end
+  -- The characters Neovim takes in 'filetype' (E474 otherwise).
+  if opts.filetype and not opts.filetype:match("^[%w._-]+$") then
+    return ("show: filetype %q may have only letters, digits, '.', '_' and '-'"):format(opts.filetype)
   end
   for _, name in ipairs({ "reuse", "focus" }) do
     if opts[name] ~= nil and type(opts[name]) ~= "boolean" then
@@ -168,29 +179,41 @@ end
 ---@param content string
 ---@param filetype string
 ---@param reuse boolean
----@return integer buf
----@return boolean replaced the content of a buffer shown before was replaced
+---@return integer|nil buf
+---@return string|nil err a new buffer that failed is wiped
 local function content_buffer(title, content, filetype, reuse)
   local lines = split_lines(content)
   local buf = docs[title]
   if reuse and buf and vim.api.nvim_buf_is_valid(buf) then
-    set_content(buf, lines, filetype)
-    return buf, true
+    local ok, err = pcall(set_content, buf, lines, filetype)
+    if not ok then
+      return nil, ("show: cannot show %s: %s"):format(title, err)
+    end
+    return buf
   end
   buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "hide"
-  vim.bo[buf].swapfile = false
-  local name, n = PREFIX .. title, 1
-  while buf_named(name) do
-    n = n + 1
-    name = ("%s%s (%d)"):format(PREFIX, title, n)
+  local ok, err = pcall(function()
+    vim.bo[buf].buftype = "nofile"
+    vim.bo[buf].bufhidden = "hide"
+    vim.bo[buf].swapfile = false
+    local name, n = PREFIX .. title, 1
+    while buf_named(name) do
+      n = n + 1
+      name = ("%s%s (%d)"):format(PREFIX, title, n)
+    end
+    vim.api.nvim_buf_set_name(buf, name)
+    set_content(buf, lines, filetype)
+    map_q_content(buf)
+  end)
+  if not ok then
+    -- Left named, it would push the title's next buffer to "(2)".
+    if vim.api.nvim_buf_is_valid(buf) then
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    end
+    return nil, ("show: cannot show %s: %s"):format(title, err)
   end
-  vim.api.nvim_buf_set_name(buf, name)
-  set_content(buf, lines, filetype)
-  map_q_content(buf)
   docs[title] = buf
-  return buf, false
+  return buf
 end
 
 ---The buffer of the file at `path`: one the user has loaded is used as it is; else duet
@@ -210,7 +233,61 @@ local function file_buffer(path)
   vim.bo[buf].buflisted = true
   vim.bo[buf].readonly = true
   map_q_file(buf)
+  loaded_readonly[buf] = true
   return buf
+end
+
+---Give back the file `buf` duet loaded read-only: 'readonly' off and no `q` mapping. For
+---when it leaves the document window.
+---@param buf integer
+local function release(buf)
+  if not loaded_readonly[buf] then
+    return
+  end
+  loaded_readonly[buf] = nil
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  vim.bo[buf].readonly = false
+  pcall(vim.keymap.del, "n", "q", { buffer = buf })
+end
+
+---Release (see release()) a file duet loaded once a window that is not a document window
+---shows it.
+---@param buf integer
+local function check_released(buf)
+  if not loaded_readonly[buf] then
+    return
+  end
+  if not vim.api.nvim_buf_is_valid(buf) then
+    loaded_readonly[buf] = nil
+    return
+  end
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    if not is_doc_window(win) then
+      release(buf)
+      return
+    end
+  end
+end
+
+local function ensure_autocmds()
+  if augroup then
+    return
+  end
+  augroup = vim.api.nvim_create_augroup("duet.show", { clear = true })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = augroup,
+    desc = "duet: a file shown read-only is the user's again outside the document window",
+    callback = function(ev)
+      if loaded_readonly[ev.buf] then
+        -- On the next turn: place() records the document window after the file entered it.
+        vim.schedule(function()
+          check_released(ev.buf)
+        end)
+      end
+    end,
+  })
 end
 
 ---The absolute path of `path`, which must name a file.
@@ -234,7 +311,7 @@ end
 
 ---Hide the agent terminals that float in the current tab, so a split document is not
 ---behind them.
----@return boolean hidden whether one was
+---@return boolean had_focus whether one hidden was the current window
 ---@return string|nil err
 local function hide_floating_terminals()
   local terminal = package.loaded["duet.terminal"]
@@ -242,7 +319,8 @@ local function hide_floating_terminals()
     return false
   end
   local util = require("duet.util")
-  local hidden = false
+  local current = vim.api.nvim_get_current_win()
+  local had_focus = false
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     local session = vim.api.nvim_win_is_valid(win)
       and util.is_float(win)
@@ -250,12 +328,12 @@ local function hide_floating_terminals()
     if session then
       local ok, err = session:hide(win)
       if not ok then
-        return hidden, err
+        return had_focus, err
       end
-      hidden = true
+      had_focus = had_focus or win == current
     end
   end
-  return hidden
+  return had_focus
 end
 
 ---A window to split for the "split" layout: the code window, else the tab's first window
@@ -275,14 +353,25 @@ local function split_from()
   return win
 end
 
----Open a new tab showing `buf`, without leaving the empty buffer `:tabnew` makes.
+---Open a new tab showing `buf`, without leaving the empty buffer `:tabnew` makes. When
+---`buf` cannot be shown there, the new tab is closed and the error raised.
 ---@param buf integer
 ---@return integer win
 local function open_tab(buf)
   vim.cmd.tabnew()
   local win = vim.api.nvim_get_current_win()
+  local new_tab = vim.api.nvim_get_current_tabpage()
   local empty = vim.api.nvim_win_get_buf(win)
-  vim.api.nvim_win_set_buf(win, buf)
+  local ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
+  if not ok then
+    if vim.api.nvim_tabpage_is_valid(new_tab) then
+      pcall(vim.cmd.tabclose, vim.api.nvim_tabpage_get_number(new_tab))
+    end
+    if vim.api.nvim_buf_is_valid(empty) and #vim.fn.win_findbuf(empty) == 0 then
+      pcall(vim.api.nvim_buf_delete, empty, { force = true })
+    end
+    error(err, 0)
+  end
   if
     empty ~= buf
     and vim.api.nvim_buf_is_valid(empty)
@@ -306,11 +395,11 @@ local function place(buf, title)
   local tab = vim.api.nvim_get_current_tabpage()
   local win = doc_window(tab)
   if not win and cfg.layout == "tab" and doc_tab and doc_window(doc_tab) then
-    vim.api.nvim_set_current_tabpage(doc_tab)
     win = doc_window(doc_tab)
   end
   local util = require("duet.util")
-  -- A document in a split of this tab: a floating terminal would hide it.
+  -- A document in a split of this tab: a floating terminal would hide it. The focus goes
+  -- to the document only when that terminal had it.
   local hidden = false
   if
     (win and not util.is_float(win) and vim.api.nvim_win_get_tabpage(win) == tab) or (not win and cfg.layout == "split")
@@ -327,6 +416,9 @@ local function place(buf, title)
       if not ok then
         return nil, ("show: cannot show %s: %s"):format(title, err)
       end
+    end
+    if vim.api.nvim_win_get_tabpage(win) ~= tab then
+      vim.api.nvim_set_current_tabpage(vim.api.nvim_win_get_tabpage(win))
     end
     if util.is_float(win) and vim.api.nvim_win_get_config(win).title then
       pcall(vim.api.nvim_win_set_config, win, { title = " " .. title .. " ", title_pos = "center" })
@@ -403,6 +495,10 @@ local function display(buf, entry, focus, top)
   doc_bufs[buf] = true
   local win, took = place(buf, entry.title)
   if not win then
+    -- Back to the tab the call came from (a "tab" layout may have left it).
+    if vim.api.nvim_win_is_valid(prev) then
+      pcall(vim.api.nvim_set_current_tabpage, vim.api.nvim_win_get_tabpage(prev))
+    end
     restore_focus(prev, mode)
     return nil, took --[[@as string]]
   end
@@ -413,6 +509,12 @@ local function display(buf, entry, focus, top)
   end
   if focus or took then
     vim.api.nvim_set_current_win(win)
+    -- Insert or Replace mode from a code buffer would go on in the document (E21 when it
+    -- is not modifiable); Terminal mode ends with leaving the terminal.
+    local first = mode:sub(1, 1)
+    if (first == "i" or first == "R") and win ~= prev then
+      vim.cmd.stopinsert()
+    end
   else
     restore_focus(prev, mode)
   end
@@ -435,7 +537,10 @@ function M.show(opts)
   local reuse = opts.reuse ~= false
   if opts.content then
     local filetype = opts.filetype or "markdown"
-    local buf = content_buffer(opts.title, opts.content, filetype, reuse)
+    local buf, buf_err = content_buffer(opts.title, opts.content, filetype, reuse)
+    if not buf then
+      return nil, buf_err
+    end
     return display(
       buf,
       { title = opts.title, content = opts.content, filetype = filetype, buf = buf },
@@ -451,6 +556,7 @@ function M.show(opts)
   if not buf then
     return nil, load_err
   end
+  ensure_autocmds()
   return display(
     buf,
     { title = opts.title, path = path, filetype = vim.bo[buf].filetype, buf = buf },
@@ -473,6 +579,7 @@ function M.close(win)
   if windows[tab] == win then
     windows[tab] = nil
   end
+  release(vim.api.nvim_win_get_buf(win))
   local ok, err = pcall(vim.api.nvim_win_close, win, false)
   if ok then
     return true
@@ -553,14 +660,19 @@ function M.cmd_shown(args, opts)
   return true
 end
 
----Complete `:Duet shown`: the titles that start with `arglead`.
----@param arglead string
+---Complete `:Duet shown`: the titles that start with the text typed after `shown`, the
+---words before `arglead` joined by one space, then `arglead`. A title may have spaces, so
+---each match is given from the word being typed on, which is what the completion replaces.
+---@param arglead string the word being typed
+---@param args? string[] the complete words before it
 ---@return string[]
-function M.complete(arglead)
+function M.complete(arglead, args)
+  local before = (args and #args > 0) and (table.concat(args, " ") .. " ") or ""
+  local typed = before .. arglead
   local out = {}
   for _, entry in ipairs(history) do
-    if vim.startswith(entry.title, arglead) then
-      out[#out + 1] = entry.title
+    if vim.startswith(entry.title, typed) then
+      out[#out + 1] = entry.title:sub(#before + 1)
     end
   end
   return out
