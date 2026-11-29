@@ -71,12 +71,14 @@ local function new_id()
 end
 
 ---Directory that holds every session's run dir.
+---Internal: not part of the public API (|duet-terminal|); duet's modules and tests may use it.
 ---@return string
 function M.run_root()
   return require("duet.launch").run_root()
 end
 
 ---The parent's RPC address, starting a server if Neovim has none (e.g. `--headless`).
+---Internal: not part of the public API (|duet-terminal|); duet's modules and tests may use it.
 ---@return string
 function M.servername()
   return require("duet.launch").servername()
@@ -812,6 +814,8 @@ end
 
 ---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
 ---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
+---Internal: not part of the public API, which starts sessions with |duet.open()|,
+---|duet.terminal.ensure()| and the other functions in |duet-terminal|; tests may call it.
 ---@param agent duet.Agent
 ---@param opts? duet.SessionOpts
 ---@return duet.Session|nil session

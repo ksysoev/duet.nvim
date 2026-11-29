@@ -24,8 +24,8 @@ local M = {}
 
 ---@class duet.LaunchPlan
 ---@field argv string[]
----@field env table<string, string>
----@field files duet.LaunchFile[] written by the core (mode 0600) before spawning
+---@field env? table<string, string> environment for the agent; missing means none
+---@field files? duet.LaunchFile[] written by the core (mode 0600) before spawning; missing means none
 
 ---@class duet.Capabilities
 ---@field mcp boolean the agent can attach duet's MCP server

@@ -22,9 +22,9 @@ into core modules.
 
 ## Status
 
-Early development. Work through the issues in milestone order (M0 → M5). Before you start an issue, check that its
-dependencies are merged. If the code disagrees with this file or #1, the merged code wins. Update this file in the same
-PR when you change architecture or conventions.
+Early development. Work through the issues in milestone order: M0, M1, M1.5 Stability (tracked in #95), then M2 to
+M5. Before you start an issue, check that its dependencies are merged. If the code disagrees with this file or #1, the
+merged code wins. Update this file in the same PR when you change architecture or conventions.
 
 ## Architecture
 
@@ -56,6 +56,9 @@ PR when you change architecture or conventions.
   `~/.claude.json`, `~/.claude/settings.json`, or any other agent's global config.
 
 ## Module map
+
+A module marked *planned* does not exist yet: the marker gives the milestone and the issue that add it. Every other
+path below exists. `tests/test_doc.lua` checks both, so the PR that adds a module drops its marker.
 
 ```
 plugin/duet.lua            -- defines :Duet lazily; no work at startup
@@ -94,21 +97,24 @@ lua/duet/
   open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept)
   watch.lua                -- auto checktime
   launch.lua               -- LaunchSpec (parts gated on capabilities), plan check, $NVIM, run dir files
-  broker.lua               -- tool/prompt/hook registry plus pending requests
-  tools/*.lua              -- MCP tools: open_file, get_context, show, request_review, review_document
-  show.lua                 -- scratch document buffers
-  review/source.lua        -- git ranges → files and old/new contents (pure plumbing)
-  review/store.lua         -- annotation model and persistence
-  review/format.lua        -- revdiff format (format and parse)
-  review/ui.lua            -- review tab, file panel
-  review/render/*.lua      -- renderers behind duet.Renderer (native, codediff)
-  review/annotate.lua      -- add/edit/delete/navigate annotations
-  review/session.lua       -- review lifecycle: submit / discard / flush
-  plan.lua  history.lua
-bridge/
-  protocol.lua             -- MCP JSON-RPC server, pure and testable
-  rpc.lua                  -- connects to the parent via $NVIM
-  mcp.lua  hook.lua        -- entry points run with `nvim -l`
+  broker.lua               -- planned (M2, #11): tool/prompt/hook registry plus pending requests
+  tools/*.lua              -- planned (M2–M4, #14 #15 #21 #22): MCP tools: open_file, get_context, show,
+                           --   request_review, review_document
+  show.lua                 -- planned (M2, #15): scratch document buffers
+  review/source.lua        -- planned (M3, #16): git ranges → files and old/new contents (pure plumbing)
+  review/store.lua         -- planned (M3, #17): annotation model and persistence
+  review/format.lua        -- planned (M3, #17): revdiff format (format and parse)
+  review/ui.lua            -- planned (M3, #18): review tab, file panel
+  review/render/*.lua      -- planned (M3 #18, M5 #27): renderers behind duet.Renderer (native, codediff)
+  review/annotate.lua      -- planned (M3, #19): add/edit/delete/navigate annotations
+  review/session.lua       -- planned (M3, #20): review lifecycle: submit / discard / flush
+  plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
+  history.lua              -- planned (M5, #26): review history and resume
+bridge/                    -- the bridge processes; empty until M2
+  protocol.lua             -- planned (M2, #10): MCP JSON-RPC server, pure and testable
+  rpc.lua                  -- planned (M2, #12): connects to the parent via $NVIM
+  mcp.lua                  -- planned (M2, #12): MCP entry point, run with `nvim -l`
+  hook.lua                 -- planned (M4, #23): hook entry point, run with `nvim -l`
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite
   captures/                -- agent screens, one per file (load.lua, capture.lua)
@@ -126,8 +132,10 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ```lua
 ---@class duet.Agent
 ---@field name string
----@field cmd string[]
----@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean }
+---@field cmd string[]                                              -- before any arguments duet adds
+---@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
+---@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
+---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean }  -- duet.Capabilities
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
 ---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
 ---@field is_ready? fun(self, lines: string[]): boolean               -- deprecated: use read_screen
@@ -147,15 +155,17 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field session_id string
 ---@field run_dir string                -- stdpath("run")/duet/<session-id>; all plan files live here
 ---@field mcp? { name: string, command: string[], env: table<string,string> }
----@field hooks? { plan_review?: { command: string[], timeout_s?: integer } }
+---@field hooks? { plan_review?: { command: string[], timeout_s?: integer } }  -- plan_review: duet.HookSpec
 ---@field system_prompt? string
 ---@field tool_timeout_ms? integer
 
 ---@class duet.LaunchPlan              -- returned by the adapter
 ---@field argv string[]
----@field env table<string,string>
----@field files { path: string, content: string }[]   -- written by duet.launch (0600) before spawn
+---@field env? table<string,string>   -- missing: none
+---@field files? { path: string, content: string }[]   -- duet.LaunchFile[], written by duet.launch (0600) before spawn
 ```
+
+These blocks restate the annotations in `lua/duet/agents/init.lua`, field by field; change both together.
 
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
@@ -241,7 +251,13 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **Config**: every new option gets an entry in `config.schema` (the source of truth for allowed keys), a default in
   `config.defaults` when it has one, and a vimdoc entry. In the schema, mark maps keyed by the user with
   `open = true`, use `*` for per-entry fields (`["agents.*.cmd"]`), and `optional = true` for options with no default.
-  Read options with `config.get()` at call time rather than caching them.
+  Read options with `config.get()` at call time rather than caching them. Some options set something up when a session
+  starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
+  mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends) and
+  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs). Their vimdoc entries say
+  so; a new option of this kind does too.
+  `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
+  as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
   at load time. `$DUET_LOG_LEVEL` overrides `log_level`.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua and selene and defines the tasks. Run
