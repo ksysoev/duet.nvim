@@ -127,13 +127,28 @@ local function ensure_autocmds()
 end
 
 ---Close the hidden float a hidden start keeps the terminal in (see call_hidden()), without
----autocmds: no BufWinLeave wait, and the terminal's height stays as recorded.
+---autocmds: no BufWinLeave wait, and the terminal's height stays as recorded. A float that
+---can't be closed now (e.g. where the window layout is locked) is kept as `start_float`, so
+---it still never counts as the session's window, and closed on the next turn.
 ---@param self duet.Session
 local function close_start_float(self)
   local win = self.start_float
-  self.start_float = nil
   if win and vim.api.nvim_win_is_valid(win) then
     pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
+  end
+  if win and vim.api.nvim_win_is_valid(win) then
+    vim.schedule(function()
+      if self.start_float == win and vim.api.nvim_win_is_valid(win) then
+        pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
+      end
+      if self.start_float == win and not vim.api.nvim_win_is_valid(win) then
+        self.start_float = nil
+      end
+    end)
+    return
+  end
+  if self.start_float == win then
+    self.start_float = nil
   end
 end
 
@@ -196,8 +211,9 @@ end
 ---Neovim's buffer.c). It also comes when the window is only closed or the terminal hidden,
 ---which can't be told apart here, so this waits rather than kills. A terminal started hidden
 ---is kept in a hidden float until then (see call_hidden()), so a wipe closes a window of it
----first there too (#166); one hidden by the user after its window's wait timed out gets no
----event before the hangup. Past the bound,
+---first there too (#166). Not covered: a terminal hidden by the user after its window's wait
+---timed out, and one started hidden where no float could be opened (the autocmd window
+---ran the job): those get no event before the hangup. Past the bound,
 ---a wipe may still end the editor. Not waited for: a session duet stops (released first) or
 ---a restart replaces (released next), whose agent stop_job() kills, nor any while Neovim
 ---exits: the buffer's BufUnload then releases the session, which kills such an agent,
@@ -676,8 +692,11 @@ end
 ---exec, closing it without autocmds then: a wipe of a buffer in no window hangs its process
 ---up before any event, but one in a window gets BufWinLeave first, which waits for exec
 ---(settle_exec()). The float is hidden and never entered, and Session:window() leaves it
----out, so the terminal still counts as not shown. Without a float, e.g. when the editor
----can't open one, `fn` runs in the autocmd window.
+---out, so the terminal still counts as not shown; other code that walks windows (or
+---`nvim_buf_call()` on the buffer) may still meet it for those few milliseconds. Closing it
+---with autocmds (e.g. a mapping that closes every float) waits for exec as a wipe does.
+---Without a float, e.g. when the editor can't open one, `fn` runs in the autocmd window, and
+---a wipe before exec is not covered.
 ---@param self duet.Session
 ---@param fn fun(): any
 ---@return boolean ok

@@ -2285,6 +2285,34 @@ T["hidden start"]["keeps a hidden float until exec that never counts as shown"] 
   eq(child.lua_get("running(s.job)"), true)
 end
 
+T["hidden start"]["a float that can't be closed yet still never counts as shown"] = function()
+  fake("fake", CAT)
+  local r = child.lua([[
+    local exec = require("duet.terminal.exec")
+    local report
+    exec.watch = function(_, cb) report = cb end
+    local s = assert(T.Session.new(require("duet.agents").get("fake"), { hidden = true }))
+    _G.s = s
+    local float = vim.fn.win_findbuf(s.buf)[1]
+    -- The first close is refused, as where the window layout is locked.
+    local cmd = vim.cmd
+    vim.cmd = function(c)
+      vim.cmd = cmd
+      error("E11: not allowed here: " .. c)
+    end
+    report("exec")
+    vim.cmd = cmd
+    return {
+      kept = vim.api.nvim_win_is_valid(float),
+      visible = s:is_visible(),
+      tracked = s.start_float == float,
+    }
+  ]])
+  eq(r, { kept = true, visible = false, tracked = true })
+  eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
+  eq(child.lua_get("s.start_float"), vim.NIL)
+end
+
 T["hidden start"]["drops the float when the session is stopped"] = function()
   fake("fake", CAT)
   local r = child.lua([[
