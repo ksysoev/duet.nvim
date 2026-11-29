@@ -77,6 +77,18 @@ local function wait_for_done(child, n, ms)
   return done(child)
 end
 
+---Whether on_done is called more than `n` times in all, within the longest time a send
+---waits after Enter (send.SUBMIT_SETTLE_MS) and a margin: a late duplicate call.
+---@param child table
+---@param n integer
+---@return boolean
+local function more_done(child, n)
+  local settle = child.lua_get("require('duet.send').SUBMIT_SETTLE_MS")
+  return h.wait(function()
+    return #done(child) > n
+  end, settle + 500)
+end
+
 ---Milliseconds since `start` (from vim.uv.hrtime()).
 ---@param start number
 ---@return number
@@ -159,6 +171,27 @@ range["a visual selection gives its lines to {selection} and {this}"] = function
     "```",
   }, "\n")
   eq(e.record(range_child), sent(text))
+  eq(e.notes(range_child), {})
+end
+
+range["a charwise selection sent from a <Cmd> mapping gives only its characters"] = function()
+  edit_file(range_child)
+  local filetype = range_child.lua_get("vim.bo.filetype")
+  -- A typed `:'<,'>` is whole lines; a <Cmd> mapping keeps the selection (|duet-context|).
+  range_child.lua("vim.keymap.set('x', '<F2>', '<Cmd>Duet send fix {selection}<CR>')")
+  e.type(range_child, "3G3|vjj<F2>")
+  e.wait_for_event(range_child, "submit")
+  local text = table.concat({
+    "fix",
+    "a.lua:L3-L5",
+    "```" .. filetype,
+    "ne 3",
+    "line 4",
+    "lin",
+    "```",
+  }, "\n")
+  eq(e.record(range_child), sent(text))
+  eq(e.mode(range_child), "n")
   eq(e.notes(range_child), {})
 end
 
@@ -349,8 +382,9 @@ local never, never_child = e.new_set({
 T["agent never ready"] = never
 
 never["the send fails after ready_timeout_ms; the queued sends are dropped with one message"] = function()
-  local t0 = vim.uv.hrtime()
   never_child.lua("vim.cmd('Duet send one'); vim.cmd('Duet send two'); vim.cmd('Duet send three')")
+  -- Taken once the sends are queued: the wait starts on a later loop turn.
+  local t0 = vim.uv.hrtime()
   eq(
     h.wait(function()
       return #e.notes(never_child) > 0
@@ -374,6 +408,7 @@ never["on_done gets the error, once"] = function()
   -- A second on_done call of the first send would come before this one's.
   api_send(never_child, "two")
   eq(wait_for_done(never_child, 2), { NOT_READY, NOT_READY })
+  eq(more_done(never_child, 2), false)
   -- With an on_done, the error is not shown as well.
   eq(e.notes(never_child), {})
   eq(e.record(never_child), "")
@@ -388,8 +423,9 @@ T["submit_delay_ms"] = delay
 
 delay["Enter comes no earlier than submit_delay_ms after the send"] = function()
   open(delay_child)
-  local t0 = vim.uv.hrtime()
   e.cmd(delay_child, "Duet send hi")
+  -- Taken once the send is queued: the paste, and the delay after it, come later.
+  local t0 = vim.uv.hrtime()
   local paste_only = false
   eq(
     h.wait(function()
@@ -457,6 +493,8 @@ callback["is called once, after send() returns, without an error"] = function()
   api_send(callback_child, "two")
   eq(wait_for_done(callback_child, 2), { false, false })
   e.wait_for_terminal(callback_child, "echo: two")
+  -- Nor later, from a timer: send waits at most SUBMIT_SETTLE_MS after Enter.
+  eq(more_done(callback_child, 2), false)
   eq(e.record(callback_child), sent("one") .. sent("two"))
   eq(e.notes(callback_child), {})
 end
