@@ -1,8 +1,9 @@
 ---@brief Agent terminal sessions: spawn the agent CLI in a Neovim terminal, show and hide it.
 --- There is one session per (agent, project root). The project root is the git root of the
 --- current directory, or the directory itself outside a repository. Each session has a run
---- dir, `stdpath("run")/duet/<id>/`, that holds the files the adapter asked for. The run dir
---- is removed when the job exits. See |duet-terminal|.
+--- dir, `stdpath("run")/duet/<id>/`, that holds the files the adapter asked for; `duet.launch`
+--- prepares the plan and writes them, the session spawns it. The run dir is removed when the
+--- job exits. See |duet-terminal|.
 
 local M = {}
 
@@ -63,16 +64,13 @@ end
 ---Directory that holds every session's run dir.
 ---@return string
 function M.run_root()
-  return vim.fs.joinpath(vim.fn.stdpath("run") --[[@as string]], "duet")
+  return require("duet.launch").run_root()
 end
 
 ---The parent's RPC address, starting a server if Neovim has none (e.g. `--headless`).
 ---@return string
 function M.servername()
-  if vim.v.servername == "" then
-    vim.fn.serverstart()
-  end
-  return vim.v.servername
+  return require("duet.launch").servername()
 end
 
 ---Project root for a directory: its git root, or the directory itself.
@@ -81,78 +79,6 @@ end
 function M.root(cwd)
   cwd = cwd or vim.fn.getcwd()
   return require("duet.util").git_root(cwd) or vim.fs.normalize(vim.fs.abspath(cwd))
-end
-
----Whether `path` is strictly inside `dir`.
----@param path string
----@param dir string
----@return boolean
-local function is_inside(path, dir)
-  local rel, inside = require("duet.util").relpath(path, dir)
-  return inside and rel ~= "."
-end
-
----Write the plan's files with mode 0600 into a new run dir (mode 0700).
----@param run_dir string
----@param files duet.LaunchFile[]
----@return boolean|nil ok
----@return string|nil err
-local function write_files(run_dir, files)
-  for _, file in ipairs(files) do
-    if type(file) ~= "table" or type(file.path) ~= "string" or type(file.content) ~= "string" then
-      return nil, "terminal: launch plan has a malformed file entry"
-    end
-    if not is_inside(file.path, run_dir) then
-      return nil, ("terminal: launch file '%s' is outside the run dir %s"):format(file.path, run_dir)
-    end
-  end
-  if vim.fn.mkdir(run_dir, "p", 448) == 0 then
-    return nil, ("terminal: cannot create run dir %s"):format(run_dir)
-  end
-  for _, file in ipairs(files) do
-    vim.fn.mkdir(vim.fs.dirname(file.path), "p", 448)
-    local fd, err = vim.uv.fs_open(file.path, "w", 384)
-    if not fd then
-      return nil, ("terminal: cannot write %s: %s"):format(file.path, err)
-    end
-    local _, write_err = vim.uv.fs_write(fd, file.content)
-    vim.uv.fs_close(fd)
-    if write_err then
-      return nil, ("terminal: cannot write %s: %s"):format(file.path, write_err)
-    end
-  end
-  return true
-end
-
----Remove a run dir, but only one under run_root().
----@param run_dir string
-local function remove_run_dir(run_dir)
-  if is_inside(run_dir, M.run_root()) then
-    vim.fn.delete(run_dir, "rf")
-  end
-end
-
----@param plan any
----@return string|nil err
-local function check_plan(plan)
-  if type(plan) ~= "table" then
-    return "terminal: adapter returned no launch plan"
-  end
-  if type(plan.argv) ~= "table" or #plan.argv == 0 then
-    return "terminal: launch plan has an empty argv"
-  end
-  for _, word in ipairs(plan.argv) do
-    if type(word) ~= "string" then
-      return "terminal: launch plan argv must be strings"
-    end
-  end
-  if plan.env ~= nil and type(plan.env) ~= "table" then
-    return "terminal: launch plan env must be a table"
-  end
-  if plan.files ~= nil and type(plan.files) ~= "table" then
-    return "terminal: launch plan files must be a list"
-  end
-  return nil
 end
 
 -- Layout --------------------------------------------------------------------
@@ -584,7 +510,7 @@ local function release(self)
     self.stopped = true
     pcall(vim.fn.jobstop, self.job)
   end
-  remove_run_dir(self.run_dir)
+  require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
 end
 
@@ -894,7 +820,7 @@ end
 local function on_exit(self, code)
   self.job = nil
   self.exit_code = code
-  remove_run_dir(self.run_dir)
+  require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
   if self.stopping then
     return
@@ -1180,11 +1106,10 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 local function spawn(self, plan, win)
-  local env = vim.tbl_extend("force", plan.env or {}, { NVIM = M.servername() })
   local job_opts = {
     term = true,
     cwd = self.root,
-    env = env,
+    env = plan.env,
     on_exit = function(_, code)
       on_exit(self, code)
     end,
@@ -1212,7 +1137,7 @@ end
 ---@param self duet.Session
 local function discard(self)
   self.stopping = true
-  remove_run_dir(self.run_dir)
+  require("duet.launch").remove(self.run_dir)
   if vim.api.nvim_buf_is_valid(self.buf) then
     vim.api.nvim_buf_delete(self.buf, { force = true })
   end
@@ -1243,8 +1168,8 @@ end
 ---@field win? integer start the agent in this window instead of opening one
 ---@field hidden? boolean start the agent without showing it
 
----Create a session and start the agent: build the launch spec, ask the adapter for its
----plan, write the plan's files and spawn the job in a terminal buffer.
+---Create a session and start the agent: prepare its launch plan with `duet.launch` (spec,
+---adapter plan, files in the run dir) and spawn the job in a terminal buffer.
 ---@param agent duet.Agent
 ---@param opts? duet.SessionOpts
 ---@return duet.Session|nil session
@@ -1254,29 +1179,18 @@ function Session.new(agent, opts)
   ensure_autocmds()
   local id = new_id()
   local root = opts.root or M.root()
-  local run_dir = vim.fs.joinpath(M.run_root(), id)
-  ---@type duet.LaunchSpec
-  local spec = { cwd = root, session_id = id, run_dir = run_dir }
-
-  local ok, plan = pcall(agent.launch, agent, spec)
-  if not ok then
-    return nil, ("terminal: %s launch failed: %s"):format(agent.name, plan)
-  end
-  local plan_err = check_plan(plan)
-  if plan_err then
-    return nil, plan_err
-  end
-  local written, write_err = write_files(run_dir, plan.files or {})
-  if not written then
-    remove_run_dir(run_dir)
-    return nil, write_err
+  local launch = require("duet.launch")
+  local spec = launch.spec(agent, { cwd = root, session_id = id })
+  local plan, launch_err = launch.prepare(agent, spec)
+  if not plan then
+    return nil, ("terminal: %s launch failed: %s"):format(agent.name, launch_err)
   end
 
   local self = setmetatable({
     id = id,
     agent = agent,
     root = root,
-    run_dir = run_dir,
+    run_dir = spec.run_dir,
     buf = vim.api.nvim_create_buf(false, false),
     stopping = false,
     stopped = false,

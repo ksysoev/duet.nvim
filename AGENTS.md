@@ -73,7 +73,7 @@ lua/duet/
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
   context/prompts.lua      -- prompt templates and :Duet ask
   links.lua  watch.lua     -- path:line links in terminal output; auto checktime
-  launch.lua               -- builds the LaunchSpec (MCP server, env, system prompt)
+  launch.lua               -- LaunchSpec (parts gated on capabilities), plan check, $NVIM, run dir files
   broker.lua               -- tool/prompt/hook registry plus pending requests
   tools/*.lua              -- MCP tools: open_file, get_context, show, request_review, review_document
   show.lua                 -- scratch document buffers
@@ -123,13 +123,15 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@class duet.LaunchPlan              -- returned by the adapter
 ---@field argv string[]
 ---@field env table<string,string>
----@field files { path: string, content: string }[]   -- written by the core (0600) before spawn
+---@field files { path: string, content: string }[]   -- written by duet.launch (0600) before spawn
 ```
 
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
-defaults. `launch` must stay pure: the core writes `files` and spawns the process.
+defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
+`tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
+0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan.
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
 resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_cancel(fn)`. The bridge calls

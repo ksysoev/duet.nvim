@@ -595,6 +595,39 @@ T["session"]["reports an adapter whose launch throws"] = function()
   eq(result[2]:match("^terminal: broken launch failed: .*boom") ~= nil, true)
 end
 
+-- What T.open() left behind: buffers, windows, sessions and run dir entries.
+local function open_leftovers()
+  return child.lua([[
+    local bufs, wins = vim.api.nvim_list_bufs(), vim.api.nvim_list_wins()
+    local result = { T.open() }
+    return {
+      started = result[1] ~= nil, err = result[2],
+      bufs = #vim.api.nvim_list_bufs() - #bufs, wins = #vim.api.nvim_list_wins() - #wins,
+      sessions = #T.list(),
+      entries = vim.uv.fs_stat(T.run_root()) and #run_entries() or 0,
+    }
+  ]])
+end
+
+T["session"]["a bad launch plan fails with context and leaves nothing behind"] = function()
+  child.lua([[
+    h.fake_agent({ name = "bad", cmd = { "sh" }, launch = function() return { argv = {} } end })
+    require("duet").setup({ agent = "bad" })
+  ]])
+  local info = open_leftovers()
+  eq(info.err, "terminal: bad launch failed: launch: plan has an empty argv")
+  eq({ info.started, info.bufs, info.wins, info.sessions, info.entries }, { false, 0, 0, 0, 0 })
+end
+
+T["session"]["an unwritable run dir fails with context and leaves nothing behind"] = function()
+  fake("fake", CAT, { "mcp.json" })
+  child.lua("vim.fn.mkdir(T.run_root(), 'p', 448); vim.uv.fs_chmod(T.run_root(), 320)")
+  local info = open_leftovers()
+  child.lua("vim.uv.fs_chmod(T.run_root(), 448)")
+  eq(info.err:match("^terminal: fake launch failed: launch: cannot create run dir ") ~= nil, true)
+  eq({ info.started, info.bufs, info.wins, info.sessions, info.entries }, { false, 0, 0, 0, 0 })
+end
+
 T["session"]["maps <C-q> to leave terminal mode"] = function()
   fake("fake", CAT)
   local map = child.lua([[
