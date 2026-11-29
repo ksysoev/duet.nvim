@@ -19,6 +19,9 @@ E.TIMEOUT = 5000
 E.COLUMNS = 120
 E.LINES = 40
 
+---What the `claude` of `E.claude_on_path` prints for `--version`.
+E.CLAUDE_VERSION = "2.1.999 (Claude Code)"
+
 ---The fake agent's script, absolute.
 E.FAKE_AGENT = vim.fn.fnamemodify("tests/e2e/fixtures/fake_agent.lua", ":p")
 
@@ -38,6 +41,9 @@ end
 ---@field config? table options for require("duet").setup(), over `{ agent = "fake" }`
 ---@field claude? boolean run the real Claude adapter, `agent = "claude"`, with the fake agent in
 ---  its Claude-like mode (FAKE_AGENT_MODE=claude) as its `cmd`, instead of the generic fake
+---@field bare? boolean start the child as a user's Neovim with the plugin on 'runtimepath' and no
+---  more: no adapter registered, no setup() call and no duet module loaded (`config` and
+---  `agent_env` are not used). `E.claude_on_path` gives such a child an agent to run.
 
 ---Create a child Neovim for e2e cases. `E.start(child)` (re)starts it; `E.new_set` does that
 ---before each case.
@@ -165,7 +171,9 @@ local EXEC_WAIT = [[
 ---(Re)start the child in a fresh isolated environment, in an empty project directory
 ---(`child.project`, its cwd), give it a fixed screen size, register the fake agent and set
 ---duet up. With `claude`, no adapter is registered: the real Claude adapter runs the fake
----agent in its Claude-like mode (the adapter's flags after the script are left in its `arg`). The child's jobstart() waits until the job has run exec
+---agent in its Claude-like mode (the adapter's flags after the script are left in its `arg`).
+---With `bare`, it stops before that: no adapter is registered and setup() is not called, so
+---no duet module is loaded. The child's jobstart() waits until the job has run exec
 ---(see EXEC_WAIT above), so a case can stop an agent right after starting it.
 ---@param child table made by `E.new_child`
 function E.start(child)
@@ -181,6 +189,9 @@ function E.start(child)
   child.fn.chdir(child.project)
   child.o.columns = E.COLUMNS
   child.o.lines = E.LINES
+  if opts.bare then
+    return
+  end
   local agent_env = vim.tbl_extend("force", {
     FAKE_AGENT_RECORD = E.record_path(child),
     FAKE_AGENT_EVENTS = E.events_path(child),
@@ -229,6 +240,56 @@ function E.start(child)
   ]],
     { E.FAKE_AGENT, agent_env, opts.config or vim.empty_dict() }
   )
+end
+
+---Put a `claude` command on the child's PATH, as a user who installed Claude Code has one:
+---`<child.home>/bin/claude`, a shell script that answers `--version` with
+---`E.CLAUDE_VERSION` and otherwise runs the fake agent in its Claude-like mode with its
+---arguments. The child's environment gets the fake agent's record, events, info and prompts
+---files and FAKE_AGENT_MODE=claude, so the agent inherits them the way it inherits the
+---user's shell environment. Loads no duet module, so it suits a `bare` child (it works with
+---any). Call it again after each start: the child's directory is new.
+---@param child table
+---@return string path the script
+function E.claude_on_path(child)
+  local bin = child.home .. "/bin"
+  vim.fn.mkdir(bin, "p")
+  local path = bin .. "/claude"
+  local progpath = child.lua_get("vim.v.progpath")
+  -- Quoted for sh by hand: shellescape() follows 'shell', which may be csh or fish.
+  local function quote(s)
+    return "'" .. s:gsub("'", "'\\''") .. "'"
+  end
+  local script = {
+    "#!/bin/sh",
+    'if [ "$1" = "--version" ]; then',
+    "  echo " .. quote(E.CLAUDE_VERSION),
+    "  exit 0",
+    "fi",
+    ('exec %s --clean -l %s "$@"'):format(quote(progpath), quote(E.FAKE_AGENT)),
+  }
+  vim.fn.writefile(script, path)
+  vim.uv.fs_chmod(path, tonumber("755", 8))
+  child.lua(
+    [[
+    local bin, env = ...
+    vim.env.PATH = bin .. ":" .. vim.env.PATH
+    for key, value in pairs(env) do
+      vim.env[key] = value
+    end
+  ]],
+    {
+      bin,
+      {
+        FAKE_AGENT_MODE = "claude",
+        FAKE_AGENT_RECORD = E.record_path(child),
+        FAKE_AGENT_EVENTS = E.events_path(child),
+        FAKE_AGENT_INFO = E.info_path(child),
+        FAKE_AGENT_PROMPTS = E.prompts_path(child),
+      },
+    }
+  )
+  return path
 end
 
 ---Run an Ex command in the child, as typed on the command line. A Vim error fails the case;

@@ -311,7 +311,12 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
     an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to
     `setup()`; `opts.agent_env` goes to the agent. After a failed case it dumps the artifacts, then stops the child.
-    With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake.
+    With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake. With
+    `opts.bare`, the child is a user's Neovim with only the plugin on the rtp: no adapter, no `setup()`, no `duet.*`
+    module loaded. `e.claude_on_path(child)` puts a `claude` script on the child's PATH that answers `--version`
+    (`e.CLAUDE_VERSION`) and otherwise runs the Claude-like fake, for cases without `setup()` or for the health report.
+    It sets `FAKE_AGENT_MODE=claude` and the fake's file paths in the child's environment, so every agent the child
+    starts afterwards is Claude-like: use it with `opts.bare` (or `opts.claude`), not with the generic fake.
   - `e.prompts(child)` and `e.wait_for_prompts(child, n, ms?)` read the prompts the Claude-like fake took in;
     `e.input_box(child)` is what the adapter reads in the input box now (`Session:input()`).
   - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?, offset?, rest?)` (`rest`: more mouse
