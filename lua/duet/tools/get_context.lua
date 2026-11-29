@@ -7,9 +7,10 @@ local M = {}
 -- What a call without `include` returns.
 M.DEFAULT_INCLUDE = { "this", "selection", "diagnostics" }
 
--- Built-in providers about the code window's buffer: without a code window they say so
--- instead of running on the terminal (or other) buffer.
-local FILE_BOUND = { file = true, this = true, selection = true, diagnostics = true }
+-- Built-in providers that need no code window. Every other one (a user's too) is about the
+-- code window's buffer: without a code window it says so instead of running on the terminal
+-- (or other) buffer.
+local NO_FILE = { buffers = true, quickfix = true, diagnostics_all = true }
 
 ---The providers to run: `include` checked against the known names.
 ---@param include any
@@ -73,7 +74,7 @@ function M.call(args, req)
   local has_file = require("duet.util").is_code(state.buf)
   if not has_file then
     local any_other = vim.iter(names):any(function(name)
-      return not FILE_BOUND[name]
+      return NO_FILE[name]
     end)
     if not any_other then
       return "No file is open in the editor."
@@ -84,7 +85,7 @@ function M.call(args, req)
   local with_last = vim.tbl_extend("force", ctx, { range = state.range or context.last_selection(state.buf) })
   local sections = {}
   for _, name in ipairs(names) do
-    if not has_file and FILE_BOUND[name] then
+    if not has_file and not NO_FILE[name] then
       sections[#sections + 1] = ("%s: (no file is open in the editor)"):format(name)
     else
       sections[#sections + 1] = section(name, context.get(name, name == "selection" and with_last or ctx))

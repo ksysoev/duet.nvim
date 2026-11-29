@@ -885,11 +885,11 @@ The tools ~
                (|duet.context.last_selection()|), which may be old; the
                other names use the cursor line. References are in duet's
                own `path:L10-L20` format, relative to the project root.
-               With no code window in the tab, `file`, `this`,
-               `selection` and `diagnostics` say "(no file is open in the
-               editor)" and the other names run as usual; when only those
-               four are asked for (as by default), it returns "No file is
-               open in the editor.".
+               With no code window in the tab, every name but `buffers`,
+               `quickfix` and `diagnostics_all` (your own providers
+               included) says "(no file is open in the editor)", and those
+               three run as usual; when none of them is asked for (as by
+               default), it returns "No file is open in the editor.".
 
 Both are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, or when you say "this" or "the

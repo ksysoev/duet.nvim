@@ -317,6 +317,20 @@ T["get_context"]["no code window: the file's sections say so, the others run"] =
   })
 end
 
+T["get_context"]["no code window: a provider of the user's says so too"] = function()
+  child.lua([[
+    require("duet.context").register("mine", function(ctx)
+      return { text = vim.api.nvim_buf_get_name(ctx.buf), data = {} }
+    end)
+    vim.cmd("tabnew")
+    vim.bo.buftype = "nofile"
+  ]])
+  eq(
+    child.lua_get([[_G.call("get_context", { include = { "mine", "buffers" } })]]).result:sub(1, 39),
+    "mine: (no file is open in the editor)\n\n"
+  )
+end
+
 -- The pieces ----------------------------------------------------------------
 
 T["code_window() prefers the tab's last code window to the previous one"] = function()
