@@ -360,6 +360,68 @@ from_code["in the code window runs your own mapping from before the terminal"] =
   eq(normal_map(child, "<C-LeftMouse>"), { desc = DESC, buffer = 0 })
 end
 
+from_code["on a link keeps the previous window, and the terminal is not entered"] = function()
+  local child = from_code_child
+  open_agent(child, "see lua/a.lua:2 now")
+  local code = to_code_window(child)
+  e.cmd(child, "split")
+  local top = child.api.nvim_get_current_win()
+  eq(child.fn.win_getid(child.fn.winnr("#")), code)
+  child.lua(
+    [[
+    _G.entered = 0
+    vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
+      buffer = ...,
+      callback = function()
+        _G.entered = _G.entered + 1
+      end,
+    })
+  ]],
+    { e.session(child).buf }
+  )
+  click_from_code(child, "lua/a.lua:2", 3)
+  eq(
+    h.wait(function()
+      return e.where(child).name == child.project .. "/lua/a.lua"
+    end),
+    true
+  )
+  eq({ e.where(child).win, e.where(child).line, opens(child) }, { top, 2, 1 })
+  -- CTRL-W p goes where it went before the click, not to the terminal.
+  eq(child.fn.win_getid(child.fn.winnr("#")), code)
+  eq({ child.lua_get("_G.entered"), e.mode(child) }, { 0, "n" })
+end
+
+from_code["on text that is not a link leaves no mapping in the code buffer"] = function()
+  local child = from_code_child
+  open_agent(child, "nothing here")
+  to_code_window(child)
+  e.wait_for_terminal(child, "nothing")
+  local win = e.session(child).window
+  local pos = child.lua_get("vim.fn.screenpos(..., 1, 1)", { win })
+  -- The press only: its release may never come (the mouse left the editor).
+  e.click_at(child, pos.row, pos.col + 2)
+  eq(opens(child), 0)
+  for _, key in ipairs({ "<C-LeftDrag>", "<C-LeftRelease>", "<LeftDrag>", "<LeftRelease>" }) do
+    eq({ key, normal_map(child, key) }, { key, vim.NIL })
+  end
+end
+
+from_code["in the code window, your mapping's own buffer-local mapping of the click stays"] = function()
+  local child = from_code_child
+  -- Your global mapping maps the click in the buffer when it runs, as a plugin may.
+  e.cmd(
+    child,
+    [[lua vim.keymap.set("n", "<C-LeftMouse>", function() _G.hit = 1; vim.keymap.set("n", "<C-LeftMouse>", function() end, { buffer = true, desc = "mine" }) end)]]
+  )
+  open_agent(child, "see lua/a.lua:2 now")
+  local code = to_code_window(child)
+  click_code(child, code)
+  eq(wait_hit(child), 1)
+  e.type(child, "<Ignore>")
+  eq(normal_map(child, "<C-LeftMouse>"), { desc = "mine", buffer = 1 })
+end
+
 local keys, keys_child = e.new_set()
 T["open_link_mouse"] = keys
 
@@ -404,6 +466,27 @@ keys["turned off at the next start: your own global mapping comes back"] = funct
   e.wait_for_terminal(child, "fake>")
   local code = to_code_window(child)
   eq(normal_map(child, "<2-C-LeftMouse>"), vim.NIL)
+  eq(normal_map(child, "<C-LeftMouse>"), { buffer = 0 })
+  click_code(child, code)
+  eq(wait_hit(child), code)
+end
+
+keys["bound to a key that is not a click: not mapped outside the terminal"] = function()
+  local child = keys_child
+  open_agent(child, "see lua/a.lua:2 now", { terminal = { keys = { ["<F7>"] = "open_link_mouse" } } })
+  to_code_window(child)
+  eq(normal_map(child, "<F7>"), vim.NIL)
+  eq(normal_map(child, "<C-LeftMouse>"), { desc = DESC, buffer = 0 })
+end
+
+keys["your own global mapping made after duet's stays at the next start"] = function()
+  local child = keys_child
+  open_agent(child, "see lua/a.lua:2 now")
+  e.cmd(child, MAP_HIT)
+  e.cmd(child, "Duet restart")
+  e.wait_for_event(child, "ready", 2)
+  e.wait_for_terminal(child, "fake>")
+  local code = to_code_window(child)
   eq(normal_map(child, "<C-LeftMouse>"), { buffer = 0 })
   click_code(child, code)
   eq(wait_hit(child), code)

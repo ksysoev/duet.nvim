@@ -52,7 +52,8 @@ local function end_kept(buf)
   kept[buf] = nil
 end
 
----Keep the rest of a click whose press click() kept, in terminal `buf`: map its drag and
+---Keep the rest of a click whose press click() kept, in terminal `buf` (only a duet
+---terminal: a click from another window leaves its buffer alone): map its drag and
 ---release, with and without the modifiers (they may be let go first), until a release
 ---comes. The agent then gets no release without its press, and a drag does not leave
 ---Terminal mode. Keys mapped in `terminal.keys` keep their action.
@@ -116,7 +117,8 @@ local multiclick_ns = vim.api.nvim_create_namespace("duet.links.multiclick")
 ---@field at integer when that press came (|vim.uv.hrtime()|)
 ---@field pos table where the first press was (|getmousepos()|)
 ---@field in_press boolean between a press it keeps and that press's release
----@field buf integer the buffer clicked, a duet terminal
+---@field buf integer the buffer current at the click: the duet terminal clicked, or the
+---buffer of the window the click came from (through duet's global mapping)
 ---@field taken? { count: integer } the press a mapping took last; unless that mapping is
 ---click() for it (see take_multiclick()), the next key ends the click
 
@@ -270,20 +272,28 @@ end
 ---opens it from any window, and stop mapping the keys mapped before that are not in
 ---`keys`. Your own global Normal-mode mapping of a key is kept for replay() and put back
 ---when duet stops mapping the key.
+---Keys that are not a mouse click, such as `gf`, are left alone: they stay mapped in the
+---terminal only. A key you map globally after duet did keeps your mapping.
 ---@param keys string[] the keys bound to `"open_link_mouse"`, with their counted clicks
 function M.map_global(keys)
   local want = {}
   for _, key in ipairs(keys) do
     local code = vim.keycode(key)
-    want[code] = true
-    local current = global_mapping(code, "n")
-    if not (current and current.desc == DESC and globals[code]) then
-      -- Mapped by you, or by nobody: keep yours, if any, until duet stops mapping it.
-      local user = current and current.desc ~= DESC and current or nil
-      globals[code] = { lhs = key, user = user }
-      vim.keymap.set("n", key, function()
-        M.click(key)
-      end, { desc = DESC })
+    if M.click_keys(key) then
+      want[code] = true
+      local current = global_mapping(code, "n")
+      local entry = globals[code]
+      local own = current and current.desc == DESC
+      if entry and current and not own then
+        entry.user = nil -- you mapped it after duet: yours stays
+      elseif not (entry and own) then
+        -- Mapped before duet, or by nobody: keep yours, if any, until duet stops mapping it.
+        local user = current and not own and current or (entry and entry.user) or nil
+        globals[code] = { lhs = key, user = user }
+        vim.keymap.set("n", key, function()
+          M.click(key)
+        end, { desc = DESC })
+      end
     end
   end
   for code, entry in pairs(globals) do
@@ -314,8 +324,9 @@ local restore_ns = vim.api.nvim_create_namespace("duet.links.restore")
 local K_LUA = "\128\253g"
 
 -- duet's own mapping that replay() swapped out for yours, until restore() puts it back.
--- `map` is nil when duet's mapping was the global one: the copy of yours is then removed.
----@type { buf: integer, mode: string, lhs: string, map: table|nil }|nil
+-- `map` is nil when duet's mapping was the global one: the copy of yours, `copy`, is then
+-- removed.
+---@type { buf: integer, mode: string, lhs: string, map: table|nil, copy?: table }|nil
 local swapped
 
 ---Put back duet's mapping that replay() swapped out, if it still is.
@@ -332,7 +343,18 @@ local function restore()
         vim.fn.mapset(swap.mode, false, swap.map)
       end)
     else
-      pcall(vim.keymap.del, swap.mode, swap.lhs, { buffer = swap.buf })
+      -- Only the copy: a buffer-local mapping set since, such as at LspAttach, stays.
+      local now = vim.api.nvim_buf_call(swap.buf, function()
+        return vim.fn.maparg(swap.lhs, swap.mode, false, true)
+      end)
+      local copy = swap.copy or {}
+      local same = now.buffer == 1
+        and now.sid == copy.sid
+        and rawequal(now.callback, copy.callback)
+        and now.rhs == copy.rhs
+      if same then
+        pcall(vim.keymap.del, swap.mode, swap.lhs, { buffer = swap.buf })
+      end
     end
   end
 end
@@ -380,6 +402,7 @@ local function replay(lhs)
   -- Used at once: a longer mapping of yours that starts with the click would wait for
   -- more keys, and duet's mapping could be back by then.
   copy.buffer, copy.nowait, copy.mode, copy.mode_bits = 1, 1, mode, nil
+  swapped.copy = copy
   vim.fn.mapset(mode, false, copy)
   vim.api.nvim_feedkeys(code, "mi", false)
   if prefix ~= "" then
@@ -399,6 +422,18 @@ local function replay(lhs)
   -- A mapping that gives no key, such as <Nop>, or keys an error dropped: once the keys
   -- fed are read.
   vim.schedule(restore)
+end
+
+---Make `win` the current window and `prev` the previous one (|CTRL-W_p|), without
+---autocommands. An invalid window is skipped.
+---@param prev integer|nil
+---@param win integer
+local function hop(prev, win)
+  for _, w in ipairs({ prev or 0, win }) do
+    if w ~= 0 and vim.api.nvim_win_is_valid(w) then
+      vim.cmd(("noautocmd call win_gotoid(%d)"):format(w))
+    end
+  end
 end
 
 ---Open the link under the mouse (the `"open_link_mouse"` key action, mapped to a click
@@ -424,19 +459,32 @@ function M.click(lhs)
     return
   end
   keep_multiclick(lhs)
+  local terminals = require("duet.terminal")
   if not link then
-    keep_rest(vim.api.nvim_get_current_buf(), lhs)
+    if terminals.session_of(0) ~= nil then
+      keep_rest(vim.api.nvim_get_current_buf(), lhs)
+    end
     return
   end
   local from, terminal_mode = vim.api.nvim_get_current_win(), vim.api.nvim_get_mode().mode == "t"
-  if win ~= from then
+  -- From a window that is not a duet terminal (through duet's global mapping), the
+  -- terminal is only where the link is read: it is entered and left without autocommands
+  -- (no `auto_insert`, no layout change), and the previous window is kept.
+  local through = win ~= from and terminals.session_of(vim.api.nvim_win_get_buf(from)) == nil
+  local prev = through and vim.fn.win_getid(vim.fn.winnr("#")) or nil
+  if through then
+    vim.cmd(("noautocmd call win_gotoid(%d)"):format(win))
+  elseif win ~= from then
     vim.api.nvim_set_current_win(win)
   end
   local ok, err = links.open(link)
-  if win ~= from and not terminal_mode then
-    -- Entering the terminal started Terminal mode (`auto_insert`): the click came from
-    -- Normal mode in another window, which it ends in.
-    vim.cmd.stopinsert()
+  if through then
+    local opened = vim.api.nvim_get_current_win()
+    if ok and opened ~= from then
+      hop(from, opened) -- CTRL-W p goes back to where the click came from
+    else
+      hop(prev, from) -- back where the click came from, as it was
+    end
   end
   if not ok then
     -- open() restored the clicked window; go back to where the click came from.
@@ -446,7 +494,7 @@ function M.click(lhs)
     if terminal_mode and vim.bo.buftype == "terminal" then
       vim.cmd.startinsert()
     end
-    if require("duet.terminal").session_of(0) ~= nil then
+    if terminals.session_of(0) ~= nil then
       keep_rest(vim.api.nvim_get_current_buf(), lhs)
     end
     require("duet.util").notify(err or "links: nothing to open", vim.log.levels.WARN)
