@@ -1,0 +1,12 @@
+name: the slash-command menu below a notice
+version: 2.1.330
+source: variant
+note: From the issue: a notice between the input box and the menu.
+ready: true
+input: 2
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /clear
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ⚠ Transcript saving is off — …
+|  ❯ /clear                      Start a new session with empty context; …

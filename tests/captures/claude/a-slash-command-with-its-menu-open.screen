@@ -1,0 +1,11 @@
+name: a slash command with its menu open
+version: 2.1.330
+source: variant
+ready: true
+input: 2
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ /copy
+|────────────────────────────────────────────────────────────────────────────────
+|  ❯ /copy      Copy Claude's last response to the clipboard
+|    /compact   Clear conversation history but keep a summary

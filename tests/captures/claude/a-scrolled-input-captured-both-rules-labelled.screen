@@ -1,0 +1,32 @@
+name: a scrolled input, captured: both rules labelled
+version: 2.1.332
+source: capture
+size: 80x48
+note: Captured from Claude Code 2.1.332 in an 80x48 Neovim terminal, with 45 typed lines (the first `❯` + no-break space, the rest indented), cut to the box and the line above.
+note: The cursor in the middle: both rules are labelled.
+ready: true
+input: 3-21
+screen:
+|
+|─── ↑ 13 more ──────────────────────────────────────────────────────────────────
+|  line 14 x ❯ y
+|  line 15 x ❯ y
+|  line 16 x ❯ y
+|  line 17 x ❯ y
+|  line 18 x ❯ y
+|  line 19 x ❯ y
+|  line 20 x ❯ y
+|  line 21 x ❯ y
+|  line 22 x ❯ y
+|  line 23 x ❯ y
+|  line 24 x ❯ y
+|  line 25 x ❯ y
+|  line 26 x ❯ y
+|  line 27 x ❯ y
+|  line 28 x ❯ y
+|  line 29 x ❯ y
+|  line 30 x ❯ y
+|  line 31 x ❯ y
+|  line 32 x ❯ y
+|─── ↓ 14 more ──────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

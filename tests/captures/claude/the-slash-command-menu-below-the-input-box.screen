@@ -1,0 +1,19 @@
+name: the slash-command menu below the input box
+version: 2.1.330
+source: capture
+note: Captured from Claude Code 2.1.330 in a 100-column terminal, after pasting `/clear`.
+ready: true
+input: 7
+screen:
+| ▐▛███▛█   Claude Code v2.1.330
+|▝▜██████▀  Opus 5.5 · Claude Pro
+| ▝▝   ▝▝   ~/Documents/Dev/duet.nvim
+|
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /clear
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ❯ /clear                      Start a new session with empty context; loops carry over, and the
+|                                old one stays in /resume
+|
+|

@@ -1,0 +1,12 @@
+name: an old box with a ❯ on a later line above a spinner
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 6 below the box is not a footer row
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|
+|✻ Thinking…

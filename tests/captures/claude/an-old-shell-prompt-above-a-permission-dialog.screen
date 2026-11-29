@@ -1,0 +1,12 @@
+name: an old shell prompt above a permission dialog
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 4 below the box is not a footer row
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|! ls
+|────────────────────────────────────────────────────────────────────────────────
+| Do you want to proceed?
+| ❯ 1. Yes
+|   2. No

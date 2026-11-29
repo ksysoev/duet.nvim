@@ -1,0 +1,11 @@
+name: an old box above a dialog without a choice marker
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: nothing between the rules at lines 3 and 4
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ old
+|────────────────────────────────────────────────────────────────────────────────
+|────────────────────────────────────────────────────────────────────────────────
+| Press Enter to continue

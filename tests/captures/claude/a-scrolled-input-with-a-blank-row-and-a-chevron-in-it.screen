@@ -1,0 +1,12 @@
+name: a scrolled input with a blank row and a ❯ in it
+version: 2.1.332
+source: variant
+ready: true
+input: 2-4
+screen:
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────
+|
+|  line 37 x ❯ y
+|  line 38
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

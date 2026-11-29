@@ -1,0 +1,10 @@
+name: a scrolled input with newer output below it
+version: 2.1.332
+source: variant
+ready: false
+reason: no input box on screen: line 4 below the box is not a footer row
+screen:
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────
+|  line 39
+|────────────────────────────────────────────────────────────────────────────────
+|⏺ an answer

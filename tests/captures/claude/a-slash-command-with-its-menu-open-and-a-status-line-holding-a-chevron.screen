@@ -1,0 +1,12 @@
+name: a slash command with its menu open and a status line holding a ❯
+version: 2.1.330
+source: variant
+note: A `❯` after other text in a footer row is not a dialog's choice (#73).
+ready: true
+input: 2
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /clear
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ~/dev ❯ main
+|  ❯ /clear   Start a new session

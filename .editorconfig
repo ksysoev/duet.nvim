@@ -11,6 +11,10 @@ indent_size = 2
 [*.md]
 trim_trailing_whitespace = false
 
+# Agent screens: trailing spaces and blank rows are part of the capture.
+[tests/captures/**]
+trim_trailing_whitespace = false
+
 [doc/*.txt]
 indent_style = tab
 indent_size = 8

@@ -1,0 +1,15 @@
+name: an old box with a ❯ on a later line above a permission dialog
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 5 under the top rule is not a prompt row
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|⏺ Bash(touch created.txt)
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+| Do you want to proceed?
+| ❯ 1. Yes
+|   2. No

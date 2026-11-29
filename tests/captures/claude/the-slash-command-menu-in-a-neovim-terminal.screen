@@ -1,0 +1,21 @@
+name: the slash-command menu in a Neovim terminal
+version: 2.1.330
+source: capture
+note: Captured from Claude Code 2.1.330 in an 80-column Neovim terminal, after `/copy` was sent: the live input box has a no-break space after its `❯`.
+ready: true
+input: 9
+screen:
+| ▐▛███▛█   Claude Code v2.1.330
+|▝▜██████▀  Opus 5.5 · Claude Pro
+| ▝▝   ▝▝   ~/Documents/Dev/duet.nvim
+|
+|
+|❯ /clear                                                                        
+|
+|────────────────────────────────────────────────────────────────────────────────
+|❯ /copy
+|────────────────────────────────────────────────────────────────────────────────
+|  ❯ /copy                       Copy the last response to clipboard (/copy 2
+|                                for the one before)
+|    /fork                       Copy this conversation into a new background
+|                                session and keep working here

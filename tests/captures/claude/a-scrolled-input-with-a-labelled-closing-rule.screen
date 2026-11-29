@@ -1,0 +1,11 @@
+name: a scrolled input with a labelled closing rule
+version: 2.1.332
+source: variant
+ready: true
+input: 2-3
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ line 1
+|  line 2
+|─── ↓ 38 more ──────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on

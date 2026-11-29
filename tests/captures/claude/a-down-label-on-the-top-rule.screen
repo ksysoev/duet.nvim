@@ -1,0 +1,11 @@
+name: a ↓ label on the top rule
+version: 2.1.332
+source: variant
+ready: false
+reason: no input box on screen: the top rule at line 1 is labelled ↓
+screen:
+|─── ↓ 38 more ──────────────────────────────────────────────────────────────────
+|❯ line 1
+|  line 2
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

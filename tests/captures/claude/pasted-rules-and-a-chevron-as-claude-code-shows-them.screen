@@ -1,0 +1,19 @@
+name: pasted rules and a ❯, as Claude Code shows them
+version: 2.1.330
+source: capture
+note: Captured from Claude Code 2.1.330 in an 80-column Neovim terminal: a paste of rules and a `❯` line, expanded. Later lines are indented by two spaces and wrapped.
+ready: true
+input: 3-10
+screen:
+|            ctrl+g to edit in Vim · Update available · run mise upgrade claude
+|────────────────────────────────────────────────────────────────────────────────
+|❯ see this:
+|  ────────────────────────────────────────
+|  ────────────────────────────────────────────────────────────────────────────
+|  ────
+|  ❯ hello
+|  ────────────────────────────────────────────────────────────────────────────
+|  ────
+|  end
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

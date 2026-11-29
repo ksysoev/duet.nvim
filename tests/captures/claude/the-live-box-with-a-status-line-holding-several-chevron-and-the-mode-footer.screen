@@ -1,0 +1,12 @@
+name: the live box with a status line holding several ❯ and the mode footer
+version: 2.1.330
+source: variant
+note: A `❯` after other text in a footer row is not a dialog's choice (#73).
+ready: true
+input: 2
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ~/dev/duet ❯ main ❯ Opus
+|  ⏵⏵ auto mode on (shift+tab to cycle)

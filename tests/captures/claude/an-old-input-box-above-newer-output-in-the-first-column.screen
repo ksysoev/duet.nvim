@@ -1,0 +1,11 @@
+name: an old input box above newer output in the first column
+version: 2.1.330
+source: variant
+note: An old input box whose closing rule has newer content below it, with no `❯` after it.
+ready: false
+reason: no input box on screen: line 4 below the box is not a footer row
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|⏺ Done.

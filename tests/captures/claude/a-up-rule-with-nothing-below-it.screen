@@ -1,0 +1,8 @@
+name: a ↑ rule with nothing below it
+version: 2.1.332
+source: variant
+ready: false
+reason: no input box on screen: nothing below the ↑ rule at line 2
+screen:
+|⏺ an answer
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────

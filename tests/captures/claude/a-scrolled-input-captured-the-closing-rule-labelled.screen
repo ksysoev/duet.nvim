@@ -1,0 +1,32 @@
+name: a scrolled input, captured: the closing rule labelled
+version: 2.1.332
+source: capture
+size: 80x48
+note: Captured from Claude Code 2.1.332 in an 80x48 Neovim terminal, with 45 typed lines (the first `❯` + no-break space, the rest indented), cut to the box and the line above.
+note: The cursor on the first line: the closing rule is labelled.
+ready: true
+input: 3-21
+screen:
+|
+|────────────────────────────────────────────────────────────────────────────────
+|❯ line 1 x ❯ y
+|  line 2 x ❯ y
+|  line 3 x ❯ y
+|  line 4 x ❯ y
+|  line 5 x ❯ y
+|  line 6 x ❯ y
+|  line 7 x ❯ y
+|  line 8 x ❯ y
+|  line 9 x ❯ y
+|  line 10 x ❯ y
+|  line 11 x ❯ y
+|  line 12 x ❯ y
+|  line 13 x ❯ y
+|  line 14 x ❯ y
+|  line 15 x ❯ y
+|  line 16 x ❯ y
+|  line 17 x ❯ y
+|  line 18 x ❯ y
+|  line 19 x ❯ y
+|─── ↓ 27 more ──────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

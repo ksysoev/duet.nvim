@@ -1,0 +1,12 @@
+name: a multi-line slash command with a ❯ on a later line and its menu open
+version: 2.1.330
+source: variant
+ready: true
+input: 2-3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /clear
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ❯ /clear   Start a new session
+|    /compact   Free up context

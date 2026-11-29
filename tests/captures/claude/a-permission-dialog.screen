@@ -1,0 +1,22 @@
+name: a permission dialog
+version: 2.1.330
+source: capture
+note: Captured from Claude Code 2.1.330 in an 80-column Neovim terminal, run with `--permission-mode manual` (cut short and without its blank lines).
+ready: false
+reason: no input box on screen: no rule as wide as the one at line 4 above it
+screen:
+|❯ Use the Bash tool to run exactly: touch created.txt
+|⏺ Bash(touch created.txt)
+|  ⎿  Waiting…
+|────────────────────────────────────────────────────────────────────────────────
+| Bash command
+| Create empty file created.txt
+|╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+| touch created.txt
+|╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+| Do you want to proceed?
+| ❯ 1. Yes
+|   2. Yes, and always allow access to
+|   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+|   4. No
+| Esc to cancel · Tab to amend

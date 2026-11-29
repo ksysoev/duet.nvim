@@ -67,6 +67,7 @@ lua/duet/
   util.lua  log.lua        -- notify, paths, git root; file logger
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
+  agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, toggle, layouts)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
   send.lua                 -- bracketed paste, submit, readiness

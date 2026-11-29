@@ -1,0 +1,14 @@
+name: busy with a reply: the input box stays
+version: 2.1.330
+source: capture
+note: Captured from Claude Code 2.1.330 in an 80-column Neovim terminal, run with `--permission-mode manual` (cut short and without its blank lines).
+ready: true
+input: 5
+screen:
+|❯ Line one of a test message.
+|  Line two.
+|· Wrangling…
+|────────────────────────────────────────────────────────────────────────────────
+|❯
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏸ manual mode on · esc to interrupt

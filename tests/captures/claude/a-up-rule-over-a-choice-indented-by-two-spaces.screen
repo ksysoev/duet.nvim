@@ -1,0 +1,10 @@
+name: a ↑ rule over a choice indented by two spaces
+version: 2.1.332
+source: variant
+ready: false
+reason: no input box on screen: choice row at line 2
+screen:
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────
+|  ❯ 1. Yes
+|    2. No
+|────────────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,12 @@
+name: a multi-line input with a ❯ on a later line and a status line
+version: 2.1.330
+source: variant
+ready: true
+input: 2-3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  [Opus] ~/dev/duet main
+|  ⏵⏵ auto mode on

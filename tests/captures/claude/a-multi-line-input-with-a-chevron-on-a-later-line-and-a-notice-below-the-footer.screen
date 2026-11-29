@@ -1,0 +1,13 @@
+name: a multi-line input with a ❯ on a later line and a notice below the footer
+version: 2.1.330
+source: variant
+ready: true
+input: 2-3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)
+|                                                                      ctrl+y to paste deleted text
+|

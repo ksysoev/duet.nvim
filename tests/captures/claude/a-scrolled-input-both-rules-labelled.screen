@@ -1,0 +1,11 @@
+name: a scrolled input: both rules labelled
+version: 2.1.332
+source: variant
+ready: true
+input: 2-3
+screen:
+|─── ↑ 12 more ──────────────────────────────────────────────────────────────────
+|  line 13
+|  line 14
+|─── ↓ 25 more ──────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

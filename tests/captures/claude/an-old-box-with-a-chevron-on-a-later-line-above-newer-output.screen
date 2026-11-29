@@ -1,0 +1,14 @@
+name: an old box with a ❯ on a later line above newer output
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 5 under the top rule is not a prompt row
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|⏺ Bash(x)
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+| Do you want to proceed?
+| Yes / No

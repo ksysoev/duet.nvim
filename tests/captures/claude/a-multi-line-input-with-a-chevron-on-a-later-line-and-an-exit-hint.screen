@@ -1,0 +1,11 @@
+name: a multi-line input with a ❯ on a later line and an exit hint
+version: 2.1.330
+source: variant
+ready: true
+input: 2-3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  Press Ctrl-C again to exit
