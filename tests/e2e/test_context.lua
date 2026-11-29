@@ -86,6 +86,17 @@ local function expect_nothing_sent(child)
   eq(e.record(child), "")
 end
 
+---Check that the agent read `text` as a paste with no Enter after it: one more paste is
+---sent (`:Duet! send x`), and sends go in order, each once the one before is done, so an
+---Enter of the first would come before the second paste.
+---@param child table
+---@param text string
+local function expect_pasted_only(child, text)
+  e.cmd(child, "Duet! send x")
+  expect_record(child, pasted(text) .. pasted("x"))
+  eq(vim.tbl_contains(e.events(child), "submit"), false)
+end
+
 ---Set diagnostics on a file buffer of the project (loaded first), as an LSP would.
 ---@param child table
 ---@param rel string
@@ -165,11 +176,16 @@ local PLACEHOLDERS = {
     return "Duet prompt Look at {quickfix}", lines({ "Look at", "b.lua:4:3: second", "a.lua:2:1: first" })
   end,
   buffers = function(child)
+    -- b.lua gets the lower buffer number, so the order is not alphabetical; a scratch
+    -- buffer is listed but holds no file.
+    e.write_file(child, "a.lua", e.numbered(5))
     e.write_file(child, "b.lua", e.numbered(5))
-    edit(child)
     e.cmd(child, "edit b.lua")
+    e.cmd(child, "enew")
+    e.cmd(child, "setlocal buftype=nofile")
+    e.cmd(child, "file notes")
     e.cmd(child, "edit a.lua")
-    return "Duet prompt Look at {buffers}", lines({ "Look at", "a.lua", "b.lua" })
+    return "Duet prompt Look at {buffers}", lines({ "Look at", "b.lua", "a.lua" })
   end,
 }
 
@@ -230,8 +246,7 @@ end
 cmd_prompt["with a bang, pastes the text without Enter"] = function()
   prompt(prompt_child, "Duet! prompt hello", "<CR>", "duet> hello")
   e.wait_for_terminal(prompt_child, "fake> hello")
-  expect_record(prompt_child, pasted("hello"))
-  eq(vim.tbl_contains(e.events(prompt_child), "submit"), false)
+  expect_pasted_only(prompt_child, "hello")
   eq(e.notes(prompt_child), {})
 end
 
@@ -306,8 +321,7 @@ ask["with a bang, pastes the template without Enter"] = function()
   edit(ask_child)
   e.cmd(ask_child, "Duet! ask review")
   e.wait_for_terminal(ask_child, "fake> Review a.lua")
-  expect_record(ask_child, pasted("Review a.lua"))
-  eq(vim.tbl_contains(e.events(ask_child), "submit"), false)
+  expect_pasted_only(ask_child, "Review a.lua")
   eq(e.notes(ask_child), {})
 end
 
@@ -392,7 +406,15 @@ local from_terminal, terminal_child = e.new_set()
 T["from the agent terminal"] = from_terminal
 
 from_terminal["a prompt uses the code window's file and no range"] = function()
-  edit(terminal_child)
+  -- Two code windows: b.lua above, a.lua below. The agent is opened from a.lua, which is
+  -- neither the first window nor the one used before it.
+  e.write_file(terminal_child, "a.lua", e.numbered(20))
+  e.write_file(terminal_child, "b.lua", e.numbered(20))
+  e.cmd(terminal_child, "edit b.lua")
+  e.cmd(terminal_child, "belowright split a.lua")
+  e.cmd(terminal_child, "wincmd k")
+  e.type(terminal_child, "2G")
+  e.cmd(terminal_child, "wincmd j")
   e.type(terminal_child, "4G")
   e.cmd(terminal_child, "Duet")
   e.wait_for_event(terminal_child, "ready")
@@ -475,8 +497,9 @@ registered["renders through :Duet prompt; once unregistered, stays as typed"] = 
 
   registered_child.lua([[require("duet.context").unregister("branch")]])
   e.wait_for_mode(registered_child, "n")
-  prompt(registered_child, "Duet prompt On {branch}", "<CR>", "duet> On {branch}")
-  expect_sent(registered_child, sent("On main") .. sent("On {branch}"), 2)
+  -- Another text than the first prompt's, whose row may still be on the screen.
+  prompt(registered_child, "Duet prompt Now on {branch}", "<CR>", "duet> Now on {branch}")
+  expect_sent(registered_child, sent("On main") .. sent("Now on {branch}"), 2)
   eq(e.notes(registered_child), {})
 end
 
@@ -528,6 +551,7 @@ cap["a longer list is cut with '… and N more'"] = function(name)
   local want = vim.list_slice(items, 1, max)
   want[#want + 1] = ("… and %d more"):format(COUNT - max)
   expect_record(cap_child, pasted(lines(want)))
+  expect_pasted_only(cap_child, lines(want))
   eq(e.notes(cap_child), {})
 end
 
