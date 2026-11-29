@@ -96,8 +96,58 @@ function M.is_code(buf)
   return terminal == nil or terminal.session_of(buf) == nil
 end
 
----The window that shows code: the current one when it does, else the previous window,
----else the first non-floating window showing code in the tab, else the current one.
+-- The last window that showed code in each tab, by tabpage handle: see track_code_windows().
+---@type table<integer, integer>
+local last_code = {}
+
+---Remember the current window as its tab's last code window, when it shows code and does
+---not float.
+local function record_code_window()
+  local win = vim.api.nvim_get_current_win()
+  if not M.is_float(win) and M.is_code(vim.api.nvim_win_get_buf(win)) then
+    last_code[vim.api.nvim_get_current_tabpage()] = win
+  end
+end
+
+---Track the last window that showed code in each tab, which code_window() prefers to the
+---previous window: a window entered between the code window and the agent's terminal
+---(help, quickfix, a file explorer) does not hide it. The autocommands go in `group`; the
+---current window is recorded at once.
+---@param group integer augroup id
+function M.track_code_windows(group)
+  vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
+    group = group,
+    desc = "duet: remember the tab's last code window",
+    callback = record_code_window,
+  })
+  vim.api.nvim_create_autocmd("TabClosed", {
+    group = group,
+    desc = "duet: forget a closed tab's last code window",
+    callback = function()
+      for tab in pairs(last_code) do
+        if not vim.api.nvim_tabpage_is_valid(tab) then
+          last_code[tab] = nil
+        end
+      end
+    end,
+  })
+  record_code_window()
+end
+
+---The current tab's last code window, as track_code_windows() recorded it, or nil: none
+---recorded, or it is closed. It may show something else by now.
+---@return integer|nil win
+function M.last_code_window()
+  local win = last_code[vim.api.nvim_get_current_tabpage()]
+  if win and vim.api.nvim_win_is_valid(win) then
+    return win
+  end
+  return nil
+end
+
+---The window that shows code: the current one when it does, else the tab's last code
+---window (see track_code_windows()) if it still does, else the previous window, else the
+---first non-floating window showing code in the tab, else the current one.
 ---@param accept? fun(win: integer): boolean skips a window that shows code but fails
 ---this, e.g. one a file cannot be opened in
 ---@return integer win
@@ -110,7 +160,7 @@ function M.code_window(accept)
   if usable(win) then
     return win, true
   end
-  local candidates = { vim.fn.win_getid(vim.fn.winnr("#")) }
+  local candidates = { M.last_code_window() or 0, vim.fn.win_getid(vim.fn.winnr("#")) }
   vim.list_extend(candidates, vim.api.nvim_tabpage_list_wins(0))
   for _, id in ipairs(candidates) do
     if id ~= 0 and vim.api.nvim_win_is_valid(id) and not M.is_float(id) and usable(id) then

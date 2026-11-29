@@ -227,6 +227,37 @@ function M.editor(opts)
   return { buf = buf, win = win, cursor = vim.api.nvim_win_get_cursor(win), range = range }
 end
 
+-- visualmode() values, and the kind of selection each made.
+local LAST_MODES = { v = "char", V = "line", ["\22"] = "block" }
+
+---The last selection made in `buf`, from its `'<` and `'>` marks and |visualmode()|, after
+---visual mode has ended (e.g. the user went on to the agent's terminal). nil when the buffer
+---has no such marks, or no selection was made in it yet. The selection may be old, and lines
+---deleted since are dropped (nil when none is left). The marks do not keep a `$`: a block
+---made with it ends at the end of its last line.
+---@param buf integer
+---@return duet.Range|nil
+function M.last_selection(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return nil
+  end
+  -- visualmode() is the buffer's own.
+  local mode = LAST_MODES[vim.api.nvim_buf_call(buf, vim.fn.visualmode)]
+  if not mode then
+    return nil
+  end
+  local first = vim.api.nvim_buf_get_mark(buf, "<")
+  local last = vim.api.nvim_buf_get_mark(buf, ">")
+  local count = vim.api.nvim_buf_line_count(buf)
+  if first[1] == 0 or last[1] == 0 or math.min(first[1], last[1]) > count then
+    return nil
+  end
+  -- Mark columns are 0-based; in line mode the end one is v:maxcol, put back on the line.
+  local a = on_line(buf, { 0, math.min(first[1], count), first[2] + 1 })
+  local b = on_line(buf, { 0, math.min(last[1], count), last[2] + 1 })
+  return region(a, b, mode)
+end
+
 ---The root of the session the text will go to, as send() picks it, or the root a session
 ---started for the send would get; and that session.
 ---@param name? string agent name (default: the current session's agent)

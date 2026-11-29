@@ -133,6 +133,7 @@ local function ensure_autocmds()
     end,
   })
   layout.autocmds(augroup)
+  require("duet.util").track_code_windows(augroup)
 end
 
 ---Close `win`, a hidden start float, without autocmds, if it is still open.
