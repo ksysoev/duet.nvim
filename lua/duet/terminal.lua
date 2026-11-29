@@ -576,10 +576,14 @@ end
 ---effect only once the command that asked for it ends, in whichever window is current then:
 ---a wipe or hide of the terminal in the same command would leave the editor in Insert mode
 ---in another buffer (#168). So the request is remembered, and taken back if the terminal is
----left before it lands (see setup_buffer()).
+---left before it lands (see setup_buffer()). Not when Insert or Terminal mode is already on:
+---then the mode is the user's, not duet's to take back, and no TermEnter would clear it.
 ---@param self duet.Session
 local function start_insert(self)
-  self.insert_pending = true
+  local mode = vim.api.nvim_get_mode().mode
+  if not (mode:match("^[iRt]") or mode:match("^ni")) then
+    self.insert_pending = true
+  end
   vim.cmd.startinsert()
 end
 
