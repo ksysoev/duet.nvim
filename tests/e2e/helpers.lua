@@ -941,6 +941,201 @@ function E.setup_terminal(child, terminal)
   E.setup(child, { terminal = terminal })
 end
 
+---The bridge's script, absolute.
+E.BRIDGE = vim.fn.fnamemodify("bridge/mcp.lua", ":p")
+
+---@type duet.e2e.Bridge[]
+local bridges = {}
+
+---@class duet.e2e.BridgeOpts
+---@field address? string the editor's socket, `NVIM` (default the child's `v:servername`)
+---@field session? string `DUET_SESSION` (default "test-session")
+---@field env? table<string, string> more environment, over the rest (`NVIM = ""` unsets it in effect)
+
+---@class duet.e2e.Bridge            -- a bridge process (bridge/mcp.lua) the case talks MCP to
+---@field proc vim.SystemObj
+---@field lines string[]             -- every line it wrote to stdout
+---@field messages table[]           -- those lines decoded; a line that is not JSON is `{ raw = line }`
+---@field stderr string
+---@field code? integer              -- its exit code, once it exited
+---@field exited_at? number          -- when it exited, `vim.uv.hrtime()`
+local Bridge = {}
+Bridge.__index = Bridge
+
+---Start the bridge, `nvim -l bridge/mcp.lua`, with the child (or `opts.address`) as its editor,
+---as an agent does. The case talks to it on its stdin and stdout; `E.new_set` kills it after the
+---case if it still runs. Its log goes to the child's duet.log (same XDG dirs), so a failed
+---case's artifacts have it.
+---@param child? table the editor; may be nil with `opts.address`
+---@param opts? duet.e2e.BridgeOpts
+---@return duet.e2e.Bridge
+function E.start_bridge(child, opts)
+  opts = opts or {}
+  local address = opts.address or child.lua_get("vim.v.servername")
+  local dir = child and child.home or h.short_tmp_dir()
+  local env = vim.tbl_extend("force", h.isolated_env(dir), {
+    DUET_LOG_LEVEL = "debug",
+    NVIM = address,
+    DUET_SESSION = opts.session or "test-session",
+  }, opts.env or {})
+  local bridge = setmetatable({ lines = {}, messages = {}, stderr = "" }, Bridge)
+  local pending = ""
+  bridge.proc = vim.system({ vim.v.progpath, "-l", E.BRIDGE }, {
+    stdin = true,
+    env = env,
+    stdout = function(_, data)
+      local function add(line)
+        table.insert(bridge.lines, line)
+        local ok, msg = pcall(vim.json.decode, line)
+        table.insert(bridge.messages, ok and type(msg) == "table" and msg or { raw = line })
+      end
+      if data == nil then
+        -- EOF: output without a newline is a line too, for `assert_clean`.
+        if pending ~= "" then
+          add(pending)
+          pending = ""
+        end
+        return
+      end
+      pending = pending .. data
+      while pending:find("\n", 1, true) do
+        local line, rest = pending:match("^([^\n]*)\n(.*)$")
+        pending = rest
+        add(line)
+      end
+    end,
+    stderr = function(_, data)
+      bridge.stderr = bridge.stderr .. (data or "")
+    end,
+  }, function(result)
+    bridge.exited_at = vim.uv.hrtime()
+    bridge.code = result.code
+  end)
+  table.insert(bridges, bridge)
+  return bridge
+end
+
+---Kill every bridge still running (`E.new_set` does after each case).
+function E.stop_bridges()
+  for _, bridge in ipairs(bridges) do
+    bridge:kill()
+  end
+  bridges = {}
+end
+
+---Write `msg` to the bridge's stdin as one line of JSON.
+---@param msg table
+function Bridge:send(msg)
+  self.proc:write(vim.json.encode(msg) .. "\n")
+end
+
+---Send a JSON-RPC request.
+---@param id string|number
+---@param method string
+---@param params? table
+function Bridge:request(id, method, params)
+  self:send({ jsonrpc = "2.0", id = id, method = method, params = params })
+end
+
+---Send a JSON-RPC notification.
+---@param method string
+---@param params? table
+function Bridge:notify(method, params)
+  self:send({ jsonrpc = "2.0", method = method, params = params })
+end
+
+---The responses so far, in the order they came.
+---@return table[]
+function Bridge:responses()
+  return vim.deepcopy(self.messages)
+end
+
+---The response with `id`, or nil.
+---@param id string|number
+---@return table|nil
+function Bridge:response(id)
+  for _, msg in ipairs(self.messages) do
+    if msg.id == id then
+      return msg
+    end
+  end
+  return nil
+end
+
+---Wait for the response with `id` and return it. Fails the case with what came if it doesn't.
+---@param id string|number
+---@param ms? integer default `E.TIMEOUT`, scaled
+---@return table response
+function Bridge:wait_response(id, ms)
+  poll(function()
+    return self:response(id) ~= nil or self.code ~= nil
+  end, ms)
+  local response = self:response(id)
+  if not response then
+    error(
+      ("no response %s from the bridge (exit %s); stdout:\n%s\nstderr:\n%s"):format(
+        vim.inspect(id),
+        tostring(self.code),
+        table.concat(self.lines, "\n"),
+        self.stderr
+      ),
+      2
+    )
+  end
+  return response
+end
+
+---Send `initialize` (id "init") and `notifications/initialized`, as an MCP client starts, and
+---return the result.
+---@return table result
+function Bridge:initialize()
+  local params = {
+    protocolVersion = "2025-06-18",
+    capabilities = vim.empty_dict(),
+    clientInfo = { name = "duet-test", version = "0" },
+  }
+  self:request("init", "initialize", params)
+  local response = self:wait_response("init")
+  self:notify("notifications/initialized")
+  return response.result
+end
+
+---Wait until the bridge exits and return its exit code. Fails the case if it doesn't.
+---@param ms? integer default `E.TIMEOUT`, scaled
+---@return integer code
+function Bridge:wait_exit(ms)
+  if not poll(function()
+    return self.code ~= nil
+  end, ms) then
+    error("the bridge did not exit; stderr:\n" .. self.stderr, 2)
+  end
+  return self.code
+end
+
+---Close the bridge's stdin, as an agent that exits does.
+function Bridge:close_stdin()
+  self.proc:write(nil)
+end
+
+---Kill the bridge if it still runs.
+---@param signal? string default "sigkill"
+function Bridge:kill(signal)
+  if self.code == nil and not self.proc:is_closing() then
+    pcall(self.proc.kill, self.proc, signal or "sigkill")
+  end
+end
+
+---Fail the case unless every line the bridge wrote to stdout is a JSON-RPC 2.0 message: stdout
+---carries the protocol only.
+function Bridge:assert_clean()
+  for i, line in ipairs(self.lines) do
+    local msg = self.messages[i]
+    if msg.raw ~= nil or msg.jsonrpc ~= "2.0" then
+      error(("bridge stdout line %d is not JSON-RPC: %s"):format(i, line), 2)
+    end
+  end
+end
+
 ---A directory name for the case: its description, with anything but letters, digits, `.`,
 ---`_` and `-` replaced.
 ---@param case table MiniTest case
@@ -1070,8 +1265,8 @@ end
 ---@field hooks? table more hooks, run after the e2e ones (pre) or before them (post)
 
 ---A MiniTest set for e2e cases, and its child. Before each case the child is started fresh
----(`E.start`); after a case that failed, its artifacts are dumped (`E.dump`), then the child
----is stopped.
+---(`E.start`); after a case that failed, its artifacts are dumped (`E.dump`), then the bridges
+---of `E.start_bridge` still running are killed and the child is stopped.
 ---@param opts? duet.e2e.SetOpts
 ---@return table set, table child
 function E.new_set(opts)
@@ -1111,6 +1306,7 @@ function E.new_set(opts)
             MiniTest.add_note("e2e: cannot dump the artifacts: " .. tostring(err))
           end
         end
+        E.stop_bridges()
         child.stop()
         if not ok then
           error(hook_err, 0)
