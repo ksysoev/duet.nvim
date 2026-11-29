@@ -1223,8 +1223,10 @@ end
 
 ---The agent's state on its terminal's screen, in one read: one snapshot of the screen (its
 ---height read once, see duet.terminal.screen) and one adapter call (`read_screen`, or the
----deprecated `is_ready` and `read_input`, see duet.agents.read_screen). Records whether the
----agent has been ready, and why it is not, for the log (see Session:when_ready).
+---deprecated `is_ready` and `read_input`, see duet.agents.read_screen). An adapter with none
+---of them can't tell anything from the screen: the agent is ready whenever it runs, and the
+---screen is not read. Records whether the agent has been ready, and why it is not, for the
+---log (see Session:when_ready).
 ---`state.input_err` is set when the deprecated `read_input` failed (`state.input` is nil).
 ---@return duet.ScreenState|nil state
 ---@return string|nil err the agent is gone, or the adapter's read_screen or is_ready failed
@@ -1233,8 +1235,14 @@ function Session:read()
   if err then
     return nil, err
   end
+  local agent = self.agent
+  if not (agent.read_screen or agent.is_ready or agent.read_input) then
+    self.seen_ready = true
+    self.last_reason = nil
+    return { ready = true }
+  end
   local snapshot = require("duet.terminal.screen").snapshot(self)
-  local state, read_err, input_err = require("duet.agents").read_screen(self.agent, snapshot.lines)
+  local state, read_err, input_err = require("duet.agents").read_screen(agent, snapshot.lines)
   self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }
   if not state then
     return nil, "terminal: " .. read_err
@@ -1279,17 +1287,24 @@ function Session:input()
   return state.input
 end
 
----Call `check` now and then every few milliseconds, without blocking, until it returns
----true or an error, then call `cb` with that error. After `timeout_ms`, `cb` gets
----`timed_out = true` instead.
+---@class duet.PollOpts
+---@field later? boolean make the first check after one interval, not at once: the caller
+---  has just read the screen in this event loop turn, so it would only read it again
+
+---Call `check` now (or with `opts.later`, after one interval) and then every few
+---milliseconds, without blocking, until it returns true or an error, then call `cb` with
+---that error. After `timeout_ms`, `cb` gets `timed_out = true` instead.
 ---@param timeout_ms integer
 ---@param check fun(): boolean|nil, string|nil
 ---@param cb fun(err?: string, timed_out?: boolean)
-function Session:poll(timeout_ms, check, cb)
-  local passed, err = check()
-  if passed or err then
-    cb(err)
-    return
+---@param opts? duet.PollOpts
+function Session:poll(timeout_ms, check, cb, opts)
+  if not (opts and opts.later) then
+    local passed, err = check()
+    if passed or err then
+      cb(err)
+      return
+    end
   end
   local timer, timer_err = vim.uv.new_timer()
   if not timer then
@@ -1324,15 +1339,20 @@ function Session:poll(timeout_ms, check, cb)
   )
 end
 
----Call `cb` once the agent's TUI accepts input (see Session:is_ready). Polls without
----blocking; `cb` gets an error after `timeout_ms` (with `timed_out` set), or if the job
----exits or is stopped first. On a timeout, the log gets (at debug level) why the adapter
----last said it was not ready, and the size of the screen it read.
+---Call `cb` once the agent's TUI accepts input (see Session:read), with the read that found
+---it ready, so the caller need not read the screen again. Polls without blocking (`opts` as
+---for Session:poll); `cb` gets an error after `timeout_ms` (with `timed_out` set), or if
+---the job exits or is stopped first. On a timeout, the log gets (at debug level) why the
+---adapter last said it was not ready, and the size of the screen it read.
 ---@param timeout_ms integer
----@param cb fun(err?: string, timed_out?: boolean)
-function Session:when_ready(timeout_ms, cb)
+---@param cb fun(err?: string, timed_out?: boolean, state?: duet.ScreenState)
+---@param opts? duet.PollOpts
+function Session:when_ready(timeout_ms, cb, opts)
+  local last
   self:poll(timeout_ms, function()
-    return self:is_ready()
+    local state, err = self:read()
+    last = state
+    return state and state.ready, err
   end, function(err, timed_out)
     if timed_out then
       local screen = self.last_screen or { rows = 0, lines = 0 }
@@ -1349,8 +1369,8 @@ function Session:when_ready(timeout_ms, cb)
         timeout_ms
       )
     end
-    cb(err, timed_out)
-  end)
+    cb(err, timed_out, not err and last or nil)
+  end, opts)
 end
 
 ---Show the session in the current tab, hiding any other duet session there. Focus does not move.

@@ -201,11 +201,14 @@ local function process(session)
     return
   end
 
-  ---Finish the item and go on with the next one.
+  ---Finish the item and go on with the next one, on the next loop turn: this one may have
+  ---read the screen already.
   local function done()
     table.remove(queue, 1)
     finish({ item })
-    process(session)
+    vim.schedule(function()
+      process(session)
+    end)
   end
 
   -- Drop everything queued for the session: later text must not arrive without the
@@ -217,7 +220,7 @@ local function process(session)
   end
 
   ---Write the item, once the agent is ready for input.
-  ---@param ready_state? duet.ScreenState the read that found it ready, if it was this tick's
+  ---@param ready_state duet.ScreenState the read that found it ready, in this loop turn
   local function deliver(ready_state)
     local writes = M.writes(item.text)
     require("duet.log").debug("session %s: sending %d bytes in %d writes", session.id, #item.text, #writes)
@@ -226,8 +229,9 @@ local function process(session)
     local reading = require("duet.agents").reads_input(session.agent)
     local probe = M.probe(item.text)
     ---The input box in a read of the screen (see Session:read), or nil. A read that fails,
-    ---or a ready screen with no input box (the adapter doesn't read it), turns the waits off
-    ---for this item: the send goes on as for an adapter that can't read the box.
+    ---or a ready screen with no input box from a `read_screen` adapter (it doesn't read the
+    ---box), turns the waits off for this item: the send goes on as for an adapter that can't
+    ---read the box. A deprecated `read_input` that finds no box keeps the waits on.
     ---@param state duet.ScreenState|nil
     ---@param read_err? string
     ---@return string|nil
@@ -242,7 +246,7 @@ local function process(session)
           require("duet.log").warn("session %s: %s: not waiting for the input box", session.id, input_err)
         end
         return nil
-      elseif state and state.ready and state.input == nil then
+      elseif state and state.ready and state.input == nil and session.agent.read_screen then
         reading = false
         require("duet.log").debug("session %s: no input box on the ready screen: not waiting for it", session.id)
       end
@@ -261,16 +265,12 @@ local function process(session)
       return box ~= nil and box ~= from and (not probe or shows(box, probe))
     end
     -- The read that found the agent ready shows the box as it is now: no need to read again.
-    local before
-    if ready_state then
-      before = box_of(ready_state)
-    else
-      before = input()
-    end
+    local before = box_of(ready_state)
     local i = 0
     ---@param seen boolean the paste showed in the box
-    local function press_enter(seen)
-      local shown = input()
+    ---@param state duet.ScreenState the grace poll's last read, in this loop turn
+    local function press_enter(seen, state)
+      local shown = box_of(state)
       local ok, err = write(session, M.SUBMIT)
       if not ok then
         fail(err)
@@ -290,6 +290,7 @@ local function process(session)
       -- would land in the text being submitted (Claude Code submits a slash command after
       -- a moment, more so while it starts).
       local shown_size = #M.compact(shown or "")
+      -- From the next check on: the agent can't have drawn anything since `shown` was read.
       session:poll(M.SUBMIT_SETTLE_MS, function()
         local box = input()
         if not reading then
@@ -307,7 +308,7 @@ local function process(session)
           require("duet.log").debug("session %s: the input did not change after Enter", session.id)
         end
         done()
-      end)
+      end, { later = true })
     end
     local function submit()
       -- Wait until the agent shows the paste in its input: Enter before it has taken the
@@ -316,9 +317,12 @@ local function process(session)
       -- Leave the text in its input instead, and drop the sends queued after it, which
       -- would be pasted after it and submitted with it.
       local seen = false
+      -- The last check's read, made in the loop turn the poll ends in: what Enter goes by.
+      local last
       session:poll(M.SUBMIT_GRACE_MS, function()
         -- One read of the screen gives both whether the agent is ready and its input box.
         local state, check_err = session:read()
+        last = state
         if not state then
           return nil, check_err
         elseif not state.ready then
@@ -332,11 +336,7 @@ local function process(session)
           fail(poll_err)
           return
         elseif timed_out then
-          local ready, check_err = session:is_ready()
-          if check_err then
-            fail(check_err)
-            return
-          elseif not ready then
+          if not last.ready then
             reveal(session)
             fail(("send: %s is asking something: the text was pasted but not submitted"):format(session.agent.name))
             return
@@ -345,7 +345,7 @@ local function process(session)
           -- whose input duet can't read.
           require("duet.log").debug("session %s: the paste did not show in the input", session.id)
         end
-        press_enter(seen)
+        press_enter(seen, last)
       end)
     end
     local function write_next()
@@ -379,13 +379,13 @@ local function process(session)
     return
   end
   reveal(session)
-  session:when_ready(require("duet.config").get().send.ready_timeout_ms, function(ready_err)
+  session:when_ready(require("duet.config").get().send.ready_timeout_ms, function(ready_err, _, ready_state)
     if ready_err then
       fail(ready_err)
       return
     end
-    deliver()
-  end)
+    deliver(ready_state)
+  end, { later = true })
 end
 
 ---Send text to the agent as one paste, and submit it. Returns once the text is queued;

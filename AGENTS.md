@@ -143,9 +143,11 @@ defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`
 **Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()`, which
-wraps the deprecated `is_ready`/`read_input` for old adapters. `is_ready()` and `input()` are one read each;
-`when_ready(ms, cb)` polls `is_ready()` and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb)` checks
-every 50 ms. Each check should read the screen once: `send.lua` takes readiness and the box from the same `read()`.
+wraps the deprecated `is_ready`/`read_input` for old adapters (an adapter with none of them is ready and its screen
+is not read). `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
+ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
+the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send.lua` takes
+readiness and the box from the same `read()`, reuses the read a poll ended on, and starts the next item on a new turn.
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
 resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_cancel(fn)`. The bridge calls

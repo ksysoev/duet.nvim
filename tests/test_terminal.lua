@@ -1224,6 +1224,33 @@ T["readiness"]["read() reports a bad adapter"]["%s"] = function(_, method, want)
   eq({ got[1], got[2]:match("^terminal: " .. want) ~= nil }, { vim.NIL, true })
 end
 
+T["readiness"]["read() doesn't read the screen of an adapter without screen methods"] = function()
+  ready_agent("return {}")
+  eq(child.lua_get("{ s:read(), s:is_ready(), s:input(), _G.ttys }"), { { ready = true }, true, vim.NIL, 0 })
+end
+
+T["readiness"]["when_ready gives the ready read, and with later checks after an interval"] = function()
+  ready_agent([[
+    _G.calls = 0
+    return {
+      read_screen = function()
+        _G.calls = _G.calls + 1
+        return { ready = true, input = "> box" }
+      end,
+    }
+  ]])
+  child.lua([[
+    _G.result = nil
+    s:when_ready(1000, function(err, timed_out, state) _G.result = { err or false, timed_out or false, state } end, { later = true })
+    _G.calls_at_return = _G.calls
+  ]])
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(
+    child.lua_get("{ _G.calls_at_return, _G.calls, _G.result }"),
+    { 0, 1, { false, false, { ready = true, input = "> box" } } }
+  )
+end
+
 T["readiness"]["a legacy read_input that fails leaves the state"] = function()
   ready_agent([[
     return {

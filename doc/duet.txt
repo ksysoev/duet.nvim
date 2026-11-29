@@ -676,14 +676,16 @@ session:read()
     failed. An adapter without any of them is ready whenever the agent runs.
 
                                                      *duet-session-when_ready*
-session:when_ready({timeout_ms}, {cb})
-    Call {cb} once the agent accepts input, as |duet-session-read| tells.
-    Checked afresh every 50 ms, so a dialog the agent shows makes it wait.
-    {cb} gets an error message if the agent is not ready after
-    {timeout_ms} milliseconds, or exits or is stopped first. On a timeout,
-    the adapter's last `reason` is written to the log at debug level
-    (|duet-log|). `session:is_ready()` answers the same question now, in
-    one read.
+session:when_ready({timeout_ms}, {cb} [, {opts}])
+    Call {cb} once the agent accepts input, as |duet-session-read| tells,
+    with `nil, nil, state`: the read that found it ready, so you need not
+    read the screen again. Checked afresh every 50 ms, so a dialog the
+    agent shows makes it wait. {cb} gets an error message if the agent is
+    not ready after {timeout_ms} milliseconds (and `true`, timed out), or
+    exits or is stopped first. On a timeout, the adapter's last `reason` is
+    written to the log at debug level (|duet-log|). {opts} as for
+    |duet-session-poll|. `session:is_ready()` answers the same question
+    now, in one read.
 
                                                           *duet-session-input*
 session:input()
@@ -693,11 +695,13 @@ session:input()
     message if the agent is gone or the adapter failed.
 
                                                            *duet-session-poll*
-session:poll({timeout_ms}, {check}, {cb})
+session:poll({timeout_ms}, {check}, {cb} [, {opts}])
     Call {check} now and then every 50 ms, without blocking, until it
     returns `true` or `nil, err`, then call {cb} with that error (or none).
     After {timeout_ms} milliseconds, {cb} gets `nil, true` (timed out)
-    instead. |duet-session-when_ready| is built on it.
+    instead. With `{ later = true }` in {opts}, the first check comes after
+    50 ms instead of at once: for a caller that has just read the screen.
+    |duet-session-when_ready| is built on it.
 
 ==============================================================================
 10. SENDING TEXT                                                   *duet-send*

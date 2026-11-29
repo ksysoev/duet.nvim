@@ -526,29 +526,6 @@ S["goes on when the input does not change after Enter"] = function()
   eq(child.lua_get("_G.at[3] - _G.at[2] >= 300"), true)
 end
 
-S["sends without waiting when read_input fails"] = function(style)
-  fake()
-  with_read_input()
-  child.lua([[
-    _G.read_input = function() error("boom") end
-    _G.t0 = vim.uv.now()
-    _G.send("x")
-    _G.send("y")
-  ]])
-  if style == "read_screen" then
-    -- One method reads both: a read_screen that fails fails the send, as is_ready does.
-    local done = child.lua_get("_G.wait_done(2)")
-    eq({ #done, done[1]:find("fake read_screen failed: .*boom") ~= nil, done[2] == done[1] }, { 2, true, true })
-    eq(child.lua_get("#_G.writes"), 0)
-    return
-  end
-  eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
-  local want = P .. "x" .. E .. "\r" .. P .. "y" .. E .. "\r"
-  eq(wait_out(want), want)
-  -- Neither the grace time nor the settle time was waited out.
-  eq(child.lua_get("vim.uv.now() - _G.t0 < 1500"), true)
-end
-
 S["does not take a redraw for the paste"] = function()
   fake()
   with_read_input()
@@ -696,20 +673,6 @@ S["shows a hidden agent that is asking something"] = function()
   eq(wait_out(P .. "z" .. E .. "\r"), P .. "z" .. E .. "\r")
 end
 
-S["calls on_done after send() returns, even for an early error"] = function(style)
-  fake()
-  child.lua([[
-    _G.s = assert(require("duet.terminal").ensure())
-    _G.ready = function() error("boom") end
-    _G.r = _G.send("x")
-    _G.at_return = #_G.done
-  ]])
-  eq(child.lua_get("{ _G.r, _G.at_return }"), { true, 0 })
-  local done = child.lua_get("_G.wait_done(1)")
-  local method = style == "read_screen" and "read_screen" or "is_ready"
-  eq(done[1]:find(("fake %s failed: .*boom"):format(method)) ~= nil, true)
-end
-
 S["fails queued sends when the agent is stopped"] = function()
   fake()
   child.lua("_G.send('one')")
@@ -848,6 +811,93 @@ S["rejects a session that is not running"] = function()
   eq(child.lua_get("{ require('duet').send('x', { session = _G.s }) }"), { vim.NIL, "send: fake is not running" })
 end
 
+-- Cases whose assertions name the deprecated methods: the legacy style only.
+local L = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
+T["send() with is_ready and read_input"] = L
+
+L["sends without waiting when read_input fails"] = function()
+  fake()
+  with_read_input()
+  child.lua([[
+    _G.read_input = function() error("boom") end
+    _G.t0 = vim.uv.now()
+    _G.send("x")
+    _G.send("y")
+  ]])
+  eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
+  local want = P .. "x" .. E .. "\r" .. P .. "y" .. E .. "\r"
+  eq(wait_out(want), want)
+  -- Neither the grace time nor the settle time was waited out.
+  eq(child.lua_get("vim.uv.now() - _G.t0 < 1500"), true)
+end
+
+L["calls on_done after send() returns, even for an early error"] = function()
+  fake()
+  child.lua([[
+    _G.s = assert(require("duet.terminal").ensure())
+    _G.ready = function() error("boom") end
+    _G.r = _G.send("x")
+    _G.at_return = #_G.done
+  ]])
+  eq(child.lua_get("{ _G.r, _G.at_return }"), { true, 0 })
+  local done = child.lua_get("_G.wait_done(1)")
+  eq(done[1]:find("fake is_ready failed: .*boom") ~= nil, true)
+end
+
+L["waits for the paste when read_input finds no box at first"] = function()
+  fake()
+  with_read_input()
+  child.lua([[
+    -- Ready, but no input box until 300 ms after the paste; cleared again by Enter.
+    _G.box = nil
+    _G.read_input = function() return _G.box end
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      chan_send(chan, data)
+      if data == "\r" then
+        _G.box = "> "
+      else
+        vim.defer_fn(function() _G.box = "> x" end, 300)
+      end
+    end
+    _G.send("x")
+  ]])
+  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
+  -- Enter went in once the paste showed.
+  eq(child.lua_get("_G.seen[2]"), { "\r", "> x" })
+end
+
+-- The same cases with read_screen: one method reads both, so its failure fails the send.
+local RS =
+  MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop }, parametrize = { { "read_screen" } } })
+T["send() with read_screen"] = RS
+
+RS["fails the sends when read_screen fails"] = function()
+  fake()
+  with_read_input()
+  child.lua([[
+    _G.read_input = function() error("boom") end
+    _G.send("x")
+    _G.send("y")
+  ]])
+  local done = child.lua_get("_G.wait_done(2)")
+  eq({ #done, done[1]:find("fake read_screen failed: .*boom") ~= nil, done[2] == done[1] }, { 2, true, true })
+  eq(child.lua_get("#_G.writes"), 0)
+end
+
+RS["calls on_done after send() returns, even for a read_screen error"] = function()
+  fake()
+  child.lua([[
+    _G.s = assert(require("duet.terminal").ensure())
+    _G.ready = function() error("boom") end
+    _G.r = _G.send("x")
+    _G.at_return = #_G.done
+  ]])
+  eq(child.lua_get("{ _G.r, _G.at_return }"), { true, 0 })
+  local done = child.lua_get("_G.wait_done(1)")
+  eq(done[1]:find("fake read_screen failed: .*boom") ~= nil, true)
+end
+
 local R = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
 T["send() screen reads"] = R
 
@@ -879,13 +929,13 @@ R["read the screen once per poll tick, and once before the first write"] = funct
     _G.ticks = {}
     local Session = require("duet.terminal").Session
     local poll = Session.poll
-    Session.poll = function(self, ms, check, cb)
+    Session.poll = function(self, ms, check, cb, opts)
       return poll(self, ms, function()
         local tty, adapter = _G.counts.tty, _G.counts.adapter
         local passed, err = check()
         table.insert(_G.ticks, { _G.counts.tty - tty, _G.counts.adapter - adapter })
         return passed, err
-      end, cb)
+      end, cb, opts)
     end
     local chan_send = vim.api.nvim_chan_send
     vim.api.nvim_chan_send = function(chan, data)
@@ -910,6 +960,78 @@ R["read the screen once per poll tick, and once before the first write"] = funct
   eq(#ticks >= 3, true)
   for i, tick in ipairs(ticks) do
     eq({ i, tick }, { i, { 1, 1 } })
+  end
+end
+
+R["read the screen at most once per loop turn over whole sends"] = function()
+  fake()
+  child.lua([[
+    local base = require("duet.agents").get("fake")
+    -- The box shows a paste 100 ms after it is written (never, while _G.stuck), and is
+    -- cleared by Enter.
+    _G.box = "> "
+    _G.stuck = false
+    h.fake_agent({
+      cmd = base.cmd,
+      capabilities = base.capabilities,
+      launch = base.launch,
+      read_screen = function(self, lines)
+        return { ready = _G.ready(self, lines), input = _G.box }
+      end,
+    })
+    local send = require("duet.send")
+    send.SUBMIT_GRACE_MS, send.SUBMIT_SETTLE_MS = 300, 300
+    _G.s = assert(require("duet.terminal").ensure())
+    assert(vim.wait(3000, function() return _G.s:is_ready() end, 10))
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      if data == "\r" then
+        _G.box = "> "
+      elseif not _G.stuck then
+        -- A short text goes in one write: the paste markers around it.
+        vim.defer_fn(function() _G.box = "> " .. data:sub(#P + 1, -#E - 1) end, 100)
+      end
+      return chan_send(chan, data)
+    end
+    -- Screen reads and pty height reads per loop turn: a turn starts with the first read
+    -- after the last one ended, and ends when the callbacks queued before it have run.
+    _G.turns = {}
+    local turn
+    local function count(kind)
+      if not turn then
+        turn = { read = 0, tty = 0 }
+        table.insert(_G.turns, turn)
+        vim.schedule(function() turn = nil end)
+      end
+      turn[kind] = turn[kind] + 1
+    end
+    local Session = require("duet.terminal").Session
+    local read = Session.read
+    Session.read = function(self)
+      count("read")
+      return read(self)
+    end
+    local new_tty = vim.uv.new_tty
+    vim.uv.new_tty = function(...)
+      count("tty")
+      return new_tty(...)
+    end
+  ]])
+  -- Sends queued while a dialog is open, then one whose paste never shows (the grace time
+  -- runs out, Enter goes in anyway).
+  child.lua([[
+    _G.dialog = true
+    vim.defer_fn(function() _G.dialog = false end, 200)
+    _G.send("one")
+    _G.send("two")
+  ]])
+  eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
+  child.lua("_G.stuck = true; _G.send('three')")
+  eq(child.lua_get("_G.wait_done(3)"), { "ok", "ok", "ok" })
+  local turns = child.lua_get("_G.turns")
+  eq(#turns >= 10, true)
+  for i, turn in ipairs(turns) do
+    eq({ i, turn }, { i, { read = 1, tty = 1 } })
   end
 end
 
