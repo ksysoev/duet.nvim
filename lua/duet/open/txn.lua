@@ -14,6 +14,8 @@ local M = {}
 ---@field wins table<integer, duet.open.WinState> the tab's windows
 ---@field bufs table<integer, string> each buffer's name: the only snapshot of the buffer
 ---list in an open
+---@field sizes { win: integer, width: integer, height: integer }[] the size of each window
+---that is not a float, in the tab's order, put back after a failed split
 ---@field rolled_back boolean whether rollback() ran
 local Txn = {}
 Txn.__index = Txn
@@ -30,6 +32,49 @@ local function is_blank(buf)
     return true
   end
   return vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
+end
+
+---The size of each window in the tab that is not a float, in the tab's order.
+---@return { win: integer, width: integer, height: integer }[]
+local function split_sizes()
+  local sizes = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if not require("duet.util").is_float(win) then
+      local width, height = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
+      table.insert(sizes, { win = win, width = width, height = height })
+    end
+  end
+  return sizes
+end
+
+---Give the windows back the sizes in `sizes` (see split_sizes()) when the tab has the
+---same windows that are not floats (in any order). Closing the split an attempt made
+---gives its room to its neighbours, which a terminal split may be among, and 'equalalways'
+---may size the others again. Put back in the same event-loop turn as the attempt, the sizes
+---make no WinResized, so the terminal's layout takes nothing for a resize by hand. With
+---another window (an autocommand's sidebar) the layout is not the one captured: it is left
+---alone. Two passes, as winrestcmd() does: setting one size can change another's.
+---@param sizes { win: integer, width: integer, height: integer }[]
+local function restore_sizes(sizes)
+  local now = {}
+  for _, size in ipairs(split_sizes()) do
+    now[size.win] = true
+  end
+  for _, size in ipairs(sizes) do
+    if not now[size.win] then
+      return
+    end
+    now[size.win] = nil
+  end
+  if next(now) ~= nil then
+    return
+  end
+  for _ = 1, 2 do
+    for _, size in ipairs(sizes) do
+      pcall(vim.api.nvim_win_set_width, size.win, size.width)
+      pcall(vim.api.nvim_win_set_height, size.win, size.height)
+    end
+  end
 end
 
 ---Capture the tab's windows and the buffer list before opening `abs`.
@@ -53,6 +98,7 @@ function Txn.new(abs)
     cur = vim.api.nvim_get_current_win(),
     wins = wins,
     bufs = bufs,
+    sizes = split_sizes(),
     rolled_back = false,
   }, Txn)
 end
@@ -188,6 +234,12 @@ function Txn:rollback(opts)
   end
   if vim.api.nvim_win_is_valid(cur) then
     pcall(vim.api.nvim_set_current_win, cur)
+  end
+  -- After entering `cur`, which Neovim may enlarge ('winwidth'), and only after a split:
+  -- an attempt in a code window makes or closes no window, and a resize an autocommand
+  -- made then (a focus plugin's) is kept.
+  if opts.split or opts.split_failed then
+    restore_sizes(self.sizes)
   end
 end
 

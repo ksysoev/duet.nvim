@@ -24,7 +24,9 @@ local function start()
     _G.state = function()
       local function leaf(node)
         if node[1] == "leaf" then
-          return { node[2], rel(vim.api.nvim_win_get_buf(node[2])) }
+          local win = node[2]
+          local size = { vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win) }
+          return { win, rel(vim.api.nvim_win_get_buf(win)), size }
         end
         return { node[1], vim.tbl_map(leaf, node[2]) }
       end
@@ -159,6 +161,26 @@ local outcome_cases = {
       _G.scratch()
     ]],
     reason = "Keyboard interrupt",
+  },
+  {
+    -- The split is made from the current window, of fixed width as a terminal split is.
+    -- Closing it gives its room to the code window, not back to that one (#131): the
+    -- sizes are put back.
+    name = "failed: entering a split made from a window of fixed width",
+    -- The sizes of #131, where the code window's width came back 3 columns wider.
+    setup = [[
+      vim.o.columns = 120
+      vim.cmd.edit("b.lua")
+      vim.wo.winfixbuf = true
+      vim.cmd("rightbelow vnew")
+      _G.scratch()
+      vim.cmd("vertical resize 80")
+      vim.wo.winfixwidth = true
+      vim.api.nvim_create_autocmd("WinLeave", {
+        callback = function() error("boom") end,
+      })
+    ]],
+    reason = "boom",
   },
   {
     name = "left: in a split",
