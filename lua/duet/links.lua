@@ -79,18 +79,29 @@ local function term_width(buf)
   return width
 end
 
+---@class duet.links.Lookups what resolved_links() resolves with: one resolver, and memos
+---of what it and the file check gave by row (see duet.links.FindOpts)
+---@field resolve fun(path: string): string|nil
+---@field memo fun(key: string): duet.links.Memo
+
 ---Links that resolve in rows `first` to `last` of `buf`, including those that wrap into
 ---the range from the row above or out of it into the row below.
 ---@param buf integer
 ---@param first integer
 ---@param last integer
 ---@param cwd string
+---@param lookups? duet.links.Lookups default: a new resolver for `cwd`, asked afresh
 ---@return duet.Link[]
-local function resolved_links(buf, first, last, cwd)
+local function resolved_links(buf, first, last, cwd, lookups)
   local from = math.max(first - 1, 1)
   local to = math.min(last + 1, vim.api.nvim_buf_line_count(buf))
   local lines = vim.api.nvim_buf_get_lines(buf, from - 1, to, false)
-  local links = M.find(lines, { first = from, width = term_width(buf), resolve = M.resolver(cwd) })
+  local links = M.find(lines, {
+    first = from,
+    width = term_width(buf),
+    resolve = lookups and lookups.resolve or M.resolver(cwd),
+    memo = lookups and lookups.memo,
+  })
   return vim.tbl_filter(function(link)
     local tail = link.tail
     return (link.row >= first and link.row <= last) or (tail ~= nil and tail.row >= first and tail.row <= last)
@@ -320,7 +331,52 @@ end
 
 -- Highlighting ---------------------------------------------------------------
 
----Underline the links that resolve in every window showing `buf`.
+-- What highlight() looked up in each buffer while its root stays the same: the resolver
+-- (which keeps the git root it found), and by row text, the memos of the rows of the last
+-- pass (see duet.links.FindOpts). Forgotten when the buffer is unloaded.
+---@type table<integer, { cwd: string, resolve: fun(path: string): string|nil, rows: table<string, duet.links.Memo> }>
+local looked_up = {}
+
+---The lookups for a highlight() pass over `buf`, shared by its windows: a row whose text
+---the last pass saw too is not looked up again. Call `done` at the end of the pass, to keep
+---the rows of this pass only.
+---@param buf integer
+---@param cwd string
+---@return duet.links.Lookups lookups
+---@return fun() done
+local function pass_lookups(buf, cwd)
+  local state = looked_up[buf]
+  if not state then
+    vim.api.nvim_create_autocmd("BufUnload", {
+      buffer = buf,
+      once = true,
+      desc = "duet: forget the links looked up",
+      callback = function()
+        looked_up[buf] = nil
+      end,
+    })
+  end
+  if not state or state.cwd ~= cwd then
+    state = { cwd = cwd, resolve = M.resolver(cwd), rows = {} }
+    looked_up[buf] = state
+  end
+  local seen = {}
+  local lookups = {
+    resolve = state.resolve,
+    memo = function(key)
+      local memo = seen[key] or state.rows[key] or { paths = {}, files = {} }
+      seen[key] = memo
+      return memo
+    end,
+  }
+  return lookups, function()
+    state.rows = seen
+  end
+end
+
+---Underline the links that resolve in every window showing `buf`. A row whose text is
+---the same as in the last pass keeps what was looked up for it then: a file created since
+---is underlined once the row changes.
 ---@param buf integer
 function M.highlight(buf)
   if not vim.api.nvim_buf_is_valid(buf) then
@@ -328,8 +384,11 @@ function M.highlight(buf)
   end
   ensure_highlights()
   vim.api.nvim_buf_clear_namespace(buf, hl_ns, 0, -1)
+  local cwd = M.cwd(buf)
+  local lookups, done = pass_lookups(buf, cwd)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    for _, link in ipairs(M.visible(win)) do
+    local first, last = visible_rows(win)
+    for _, link in ipairs(resolved_links(buf, first, last, cwd, lookups)) do
       for _, part in ipairs({ link, link.tail }) do
         pcall(vim.api.nvim_buf_set_extmark, buf, hl_ns, part.row - 1, part.s - 1, {
           end_col = part.e,
@@ -338,6 +397,7 @@ function M.highlight(buf)
       end
     end
   end
+  done()
 end
 
 -- The buffers attach_highlighter() keeps underlined, until they are unloaded.

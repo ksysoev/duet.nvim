@@ -242,8 +242,10 @@ links ~
     highlight ~
         `boolean` (default: `false`)
         Underline the links in the visible part of the terminal that point
-        to existing files, with |hl-DuetLink|. Each update checks the
-        files on screen, so it is off by default. Read when a terminal
+        to existing files, with |hl-DuetLink|. It checks the files on
+        screen, so it is off by default. Each update checks only the rows
+        that changed since the last one: a file created after its row was
+        shown is underlined once that row changes. Read when a terminal
         starts.
                                                *duet-config-links-debounce_ms*
     debounce_ms ~

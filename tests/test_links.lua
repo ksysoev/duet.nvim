@@ -1500,6 +1500,47 @@ T["terminal"]["does not highlight by default"] = function()
   eq(count, 0)
 end
 
+T["terminal"]["a second highlight pass looks up nothing for unchanged rows"] = function()
+  local got = child.lua([[
+    local buf = vim.api.nvim_create_buf(false, true)
+    local lines = {}
+    for i = 1, 20 do
+      lines[i] = ("see a.lua:%d and nope%d.lua:1"):format(i, i)
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.api.nvim_set_current_buf(buf)
+    vim.cmd("vsplit") -- two windows show the rows
+    -- The root as a session gives it, without looking up the git root.
+    local root, cwd = vim.fn.getcwd(), L.cwd
+    L.cwd = function() return root end
+    local stat, n = vim.uv.fs_stat, 0
+    vim.uv.fs_stat = function(...)
+      n = n + 1
+      return stat(...)
+    end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function pass()
+      n = 0
+      L.highlight(buf)
+      return { stats = n, marks = #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}) }
+    end
+    local first, second = pass(), pass()
+    -- A row rewritten with a file created since is looked up again.
+    vim.fn.writefile({ "x" }, root .. "/new.lua")
+    vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "see new.lua:1" })
+    local changed = pass()
+    vim.uv.fs_stat, L.cwd = stat, cwd
+    return {
+      first = { first.stats > 0, first.marks },
+      second = second,
+      changed = { changed.stats > 0, changed.marks },
+      -- One mark per window.
+      new = #vim.api.nvim_buf_get_extmarks(buf, ns, { 0, 4 }, { 0, 4 }, { overlap = true }),
+    }
+  ]])
+  eq(got, { first = { true, 40 }, second = { stats = 0, marks = 40 }, changed = { true, 40 }, new = 2 })
+end
+
 T["terminal"]["attaching the highlighter twice leaves no timer once the buffer is wiped"] = function()
   local counts = child.lua([[
     local function timers()

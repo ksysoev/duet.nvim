@@ -15,6 +15,13 @@ local WRAP_SLACK = 1
 ---grep context lines (default: asks the filesystem)
 ---@field first? integer buffer row of `lines[1]` (default 1)
 ---@field width? integer the terminal's width in cells; without it, no lines are joined
+---@field memo? fun(key: string): duet.links.Memo where to keep what `resolve` and `is_file`
+---gave for the paths of a row, by the row's text (`key`; for a row joined with the next
+---one, both texts with a newline between them). Without it, one memo serves the call.
+
+---@class duet.links.Memo what `resolve` and `is_file` gave, by path and by absolute path
+---@field paths table<string, string|false>
+---@field files table<string, boolean>
 
 ---@param abs string
 ---@return boolean
@@ -70,27 +77,39 @@ end
 ---@return duet.Link[]
 function M.find(lines, opts)
   local first = opts.first or 1
-  local cache = {}
-  local function resolve(path)
-    if cache[path] == nil then
-      cache[path] = opts.resolve(path) or false
-    end
-    return cache[path] or nil
+  local shared = { paths = {}, files = {} }
+  -- The memo in use: that of the row being parsed.
+  local memo = shared
+  local function use(key)
+    memo = opts.memo and opts.memo(key) or shared
   end
-  local files = {}
+  -- A path another row of this call looked up is not looked up again.
+  local function resolve(path)
+    if memo.paths[path] == nil then
+      if shared.paths[path] == nil then
+        shared.paths[path] = opts.resolve(path) or false
+      end
+      memo.paths[path] = shared.paths[path]
+    end
+    return memo.paths[path] or nil
+  end
   local parse_opts = {
     exists = function(path)
       local abs = resolve(path)
-      if abs and files[abs] == nil then
-        files[abs] = (opts.is_file or is_file)(abs)
+      if abs and memo.files[abs] == nil then
+        if shared.files[abs] == nil then
+          shared.files[abs] = (opts.is_file or is_file)(abs)
+        end
+        memo.files[abs] = shared.files[abs]
       end
-      return abs ~= nil and files[abs]
+      return abs ~= nil and memo.files[abs]
     end,
   }
   ---@type duet.Link[][]
   local rows = {}
   for i, text in ipairs(lines) do
     rows[i] = {}
+    use(text)
     for _, link in ipairs(parse(text, parse_opts)) do
       link.abs = resolve(link.path)
       if link.abs then
@@ -108,6 +127,7 @@ function M.find(lines, opts)
     local indent, rest = trimmed[i + 1]:match("^(%s*)(.*)$")
     if rest ~= "" and may_wrap(head, opts.width) then
       local joined = head .. rest
+      use(lines[i] .. "\n" .. lines[i + 1])
       for _, link in ipairs(parse(joined, parse_opts)) do
         local abs = link.s <= #head
           and link.e > #head
