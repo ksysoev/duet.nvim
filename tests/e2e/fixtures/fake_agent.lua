@@ -10,10 +10,25 @@
 -- - `\r` outside a paste submits the input; a submitted `/exit` exits with code 0, and
 --   `/exit <code>` (one space) with <code>, 0 to 255; any other input that starts with
 --   `/exit` (`/exit 256`, `/exitx`, `/exit  3`) is a warning on stderr, and no exit;
+-- - a submitted file command (below) changes files, as an agent does;
 -- - DEL or Backspace deletes the last character of the input;
 -- - other escape sequences (CSI, SS3, Alt+key, a lone ESC) and control bytes are ignored.
 -- The prompt line wraps over as many rows as it needs; it is drawn again, over all of them,
 -- when the input changes or the terminal is resized (SIGWINCH).
+--
+-- File commands, in the `fake> ` mode only (not the Claude-like one), run by the agent's own
+-- process after the echo, with paths relative to its cwd (the project). Each one, done, is
+-- an event `done <verb> <path>` (e.g. `done write a.txt`); one that fails writes the error
+-- to stderr and is an event `fs error`. In <text>, `\n` (a backslash and n) is a newline;
+-- <text> cannot hold ` && `, which splits the line. A line that starts with a file command
+-- but has a part that is not one runs nothing: a warning on stderr and an event `fs error`.
+--   /write <path> <text>     write <path> in place (the same inode): <text> and a newline
+--   /replace <path> <text>   write <text> and a newline to a temporary file beside <path>,
+--                            then rename it over <path> (a new inode)
+--   /mkdir <path>            create the directory and its parents (nothing may follow <path>)
+--   /rm <path>               remove a file, or a directory and all in it (the same)
+--   <cmd> && <cmd> …         run the commands in order, at once
+--   /later <ms> <cmds>       run <cmds> (the rest of the line, `&&` included) <ms> from now
 --
 -- The test scripts it through the environment:
 --   FAKE_AGENT_RECORD=<path>          append every byte read to <path>
@@ -245,12 +260,164 @@ local function record(data)
   file:close()
 end
 
+-- File commands (see the header). They run in fast callbacks, so they use libuv and io
+-- only, not vim.fn.
+
+---Write `text` to `path`, replacing what it held, in place.
+---@param path string
+---@param text string
+---@return boolean ok, string? err
+local function write_text(path, text)
+  local file, err = io.open(path, "wb")
+  if not file then
+    return false, err
+  end
+  file:write(text)
+  file:close()
+  return true
+end
+
+---Create `path` and its parents.
+---@param path string
+---@return boolean ok, string? err
+local function mkdir_p(path)
+  local stat = uv.fs_stat(path)
+  if stat then
+    return stat.type == "directory", path .. ": not a directory"
+  end
+  local parent = path:match("^(.*)/[^/]+$")
+  if parent and parent ~= "" then
+    local ok, err = mkdir_p(parent)
+    if not ok then
+      return false, err
+    end
+  end
+  local ok, err = uv.fs_mkdir(path, 493) -- 0755
+  return ok ~= nil, err
+end
+
+---Remove a file, or a directory and all in it.
+---@param path string
+---@return boolean ok, string? err
+local function rm_r(path)
+  local stat, stat_err = uv.fs_lstat(path)
+  if not stat then
+    return false, stat_err
+  end
+  if stat.type == "directory" then
+    local dir, err = uv.fs_scandir(path)
+    if not dir then
+      return false, err
+    end
+    while true do
+      local name = uv.fs_scandir_next(dir)
+      if not name then
+        break
+      end
+      local ok, rm_err = rm_r(path .. "/" .. name)
+      if not ok then
+        return false, rm_err
+      end
+    end
+    local ok, rmdir_err = uv.fs_rmdir(path)
+    return ok ~= nil, rmdir_err
+  end
+  local ok, err = uv.fs_unlink(path)
+  return ok ~= nil, err
+end
+
+local FILE_COMMANDS = {
+  write = function(path, text)
+    return write_text(path, text .. "\n")
+  end,
+  replace = function(path, text)
+    local dir, base = path:match("^(.-)([^/]*)$")
+    local tmp = dir .. "." .. base .. ".fake_agent.tmp"
+    local ok, err = write_text(tmp, text .. "\n")
+    if not ok then
+      return false, err
+    end
+    local renamed, rename_err = uv.fs_rename(tmp, path)
+    if not renamed then
+      uv.fs_unlink(tmp)
+    end
+    return renamed ~= nil, rename_err
+  end,
+  mkdir = function(path, text)
+    if text ~= "" then
+      return false, "takes a path only"
+    end
+    return mkdir_p(path)
+  end,
+  rm = function(path, text)
+    if text ~= "" then
+      return false, "takes a path only"
+    end
+    return rm_r(path)
+  end,
+}
+
+---Run one file command, e.g. `/write a.txt v2`.
+---@param line string
+local function file_command(line)
+  local verb, path, text = line:match("^/(%a+) (%S+) ?(.*)$")
+  local ok, err = FILE_COMMANDS[verb](path, (text:gsub("\\n", "\n")))
+  if ok then
+    event(("done %s %s"):format(verb, path))
+  else
+    warn(("%s: %s"):format(line, tostring(err)))
+    event("fs error")
+  end
+end
+
+---Run `line` as file commands joined by ` && `, or `/later <ms> <commands>`. Returns false,
+---running nothing, unless each part is a file command; when the first part is one, that is
+---a warning and an event `fs error` (a mistyped chain).
+---@param line string
+---@return boolean
+local function file_commands(line)
+  local ms, rest = line:match("^/later (%d+) (.+)$")
+  if ms then
+    local timer = assert(uv.new_timer())
+    timer:start(tonumber(ms), 0, function()
+      timer:close()
+      -- Off the prompt line: a warning goes on rows of its own, and the prompt below it.
+      local up = math.max(1, math.ceil(drawn / width)) - 1
+      out("\r" .. (up > 0 and ("\27[" .. up .. "A") or "") .. "\27[J")
+      drawn = 0
+      -- A chain that starts with a file command has been reported.
+      if not file_commands(rest) and not FILE_COMMANDS[rest:match("^/(%a+) %S") or ""] then
+        warn(("%q: not file commands"):format(rest))
+        event("fs error")
+      end
+      redraw()
+    end)
+    return true
+  end
+  local parts = vim.split(line, " && ", { plain = true })
+  for i, part in ipairs(parts) do
+    local verb = part:match("^/(%a+) %S")
+    if not (verb and FILE_COMMANDS[verb]) then
+      if i > 1 then
+        warn(("%q: %q is not a file command, nothing run"):format(line, part))
+        event("fs error")
+      end
+      return false
+    end
+  end
+  for _, part in ipairs(parts) do
+    file_command(part)
+  end
+  return true
+end
+
 local function submit()
   local text = input
   input = ""
   out("\r\n" .. "echo: " .. carets(text):gsub("\n", "\r\n") .. "\r\n")
   drawn = 0
   event("submit")
+  file_commands(text)
   if text == "/exit" then
     exit_code = 0
     return
