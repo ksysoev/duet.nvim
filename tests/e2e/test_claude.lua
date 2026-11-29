@@ -130,10 +130,10 @@ late["two sent back to back arrive as two prompts"] = function()
 end
 
 -- #43: the menu's selected row (`  ❯ /copy …`) is not a dialog's choice. Only the `below`
--- variant (Claude Code 2.1.330's layout) covers that rule of the adapter (in
--- only_footer_below, which reads below the box); the `above` variant checks the layout of
--- Claude Code 2.1.332, which draws the menu above the box. The menu is on screen when duet
--- presses Enter: it shows in the frame that shows the paste duet waits for.
+-- variant (Claude Code 2.1.330's layout) covers that rule of the adapter (in the check of
+-- the rows below the box, lua/duet/agents/claude/screen.lua); the `above` variant checks
+-- the layout of Claude Code 2.1.332, which draws the menu above the box. The menu is on
+-- screen when duet presses Enter: it shows in the frame that shows the paste duet waits for.
 for _, where in ipairs({ "above", "below" }) do
   local set, child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_MENU = where } })
   T["a slash command, the menu " .. where .. " the box"] = set

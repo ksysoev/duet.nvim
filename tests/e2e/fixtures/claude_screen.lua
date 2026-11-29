@@ -1,11 +1,13 @@
 -- The screens of the fake agent's Claude-like mode (tests/e2e/fixtures/fake_agent.lua with
--- FAKE_AGENT_MODE=claude): what Claude Code draws, as rows of text. Pure: no I/O, so the
--- rows can be printed next to a capture from the real Claude Code.
+-- FAKE_AGENT_MODE=claude): what Claude Code draws, as rows of text. Its only I/O is when it
+-- loads: it reads the capture files it takes rows from, once; the rest is pure, so the rows
+-- can be printed next to a capture from the real Claude Code.
 --
--- The literal rows come from captures of Claude Code 2.1.332 in a Neovim terminal (and the
--- captures in tests/test_agents_claude.lua); they are kept here, in one place, so a new
+-- The logo and the folder-trust dialog are taken from captures of Claude Code 2.1.332 in a
+-- Neovim terminal (tests/captures/claude/real-2.1.332-*.screen, read with
+-- tests/captures/load.lua); the other rows are literal here, modelled on captures too. A new
 -- capture changes them in one place. The adapter that reads them is
--- lua/duet/agents/claude.lua.
+-- lua/duet/agents/claude.lua (lua/duet/agents/claude/screen.lua).
 --
 -- Claude Code 2.1.332 draws fullscreen: the first row blank, the logo, the transcript, then
 -- blank rows down to the input box (or a permission question), whose footer is the last
@@ -16,14 +18,49 @@
 
 local M = {}
 
+-- The fake runs under `nvim -l` in a test's project dir: find the captures from this file.
+local here = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
+local captures = dofile(vim.fs.joinpath(vim.fs.dirname(vim.fs.dirname(here)), "captures", "load.lua"))
+
+---`row` of `capture` with the working directory it shows replaced by `%s`: the capture's cwd
+---as it is, or at the end of the row under the home directory as `~/…`. Nil if it shows
+---neither.
+---@param capture duet.test.Capture
+---@param row string
+---@return string|nil
+local function unfill(capture, row)
+  local cwd = assert(capture.cwd, capture.file .. ": no cwd")
+  local at = row:find(cwd, 1, true)
+  if at then
+    return row:sub(1, at - 1) .. "%s" .. row:sub(at + #cwd)
+  end
+  local before, shown = row:match("^(.-)(~/%S*)$")
+  if before and vim.endswith(cwd, shown:sub(2)) then
+    return before .. "%s"
+  end
+  return nil
+end
+
 -- A no-break space (U+00A0): Claude Code puts one after the `❯` of the live input box.
 M.NBSP = "\194\160"
 
-M.LOGO = {
-  " ▐▛███▛█   Claude Code v2.1.332",
-  "▝▜██████▀  Opus 5.5 · Claude Max",
-  " ▝▝   ▝▝   %s", -- the working directory, `~` for the home directory
-}
+---The logo of `capture`: its row `… Claude Code v…` and the two below it, the last one
+---showing the working directory.
+---@param capture duet.test.Capture
+---@return string[]
+local function logo(capture)
+  for i, row in ipairs(capture.lines) do
+    if row:find("Claude Code v", 1, true) then
+      local where = unfill(capture, capture.lines[i + 2] or "")
+      assert(where, capture.file .. ": the logo does not show the cwd")
+      return { row, capture.lines[i + 1], where }
+    end
+  end
+  error(capture.file .. ": no logo")
+end
+
+-- The logo, its last row with `%s` for the working directory (`~` for the home directory).
+M.LOGO = logo(captures.get("claude", "real-2.1.332-ready-start"))
 
 -- The first row of the input box: `❯` and a no-break space, then the input.
 M.PROMPT = "❯" .. M.NBSP
@@ -83,28 +120,49 @@ M.MENU_MAX = 5
 M.MENU_BELOW_DESC_COLUMN = 32
 M.MENU_BELOW_AFTER = { "", "" }
 
--- The folder-trust dialog, shown at start in a folder not trusted yet.
-M.TRUST = {
-  head = {
-    " Accessing workspace:",
-    "",
-    " %s", -- the working directory
-    "",
-    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a",
-    " well-known open source project, or work from your team). If not, take a moment to review what's in",
-    " this folder first.",
-    "",
-    " Claude Code'll be able to read, edit, and execute files here.",
-    "",
-    " Security guide",
-    "",
-  },
-  choices = { { "No, exit" }, { "Yes, I trust this folder" } },
-  tail = { "", " Enter to confirm · Esc to cancel" },
-}
+-- A dialog's selected choice and the others.
+M.CHOICE_SELECTED = " ❯ "
+M.CHOICE_OTHER = "   "
+-- The rows of a choice after its first.
+M.CHOICE_CONTINUATION = "      "
+
+---The dialog of `capture`, as M.render draws it (see dialog_rows): the rows after its top
+---rule (`head`, `%s` for the working directory), the choices without their markers, each one
+---row, and the rows from the blank row after them to the end (`tail`).
+---@param capture duet.test.Capture
+---@return { head: string[], choices: string[][], tail: string[] }
+local function dialog(capture)
+  local lines = capture.lines
+  local k = 1
+  -- The top rule: only `─` (three bytes, so a pattern can't repeat it).
+  while lines[k] and (lines[k] == "" or (lines[k]:gsub("─", "")) ~= "") do
+    k = k + 1
+  end
+  assert(lines[k], capture.file .. ": no rule above the dialog")
+  local spec = { head = {}, choices = {}, tail = {} }
+  k = k + 1
+  while lines[k] and not vim.startswith(lines[k], M.CHOICE_SELECTED) do
+    spec.head[#spec.head + 1] = unfill(capture, lines[k]) or lines[k]
+    k = k + 1
+  end
+  assert(lines[k], capture.file .. ": no selected choice")
+  while lines[k] and lines[k] ~= "" do
+    local marker = vim.startswith(lines[k], M.CHOICE_SELECTED) and M.CHOICE_SELECTED or M.CHOICE_OTHER
+    spec.choices[#spec.choices + 1] = { lines[k]:sub(#marker + 1) }
+    k = k + 1
+  end
+  spec.tail = vim.list_slice(lines, k)
+  return spec
+end
+
+-- The folder-trust dialog, shown at start in a folder not trusted yet. Taken at 100 columns,
+-- the width at which Claude Code's rows are the fake's (it wraps each row on its own).
+M.TRUST = dialog(captures.get("claude", "real-2.1.332-trust-dialog-100cols"))
 
 -- A permission question, as Claude Code asks before it runs a tool: the transcript rows
--- above it, then its rows.
+-- above it, then its rows. Literal, not taken from a capture: Claude Code wraps the dialog's
+-- paragraphs to the width and the working directory, so a capture's rows can't serve as
+-- templates. They were copied from a capture of Claude Code 2.1.332 at 100 columns.
 M.PERMISSION = {
   above = { "⏺ Creating empty file created.txt", "  ⎿  $ touch created.txt", "" },
   head = {
@@ -128,12 +186,6 @@ M.PERMISSION = {
   },
   tail = { "", " Esc to cancel · Tab to amend" },
 }
--- A dialog's selected choice and the others.
-M.CHOICE_SELECTED = " ❯ "
-M.CHOICE_OTHER = "   "
--- The rows of a choice after its first.
-M.CHOICE_CONTINUATION = "      "
-
 ---The UTF-8 characters of `text`.
 ---@param text string
 ---@return string[]
