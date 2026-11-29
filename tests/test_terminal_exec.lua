@@ -95,7 +95,7 @@ T["watch on a failing read"] = MiniTest.new_set({
   },
 })
 
-T["watch on a failing read"]["%s: times out at the deadline, not before"] = function(_, system)
+T["watch on a failing read"]["%s: reports unknown at the deadline, not before"] = function(_, system)
   local real = vim.system
   vim.system = system
   local start = vim.uv.hrtime()
@@ -103,7 +103,7 @@ T["watch on a failing read"]["%s: times out at the deadline, not before"] = func
   local elapsed_ms = (vim.uv.hrtime() - start) / 1e6
   vim.system = real
   eq(ok, true)
-  eq(result, "timeout")
+  eq(result, "unknown")
   eq(elapsed_ms >= 290, true)
 end
 

@@ -28,7 +28,7 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---@field exec_pending boolean the job's process has not been seen to run exec yet (see duet.terminal.exec);
 ---  not a lifecycle state, read only by stop_job() and the BufWinLeave wait (settle_exec()). A watch
 ---  timeout leaves it set (see duet.terminal.exec's watch())
----@field watching_exec boolean|nil the exec watch has not reported yet
+---@field watching_exec boolean the exec watch has not reported yet
 ---@field replaced boolean a restart is handing this session's window to its new session, which releases
 ---  it next: the BufWinLeave wait is skipped
 ---@field start_float integer|nil the hidden float a hidden start keeps the terminal in until its agent has run
@@ -186,17 +186,26 @@ local function close_start_float(self)
   end, { later = true, name = "start float" })
 end
 
+-- How long a stop waits for exec at most, without /proc, once the exec watch timed out.
+local STOP_WAIT_MS = 100
+
 ---Stop the session's job. A process that has not been seen to run exec yet still has
 ---Neovim's signal handlers: the hangup jobstop() sends would end the editor (see
 ---duet.terminal.exec). Such a process is killed with SIGKILL first, which no handler sees;
 ---jobstop() then does Neovim's bookkeeping and closes the pty. An agent that runs its
 ---program gets the hangup, as before, so it can clean up. Where the process can be read at
 ---once (/proc), one that has run exec since the watch last looked gets the hangup too.
+---Without /proc, after the watch timed out (it no longer looks), the stop waits for exec
+---itself, briefly (STOP_WAIT_MS, blocking): such an agent has most likely run exec long ago.
 ---@param self duet.Session
 local function stop_job(self)
   if self.exec_pending then
+    local exec = require("duet.terminal.exec")
     local ok, pid = pcall(vim.fn.jobpid, self.job)
-    local state = ok and pid > 0 and require("duet.terminal.exec").check(pid) or nil
+    local state = ok and pid > 0 and exec.check(pid) or nil
+    if state == nil and ok and pid > 0 and not self.watching_exec then
+      state = exec.wait(pid, { timeout_ms = STOP_WAIT_MS })
+    end
     if state == "exec" or state == "gone" then
       self.exec_pending = false
     elseif ok and pid > 0 then
@@ -839,7 +848,8 @@ local function spawn(self, plan, win)
     self.watching_exec = true
     exec.watch(pid, function(result)
       self.watching_exec = false
-      -- A timeout says nothing about exec: the process stays pending (see exec.watch()).
+      -- A timeout says nothing about exec: the process stays pending. Where nothing can tell
+      -- ("unknown"), it counts as exec'd past the deadline (see exec.watch()).
       if result == "timeout" then
         require("duet.log").warn(
           "session %s (%s): agent not seen to run exec in time, still treated as not run",
@@ -981,6 +991,7 @@ function Session.new(agent, opts)
     stopped = false,
     seen_ready = false,
     exec_pending = false,
+    watching_exec = false,
     replaced = false,
     exit_seen = false,
     last_used = next_use(),
