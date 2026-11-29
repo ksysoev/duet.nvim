@@ -1039,6 +1039,30 @@ require("duet.links").open({link}, {opts})
     Open a link (a table with `path` and optionally `line`, `end_line`,
     `col`) as `gf` does. A relative `path` is resolved from `opts.cwd`
     (default: the project root). Returns `true`, or `nil` and an error.
+    It calls |duet.open.open()| with the link's terminal as `from`.
+
+                                                            *duet.open.open()*
+require("duet.open").open({loc})
+    Open a location in a code window, by the rules of |duet-links|, put the
+    cursor on its line and column and center the view; the window is
+    focused. Unlike |duet.links.open()|, nothing flashes and it does not
+    depend on the current buffer, so it can be called from any window, or
+    with no duet terminal at all. {loc} is a table with:
+    - `path`: the file or directory, absolute, `~/…`, or relative to `root`
+      (then to the git root that contains it). An absolute path is opened as
+      it is, like |:edit|.
+    - `line`, `end_line`, `col` (optional): 1-based, clamped to the buffer.
+    - `from` (optional): the |duet-terminal| session the request comes from.
+      Its terminal, when it floats in the current tab, is hidden first, and
+      a split goes on the other side of its window. Without it, nothing is
+      hidden and a split is made from the current window.
+    - `root` (optional): where a relative `path` is resolved from. Default:
+      the root of `from`, else the project root of the current tab's
+      working directory.
+    Returns the window and its buffer, or `nil`, an error and, when the file
+    did not open, the reason without the path. The errors are
+    `open: no such file '<path>'` and `open: cannot open '<path>': <reason>`.
+    It never shows a notification.
 
 ==============================================================================
 13. RELOADING CHANGED FILES                                       *duet-watch*
