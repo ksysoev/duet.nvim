@@ -9,7 +9,7 @@ local child = h.new_child()
 
 local T = MiniTest.new_set({ hooks = { pre_case = child.setup, post_case = child.stop } })
 
-T["duet_ping is listed and returns pong with the Neovim version"] = function()
+T["the built-in tools are listed; duet_ping returns pong with the Neovim version"] = function()
   local got = child.lua([[
     local broker = require("duet.broker")
     local names = vim.tbl_map(function(tool) return tool.name end, broker.list_tools())
@@ -21,8 +21,45 @@ T["duet_ping is listed and returns pong with the Neovim version"] = function()
     end)
     return { names = names, poll = poll, version = tostring(vim.version()) }
   ]])
-  eq(got.names, { "duet_ping" })
+  eq(got.names, { "duet_ping", "get_context", "open_file" })
   eq(got.poll, { state = "done", result = "pong (Neovim " .. got.version .. ")" })
+end
+
+T["open_file and get_context have descriptions and input schemas that encode as JSON objects"] = function()
+  local got = child.lua([[
+    local out = {}
+    for _, tool in ipairs(require("duet.broker").list_tools()) do
+      if tool.name ~= "duet_ping" then
+        local schema = vim.json.decode(vim.json.encode(tool.input_schema))
+        out[tool.name] = {
+          described = #(tool.description or "") > 100 and tool.title ~= nil,
+          type = schema.type,
+          properties = vim.tbl_keys(schema.properties),
+          required = schema.required,
+        }
+        table.sort(out[tool.name].properties)
+      end
+    end
+    return out
+  ]])
+  eq(got, {
+    open_file = {
+      described = true,
+      type = "object",
+      properties = { "end_line", "focus", "line", "path" },
+      required = { "path" },
+    },
+    get_context = { described = true, type = "object", properties = { "include" } },
+  })
+end
+
+T["the tools load nothing until they are called"] = function()
+  eq(
+    child.lua_get(
+      [[{ package.loaded["duet.tools.open_file"] ~= nil, package.loaded["duet.tools.get_context"] ~= nil }]]
+    ),
+    { false, false }
+  )
 end
 
 return T

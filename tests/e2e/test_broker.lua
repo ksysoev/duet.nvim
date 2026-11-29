@@ -253,16 +253,21 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
   ]])
   local bridge = start_bridge()
   local tool = { description = "a tool of the test", input_schema = { type = "object" } }
-  eq(request(bridge, { op = "tools" }), {
-    tools = {
-      vim.tbl_extend("force", tool, { name = "a_tool" }),
-      vim.tbl_extend("force", tool, { name = "b_tool" }),
-      -- duet's own, built in.
-      {
-        name = "duet_ping",
-        title = "Ping duet",
-        description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
-      },
+  local tools = request(bridge, { op = "tools" }).tools
+  eq(
+    vim.tbl_map(function(spec)
+      return spec.name
+    end, tools),
+    { "a_tool", "b_tool", "duet_ping", "get_context", "open_file" }
+  )
+  -- duet's own after them, built in (open_file and get_context: tests/e2e/test_tools.lua).
+  eq({ tools[1], tools[2], tools[3] }, {
+    vim.tbl_extend("force", tool, { name = "a_tool" }),
+    vim.tbl_extend("force", tool, { name = "b_tool" }),
+    {
+      name = "duet_ping",
+      title = "Ping duet",
+      description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
     },
   })
   eq(request(bridge, { op = "prompts" }), {

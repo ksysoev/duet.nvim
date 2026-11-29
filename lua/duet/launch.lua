@@ -440,7 +440,11 @@ end
 M.register_system_prompt(
   "duet",
   "You are running in a terminal inside the user's Neovim editor, started by duet.nvim. "
-    .. "The tools of the `duet` MCP server act on that editor; `duet_ping` checks the connection."
+    .. "The tools of the `duet` MCP server act on that editor; `duet_ping` checks the connection. "
+    .. "When you point the user at code (a file, a function, the lines of a bug), call `open_file` "
+    .. "with the path and lines, so the editor shows them; the focus stays in this terminal unless it floats. When the "
+    .. 'user refers to the editor without details ("this", "here", "the selection", "this '
+    .. 'error"), call `get_context` to read their file, cursor, selection and diagnostics.'
 )
 
 return M

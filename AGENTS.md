@@ -67,7 +67,7 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, paths, git root, poll (cancellable timer check); file logger
+  util.lua  log.lua        -- notify, paths, git root, poll (cancellable timer check), last code window per tab; file logger
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
@@ -99,9 +99,12 @@ lua/duet/
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction
   broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
-                           --   built-in tools at the bottom (duet_ping)
-  tools/*.lua              -- planned (M2–M4, #14 #15 #21 #22): MCP tools: open_file, get_context, show,
-                           --   request_review, review_document
+                           --   built-in tools at the bottom (duet_ping, open_file, get_context)
+  tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
+  tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
+  tools/show.lua           -- planned (M2, #15): MCP tool show
+  tools/request_review.lua -- planned (M3, #21): MCP tool request_review
+  tools/review_document.lua -- planned (M4, #22): MCP tool review_document
   show.lua                 -- planned (M2, #15): scratch document buffers
   review/source.lua        -- planned (M3, #16): git ranges → files and old/new contents (pure plumbing)
   review/store.lua         -- planned (M3, #17): annotation model and persistence

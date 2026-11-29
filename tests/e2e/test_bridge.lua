@@ -105,7 +105,15 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
   eq(init.protocolVersion, "2025-06-18")
 
   bridge:request(2, "tools/list")
-  eq(bridge:wait_response(2).result.tools, {
+  local tools = bridge:wait_response(2).result.tools
+  eq(
+    vim.tbl_map(function(tool)
+      return tool.name
+    end, tools),
+    { "duet_ping", "echo", "get_context", "open_file" }
+  )
+  -- open_file and get_context: tests/e2e/test_tools.lua.
+  eq({ tools[1], tools[2] }, {
     -- duet's own, built in.
     {
       name = "duet_ping",
