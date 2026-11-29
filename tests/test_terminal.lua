@@ -679,7 +679,12 @@ local function stop_agent(action, pending)
   local script = ('trap "echo hup > %s; exit 0" HUP TERM; echo started; while :; do sleep 0.05; done'):format(trap)
   fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
   if pending then
-    child.lua("require('duet.terminal.exec').watch = function() end")
+    -- Nor does the stop's own look (/proc): to duet, the process is still just forked.
+    child.lua([[
+      local exec = require('duet.terminal.exec')
+      exec.watch = function() end
+      exec.check = function() return nil end
+    ]])
   end
   local pid = child.lua(
     [[
@@ -733,6 +738,42 @@ T["stop"]["hangs up an agent that runs its program"] = MiniTest.new_set({
 
 T["stop"]["hangs up an agent that runs its program"]["%s"] = function(action)
   eq(stop_agent(action, false), { trapped = "hup", alive = false, logged = false })
+end
+
+-- The watch looks on a timer, so a stop in the same event-loop turn as the start finds it
+-- pending. Where /proc can be read at once, the stop looks itself: an agent that has run
+-- exec by then gets the hangup.
+T["stop"]["hangs up an agent that ran exec before the watch looked"] = function()
+  if not vim.uv.fs_stat("/proc/self/cmdline") then
+    MiniTest.skip("needs /proc")
+  end
+  local dir = h.tmp_dir()
+  local trap, ready = vim.fs.joinpath(dir, "trapped"), vim.fs.joinpath(dir, "ready")
+  local script = ('trap "echo hup > %s; exit 0" HUP TERM; : > %s; while :; do sleep 0.05; done'):format(trap, ready)
+  fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
+  local result = child.lua(
+    [[
+    local ready = ...
+    local s = assert(T.open())
+    -- Wait without running the event loop, so the watch's timer can't fire.
+    local deadline = vim.uv.hrtime() + 5e9
+    while not vim.uv.fs_stat(ready) and vim.uv.hrtime() < deadline do
+      vim.uv.sleep(5)
+    end
+    local pending = s.exec_pending
+    local pid = vim.fn.jobpid(s.job)
+    s:stop()
+    return { pending = pending, pid = pid }
+  ]],
+    { ready }
+  )
+  eq(result.pending, true)
+  h.wait(function()
+    return vim.fn.filereadable(trap) == 1
+  end, 5000)
+  eq(vim.fn.readfile(trap), { "hup" })
+  local log = child.lua_get("vim.fn.readfile(require('duet.log').path())")
+  eq(table.concat(log, "\n"):find("killed it", 1, true), nil)
 end
 
 T["session"]["state follows the session's lifecycle"] = function()

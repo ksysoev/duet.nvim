@@ -26,7 +26,7 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
 ---@field exec_pending boolean the job's process has not been seen to run exec yet (see duet.terminal.exec);
----  not a lifecycle state, read only by release() to choose how to stop it
+---  not a lifecycle state, read only by stop_job() to choose how to stop it
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
@@ -121,12 +121,16 @@ end
 ---Neovim's signal handlers: the hangup jobstop() sends would end the editor (see
 ---duet.terminal.exec). Such a process is killed with SIGKILL first, which no handler sees;
 ---jobstop() then does Neovim's bookkeeping and closes the pty. An agent that runs its
----program gets the hangup, as before, so it can clean up.
+---program gets the hangup, as before, so it can clean up. Where the process can be read at
+---once (/proc), one that has run exec since the watch last looked gets the hangup too.
 ---@param self duet.Session
 local function stop_job(self)
   if self.exec_pending then
     local ok, pid = pcall(vim.fn.jobpid, self.job)
-    if ok and pid > 0 then
+    local state = ok and pid > 0 and require("duet.terminal.exec").check(pid) or nil
+    if state == "exec" or state == "gone" then
+      self.exec_pending = false
+    elseif ok and pid > 0 then
       pcall(vim.uv.kill, pid, "sigkill")
       require("duet.log").debug(
         "session %s (%s): stopped before its agent ran exec, killed it",
@@ -696,10 +700,11 @@ local function spawn(self, plan, win)
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
   end
   self.job = job
+  local exec = require("duet.terminal.exec")
   local pid_ok, pid = pcall(vim.fn.jobpid, job)
-  if pid_ok and pid > 0 then
+  if exec.needed() and pid_ok and pid > 0 then
     self.exec_pending = true
-    require("duet.terminal.exec").watch(pid, function()
+    exec.watch(pid, function()
       self.exec_pending = false
     end)
   end

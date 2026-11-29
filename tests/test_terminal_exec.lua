@@ -67,4 +67,53 @@ T["watch"]["reports a process that is gone"] = function(backend)
   eq(early, false)
 end
 
+-- ps that can't tell: it fails to start, or its output lacks Neovim's own line.
+T["watch on a failing read"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "ps fails to start",
+      function()
+        error("ENOENT: no such file or directory")
+      end,
+    },
+    {
+      "ps shows nothing",
+      function(_, _, on_exit)
+        vim.schedule(function()
+          on_exit({ code = 1, stdout = "" })
+        end)
+        return {}
+      end,
+    },
+  },
+})
+
+T["watch on a failing read"]["%s: times out at the deadline, not before"] = function(_, system)
+  local real = vim.system
+  vim.system = system
+  local start = vim.uv.hrtime()
+  local ok, result = pcall(watch, vim.uv.os_getpid(), { backend = "ps", timeout_ms = 300 })
+  local elapsed_ms = (vim.uv.hrtime() - start) / 1e6
+  vim.system = real
+  eq(ok, true)
+  eq(result, "timeout")
+  eq(elapsed_ms >= 290, true)
+end
+
+T["check"] = MiniTest.new_set()
+
+T["check"]["reads /proc at once, or says nothing without it"] = function()
+  local job = vim.fn.jobstart({ "sleep", "5" })
+  local pid = vim.fn.jobpid(job)
+  -- Once the watch has seen exec, a check agrees.
+  watch(pid)
+  local state = exec.check(pid)
+  vim.fn.jobstop(job)
+  eq(state, vim.uv.fs_stat("/proc/self/cmdline") and "exec" or nil)
+end
+
+T["needed"] = function()
+  eq(exec.needed(), vim.fn.has("win32") == 0)
+end
+
 return T

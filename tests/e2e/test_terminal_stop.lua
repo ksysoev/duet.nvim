@@ -44,14 +44,17 @@ end
 
 T["stopping the agent right after starting it never kills the editor"] = function()
   cycles("vim.cmd('Duet'); vim.cmd('Duet! close')", 200)
-  -- Every stop came before the agent was seen to run exec.
-  eq(kills(), 200)
+  -- Stops came before the agent ran exec: the race was hit. Where /proc can be read at
+  -- once, a stop that finds the agent already past exec hangs it up, so not every one.
+  local n = kills()
+  eq(n > 0 and n <= 200, true)
 end
 
 T["restarting the agent right after starting it never kills the editor"] = function()
   -- The restart stops the first agent, the close the second.
   cycles("vim.cmd('Duet'); vim.cmd('Duet restart'); vim.cmd('Duet! close')", 50)
-  eq(kills(), 100)
+  local n = kills()
+  eq(n > 0 and n <= 100, true)
 end
 
 return T
