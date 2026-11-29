@@ -777,6 +777,13 @@ end
 -- A session that ends at a step of a delivery: stop it once a write `match` ("" for any)
 -- has gone out, after `delay` ms (0: on the next loop turn). _G.stopped_at is how many
 -- writes had gone out then.
+--
+-- The stop first waits, running only fast events so that no step of the delivery runs
+-- meanwhile, until the agent has read every write and libuv's loop has turned twice since
+-- (a write's callback runs on a later turn). Wiping a terminal buffer while a write to its
+-- pty is still pending makes Neovim spin forever: the terminal's free queues itself again
+-- until the write's callback has run, which never gets the chance (term_delayed_free() in
+-- Neovim's channel.c; it hung this file on Neovim 0.11.7 and nightly).
 local function stop_on_write(match, delay)
   child.lua(
     [[
@@ -788,6 +795,20 @@ local function stop_on_write(match, delay)
       if armed and (match == "" or data == match) then
         armed = false
         local function stop()
+          local written, turns, read_at = #table.concat(_G.writes), 0, nil
+          local check = vim.uv.new_check()
+          check:start(function()
+            turns = turns + 1
+          end)
+          local flushed = vim.wait(5000, function()
+            if not read_at and #(_G.read(_G.out) or "") >= written then
+              read_at = turns
+            end
+            return read_at ~= nil and turns >= read_at + 2
+          end, 10, true)
+          check:stop()
+          check:close()
+          assert(flushed, "the agent did not read the writes before the stop")
           require("duet.terminal").list()[1]:stop()
           _G.stopped_at = #_G.writes
         end
