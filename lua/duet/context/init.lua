@@ -244,18 +244,11 @@ end
 -- Helpers for providers -----------------------------------------------------
 
 ---The file `buf` holds, as an absolute path, or nil for a buffer that isn't a file
----(no name, a special buftype, or a `scheme://` name).
+---(no name, a special buftype, or a `scheme://` name). See util.file_path().
 ---@param buf integer
 ---@return string|nil
 function M.buf_path(buf)
-  if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then
-    return nil
-  end
-  local name = vim.api.nvim_buf_get_name(buf)
-  if name == "" or name:match("^%a[%w+.-]*://") then
-    return nil
-  end
-  return vim.fs.normalize(name)
+  return require("duet.util").file_path(buf)
 end
 
 ---`path` relative to the context's root (absolute when outside it).

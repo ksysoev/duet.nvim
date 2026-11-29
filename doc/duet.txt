@@ -636,6 +636,20 @@ require("duet.terminal").target([{agent}])            *duet.terminal.target()*
 require("duet.terminal").get({id})                      *duet.terminal.get()*
     Return the session with id {id} (see `b:duet_session`), or `nil`.
 
+require("duet.terminal").session_of({buf})       *duet.terminal.session_of()*
+    Return the session whose terminal is the buffer {buf} (`0` for the
+    current buffer), or `nil` for any other buffer. Use it to tell a duet
+    terminal from other buffers instead of reading `b:duet_session`.
+
+require("duet.terminal").layout_of({win})         *duet.terminal.layout_of()*
+    Return the layout duet gave the window {win} for a terminal (`0` for
+    the current window): `"float"`, `"right"`, `"left"` or `"bottom"` (see
+    |duet-config-terminal-layout|), or `nil` for a window it never did, e.g.
+    a split of yours that shows the terminal. A float a session starts in
+    counts as `"float"`. A window keeps its layout while it shows another
+    buffer: use |duet.terminal.session_of()| on its buffer to tell whether
+    it shows a terminal now.
+
 require("duet.terminal").list()                        *duet.terminal.list()*
     Return all sessions, most recently used first.
 

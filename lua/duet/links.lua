@@ -40,8 +40,7 @@ local flash_ns = vim.api.nvim_create_namespace("duet.links.flash")
 ---@return string
 function M.cwd(buf)
   local terminal = require("duet.terminal")
-  local id = vim.b[buf].duet_session
-  local session = id and terminal.get(id)
+  local session = terminal.session_of(buf)
   return session and session.root or terminal.root()
 end
 
@@ -154,7 +153,7 @@ function M.at_mouse()
   if pos.wincol <= vim.fn.getwininfo(win)[1].textoff then
     return nil, nil -- the number, sign or fold column, where `column` is 1
   end
-  if vim.b[vim.api.nvim_win_get_buf(win)].duet_session == nil then
+  if require("duet.terminal").session_of(vim.api.nvim_win_get_buf(win)) == nil then
     return nil, nil
   end
   return (M.at(win, pos.line, pos.column)), win
@@ -231,8 +230,8 @@ local function is_replaceable(win, filetypes)
     return false
   end
   local buf = vim.api.nvim_win_get_buf(win)
-  return vim.api.nvim_win_get_config(win).relative == ""
-    and vim.b[buf].duet_session == nil
+  return not require("duet.util").is_float(win)
+    and require("duet.terminal").session_of(buf) == nil
     and vim.bo[buf].buftype ~= "terminal"
     and not vim.wo[win].winfixbuf
     and not vim.bo[buf].modified
@@ -277,11 +276,14 @@ end
 ---@param abs string normalized absolute path
 ---@return boolean
 local function names_file(buf, abs)
+  -- Any 'buftype': `:edit` reuses a buffer by its name whatever kind it is. A URI name
+  -- (`duet://…`, `oil://…`) is not a path, so it never names `abs`.
   local name = vim.api.nvim_buf_get_name(buf)
-  if name == "" then
+  local path = require("duet.util").path_of_name(name)
+  if path == nil then
     return false
   end
-  if vim.fs.normalize(name) == abs then
+  if path == abs then
     return true
   end
   local stat = vim.uv.fs_stat(name)
@@ -354,9 +356,9 @@ local function target_window(abs, exclude)
   local util = require("duet.util")
   local cur = vim.api.nvim_get_current_win()
   local undo = { win = cur }
-  local id = vim.b.duet_session
-  if id and vim.api.nvim_win_get_config(cur).relative ~= "" then
-    local session = require("duet.terminal").get(id)
+  local terminal = require("duet.terminal")
+  if util.is_float(cur) then
+    local session = terminal.session_of(0)
     if session then
       local ok, err = session:hide()
       if not ok then
@@ -391,7 +393,7 @@ local function target_window(abs, exclude)
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     bufs[b] = true
   end
-  local ok, split_err = pcall(vim.cmd, SPLIT_FROM[vim.w[cur].duet_layout] or "leftabove vnew")
+  local ok, split_err = pcall(vim.cmd, SPLIT_FROM[terminal.layout_of(cur)] or "leftabove vnew")
   if ok then
     undo.created = vim.api.nvim_get_current_win()
     undo.buf = vim.api.nvim_get_current_buf()
