@@ -139,10 +139,11 @@ M.schema = {
   ["agents.*.args"] = { type = is_string_list, desc = "list of strings" },
   ["agents.*.env"] = { type = validate_string_map, desc = "table of string to string" },
   tool_timeout_ms = {
+    -- At most 2^31 - 1, the largest timer delay agents (e.g. Node's setTimeout) take.
     type = function(v)
-      return validate_count(v) and v > 0
+      return validate_count(v) and v > 0 and v <= 2147483647
     end,
-    desc = "positive integer",
+    desc = "positive integer up to 2147483647",
   },
   system_prompt = {
     type = function(v)

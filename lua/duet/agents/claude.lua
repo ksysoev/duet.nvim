@@ -115,7 +115,8 @@ function M:launch(spec)
     vim.list_extend(argv, { "--append-system-prompt", spec.system_prompt })
   end
   if spec.tool_timeout_ms then
-    env.MCP_TOOL_TIMEOUT = tostring(spec.tool_timeout_ms)
+    -- "%d": tostring() writes a large number as e.g. "1e+15".
+    env.MCP_TOOL_TIMEOUT = ("%d"):format(spec.tool_timeout_ms)
   end
 
   return {

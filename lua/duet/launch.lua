@@ -83,11 +83,12 @@ function M.register_system_prompt(name, text)
 end
 
 ---The system prompt a session starts with: the `system_prompt` option when it is a string,
----none when it is `false`, else the registered parts joined with a blank line (nil if none).
+---none when it is `false` or "", else the registered parts joined with a blank line (nil if
+---none).
 ---@return string|nil
 function M.system_prompt()
   local option = require("duet.config").get().system_prompt
-  if option == false then
+  if option == false or option == "" then
     return nil
   elseif type(option) == "string" then
     return option
@@ -113,21 +114,6 @@ function M.system_prompt()
   return table.concat(texts, "\n\n")
 end
 
----The name of the editor's log level, for the bridge's `$DUET_LOG_LEVEL`.
----@return string
-local function log_level_name()
-  local log = require("duet.log")
-  local level = log.parse_level(vim.env.DUET_LOG_LEVEL or "")
-    or log.parse_level(require("duet.config").get().log_level)
-    or log.levels.warn
-  for name, value in pairs(log.levels) do
-    if value == level then
-      return name
-    end
-  end
-  return "warn"
-end
-
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
 ---with the editor's socket, the session id and the editor's log level in its env), the
 ---system prompt and the tool timeout. M.spec() keeps the parts the adapter's capabilities
@@ -147,7 +133,7 @@ function M.options(session_id, cwd)
     mcp = {
       name = "duet",
       command = M.bridge_command(),
-      env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = log_level_name() },
+      env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = require("duet.log").level_name() },
     },
     system_prompt = M.system_prompt(),
     tool_timeout_ms = require("duet.config").get().tool_timeout_ms,
@@ -172,10 +158,38 @@ local function is_secret(name)
   return false
 end
 
----A command line to show: values that look secret hidden, long words cut. Pure. A value is
----secret when it is the word after a flag (`-x`, `--name`) whose name has key, token,
----secret, password, passwd, auth or credential in it (any case), or the value of such a
----`--name=value` or `NAME=value` word. A word longer than 200 bytes is cut to its first 60,
+---Whether `word` has a secret-like name right before a `:` or `=`, as in a header
+---(`Authorization: Bearer x`) or JSON (`{"GITHUB_TOKEN":"x"}`): a name of letters, digits,
+---`_` and `-`, then maybe a `"` and spaces.
+---@param word string
+---@return boolean
+local function has_secret_field(word)
+  for name in word:gmatch('([%w_%-]+)"?%s*[:=]') do
+    if is_secret(name) then
+      return true
+    end
+  end
+  return false
+end
+
+---The first `n` bytes of `text` or fewer, so that a UTF-8 character is never split.
+---@param text string
+---@param n integer
+---@return string
+local function cut(text, n)
+  -- A continuation byte (0x80 to 0xBF) after the cut means it splits a character.
+  while n > 0 and (text:byte(n + 1) or 0) >= 0x80 and (text:byte(n + 1) or 0) < 0xC0 do
+    n = n - 1
+  end
+  return text:sub(1, n)
+end
+
+---A command line to show: values that look secret hidden, long words cut. Pure. A name is
+---secret-like when it has key, token, secret, password, passwd, auth or credential in it
+---(any case). Hidden: the word after a flag (`-x`, `--name`) with such a name, unless that
+---word is a flag itself; the value of a `--name=value` or `NAME=value` word with such a
+---name; and any other word with such a name right before a `:` or `=` (a header, JSON), as
+---a whole. A word longer than 200 bytes is cut to its first 60 or so (whole characters),
 ---with its length.
 ---@param argv string[]
 ---@return string[]
@@ -185,16 +199,22 @@ function M.redact(argv)
   for _, word in ipairs(argv) do
     local shown = word
     local name = word:match("^(%-*[%w_][%w_.-]*)=")
-    if hide_next then
+    local is_flag = word:match("^%-") ~= nil
+    if hide_next and not is_flag then
       shown = REDACTED
       hide_next = false
-    elseif name and is_secret(name) then
-      shown = name .. "=" .. REDACTED
-    elseif not name and word:match("^%-") and is_secret(word) then
-      hide_next = true
+    else
+      hide_next = false
+      if name and is_secret(name) then
+        shown = name .. "=" .. REDACTED
+      elseif not name and is_flag and is_secret(word) then
+        hide_next = true
+      elseif has_secret_field(word) then
+        shown = REDACTED
+      end
     end
     if #shown > MAX_WORD then
-      shown = ("%s… (%d bytes)"):format(shown:sub(1, 60), #shown)
+      shown = ("%s… (%d bytes)"):format(cut(shown, 60), #shown)
     end
     out[#out + 1] = shown
   end

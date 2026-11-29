@@ -307,8 +307,9 @@ T["options()"] = MiniTest.new_set({
 ---@param env? string
 ---@return duet.LaunchOpts
 local function options(config, env)
-  require("duet.config").setup(config or {})
+  -- Before duet.log loads: it reads $DUET_LOG_LEVEL once.
   vim.env.DUET_LOG_LEVEL = env
+  require("duet.config").setup(config or {})
   local opts, err = launch().options("s1", "/w")
   eq(err, nil)
   return assert(opts, "no options")
@@ -342,6 +343,11 @@ local option_cases = {
   {
     name = "system_prompt = false sends none",
     config = { system_prompt = false },
+    want = { tool_timeout_ms = 3600000, level = "warn" },
+  },
+  {
+    name = "an empty system_prompt sends none",
+    config = { system_prompt = "" },
     want = { tool_timeout_ms = 3600000, level = "warn" },
   },
   {
@@ -436,14 +442,59 @@ T["redact()"] = MiniTest.new_set({
     { "a --flag=value", { "--auth-token=abc", "--x=1" }, { "--auth-token=<redacted>", "--x=1" } },
     { "a NAME=value", { "env", "MY_SECRET=s", "PATH=/bin" }, { "env", "MY_SECRET=<redacted>", "PATH=/bin" } },
     { "a password flag at the end", { "a", "--password" }, { "a", "--password" } },
-    { "a word with = and spaces", { "a key=b c" }, { "a key=b c" } },
+    -- Not a NAME=value word, but a secret-like name before "=": hidden whole (|:Duet-info|).
+    { "a word with key= after a space", { "a key=b c" }, { "<redacted>" } },
+    { "a word with = and spaces", { "a b=c d" }, { "a b=c d" } },
     { "a long word, cut", { "a", LONG }, { "a", string.rep("x", 60) .. "… (201 bytes)" } },
     { "200 bytes, kept", { string.rep("y", 200) }, { string.rep("y", 200) } },
+    -- "я" is 2 bytes: 60 bytes would end inside one, so the cut takes 59.
+    {
+      "a long word of UTF-8, cut between characters",
+      { "x" .. string.rep("я", 150) },
+      { "x" .. string.rep("я", 29) .. "… (301 bytes)" },
+    },
+    {
+      "a flag after a secret-named flag",
+      { "--no-auth", "--model", "opus" },
+      { "--no-auth", "--model", "opus" },
+    },
+    {
+      "a secret-named flag after a secret-named flag",
+      { "--no-auth", "--token", "t", "x" },
+      { "--no-auth", "--token", "<redacted>", "x" },
+    },
+    {
+      "a header value of a plain flag",
+      { "--header", "Authorization: Bearer abc", "--header", "Accept: text/plain" },
+      { "--header", "<redacted>", "--header", "Accept: text/plain" },
+    },
+    {
+      "a JSON value with a token",
+      { "--mcp", '{"env":{"GITHUB_TOKEN":"ghp_1"}}', '{"env":{"HOME":"/h"}}' },
+      { "--mcp", "<redacted>", '{"env":{"HOME":"/h"}}' },
+    },
+    { "a --flag=header", { "--header=Authorization: x" }, { "<redacted>" } },
+    { "a URL", { "https://example.com/a" }, { "https://example.com/a" } },
   },
 })
 
 T["redact()"]["%s"] = function(_, argv, want)
   eq(launch().redact(argv), want)
+end
+
+T["options()"]["the built-in prompt is shown whole by redact()"] = function()
+  local prompt = options().system_prompt
+  eq(launch().redact({ "--append-system-prompt", prompt }), { "--append-system-prompt", prompt })
+end
+
+T["options()"]["the bridge gets the level duet.log writes at, not $DUET_LOG_LEVEL set later"] = function()
+  vim.env.DUET_LOG_LEVEL = nil
+  require("duet.config").setup({ log_level = "info" })
+  eq(require("duet.log").level_name(), "info")
+  -- duet.log read the variable when it loaded: a later change does not reach it.
+  vim.env.DUET_LOG_LEVEL = "error"
+  local opts = assert(launch().options("s1", "/w"), "no options")
+  eq(opts.mcp.env.DUET_LOG_LEVEL, "info")
 end
 
 -- remove() -------------------------------------------------------------------

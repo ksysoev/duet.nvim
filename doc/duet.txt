@@ -148,8 +148,10 @@ tool_timeout_ms ~
     `integer` (default: `3600000`, an hour)
     How long, in milliseconds, the agent waits for a call of one of duet's
     tools (|duet-launch|). Some calls wait for you, e.g. for a review, so
-    keep it long. For Claude Code, it is passed as `MCP_TOOL_TIMEOUT`. Read
-    when a session starts: sessions already running keep theirs.
+    keep it long. At most `2147483647` (about 24 days), the longest timer
+    agents such as Claude Code can set. For Claude Code, it is passed as
+    `MCP_TOOL_TIMEOUT`. Read when a session starts: sessions already running
+    keep theirs.
 
                                                    *duet-config-system_prompt*
 system_prompt ~
@@ -158,8 +160,8 @@ system_prompt ~
     (for Claude Code, `--append-system-prompt`, added to Claude's own). By
     default, duet's built-in prompt, which tells the agent it runs inside
     your Neovim and what duet's tools do (|duet-launch|). A string replaces
-    it; `false` sends none. Read when a session starts: sessions already
-    running keep theirs.
+    it; `false` or `""` sends none. Read when a session starts: sessions
+    already running keep theirs.
 
                                                         *duet-config-terminal*
 terminal ~
@@ -437,11 +439,17 @@ review ~
     Show the agent session: its id, the agent and its state, the project
     root, the run dir, the command line the agent was started with, one
     word per line, and the files duet wrote for it (such as the MCP config,
-    see |duet-launch|). Values that look secret are hidden: the word after
-    a flag whose name has `key`, `token`, `secret`, `password`, `passwd`,
-    `auth` or `credential` in it (any case), and the value of such a
-    `--name=value` or `NAME=value` word. Words longer than 200 bytes, such
-    as the system prompt, are cut. The output is kept in |:messages|.
+    see |duet-launch|). Values that look secret are hidden. A name looks
+    secret when it has `key`, `token`, `secret`, `password`, `passwd`,
+    `auth` or `credential` in it (any case). Hidden are: the word after a
+    flag with such a name, unless that word is a flag itself; the value of
+    a `--name=value` or `NAME=value` word with such a name; and, as a
+    whole, any other word with such a name right before a `:` or `=`, such
+    as a header (`Authorization: Bearer …`) or JSON
+    (`{"GITHUB_TOKEN":"…"}`). This is a heuristic: a secret with no such
+    name next to it (e.g. a bare `sk-…` argument) is shown, and a word of
+    prose with, say, `key:` in it is hidden. Words longer than 200 bytes,
+    such as the system prompt, are cut. The output is kept in |:messages|.
     Without {agent}, acts on the shown session, else the current one.
 
 :[range]Duet send {text}                                          *:Duet-send*

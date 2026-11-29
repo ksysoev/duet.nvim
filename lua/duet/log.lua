@@ -93,6 +93,18 @@ local function write(level, fmt, ...)
   end
 end
 
+---The name of the level the log writes at now, e.g. "warn" (see the header).
+---@return string
+function M.level_name()
+  local level = current_level()
+  for name, value in pairs(M.levels) do
+    if value == level then
+      return name
+    end
+  end
+  return "warn"
+end
+
 ---Path of the log file.
 ---@return string
 function M.path()
