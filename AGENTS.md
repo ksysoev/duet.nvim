@@ -221,8 +221,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `util.file_path(buf)` / `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
   their checks.
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;
-  `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` to show
-  an error.
+  `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` (or
+  `false, err`) to show an error.
 - **Fail open toward the agent.** If duet breaks (parent gone, bad payload), a hook exits 0 with no output, and a tool
   returns an `isError` result instead of hanging.
 - **Naming**: module tables are `M`; classes are `PascalCase` with `Class.new`; private helpers are `local function`.

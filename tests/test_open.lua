@@ -440,4 +440,107 @@ T["open()"]["a failure goes back to the window open() was called from"]["with a 
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["open()"]["an :edit nested in an autocommand of another one leaves the outer one's alone"] = function()
+  -- An autocommand while a.lua is read opens b.lua in another window, as a plugin
+  -- calling duet's open from BufReadPost would.
+  local got = child.lua([[
+    local E = require("duet.open.edit")
+    local outer = vim.api.nvim_get_current_win()
+    vim.cmd("vsplit")
+    local other = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(outer)
+    local inner
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      pattern = "*/a.lua",
+      once = true,
+      callback = function()
+        inner = vim.api.nvim_win_call(other, function()
+          return E.edit(other, vim.fn.getcwd() .. "/b.lua")
+        end)
+      end,
+    })
+    local ok, outcome = pcall(E.edit, outer, vim.fn.getcwd() .. "/a.lua")
+    return {
+      outer = { ok, outcome },
+      inner = inner,
+      names = { vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(outer))),
+        vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other))) },
+    }
+  ]])
+  eq(got, { outer = { true, "opened" }, inner = "opened", names = { "a.lua", "b.lua" } })
+end
+
+-- #121: the swap file's prompt of an :edit nested in an autocommand is not the outer one's.
+T["open()"]["a swap file of an :edit nested in another one is not the outer one's"] = function()
+  local got = child.lua([[
+    local E = require("duet.open.edit")
+    -- Leave a swap file for b.lua, as another Neovim would; its prompt is answered "edit".
+    vim.o.directory = vim.fn.tempname() .. "//"
+    vim.fn.mkdir(vim.o.directory, "p")
+    vim.o.swapfile = true
+    vim.o.updatecount = 200
+    vim.cmd.edit("b.lua")
+    vim.cmd.preserve()
+    local swap = vim.fn.swapname("%")
+    local copy = vim.fn.readblob(swap)
+    vim.cmd("bwipeout!")
+    vim.fn.writefile(copy, swap)
+    vim.api.nvim_create_autocmd("SwapExists", {
+      callback = function() vim.v.swapchoice = "e" end,
+    })
+    local outer = vim.api.nvim_get_current_win()
+    vim.cmd("vsplit")
+    local other = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(outer)
+    -- a.lua, changed, can't be left without writing it, and the write opens b.lua in the
+    -- other window, then fails: the outer :edit keeps a.lua.
+    vim.o.hidden = false
+    vim.o.autowriteall = true
+    vim.cmd.edit("a.lua")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "changed" })
+    local inner
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      nested = true,
+      callback = function()
+        vim.api.nvim_win_call(other, function()
+          inner = E.edit(other, vim.fn.getcwd() .. "/b.lua")
+        end)
+        error("cannot write")
+      end,
+    })
+    local outcome = E.edit(outer, vim.fn.getcwd() .. "/lua/duet/init.lua")
+    return { outer = outcome, inner = inner }
+  ]])
+  eq(got, { outer = "kept", inner = "opened" })
+end
+
+-- #121: SwapExists gives no buffer (ev.buf is 0). Neovim fires it only while it loads a file
+-- into the current buffer, so the event is fired here by hand, for another file, while the
+-- current buffer is the one the outer :edit opens.
+T["open()"]["a swap file of another file is not the :edit's own, whatever buffer is current"] = function()
+  local got = child.lua([[
+    local E = require("duet.open.edit")
+    local abs = vim.fn.getcwd() .. "/lua/duet/init.lua"
+    local target = vim.fn.bufadd(abs)
+    vim.fn.bufload(target)
+    -- a.lua, changed, can't be left without writing it, and the write fails: :edit keeps it.
+    vim.o.hidden = false
+    vim.o.autowriteall = true
+    vim.cmd.edit("a.lua")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "changed" })
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_buf_call(target, function()
+          vim.api.nvim_exec_autocmds("SwapExists", { pattern = vim.fn.getcwd() .. "/b.lua" })
+        end)
+        error("cannot write")
+      end,
+    })
+    return E.edit(vim.api.nvim_get_current_win(), abs)
+  ]])
+  eq(got, "kept")
+end
+
 return T

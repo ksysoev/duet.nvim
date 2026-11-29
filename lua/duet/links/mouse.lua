@@ -39,17 +39,29 @@ function M.counted_clicks(lhs)
   return { "<2-" .. name, "<3-" .. name, "<4-" .. name }
 end
 
--- The drag and release keys mapped for the rest of a click that click() kept, by buffer.
----@type table<integer, string[]>
+-- The drag and release keys mapped for the rest of a click that click() kept, by buffer,
+-- and the autocommand that forgets them when the buffer is wiped first.
+---@type table<integer, { keys: string[], autocmd: integer }>
 local kept = {}
 
 ---Remove the mappings keep_rest() made in `buf`.
 ---@param buf integer
 local function end_kept(buf)
-  for _, key in ipairs(kept[buf] or {}) do
-    pcall(vim.keymap.del, { "t", "n" }, key, { buffer = buf })
+  local entry = kept[buf]
+  if not entry then
+    return
   end
   kept[buf] = nil
+  pcall(vim.api.nvim_del_autocmd, entry.autocmd)
+  for _, key in ipairs(entry.keys) do
+    pcall(vim.keymap.del, { "t", "n" }, key, { buffer = buf })
+  end
+end
+
+---The buffers with the rest of a click kept (see keep_rest()). For tests only.
+---@return integer[]
+function M._kept_buffers()
+  return vim.tbl_keys(kept)
 end
 
 ---Keep the rest of a click whose press click() kept, in terminal `buf` (only a duet
@@ -83,7 +95,17 @@ local function keep_rest(buf, lhs)
       mapped[#mapped + 1] = key
     end
   end
-  kept[buf] = mapped
+  -- A buffer wiped before the release, such as a stopped session's terminal, takes its
+  -- mappings with it.
+  local autocmd = vim.api.nvim_create_autocmd("BufWipeout", {
+    buffer = buf,
+    once = true,
+    desc = "duet: forget the rest of a click kept for a file link",
+    callback = function()
+      kept[buf] = nil
+    end,
+  })
+  kept[buf] = { keys = mapped, autocmd = autocmd }
 end
 
 ---A mouse button key split up: `<C-2-LeftRelease>` is `{ mods = "C-", button = "Left",

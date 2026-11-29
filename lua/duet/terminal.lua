@@ -203,9 +203,14 @@ local function close_window(win, buf)
   if not is_last_window(win) then
     return pcall(vim.api.nvim_win_close, win, false)
   end
-  local alt = vim.api.nvim_win_call(win, function()
+  local looked, alt = pcall(vim.api.nvim_win_call, win, function()
     return vim.fn.bufnr("#")
   end)
+  -- What keeps the window from being looked into (e.g. E11) keeps it from showing another
+  -- buffer too: make none that would be left over.
+  if not looked then
+    return false, alt
+  end
   if alt <= 0 or alt == buf or not vim.bo[alt].buflisted then
     alt = empty_buffer(buf)
   end
@@ -355,6 +360,10 @@ local function restart_exited(self)
   end
   if new:is_visible() then
     new:focus()
+  end
+  if err then
+    -- The old buffer is wiped later (see Session:restart()).
+    require("duet.util").notify(err, vim.log.levels.WARN)
   end
 end
 
@@ -648,14 +657,66 @@ local function spawn(self, plan, win)
   return true
 end
 
+---Wipe `buf`. When it can't be wiped now, try once more: from the command-line window
+---(E11), once that is closed; otherwise (e.g. in an autocommand of the buffer, E937) on the
+---next turn of the main loop, which also comes in Terminal mode. The retry closes its
+---windows first (see close_window). Never throws.
+---@param buf integer
+---@return true|nil ok nil if the buffer is still there for now
+---@return string|nil err
+local function wipe(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return true
+  end
+  local ok, err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  if ok then
+    return true
+  end
+  local log = require("duet.log")
+  log.debug("terminal: cannot wipe buffer %d yet: %s", buf, err)
+  -- Once only: what still keeps it from being wiped would on every later try too.
+  local function retry()
+    if not vim.api.nvim_buf_is_valid(buf) then
+      return
+    end
+    -- As a stop does first: a window left to the wipe would keep the terminal's state.
+    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+      close_window(win, buf)
+    end
+    local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    if not wiped then
+      log.warn("terminal: cannot wipe buffer %d: %s", buf, retry_err)
+    end
+  end
+  if vim.fn.getcmdwintype() == "" then
+    vim.schedule(retry)
+    return nil, err
+  end
+  local id
+  id = vim.api.nvim_create_autocmd("CmdwinLeave", {
+    group = augroup,
+    desc = "duet: wipe a terminal buffer that could not be wiped",
+    callback = function()
+      -- CmdwinLeave comes while the window is still open: wait until it is closed.
+      vim.schedule(function()
+        if not id or vim.fn.getcmdwintype() ~= "" then
+          return
+        end
+        pcall(vim.api.nvim_del_autocmd, id)
+        id = nil
+        retry()
+      end)
+    end,
+  })
+  return nil, err
+end
+
 ---Throw away a session that never started: its buffer and run dir.
 ---@param self duet.Session
 local function discard(self)
   self.released = true
   require("duet.launch").remove(self.run_dir)
-  if vim.api.nvim_buf_is_valid(self.buf) then
-    vim.api.nvim_buf_delete(self.buf, { force = true })
-  end
+  wipe(self.buf)
 end
 
 ---Hide every other session in the current tab.
@@ -726,7 +787,13 @@ function Session.new(agent, opts)
   local win, prev_buf, opened = opts.win, nil, false
   if win then
     prev_buf = vim.api.nvim_win_get_buf(win)
-    vim.api.nvim_win_set_buf(win, self.buf)
+    -- The window can refuse the buffer, e.g. it sets 'winfixbuf' (E1513).
+    local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, win, self.buf)
+    if not set_ok then
+      discard(self)
+      return nil,
+        ("terminal: cannot start %s in window %d: %s"):format(agent.name, win, (tostring(set_err):gsub("^Vim:", "")))
+    end
     -- A window duet opened keeps its layout. Any other window, e.g. one of the user's that
     -- showed the terminal, is not made a split: duet would size it as one.
     layout.adopt(win)
@@ -1072,18 +1139,51 @@ function Session:toggle()
   return win and true, err
 end
 
----Stop the agent and wipe its buffer. The run dir is removed. The agent is stopped even
----if the buffer can't be wiped (e.g. E11 in the command-line window).
----@return boolean|nil ok
+---Modes whose buffer-local mappings are taken off a terminal that can't be wiped yet.
+local MAP_MODES = { "n", "x", "s", "o", "i", "c", "t" }
+
+---Take the duet state off a stopped session's buffer that can't be wiped yet: it is no
+---longer the session's terminal (`b:duet_session`) and duet's keys (those whose `desc`
+---starts with "duet:") are unmapped. Other buffer-local mappings stay.
+---@param self duet.Session
+local function forget_buffer(self)
+  local buf = self.buf
+  vim.b[buf].duet_session = nil
+  for _, mode in ipairs(MAP_MODES) do
+    for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, mode)) do
+      if map.desc and vim.startswith(map.desc, "duet:") then
+        pcall(vim.api.nvim_buf_del_keymap, buf, mode, map.lhs)
+      end
+    end
+  end
+end
+
+---Session:stop(), with why the buffer could not be wiped as it came.
+---@param self duet.Session
+---@return true|nil ok
 ---@return string|nil err
-function Session:stop()
+local function stop(self)
   release(self)
   if vim.api.nvim_buf_is_valid(self.buf) then
     close_windows(self)
-    local ok, err = pcall(vim.api.nvim_buf_delete, self.buf, { force = true })
+    local ok, err = wipe(self.buf)
     if not ok then
-      return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
+      forget_buffer(self)
+      return nil, err
     end
+  end
+  return true
+end
+
+---Stop the agent and wipe its buffer. The run dir is removed. The agent is stopped even
+---if the buffer can't be wiped (e.g. E11 in the command-line window): the buffer is then
+---no longer the session's terminal, has none of its keys, and is wiped later (see wipe).
+---@return boolean|nil ok
+---@return string|nil err the buffer could not be wiped yet
+function Session:stop()
+  local ok, err = stop(self)
+  if not ok then
+    return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
   end
   return true
 end
@@ -1093,9 +1193,11 @@ end
 ---move. Reads the adapter and config again. This one is released as the new one is
 ---registered, so a lookup by agent and project finds the new one from then on, while this
 ---one's job is still being stopped. If the new session fails to start, this one is left as
----it was.
+---it was. When this one's buffer can't be wiped yet (see Session:stop()), the new session
+---is returned with a warning that says so.
 ---@return duet.Session|nil session the new session
----@return string|nil err
+---@return string|nil err why the new session did not start, or, with a session, a warning:
+---  the old buffer is wiped later
 function Session:restart()
   local agent, err = require("duet.agents").get(self.agent.name)
   if not agent then
@@ -1106,7 +1208,10 @@ function Session:restart()
   if not new then
     return nil, new_err
   end
-  self:stop()
+  local stopped, stop_err = stop(self)
+  if not stopped then
+    return new, ("terminal: restarted %s; its old buffer is wiped once it can be: %s"):format(self.agent.name, stop_err)
+  end
   return new
 end
 
@@ -1251,6 +1356,11 @@ local function handle(request, name)
     return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
   elseif decision.act == "restart" then
     session, err = session:restart()
+    if session and err then
+      -- With a session, the error is a warning: the old buffer is wiped later. Show it
+      -- now, so that a failed present() below does not lose it.
+      require("duet.util").notify(err, vim.log.levels.WARN)
+    end
   elseif decision.act == "start" then
     local agent
     agent, err = require("duet.agents").get(name)
@@ -1319,7 +1429,8 @@ function M.close(opts)
   return session:hide()
 end
 
----Restart the session, or start one if there is none.
+---Restart the session, or start one if there is none. When the old buffer can't be wiped
+---yet (see Session:stop()), that is shown as a warning.
 ---@param name? string agent name
 ---@return duet.Session|nil
 ---@return string|nil err
@@ -1331,6 +1442,10 @@ function M.restart(name)
   local new, err = session:restart()
   if not new then
     return nil, err
+  end
+  if err then
+    -- Before focusing, so that a failed focus does not lose it.
+    require("duet.util").notify(err, vim.log.levels.WARN)
   end
   local win, focus_err = new:focus()
   if not win then

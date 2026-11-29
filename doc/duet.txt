@@ -242,9 +242,13 @@ links ~
     highlight ~
         `boolean` (default: `false`)
         Underline the links in the visible part of the terminal that point
-        to existing files, with |hl-DuetLink|. Each update checks the
-        files on screen, so it is off by default. Read when a terminal
-        starts.
+        to existing files, with |hl-DuetLink|. It checks the files on
+        screen, so it is off by default. Each update checks only the rows
+        that changed since the last one, and the missing files of the
+        others once a second has passed: a file created after its row was
+        shown is underlined by the first update a second later, and a file
+        deleted stays underlined until its row changes. Read when a
+        terminal starts.
                                                *duet-config-links-debounce_ms*
     debounce_ms ~
         `integer` (default: `100`)
@@ -354,7 +358,12 @@ review ~
 
 :Duet restart [{agent}]                                       *:Duet-restart*
     Stop the agent and start it again, in the same window if it is shown.
-    Starts it if it is not running.
+    Starts it if it is not running. If the old terminal buffer can't be
+    wiped yet (e.g. from the command-line window), duet warns, takes its
+    own keys (not yours) and `b:duet_session` off it, and wipes it once
+    it can (trying once): once you leave the command-line window, or else
+    right after the command that stopped it. The same goes for
+    `:Duet! close`, which then shows the error.
 
 :[range]Duet send {text}                                          *:Duet-send*
 :[range]Duet! send {text}
@@ -562,7 +571,8 @@ require("duet.commands").register({name}, {spec})   *duet.commands.register()*
     - `impl`     `fun(args: string[], opts: table)`: runs the subcommand.
                  `opts` are the |nvim_create_user_command()| callback
                  arguments plus `opts.rest`, the raw text after the
-                 subcommand name. May return `nil, err` to show an error.
+                 subcommand name. May return `nil, err` (or `false, err`)
+                 to show an error.
     - `complete` `fun(arglead: string, args: string[]): string[]`
                  (optional): completes the argument being typed. `args` are
                  the words typed before it, after the subcommand name.
@@ -739,7 +749,11 @@ require("duet.terminal").current()                  *duet.terminal.current()*
     project. Never starts a session. A session has `id`, `agent`, `root`,
     `buf`, `job` (`nil` once exited), `exit_code` (set once exited) and the
     methods `show()`, `hide()`, `focus()`, `toggle()`, `restart()`, `stop()`
-    and `is_visible()`.
+    and `is_visible()`. `restart()` returns the new session, with a
+    warning as a second value when the old buffer can't be wiped yet (see
+    |:Duet-restart|), or `nil` and an error. `stop()` returns `true`, or
+    `nil` and an error when the buffer can't be wiped yet; the agent is
+    stopped either way.
 
 require("duet.terminal").target([{agent}])            *duet.terminal.target()*
     Return the session that commands such as |:Duet-send| act on, or `nil`:

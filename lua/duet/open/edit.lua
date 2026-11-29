@@ -3,6 +3,10 @@
 
 local M = {}
 
+-- Counts the calls of M.edit(), so that each has its own augroup: an `:edit` nested in an
+-- autocommand of another one would otherwise clear and delete the outer one's.
+local calls = 0
+
 ---@alias duet.open.Outcome
 ---| "opened" the window shows the file
 ---| "left" `:edit` failed after leaving the window's buffer (e.g. in BufReadCmd): the
@@ -50,11 +54,16 @@ function M.edit(win, abs)
   -- Whether the swap file's ATTENTION prompt came up: only then may the file be left
   -- unloaded by the user's answer. v:swapchoice is left alone.
   local swapped = false
-  local group = vim.api.nvim_create_augroup("duet.open.edit", { clear = true })
+  calls = calls + 1
+  local group = vim.api.nvim_create_augroup("duet.open.edit." .. calls, { clear = true })
+  -- Only for this file: an `:edit` nested in an autocommand may come up with its own. The
+  -- event gives no buffer (ev.buf is 0): its file is <amatch>.
   vim.api.nvim_create_autocmd("SwapExists", {
     group = group,
-    callback = function()
-      swapped = true
+    callback = function(ev)
+      if require("duet.open.facts").name_is_file(ev.match, abs) then
+        swapped = true
+      end
     end,
   })
   -- The jump from where the window was, added once `:edit` leaves its buffer: past the

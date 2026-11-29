@@ -9,7 +9,7 @@ local M = {}
 ---@field rest string raw text after the subcommand word, with its original spacing
 
 ---@class duet.Subcommand
----@field impl fun(args: string[], opts: duet.CommandOpts): any, string? runs the subcommand; may return nil, err
+---@field impl fun(args: string[], opts: duet.CommandOpts): any, string? runs the subcommand; may return nil (or false), err
 ---@field complete? fun(arglead: string, args: string[]): string[] completes the argument being typed; `args` are the complete words before it
 ---@field desc? string one-line description
 
@@ -61,7 +61,7 @@ local function dispatch(name, spec, args, opts)
     util.notify(("%s: %s"):format(name, first), vim.log.levels.ERROR)
     return
   end
-  if result == nil and err ~= nil then
+  if (result == nil or result == false) and err ~= nil then
     util.notify(tostring(err), vim.log.levels.ERROR)
   end
 end

@@ -79,18 +79,29 @@ local function term_width(buf)
   return width
 end
 
+---@class duet.links.Lookups what resolved_links() resolves with: one resolver, and memos
+---of what it and the file check gave by row (see duet.links.FindOpts)
+---@field resolve fun(path: string): string|nil
+---@field memo fun(row: integer, key: string): duet.links.Memo
+
 ---Links that resolve in rows `first` to `last` of `buf`, including those that wrap into
 ---the range from the row above or out of it into the row below.
 ---@param buf integer
 ---@param first integer
 ---@param last integer
 ---@param cwd string
+---@param lookups? duet.links.Lookups default: a new resolver for `cwd`, asked afresh
 ---@return duet.Link[]
-local function resolved_links(buf, first, last, cwd)
+local function resolved_links(buf, first, last, cwd, lookups)
   local from = math.max(first - 1, 1)
   local to = math.min(last + 1, vim.api.nvim_buf_line_count(buf))
   local lines = vim.api.nvim_buf_get_lines(buf, from - 1, to, false)
-  local links = M.find(lines, { first = from, width = term_width(buf), resolve = M.resolver(cwd) })
+  local links = M.find(lines, {
+    first = from,
+    width = term_width(buf),
+    resolve = lookups and lookups.resolve or M.resolver(cwd),
+    memo = lookups and lookups.memo,
+  })
   return vim.tbl_filter(function(link)
     local tail = link.tail
     return (link.row >= first and link.row <= last) or (tail ~= nil and tail.row >= first and tail.row <= last)
@@ -320,16 +331,122 @@ end
 
 -- Highlighting ---------------------------------------------------------------
 
----Underline the links that resolve in every window showing `buf`.
+-- What a highlight() pass found missing (no such file, or not a file) is looked up again by
+-- a pass this long after: a row drawn before its file is written (a tool call waiting for
+-- permission) is underlined once it is. What it found stays until the row changes.
+local MISS_TTL_MS = 1000
+
+---The time, in milliseconds, that the memos of highlight() are dated with (tests set it).
+---@return number
+function M._now()
+  return vim.uv.hrtime() / 1e6
+end
+
+---@class duet.links.RowMemo: duet.links.Memo
+---@field at number when its misses were looked up (M._now())
+
+-- What highlight() looked up in each buffer while its root and git root stay the same: the
+-- git root (nil: not looked up yet, false: none), and by buffer row and text, the memos of
+-- the rows of the last pass (see duet.links.FindOpts). Forgotten when the buffer is unloaded.
+---@type table<integer, { cwd: string, git: string|false|nil, rows: table<string, duet.links.RowMemo> }>
+local looked_up = {}
+
+---`memo` as a pass at `now` uses it: without its misses once they are MISS_TTL_MS old.
+---@param memo duet.links.RowMemo
+---@param now number
+---@return duet.links.RowMemo
+local function current(memo, now)
+  if now - memo.at < MISS_TTL_MS then
+    return memo
+  end
+  local kept = { paths = {}, files = {}, at = now }
+  for path, abs in pairs(memo.paths) do
+    if abs then
+      kept.paths[path] = abs
+    end
+  end
+  for abs, file in pairs(memo.files) do
+    if file then
+      kept.files[abs] = file
+    end
+  end
+  return kept
+end
+
+---The lookups for a highlight() pass over `buf`, shared by its windows: a row with the text
+---the last pass saw in it is not looked up again. Call `done` at the end of the pass, to keep
+---the rows of this pass only.
+---@param buf integer
+---@param cwd string
+---@return duet.links.Lookups lookups
+---@return fun() done
+local function pass_lookups(buf, cwd)
+  local state = looked_up[buf]
+  if not state then
+    vim.api.nvim_create_autocmd("BufUnload", {
+      buffer = buf,
+      once = true,
+      desc = "duet: forget the links looked up",
+      callback = function()
+        looked_up[buf] = nil
+      end,
+    })
+  end
+  if not state or state.cwd ~= cwd then
+    state = { cwd = cwd, rows = {} }
+    looked_up[buf] = state
+  end
+  -- The git root is looked up only when a relative path needs it, and a found one stays.
+  -- While none is found, each pass whose resolver needs it looks again, so that a repo made
+  -- since (git init) counts: what was looked up without it is then forgotten, and looked up
+  -- afresh by the next pass.
+  local util = require("duet.util")
+  local seen, now = {}, M._now()
+  local resolve = M.resolver(cwd, function()
+    if not state.git then
+      local git = util.git_root(cwd) or false
+      if git and state.git == false then
+        state.rows, seen = {}, {}
+      end
+      state.git = git
+    end
+    return state.git
+  end)
+  local lookups = {
+    resolve = resolve,
+    -- By row and text: a new row with the text of another one is looked up afresh.
+    memo = function(row, text)
+      local key = row .. ":" .. text
+      local memo = seen[key]
+      if not memo then
+        local last = state.rows[key]
+        memo = last and current(last, now) or { paths = {}, files = {}, at = now }
+        seen[key] = memo
+      end
+      return memo
+    end,
+  }
+  return lookups, function()
+    state.rows = seen
+  end
+end
+
+---Underline the links that resolve in every window showing `buf`. A row with the same text
+---as in the last pass keeps the files found for it then: a file deleted since is no longer
+---underlined once the row changes. A missing file is looked up again after a second.
 ---@param buf integer
 function M.highlight(buf)
-  if not vim.api.nvim_buf_is_valid(buf) then
+  -- A pass scheduled before an unload can run after it.
+  if not vim.api.nvim_buf_is_loaded(buf) then
     return
   end
   ensure_highlights()
   vim.api.nvim_buf_clear_namespace(buf, hl_ns, 0, -1)
+  local cwd = M.cwd(buf)
+  local lookups, done = pass_lookups(buf, cwd)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    for _, link in ipairs(M.visible(win)) do
+    local first, last = visible_rows(win)
+    for _, link in ipairs(resolved_links(buf, first, last, cwd, lookups)) do
       for _, part in ipairs({ link, link.tail }) do
         pcall(vim.api.nvim_buf_set_extmark, buf, hl_ns, part.row - 1, part.s - 1, {
           end_col = part.e,
@@ -338,12 +455,22 @@ function M.highlight(buf)
       end
     end
   end
+  done()
 end
 
+-- The buffers attach_highlighter() keeps underlined, until they are unloaded.
+---@type table<integer, true>
+local highlighted = {}
+
 ---Keep the links in `buf` underlined while its output changes or it scrolls, at most once
----per `links.debounce_ms`. Stops when the buffer is unloaded.
+---per `links.debounce_ms`. Stops when the buffer is unloaded. A buffer already attached
+---is left as it is.
 ---@param buf integer
 function M.attach_highlighter(buf)
+  if highlighted[buf] then
+    return
+  end
+  highlighted[buf] = true
   local timer = assert(vim.uv.new_timer())
   local group = vim.api.nvim_create_augroup("duet.links.buf" .. buf, { clear = true })
   local function schedule()
@@ -383,6 +510,7 @@ function M.attach_highlighter(buf)
     buffer = buf,
     desc = "duet: stop highlighting links",
     callback = function()
+      highlighted[buf] = nil
       timer:stop()
       timer:close()
       pcall(vim.api.nvim_del_augroup_by_id, group)

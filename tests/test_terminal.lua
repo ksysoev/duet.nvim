@@ -974,6 +974,518 @@ T["session"]["a failed start in a lent window keeps that window"] = function()
   eq(info, { s = true, err = true, valid = true })
 end
 
+-- #121: a window that sets 'winfixbuf' refuses the new buffer (E1513).
+T["session"]["a restart in a window that sets 'winfixbuf' fails and leaves nothing behind"] = MiniTest.new_set({
+  parametrize = { { "Session:restart()" }, { ":Duet restart" } },
+})
+T["session"]["a restart in a window that sets 'winfixbuf' fails and leaves nothing behind"]["%s"] = function(how)
+  fake("fake", CAT, { "mcp.json" })
+  local info = child.lua(
+    [[
+    local s = assert(T.open())
+    vim.wo[s:window()].winfixbuf = true
+    local bufs, entries = vim.api.nvim_list_bufs(), run_entries()
+    local result
+    if ... == ":Duet restart" then
+      vim.cmd("Duet restart")
+      result = { nil, _G.notes[1] and _G.notes[1].msg }
+    else
+      result = { s:restart() }
+    end
+    return {
+      new = result[1] == nil,
+      err = type(result[2]) == "string" and result[2]:match("E1513") ~= nil,
+      bufs = vim.deep_equal(vim.api.nvim_list_bufs(), bufs),
+      entries = vim.deep_equal(run_entries(), entries),
+      list = #T.list() == 1 and T.list()[1] == s,
+      current = T.current() == s,
+      running = s:is_running(),
+      shown = vim.api.nvim_win_get_buf(s:window()) == s.buf,
+    }
+  ]],
+    { how }
+  )
+  eq(
+    info,
+    { new = true, err = true, bufs = true, entries = true, list = true, current = true, running = true, shown = true }
+  )
+end
+
+-- Whether the command-line window refuses window and buffer changes with E11. From Neovim
+-- 0.13 it is a normal buffer and window, and they work there (`:help news`).
+local function cmdwin_e11()
+  return child.fn.has("nvim-0.13") == 0
+end
+
+-- The wipes left for later, waiting for the command-line window to be left.
+local RETRIES = [[#vim.tbl_filter(function(au)
+  return au.desc == "duet: wipe a terminal buffer that could not be wiped"
+end, vim.api.nvim_get_autocmds({ group = "duet.terminal" }))]]
+
+-- #121: in the command-line window a failed start can't wipe its buffer at once (E11).
+-- Where the command-line window allows the start, it leaves nothing behind either.
+T["session"]["a failed start in the command-line window leaves nothing behind once it is left"] = MiniTest.new_set({
+  parametrize = { { "restart" }, { "open" } },
+})
+T["session"]["a failed start in the command-line window leaves nothing behind once it is left"]["%s"] = function(how)
+  fake("fake", CAT, { "mcp.json" })
+  child.lua(
+    [[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    if ... == "open" then s:hide() else vim.cmd("wincmd p") end
+    _G.bufs, _G.entries = vim.api.nvim_list_bufs(), run_entries()
+  ]],
+    { how }
+  )
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  local e11 = cmdwin_e11()
+  local result = child.lua(
+    [[
+    local how, e11 = ...
+    if e11 then
+      -- The buffers the command-line window added are not the session's.
+      _G.bufs = vim.list_extend(vim.deepcopy(_G.bufs), { vim.api.nvim_get_current_buf() })
+    else
+      _G.bufs = vim.api.nvim_list_bufs()
+    end
+    local new, err
+    if how == "open" then
+      new, err = T.Session.new(require("duet.agents").get("fake"), {})
+    else
+      new, err = s:restart()
+    end
+    _G.new = new
+    return { new = new == nil, err = type(err) == "string" and err:match("E11") ~= nil }
+  ]],
+    { how, e11 }
+  )
+  eq(result, { new = e11, err = e11 })
+  child.type_keys("<C-c>")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  if not e11 then
+    -- The new session is all that is left: a restart stopped and wiped the old one, an open
+    -- added one next to it.
+    local restart = how == "restart"
+    if restart then
+      child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
+    end
+    eq(
+      child.lua_get([[{
+        bufs = vim.deep_equal(
+          vim.list_extend(vim.tbl_filter(vim.api.nvim_buf_is_valid, _G.bufs), { new.buf }),
+          vim.api.nvim_list_bufs()
+        ),
+        entries = vim.deep_equal(
+          run_entries(),
+          vim.fn.sort(vim.list_extend(... and {} or vim.deepcopy(_G.entries), { vim.fs.basename(new.run_dir) }))
+        ),
+        list = #T.list() == (... and 1 or 2) and vim.tbl_contains(T.list(), new),
+        new = new:is_running(),
+        old = s:is_running(),
+        retries = ]] .. RETRIES .. [[,
+      }]], { restart }),
+      { bufs = true, entries = true, list = true, new = true, old = not restart, retries = 0 }
+    )
+    return
+  end
+  child.lua("wait(function() return #vim.api.nvim_list_bufs() == #_G.bufs - 1 end)")
+  eq(
+    child.lua_get([[{
+      bufs = vim.deep_equal(vim.tbl_filter(vim.api.nvim_buf_is_valid, _G.bufs), vim.api.nvim_list_bufs()),
+      entries = vim.deep_equal(run_entries(), _G.entries),
+      list = #T.list() == 1 and T.list()[1] == s,
+      running = s:is_running(),
+      retries = #vim.tbl_filter(function(au)
+        return au.desc == "duet: wipe a terminal buffer that could not be wiped"
+      end, vim.api.nvim_get_autocmds({ group = "duet.terminal" })),
+    }]]),
+    { bufs = true, entries = true, list = true, running = true, retries = 0 }
+  )
+end
+
+-- #121: from the command-line window the buffer can't be wiped (E11): it must not stay a
+-- duet terminal meanwhile.
+T["session"]["a stop in the command-line window forgets the buffer, then wipes it once it is left"] = function()
+  fake("fake", CAT, { "mcp.json" })
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("wincmd p")
+    _G.job = s.job
+  ]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  local info = child.lua([[
+    -- duet's mappings (Neovim's own in a terminal, such as `[[`, stay).
+    local function duet_maps()
+      local n = 0
+      for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
+        for _, map in ipairs(vim.api.nvim_buf_get_keymap(s.buf, mode)) do
+          if map.desc and vim.startswith(map.desc, "duet:") then n = n + 1 end
+        end
+      end
+      return n
+    end
+    assert(duet_maps() > 0)
+    local ok, err = s:stop()
+    local valid = vim.api.nvim_buf_is_valid(s.buf)
+    return {
+      ok = ok == nil,
+      err = type(err) == "string" and err:match("^terminal: cannot close fake's buffer: .*E11") ~= nil,
+      valid = valid,
+      var = not valid or vim.b[s.buf].duet_session == nil,
+      maps = valid and duet_maps() or 0,
+      list = #T.list(),
+      dir = vim.uv.fs_stat(s.run_dir) == nil,
+    }
+  ]])
+  -- Where the command-line window allows the wipe, the stop wipes the buffer at once.
+  local e11 = cmdwin_e11()
+  eq(info, { ok = e11, err = e11, valid = e11, var = true, maps = 0, list = 0, dir = true })
+  child.type_keys("<C-c>")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
+  eq(child.lua_get("{ list = #T.list(), stopped = wait(function() return not running(_G.job) end) }"), {
+    list = 0,
+    stopped = true,
+  })
+end
+
+-- #121: a stop that can't wipe the buffer yet takes duet's keys off it, not yours.
+T["session"]["a stop in the command-line window keeps your own mappings of the buffer"] = function()
+  fake("fake", CAT, { "mcp.json" })
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.keymap.set("n", "Z", "<Nop>", { buffer = s.buf, desc = "mine" })
+    vim.keymap.set("t", "<C-z>", "<Nop>", { buffer = s.buf })
+    vim.cmd("wincmd p")
+  ]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  local maps = child.lua([[
+    local function maps()
+      local duet, mine = 0, {}
+      for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
+        for _, map in ipairs(vim.api.nvim_buf_get_keymap(s.buf, mode)) do
+          if map.desc and vim.startswith(map.desc, "duet:") then
+            duet = duet + 1
+          elseif map.lhs == "Z" or map.lhs == "<C-Z>" then
+            mine[#mine + 1] = mode .. " " .. map.lhs
+          end
+        end
+      end
+      table.sort(mine)
+      return { duet = duet, mine = mine }
+    end
+    local before = maps()
+    local left = s:stop() == nil
+    local valid = vim.api.nvim_buf_is_valid(s.buf)
+    return { before = before, left = left, valid = valid, after = valid and maps() or nil }
+  ]])
+  eq(maps.before.duet > 0, true)
+  if not cmdwin_e11() then
+    -- The command-line window allows the wipe: the stop wipes the buffer at once.
+    eq({ maps.left, maps.valid }, { false, false })
+    return
+  end
+  eq({ maps.left, maps.valid }, { true, true })
+  eq(maps.after, { duet = 0, mine = { "n Z", "t <C-Z>" } })
+  child.type_keys("<C-c>")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
+end
+
+-- #121: the wipe left for later must take the terminal's window state with it, as a stop
+-- that wipes at once does: a tab's last window keeps no fixed size or layout state.
+T["session"]["a stop in the command-line window leaves no terminal state in the tab's last window"] = function()
+  fake("fake", CAT)
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("only")
+    _G.win = s:window()
+    assert(vim.wo[win].winfixwidth or vim.wo[win].winfixheight)
+    assert(vim.w[win].duet_layout ~= nil)
+  ]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  local e11 = cmdwin_e11()
+  -- Where the command-line window allows the wipe, the stop wipes the buffer at once. That
+  -- window is then a normal one, so the terminal's window may be closed rather than kept:
+  -- no window may keep the terminal's state.
+  eq(child.lua_get("select(1, s:stop())"), e11 and vim.NIL or true)
+  child.type_keys("<C-c>")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
+  if not e11 then
+    eq(
+      child.lua_get([[vim.tbl_filter(function(w)
+        return vim.wo[w].winfixwidth or vim.wo[w].winfixheight or vim.w[w].duet_layout ~= nil
+      end, vim.api.nvim_list_wins())]]),
+      {}
+    )
+    return
+  end
+  eq(
+    child.lua_get([[{
+      valid = vim.api.nvim_win_is_valid(win),
+      fixed = vim.wo[win].winfixwidth or vim.wo[win].winfixheight,
+      layout = vim.w[win].duet_layout == nil,
+    }]]),
+    { valid = true, fixed = false, layout = true }
+  )
+end
+
+-- #121: a stop must not throw when the terminal is its tab's last window and that window
+-- can't be looked into for its alternate buffer. No real trigger was found (the command-line
+-- window and textlock both let nvim_win_call run), so it fails on purpose here.
+T["session"]["a stop whose last window can't be looked into still wipes the terminal"] = function()
+  fake("fake", CAT)
+  local info = child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("only")
+    local win = s:window()
+    local win_call = vim.api.nvim_win_call
+    vim.api.nvim_win_call = function() error("nvim_win_call failed") end
+    local ok, stopped, err = pcall(s.stop, s)
+    vim.api.nvim_win_call = win_call
+    return {
+      ok = ok,
+      stopped = stopped,
+      err = err,
+      valid = vim.api.nvim_buf_is_valid(s.buf),
+      shown = vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) ~= s.buf,
+      list = #T.list(),
+    }
+  ]])
+  eq(info, { ok = true, stopped = true, valid = false, shown = true, list = 0 })
+end
+
+-- #121: what keeps the last window from being looked into keeps it from showing another
+-- buffer too (as E11 in the command-line window would): a hide must make no empty buffer
+-- that is then left over. Both fail on purpose here (see the case above).
+T["session"]["a hide whose last window can't be looked into makes no buffer"] = function()
+  fake("fake", CAT)
+  local info = child.lua([[
+    -- No empty buffer to reuse: one would be made.
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "text" })
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("only")
+    local bufs = vim.api.nvim_list_bufs()
+    local win_call, set_buf = vim.api.nvim_win_call, vim.api.nvim_win_set_buf
+    vim.api.nvim_win_call = function() error("E11: Invalid in command-line window") end
+    vim.api.nvim_win_set_buf = function() error("E11: Invalid in command-line window") end
+    local ok, hidden, err = pcall(s.hide, s)
+    vim.api.nvim_win_call, vim.api.nvim_win_set_buf = win_call, set_buf
+    return {
+      ok = ok,
+      hidden = hidden,
+      err = type(err) == "string" and err:match("^terminal: cannot hide fake: .*E11") ~= nil,
+      bufs = vim.deep_equal(vim.api.nvim_list_bufs(), bufs),
+      shown = vim.api.nvim_win_get_buf(0) == s.buf,
+    }
+  ]])
+  eq(info, { ok = true, err = true, bufs = true, shown = true })
+end
+
+T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it later"] = function()
+  fake("fake", CAT)
+  -- Wiping the old buffer fails on purpose, as from the command-line window (E11), where
+  -- the new session could not take the window.
+  local info = child.lua([[
+    local old = assert(T.open())
+    local delete = vim.api.nvim_buf_delete
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == old.buf then error("E11: Invalid in command-line window") end
+      return delete(buf, opts)
+    end
+    local new, err = T.restart()
+    vim.api.nvim_buf_delete = delete
+    _G.old = old
+    return {
+      new = new ~= nil and new ~= old and new:is_running(),
+      err = err,
+      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: restarted fake; its old buffer is wiped once it can be: .*E11") ~= nil } end, _G.notes),
+      var = vim.b[old.buf].duet_session == nil,
+      list = #T.list() == 1 and T.list()[1] == new,
+    }
+  ]])
+  eq(info, { new = true, notes = { { vim.log.levels.WARN, true } }, var = true, list = true })
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
+end
+
+-- #121: a restart whose old buffer can't be wiped yet warns, also when the new session then
+-- can't be shown (no room for its split, E36): the warning must not be lost.
+T["session"]["a restart that can't show the new session still warns"] = MiniTest.new_set({
+  parametrize = { { "restart" }, { "open exited" } },
+})
+
+T["session"]["a restart that can't show the new session still warns"]["%s"] = function(how)
+  if how == "restart" then
+    fake("fake", CAT)
+    child.lua([[
+      _G.old = assert(T.open())
+      vim.cmd("stopinsert")
+      assert(old:hide())
+    ]])
+  else
+    -- The first agent exits; the one the restart starts keeps running.
+    local marker = vim.fs.joinpath(h.tmp_dir(), "started")
+    fake("fake", { "sh", "-c", ("test -e %s && exec cat; touch %s; sleep 0.2; exit 3"):format(marker, marker) })
+    child.lua([[
+      _G.old = assert(T.open())
+      wait(function() return old.exit_code ~= nil end)
+      vim.cmd("stopinsert")
+      assert(old:hide())
+      assert(old:state() == "exited_seen")
+    ]])
+  end
+  local info = child.lua(([[
+    for i = #_G.notes, 1, -1 do _G.notes[i] = nil end
+    -- Wiping the old buffer fails on purpose, as from the command-line window (E11).
+    local delete = vim.api.nvim_buf_delete
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == old.buf then error("E11: Invalid in command-line window") end
+      return delete(buf, opts)
+    end
+    -- No room for the new session's split.
+    vim.o.winwidth = vim.o.columns
+    vim.o.winminwidth = vim.o.columns
+    local new, err = T.%s()
+    vim.api.nvim_buf_delete = delete
+    vim.o.winminwidth = 1
+    vim.o.winwidth = 20
+    return {
+      new = new == nil and type(err) == "string" and err:match("E36") ~= nil,
+      notes = vim.tbl_map(function(n)
+        return { n.level, n.msg:match("^%%[duet%%] terminal: restarted fake; its old buffer is wiped once it can be: .*E11") ~= nil }
+      end, _G.notes),
+    }
+  ]]):format(how == "restart" and "restart" or "open"))
+  eq(info, { new = true, notes = { { vim.log.levels.WARN, true } } })
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
+end
+
+T["session"]["restarting an exited agent whose old buffer can't be wiped yet warns"] = MiniTest.new_set({
+  parametrize = { { "open" }, { "exit key" } },
+})
+
+T["session"]["restarting an exited agent whose old buffer can't be wiped yet warns"]["%s"] = function(how)
+  -- The first agent exits; the one the restart starts keeps running.
+  local marker = vim.fs.joinpath(h.tmp_dir(), "started")
+  fake("fake", { "sh", "-c", ("test -e %s && exec cat; touch %s; sleep 0.2; exit 3"):format(marker, marker) })
+  child.lua([[
+    _G.old = assert(T.open())
+    wait(function() return old.exit_code ~= nil end)
+    -- Forget the exit's notification (the recorder keeps this table).
+    for i = #_G.notes, 1, -1 do _G.notes[i] = nil end
+    -- Wiping the old buffer fails once on purpose, as from the command-line window (E11):
+    -- the one later try may come before restore().
+    local delete, failed = vim.api.nvim_buf_delete, false
+    _G.restore = function() vim.api.nvim_buf_delete = delete end
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == old.buf and not failed then
+        failed = true
+        error("E11: Invalid in command-line window")
+      end
+      return delete(buf, opts)
+    end
+  ]])
+  if how == "open" then
+    child.lua("assert(T.open())")
+  else
+    eq(mode_becomes("nt"), "nt")
+    child.type_keys("i")
+  end
+  -- The exit key's restart runs once the key is read: wait for its warning before wiping works.
+  child.lua("wait(function() return #_G.notes > 0 end); restore()")
+  local info = child.lua([[
+    return {
+      notes = vim.tbl_map(function(n) return { n.level, n.msg:match("^%[duet%] terminal: restarted fake; its old buffer is wiped once it can be: .*E11") ~= nil } end, _G.notes),
+      list = #T.list() == 1 and T.list()[1] == T.current() and T.current() ~= old and T.current():is_running(),
+    }
+  ]])
+  eq(info, { notes = { { vim.log.levels.WARN, true } }, list = true })
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(old.buf) end)")
+end
+
+-- #121: a wipe left for later is tried once more: one that keeps failing (here on purpose)
+-- must not be tried again on every event.
+-- #121: a stop from an autocommand of the terminal's buffer can't wipe it (E937, which
+-- Neovim also gives the command that closed the window). The retry must not wait for
+-- SafeState, which never comes while the user types in Terminal mode.
+T["session"]["a stop from an autocommand of its buffer wipes it soon, in Terminal mode too"] = function()
+  fake("fake", CAT)
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("wincmd p")
+    vim.cmd("terminal cat") -- where the user types
+    vim.api.nvim_create_autocmd("BufWinLeave", {
+      buffer = s.buf,
+      once = true,
+      callback = function()
+        _G.stopped = { s:stop() }
+      end,
+    })
+  ]])
+  child.cmd("startinsert")
+  eq(mode_becomes("t"), "t")
+  local info = child.lua([[
+    local closed, close_err = pcall(vim.api.nvim_win_close, s:window(), true)
+    return {
+      closed = not closed and close_err:find("E937", 1, true) ~= nil,
+      ok = stopped[1] == nil,
+      err = type(stopped[2]) == "string" and stopped[2]:match("^terminal: cannot close fake's buffer") ~= nil,
+      var = vim.b[s.buf].duet_session == nil,
+    }
+  ]])
+  eq(info, { closed = true, ok = true, err = true, var = true })
+  -- Polled from here, so the child stays in its main loop, in Terminal mode.
+  local gone = vim.wait(h.timeout(2000), function()
+    return not child.lua_get("vim.api.nvim_buf_is_valid(s.buf)")
+  end, 20)
+  eq({ gone = gone, mode = child.api.nvim_get_mode().mode }, { gone = true, mode = "t" })
+end
+
+T["session"]["a wipe that fails again is not tried a third time"] = function()
+  fake("fake", CAT)
+  local info = child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    local delete = vim.api.nvim_buf_delete
+    _G.deletes = 0
+    _G.restore = function() vim.api.nvim_buf_delete = delete end
+    vim.api.nvim_buf_delete = function(buf, opts)
+      if buf == s.buf then
+        _G.deletes = _G.deletes + 1
+        error("E11: Invalid in command-line window")
+      end
+      return delete(buf, opts)
+    end
+    local ok = s:stop()
+    return { ok = ok == nil, deletes = _G.deletes }
+  ]])
+  eq(info, { ok = true, deletes = 1 })
+  local function retries()
+    return child.lua_get([[#vim.tbl_filter(function(au)
+      return au.desc == "duet: wipe a terminal buffer that could not be wiped"
+    end, vim.api.nvim_get_autocmds({ group = "duet.terminal" }))]])
+  end
+  child.lua("wait(function() return _G.deletes >= 2 end)")
+  eq(retries(), 0)
+  -- More events in the main loop.
+  child.type_keys("<Esc>")
+  child.type_keys("<Esc>")
+  eq(child.lua_get("{ _G.deletes, vim.api.nvim_buf_is_valid(s.buf) }"), { 2, true })
+  child.lua("restore(); vim.api.nvim_buf_delete(s.buf, { force = true })")
+end
+
 T["session"]["stop returns an error instead of throwing"] = function()
   fake("fake", CAT)
   -- Deleting a buffer can fail (e.g. E11 from the command-line window on Neovim 0.12; the
@@ -2168,8 +2680,10 @@ end
 
 T["layout"]["the buffer of a session duet let go of gets no hand size"] = function()
   fake("fake", CAT)
-  -- The stop fails to wipe the buffer (as E11 does in the command-line window), so it
-  -- survives its session; the panel shows another buffer meanwhile, so it stays open.
+  -- The stop fails to wipe the buffer (as E11 does in the command-line window), and so does
+  -- the one retry it makes on the next turn, so it survives its session; the panel shows
+  -- another buffer meanwhile, so it stays open. The buffer is shown again after the retry,
+  -- which would close the windows that show it.
   child.lua([[
     local s = T.open()
     _G.win, _G.buf = s:window(), s.buf
@@ -2177,9 +2691,14 @@ T["layout"]["the buffer of a session duet let go of gets no hand size"] = functi
     local delete = vim.api.nvim_buf_delete
     vim.api.nvim_buf_delete = function() error("E11: Invalid in command-line window") end
     T.close({ stop = true })
-    vim.api.nvim_buf_delete = delete
-    vim.api.nvim_win_set_buf(win, buf)
+    -- Scheduled after the retry, so it runs once that has failed.
+    vim.schedule(function()
+      vim.api.nvim_buf_delete = delete
+      vim.api.nvim_win_set_buf(win, buf)
+      _G.shown = true
+    end)
   ]])
+  child.lua("wait(function() return _G.shown end)")
   eq(child.lua_get("{ #T.list(), T.session_of(buf) or false, vim.w[win].duet_layout }"), { 0, false, "right" })
   -- A separate call, so WinResized sees the resize.
   child.lua("vim.api.nvim_win_set_width(win, 50)")

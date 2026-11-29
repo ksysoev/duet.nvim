@@ -106,6 +106,17 @@ T["run()"]["shows the error an impl returns"] = function()
   eq(capture.messages, { { msg = "[duet] fail: went wrong", level = vim.log.levels.ERROR } })
 end
 
+-- #121: `false, err` is a failure too.
+T["run()"]["shows the error an impl returns with false"] = function()
+  commands.register("fail", {
+    impl = function()
+      return false, "fail: went wrong"
+    end,
+  })
+  vim.cmd("Duet fail")
+  eq(capture.messages, { { msg = "[duet] fail: went wrong", level = vim.log.levels.ERROR } })
+end
+
 T["register()"] = MiniTest.new_set({
   parametrize = {
     { "missing impl", "x", {} },

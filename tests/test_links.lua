@@ -1500,6 +1500,250 @@ T["terminal"]["does not highlight by default"] = function()
   eq(count, 0)
 end
 
+T["terminal"]["a second highlight pass looks up nothing for unchanged rows"] = function()
+  local got = child.lua([[
+    local buf = vim.api.nvim_create_buf(false, true)
+    local lines = {}
+    for i = 1, 20 do
+      lines[i] = ("see a.lua:%d and nope%d.lua:1"):format(i, i)
+    end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.api.nvim_set_current_buf(buf)
+    vim.cmd("vsplit") -- two windows show the rows
+    -- The root as a session gives it, without looking up the git root.
+    local root, cwd = vim.fn.getcwd(), L.cwd
+    L.cwd = function() return root end
+    local stat, n = vim.uv.fs_stat, 0
+    vim.uv.fs_stat = function(...)
+      n = n + 1
+      return stat(...)
+    end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function pass()
+      n = 0
+      L.highlight(buf)
+      return { stats = n, marks = #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}) }
+    end
+    local first, second = pass(), pass()
+    -- A row rewritten with a file created since is looked up again.
+    vim.fn.writefile({ "x" }, root .. "/new.lua")
+    vim.api.nvim_buf_set_lines(buf, 0, 1, false, { "see new.lua:1" })
+    local changed = pass()
+    vim.uv.fs_stat, L.cwd = stat, cwd
+    return {
+      first = { first.stats > 0, first.marks },
+      second = second,
+      changed = { changed.stats > 0, changed.marks },
+      -- One mark per window.
+      new = #vim.api.nvim_buf_get_extmarks(buf, ns, { 0, 4 }, { 0, 4 }, { overlap = true }),
+    }
+  ]])
+  eq(got, { first = { true, 40 }, second = { stats = 0, marks = 40 }, changed = { true, 40 }, new = 2 })
+end
+
+-- #121: only an unchanged row keeps what was looked up for it: a new row with the text of
+-- another one names a file created since.
+T["terminal"]["a new row with the text of an old one is looked up afresh"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see later.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local cwd = L.cwd
+    L.cwd = function() return root end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function rows()
+      L.highlight(buf)
+      return vim.tbl_map(function(mark) return mark[2] end, vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}))
+    end
+    local before = rows()
+    vim.fn.writefile({ "x" }, root .. "/later.lua")
+    vim.api.nvim_buf_set_lines(buf, 1, 1, false, { "see later.lua:1" })
+    local after = rows()
+    L.cwd = cwd
+    vim.fn.delete(root, "rf")
+    return { before = before, after = after }
+  ]])
+  -- The first row is unchanged: it keeps what was looked up for it (see links.highlight).
+  eq(got, { before = {}, after = { 1 } })
+end
+
+-- #121: a row drawn before its file exists (a tool call waiting for permission) keeps its
+-- text and row: its file, once written, is underlined by a pass a second later.
+T["terminal"]["a row drawn before its file exists is underlined once the file is written"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "Write(src/new.lua)" })
+    vim.api.nvim_set_current_buf(buf)
+    local cwd, now, t = L.cwd, L._now, 0
+    L.cwd = function() return root end
+    L._now = function() return t end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function marks()
+      L.highlight(buf)
+      return #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+    end
+    local before = marks()
+    vim.fn.mkdir(root .. "/src", "p")
+    vim.fn.writefile({ "x" }, root .. "/src/new.lua")
+    local soon = marks()
+    t = t + 1000
+    local later = marks()
+    L.cwd, L._now = cwd, now
+    vim.fn.delete(root, "rf")
+    return { before = before, soon = soon, later = later }
+  ]])
+  eq(got, { before = 0, soon = 0, later = 1 })
+end
+
+-- #121: the git root is found again on each pass: a repo made after the rows were shown
+-- underlines the files in it that the rows name.
+T["terminal"]["a highlight pass finds a git root made since the last one"] = function()
+  local got = child.lua([[
+    local top = vim.fs.normalize(vim.fn.tempname())
+    local inner = top .. "/inner"
+    vim.fn.mkdir(inner, "p")
+    vim.fn.writefile({ "x" }, top .. "/top.lua")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see top.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local cwd, now, t = L.cwd, L._now, 0
+    L.cwd = function() return inner end
+    L._now = function() return t end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function marks()
+      L.highlight(buf)
+      return #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+    end
+    local before = marks()
+    vim.fn.mkdir(top .. "/.git", "p")
+    t = t + 1000 -- the row's miss is looked up again
+    local after = marks()
+    L.cwd, L._now = cwd, now
+    vim.fn.delete(top, "rf")
+    return { before = before, after = after }
+  ]])
+  eq(got, { before = 0, after = 1 })
+end
+
+-- #121: outside a git repo, a pass whose rows have no relative path must not look for the
+-- git root.
+T["terminal"]["a highlight pass looks for the git root only when a relative path needs it"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    vim.fn.writefile({ "x" }, root .. "/abs.lua")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "nothing here", "see " .. root .. "/abs.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local util, cwd = require("duet.util"), L.cwd
+    local git_root, n = util.git_root, 0
+    util.git_root = function(...)
+      n = n + 1
+      return git_root(...)
+    end
+    L.cwd = function() return root end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function pass()
+      n = 0
+      L.highlight(buf)
+      return { n, #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}) }
+    end
+    local passes = { pass(), pass() }
+    util.git_root, L.cwd = git_root, cwd
+    vim.fn.delete(root, "rf")
+    return passes
+  ]])
+  eq(got, { { 0, 1 }, { 0, 1 } })
+end
+
+-- #121: outside a git repo, a pass whose rows all come from the last one's memos must not
+-- look for the git root again.
+T["terminal"]["a highlight pass of unchanged rows does not look for the git root again"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see nope.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local util, cwd = require("duet.util"), L.cwd
+    local git_root, n = util.git_root, 0
+    util.git_root = function(...)
+      n = n + 1
+      return git_root(...)
+    end
+    L.cwd = function() return root end
+    local function pass()
+      n = 0
+      L.highlight(buf)
+      return n
+    end
+    local passes = { pass(), pass() }
+    util.git_root, L.cwd = git_root, cwd
+    vim.fn.delete(root, "rf")
+    return passes
+  ]])
+  eq(got, { 1, 0 })
+end
+
+-- #121: a pass scheduled before the buffer was unloaded runs after it: it must not keep
+-- lookups for it again, with an autocmd that its unload already ran.
+T["terminal"]["a highlight pass over an unloaded buffer keeps nothing for it"] = function()
+  local got = child.lua([[
+    local buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see a.lua:1" })
+    L.highlight(buf)
+    local function forget()
+      return #vim.api.nvim_get_autocmds({ event = "BufUnload", buffer = buf })
+    end
+    local loaded = forget()
+    vim.cmd.bunload({ args = { tostring(buf) }, bang = true })
+    local unloaded = forget()
+    L.highlight(buf)
+    return { loaded = loaded, unloaded = unloaded, after = forget() }
+  ]])
+  eq(got, { loaded = 1, unloaded = 0, after = 0 })
+end
+
+T["terminal"]["attaching the highlighter twice leaves no timer once the buffer is wiped"] = function()
+  local counts = child.lua([[
+    local function timers()
+      local n = 0
+      vim.uv.walk(function(handle)
+        if handle:get_type() == "timer" and not handle:is_closing() then n = n + 1 end
+      end)
+      return n
+    end
+    local buf = vim.api.nvim_create_buf(false, true)
+    local before = timers()
+    L.attach_highlighter(buf)
+    L.attach_highlighter(buf)
+    local attached = timers() - before
+    vim.api.nvim_buf_delete(buf, { force = true })
+    return { attached, timers() - before }
+  ]])
+  eq(counts, { 1, 0 })
+end
+
+T["terminal"]["attaching OSC 8 tracking twice adds one buffer listener"] = function()
+  local count = child.lua([[
+    local buf = vim.api.nvim_create_buf(false, true)
+    local attach, n = vim.api.nvim_buf_attach, 0
+    vim.api.nvim_buf_attach = function(b, ...)
+      if b == buf then n = n + 1 end
+      return attach(b, ...)
+    end
+    L.attach_osc8(buf)
+    L.attach_osc8(buf)
+    vim.api.nvim_buf_attach = attach
+    return n
+  ]])
+  eq(count, 1)
+end
+
 T["terminal"]["follows OSC 8 hyperlinks"] = MiniTest.new_set({
   parametrize = { { "file URI" }, { "relative path" } },
 })
@@ -1840,6 +2084,16 @@ T["mouse"]["a click kept for itself ends with its release, with or without Ctrl"
     true
   )
   eq(child.lua_get("vim.fn.maparg('<LeftRelease>', 't')"), "")
+end
+
+T["mouse"]["a click kept for itself is forgotten when its terminal is wiped before the release"] = function()
+  agent("printf 'nothing here\\n'")
+  terminal_mode()
+  click("nothing", nil, 2, "<C-LeftDrag>")
+  local kept = "require('duet.links.mouse')._kept_buffers()"
+  eq(child.lua_get(kept), { child.lua_get("s.buf") })
+  child.lua("assert(s:stop())")
+  eq(child.lua_get(kept), {})
 end
 
 T["mouse"]["a release mapped in terminal.keys keeps its action"] = function()
