@@ -1852,6 +1852,43 @@ T["layout"]["a resize by hand after an enlargement is still noticed"] = function
   eq(child.lua_get("vim.w[win].duet_hand or false"), 5)
 end
 
+T["layout"]["a resize by hand after an enlargement Neovim did not make is noticed"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "bottom" } })
+  child.o.columns = 80
+  child.o.winwidth = 100
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  -- The code window is narrower than 'winwidth', but already as wide as the editor: Neovim
+  -- can't widen it, so no WinResized follows the WinEnter.
+  child.lua("vim.api.nvim_set_current_win(code)")
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(code), vim.w[win].duet_hand or false }"), { 80, false })
+  child.lua("vim.api.nvim_win_set_height(win, 5)")
+  eq(child.lua_get("vim.w[win].duet_hand or false"), 5)
+end
+
+T["layout"]["a resize by hand right after entering a window Neovim does not enlarge is noticed"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "bottom" } })
+  child.o.columns = 80
+  child.o.winwidth = 100
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  child.lua("_G.taller = vim.api.nvim_win_get_height(win) + 3")
+  -- One call: no SafeState comes between entering the code window and the resize, and the
+  -- code window gets lower, not wider.
+  child.lua("vim.api.nvim_set_current_win(code); vim.api.nvim_win_set_height(win, taller)")
+  eq(child.lua_get("vim.w[win].duet_hand == taller"), true)
+end
+
+T["layout"]["a window entered for its width that grows taller by hand is not enlarged"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "bottom" } })
+  child.o.columns = 80
+  child.o.winwidth = 100
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  child.lua("_G.lower = vim.api.nvim_win_get_height(win) - 3")
+  -- One call: Neovim was to widen the code window, which can't grow wider; it grows taller
+  -- by hand, and the split gets lower.
+  child.lua("vim.api.nvim_set_current_win(code); vim.cmd('resize +3')")
+  eq(child.lua_get("{ vim.api.nvim_win_get_height(win) == lower, vim.w[win].duet_hand == lower }"), { true, true })
+end
+
 T["layout"]["restarting in a sidebar of the user's keeps its fixed width"] = function()
   fake("fake", CAT)
   child.lua([[

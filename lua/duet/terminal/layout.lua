@@ -1,0 +1,441 @@
+---@brief The agent terminal's windows: layout options, recorded sizes, hand sizes, re-layout on resize.
+--- This module is the only one that reads or writes the window variables duet keeps on a
+--- terminal window: `w:duet_layout`, `w:duet_size`, `w:duet_room`, `w:duet_hand` and
+--- `w:duet_hand_for`. Sizes come from duet.terminal.size; the sessions from duet.terminal.
+
+local M = {}
+
+local size = require("duet.terminal.size")
+local is_float = require("duet.util").is_float
+
+-- Set on WinEnter when Neovim is about to enlarge the window entered to 'winwidth' or
+-- 'winheight', and cleared by the WinResized that follows: that resize is not the user's.
+-- When Neovim does not enlarge it after all, no WinResized follows, so the first SafeState
+-- after the WinEnter clears it too (see on_win_enter()).
+local enlarging = false
+-- The window entered when `enlarging` was set, and its size then on each axis Neovim is
+-- about to enlarge (nil for the other): a WinResized is the enlargement only if that window
+-- grew on one of them.
+---@type { win: integer, width?: integer, height?: integer }|nil
+local entered
+-- A SafeState autocmd that clears `enlarging` is pending.
+local clearing = false
+---@type integer|nil the augroup given to M.autocmds()
+local augroup
+
+local function config()
+  return require("duet.config").get().terminal
+end
+
+---The editor area windows can use: the tabline, the command line and a status line are
+---left out.
+---@return duet.EditorSize
+local function editor_size()
+  local tabline = vim.o.showtabline == 2 or (vim.o.showtabline == 1 and #vim.api.nvim_list_tabpages() > 1)
+  local top = tabline and 1 or 0
+  local status = vim.o.laststatus == 0 and 0 or 1
+  return {
+    columns = vim.o.columns,
+    lines = math.max(1, vim.o.lines - vim.o.cmdheight - status - top),
+    top = top,
+    winbar = vim.o.winbar ~= "",
+  }
+end
+
+---The room windows have, as a string to compare: it changes with the editor size, the
+---tabline, 'cmdheight' and 'laststatus'.
+---@param editor duet.EditorSize
+---@return string
+local function room_key(editor)
+  return ("%d:%d:%d"):format(editor.columns, editor.lines, editor.top or 0)
+end
+
+---Set the terminal's window options. They are local to the window's current buffer
+---(`vim.wo[win][0]`, like :setlocal), so call this again after putting a new buffer in
+---the window. `w:duet_layout` records the layout for resizing. Without a layout, e.g. a
+---window of the user's that shows the terminal, only the display options are set, so
+---duet does not size the window or fix its width.
+---@param win integer
+---@param layout? "float"|"right"|"left"|"bottom"
+local function apply_window_options(win, layout)
+  local wo = vim.wo[win][0]
+  wo.number = false
+  wo.relativenumber = false
+  wo.signcolumn = "no"
+  wo.foldcolumn = "0"
+  wo.spell = false
+  wo.wrap = false
+  wo.list = false
+  wo.cursorline = false
+  wo.colorcolumn = ""
+  wo.statuscolumn = ""
+  -- Only a split fixes its size. Any other window keeps its own values, e.g. a sidebar of
+  -- the user's that shows the terminal.
+  if layout == "bottom" then
+    wo.winfixheight = true
+  elseif layout == "right" or layout == "left" then
+    wo.winfixwidth = true
+  end
+  vim.w[win].duet_layout = layout
+end
+
+---The size a split's layout sets: "height" for `"bottom"`, "width" for `"right"` and
+---`"left"`, nil for a float or a window that is not a duet terminal.
+---@param win integer
+---@return "width"|"height"|nil
+local function split_axis(win)
+  local layout = vim.w[win].duet_layout
+  if layout == "bottom" then
+    return "height"
+  elseif layout == "right" or layout == "left" then
+    return "width"
+  end
+end
+
+---@param win integer
+---@param axis "width"|"height"
+---@return integer
+local function get_size(win, axis)
+  return axis == "height" and vim.api.nvim_win_get_height(win) or vim.api.nvim_win_get_width(win)
+end
+
+---Record what duet sized a window for. For a split, `w:duet_size` is the size duet
+---accounts for: a later change to any other size, while the room stays the same, is the
+---user's (see `on_win_resized()`). For a split or a float, `w:duet_room` is the room it
+---was sized for (see `room_key()`). A window without a layout, e.g. one of the user's that
+---shows the terminal, is not recorded.
+---@param win integer
+---@param editor? duet.EditorSize default: editor_size()
+local function record_size(win, editor)
+  local axis = split_axis(win)
+  if axis then
+    vim.w[win].duet_size = get_size(win, axis)
+  end
+  if vim.w[win].duet_layout then
+    vim.w[win].duet_room = room_key(editor or editor_size())
+  end
+end
+
+---Open a window for `buf` with the configured layout. Focus does not move.
+---@param buf integer
+---@param title string
+---@return integer|nil win
+---@return string|nil err e.g. an invalid border, or E11 in the command-line window
+local function open_window(buf, title)
+  local opts = config()
+  local cfg = size.win_config(opts.layout, opts, editor_size(), title)
+  local ok, win = pcall(vim.api.nvim_open_win, buf, false, cfg)
+  if not ok then
+    return nil, ("terminal: cannot open window: %s"):format(win)
+  end
+  apply_window_options(win, opts.layout)
+  record_size(win)
+  return win
+end
+
+---Centre and size a float again for the editor size.
+---@param win integer
+---@param opts table the `terminal` config
+---@param editor duet.EditorSize
+local function fit_float(win, opts, editor)
+  -- Use the border the window has, which a later setup() may have changed in config.
+  -- Neovim 0.11 leaves `border` out of the config of a window without one.
+  local border = vim.api.nvim_win_get_config(win).border or "none"
+  local float = vim.tbl_extend("force", opts.float, { border = border })
+  local cfg = size.win_config("float", vim.tbl_extend("force", opts, { float = float }), editor)
+  cfg.title, cfg.title_pos, cfg.border = nil, nil, nil
+  vim.api.nvim_win_set_config(win, cfg)
+  record_size(win, editor)
+end
+
+---Give a split the size `split_target()` says for the editor size: a fraction gets its
+---share, an absolute size is capped to leave room for the code and grows back up to the
+---configured size, or to the user's own size once they resized the split by hand. The
+---size it ends up with is recorded as duet's, so `on_win_resized()` does not take it for
+---the user's. Does nothing for a float or a window that is not a duet split.
+---@param win integer
+---@param opts table the `terminal` config
+---@param editor duet.EditorSize
+local function fit_split(win, opts, editor)
+  local axis = split_axis(win)
+  if not axis or is_float(win) then
+    return
+  end
+  local value = opts.split[axis]
+  -- A hand size counts only under the size option it was made with: after setup()
+  -- changes that option, the split takes the new size.
+  local hand = vim.w[win].duet_hand_for == value and vim.w[win].duet_hand or nil
+  local target
+  if axis == "height" then
+    target = size.split_target(value, editor.lines, opts.split.min_code_height, hand)
+  else
+    target = size.split_target(value, editor.columns, opts.split.min_code_width, hand)
+  end
+  if target ~= get_size(win, axis) then
+    if axis == "height" then
+      vim.api.nvim_win_set_height(win, target)
+    else
+      vim.api.nvim_win_set_width(win, target)
+    end
+  end
+  record_size(win, editor)
+end
+
+---The windows that show a duet terminal with a layout duet gave them, optionally only
+---those in one tab.
+---@param tab? integer
+---@return integer[]
+local function terminal_windows(tab)
+  local wins = {}
+  for _, session in ipairs(require("duet.terminal").list()) do
+    for _, win in ipairs(vim.fn.win_findbuf(session.buf)) do
+      if vim.w[win].duet_layout and (not tab or vim.api.nvim_win_get_tabpage(win) == tab) then
+        wins[#wins + 1] = win
+      end
+    end
+  end
+  return wins
+end
+
+---@class duet.RelayoutOpts
+---@field tab? integer only the windows in this tab (default: every tab)
+---@field stale_only? boolean only the windows sized for a room other than the current one
+
+---Size duet terminal windows again for the room windows have: floats with fit_float(),
+---splits with fit_split(). Whatever Neovim did to a split's size meanwhile is recorded as
+---duet's. VimResized sizes every window, in every tab. A change in the room without an
+---editor resize, e.g. from the tabline, 'cmdheight' or 'laststatus', is caught on
+---WinResized and sizes only the current tab's windows: another tab may have its own
+---'cmdheight', and Neovim resizes its windows when it is entered, which then comes here.
+---@param opts? duet.RelayoutOpts
+local function relayout(opts)
+  opts = opts or {}
+  local cfg = config()
+  local editor = editor_size()
+  local room = room_key(editor)
+  for _, win in ipairs(terminal_windows(opts.tab)) do
+    if not (opts.stale_only and vim.w[win].duet_room == room) then
+      if is_float(win) then
+        fit_float(win, cfg, editor)
+      else
+        fit_split(win, cfg, editor)
+      end
+    end
+  end
+end
+
+---Whether a duet terminal window in the current tab was sized for a room other than the
+---current one.
+---@return boolean
+local function room_changed()
+  local room = room_key(editor_size())
+  for _, win in ipairs(terminal_windows(vim.api.nvim_get_current_tabpage())) do
+    if vim.w[win].duet_room ~= room then
+      return true
+    end
+  end
+  return false
+end
+
+---@class duet.ResizeFacts
+---@field room_changed boolean the room for windows changed since duet sized its windows
+---@field enlarging boolean Neovim is enlarging the window just entered ('winwidth'/'winheight')
+---@field entered_grew boolean the window just entered is among the resized ones and grew
+---@field recorded? integer the split's size duet last recorded (`w:duet_size`)
+---@field size? integer the split's size now (nil: the facts of the event, before any split)
+
+---Who resized a duet split, on WinResized. Pure. A change in the room is Neovim's and
+---makes duet size its windows again ("relayout"); a resize that comes with entering a
+---window, which then grew, is Neovim's enlargement, recorded as duet's ("duet"); any other
+---change from the recorded size is the user's ("hand"), even while a window was entered
+---that Neovim did not enlarge after all.
+---@param facts duet.ResizeFacts
+---@return "relayout"|"duet"|"hand"|nil kind nil: the size did not change
+function M.resize_kind(facts)
+  if facts.room_changed then
+    return "relayout"
+  elseif facts.enlarging and facts.entered_grew then
+    return "duet"
+  elseif facts.size ~= facts.recorded then
+    return "hand"
+  end
+  return nil
+end
+
+---Whether the window entered when `enlarging` was set is among `windows`, the ones a
+---WinResized reports, and grew since then on an axis Neovim was to enlarge: only then is
+---that resize Neovim's enlargement.
+---@param windows integer[]
+---@return boolean
+local function entered_grew(windows)
+  if not entered or not vim.api.nvim_win_is_valid(entered.win) or not vim.tbl_contains(windows, entered.win) then
+    return false
+  end
+  return (entered.width ~= nil and vim.api.nvim_win_get_width(entered.win) > entered.width)
+    or (entered.height ~= nil and vim.api.nvim_win_get_height(entered.win) > entered.height)
+end
+
+---On WinResized: a split whose size changed since duet last recorded it was resized by
+---the user (or by something else that left the room for windows as it was), so that size
+---becomes the one the split keeps and grows back to, in `w:duet_hand`. `w:duet_hand_for`
+---records the size option it was made under. Only windows that show a duet terminal count:
+---a panel the user put another buffer in (e.g. with :edit) is not tracked. Resizes that are
+---Neovim's are not the user's: those that come with entering a window ('winwidth',
+---'winheight') are recorded as duet's, and those that come with a change in the room
+---(the tabline, 'cmdheight', 'laststatus', entering a tab) make duet size the current tab's
+---windows again.
+local function on_win_resized()
+  local windows = vim.v.event.windows or {}
+  local event = { room_changed = room_changed(), enlarging = enlarging, entered_grew = entered_grew(windows) }
+  enlarging, entered = false, nil
+  if M.resize_kind(event) == "relayout" then
+    relayout({ tab = vim.api.nvim_get_current_tabpage(), stale_only = true })
+    return
+  end
+  for _, win in ipairs(windows) do
+    local axis = vim.api.nvim_win_is_valid(win) and split_axis(win)
+    if axis and not is_float(win) and vim.b[vim.api.nvim_win_get_buf(win)].duet_session then
+      local now = get_size(win, axis)
+      local kind = M.resize_kind(vim.tbl_extend("force", event, { recorded = vim.w[win].duet_size, size = now }))
+      if kind == "duet" then
+        record_size(win)
+      elseif kind == "hand" then
+        vim.w[win].duet_hand = now
+        vim.w[win].duet_hand_for = config().split[axis]
+        vim.w[win].duet_size = now
+      end
+    end
+  end
+end
+
+---On WinEnter, before Neovim sizes the window entered: whether it will enlarge it, which
+---it does for a window narrower than 'winwidth' or lower than 'winheight' whose size is
+---not fixed.
+local function on_win_enter()
+  local win = vim.api.nvim_get_current_win()
+  if is_float(win) then
+    -- Neovim does not enlarge a float: forget an earlier window's enlargement, as for any
+    -- other window that needs none.
+    enlarging, entered = false, nil
+    return
+  end
+  local wo = vim.wo[win]
+  local width, height = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
+  local wider = width < vim.o.winwidth and not wo.winfixwidth
+  local taller = height < vim.o.winheight and not wo.winfixheight
+  enlarging = wider or taller
+  -- Only the sizes Neovim is about to enlarge: a growth on the other axis is not its.
+  entered = enlarging and { win = win, width = wider and width or nil, height = taller and height or nil } or nil
+  -- Neovim may not enlarge the window after all, e.g. a full-width window on an editor
+  -- narrower than 'winwidth'. No WinResized comes then, so clear the flag on the first
+  -- SafeState: it comes after the WinResized of an enlargement. A vim.schedule() callback
+  -- would not do: over RPC (nvim_set_current_win()) it can run before that WinResized.
+  -- SafeState does not come in Terminal mode, and a resize can come before it: a
+  -- WinResized counts as the enlargement only if the entered window grew (entered_grew()).
+  if enlarging and not clearing and augroup then
+    clearing = true
+    vim.api.nvim_create_autocmd("SafeState", {
+      group = augroup,
+      once = true,
+      desc = "duet: forget a window enlargement Neovim did not make",
+      callback = function()
+        clearing = false
+        enlarging, entered = false, nil
+      end,
+    })
+  end
+end
+
+---The layout duet gave `win` for a terminal ("float", "right", "left" or "bottom"), or nil
+---for a window it never did. An invalid window gives nil. See duet.terminal.layout_of().
+---@param win integer 0 for the current window
+---@return "float"|"right"|"left"|"bottom"|nil
+function M.of(win)
+  if win ~= 0 and not vim.api.nvim_win_is_valid(win) then
+    return nil
+  end
+  return vim.w[win].duet_layout
+end
+
+---The size a split's layout sets: "height" for `"bottom"`, "width" for `"right"` and
+---`"left"`, nil for a float or a window that is not a duet terminal.
+---@param win integer
+---@return "width"|"height"|nil
+function M.axis(win)
+  return split_axis(win)
+end
+
+---Make `win`, a window a session starts in, a terminal window: it keeps the layout duet
+---gave it, a float counts as "float", and any other window gets no layout. Its size is
+---recorded as duet's.
+---@param win integer
+function M.adopt(win)
+  apply_window_options(win, vim.w[win].duet_layout or (is_float(win) and "float" or nil))
+  record_size(win)
+end
+
+---Open a window for `buf` with the configured layout, its options set and its size
+---recorded. Focus does not move.
+---@param buf integer
+---@param title string
+---@return integer|nil win
+---@return string|nil err e.g. an invalid border, or E11 in the command-line window
+function M.open(buf, title)
+  return open_window(buf, title)
+end
+
+---Give a split its size for the current editor size (see fit_split()). Does nothing for a
+---float or a window that is not a duet split.
+---@param win integer
+function M.fit(win)
+  fit_split(win, config(), editor_size())
+end
+
+---Size of the window the configured layout opens, for a terminal started without one (see
+---duet.terminal.size.layout_size()).
+---@return integer width
+---@return integer height
+function M.hidden_size()
+  local cfg = config()
+  return size.layout_size(cfg.layout, cfg, editor_size())
+end
+
+---Drop the split state duet keeps on a window (see `record_size()` and `on_win_resized()`),
+---once its terminal has left it, so the window is not sized as a split later.
+---@param win integer
+function M.forget(win)
+  vim.w[win].duet_layout = nil
+  vim.w[win].duet_size = nil
+  vim.w[win].duet_room = nil
+  vim.w[win].duet_hand = nil
+  vim.w[win].duet_hand_for = nil
+end
+
+---Create the autocmds that keep terminal windows sized, in `group`: VimResized sizes them
+---again, WinResized tells resizes by hand from Neovim's, and WinEnter notes a window
+---Neovim is about to enlarge.
+---@param group integer
+function M.autocmds(group)
+  augroup = group
+  -- A new group has none of the old one's autocmds, a pending SafeState among them.
+  enlarging, entered, clearing = false, nil, false
+  vim.api.nvim_create_autocmd("VimResized", {
+    group = group,
+    desc = "duet: resize agent terminals",
+    callback = function()
+      relayout()
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinResized", {
+    group = group,
+    desc = "duet: remember agent terminals resized by hand, follow changes in the room",
+    callback = on_win_resized,
+  })
+  vim.api.nvim_create_autocmd("WinEnter", {
+    group = group,
+    desc = "duet: tell window enlargement from resizes by hand",
+    callback = on_win_enter,
+  })
+end
+
+return M
