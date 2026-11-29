@@ -52,11 +52,42 @@ function M.relpath(path, root)
   return rel, true
 end
 
+---Whether `win` is a floating window.
+---@param win integer
+---@return boolean
+function M.is_float(win)
+  return vim.api.nvim_win_get_config(win).relative ~= ""
+end
+
+---The absolute, normalized path a buffer name stands for, or nil when it names no file:
+---an empty name, or a URI such as `duet://…`, `oil://…` or `file://…`. Pure: the file
+---system is not looked at, so a directory or a missing file gives its path too.
+---@param name string buffer name
+---@return string|nil path
+function M.path_of_name(name)
+  if name == "" or name:match("^%a[%w+.-]*://") then
+    return nil
+  end
+  return vim.fs.normalize(vim.fs.abspath(name))
+end
+
+---The path of the real file `buf` is for, or nil: nil for an invalid buffer, a special
+---'buftype' (terminal, help, quickfix, …) or a name that is not a path (see
+---path_of_name()). Callers add their own conditions, e.g. 'buflisted'.
+---@param buf integer
+---@return string|nil path absolute, normalized
+function M.file_path(buf)
+  if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then
+    return nil
+  end
+  return M.path_of_name(vim.api.nvim_buf_get_name(buf))
+end
+
 ---Whether `buf` holds code the user works on, rather than a terminal, help, a list etc.
 ---@param buf integer
 ---@return boolean
 function M.is_code(buf)
-  return vim.bo[buf].buftype == "" and vim.b[buf].duet_session == nil
+  return vim.bo[buf].buftype == "" and require("duet.terminal").session_of(buf) == nil
 end
 
 ---The window that shows code: the current one when it does, else the previous window,
@@ -76,7 +107,7 @@ function M.code_window(accept)
   local candidates = { vim.fn.win_getid(vim.fn.winnr("#")) }
   vim.list_extend(candidates, vim.api.nvim_tabpage_list_wins(0))
   for _, id in ipairs(candidates) do
-    if id ~= 0 and vim.api.nvim_win_is_valid(id) and vim.api.nvim_win_get_config(id).relative == "" and usable(id) then
+    if id ~= 0 and vim.api.nvim_win_is_valid(id) and not M.is_float(id) and usable(id) then
       return id, true
     end
   end

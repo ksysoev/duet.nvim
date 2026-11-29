@@ -70,7 +70,7 @@ end
 ---@param listed boolean
 ---@return boolean
 function M.watchable(name, buftype, listed)
-  return listed and buftype == "" and name ~= "" and not name:match("^%a[%w+.-]*://")
+  return listed and buftype == "" and require("duet.util").path_of_name(name) ~= nil
 end
 
 ---The directory to watch for a buffer with this name, 'buftype' and 'buflisted', or nil
@@ -83,7 +83,7 @@ function M.dir_of(name, buftype, listed)
   if not M.watchable(name, buftype, listed) then
     return nil
   end
-  return vim.fs.dirname(vim.fs.normalize(vim.fs.abspath(name)))
+  return vim.fs.dirname(require("duet.util").path_of_name(name))
 end
 
 ---Whether a check in `mode` (from nvim_get_mode()) must wait: in the command line or
@@ -479,7 +479,7 @@ local function set_autocmds(native)
     group = group,
     desc = "duet: check for files the agent changed",
     callback = function(ev)
-      if vim.bo[ev.buf].filetype == "duet_terminal" then
+      if require("duet.terminal").session_of(ev.buf) then
         vim.schedule(M.checktime)
       end
     end,

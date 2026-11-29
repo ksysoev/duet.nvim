@@ -636,6 +636,11 @@ require("duet.terminal").target([{agent}])            *duet.terminal.target()*
 require("duet.terminal").get({id})                      *duet.terminal.get()*
     Return the session with id {id} (see `b:duet_session`), or `nil`.
 
+require("duet.terminal").session_of({buf})       *duet.terminal.session_of()*
+    Return the session whose terminal is the buffer {buf} (`0` for the
+    current buffer), or `nil` for any other buffer. Use it to tell a duet
+    terminal from other buffers instead of reading `b:duet_session`.
+
 require("duet.terminal").list()                        *duet.terminal.list()*
     Return all sessions, most recently used first.
 

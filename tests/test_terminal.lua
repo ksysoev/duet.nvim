@@ -1255,6 +1255,43 @@ T["hidden start"]["restart of a hidden session keeps the size"] = function()
   eq(child.lua_get("s:is_visible()"), false)
 end
 
+T["session_of() and layout_of()"] = MiniTest.new_set()
+
+T["session_of() and layout_of()"]["tell a duet terminal and its window from others"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right" } })
+  local info = child.lua([[
+    local code_win, code_buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
+    vim.cmd("terminal")
+    local other_term = vim.api.nvim_get_current_buf()
+    vim.cmd("buffer " .. code_buf)
+    local s = assert(T.open())
+    local win = s:window()
+    return {
+      by_buf = T.session_of(s.buf) == s,
+      current = vim.api.nvim_get_current_win() == win and T.session_of(0) == s,
+      code = T.session_of(code_buf),
+      other_term = T.session_of(other_term),
+      layout = T.layout_of(win),
+      current_layout = T.layout_of(0),
+      code_layout = T.layout_of(code_win),
+    }
+  ]])
+  eq(info, { by_buf = true, current = true, layout = "right", current_layout = "right" })
+end
+
+T["session_of() and layout_of()"]["a float has the float layout; a closed session is gone"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "float" } })
+  local info = child.lua([[
+    local s = assert(T.open())
+    local layout = T.layout_of(s:window())
+    local buf = s.buf
+    s:stop()
+    wait(function() return T.get(s.id) == nil end)
+    return { layout = layout, after = vim.api.nvim_buf_is_valid(buf) and T.session_of(buf) or nil }
+  ]])
+  eq(info, { layout = "float" })
+end
+
 T["current()"] = MiniTest.new_set()
 
 T["current()"]["follows the project root"] = function()

@@ -35,6 +35,7 @@ T["helptags build without errors"] = function()
     "duet-config-send",
     "duet.terminal.ensure()",
     "duet.terminal.target()",
+    "duet.terminal.session_of()",
     "duet-context",
     "duet-context-providers",
     "duet-context-ctx",

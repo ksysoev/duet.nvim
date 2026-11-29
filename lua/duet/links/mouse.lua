@@ -368,7 +368,7 @@ function M.click(lhs)
     if terminal_mode and vim.bo.buftype == "terminal" then
       vim.cmd.startinsert()
     end
-    if vim.b.duet_session ~= nil then
+    if require("duet.terminal").session_of(0) ~= nil then
       keep_rest(vim.api.nvim_get_current_buf(), lhs)
     end
     require("duet.util").notify(err or "links: nothing to open", vim.log.levels.WARN)

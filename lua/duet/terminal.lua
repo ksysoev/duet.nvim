@@ -227,9 +227,7 @@ local function room_key(editor)
   return ("%d:%d:%d"):format(editor.columns, editor.lines, editor.top or 0)
 end
 
-local function is_float(win)
-  return vim.api.nvim_win_get_config(win).relative ~= ""
-end
+local is_float = require("duet.util").is_float
 
 ---Set the terminal's window options. They are local to the window's current buffer
 ---(`vim.wo[win][0]`, like :setlocal), so call this again after putting a new buffer in
@@ -1546,6 +1544,24 @@ function M.get(id)
   return sessions[id]
 end
 
+---The session whose terminal `buf` is, or nil for any other buffer. Other modules ask
+---this rather than read `b:duet_session`.
+---@param buf integer 0 for the current buffer
+---@return duet.Session|nil
+function M.session_of(buf)
+  local id = vim.b[buf].duet_session
+  return id and sessions[id] or nil
+end
+
+---The layout duet opened `win` with ("float", "right", "left" or "bottom"), or nil for a
+---window duet did not open for a terminal, e.g. one of the user's that shows it. Other
+---modules ask this rather than read `w:duet_layout`.
+---@param win integer 0 for the current window
+---@return "float"|"right"|"left"|"bottom"|nil
+function M.layout_of(win)
+  return vim.w[win].duet_layout
+end
+
 ---All sessions, most recently used first.
 ---@return duet.Session[]
 function M.list()
@@ -1573,9 +1589,9 @@ end
 ---recently used one for the current project root. Never creates a session.
 ---@return duet.Session|nil
 function M.current()
-  local id = vim.b.duet_session
-  if id and sessions[id] then
-    return sessions[id]
+  local here = M.session_of(0)
+  if here then
+    return here
   end
   local root = M.root()
   for _, session in ipairs(M.list()) do
