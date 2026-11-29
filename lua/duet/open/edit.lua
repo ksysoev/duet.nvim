@@ -56,11 +56,12 @@ function M.edit(win, abs)
   local swapped = false
   calls = calls + 1
   local group = vim.api.nvim_create_augroup("duet.open.edit." .. calls, { clear = true })
-  -- Only for this file: an `:edit` nested in an autocommand may come up with its own.
+  -- Only for this file: an `:edit` nested in an autocommand may come up with its own. The
+  -- event gives no buffer (ev.buf is 0): its file is <amatch>.
   vim.api.nvim_create_autocmd("SwapExists", {
     group = group,
     callback = function(ev)
-      if names_file(ev.buf, abs) then
+      if require("duet.open.facts").name_is_file(ev.match, abs) then
         swapped = true
       end
     end,

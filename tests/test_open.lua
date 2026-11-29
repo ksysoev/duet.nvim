@@ -412,4 +412,32 @@ T["open()"]["a swap file of an :edit nested in another one is not the outer one'
   eq(got, { outer = "kept", inner = "opened" })
 end
 
+-- #121: SwapExists gives no buffer (ev.buf is 0). Neovim fires it only while it loads a file
+-- into the current buffer, so the event is fired here by hand, for another file, while the
+-- current buffer is the one the outer :edit opens.
+T["open()"]["a swap file of another file is not the :edit's own, whatever buffer is current"] = function()
+  local got = child.lua([[
+    local E = require("duet.open.edit")
+    local abs = vim.fn.getcwd() .. "/lua/duet/init.lua"
+    local target = vim.fn.bufadd(abs)
+    vim.fn.bufload(target)
+    -- a.lua, changed, can't be left without writing it, and the write fails: :edit keeps it.
+    vim.o.hidden = false
+    vim.o.autowriteall = true
+    vim.cmd.edit("a.lua")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "changed" })
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_buf_call(target, function()
+          vim.api.nvim_exec_autocmds("SwapExists", { pattern = vim.fn.getcwd() .. "/b.lua" })
+        end)
+        error("cannot write")
+      end,
+    })
+    return E.edit(vim.api.nvim_get_current_win(), abs)
+  ]])
+  eq(got, "kept")
+end
+
 return T

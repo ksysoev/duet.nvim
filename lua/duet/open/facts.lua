@@ -12,16 +12,13 @@ local function file_id(name)
   return stat and ("%.0f:%.0f"):format(stat.dev, stat.ino) or nil
 end
 
----Whether `buf` is for the file `abs`, under this name or another one for the same file
----(a symlink, a hard link, or `/var` for `/private/var` on macOS). Like `:edit`, which
----finds a file's buffer by file id, it compares device and inode.
----@param buf integer
+---Whether the file name `name` (a buffer's, or an autocommand's <amatch>) is for the file
+---`abs`, as it is or as another name for the same file (see names_file()).
+---@param name string
 ---@param abs string normalized absolute path
 ---@return boolean
-function M.names_file(buf, abs)
-  -- Any 'buftype': `:edit` reuses a buffer by its name whatever kind it is. A URI name
-  -- (`duet://…`, `oil://…`) is not a path, so it never names `abs`.
-  local name = vim.api.nvim_buf_get_name(buf)
+function M.name_is_file(name, abs)
+  -- A URI name (`duet://…`, `oil://…`) is not a path, so it never names `abs`.
   local path = require("duet.util").path_of_name(name)
   if path == nil then
     return false
@@ -31,6 +28,17 @@ function M.names_file(buf, abs)
   end
   local id = file_id(name)
   return id ~= nil and id == file_id(abs)
+end
+
+---Whether `buf` is for the file `abs`, under this name or another one for the same file
+---(a symlink, a hard link, or `/var` for `/private/var` on macOS). Like `:edit`, which
+---finds a file's buffer by file id, it compares device and inode.
+---@param buf integer
+---@param abs string normalized absolute path
+---@return boolean
+function M.names_file(buf, abs)
+  -- Any 'buftype': `:edit` reuses a buffer by its name whatever kind it is.
+  return M.name_is_file(vim.api.nvim_buf_get_name(buf), abs)
 end
 
 ---The file to open.
