@@ -996,7 +996,8 @@ explorer plugin).
 
 Where the file opens: in the current window if it shows a file (as when
 |duet.links.open()| is called from one), else the previous window if it does,
-else the first window in the tab that does. A window is skipped, unless it
+else the first window in the tab that does, never a floating one (such as a
+preview). A window is skipped, unless it
 already shows the file, when its buffer can't change: it sets 'winfixbuf', or
 its buffer is modified and |:edit| would refuse to leave it (E37): the buffer
 is in no other window, and neither 'bufhidden' set to "hide", 'hidden' (when

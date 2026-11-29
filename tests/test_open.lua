@@ -106,6 +106,19 @@ T["open()"]["from a window that is not a code window opens in the code window"] 
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["open()"]["from a floating window that shows a file opens in a code window under it (#142)"] = function()
+  child.cmd("edit b.lua")
+  local code = child.lua_get("vim.api.nvim_get_current_win()")
+  local float = child.lua_get([[vim.api.nvim_open_win(vim.fn.bufadd("lua/duet/init.lua"), true,
+    { relative = "editor", row = 5, col = 5, width = 40, height = 10 })]])
+  child.cmd("edit")
+  local float_buf = child.lua_get("vim.api.nvim_win_get_buf(...)", { float })
+  local got = open({ path = root .. "/a.lua", line = 1 })
+  eq({ got.win, got.cur, rel(got.name) }, { code, code, "a.lua" })
+  eq(child.lua_get("vim.api.nvim_win_get_buf(...)", { float }), float_buf)
+  eq(child.lua_get("_G.notes"), {})
+end
+
 T["open()"]["resolves a relative path"] = MiniTest.new_set({
   parametrize = {
     { "from root", { path = "duet/init.lua", root = "lua" }, false },
@@ -179,6 +192,22 @@ T["open()"]["hides the floating terminal of `from`"]["(from given: %s)"] = funct
   eq({ got.win, got.cur, rel(got.name) }, { code, code, "a.lua" })
   -- Without `from`, open() does not know the float is the request's.
   eq(child.lua_get("s:is_visible()"), not with_from)
+  eq(child.lua_get("_G.notes"), {})
+end
+
+T["open()"]["hides the float of `from` shown in a split too (#142)"] = function()
+  -- From the float: it is the window closed, not the split, the session's first window.
+  child.cmd("edit b.lua")
+  local code = child.lua_get("vim.api.nvim_get_current_win()")
+  child.lua("_G.agent()")
+  local split = child.lua_get("s:window()")
+  local float = child.lua_get([[vim.api.nvim_open_win(s.buf, true,
+    { relative = "editor", row = 5, col = 5, width = 60, height = 10 })]])
+  eq(child.lua_get("s:window()"), split)
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq({ got.win, got.cur, rel(got.name) }, { code, code, "a.lua" })
+  eq(child.lua_get("vim.api.nvim_win_is_valid(...)", { float }), false)
+  eq(child.lua_get("{ vim.api.nvim_win_is_valid(...), s:window() }", { split }), { true, split })
   eq(child.lua_get("_G.notes"), {})
 end
 

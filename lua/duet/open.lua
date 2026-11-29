@@ -4,42 +4,26 @@
 
 local M = {}
 
----Make the split `candidate` names. From the current window it is entered; from another
----one it is not, and attempt() enters it.
+---Make the split `candidate` names, with a new empty buffer as `:vnew` has, without
+---entering it or the window it is split from: entering a terminal could start Insert mode
+---(`auto_insert`), and the previous window stays the one the request came from. attempt()
+---then enters the split. It is the window nvim_open_win() gives, whatever window its
+---autocommands enter or open.
 ---@param candidate duet.open.Candidate
----@param wins_before table<integer, true> the tab's windows before the split
 ---@return integer|nil win
 ---@return string|nil err the split failed (e.g. in an autocommand); the rollback removes
 ---what it added
-local function make_split(candidate, wins_before)
-  if candidate.win == vim.api.nvim_get_current_win() then
-    local ok, err = pcall(vim.cmd, candidate.cmd)
-    if not ok then
-      return nil, err
-    end
-    -- An autocommand may have entered another window (e.g. `wincmd p` in WinEnter): only
-    -- a new one is the split.
-    local created = vim.api.nvim_get_current_win()
-    if wins_before[created] then
-      return nil, "the split was not made"
-    end
-    return created
-  end
-  -- In another window without entering it: entering a terminal could start Insert mode
-  -- (`auto_insert`), and the previous window stays the one the request came from.
-  -- attempt() then enters the split; the rollback goes back to the window that was current.
-  local created
-  local ok, err = pcall(vim.api.nvim_win_call, candidate.win, function()
-    vim.cmd(candidate.cmd)
-    created = vim.api.nvim_get_current_win()
-  end)
+local function make_split(candidate)
+  local ok, buf = pcall(vim.api.nvim_create_buf, true, false)
   if not ok then
-    return nil, err
+    return nil, buf
   end
-  if created and created ~= candidate.win and vim.api.nvim_win_is_valid(created) then
-    return created
+  local win
+  ok, win = pcall(vim.api.nvim_open_win, buf, false, { split = candidate.side, win = candidate.win })
+  if not ok then
+    return nil, win
   end
-  return nil, "the split was not made"
+  return win
 end
 
 ---Open `abs` in the window `candidate` names, which is then current.
@@ -61,7 +45,7 @@ local function attempt(candidate, abs, jump)
     for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
       wins_before[w] = true
     end
-    win, err = make_split(candidate, wins_before)
+    win, err = make_split(candidate)
     if not win then
       undo.split_failed, undo.last_buf, undo.wins_before = true, last_buf, wins_before
       return nil, "failed", err, undo
@@ -74,6 +58,11 @@ local function attempt(candidate, abs, jump)
   local entered, enter_err = pcall(vim.api.nvim_set_current_win, win)
   if not entered then
     return nil, "failed", enter_err, undo
+  end
+  -- They may also have entered another window (e.g. `wincmd p` in WinEnter), where
+  -- `:edit` would open the file.
+  if vim.api.nvim_get_current_win() ~= win then
+    return nil, "failed", "an autocommand left the window", undo
   end
   if require("duet.open.facts").names_file(vim.api.nvim_win_get_buf(win), abs) then
     if jump then
@@ -132,7 +121,8 @@ local function open_in_window(abs, jump, from)
   local snap = facts.snapshot(from)
   local hidden
   if plan.hides(snap) then
-    local ok, err = from:hide()
+    -- The float, which may not be the session's first window: it is shown in a split too.
+    local ok, err = from:hide(snap.from_win)
     if not ok then
       -- Closing the float may have entered another window before it failed.
       if vim.api.nvim_win_is_valid(before) then

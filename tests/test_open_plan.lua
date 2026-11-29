@@ -81,9 +81,9 @@ local function snap(wins, opts)
   }
 end
 
----A split of `win` with `cmd` (default "leftabove vnew").
-local function split(win, cmd)
-  return { kind = "split", win = win, cmd = cmd or "leftabove vnew" }
+---A split of `win` on `side` (default "left").
+local function split(win, side)
+  return { kind = "split", win = win, side = side or "left" }
 end
 
 T["candidates()"] = MiniTest.new_set()
@@ -213,28 +213,33 @@ local candidate_cases = {
   {
     name = "split side: a right terminal opens on its left",
     snap = snap({ scratch(1), term(2, "right") }, { from_win = 2 }),
-    want = { split(2, "leftabove vnew") },
+    want = { split(2, "left") },
   },
   {
     name = "split side: a left terminal opens on its right",
     snap = snap({ term(2, "left"), scratch(1) }, { current = 1, from_win = 2 }),
-    want = { split(2, "rightbelow vnew") },
+    want = { split(2, "right") },
   },
   {
     name = "split side: a bottom terminal opens above it",
     snap = snap({ scratch(1), term(2, "bottom") }, { from_win = 2 }),
-    want = { split(2, "leftabove new") },
+    want = { split(2, "above") },
   },
   {
     name = "split side: without a terminal, on the left of the current window",
     snap = snap({ scratch(1), term(2, "right") }),
-    want = { split(1, "leftabove vnew") },
+    want = { split(1, "left") },
   },
   -- Floats ------------------------------------------------------------------------------
   {
-    name = "float: a current floating code window is used (#142)",
+    name = "float: never the current floating code window (#142)",
     snap = snap({ code(1), code(2, { float = true }) }, { current = 2 }),
-    want = { { kind = "code", win = 2 }, { kind = "code", win = 1 }, split(1) },
+    want = { { kind = "code", win = 1 }, split(1) },
+  },
+  {
+    name = "float: never the current float, even one that shows the file (#142)",
+    snap = snap({ scratch(1), code(2, { float = true, path = "/p/a.lua" }) }, { current = 2 }),
+    want = { split(1) },
   },
   {
     name = "float: never a previous or tab code window",
@@ -280,7 +285,7 @@ local parts_cases = {
     name = "no code window, then a split",
     snap = snap({ scratch(1), term(2, "right") }, { from_win = 2 }),
     code = {},
-    fallback = split(2, "leftabove vnew"),
+    fallback = split(2, "left"),
   },
   {
     name = "the file shown, then a split of the current window",
