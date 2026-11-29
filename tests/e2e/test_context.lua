@@ -125,6 +125,19 @@ end
 
 -- Criterion 1 ------------------------------------------------------------------------
 
+---Edit a.lua, with a WARN above an ERROR (so only a sort by severity puts the ERROR first),
+---and an ERROR in b.lua, another buffer.
+---@param child table
+local function diagnostics_fixture(child)
+  e.write_file(child, "b.lua", e.numbered(5))
+  edit(child)
+  set_diagnostics(child, "a.lua", {
+    { lnum = 3, severity = "WARN", message = "careful" },
+    { lnum = 5, severity = "ERROR", message = "boom" },
+  })
+  set_diagnostics(child, "b.lua", { { lnum = 2, severity = "ERROR", message = "elsewhere" } })
+end
+
 ---Per placeholder: set the editor up, and return the command to type and what is sent.
 ---@type table<string, fun(child: table): string, string>
 local PLACEHOLDERS = {
@@ -143,27 +156,15 @@ local PLACEHOLDERS = {
       lines({ "Look at", "a.lua:L3-L4", "```" .. ft, "line 3", "line 4", "```" })
   end,
   diagnostics = function(child)
-    e.write_file(child, "b.lua", e.numbered(5))
-    edit(child)
-    set_diagnostics(child, "a.lua", {
-      { lnum = 5, severity = "WARN", message = "careful" },
-      { lnum = 3, severity = "ERROR", message = "boom" },
-    })
-    set_diagnostics(child, "b.lua", { { lnum = 2, severity = "ERROR", message = "elsewhere" } })
+    diagnostics_fixture(child)
     -- Only the current buffer's, errors first.
-    return "Duet prompt Look at {diagnostics}", lines({ "Look at", "a.lua:3: [ERROR] boom", "a.lua:5: [WARN] careful" })
+    return "Duet prompt Look at {diagnostics}", lines({ "Look at", "a.lua:5: [ERROR] boom", "a.lua:3: [WARN] careful" })
   end,
   diagnostics_all = function(child)
-    e.write_file(child, "b.lua", e.numbered(5))
-    edit(child)
-    set_diagnostics(child, "a.lua", {
-      { lnum = 5, severity = "WARN", message = "careful" },
-      { lnum = 3, severity = "ERROR", message = "boom" },
-    })
-    set_diagnostics(child, "b.lua", { { lnum = 2, severity = "ERROR", message = "elsewhere" } })
+    diagnostics_fixture(child)
     -- Every buffer's, errors first, then by path.
     return "Duet prompt Look at {diagnostics_all}",
-      lines({ "Look at", "a.lua:3: [ERROR] boom", "b.lua:2: [ERROR] elsewhere", "a.lua:5: [WARN] careful" })
+      lines({ "Look at", "a.lua:5: [ERROR] boom", "b.lua:2: [ERROR] elsewhere", "a.lua:3: [WARN] careful" })
   end,
   quickfix = function(child)
     e.write_file(child, "b.lua", e.numbered(5))
