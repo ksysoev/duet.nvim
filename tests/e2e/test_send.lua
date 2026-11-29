@@ -78,12 +78,12 @@ local function wait_for_done(child, n, ms)
 end
 
 ---Whether on_done is called more than `n` times in all, within the longest time a send
----waits after Enter (send.SUBMIT_SETTLE_MS) and a margin: a late duplicate call.
+---waits after Enter (`settle_ms` in duet.send.delivery) and a margin: a late duplicate call.
 ---@param child table
 ---@param n integer
 ---@return boolean
 local function more_done(child, n)
-  local settle = child.lua_get("require('duet.send').SUBMIT_SETTLE_MS")
+  local settle = child.lua_get("require('duet.send.delivery').timings().settle_ms")
   return h.wait(function()
     return #done(child) > n
   end, settle + 500)
@@ -506,7 +506,7 @@ callback["is called once, after send() returns, without an error"] = function()
   api_send(callback_child, "two")
   eq(wait_for_done(callback_child, 2), { false, false })
   e.wait_for_terminal(callback_child, "echo: two")
-  -- Nor later, from a timer: send waits at most SUBMIT_SETTLE_MS after Enter.
+  -- Nor later, from a timer: send waits at most its settle time after Enter.
   eq(more_done(callback_child, 2), false)
   eq(e.record(callback_child), sent("one") .. sent("two"))
   eq(e.notes(callback_child), {})

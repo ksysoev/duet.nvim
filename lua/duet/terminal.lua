@@ -937,9 +937,8 @@ function Session:is_visible()
 end
 
 ---Why the session's agent no longer runs in its terminal, or nil while it does.
----@param self duet.Session
 ---@return string|nil err the agent exited, or was stopped
-local function gone(self)
+function Session:ended()
   local _, detail = self:state()
   if self:is_running() and vim.api.nvim_buf_is_valid(self.buf) then
     return nil
@@ -963,7 +962,7 @@ end
 ---@return duet.ScreenState|nil state
 ---@return string|nil err the agent is gone, or the adapter's read_screen or is_ready failed
 function Session:read()
-  local err = gone(self)
+  local err = self:ended()
   if err then
     return nil, err
   end
@@ -1015,7 +1014,7 @@ function Session:input()
     return nil
   end
   if not agent.read_screen then
-    local gone_err = gone(self)
+    local gone_err = self:ended()
     if gone_err then
       return nil, gone_err
     end

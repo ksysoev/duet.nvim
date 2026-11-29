@@ -75,7 +75,9 @@ lua/duet/
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
   terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
-  send.lua                 -- bracketed paste, submit, readiness
+  send.lua                 -- bracketed paste, submit, readiness; the queue per session
+  send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
+  send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session
   context/init.lua         -- provider registry, editor(), target(), capture(), render() of {name}
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
   context/prompts.lua      -- prompt templates and :Duet ask
@@ -131,6 +133,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field is_ready? fun(self, lines: string[]): boolean               -- deprecated: use read_screen
 ---@field read_input? fun(self, lines: string[]): string|nil          -- deprecated: use read_screen
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
+---@field submit_text? fun(self, text: string): string                 -- text to paste before Enter submits it
 ---@field health? fun(self)                                            -- extra vim.health reports
 
 ---@class duet.ScreenState             -- returned by read_screen
@@ -165,10 +168,12 @@ defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()`, which
 wraps the deprecated `is_ready`/`read_input` for old adapters (an adapter with none of them is ready and its screen
-is not read). `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
+is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
+the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
 ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
-the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send.lua` takes
-readiness and the box from the same `read()`, reuses the read a poll ended on, and starts the next item on a new turn.
+the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send/delivery.lua`
+takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
+next item on a new turn.
 
 **Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
 lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_ready`) and gives `"starting"`,

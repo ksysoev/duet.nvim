@@ -700,6 +700,13 @@ Fields:
                   `@path (lines 10-20)`, so Claude Code reads the file. A
                   path with spaces is written without the `@`, since an
                   `@` mention ends at the first space.
+- `submit_text`   (optional) `fun(self, text): string`: the text to paste
+                  when duet presses Enter after it, so the agent takes
+                  Enter as "submit". Called for sends that are submitted,
+                  not for `:Duet! send`. Claude Code takes Enter after a
+                  trailing `\` as "insert a newline", so its adapter adds
+                  a space after one. If it fails, the text is sent as it
+                  is.
 - `health`        (optional) `fun(self)`: extra |vim.health| reports, such
                   as the version.
 

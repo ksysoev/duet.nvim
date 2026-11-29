@@ -416,6 +416,30 @@ short["two sends back to back arrive as two prompts"] = function()
   eq(e.notes(child), {})
 end
 
+-- #127: Claude Code takes Enter after a trailing `\` as "insert a newline", pasted text
+-- included: the adapter adds a space after it, so the text is submitted with its `\` kept.
+local backslash, backslash_child = e.new_set({ claude = true })
+T["a text that ends with a backslash"] = backslash
+
+backslash["is submitted, and the next send is a prompt of its own"] = function()
+  local child = backslash_child
+  e.open_claude(child)
+  e.cmd(child, [[Duet send look at C:\tmp\]])
+  e.cmd(child, "Duet send next")
+  eq(e.wait_for_prompts(child, 2), { [[look at C:\tmp\ ]], "next" })
+  eq(e.record(child), sent([[look at C:\tmp\ ]]) .. sent("next"))
+  eq(e.notes(child), {})
+end
+
+backslash["is pasted as it is without submit"] = function()
+  local child = backslash_child
+  e.open_claude(child)
+  e.cmd(child, [[Duet! send look at C:\tmp\]])
+  wait_for_box(child, "❯" .. NBSP .. [[look at C:\tmp\]])
+  eq(e.record(child), PASTE_START .. [[look at C:\tmp\]] .. PASTE_END)
+  eq(e.prompts(child), {})
+end
+
 -- #114: a send that times out waiting for the agent leaves the adapter's reason in duet.log.
 local reason, reason_child = e.new_set({
   claude = true,
