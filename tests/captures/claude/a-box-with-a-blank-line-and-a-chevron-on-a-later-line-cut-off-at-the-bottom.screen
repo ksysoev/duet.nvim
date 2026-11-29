@@ -1,0 +1,10 @@
+name: a box with a blank line and a ❯ on a later line, cut off at the bottom
+version: 2.1.330
+source: variant
+ready: true
+input: 2-4
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|
+|  a ❯ b

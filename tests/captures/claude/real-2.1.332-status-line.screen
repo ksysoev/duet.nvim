@@ -1,0 +1,57 @@
+name: real 2.1.332 status line
+version: 2.1.332
+source: capture
+size: 80x48
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
+note: A statusLine command (scratch --settings file) printing ~/dev ❯ main
+ready: true
+input: 45
+screen:
+|
+| ▐▛███▛█   Claude Code v2.1.332
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-projects/repo2
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  tmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and re…
+|────────────────────────────────────────────────────────────────────────────────
+|❯ Try "refactor <filepath>"
+|────────────────────────────────────────────────────────────────────────────────
+|  ~/dev ❯ main
+|  ⏵⏵ auto mode on (shift+tab to cycle)

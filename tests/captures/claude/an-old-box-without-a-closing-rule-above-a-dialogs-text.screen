@@ -1,0 +1,9 @@
+name: an old box without a closing rule above a dialog's text
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 3 of a box cut off at the bottom is neither input nor footer
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ old
+| Press Enter to continue

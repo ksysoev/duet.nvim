@@ -1,0 +1,11 @@
+name: a closing rule with no rule as wide above it
+version: 2.1.330
+source: variant
+note: A line of "─" narrower than the input box (8 characters), e.g. in pasted box-drawing text.
+ready: false
+reason: no input box on screen: no rule as wide as the one at line 4 above it
+screen:
+|⏺ an answer
+|────────
+|❯ text
+|────────────────────────────────────────────────────────────────────────────────────────────────────

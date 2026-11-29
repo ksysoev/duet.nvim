@@ -1,0 +1,56 @@
+name: real 2.1.332 permission dialog
+version: 2.1.332
+source: capture
+size: 80x48
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
+ready: false
+reason: no input box on screen: no rule as wide as the one at line 29 above it
+screen:
+|
+| ▐▛███▛█   Claude Code v2.1.332
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-projects/repo2
+|
+|
+|❯ Run touch created.txt with the Bash tool. Nothing else.                       
+|
+|⏺ Creating empty file created.txt
+|  ⎿  $ touch created.txt
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|────────────────────────────────────────────────────────────────────────────────
+| Bash command
+| Tip: auto mode handles these prompts for you — choose "switch to auto mode" 
+| below
+| Create empty file created.txt
+|╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+| touch created.txt
+|╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+| │ Claude requested permissions to edit
+| │ /Users/tester/dev/scratch/duet-e2e-projects/repo2/created.txt which is a
+| │ sensitive file.
+|
+| Do you want to proceed?
+| ❯ 1. Yes
+|   2. Yes, and always allow access to
+|      /Users/tester/dev/scratch/duet-e2e-projects/repo2 from this project
+|   3. Yes, and switch to auto mode · auto mode handles these prompts for you
+|   4. No
+|
+| Esc to cancel · Tab to amend

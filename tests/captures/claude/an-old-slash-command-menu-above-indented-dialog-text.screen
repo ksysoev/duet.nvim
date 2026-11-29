@@ -1,0 +1,11 @@
+name: an old slash-command menu above indented dialog text
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 5 below the box is not a footer row
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /clear
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ❯ /clear   Start a new session
+| Press Enter to continue

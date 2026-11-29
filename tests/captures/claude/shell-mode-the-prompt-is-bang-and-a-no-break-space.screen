@@ -1,0 +1,13 @@
+name: shell mode: the prompt is ! and a no-break space
+version: 2.1.330
+source: capture
+note: Captured: Claude Code 2.1.330 puts a no-break space after the `!`.
+ready: true
+input: 4
+screen:
+|❯ an earlier message
+|⏺ an answer
+|────────────────────────────────────────────────────────────────────────────────
+|! echo duet-ok
+|────────────────────────────────────────────────────────────────────────────────
+|  ! for shell mode

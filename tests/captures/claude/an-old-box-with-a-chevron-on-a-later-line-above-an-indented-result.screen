@@ -1,0 +1,11 @@
+name: an old box with a ❯ on a later line above an indented result
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: tool result at line 5 below the box
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ⎿  Interrupted · What should Claude do instead?

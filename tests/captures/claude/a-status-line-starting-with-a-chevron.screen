@@ -1,0 +1,11 @@
+name: a status line starting with a ❯
+version: 2.1.330
+source: variant
+note: A status line that starts with a `❯` can't be told from a dialog's choice.
+ready: false
+reason: no input box on screen: choice row at line 4
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ❯ ~/dev main

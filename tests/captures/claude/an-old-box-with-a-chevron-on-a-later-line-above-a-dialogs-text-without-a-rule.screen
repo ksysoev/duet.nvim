@@ -1,0 +1,11 @@
+name: an old box with a ❯ on a later line above a dialog's text without a rule
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 5 below the box is not a footer row
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  a ❯ b
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+| Press Enter to continue

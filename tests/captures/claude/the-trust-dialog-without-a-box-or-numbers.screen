@@ -1,0 +1,17 @@
+name: the trust dialog, without a box or numbers
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: no rule as wide as the one at line 1 above it
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+| Accessing workspace:
+|
+| /tmp/proj
+|
+| Quick safety check: Is this a project you created or one you trust?
+|
+| ❯ No, exit
+|   Yes, I trust this folder
+|
+| Enter to confirm · Esc to cancel

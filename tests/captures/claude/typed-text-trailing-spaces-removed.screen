@@ -1,0 +1,10 @@
+name: typed text, trailing spaces removed
+version: 2.1.330
+source: variant
+ready: true
+input: 2
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ fix the bug   
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on

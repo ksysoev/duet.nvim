@@ -1,0 +1,14 @@
+name: a scrolled input, captured: cut off at the bottom
+version: 2.1.332
+source: capture
+size: 80x8
+note: Captured from Claude Code 2.1.332 in an 80x48 Neovim terminal, with 45 typed lines (the first `❯` + no-break space, the rest indented), cut to the box and the line above.
+note: In an 8-line terminal: the box is cut off below its top rule.
+ready: true
+input: 4-5
+screen:
+|
+|
+|─── ↑ 43 more ──────────────────────────────────────────────────────────────────
+|  line 44 x ❯ y
+|  line 45 x ❯ y

@@ -1,0 +1,2 @@
+# Capture files hold screen rows as raw bytes: no line-ending conversion on checkout.
+tests/captures/**/*.screen -text

@@ -67,6 +67,7 @@ lua/duet/
   util.lua  log.lua        -- notify, paths, git root; file logger
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
+  agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, toggle, layouts)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
   send.lua                 -- bracketed paste, submit, readiness
@@ -99,6 +100,7 @@ bridge/
   mcp.lua  hook.lua        -- entry points run with `nvim -l`
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite
+  captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
   e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
   e2e/coverage.lua         -- coverage map: each user-facing name and its case (test_coverage.lua checks it)
@@ -255,6 +257,31 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - Every acceptance criterion in an issue maps to a test, or, for manual E2E criteria, a note in the PR describing what
   you ran.
 
+### Capture files
+
+- **What**: one agent screen per file, `tests/captures/<agent>/<slug>.screen`, with a header (`name`, `version`,
+  `source`, optional `size`, `cwd` and `note`s) and what the adapter must read from it (`ready`, then `input` as a row
+  range or `reason`), then `screen:` and the rows, each after a `|`. The header of `tests/captures/load.lua` (the
+  loader) is the source of truth for the format.
+- **Capture or variant**: `source: capture` is a screen taken from the real CLI (new ones are named
+  `real-<version>-<what>`); `variant` is hand-built to cover a case. `version` is the CLI version the screen came from
+  or was modelled on.
+- **Who reads them**: `tests/test_agents_claude.lua` runs every capture through the adapter's `read_screen`,
+  `is_ready` and `read_input`. The Claude-like fake takes its logo and folder-trust rows from
+  `real-2.1.332-ready-start` and `real-2.1.332-trust-dialog-100cols`.
+- **Adding one from a tmux run** (see "Manual E2E with tmux"): with the screen on the agent's terminal, run
+
+  ```sh
+  nvim --server <sock> --remote-expr "luaeval('dofile(\"<repo>/tests/captures/capture.lua\")(_A)', ['<slug>'])"
+  ```
+
+  (or `['<slug>', '<version>', '<name>', '<note>']`; the helper's header has the rest). It writes
+  `tests/captures/<agent>/<slug>.screen` with the adapter's current reading as the expectation: check `ready`, `input`
+  and `reason` by eye, and correct them if the adapter is wrong (the test then fails until the adapter is fixed).
+  Replace personal paths (home dir, user name, scratch dirs) in `cwd` and the rows with a neutral path of the **same
+  length**, so wrapping and rule widths stay valid (the helper's summary warns when the file shows the home dir or the
+  session's root). Then run `mise run test`.
+
 ### Acceptance tests
 
 - **The rule**: every acceptance criterion of a feature issue maps to an acceptance test in `tests/e2e/`, written
@@ -286,7 +313,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
   their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
   case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
-  `tests/e2e/fixtures/claude_screen.lua`, copied from captures of the real CLI (version in its header). A change to
+  `tests/e2e/fixtures/claude_screen.lua`, which takes the logo and the trust dialog from capture files of the real CLI
+  (see "Capture files") and has the others literal, copied from captures (version in its header). A change to
   the adapter's screen reading (`read_screen`, `is_ready`, `read_input`), to the waits in `send.lua`, or to the
   terminal's sizing needs an acceptance case against it. When Claude Code draws a screen differently, capture it from the real CLI and
   change the fake to match, in the same PR. Knobs that make the fake slower than the real CLI
@@ -354,7 +382,9 @@ found bugs that unit tests and reviews missed.
   ```
 
 - **Start**: `tmux new-session -d -s duet-e2e -x 200 -y 50 -c <repo> "nvim -n -u <init> --listen <sock>"`. Use `-n`
-  and no file argument: the ATTENTION prompt for a swap file left by your own Neovim blocks remote calls. For mouse
+  and no file argument: the ATTENTION prompt for a swap file left by your own Neovim blocks remote calls. Inside a
+  Claude Code session, unset its `CLAUDECODE` and `CLAUDE_CODE_*` env vars before starting tmux: the inner `claude`
+  inherits them and labels its top rule with the outer session's name. For mouse
   tests, `tmux set -t duet-e2e mouse on` (never `-g`). Open the agent with `nvim --server <sock> --remote-send
   ':Duet<CR>'`.
 - **Drive it over `--listen`**: put Lua in script files and run them with `nvim --server <sock> --remote-expr

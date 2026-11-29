@@ -1,0 +1,11 @@
+name: a bordered choice indented by two spaces below a box cut off at the bottom
+version: 2.1.330
+source: variant
+note: A row that starts with a `❯` below a box cut off at the bottom can't be told from a dialog's choice.
+ready: false
+reason: no input box on screen: choice row at line 3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  │ ❯ 1. Yes   │
+|  │   2. No    │

@@ -1,0 +1,9 @@
+name: a scrolled input cut off at the bottom, at the top of the screen
+version: 2.1.332
+source: variant
+ready: true
+input: 2-3
+screen:
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────
+|  line 39
+|  line 40

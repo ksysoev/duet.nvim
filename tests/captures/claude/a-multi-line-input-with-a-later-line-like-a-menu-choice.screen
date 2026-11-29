@@ -1,0 +1,10 @@
+name: a multi-line input with a later line like a menu choice
+version: 2.1.330
+source: variant
+ready: true
+input: 2-3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  ❯ /clear   Start a new session
+|────────────────────────────────────────────────────────────────────────────────────────────────────

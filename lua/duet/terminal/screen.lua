@@ -16,13 +16,14 @@ local M = {}
 -- How many lines the adapter sees when the terminal's height is unknown.
 M.FALLBACK_LINES = 50
 
----The terminal's height as its pty has it, or nil if it can't be read (no pty path, e.g. on
+---The terminal's columns and rows as its pty has them, each nil if it can't be read (no pty path, e.g. on
 ---Windows). Neovim resizes the pty in the same refresh that redraws the buffer at the new
----size, so this is the height of the screen the buffer holds, also while a window that changed
+---size, so this is the size of the screen the buffer holds, also while a window that changed
 ---size waits for that refresh.
 ---@param session duet.Session
+---@return integer|nil columns
 ---@return integer|nil rows
-local function pty_rows(session)
+function M.pty_size(session)
   local ok, info = pcall(vim.api.nvim_get_chan_info, session.job or 0)
   local path = ok and info.pty
   if not path or path == "" then
@@ -40,7 +41,7 @@ local function pty_rows(session)
     vim.uv.fs_close(fd)
     return nil
   end
-  local _, rows = tty:get_winsize()
+  local columns, rows = tty:get_winsize()
   -- libuv reopens a pty slave for its handle and leaves `fd` open; if it couldn't, the handle
   -- took `fd` and closes it itself.
   local reopened = tty:fileno() ~= fd
@@ -48,10 +49,13 @@ local function pty_rows(session)
   if reopened then
     vim.uv.fs_close(fd)
   end
-  return type(rows) == "number" and rows > 0 and rows or nil
+  local function positive(n)
+    return type(n) == "number" and n > 0 and n or nil
+  end
+  return positive(columns), positive(rows)
 end
 
----The terminal's screen height: its pty's (see pty_rows()). Where that can't be read, the
+---The terminal's screen height: its pty's (see M.pty_size()). Where that can't be read, the
 ---windows' instead: Neovim sizes a terminal to the tallest window showing it, in
 ---any tab, and keeps that size while no window shows it, so the height last seen stands in
 ---(also recorded when the terminal leaves a window), or the hidden float's for a terminal started
@@ -62,7 +66,7 @@ end
 ---@param session duet.Session
 ---@return integer rows 0 if no window has shown the terminal and it started in the autocmd window
 function M.rows(session)
-  local rows = pty_rows(session)
+  local _, rows = M.pty_size(session)
   if rows then
     session.rows = rows
     return rows
