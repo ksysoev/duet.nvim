@@ -2613,8 +2613,10 @@ end
 
 T["layout"]["the buffer of a session duet let go of gets no hand size"] = function()
   fake("fake", CAT)
-  -- The stop fails to wipe the buffer (as E11 does in the command-line window), so it
-  -- survives its session; the panel shows another buffer meanwhile, so it stays open.
+  -- The stop fails to wipe the buffer (as E11 does in the command-line window), and so does
+  -- the one retry it makes on the next turn, so it survives its session; the panel shows
+  -- another buffer meanwhile, so it stays open. The buffer is shown again after the retry,
+  -- which would close the windows that show it.
   child.lua([[
     local s = T.open()
     _G.win, _G.buf = s:window(), s.buf
@@ -2622,9 +2624,14 @@ T["layout"]["the buffer of a session duet let go of gets no hand size"] = functi
     local delete = vim.api.nvim_buf_delete
     vim.api.nvim_buf_delete = function() error("E11: Invalid in command-line window") end
     T.close({ stop = true })
-    vim.api.nvim_buf_delete = delete
-    vim.api.nvim_win_set_buf(win, buf)
+    -- Scheduled after the retry, so it runs once that has failed.
+    vim.schedule(function()
+      vim.api.nvim_buf_delete = delete
+      vim.api.nvim_win_set_buf(win, buf)
+      _G.shown = true
+    end)
   ]])
+  child.lua("wait(function() return _G.shown end)")
   eq(child.lua_get("{ #T.list(), T.session_of(buf) or false, vim.w[win].duet_layout }"), { 0, false, "right" })
   -- A separate call, so WinResized sees the resize.
   child.lua("vim.api.nvim_win_set_width(win, 50)")
