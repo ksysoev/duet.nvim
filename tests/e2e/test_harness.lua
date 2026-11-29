@@ -207,6 +207,33 @@ harness["the fake agent writes its info at start"] = function()
   eq({ info.rows, info.columns }, { 38, 80 })
 end
 
+-- The file commands: /write keeps the file's inode, /replace gives it a new one, /later runs
+-- its commands after the echo, and a command that fails is an error event.
+harness["the fake agent changes files with its file commands"] = function()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  local file = child.project .. "/d/e/f.txt"
+  e.cmd(child, [[Duet send /mkdir d/e && /write d/e/f.txt one\ntwo]])
+  e.wait_for_event(child, "done write d/e/f.txt")
+  eq(vim.fn.readfile(file), { "one", "two" })
+  local inode = vim.uv.fs_stat(file).ino
+  e.cmd(child, "Duet send /write d/e/f.txt three")
+  e.wait_for_event(child, "done write d/e/f.txt", 2)
+  eq({ vim.fn.readfile(file), vim.uv.fs_stat(file).ino }, { { "three" }, inode })
+  e.cmd(child, "Duet send /replace d/e/f.txt four")
+  e.wait_for_event(child, "done replace d/e/f.txt")
+  eq(vim.fn.readfile(file), { "four" })
+  eq(vim.uv.fs_stat(file).ino ~= inode, true)
+  eq(vim.fn.readdir(child.project .. "/d/e"), { "f.txt" })
+  e.cmd(child, "Duet send /later 50 /rm d && /mkdir d")
+  e.wait_for_event(child, "done mkdir d")
+  eq(vim.fn.readdir(child.project .. "/d"), {})
+  e.cmd(child, "Duet send /rm nosuch")
+  e.wait_for_event(child, "fs error")
+  e.wait_for_terminal(child, "fake_agent: /rm nosuch: ")
+  eq(vim.tbl_contains(e.events(child), "done rm nosuch"), false)
+end
+
 -- Text the agent prints at start without a newline stays on screen: the prompt goes below.
 local print_set, print_child = e.new_set({ agent_env = { FAKE_AGENT_PRINT = "a.lua:2" } })
 T["print"] = print_set

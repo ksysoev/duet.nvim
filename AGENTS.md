@@ -234,7 +234,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
   input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
   records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). A submitted
-  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). At start it writes its arguments, environment, cwd, pid
+  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). Submitted file commands (`/write`, `/replace`,
+  `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`) make its own process change files, each with an
+  event `done <verb> <path>`. At start it writes its arguments, environment, cwd, pid
   and terminal size to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
   write a file, exit with a code, delay or never become ready); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
