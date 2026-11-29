@@ -46,12 +46,15 @@ local function server()
   return result
 end
 
+-- This file is <root>/lua/duet/launch.lua. Made absolute when the module loads: its source
+-- path can be relative (a relative 'runtimepath' entry), and a later :cd would change it.
+local this_file = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
+local root = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(this_file)))
+
 ---The plugin's root directory, the one with `lua/` and `bridge/`, absolute.
 ---@return string
 function M.plugin_root()
-  -- This file is <root>/lua/duet/launch.lua.
-  local file = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
-  return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(file)))
+  return root
 end
 
 ---The command that starts duet's MCP server, the bridge: this Neovim as a Lua interpreter.
@@ -117,16 +120,19 @@ end
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
 ---with the editor's socket, the session id and the editor's log level in its env), the
 ---system prompt and the tool timeout. M.spec() keeps the parts the adapter's capabilities
----allow.
+---allow; the system prompt (whose parts may be functions) is only built for an agent with
+---`capabilities.system_prompt`.
+---@param agent duet.Agent
 ---@param session_id string
 ---@param cwd string
 ---@return duet.LaunchOpts|nil opts
 ---@return string|nil err the RPC server cannot start
-function M.options(session_id, cwd)
+function M.options(agent, session_id, cwd)
   local address, err = server()
   if not address then
     return nil, err
   end
+  local caps = agent.capabilities or {}
   return {
     cwd = cwd,
     session_id = session_id,
@@ -135,7 +141,7 @@ function M.options(session_id, cwd)
       command = M.bridge_command(),
       env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = require("duet.log").level_name() },
     },
-    system_prompt = M.system_prompt(),
+    system_prompt = caps.system_prompt and M.system_prompt() or nil,
     tool_timeout_ms = require("duet.config").get().tool_timeout_ms,
   }
 end
@@ -187,7 +193,7 @@ end
 ---A command line to show: values that look secret hidden, long words cut. Pure. A name is
 ---secret-like when it has key, token, secret, password, passwd, auth or credential in it
 ---(any case). Hidden: the word after a flag (`-x`, `--name`) with such a name, unless that
----word is a flag itself; the value of a `--name=value` or `NAME=value` word with such a
+---word is a long flag (`--name`; a value may start with a single `-`); the value of a `--name=value` or `NAME=value` word with such a
 ---name; and any other word with such a name right before a `:` or `=` (a header, JSON), as
 ---a whole. A word longer than 200 bytes is cut to its first 60 or so (whole characters),
 ---with its length.
@@ -200,7 +206,7 @@ function M.redact(argv)
     local shown = word
     local name = word:match("^(%-*[%w_][%w_.-]*)=")
     local is_flag = word:match("^%-") ~= nil
-    if hide_next and not is_flag then
+    if hide_next and not word:match("^%-%-") then
       shown = REDACTED
       hide_next = false
     else

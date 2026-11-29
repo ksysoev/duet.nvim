@@ -977,7 +977,7 @@ function Session.new(agent, opts)
   local id = new_id()
   local root = opts.root or M.root()
   local launch = require("duet.launch")
-  local options, options_err = launch.options(id, root)
+  local options, options_err = launch.options(agent, id, root)
   if not options then
     return nil, ("terminal: %s launch failed: %s"):format(agent.name, options_err)
   end

@@ -302,7 +302,10 @@ T["options()"] = MiniTest.new_set({
   },
 })
 
----options() for session "s1" in "/w", after setup(`config`) and, with `env`, $DUET_LOG_LEVEL set.
+local EVERY = { mcp = true, plan_hook = true, system_prompt = true }
+
+---options() for an agent with every capability, session "s1" in "/w", after setup(`config`)
+---and, with `env`, $DUET_LOG_LEVEL set.
 ---@param config? table
 ---@param env? string
 ---@return duet.LaunchOpts
@@ -310,7 +313,7 @@ local function options(config, env)
   -- Before duet.log loads: it reads $DUET_LOG_LEVEL once.
   vim.env.DUET_LOG_LEVEL = env
   require("duet.config").setup(config or {})
-  local opts, err = launch().options("s1", "/w")
+  local opts, err = launch().options(agent(EVERY), "s1", "/w")
   eq(err, nil)
   return assert(opts, "no options")
 end
@@ -398,7 +401,7 @@ T["options()"]["fails when the RPC server cannot start"] = function()
   L.servername = function()
     error("Vim:E5555: no socket", 0)
   end
-  local opts, err = L.options("s1", "/w")
+  local opts, err = L.options(agent(EVERY), "s1", "/w")
   L.servername = servername
   eq({ opts, err }, { nil, "launch: cannot start the RPC server: E5555: no socket" })
 end
@@ -459,6 +462,11 @@ T["redact()"] = MiniTest.new_set({
       { "--no-auth", "--model", "opus" },
     },
     {
+      "a value with a leading - after a secret-named flag",
+      { "--api-key", "-Xk3y", "x" },
+      { "--api-key", "<redacted>", "x" },
+    },
+    {
       "a secret-named flag after a secret-named flag",
       { "--no-auth", "--token", "t", "x" },
       { "--no-auth", "--token", "<redacted>", "x" },
@@ -493,8 +501,53 @@ T["options()"]["the bridge gets the level duet.log writes at, not $DUET_LOG_LEVE
   eq(require("duet.log").level_name(), "info")
   -- duet.log read the variable when it loaded: a later change does not reach it.
   vim.env.DUET_LOG_LEVEL = "error"
-  local opts = assert(launch().options("s1", "/w"), "no options")
+  local opts = assert(launch().options(agent(EVERY), "s1", "/w"), "no options")
   eq(opts.mcp.env.DUET_LOG_LEVEL, "info")
+end
+
+T["options()"]["builds no system prompt for an agent without the capability"] = function()
+  local L = launch()
+  local calls = 0
+  L.register_system_prompt("counted", function()
+    calls = calls + 1
+    return "counted part"
+  end)
+  local opts = assert(L.options(agent(NONE), "s1", "/w"), "no options")
+  eq({ opts.system_prompt, calls }, { nil, 0 })
+  opts = assert(L.options(agent(EVERY), "s1", "/w"), "no options")
+  eq({ opts.system_prompt:find("counted part", 1, true) ~= nil, calls }, { true, 1 })
+end
+
+-- plugin_root() is fixed when duet.launch loads, so a relative 'runtimepath' entry and a later
+-- :cd don't move the bridge.
+local rel_child = h.new_child()
+
+T["plugin_root()"] = MiniTest.new_set({ hooks = { pre_case = rel_child.setup, post_case = rel_child.stop } })
+
+T["plugin_root()"]["stays the plugin's after a :cd, with a relative 'runtimepath' entry"] = function()
+  local repo = vim.fs.normalize(vim.fn.getcwd())
+  local got = rel_child.lua(
+    [[
+    local repo, elsewhere = ...
+    vim.fn.chdir(repo)
+    for name in pairs(package.loaded) do
+      if name == "duet" or name:find("^duet%.") then
+        package.loaded[name] = nil
+      end
+    end
+    -- First on 'runtimepath', so `require` finds the module through it: a relative source.
+    vim.opt.runtimepath:prepend(".")
+    local L = require("duet.launch")
+    local source = debug.getinfo(L.plugin_root, "S").source
+    vim.fn.chdir(elsewhere)
+    return { source = source, root = L.plugin_root(), bridge = L.bridge_command()[3] }
+  ]],
+    { repo, h.tmp_dir() }
+  )
+  -- The case means something only if the module was loaded through the relative entry.
+  eq(vim.startswith(got.source, "@./") or vim.startswith(got.source, "@lua/"), true)
+  eq(got.root, repo)
+  eq(got.bridge, repo .. "/bridge/mcp.lua")
 end
 
 -- remove() -------------------------------------------------------------------

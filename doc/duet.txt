@@ -150,8 +150,10 @@ tool_timeout_ms ~
     tools (|duet-launch|). Some calls wait for you, e.g. for a review, so
     keep it long. At most `2147483647` (about 24 days), the longest timer
     agents such as Claude Code can set. For Claude Code, it is passed as
-    `MCP_TOOL_TIMEOUT`. Read when a session starts: sessions already running
-    keep theirs.
+    `MCP_TOOL_TIMEOUT`, which applies to the tools of every MCP server in
+    that session, your own included (a server's own `timeout` in your MCP
+    config still wins for it). Read when a session starts: sessions already
+    running keep theirs.
 
                                                    *duet-config-system_prompt*
 system_prompt ~
@@ -442,8 +444,8 @@ review ~
     see |duet-launch|). Values that look secret are hidden. A name looks
     secret when it has `key`, `token`, `secret`, `password`, `passwd`,
     `auth` or `credential` in it (any case). Hidden are: the word after a
-    flag with such a name, unless that word is a flag itself; the value of
-    a `--name=value` or `NAME=value` word with such a name; and, as a
+    flag with such a name, unless that word is a long flag (`--…`); the
+    value of a `--name=value` or `NAME=value` word with such a name; and, as a
     whole, any other word with such a name right before a `:` or `=`, such
     as a header (`Authorization: Bearer …`) or JSON
     (`{"GITHUB_TOKEN":"…"}`). This is a heuristic: a secret with no such

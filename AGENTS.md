@@ -175,9 +175,10 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
 0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan. What a session offers comes from
-`launch.options(id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua }, env =
-{ NVIM, DUET_SESSION, DUET_LOG_LEVEL } }`, `tool_timeout_ms` (config) and `system_prompt` (the config's string, none
-for `false`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
+`launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
+env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (`<root>` made absolute when `launch.lua` loads), `tool_timeout_ms`
+(config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
+`false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist). The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
 

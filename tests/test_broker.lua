@@ -1,7 +1,7 @@
 -- Unit tests of duet.broker: the tool and prompt registry, and the lifecycle of a request
 -- (submit, pending, settled, polled, cancelled, timed out, its bridge gone). Each case runs
 -- in a fresh child Neovim, so its log is the case's own. The built-in tools are taken out
--- first, so the broker starts empty; "built-in tools" checks them in a broker of its own.
+-- first, so the broker starts empty; tests/test_broker_builtin.lua checks them.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -644,28 +644,6 @@ T["prompts"]["register_prompt() rejects an invalid spec"] = function()
   for _, case in ipairs(cases) do
     eq({ case[1], run(("return pcall(broker.register_prompt, %s)"):format(case[2])) }, { case[1], false })
   end
-end
-
--- Built-in tools: the broker as it loads, before the pre_case hook empties it.
-
-local fresh = h.new_child()
-
-T["built-in tools"] = MiniTest.new_set({ hooks = { pre_case = fresh.setup, post_case = fresh.stop } })
-
-T["built-in tools"]["duet_ping is listed and returns pong with the Neovim version"] = function()
-  local got = fresh.lua([[
-    local broker = require("duet.broker")
-    local names = vim.tbl_map(function(tool) return tool.name end, broker.list_tools())
-    local id = broker.submit("s", "duet_ping", vim.NIL)
-    local poll
-    _G.wait(function()
-      poll = broker.poll(id)
-      return poll.state ~= "pending"
-    end)
-    return { names = names, poll = poll, version = tostring(vim.version()) }
-  ]])
-  eq(got.names, { "duet_ping" })
-  eq(got.poll, { state = "done", result = "pong (Neovim " .. got.version .. ")" })
 end
 
 return T
