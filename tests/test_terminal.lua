@@ -916,7 +916,8 @@ end
 T["ready lines"] = MiniTest.new_set()
 
 -- Start an agent that prints "TOP", 80 more lines and "END", with an adapter whose
--- is_ready and read_input look for "TOP" and record how many lines they got, in _G.got.
+-- is_ready and read_input look for "TOP"; read_input records how many lines it got, in _G.got
+-- (once per read of the screen: the core calls it on each read, is_ready only on some).
 -- `opts` go to Session.new(); with `rows`, the terminal opens in a split that tall. `script`
 -- replaces what the agent prints before "END".
 -- The agent prints only once Session.new() has returned: Neovim 0.11 drops the rows that
@@ -930,7 +931,6 @@ local function tall_output(opts, rows, script)
     script = script or "echo TOP; i=1; while [ $i -le 80 ]; do echo line $i; i=$((i+1)); done"
     _G.got = {}
     local function top(lines)
-      table.insert(_G.got, #lines)
       return vim.tbl_contains(lines, "TOP") and "TOP" or nil
     end
     h.fake_agent({
@@ -940,6 +940,7 @@ local function tall_output(opts, rows, script)
         return top(lines) ~= nil
       end,
       read_input = function(_, lines)
+        table.insert(_G.got, #lines)
         return top(lines)
       end,
     })
@@ -964,11 +965,12 @@ T["ready lines"]["see the whole screen when it is taller than READY_LINES"] = fu
   eq(child.lua_get("_G.got"), { 82, 82 })
 end
 
-T["ready lines"]["are at least READY_LINES on a small screen"] = function()
+T["ready lines"]["are the screen's rows on a small screen, not the scrollback above"] = function()
   tall_output({}, 20)
   eq(child.lua_get("vim.api.nvim_win_get_height(s:window())"), 20)
   eq(child.lua_get("{ s:is_ready(), s:input() == nil }"), { false, true })
-  eq(child.lua_get("_G.got"), { 50, 50 })
+  -- The 20 rows of the screen, less the blank row under END.
+  eq(child.lua_get("_G.got"), { 19, 19 })
 end
 
 T["ready lines"]["follow the tallest window showing the terminal"] = function()
@@ -996,7 +998,7 @@ T["ready lines"]["leave no file descriptor open"] = function()
   ]])
   eq(child.lua_get("s:is_ready()"), true)
   local before = child.lua_get("open_fds()")
-  child.lua("for _ = 1, 100 do s:is_ready() end")
+  child.lua("for _ = 1, 1000 do s:is_ready() end")
   eq(child.lua_get("open_fds()"), before)
 end
 
@@ -1005,7 +1007,7 @@ T["ready lines"]["follow the tallest window when the pty can't be read"] = funct
   tall_output({}, 20)
   child.lua("vim.uv.fs_open = function() return nil, 'ENOENT: stubbed' end")
   eq(child.lua_get("s:is_ready()"), false)
-  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 20, 50 })
+  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 20, 19 })
   child.lua("vim.cmd('tabnew'); vim.api.nvim_win_set_buf(0, s.buf)")
   eq(child.lua_get("wait(function() return s:is_ready() end)"), true)
   eq(child.lua_get("{ s.rows == vim.api.nvim_win_get_height(0), _G.got[#_G.got] }"), { true, 82 })
@@ -1058,7 +1060,7 @@ T["ready lines"]["take the height the terminal had when it was hidden"] = functi
   child.lua("s:hide()")
   -- Neovim resizes the terminal on a later event, also while it is hidden; until then the
   -- 30 bottom rows are blank, so wait as a send does.
-  eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 50 end)"), true)
+  eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 29 end)"), true)
   eq(child.lua_get("s:is_ready()"), false)
   eq(child.lua_get("_G.got[1]"), 82)
 end
@@ -1141,6 +1143,157 @@ T["ready lines"]["are none while the screen is blank, not the scrollback's"] = f
   eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 0 end)"), true)
   eq(child.lua_get("{ s:is_ready(), s:input() == nil, _G.got[#_G.got] }"), { false, true, 0 })
   eq(child.lua_get("table.concat(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false)):find('TOP', 1, true) ~= nil"), true)
+end
+
+T["readiness"] = MiniTest.new_set()
+
+-- Start an agent that prints READY, with an adapter that has `methods` (code returning a
+-- table of adapter methods), and wait until it runs. Counts pty reads (vim.uv.new_tty) in
+-- _G.ttys.
+local function ready_agent(methods)
+  child.lua(([[
+    h.fake_agent(vim.tbl_extend("error", {
+      name = "screen",
+      cmd = { "sh", "-c", "echo READY; exec cat" },
+    }, (function() %s end)()))
+    require("duet").setup({ agent = "screen", log_level = "debug" })
+    _G.s = assert(T.Session.new(require("duet.agents").get("screen"), {}))
+    assert(wait(function() return text(s.id):find("READY", 1, true) ~= nil end))
+    _G.ttys = 0
+    local new_tty = vim.uv.new_tty
+    vim.uv.new_tty = function(...)
+      _G.ttys = _G.ttys + 1
+      return new_tty(...)
+    end
+  ]]):format(methods))
+end
+
+T["readiness"]["read() takes one snapshot and calls read_screen once"] = function()
+  ready_agent([[
+    _G.calls = {}
+    return {
+      read_screen = function(_, lines)
+        table.insert(_G.calls, vim.deepcopy(lines))
+        return { ready = true, input = "> box", reason = "ignored when ready" }
+      end,
+    }
+  ]])
+  eq(child.lua_get("s:read()"), { ready = true, input = "> box" })
+  eq(child.lua_get("{ _G.ttys, #_G.calls, _G.calls[1][1] }"), { 1, 1, "READY" })
+  eq(child.lua_get("{ s:is_ready(), s:input(), _G.ttys, #_G.calls }"), { true, "> box", 3, 3 })
+end
+
+T["readiness"]["read() calls is_ready and read_input on one snapshot"] = function()
+  ready_agent([[
+    _G.calls = {}
+    return {
+      is_ready = function(_, lines)
+        table.insert(_G.calls, { "is_ready", lines })
+        return false
+      end,
+      read_input = function(_, lines)
+        table.insert(_G.calls, { "read_input", lines })
+        return "> box"
+      end,
+    }
+  ]])
+  eq(child.lua_get("s:read()"), { ready = false, input = "> box", reason = "is_ready returned false" })
+  eq(child.lua_get("_G.ttys"), 1)
+  eq(child.lua_get("{ _G.calls[1][1], _G.calls[2][1], vim.deep_equal(_G.calls[1][2], _G.calls[2][2]) }"), {
+    "is_ready",
+    "read_input",
+    true,
+  })
+end
+
+T["readiness"]["read() reports a bad adapter"] = MiniTest.new_set({
+  parametrize = {
+    { "read_screen fails", "read_screen = function() error('boom') end", "screen read_screen failed: .*boom$" },
+    {
+      "read_screen returns no table",
+      "read_screen = function() return 'yes' end",
+      "screen read_screen returned string, not a table$",
+    },
+    { "is_ready fails", "is_ready = function() error('boom') end", "screen is_ready failed: .*boom$" },
+  },
+})
+
+T["readiness"]["read() reports a bad adapter"]["%s"] = function(_, method, want)
+  ready_agent(("return { %s }"):format(method))
+  local got = child.lua_get("{ s:read() }")
+  eq({ got[1], got[2]:match("^terminal: " .. want) ~= nil }, { vim.NIL, true })
+end
+
+T["readiness"]["read() doesn't read the screen of an adapter without screen methods"] = function()
+  ready_agent("return {}")
+  eq(child.lua_get("{ s:read(), s:is_ready(), s:input(), _G.ttys }"), { { ready = true }, true, vim.NIL, 0 })
+end
+
+T["readiness"]["when_ready gives the ready read, and with later checks after an interval"] = function()
+  ready_agent([[
+    _G.calls = 0
+    return {
+      read_screen = function()
+        _G.calls = _G.calls + 1
+        return { ready = true, input = "> box" }
+      end,
+    }
+  ]])
+  child.lua([[
+    _G.result = nil
+    s:when_ready(1000, function(err, timed_out, state) _G.result = { err or false, timed_out or false, state } end, { later = true })
+    _G.calls_at_return = _G.calls
+  ]])
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(
+    child.lua_get("{ _G.calls_at_return, _G.calls, _G.result }"),
+    { 0, 1, { false, false, { ready = true, input = "> box" } } }
+  )
+end
+
+T["readiness"]["a legacy read_input that fails leaves the state"] = function()
+  ready_agent([[
+    return {
+      is_ready = function() return true end,
+      read_input = function() error("boom") end,
+    }
+  ]])
+  local got = child.lua_get("{ s:read(), s:input() }")
+  eq(got[1].ready, true)
+  eq(got[1].input_err:match("^terminal: screen read_input failed: .*boom$") ~= nil, true)
+  eq(got[2], vim.NIL)
+end
+
+T["readiness"]["input() reads a legacy box when is_ready fails"] = function()
+  ready_agent([[
+    return {
+      is_ready = function() error("boom") end,
+      read_input = function() return "> box" end,
+    }
+  ]])
+  eq(child.lua_get("{ s:input(), _G.ttys }"), { "> box", 1 })
+end
+
+T["readiness"]["a timeout logs the adapter's last reason"] = function()
+  ready_agent([[
+    return {
+      read_screen = function()
+        return { ready = false, reason = "dialog open" }
+      end,
+    }
+  ]])
+  child.lua([[
+    _G.result = nil
+    s:when_ready(100, function(err, timed_out) _G.result = { err, timed_out } end)
+  ]])
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(child.lua_get("_G.result[2]"), true)
+  local log = child.lua_get("table.concat(vim.fn.readfile(require('duet.log').path()), '\\n')")
+  eq(
+    log:match("DEBUG.-session [^:]+: not ready for input after 100 ms: dialog open %(screen: %d+ rows, 1 lines%)")
+      ~= nil,
+    true
+  )
 end
 
 T["hidden start"] = MiniTest.new_set()
@@ -1242,7 +1395,8 @@ T["hidden start"]["falls back to the autocmd window when no float can be opened"
   tall_output({ hidden = true })
   eq(child.lua_get("{ s.rows == nil, running(s.job), s:is_visible() }"), { true, true, false })
   eq(child.lua_get("s:is_ready()"), false)
-  eq(child.lua_get("_G.got"), { 50 })
+  -- The autocmd window's 5-row screen (its pty's), less the blank row under END.
+  eq(child.lua_get("_G.got"), { 4 })
 end
 
 T["hidden start"]["restart of a hidden session keeps the size"] = function()
@@ -2170,84 +2324,6 @@ for _, case in ipairs(tail_cases) do
   T["tail()"][case.name] = function()
     h.reset_modules()
     eq(require("duet.terminal").tail(case.lines, case.n), case.expected)
-  end
-end
-
--- Buffer lines for last_lines(): `old` lines of scrollback ("old 1"…), then a screen of
--- `rows` rows holding `screen` at its top.
-local function screen_buffer(old, rows, screen)
-  local lines = {}
-  for i = 1, old do
-    lines[#lines + 1] = "old " .. i
-  end
-  for i = 1, rows do
-    lines[#lines + 1] = screen[i] or ""
-  end
-  return lines
-end
-
-local last_lines_cases = {
-  { name = "empty buffer", lines = {}, n = 3, rows = 5, expected = {} },
-  { name = "blank screen, known height", lines = screen_buffer(10, 5, {}), n = 3, rows = 5, expected = {} },
-  {
-    name = "blank screen, known height below n",
-    lines = screen_buffer(10, 5, { "  ", "" }),
-    n = 8,
-    rows = 5,
-    expected = {},
-  },
-  {
-    name = "blank screen, unknown height",
-    lines = screen_buffer(10, 5, {}),
-    n = 3,
-    rows = 0,
-    expected = { "old 8", "old 9", "old 10" },
-  },
-  {
-    name = "blank screen, no height",
-    lines = screen_buffer(10, 5, {}),
-    n = 3,
-    expected = { "old 8", "old 9", "old 10" },
-  },
-  {
-    name = "screen taller than the buffer",
-    lines = { "a", "", "" },
-    n = 3,
-    rows = 10,
-    expected = { "a" },
-  },
-  {
-    name = "output at the bottom row",
-    lines = screen_buffer(10, 5, { "", "", "", "", "x" }),
-    n = 3,
-    rows = 5,
-    expected = { "", "", "", "", "x" },
-  },
-  {
-    name = "short screen reads above it",
-    lines = screen_buffer(10, 2, { "a" }),
-    n = 3,
-    rows = 2,
-    expected = { "old 9", "old 10", "a" },
-  },
-  {
-    name = "tall screen from its top",
-    lines = screen_buffer(10, 6, { "a", "b", "c" }),
-    n = 2,
-    rows = 6,
-    expected = { "a", "b", "c" },
-  },
-}
-
-T["last_lines()"] = MiniTest.new_set()
-for _, case in ipairs(last_lines_cases) do
-  T["last_lines()"][case.name] = function()
-    h.reset_modules()
-    local buf = vim.api.nvim_create_buf(false, true)
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, case.lines)
-    local got = require("duet.terminal").last_lines(buf, case.n, case.rows)
-    vim.api.nvim_buf_delete(buf, { force = true })
-    eq(got, case.expected)
   end
 end
 
