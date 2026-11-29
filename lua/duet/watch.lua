@@ -265,15 +265,19 @@ local function update_poll()
   if state.poll then
     return
   end
-  -- No timeout: the check never ends the poll; update_poll() cancels it once no directory
-  -- is missing.
+  -- No timeout, and the check never ends the poll, not even when a tick fails (that is
+  -- logged and the next tick tries again): update_poll() cancels it once no directory is
+  -- missing.
   local poll = require("duet.util").poll(nil, function()
-    poll_missing()
+    local ok, err = pcall(poll_missing)
+    if not ok then
+      require("duet.log").error("watch: polling for missing directories failed: %s", err)
+    end
     return false
   end, function(err)
     state.poll = nil
     require("duet.log").warn("watch: cannot poll for missing directories: %s", err)
-  end, { later = true, interval_ms = POLL_MS })
+  end, { later = true, interval_ms = POLL_MS, name = "watch" })
   if poll:pending() then
     state.poll = poll
   end

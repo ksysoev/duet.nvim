@@ -64,7 +64,7 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, paths, git root; file logger
+  util.lua  log.lua        -- notify, paths, git root, poll (cancellable timer check); file logger
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
@@ -170,7 +170,9 @@ wraps the deprecated `is_ready`/`read_input` for old adapters (an adapter with n
 is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
 the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
 ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
-the first interval on with `{ later = true }`. Read the screen at most once per event-loop turn: `send/delivery.lua`
+the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
+`pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
+turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own. Read the screen at most once per event-loop turn: `send/delivery.lua`
 takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
 next item on a new turn.
 

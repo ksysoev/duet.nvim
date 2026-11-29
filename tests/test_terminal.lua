@@ -2039,7 +2039,35 @@ T["readiness"]["stopping with a pending when_ready closes its timer and says why
     end
     return { waiting, vim.tbl_count(started), open_timers(started), pending, _G.poll:pending(), _G.result == nil }
   ]]):format(how))
-  eq(counts, { 1, 1, 0, true, false, true })
+  -- Stopped, the poll waits for its callback, which comes on the next turn.
+  eq(counts, { 1, 1, 0, true, true, true })
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(child.lua_get("_G.result"), { "terminal: screen was stopped", false })
+end
+
+T["readiness"]["a poll cancelled after a stop never calls back"] = function()
+  ready_agent([[
+    return { read_screen = function() return { ready = false } end }
+  ]])
+  child.lua([[
+    _G.result = nil
+    local poll = s:when_ready(60000, function(err) _G.result = err or false end)
+    assert(s:stop())
+    _G.cancelled = poll:cancel()
+  ]])
+  child.lua("vim.wait(100)")
+  eq(child.lua_get("{ _G.cancelled, _G.result == nil }"), { true, true })
+end
+
+T["readiness"]["a poll started after a stop ends with why"] = function()
+  ready_agent([[
+    return { read_screen = function() return { ready = false } end }
+  ]])
+  child.lua([[
+    assert(s:stop())
+    _G.result = nil
+    s:poll(60000, function() return false end, function(err, timed_out) _G.result = { err or false, timed_out or false } end)
+  ]])
   eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
   eq(child.lua_get("_G.result"), { "terminal: screen was stopped", false })
 end

@@ -123,17 +123,18 @@ end
 -- How often M.poll checks when the caller gives no interval.
 local POLL_INTERVAL_MS = 50
 
----A poll started by M.poll: cancel it, or ask whether it is still waiting.
+---A poll started by M.poll: cancel it, end it early, or ask whether it is still waiting.
 ---@class duet.Poll
 ---@field private timer uv.uv_timer_t|nil
 ---@field private done boolean
+---@field private failed boolean
+---@field private finish fun(err?: string, timed_out?: boolean)
 local Poll = {}
 Poll.__index = Poll
 
----Stop the poll's timer. Safe to call more than once.
+---Stop and close the poll's timer, if it has one. Safe to call more than once.
 ---@param self duet.Poll
-local function close(self)
-  self.done = true
+local function close_timer(self)
   local timer = self.timer
   self.timer = nil
   if timer and not timer:is_closing() then
@@ -149,19 +150,38 @@ function Poll:cancel()
   if self.done then
     return false
   end
-  close(self)
+  self.done = true
+  close_timer(self)
   return true
 end
 
----Whether the poll is still waiting: it has neither ended nor been cancelled.
+---Whether the poll is still waiting: it has neither ended nor been cancelled. A poll
+---ended with Poll:fail() is waiting until its callback runs.
 ---@return boolean
 function Poll:pending()
   return not self.done
 end
 
+---End the poll with `err` without checking again: its timer closes now, and its callback
+---gets `err` on the next event-loop turn, unless the poll is cancelled first.
+---@param err string
+---@return boolean failed whether the poll was still waiting (and not already failed)
+function Poll:fail(err)
+  if self.done or self.failed then
+    return false
+  end
+  self.failed = true
+  close_timer(self)
+  vim.schedule(function()
+    self.finish(err)
+  end)
+  return true
+end
+
 ---@class duet.PollOpts
 ---@field later? boolean make the first check after one interval, not at once
 ---@field interval_ms? integer how often to check (default 50)
+---@field name? string what is polled, for the errors and the log (default "poll")
 
 ---Call `check` now (or with `opts.later`, after one interval) and then every interval,
 ---without blocking, until it returns true or an error, then call `cb` with that error.
@@ -175,24 +195,26 @@ end
 ---@return duet.Poll poll cancels the poll; already ended when `cb` was called at once
 function M.poll(timeout_ms, check, cb, opts)
   opts = opts or {}
-  local self = setmetatable({ done = false }, Poll)
-  local function finish(err, timed_out)
+  local name = opts.name or "poll"
+  local self = setmetatable({ done = false, failed = false }, Poll)
+  function self.finish(err, timed_out)
     if self.done then
       return
     end
-    close(self)
+    self.done = true
+    close_timer(self)
     cb(err, timed_out)
   end
   -- Whether the poll is over after one check.
   local function run_check()
     local ok, passed, err = pcall(check)
     if not ok then
-      local msg = ("poll: check failed: %s"):format(tostring(passed))
+      local msg = ("%s: check failed: %s"):format(name, tostring(passed))
       require("duet.log").error("%s", msg)
-      finish(msg)
+      self.finish(msg)
       return true
     elseif passed or err then
-      finish(err)
+      self.finish(err)
       return true
     end
     return false
@@ -202,7 +224,7 @@ function M.poll(timeout_ms, check, cb, opts)
   end
   local timer, timer_err = vim.uv.new_timer()
   if not timer then
-    finish(("poll: cannot start a timer: %s"):format(tostring(timer_err)))
+    self.finish(("%s: cannot start a timer: %s"):format(name, tostring(timer_err)))
     return self
   end
   self.timer = timer
@@ -212,11 +234,12 @@ function M.poll(timeout_ms, check, cb, opts)
     interval,
     interval,
     vim.schedule_wrap(function()
-      if self.done or run_check() then
+      -- A tick queued before the poll was cancelled or failed.
+      if self.done or self.failed or run_check() then
         return
       end
       if deadline and vim.uv.now() >= deadline then
-        finish(nil, true)
+        self.finish(nil, true)
       end
     end)
   )

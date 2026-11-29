@@ -300,7 +300,8 @@ T["poll()"]["a cancelled poll never calls back"] = MiniTest.new_set({
 
 T["poll()"]["a cancelled poll never calls back"]["%s"] = function(_, ticks)
   local before = open_timers()
-  local rec = start_poll(1000, { { false }, { false }, { true } }, { later = true })
+  -- Far apart, so no second tick comes before the wait below sees the first.
+  local rec = start_poll(1000, { { false }, { false }, { true } }, { later = true, interval_ms = 100 })
   eq(open_timers(), before + 1)
   h.wait(function()
     return rec.checks >= ticks
@@ -311,7 +312,7 @@ T["poll()"]["a cancelled poll never calls back"]["%s"] = function(_, ticks)
   eq(rec.poll:cancel(), false)
   eq(open_timers(), before)
   -- Long enough for the poll to have passed had it gone on.
-  vim.wait(100)
+  vim.wait(300)
   eq(rec.checks, ticks)
   eq(rec.calls, {})
 end
@@ -337,6 +338,31 @@ T["poll()"]["a check that throws is logged and ends the poll"]["%s"] = function(
   eq(open_timers(), before)
   vim.wait(50)
   eq(rec.checks, 1)
+end
+
+T["poll()"]["fail() closes the timer now and calls back on the next turn"] = function()
+  local before = open_timers()
+  local rec = start_poll(1000, { { false } }, { later = true })
+  eq(rec.poll:fail("gone"), true)
+  eq(rec.poll:fail("again"), false)
+  eq(open_timers(), before)
+  eq({ rec.calls, rec.poll:pending() }, { {}, true })
+  wait_called(rec)
+  eq({ rec.checks, rec.calls, rec.poll:pending() }, { 0, { { err = "gone" } }, false })
+end
+
+T["poll()"]["a cancel after fail() keeps the callback from running"] = function()
+  local rec = start_poll(1000, { { false } }, { later = true })
+  rec.poll:fail("gone")
+  eq(rec.poll:cancel(), true)
+  vim.wait(50)
+  eq({ rec.calls, rec.poll:pending() }, { {}, false })
+end
+
+T["poll()"]["names the poll in its errors"] = function()
+  package.loaded["duet.log"] = { error = function() end }
+  local rec = start_poll(1000, { "throw" }, { name = "terminal" })
+  eq(rec.calls[1].err:find("^terminal: check failed: .*boom") ~= nil, true)
 end
 
 return T
