@@ -224,7 +224,7 @@ local function watch(dir, stat)
   local log = require("duet.log")
   local handle, new_err = vim.uv.new_fs_event()
   if not handle then
-    state.failed[dir] = tostring(new_err)
+    state.failed[dir] = tostring(new_err or "cannot create a watcher")
     log.warn("watch: cannot create a watcher for %s: %s", dir, new_err)
     return
   end
@@ -590,9 +590,10 @@ end
 
 ---Report on watching (for |duet-health|): whether it is enabled, who watches (duet or
 ---Neovim itself), and while a session runs how many directories are watched, with a
----warning for each directory that could not be watched.
+---warning for each directory a buffer needs that could not be watched. What is reported
+---is what runs now: a change to `watch.enabled` takes effect when a session starts or ends.
 function M.health()
-  if not config().enabled then
+  if not state.active and not config().enabled then
     vim.health.info("watching is disabled (watch.enabled = false): buffers do not follow the agent's changes")
     return
   end
@@ -610,11 +611,25 @@ function M.health()
     return
   end
   if native then
-    vim.health.ok("watching while an agent session runs")
+    if vim.go.autoread then
+      vim.health.ok("watching while an agent session runs")
+    else
+      vim.health.warn("'autoread' is off, so Neovim reloads only buffers with 'autoread' set locally", {
+        "Turn 'autoread' on, or leave `watch.autoread` on so duet does it while a session runs",
+      })
+    end
     return
   end
   local count = vim.tbl_count(state.dirs)
-  local failed = vim.tbl_keys(state.failed)
+  -- Only the directories buffers still need: a failure is kept after its buffers are gone.
+  local needed = {}
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local dir = buffer_dir(buf)
+    if dir and state.failed[dir] then
+      needed[dir] = true
+    end
+  end
+  local failed = vim.tbl_keys(needed)
   table.sort(failed)
   if count > 0 or #failed == 0 then
     vim.health.ok(("watching %s"):format(directories(count)))
@@ -627,7 +642,7 @@ function M.health()
       advice[#advice + 1] = ("This is the inotify limit: raise `%s`, e.g. `sudo sysctl %s=524288`"):format(limit, limit)
     end
     advice[#advice + 1] = "Its buffers are still checked when you leave the agent's terminal and when Neovim gains"
-      .. " focus; duet tries again when watching starts again"
+      .. " focus. duet tries again only when watching starts again: restart the agent session"
     vim.health.warn(("cannot watch %s: %s"):format(dir, err), advice)
   end
 end

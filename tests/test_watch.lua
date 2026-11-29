@@ -357,6 +357,20 @@ T["health"]["warns about a directory that cannot be watched"] = function()
   eq(report:find(advice, 1, true) ~= nil, linux)
 end
 
+T["health"]["leaves out a failed directory no buffer needs any more"] = function()
+  child.lua([[
+    vim.uv.new_fs_event = function() return nil, "ENOSPC: no space left on device" end
+    vim.cmd.edit(root .. "/sub/b.txt")
+    session()
+  ]])
+  eq(child.lua_get("W._state().failed"), { dir .. "/sub" })
+  eq(watch_report():find("WARNING cannot watch", 1, true) ~= nil, true)
+  child.lua("vim.cmd.bwipeout(vim.fn.bufnr(root .. '/sub/b.txt'))")
+  local report = watch_report()
+  eq(report:find("WARNING cannot watch", 1, true), nil)
+  eq(report:find("OK watching 0 directories", 1, true) ~= nil, true)
+end
+
 T["health"]["says nothing is watched without a session"] = function()
   local report = watch_report()
   eq(report:find("no agent session runs: nothing is watched now", 1, true) ~= nil, true)
