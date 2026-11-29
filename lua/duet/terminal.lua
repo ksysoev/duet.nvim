@@ -648,14 +648,53 @@ local function spawn(self, plan, win)
   return true
 end
 
+---Wipe `buf`. When it can't be wiped now, e.g. from the command-line window (E11), try
+---again once the editor is back in its main loop and out of that window, until it is
+---wiped or gone. Never throws.
+---@param buf integer
+---@return boolean ok false if the buffer is still there for now
+---@return string|nil err
+local function wipe(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return true
+  end
+  local ok, err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  if ok then
+    return true
+  end
+  local log = require("duet.log")
+  log.debug("terminal: cannot wipe buffer %d yet: %s", buf, err)
+  local id
+  id = vim.api.nvim_create_autocmd({ "SafeState", "CmdwinLeave" }, {
+    group = augroup,
+    desc = "duet: wipe a terminal buffer that could not be wiped",
+    callback = function()
+      -- CmdwinLeave comes while the window is still open: wait until it is closed.
+      vim.schedule(function()
+        if not id or vim.fn.getcmdwintype() ~= "" then
+          return
+        end
+        if vim.api.nvim_buf_is_valid(buf) then
+          local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
+          if not wiped then
+            log.debug("terminal: cannot wipe buffer %d yet: %s", buf, retry_err)
+            return
+          end
+        end
+        pcall(vim.api.nvim_del_autocmd, id)
+        id = nil
+      end)
+    end,
+  })
+  return false, err
+end
+
 ---Throw away a session that never started: its buffer and run dir.
 ---@param self duet.Session
 local function discard(self)
   self.released = true
   require("duet.launch").remove(self.run_dir)
-  if vim.api.nvim_buf_is_valid(self.buf) then
-    vim.api.nvim_buf_delete(self.buf, { force = true })
-  end
+  wipe(self.buf)
 end
 
 ---Hide every other session in the current tab.

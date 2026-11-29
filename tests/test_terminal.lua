@@ -1011,6 +1011,55 @@ T["session"]["a restart in a window that sets 'winfixbuf' fails and leaves nothi
   )
 end
 
+-- #121: in the command-line window a failed start can't wipe its buffer at once (E11).
+T["session"]["a failed start in the command-line window leaves nothing behind once it is left"] = MiniTest.new_set({
+  parametrize = { { "restart" }, { "open" } },
+})
+T["session"]["a failed start in the command-line window leaves nothing behind once it is left"]["%s"] = function(how)
+  fake("fake", CAT, { "mcp.json" })
+  child.lua(
+    [[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    if ... == "open" then s:hide() else vim.cmd("wincmd p") end
+    _G.bufs, _G.entries = vim.api.nvim_list_bufs(), run_entries()
+  ]],
+    { how }
+  )
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  local result = child.lua(
+    [[
+    -- The buffers the command-line window added are not the session's.
+    _G.bufs = vim.list_extend(vim.deepcopy(_G.bufs), { vim.api.nvim_get_current_buf() })
+    local new, err
+    if ... == "open" then
+      new, err = T.Session.new(require("duet.agents").get("fake"), {})
+    else
+      new, err = s:restart()
+    end
+    return { new = new == nil, err = type(err) == "string" and err:match("E11") ~= nil }
+  ]],
+    { how }
+  )
+  eq(result, { new = true, err = true })
+  child.type_keys("<C-c>")
+  eq(child.fn.getcmdwintype(), "")
+  child.lua("wait(function() return #vim.api.nvim_list_bufs() == #_G.bufs - 1 end)")
+  eq(
+    child.lua_get([[{
+      bufs = vim.deep_equal(vim.tbl_filter(vim.api.nvim_buf_is_valid, _G.bufs), vim.api.nvim_list_bufs()),
+      entries = vim.deep_equal(run_entries(), _G.entries),
+      list = #T.list() == 1 and T.list()[1] == s,
+      running = s:is_running(),
+      retries = #vim.tbl_filter(function(au)
+        return au.desc == "duet: wipe a terminal buffer that could not be wiped"
+      end, vim.api.nvim_get_autocmds({ group = "duet.terminal" })),
+    }]]),
+    { bufs = true, entries = true, list = true, running = true, retries = 0 }
+  )
+end
+
 T["session"]["stop returns an error instead of throwing"] = function()
   fake("fake", CAT)
   -- Deleting a buffer can fail (e.g. E11 from the command-line window on Neovim 0.12; the
