@@ -1995,6 +1995,82 @@ T["readiness"]["a timeout logs the adapter's last reason"] = function()
   )
 end
 
+T["readiness"]["stopping with a pending when_ready closes its timer and says why"] = MiniTest.new_set({
+  parametrize = { { "stop" }, { "restart" } },
+})
+
+T["readiness"]["stopping with a pending when_ready closes its timer and says why"]["%s"] = function(how)
+  ready_agent([[
+    return {
+      read_screen = function()
+        return { ready = false, reason = "dialog open" }
+      end,
+    }
+  ]])
+  local counts = child.lua(([[
+    -- The libuv timers among `timers` that are open (not closing).
+    local function open_timers(timers)
+      local n = 0
+      vim.uv.walk(function(handle)
+        if handle:get_type() == "timer" and not handle:is_closing() and timers[handle] then
+          n = n + 1
+        end
+      end)
+      return n
+    end
+    -- The timers when_ready starts.
+    local started = {}
+    local new_timer = vim.uv.new_timer
+    vim.uv.new_timer = function()
+      local timer = new_timer()
+      started[timer] = true
+      return timer
+    end
+    _G.result = nil
+    _G.poll = s:when_ready(60000, function(err, timed_out) _G.result = { err or false, timed_out or false } end)
+    vim.uv.new_timer = new_timer
+    local waiting = open_timers(started)
+    local pending = _G.poll:pending()
+    if %q == "stop" then
+      assert(s:stop())
+    else
+      assert(s:restart())
+    end
+    return { waiting, vim.tbl_count(started), open_timers(started), pending, _G.poll:pending(), _G.result == nil }
+  ]]):format(how))
+  -- Stopped, the poll waits for its callback, which comes on the next turn.
+  eq(counts, { 1, 1, 0, true, true, true })
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(child.lua_get("_G.result"), { "terminal: screen was stopped", false })
+end
+
+T["readiness"]["a poll cancelled after a stop never calls back"] = function()
+  ready_agent([[
+    return { read_screen = function() return { ready = false } end }
+  ]])
+  child.lua([[
+    _G.result = nil
+    local poll = s:when_ready(60000, function(err) _G.result = err or false end)
+    assert(s:stop())
+    _G.cancelled = poll:cancel()
+  ]])
+  child.lua("vim.wait(h.timeout(100))")
+  eq(child.lua_get("{ _G.cancelled, _G.result == nil }"), { true, true })
+end
+
+T["readiness"]["a poll started after a stop ends with why"] = function()
+  ready_agent([[
+    return { read_screen = function() return { ready = false } end }
+  ]])
+  child.lua([[
+    assert(s:stop())
+    _G.result = nil
+    s:poll(60000, function() return false end, function(err, timed_out) _G.result = { err or false, timed_out or false } end)
+  ]])
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(child.lua_get("_G.result"), { "terminal: screen was stopped", false })
+end
+
 T["hidden start"] = MiniTest.new_set()
 
 -- An agent that prints its terminal's size as "SIZE <rows> <cols>", then waits.

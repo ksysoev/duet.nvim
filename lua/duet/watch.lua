@@ -25,7 +25,7 @@ local M = {}
 ---@field timer uv.uv_timer_t|nil debounce timer while active
 ---@field deadline integer|nil loop time (ms) by which the pending directories are checked
 ---@field not_before integer|nil loop time (ms) before which no flush runs: the editor was busy
----@field poll uv.uv_timer_t|nil polls the missing directories while there are any
+---@field poll duet.Poll|nil polls the missing directories while there are any
 ---@field augroup integer|nil autocmds while active
 ---@field saved_autoread boolean|nil global 'autoread' before duet turned it on, nil if untouched
 ---@field sync_scheduled boolean a sync() is scheduled
@@ -257,8 +257,7 @@ local poll_missing
 local function update_poll()
   if next(state.missing) == nil then
     if state.poll then
-      state.poll:stop()
-      state.poll:close()
+      state.poll:cancel()
       state.poll = nil
     end
     return
@@ -266,15 +265,22 @@ local function update_poll()
   if state.poll then
     return
   end
-  local timer, err = vim.uv.new_timer()
-  if not timer then
+  -- No timeout, and the check never ends the poll, not even when a tick fails (that is
+  -- logged and the next tick tries again): update_poll() cancels it once no directory is
+  -- missing.
+  local poll = require("duet.util").poll(nil, function()
+    local ok, err = pcall(poll_missing)
+    if not ok then
+      require("duet.log").error("watch: polling for missing directories failed: %s", err)
+    end
+    return false
+  end, function(err)
+    state.poll = nil
     require("duet.log").warn("watch: cannot poll for missing directories: %s", err)
-    return
+  end, { later = true, interval_ms = POLL_MS, name = "watch" })
+  if poll:pending() then
+    state.poll = poll
   end
-  state.poll = timer
-  timer:start(POLL_MS, POLL_MS, function()
-    vim.schedule(poll_missing)
-  end)
 end
 
 ---Watch the directories of the listed file buffers, and only those. A watcher whose

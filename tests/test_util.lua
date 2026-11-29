@@ -222,4 +222,147 @@ T["notify()"]["works from a fast event"] = function()
   eq(capture.messages, { { msg = "[duet] from timer", level = vim.log.levels.INFO } })
 end
 
+T["poll()"] = MiniTest.new_set()
+
+-- Start a poll whose check answers from `answers` in turn (the last one repeats), and
+-- record its checks and calls of cb.
+local function start_poll(timeout_ms, answers, opts)
+  local rec = { checks = 0, calls = {} }
+  rec.poll = require("duet.util").poll(timeout_ms, function()
+    rec.checks = rec.checks + 1
+    local answer = answers[math.min(rec.checks, #answers)]
+    if answer == "throw" then
+      error("boom")
+    end
+    return answer[1], answer[2]
+  end, function(err, timed_out)
+    rec.calls[#rec.calls + 1] = { err = err, timed_out = timed_out }
+  end, vim.tbl_extend("force", { interval_ms = 10 }, opts or {}))
+  return rec
+end
+
+-- The number of libuv timers that are open (not closing).
+local function open_timers()
+  local n = 0
+  vim.uv.walk(function(handle)
+    if handle:get_type() == "timer" and not handle:is_closing() then
+      n = n + 1
+    end
+  end)
+  return n
+end
+
+local function wait_called(rec)
+  h.wait(function()
+    return #rec.calls > 0
+  end)
+end
+
+T["poll()"]["ends as the check says"] = MiniTest.new_set({
+  parametrize = {
+    { "passes at once", { { true } }, {}, 1, {}, false },
+    { "fails at once", { { nil, "bad" } }, {}, 1, { err = "bad" }, false },
+    { "passes later", { { false }, { false }, { true } }, {}, 3, {}, true },
+    { "fails later", { { false }, { nil, "bad" } }, {}, 2, { err = "bad" }, true },
+    { "checks after one interval with later", { { true } }, { later = true }, 1, {}, true },
+  },
+})
+
+T["poll()"]["ends as the check says"]["%s"] = function(_, answers, opts, checks, call, async)
+  local rec = start_poll(1000, answers, opts)
+  eq(rec.poll:pending(), async)
+  wait_called(rec)
+  eq(rec.checks, checks)
+  eq(rec.calls, { call })
+  eq(rec.poll:pending(), false)
+  eq(rec.poll:cancel(), false)
+end
+
+T["poll()"]["times out"] = function()
+  local before = open_timers()
+  local rec = start_poll(30, { { false } })
+  wait_called(rec)
+  eq(rec.calls, { { timed_out = true } })
+  eq(rec.checks >= 2, true)
+  eq(rec.poll:pending(), false)
+  eq(open_timers(), before)
+end
+
+T["poll()"]["polls without a timeout until it passes"] = function()
+  local rec = start_poll(nil, { { false }, { false }, { false }, { false }, { true } })
+  wait_called(rec)
+  eq({ rec.checks, rec.calls }, { 5, { {} } })
+end
+
+T["poll()"]["a cancelled poll never calls back"] = MiniTest.new_set({
+  parametrize = { { "before the first tick", 0 }, { "after the first tick", 1 } },
+})
+
+T["poll()"]["a cancelled poll never calls back"]["%s"] = function(_, ticks)
+  local before = open_timers()
+  -- Far apart, so no second tick comes before the wait below sees the first.
+  local rec = start_poll(1000, { { false }, { false }, { true } }, { later = true, interval_ms = 100 })
+  eq(open_timers(), before + 1)
+  h.wait(function()
+    return rec.checks >= ticks
+  end)
+  eq(rec.checks, ticks)
+  eq(rec.poll:cancel(), true)
+  eq(rec.poll:pending(), false)
+  eq(rec.poll:cancel(), false)
+  eq(open_timers(), before)
+  -- Long enough for the poll to have passed had it gone on.
+  vim.wait(h.timeout(300))
+  eq(rec.checks, ticks)
+  eq(rec.calls, {})
+end
+
+T["poll()"]["a check that throws is logged and ends the poll"] = MiniTest.new_set({
+  parametrize = { { "at once", {} }, { "later", { later = true } } },
+})
+
+T["poll()"]["a check that throws is logged and ends the poll"]["%s"] = function(_, opts)
+  local logged = {}
+  package.loaded["duet.log"] = {
+    error = function(fmt, ...)
+      logged[#logged + 1] = fmt:format(...)
+    end,
+  }
+  local before = open_timers()
+  local rec = start_poll(1000, { "throw" }, opts)
+  wait_called(rec)
+  eq(rec.checks, 1)
+  eq(#rec.calls, 1)
+  eq(rec.calls[1].err:find("poll: check failed: .*boom") ~= nil, true)
+  eq(logged, { rec.calls[1].err })
+  eq(open_timers(), before)
+  vim.wait(h.timeout(50))
+  eq(rec.checks, 1)
+end
+
+T["poll()"]["fail() closes the timer now and calls back on the next turn"] = function()
+  local before = open_timers()
+  local rec = start_poll(1000, { { false } }, { later = true })
+  eq(rec.poll:fail("gone"), true)
+  eq(rec.poll:fail("again"), false)
+  eq(open_timers(), before)
+  eq({ rec.calls, rec.poll:pending() }, { {}, true })
+  wait_called(rec)
+  eq({ rec.checks, rec.calls, rec.poll:pending() }, { 0, { { err = "gone" } }, false })
+end
+
+T["poll()"]["a cancel after fail() keeps the callback from running"] = function()
+  local rec = start_poll(1000, { { false } }, { later = true })
+  rec.poll:fail("gone")
+  eq(rec.poll:cancel(), true)
+  vim.wait(h.timeout(50))
+  eq({ rec.calls, rec.poll:pending() }, { {}, false })
+end
+
+T["poll()"]["names the poll in its errors"] = function()
+  package.loaded["duet.log"] = { error = function() end }
+  local rec = start_poll(1000, { "throw" }, { name = "terminal" })
+  eq(rec.calls[1].err:find("^terminal: check failed: .*boom") ~= nil, true)
+end
+
 return T
