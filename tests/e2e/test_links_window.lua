@@ -316,10 +316,13 @@ local function without_sizes(layout)
 end
 
 ---Follow a link whose file can only open in a new split, with a user's autocommand that
----makes the split fail. Returns the code window and what the tab was like before.
+---makes the split fail. With `sidebar`, another autocommand opens a sidebar, without
+---entering it, when the split is made. Returns the code window and what the tab was like
+---before.
+---@param sidebar? boolean
 ---@return integer code
----@return { layout: table, bufs: integer, win: integer } before
-local function fail_split()
+---@return { layout: table, bufs: integer, win: integer, term_width: integer } before
+local function fail_split(sidebar)
   write_files(child)
   -- The only code window can't be used, so the file would open in a new split.
   e.cmd(child, "edit lua/b.lua")
@@ -328,8 +331,24 @@ local function fail_split()
   e.open_agent(child, "see lua/a.lua:7 now")
   e.normal_mode(child)
   e.search(child, "lua/a.lua")
-  local before = { layout = e.layout(child), bufs = #child.api.nvim_list_bufs(), win = current(child) }
+  local before = {
+    layout = e.layout(child),
+    bufs = #child.api.nvim_list_bufs(),
+    win = current(child),
+    term_width = child.api.nvim_win_get_width(e.session(child).window),
+  }
   e.cmd(child, [[autocmd WinLeave * lua if vim.api.nvim_win_get_config(0).relative == "" then error("boom") end]])
+  if sidebar then
+    child.lua([[
+      vim.api.nvim_create_autocmd("WinNew", {
+        once = true,
+        callback = function()
+          _G.sidebar = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, { split = "left", win = -1 })
+          vim.api.nvim_win_set_width(_G.sidebar, 20)
+        end,
+      })
+    ]])
+  end
   e.type(child, "gf")
   return code, before
 end
@@ -366,6 +385,30 @@ set["when the split fails, the layout is restored (#89)"]["with the windows' siz
     h.wait(function()
       local win = e.session(child).window
       return win ~= nil and child.api.nvim_win_get_width(win) == width
+    end),
+    true
+  )
+end
+
+set["when the split fails, the layout is restored (#89)"]["with the terminal's size, after an autocommand opened a sidebar (#159)"] = function()
+  local code, before = fail_split(true)
+  local sidebar = child.lua_get("_G.sidebar")
+  eq(child.api.nvim_win_is_valid(sidebar), true)
+  -- The sidebar stays: only the terminal gets its width back.
+  local term = e.session(child).window
+  eq(child.api.nvim_win_get_width(term), before.term_width)
+  -- Not squeezed: its size is not put back, it may get room the closed split left.
+  eq(child.api.nvim_win_get_width(sidebar) >= 20, true)
+  eq(shown(child, code), "lua/b.lua")
+  -- Not kept as a size set by hand: shown again, the split gets the configured width.
+  e.cmd(child, "autocmd! WinLeave")
+  e.cmd(child, "Duet toggle")
+  eq(e.session(child).visible, false)
+  e.cmd(child, "Duet toggle")
+  eq(
+    h.wait(function()
+      local win = e.session(child).window
+      return win ~= nil and child.api.nvim_win_get_width(win) == before.term_width
     end),
     true
   )

@@ -1030,7 +1030,8 @@ without duet. A window that showed an empty buffer, which |:edit| reuses for
 the file, gets a new empty one after Quit or Abort. A split made for the file
 is closed, and the windows get back the sizes they had: a terminal split keeps
 its width or height, not taken for a size set by hand. When an autocommand
-opened or closed another window meanwhile, the sizes are left as they are.
+opened or closed another window meanwhile, only the terminal splits get their
+width or height back, and the other windows are left as they are.
 (|duet-context|'s `{file}` still refers to a skipped window.) A floating
 terminal is hidden first, so the file isn't behind it. With no such window,
 the file replaces a start screen, as |:edit| would: a window whose filetype is

@@ -47,32 +47,56 @@ local function split_sizes()
   return sizes
 end
 
----Give the windows back the sizes in `sizes` (see split_sizes()) when the tab has the
----same windows that are not floats (in any order). Closing the split an attempt made
----gives its room to its neighbours, which a terminal split may be among, and 'equalalways'
----may size the others again. Put back in the same event-loop turn as the attempt, the sizes
----make no WinResized, so the terminal's layout takes nothing for a resize by hand. With
----another window (an autocommand's sidebar) the layout is not the one captured: it is left
----alone. Two passes, as winrestcmd() does: setting one size can change another's.
+---Whether the tab has the windows in `sizes` (see split_sizes()) that are not floats, and
+---no other, in any order.
 ---@param sizes { win: integer, width: integer, height: integer }[]
-local function restore_sizes(sizes)
+---@return boolean
+local function same_windows(sizes)
   local now = {}
   for _, size in ipairs(split_sizes()) do
     now[size.win] = true
   end
   for _, size in ipairs(sizes) do
     if not now[size.win] then
-      return
+      return false
     end
     now[size.win] = nil
   end
-  if next(now) ~= nil then
-    return
+  return next(now) == nil
+end
+
+---Give the windows back the sizes in `sizes` (see split_sizes()). Closing the split an
+---attempt made gives its room to its neighbours, which a terminal split may be among, and
+---'equalalways' may size the others again. Put back in the same event-loop turn as the
+---attempt, the sizes make no WinResized, so the terminal's layout takes nothing for a resize
+---by hand. When the tab has the same windows that are not floats (in any order), each gets
+---its size back. With another window (an autocommand's sidebar), or one gone, the layout is
+---not the one captured: only the duet terminal splits get theirs back, on the axis their
+---layout sets, as every size put back would squeeze the new window. Two passes, as
+---winrestcmd() does: setting one size can change another's.
+---@param sizes { win: integer, width: integer, height: integer }[]
+local function restore_sizes(sizes)
+  local all = same_windows(sizes)
+  -- The axis of each terminal split: a window that shows a live session's terminal (as the
+  -- layout tracks on WinResized), not one the user put another buffer in.
+  local axes = {}
+  if not all then
+    local terminal, layout = require("duet.terminal"), require("duet.terminal.layout")
+    for _, size in ipairs(sizes) do
+      if vim.api.nvim_win_is_valid(size.win) and terminal.session_of(vim.api.nvim_win_get_buf(size.win)) then
+        axes[size.win] = layout.axis(size.win)
+      end
+    end
   end
   for _ = 1, 2 do
     for _, size in ipairs(sizes) do
-      pcall(vim.api.nvim_win_set_width, size.win, size.width)
-      pcall(vim.api.nvim_win_set_height, size.win, size.height)
+      local axis = axes[size.win]
+      if all or axis == "width" then
+        pcall(vim.api.nvim_win_set_width, size.win, size.width)
+      end
+      if all or axis == "height" then
+        pcall(vim.api.nvim_win_set_height, size.win, size.height)
+      end
     end
   end
 end
