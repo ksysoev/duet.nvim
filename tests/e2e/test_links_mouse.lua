@@ -14,32 +14,15 @@ local T = MiniTest.new_set()
 -- the agent the clicks duet does not take, which `e.record` shows.
 local TRACK = "\27[?1000h\27[?1006h"
 
----`n` lines `line 1` … `line <n>`.
----@param n integer
----@return string[]
-local function numbered(n)
-  return vim.tbl_map(function(i)
-    return "line " .. i
-  end, vim.fn.range(1, n))
-end
-
----Write lua/a.lua and lua/b.lua in the project, open the agent with `:Duet` and the fake agent
----printing `text` at start, and wait until it is ready, in Terminal mode. Opened links are
+---Write lua/a.lua and lua/b.lua in the project, then `e.open_agent`. Opened links are
 ---counted in `_G.opens` (a flash with `DuetLinkFlash` for each).
 ---@param child table
 ---@param text string
 ---@param config? table
 local function open_agent(child, text, config)
-  e.write_file(child, "lua/a.lua", numbered(40))
-  e.write_file(child, "lua/b.lua", numbered(40))
-  e.setup(
-    child,
-    vim.tbl_deep_extend("force", { agents = { fake = { env = { FAKE_AGENT_PRINT = text } } } }, config or {})
-  )
-  e.cmd(child, "Duet")
-  e.wait_for_event(child, "ready")
-  e.wait_for_terminal(child, "fake>")
-  e.wait_for_mode(child, "t")
+  e.write_file(child, "lua/a.lua", e.numbered(40))
+  e.write_file(child, "lua/b.lua", e.numbered(40))
+  e.open_agent(child, text, config)
   child.lua([[
     _G.opens = 0
     local range = vim.hl.range
@@ -184,6 +167,40 @@ click["right after a plain click opens the link once (#61)"] = function()
   )
   eq(agent_got_ctrl_click(child), false)
   eq(e.notes(child), {})
+end
+
+-- When the link fails to open, the terminal stays current and its next CTRL-press comes to
+-- duet's mapping of the double click again: it must be kept with the click, not followed.
+local failing, failing_child = e.new_set({
+  parametrize = {
+    { "double, on a link (#54)", false, "<C-LeftRelease> <C-LeftMouse> <C-LeftRelease>" },
+    {
+      "double, right after a plain click (#61)",
+      "<LeftMouse>",
+      "<LeftRelease> <C-LeftMouse> <C-LeftRelease> <C-LeftMouse> <C-LeftRelease>",
+    },
+  },
+})
+T["CTRL-click on a link that fails to open"] = failing
+
+failing["%s: acts once, and you stay in the terminal"] = function(_, first, rest)
+  local child = failing_child
+  -- Your own autocommand fails to read the file, wherever it is edited.
+  e.cmd(child, [[autocmd BufReadPre */lua/a.lua lua error("boom")]])
+  open_agent(child, TRACK .. "see lua/a.lua:12 now")
+  e.click(child, "lua/a.lua", first or nil, 0, rest)
+  eq(
+    h.wait(function()
+      return #e.notes(child) > 0
+    end),
+    true
+  )
+  eq(opens(child), 0)
+  local notes = e.notes(child)
+  eq({ #notes, notes[1].msg:find("[duet] links: cannot open 'lua/a.lua'", 1, true) ~= nil }, { 1, true })
+  eq({ e.where(child).terminal, e.mode(child), child.v.errmsg }, { true, "t", "" })
+  agent_read_all(child)
+  eq(agent_got_ctrl_click(child), false)
 end
 
 local mapping, mapping_child = e.new_set({ parametrize = { { "Terminal mode", "t" }, { "Normal mode", "nt" } } })

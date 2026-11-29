@@ -270,7 +270,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     stopped, though its process may live on: wait for `not e.process_alive(pid)` to see it go), and
     `e.wait_for_agent_exit(child)` waits until duet has handled the exit of the current session's agent (it fails
     without one). `e.setup(child, config)` runs `setup()` again with `config` over the fake agent (per-case
-    agent env: `agents = { fake = { env = … } }`), `e.setup_terminal(child, terminal)` with `terminal` options.
+    agent env: `agents = { fake = { env = … } }`), `e.setup_terminal(child, terminal)` with `terminal` options;
+    `e.open_agent(child, text, config?)` sets up with the fake agent printing `text`, runs `:Duet` and waits until it
+    is ready in Terminal mode. `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI

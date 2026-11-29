@@ -9,37 +9,12 @@ local h = dofile("tests/helpers.lua")
 
 local T = MiniTest.new_set()
 
----`n` lines `line 1` … `line <n>`.
----@param n integer
----@return string[]
-local function numbered(n)
-  return vim.tbl_map(function(i)
-    return "line " .. i
-  end, vim.fn.range(1, n))
-end
-
 ---Write lua/a.lua, lua/b.lua, lua/c.lua and lua/d.lua in the project, 40 numbered lines each.
 ---@param child table
 local function write_files(child)
   for _, name in ipairs({ "a", "b", "c", "d" }) do
-    e.write_file(child, "lua/" .. name .. ".lua", numbered(40))
+    e.write_file(child, "lua/" .. name .. ".lua", e.numbered(40))
   end
-end
-
----Set duet up with `config` and the fake agent printing `text` at start, open the agent with
----`:Duet` and wait until it is ready, in Terminal mode.
----@param child table
----@param text string
----@param config? table
-local function open_agent(child, text, config)
-  e.setup(
-    child,
-    vim.tbl_deep_extend("force", { agents = { fake = { env = { FAKE_AGENT_PRINT = text } } } }, config or {})
-  )
-  e.cmd(child, "Duet")
-  e.wait_for_event(child, "ready")
-  e.wait_for_terminal(child, "fake>")
-  e.wait_for_mode(child, "t")
 end
 
 ---Follow the first `needle` in the agent's terminal with `gf`, from Normal mode there.
@@ -115,7 +90,7 @@ set["the window that shows the file is used"]["%s"] = function(kind)
     e.cmd(child, "call setline(1, 'changed')")
   end
   local code = current(child)
-  open_agent(child, "see lua/a.lua:7 now")
+  e.open_agent(child, "see lua/a.lua:7 now")
   follow(child, "lua/a.lua")
   opened_in(child, code, 7)
   eq(window_count(child), 2)
@@ -131,7 +106,7 @@ set["the previous code window is used"] = function()
   e.cmd(child, "belowright split lua/c.lua")
   -- From the second code window: the first one in the tab is not used.
   local wins = windows_by_name(child)
-  open_agent(child, "see lua/a.lua:7 now")
+  e.open_agent(child, "see lua/a.lua:7 now")
   follow(child, "lua/a.lua")
   opened_in(child, wins["lua/c.lua"], 7)
   eq(shown(child, wins["lua/b.lua"]), "lua/b.lua")
@@ -147,7 +122,7 @@ set["without a previous code window, the first code window is used"] = function(
   e.cmd(child, "setlocal buftype=nofile")
   local wins = windows_by_name(child)
   local scratch = current(child)
-  open_agent(child, "see lua/a.lua:7 now")
+  e.open_agent(child, "see lua/a.lua:7 now")
   follow(child, "lua/a.lua")
   opened_in(child, wins["lua/b.lua"], 7)
   eq({ shown(child, wins["lua/c.lua"]), shown(child, scratch) }, { "lua/c.lua", "" })
@@ -161,7 +136,7 @@ set["a window with 'winfixbuf' is skipped (#52)"] = function()
   e.cmd(child, "setlocal winfixbuf")
   -- The pinned window is the previous one, and the first in the tab.
   local wins = windows_by_name(child)
-  open_agent(child, "see lua/a.lua:7 now")
+  e.open_agent(child, "see lua/a.lua:7 now")
   follow(child, "lua/a.lua")
   opened_in(child, wins["lua/c.lua"], 7)
   eq(shown(child, wins["lua/b.lua"]), "lua/b.lua")
@@ -176,7 +151,7 @@ set["a window whose modified buffer cannot be left is skipped (#59)"] = function
   e.cmd(child, "set nohidden")
   e.cmd(child, "call setline(1, 'changed')")
   local wins = windows_by_name(child)
-  open_agent(child, "see lua/a.lua:7 now")
+  e.open_agent(child, "see lua/a.lua:7 now")
   follow(child, "lua/a.lua")
   opened_in(child, wins["lua/c.lua"], 7)
   local b = child.api.nvim_win_get_buf(wins["lua/b.lua"])
@@ -201,7 +176,7 @@ set["a start screen"]["%s"] = function(_, listed)
   e.cmd(child, "call setline(1, 'Welcome')")
   e.cmd(child, "setfiletype alpha")
   local dashboard = current(child)
-  open_agent(child, "see lua/a.lua:7 now", not listed and { links = { replace_filetypes = { "dashboard" } } } or nil)
+  e.open_agent(child, "see lua/a.lua:7 now", not listed and { links = { replace_filetypes = { "dashboard" } } } or nil)
   follow(child, "lua/a.lua")
   if listed then
     opened_in(child, dashboard, 7)
@@ -226,7 +201,7 @@ set["with no usable window, a split opens away from the terminal"]["with the ter
   index
 )
   write_files(child)
-  open_agent(child, "see lua/a.lua:7 now", { terminal = { layout = layout } })
+  e.open_agent(child, "see lua/a.lua:7 now", { terminal = { layout = layout } })
   -- The terminal alone in the tab.
   e.type(child, [[<C-\><C-n>]], "<C-w>o")
   eq(window_count(child), 1)
@@ -242,7 +217,7 @@ set["from a floating terminal, the float is hidden first"] = function()
   write_files(child)
   e.cmd(child, "edit lua/b.lua")
   local code = current(child)
-  open_agent(child, "see lua/a.lua:7 now", { terminal = { layout = "float" } })
+  e.open_agent(child, "see lua/a.lua:7 now", { terminal = { layout = "float" } })
   eq(#e.layout(child).floats, 1)
   follow(child, "lua/a.lua")
   opened_in(child, code, 7)
@@ -259,7 +234,7 @@ set["when :edit fails in the chosen window, the next one is tried (#66, #83)"]["
   free
 )
   write_files(child)
-  e.write_file(child, "lua/e.lua", numbered(40))
+  e.write_file(child, "lua/e.lua", e.numbered(40))
   ---Change the current window's buffer so that :edit can't leave it: with 'autowriteall'
   ---(set below) :edit may leave a modified buffer, but writing it fails. The cursor ends on
   ---no jump, where one from a failed :edit would be new.
@@ -308,7 +283,7 @@ set["when :edit fails in the chosen window, the next one is tried (#66, #83)"]["
   local before = states()
   eq({ before.b.buf, before.b.modified, before.b.alt }, { "lua/b.lua", true, "lua/e.lua" })
   eq({ before.d.buf, before.d.modified }, { "lua/d.lua", true })
-  open_agent(child, "see lua/a.lua:7 now")
+  e.open_agent(child, "see lua/a.lua:7 now")
   follow(child, "lua/a.lua")
   if free then
     opened_in(child, wins["lua/c.lua"], 7)
@@ -350,7 +325,7 @@ local function fail_split()
   e.cmd(child, "edit lua/b.lua")
   e.cmd(child, "setlocal winfixbuf")
   local code = current(child)
-  open_agent(child, "see lua/a.lua:7 now")
+  e.open_agent(child, "see lua/a.lua:7 now")
   e.type(child, [[<C-\><C-n>]])
   e.wait_for_mode(child, "nt")
   e.search(child, "lua/a.lua")
@@ -395,7 +370,7 @@ set["a hard link to the file the window shows opens there (#90)"] = function()
   e.cmd(child, "setlocal winfixbuf")
   e.cmd(child, "20")
   local code = current(child)
-  open_agent(child, "see hard.lua:7 now")
+  e.open_agent(child, "see hard.lua:7 now")
   follow(child, "hard.lua")
   opened_in(child, code, 7)
   eq(window_count(child), 2)

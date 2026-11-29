@@ -742,6 +742,31 @@ function E.setup(child, config)
   child.lua("require('duet').setup(...)", { vim.tbl_deep_extend("force", { agent = "fake" }, config) })
 end
 
+---Set duet up with `config` (see `E.setup`) and the fake agent printing `text` at start, open
+---the agent with `:Duet` and wait until it is ready, in Terminal mode (`terminal.auto_insert`).
+---@param child table
+---@param text string
+---@param config? table
+function E.open_agent(child, text, config)
+  E.setup(
+    child,
+    vim.tbl_deep_extend("force", { agents = { fake = { env = { FAKE_AGENT_PRINT = text } } } }, config or {})
+  )
+  E.cmd(child, "Duet")
+  E.wait_for_event(child, "ready")
+  E.wait_for_terminal(child, "fake>")
+  E.wait_for_mode(child, "t")
+end
+
+---`n` lines `line 1` … `line <n>`, for a file whose lines are easy to tell apart.
+---@param n integer
+---@return string[]
+function E.numbered(n)
+  return vim.tbl_map(function(i)
+    return "line " .. i
+  end, vim.fn.range(1, n))
+end
+
 ---Set duet up again with `terminal` options and the fake agent as `agent` (setup() starts
 ---from the defaults, so the options of `E.new_set` are dropped).
 ---@param child table

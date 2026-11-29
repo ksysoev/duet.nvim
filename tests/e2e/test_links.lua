@@ -13,31 +13,6 @@ local WARN = vim.log.levels.WARN
 
 local T = MiniTest.new_set()
 
----`n` lines `line 1` … `line <n>`.
----@param n integer
----@return string[]
-local function numbered(n)
-  return vim.tbl_map(function(i)
-    return "line " .. i
-  end, vim.fn.range(1, n))
-end
-
----Set duet up with `config` and the fake agent printing `text` at start, open the agent with
----`:Duet` and wait until it is ready, in Terminal mode (`terminal.auto_insert`).
----@param child table
----@param text string
----@param config? table
-local function open_agent(child, text, config)
-  e.setup(
-    child,
-    vim.tbl_deep_extend("force", { agents = { fake = { env = { FAKE_AGENT_PRINT = text } } } }, config or {})
-  )
-  e.cmd(child, "Duet")
-  e.wait_for_event(child, "ready")
-  e.wait_for_terminal(child, "fake>")
-  e.wait_for_mode(child, "t")
-end
-
 ---Leave Terminal mode in the agent's terminal, as the user does.
 ---@param child table
 local function normal_mode(child)
@@ -94,12 +69,12 @@ T["gf on a reference"] = forms
 forms["opens %s at its line and column"] = function(_, text, needle, file, line, col)
   local child = forms_child
   local home = child.lua_get("vim.env.HOME")
-  e.write_file(child, "lua/a.lua", numbered(40))
-  e.write_file(child, "py/m.py", numbered(40))
+  e.write_file(child, "lua/a.lua", e.numbered(40))
+  e.write_file(child, "py/m.py", e.numbered(40))
   e.write_file(child, "Makefile", { "all:" })
-  vim.fn.writefile(numbered(10), home .. "/notes.lua")
+  vim.fn.writefile(e.numbered(10), home .. "/notes.lua")
   local root = child.project
-  open_agent(child, (text:gsub("%%ROOT%%", root)))
+  e.open_agent(child, (text:gsub("%%ROOT%%", root)))
   normal_mode(child)
   e.search(child, (needle:gsub("%%ROOT%%", root)))
   e.type(child, "gf")
@@ -138,8 +113,8 @@ end
 
 keys["<CR> opens the link under the cursor"] = function()
   local child = keys_child
-  e.write_file(child, "lua/a.lua", numbered(40))
-  open_agent(child, "see lua/a.lua:7 now")
+  e.write_file(child, "lua/a.lua", e.numbered(40))
+  e.open_agent(child, "see lua/a.lua:7 now")
   normal_mode(child)
   e.search(child, "lua/a.lua")
   e.type(child, "<CR>")
@@ -150,7 +125,7 @@ end
 
 keys["<CR> moves down where there is no link, with a count"] = function()
   local child = keys_child
-  open_agent(child, "nothing here\nnext line\nthird line\nfourth line")
+  e.open_agent(child, "nothing here\nnext line\nthird line\nfourth line")
   normal_mode(child)
   e.search(child, "nothing")
   local row = cursor(child)[1]
@@ -164,9 +139,9 @@ end
 keys["]l and [l move between links, with a count, past a missing file"] = function()
   local child = keys_child
   for _, name in ipairs({ "a", "b", "c" }) do
-    e.write_file(child, "lua/" .. name .. ".lua", numbered(5))
+    e.write_file(child, "lua/" .. name .. ".lua", e.numbered(5))
   end
-  open_agent(child, "start\nfirst lua/a.lua:1\nmissing/nope.lua:2 gone\nsecond lua/b.lua:2\nthird lua/c.lua:3")
+  e.open_agent(child, "start\nfirst lua/a.lua:1\nmissing/nope.lua:2 gone\nsecond lua/b.lua:2\nthird lua/c.lua:3")
   normal_mode(child)
   e.type(child, "gg")
   local a, b, c = position_of(child, "lua/a.lua"), position_of(child, "lua/b.lua"), position_of(child, "lua/c.lua")
@@ -196,10 +171,10 @@ T["a reference wrapped across rows (#45)"] = wrap
 
 wrap["opens from its %s"] = function(_, needle)
   local child = wrap_child
-  e.write_file(child, "lua/a.lua", numbered(40))
+  e.write_file(child, "lua/a.lua", e.numbered(40))
   -- `lua/a.lua:25` starts 10 cells before the right edge: `lua/a.lua:` ends the row and
   -- `25` starts the next one.
-  open_agent(child, ("x"):rep(COLUMNS - 11) .. " lua/a.lua:25 after")
+  e.open_agent(child, ("x"):rep(COLUMNS - 11) .. " lua/a.lua:25 after")
   eq(e.wait_for_info(child).columns, COLUMNS)
   local lines = e.terminal_lines(child)
   local head = vim.iter(ipairs(lines)):find(function(_, line)
@@ -221,8 +196,8 @@ T["a path"] = resolve
 
 resolve["relative to the project root opens"] = function()
   local child = resolve_child
-  e.write_file(child, "lua/a.lua", numbered(10))
-  open_agent(child, "see lua/a.lua:3 now")
+  e.write_file(child, "lua/a.lua", e.numbered(10))
+  e.open_agent(child, "see lua/a.lua:3 now")
   eq(e.session(child).root, child.project)
   normal_mode(child)
   e.search(child, "lua/a.lua")
@@ -233,10 +208,10 @@ end
 resolve["relative to the git root that contains the working directory opens"] = function()
   local child = resolve_child
   local repo = e.git_repo(child, "repo")
-  e.write_file(child, "repo/top.lua", numbered(10))
-  e.write_file(child, "repo/sub/x.lua", numbered(10))
+  e.write_file(child, "repo/top.lua", e.numbered(10))
+  e.write_file(child, "repo/sub/x.lua", e.numbered(10))
   e.cmd(child, "cd repo/sub")
-  open_agent(child, "see top.lua:4 now")
+  e.open_agent(child, "see top.lua:4 now")
   eq(e.session(child).root, repo)
   normal_mode(child)
   e.search(child, "top.lua")
@@ -247,7 +222,7 @@ end
 
 resolve["to a missing file gives a message"] = function()
   local child = resolve_child
-  open_agent(child, "see missing/nope.lua:3 now")
+  e.open_agent(child, "see missing/nope.lua:3 now")
   normal_mode(child)
   e.search(child, "missing")
   e.type(child, "gf")
@@ -258,7 +233,7 @@ end
 resolve["to a directory opens it"] = function()
   local child = resolve_child
   e.write_file(child, "lua/dir/x.lua", { "x" })
-  open_agent(child, "see lua/dir for more")
+  e.open_agent(child, "see lua/dir for more")
   normal_mode(child)
   e.search(child, "lua/dir")
   -- Typed without e.type, which fails on any error message: netrw, which shows the
@@ -286,8 +261,8 @@ after["the cursor is on the line, centred, and the line flashes"] = MiniTest.new
 
 after["the cursor is on the line, centred, and the line flashes"]["for %s"] = function(_, ref, first, last)
   local child = after_child
-  e.write_file(child, "lua/a.lua", numbered(200))
-  open_agent(child, "see " .. ref .. " now")
+  e.write_file(child, "lua/a.lua", e.numbered(200))
+  e.open_agent(child, "see " .. ref .. " now")
   record_flashes(child)
   normal_mode(child)
   e.search(child, ref)
@@ -309,11 +284,11 @@ after["<C-o> in the code window goes back"] = MiniTest.new_set({
 
 after["<C-o> in the code window goes back"]["%s"] = function(_, from)
   local child = after_child
-  e.write_file(child, "lua/a.lua", numbered(200))
-  e.write_file(child, "lua/b.lua", numbered(200))
+  e.write_file(child, "lua/a.lua", e.numbered(200))
+  e.write_file(child, "lua/b.lua", e.numbered(200))
   e.cmd(child, "edit " .. from)
   e.cmd(child, "42")
-  open_agent(child, "see lua/a.lua:100 now")
+  e.open_agent(child, "see lua/a.lua:100 now")
   normal_mode(child)
   e.search(child, "lua/a.lua")
   e.type(child, "gf")
@@ -330,29 +305,35 @@ T["OSC 8"] = osc8
 
 osc8["a hyperlink the agent prints opens with gf"] = function()
   local child = osc8_child
-  e.write_file(child, "lua/a.lua", numbered(40))
+  e.write_file(child, "lua/a.lua", e.numbered(40))
+  -- Whether Neovim itself reports the hyperlink: the case's own TermRequest autocmd, made
+  -- before the agent prints, records an OSC 8 sequence reported with the cursor (which duet
+  -- needs to place it). Only a Neovim that reports none skips the case.
+  child.lua([[
+    _G.osc8_reported = false
+    vim.api.nvim_create_autocmd("TermRequest", {
+      callback = function(ev)
+        local data = ev.data
+        if type(data) == "table" and type(data.sequence) == "string" and data.cursor then
+          _G.osc8_reported = _G.osc8_reported or vim.startswith(data.sequence, "\27]8;")
+        end
+      end,
+    })
+  ]])
   local uri = "file://" .. child.project .. "/lua/a.lua#L12"
-  open_agent(child, "see \27]8;;" .. uri .. "\27\\click here\27]8;;\27\\ now")
-  local spans = function()
-    return child.lua_get(
-      [[#vim.api.nvim_buf_get_extmarks(..., vim.api.nvim_create_namespace("duet.links.osc8"), 0, -1, {})]],
-      {
-        e.session(child).buf,
-      }
-    )
-  end
+  e.open_agent(child, "see \27]8;;" .. uri .. "\27\\click here\27]8;;\27\\ now")
   if not h.wait(function()
-    return spans() > 0
-  end, 1000) then
+    return child.lua_get("_G.osc8_reported")
+  end) then
     MiniTest.skip("TermRequest does not report OSC 8 on Neovim " .. tostring(child.lua_get("tostring(vim.version())")))
   end
   normal_mode(child)
   e.search(child, "click here")
-  -- The span counts once duet has read its text from the buffer, a moment after the agent
-  -- printed it: wait until the link under the cursor is the hyperlink's.
+  -- duet reads the hyperlink's text from the buffer a moment after the agent printed it:
+  -- wait until the link under the cursor is the hyperlink's.
   local ready = h.wait(function()
     return child.lua_get([[(function()
-      local link = require("duet.links").at_cursor(child)
+      local link = require("duet.links").at_cursor()
       return link ~= nil and link.line == 12
     end)()]])
   end)
@@ -369,8 +350,8 @@ T["links.highlight"] = highlight
 
 highlight["%s: links in new output are underlined, or not"] = function(_, on)
   local child = highlight_child
-  e.write_file(child, "lua/a.lua", numbered(10))
-  open_agent(child, "hello", on and { links = { highlight = true } } or nil)
+  e.write_file(child, "lua/a.lua", e.numbered(10))
+  e.open_agent(child, "hello", on and { links = { highlight = true } } or nil)
   e.cmd(child, "Duet send see lua/a.lua:3 now")
   e.wait_for_terminal(child, "echo: see lua/a.lua:3 now")
   local buf = e.session(child).buf
