@@ -126,6 +126,89 @@ T["watch on ps output"]["a process with no command line is still watched"] = fun
   eq(result, "timeout")
 end
 
+---Run exec.wait() and time it.
+---@return string result, number elapsed_ms
+local function timed_wait(pid, opts)
+  local start = vim.uv.hrtime()
+  local result = exec.wait(pid, opts)
+  return result, (vim.uv.hrtime() - start) / 1e6
+end
+
+T["wait"] = MiniTest.new_set({ parametrize = backends })
+
+T["wait"]["returns once a process runs its program"] = function(backend)
+  local job = vim.fn.jobstart({ "sleep", "5" })
+  local pid = vim.fn.jobpid(job)
+  local result = exec.wait(pid, { backend = backend, timeout_ms = h.timeout(2000) })
+  vim.fn.jobstop(job)
+  eq(result, "exec")
+end
+
+T["wait"]["times out on a process with Neovim's command line, within the bound"] = function(backend)
+  local result, elapsed_ms = timed_wait(vim.uv.os_getpid(), { backend = backend, timeout_ms = 100 })
+  eq(result, "timeout")
+  eq(elapsed_ms >= 100, true)
+  eq(elapsed_ms < h.timeout(1000), true)
+end
+
+T["wait"]["reports a process that is gone"] = function(backend)
+  local proc = vim.system({ "sh", "-c", "exit 0" })
+  local pid = proc.pid
+  proc:wait()
+  eq(exec.wait(pid, { backend = backend }), "gone")
+end
+
+T["wait on a failing read"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "ps fails to start",
+      function()
+        error("ENOENT: no such file or directory")
+      end,
+    },
+    {
+      "ps shows nothing",
+      function(_, _, on_exit)
+        on_exit({ code = 1, stdout = "" })
+        return { kill = function() end }
+      end,
+    },
+  },
+})
+
+T["wait on a failing read"]["%s: says it can't tell, at once"] = function(_, system)
+  local real = vim.system
+  vim.system = system
+  local ok, result, elapsed_ms = pcall(timed_wait, vim.uv.os_getpid(), { backend = "ps", timeout_ms = 2000 })
+  vim.system = real
+  eq(ok, true)
+  eq(result, "unknown")
+  eq(elapsed_ms < h.timeout(500), true)
+end
+
+-- A ps that never answers is killed at the deadline, and not waited for after that.
+T["wait on a ps that never answers"] = function()
+  local real = vim.system
+  local killed
+  vim.system = function()
+    return {
+      kill = function(_, signal)
+        killed = signal
+      end,
+      wait = function()
+        error("waited on ps")
+      end,
+    }
+  end
+  local ok, result, elapsed_ms = pcall(timed_wait, vim.uv.os_getpid(), { backend = "ps", timeout_ms = 200 })
+  vim.system = real
+  eq(ok, true)
+  eq(result, "timeout")
+  eq(killed, "sigkill")
+  eq(elapsed_ms >= 190, true)
+  eq(elapsed_ms < h.timeout(400), true)
+end
+
 T["check"] = MiniTest.new_set()
 
 T["check"]["reads /proc at once, or says nothing without it"] = function()
