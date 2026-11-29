@@ -183,7 +183,14 @@ function M.watch(pid, cb, opts)
 
   local own_proc = backend == "proc" and proc_cmdline(own_pid) or nil
   local function tick()
-    if done or busy or failed then
+    if done or failed then
+      return
+    end
+    -- Before the in-flight check: a ps that never answers must not hold the watch open.
+    if vim.uv.hrtime() > deadline then
+      return finish("timeout")
+    end
+    if busy then
       return
     end
     if backend == "proc" then

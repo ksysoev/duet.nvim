@@ -67,9 +67,16 @@ T["watch"]["reports a process that is gone"] = function(backend)
   eq(early, false)
 end
 
--- ps that can't tell: it fails to start, or its output lacks Neovim's own line.
+-- ps that can't tell: it fails to start, its output lacks Neovim's own line, or it never
+-- answers.
 T["watch on a failing read"] = MiniTest.new_set({
   parametrize = {
+    {
+      "ps never answers",
+      function()
+        return {}
+      end,
+    },
     {
       "ps fails to start",
       function()

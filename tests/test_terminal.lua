@@ -753,10 +753,10 @@ T["stop"]["hangs up an agent that ran exec before the watch looked"] = function(
   fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
   local result = child.lua(
     [[
-    local ready = ...
+    local ready, timeout_ms = ...
     local s = assert(T.open())
     -- Wait without running the event loop, so the watch's timer can't fire.
-    local deadline = vim.uv.hrtime() + 5e9
+    local deadline = vim.uv.hrtime() + timeout_ms * 1e6
     while not vim.uv.fs_stat(ready) and vim.uv.hrtime() < deadline do
       vim.uv.sleep(5)
     end
@@ -765,7 +765,7 @@ T["stop"]["hangs up an agent that ran exec before the watch looked"] = function(
     s:stop()
     return { pending = pending, pid = pid }
   ]],
-    { ready }
+    { ready, h.timeout(5000) }
   )
   eq(result.pending, true)
   h.wait(function()
