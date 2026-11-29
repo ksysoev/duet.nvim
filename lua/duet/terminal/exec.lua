@@ -121,6 +121,16 @@ end
 ---always after this function has returned: "exec", "gone" or "timeout". When the command
 ---lines can't be read (ps is missing or fails), it stops checking but still reports
 ---"timeout" only at the deadline, so the process counts as not exec'd until then.
+---
+---A timeout means "not seen", never "exec'd": the caller keeps treating the process as not
+---run exec yet (#167). Counting it as exec'd would let a stop send the hangup that ends the
+---editor if the process really is still in the fork (a very busy machine), to spare an
+---agent that has run exec a SIGKILL instead of a hangup. So after a timeout the terminal
+---keeps asking where it can: a stop reads the process at once with check() (/proc; else it
+---kills with SIGKILL, and the agent misses its cleanup), and each time the terminal leaves
+---its last window it waits for exec with wait() (at most 500 ms), whose "exec" or "gone"
+---ends it. The start's hidden float closes on a timeout all the same, so a wipe of a
+---terminal started hidden is then not covered.
 ---@param pid integer
 ---@param cb fun(result: duet.ExecResult)
 ---@param opts? duet.ExecWatchOpts

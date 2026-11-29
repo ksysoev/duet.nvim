@@ -26,7 +26,9 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
 ---@field exec_pending boolean the job's process has not been seen to run exec yet (see duet.terminal.exec);
----  not a lifecycle state, read only by stop_job() and the BufWinLeave wait (settle_exec())
+---  not a lifecycle state, read only by stop_job() and the BufWinLeave wait (settle_exec()). A watch
+---  timeout leaves it set (see duet.terminal.exec's watch())
+---@field watching_exec boolean|nil the exec watch has not reported yet
 ---@field replaced boolean a restart is handing this session's window to its new session, which releases
 ---  it next: the BufWinLeave wait is skipped
 ---@field start_float integer|nil the hidden float a hidden start keeps the terminal in until its agent has run
@@ -147,7 +149,8 @@ end
 ---locked) is kept as `start_float`, so it never counts as the session's window, and closed
 ---by a poll once it can be. While the agent is not seen to run exec yet and no other window
 ---shows the terminal, the poll leaves it to the exec watch, which calls this again: the
----float is then what makes a wipe wait for exec.
+---float is then what makes a wipe wait for exec. Once the watch has reported, even a timeout,
+---the poll closes it whatever the state: nothing else would.
 ---@param self duet.Session
 local function close_start_float(self)
   local win = self.start_float
@@ -166,7 +169,10 @@ local function close_start_float(self)
     if self.start_float ~= win then
       return true
     end
-    local guards = self:state() ~= "released" and self.exec_pending and #vim.fn.win_findbuf(self.buf) <= 1
+    local guards = self:state() ~= "released"
+      and self.exec_pending
+      and self.watching_exec
+      and #vim.fn.win_findbuf(self.buf) <= 1
     if guards then
       return true
     end
@@ -830,8 +836,19 @@ local function spawn(self, plan, win)
   local pid_ok, pid = pcall(vim.fn.jobpid, job)
   if exec.needed() and pid_ok and pid > 0 then
     self.exec_pending = true
-    exec.watch(pid, function()
-      self.exec_pending = false
+    self.watching_exec = true
+    exec.watch(pid, function(result)
+      self.watching_exec = false
+      -- A timeout says nothing about exec: the process stays pending (see exec.watch()).
+      if result == "timeout" then
+        require("duet.log").warn(
+          "session %s (%s): agent not seen to run exec in time, still treated as not run",
+          self.id,
+          self.agent.name
+        )
+      else
+        self.exec_pending = false
+      end
       close_start_float(self)
     end)
   else
