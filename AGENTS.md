@@ -201,9 +201,9 @@ resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_canc
 
 **MCP protocol** (`bridge/protocol.lua`, pure): `Server.new{ name, version, instructions?, tools?, prompts? }`;
 `server:handle_line(line, send)` decodes one line and gives `send` each response as an encoded line, and
-`server:handle(msg, respond)` does the same for a decoded message (returns the response; a `tools/call` answers
-through `respond`, now or later). A tool provider has `list()`, `call(name, args, ctx, done)` and optional
-`cancel(id, reason)`; `done(text)`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
+`server:handle(msg, respond)` takes a decoded message and returns its response, except for a `tools/call`, which
+answers through `respond`, now or later. A tool provider has `list()`, `call(name, args, ctx, done)` and optional
+`cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
 (a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
 no response.
 
