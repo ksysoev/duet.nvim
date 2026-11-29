@@ -294,9 +294,10 @@ links ~
 watch ~
     `table`
     Reloading buffers when the agent changes their files. See |duet-watch|.
-    `enabled` and `autoread` are read when a session starts or ends, which
-    is when watching starts or stops, so a change applies from the next
-    session start or end. `debounce_ms` applies at once.
+    `enabled` is read when a session starts or ends, so a change applies
+    from the next one. `autoread` is read when watching starts: when a
+    session starts while none runs, so a change waits until every session
+    has stopped. `debounce_ms` applies at once.
                                                    *duet-config-watch-enabled*
     enabled ~
         `boolean` (default: `true`)

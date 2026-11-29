@@ -58,7 +58,7 @@ merged code wins. Update this file in the same PR when you change architecture o
 ## Module map
 
 A module marked *planned* does not exist yet: the marker gives the milestone and the issue that add it. Every other
-path below exists (`tests/test_doc.lua` checks both).
+path below exists. `tests/test_doc.lua` checks both, so the PR that adds a module drops its marker.
 
 ```
 plugin/duet.lua            -- defines :Duet lazily; no work at startup
@@ -253,8 +253,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `open = true`, use `*` for per-entry fields (`["agents.*.cmd"]`), and `optional = true` for options with no default.
   Read options with `config.get()` at call time rather than caching them. Some options set something up when a session
   starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the mappings),
-  `links.highlight` (the highlighter), and `watch.enabled` and `watch.autoread` (read when a session starts or ends,
-  which is when watching starts or stops). Their vimdoc entries say so; a new option of this kind does too.
+  `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends) and `watch.autoread`
+  (read when watching starts, i.e. when a session starts while none runs). Their vimdoc entries say so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules

@@ -43,9 +43,10 @@ local function doc_defaults(lines)
   if not start then
     return nil, "no 'Defaults: >lua' line"
   end
+  -- The block is the indented (or blank) lines after it; the first other line ends it.
   local block = {}
   for i = start, #lines do
-    if lines[i]:match("^<") then
+    if not lines[i]:match("^%s") and lines[i] ~= "" then
       break
     end
     block[#block + 1] = lines[i]
@@ -61,10 +62,11 @@ local function doc_defaults(lines)
   return value
 end
 
----Paths in the AGENTS.md module map that do not exist and are not marked planned.
----Top-level lines (no indent) name a path from the repo root; a top-level directory
----(`lua/duet/`, `bridge/`, `tests/`) is the base of the indented lines below it.
----@return string[] missing
+---Paths in the AGENTS.md module map that do not exist and are not marked planned, or that
+---are marked planned but exist. Top-level lines (no indent) name a path from the repo root;
+---a top-level directory (`lua/duet/`, `bridge/`, `tests/`) is the base of the indented lines
+---below it.
+---@return string[] wrong each path, with "missing" or "exists but marked planned"
 ---@return integer checked number of paths checked
 local function module_map_gaps()
   local lines = vim.fn.readfile("AGENTS.md")
@@ -75,7 +77,7 @@ local function module_map_gaps()
   while lines[i] and lines[i] ~= "```" do
     i = i + 1
   end
-  local missing, checked = {}, 0
+  local wrong, checked = {}, 0
   local base = ""
   for j = i + 1, #lines do
     local line = lines[j]
@@ -93,12 +95,15 @@ local function module_map_gaps()
         base = path
       end
       checked = checked + 1
-      if not planned and #vim.fn.glob(full, false, true) == 0 then
-        missing[#missing + 1] = full
+      local exists = #vim.fn.glob(full, false, true) > 0
+      if planned and exists then
+        wrong[#wrong + 1] = full .. ": exists but marked planned"
+      elseif not planned and not exists then
+        wrong[#wrong + 1] = full .. ": missing"
       end
     end
   end
-  return missing, checked
+  return wrong, checked
 end
 
 T["helptags build without errors"] = function()
@@ -133,10 +138,10 @@ T["Defaults block equals config.defaults"] = function()
   eq(value, require("duet.config").defaults)
 end
 
-T["every module map path exists or is marked planned"] = function()
-  local missing, checked = module_map_gaps()
+T["module map: a path exists if and only if it is not marked planned"] = function()
+  local wrong, checked = module_map_gaps()
   MiniTest.expect.no_equality(checked, 0)
-  eq(missing, {})
+  eq(wrong, {})
 end
 
 T["other help tags exist"] = function()
