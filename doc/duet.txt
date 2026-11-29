@@ -1021,8 +1021,9 @@ explorer plugin).
 
 Where the file opens: in the current window if it shows a file (as when
 |duet.links.open()| is called from one), else the previous window if it does,
-else the first window in the tab that does. A window is skipped, unless it
-already shows the file, when its buffer can't change: it sets 'winfixbuf', or
+else the first window in the tab that does, never a floating one (such as a
+preview). A window is skipped, unless it already shows the file, when its
+buffer can't change: it sets 'winfixbuf', or
 its buffer is modified and |:edit| would refuse to leave it (E37): the buffer
 is in no other window, and neither 'bufhidden' set to "hide", 'hidden' (when
 'bufhidden' is empty) nor 'autowriteall' lets it go. With 'confirm', the
@@ -1040,7 +1041,10 @@ Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
 Quit or Abort at the swap file's prompt, or an autocommand that aborts the
 edit once it leaves the buffer (e.g. in |BufWinLeave|), it has the jump, as
 without duet. A window that showed an empty buffer, which |:edit| reuses for
-the file, gets a new empty one after Quit or Abort.
+the file, gets a new empty one after Quit or Abort. A split made for the file
+is closed, and the windows get back the sizes they had: a terminal split keeps
+its width or height, not taken for a size set by hand. When an autocommand
+opened or closed another window meanwhile, the sizes are left as they are.
 (|duet-context|'s `{file}` still refers to a skipped window.) A floating
 terminal is hidden first, so the file isn't behind it. With no such window,
 the file replaces a start screen, as |:edit| would: a window whose filetype is
