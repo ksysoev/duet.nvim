@@ -5,14 +5,15 @@
 --   nvim --server <sock> --remote-expr \
 --     "luaeval('dofile(\"<repo>/tests/captures/capture.lua\")(_A)', ['<slug>'])"
 --
--- The list is `[slug, version?, name?, note?]`; a dict `{'slug': …, 'version': …, 'name': …,
+-- The slug is letters, digits, `.` and `-` (e.g. `real-2.1.332-ready-start`). The list is
+-- `[slug, version?, name?, note?]`; a dict `{'slug': …, 'version': …, 'name': …,
 -- 'note': …, 'force': v:true}` works too. It takes the screen of the current session (the
 -- one in the current buffer, else the most recent one for the project root) as the core does
 -- (duet.terminal.screen.snapshot, then the adapter's read_screen through duet.agents), and
 -- writes tests/captures/<agent>/<slug>.screen with:
 --   name     `name`, or the slug with spaces for dashes
 --   version  `version`, or the agent's from a logo row `Claude Code v<version>` in the
---            terminal buffer (an error if there is none)
+--            terminal buffer (an error if there is none, or it is empty)
 --   source   capture; size: the pty's columns x the screen's rows; cwd: the session's root
 --   note     `note`, if given
 --   ready/input/reason  what the adapter reads now: check them by eye, they become the
@@ -103,7 +104,10 @@ return function(arg)
   if vim.islist(opts) then
     opts = { slug = opts[1], version = opts[2], name = opts[3], note = opts[4] }
   end
-  assert(type(opts.slug) == "string" and opts.slug:match("^[%w%-]+$"), "capture: a slug of letters, digits and -")
+  assert(
+    type(opts.slug) == "string" and opts.slug:match("^%w[%w%.%-]*$"),
+    "capture: a slug of letters, digits, . and -"
+  )
 
   local terminal = require("duet.terminal")
   local session = terminal.current() or terminal.list()[1]
@@ -111,6 +115,7 @@ return function(arg)
   local agent = session.agent
   local version = opts.version or logo_version(session.buf)
   assert(version, "capture: no version given and no `Claude Code v…` row in the terminal")
+  assert(version ~= "", "capture: an empty version")
 
   local snapshot = require("duet.terminal.screen").snapshot(session)
   local state, err = require("duet.agents").read_screen(agent, snapshot.lines)

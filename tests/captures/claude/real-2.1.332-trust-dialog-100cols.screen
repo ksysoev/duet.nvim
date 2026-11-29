@@ -1,0 +1,27 @@
+name: real 2.1.332 trust dialog 100cols
+version: 2.1.332
+source: capture
+size: 100x48
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo3
+note: The folder-trust dialog in a 100-column terminal, the width the fake agent wraps its literal rows at
+ready: false
+reason: no input box on screen: no rule as wide as the one at line 2 above it
+screen:
+|
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+| Accessing workspace:
+|
+| /Users/tester/dev/scratch/duet-e2e-projects/repo3
+|
+| Quick safety check: Is this a project you created or one you trust? (Like your own code, a
+| well-known open source project, or work from your team). If not, take a moment to review what's in
+| this folder first.
+|
+| Claude Code'll be able to read, edit, and execute files here.
+|
+| Security guide
+|
+| ❯ No, exit
+|   Yes, I trust this folder
+|
+| Enter to confirm · Esc to cancel

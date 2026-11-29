@@ -1,0 +1,57 @@
+name: real 2.1.332 tall input
+version: 2.1.332
+source: capture
+size: 80x48
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
+note: Cursor at the bottom of a 60-row input typed with ctrl+j
+ready: true
+input: 28-46
+screen:
+|
+| ▐▛███▛█   Claude Code v2.1.332
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-projects/repo2
+|
+|
+|❯ Run touch created.txt with the Bash tool. Nothing else.                       
+|
+|  Did not run 1 call  
+|  ⎿  $ touch created.txt
+|  ⎿  Interrupted · What should Claude do instead?
+|
+|❯ Reply with just the word OK, nothing else. Ignore these lines:                
+|  filler line 2                                                                 
+|  filler line 3                                                                 
+|  filler line 4                                                                 
+|  filler line 5                                                                 
+|
+|⏺ OK
+|
+|✻ Baked for 1s · done 10:05 AM
+|
+|
+|
+|
+|
+|─── ↑ 41 more ──────────────────────────────────────────────────────────────────
+|  row 42
+|  row 43
+|  row 44
+|  row 45
+|  row 46
+|  row 47
+|  row 48
+|  row 49
+|  row 50
+|  row 51
+|  row 52
+|  row 53
+|  row 54
+|  row 55
+|  row 56
+|  row 57
+|  row 58
+|  row 59
+|  row 60
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏸ manual mode on
