@@ -91,6 +91,8 @@ end
 ---buffer it does not show), which go
 ---@field last_buf? integer with `split_failed`: the highest buffer number before the split
 ---command; only a buffer above it can be its empty one
+---@field wins_before? table<integer, true> with `split_failed`: the tab's windows before
+---the split command; only a window not among them can be the split
 
 ---Put the tab back as it was captured: the split an attempt made (`opts.split`, or after
 ---a failed split the windows that appeared) is closed, the window it used (`opts.win`)
@@ -134,7 +136,7 @@ function Txn:rollback(opts)
     -- buffer it was split from (BufLeave failed) while its empty one is not shown: it is
     -- found by being new. A new float is a plugin's (a notification), not the split's.
     for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-      if not self.wins[w] and not util.is_float(w) then
+      if not (opts.wins_before or self.wins)[w] and not util.is_float(w) then
         table.insert(close, w)
       end
     end

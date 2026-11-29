@@ -367,4 +367,85 @@ T["what an autocommand did meanwhile"]["skips a code window it closed"] = functi
   eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
 end
 
+T["what an autocommand did meanwhile"]["keeps a sidebar an earlier attempt opened when the split fails"] = function()
+  -- Before the failing write: it ends the autocommands.
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        _G.sidebar = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, { split = "left", win = -1 })
+        _G.no_split = true
+      end,
+    })
+    _G.unwritable("b.lua")
+    vim.api.nvim_create_autocmd("WinNew", {
+      callback = function()
+        if _G.no_split then error("no split") end
+      end,
+    })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"):find("no split", 1, true) ~= nil, true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.sidebar)"), true)
+end
+
+T["what an autocommand did meanwhile"]["splits another window when it closed the one planned"] = function()
+  child.lua([[
+    _G.scratch()
+    _G.planned = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vnew")
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_win_close(_G.planned, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+    vim.api.nvim_set_current_win(_G.planned)
+  ]])
+  -- The split was planned from the scratch window, which is current.
+  eq(child.lua_get("_G.open() ~= vim.NIL"), true)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
+T["what an autocommand did meanwhile"]["splits when it closed the start screen"] = function()
+  child.lua([[
+    vim.cmd("botright new")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_win_set_buf(0, buf)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "alpha" })
+    vim.bo[buf].filetype = "alpha"
+    _G.screen = vim.api.nvim_get_current_win()
+    vim.cmd.wincmd("p")
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_win_close(_G.screen, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+  ]])
+  eq(child.lua_get("_G.open() ~= vim.NIL"), true)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
+T["what an autocommand did meanwhile"]["is not taken for the split when it entered another window"] = function()
+  child.lua([[
+    _G.scratch()
+    _G.user = vim.api.nvim_get_current_win()
+    _G.unreadable()
+  ]])
+  local layout = child.lua_get("vim.fn.winlayout()")
+  child.lua([[vim.api.nvim_create_autocmd("WinEnter", { once = true, command = "wincmd p" })]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"), "the split was not made")
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.user)"), true)
+  eq(child.lua_get("vim.fn.winlayout()"), layout)
+end
+
 return T

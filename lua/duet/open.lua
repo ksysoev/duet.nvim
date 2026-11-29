@@ -7,16 +7,23 @@ local M = {}
 ---Make the split `candidate` names. From the current window it is entered; from another
 ---one it is not, and attempt() enters it.
 ---@param candidate duet.open.Candidate
+---@param wins_before table<integer, true> the tab's windows before the split
 ---@return integer|nil win
 ---@return string|nil err the split failed (e.g. in an autocommand); the rollback removes
 ---what it added
-local function make_split(candidate)
+local function make_split(candidate, wins_before)
   if candidate.win == vim.api.nvim_get_current_win() then
     local ok, err = pcall(vim.cmd, candidate.cmd)
     if not ok then
       return nil, err
     end
-    return vim.api.nvim_get_current_win()
+    -- An autocommand may have entered another window (e.g. `wincmd p` in WinEnter): only
+    -- a new one is the split.
+    local created = vim.api.nvim_get_current_win()
+    if wins_before[created] then
+      return nil, "the split was not made"
+    end
+    return created
   end
   -- In another window without entering it: entering a terminal could start Insert mode
   -- (`auto_insert`), and the previous window stays the one the request came from.
@@ -50,9 +57,13 @@ local function attempt(candidate, abs, jump)
   local undo = { win = candidate.kind ~= "split" and candidate.win or nil }
   if candidate.kind == "split" then
     local last_buf = vim.fn.bufnr("$")
-    win, err = make_split(candidate)
+    local wins_before = {}
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      wins_before[w] = true
+    end
+    win, err = make_split(candidate, wins_before)
     if not win then
-      undo.split_failed, undo.last_buf = true, last_buf
+      undo.split_failed, undo.last_buf, undo.wins_before = true, last_buf, wins_before
       return nil, "failed", err, undo
     end
     -- A failed `:edit` may have named it, and a failed enter may not show it.
@@ -83,37 +94,30 @@ local function attempt(candidate, abs, jump)
   return nil, outcome, err, undo
 end
 
----Whether `candidate`'s window still does as plan.candidates() found it: in the tab, and
----a code window that shows the file or that `:edit` may leave, or a start screen. A split
----is checked when it is made.
+---Whether the code window `candidate` names still does as plan.code_windows() found it,
+---with the options as they are now: in the tab, and showing the file or with a buffer
+---`:edit` may leave.
 ---@param candidate duet.open.Candidate
----@param snap duet.open.Snapshot
 ---@param target duet.open.Target
 ---@return boolean
-local function usable(candidate, snap, target)
+local function usable(candidate, target)
   local win = candidate.win
-  if candidate.kind == "split" then
-    return true
-  end
   if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_tabpage(win) ~= vim.api.nvim_get_current_tabpage() then
     return false
   end
-  local plan = require("duet.open.plan")
-  local facts = require("duet.open.facts").window(win)
-  if candidate.kind == "start" then
-    return plan.is_replaceable(facts, snap.replace_filetypes)
-  end
-  return plan.accepts(facts, target, snap.options)
+  local facts = require("duet.open.facts")
+  return require("duet.open.plan").accepts(facts.window(win), target, (facts.options()))
 end
 
----Open `abs` in the first window plan.candidates() gives where it opens, which is then
----current. The terminal of `from`, when it floats in the tab, is hidden first, and shown
----again when the file does not open. After each failed attempt the tab is put back as it
----was (see duet.open.txn); a code window where `:edit` failed after leaving its buffer
----keeps what it shows, as without duet. Only a code window where `:edit` failed without
----leaving its buffer (e.g. 'autowriteall' could not write it) lets the next candidate be
----tried: a failure after `:edit` left the buffer is the file's, and an interrupt or an
----answer to the swap file's ATTENTION prompt is the user's, not to be asked again.
+---Open `abs` in the first window plan.code_windows() gives where it opens, else in the
+---one plan.fallback() gives, which is then current. The terminal of `from`, when it
+---floats in the tab, is hidden first, and shown again when the file does not open. After
+---each failed attempt the tab is put back as it was (see duet.open.txn); a code window
+---where `:edit` failed after leaving its buffer keeps what it shows, as without duet.
+---Only a code window where `:edit` failed without leaving its buffer (e.g.
+---'autowriteall' could not write it) lets the next candidate be tried: a failure after
+---`:edit` left the buffer is the file's, and an interrupt or an answer to the swap file's
+---ATTENTION prompt is the user's, not to be asked again.
 ---@param abs string normalized absolute path
 ---@param jump boolean add a jump even when the window already shows the file
 ---@param from? duet.Session the terminal the request comes from
@@ -143,20 +147,33 @@ local function open_in_window(abs, jump, from)
   local tx = require("duet.open.txn").begin(abs)
   local target = facts.target(abs)
   local err
-  for _, candidate in ipairs(plan.candidates(snap, target)) do
+  local fallback = true
+  for _, candidate in ipairs(plan.code_windows(snap, target)) do
     -- Planned before the first attempt, whose autocommands may have closed or changed the
     -- window since: then it is skipped.
-    if usable(candidate, snap, target) then
+    if usable(candidate, target) then
       local win, outcome, undo
       win, outcome, err, undo = attempt(candidate, abs, jump)
       if win then
         return win, nil, tx.rolled_back
       end
       tx:rollback(undo)
-      if not ((candidate.kind == "code" or candidate.kind == "shows") and outcome == "kept") then
+      if outcome ~= "kept" then
+        fallback = false
         break
       end
     end
+  end
+  if fallback then
+    -- Planned now, from the windows as the failed attempts left them (their autocommands
+    -- may have closed a start screen, or the window to split).
+    local candidate = plan.fallback(tx.rolled_back and facts.snapshot(not hidden and from or nil) or snap)
+    local win, undo
+    win, _, err, undo = attempt(candidate, abs, jump)
+    if win then
+      return win, nil, tx.rolled_back
+    end
+    tx:rollback(undo)
   end
   if hidden then
     -- Entering the window runs autocommands, which may fail too: open() still returns

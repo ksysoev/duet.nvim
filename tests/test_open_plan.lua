@@ -267,6 +267,40 @@ for _, case in ipairs(candidate_cases) do
   end
 end
 
+T["code_windows() and fallback()"] = MiniTest.new_set()
+
+local parts_cases = {
+  {
+    name = "code windows only, then a start screen",
+    snap = snap({ code(1), screen(2) }),
+    code = { { kind = "code", win = 1 } },
+    fallback = { kind = "start", win = 2 },
+  },
+  {
+    name = "no code window, then a split",
+    snap = snap({ scratch(1), term(2, "right") }, { from_win = 2 }),
+    code = {},
+    fallback = split(2, "leftabove vnew"),
+  },
+  {
+    name = "the file shown, then a split of the current window",
+    snap = snap({ code(1, { path = "/p/a.lua" }) }),
+    code = { { kind = "shows", win = 1 } },
+    fallback = split(1),
+  },
+}
+
+for _, case in ipairs(parts_cases) do
+  T["code_windows() and fallback()"][case.name] = function()
+    eq(plan.code_windows(case.snap, TARGET), case.code)
+    eq(plan.fallback(case.snap), case.fallback)
+    -- candidates() is the two together.
+    local all = vim.deepcopy(case.code)
+    table.insert(all, case.fallback)
+    eq(plan.candidates(case.snap, TARGET), all)
+  end
+end
+
 T["hides()"] = MiniTest.new_set()
 
 local hides_cases = {

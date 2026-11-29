@@ -69,6 +69,14 @@ function M.window(win)
   }
 end
 
+---The options the window choice depends on, as they are now.
+---@return { hidden: boolean, autowriteall: boolean, write: boolean } options
+---@return string[] replace_filetypes `links.replace_filetypes`
+function M.options()
+  local options = { hidden = vim.o.hidden, autowriteall = vim.o.autowriteall, write = vim.o.write }
+  return options, require("duet.config").get().links.replace_filetypes
+end
+
 ---The windows of the current tab and what the window choice depends on.
 ---@param from? duet.Session the terminal the request comes from
 ---@return duet.open.Snapshot
@@ -83,13 +91,14 @@ function M.snapshot(from)
   if from then
     from_win = vim.api.nvim_win_get_buf(current) == from.buf and current or from:window()
   end
+  local options, replace_filetypes = M.options()
   return {
     wins = wins,
     current = current,
     previous = nr ~= 0 and vim.fn.win_getid(nr) or nil,
     from_win = from_win,
-    options = { hidden = vim.o.hidden, autowriteall = vim.o.autowriteall, write = vim.o.write },
-    replace_filetypes = require("duet.config").get().links.replace_filetypes,
+    options = options,
+    replace_filetypes = replace_filetypes,
   }
 end
 

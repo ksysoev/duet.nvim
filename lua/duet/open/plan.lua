@@ -144,7 +144,7 @@ end
 ---@param snap duet.open.Snapshot
 ---@param target duet.open.Target
 ---@return duet.open.Candidate[]
-local function code_windows(snap, target)
+function M.code_windows(snap, target)
   local list, seen = {}, {}
   local function consider(facts, allow_float)
     if not facts or seen[facts.win] or not facts.code or (facts.float and not allow_float) then
@@ -217,21 +217,28 @@ local function split(snap)
   return { kind = "split", win = win, cmd = SPLIT_FROM[facts and facts.layout] or "leftabove vnew" }
 end
 
----The windows to try opening `target` in, in order: the code windows (see code_windows()),
----then one more: a start screen window when there is one (see start_screen()), else a
----split (see split()). The snapshot is taken after the terminal of the request was hidden
----(see hides()).
+---Where the file opens when no code window will do: a start screen window when there is
+---one (see start_screen()), else a split (see split()).
+---@param snap duet.open.Snapshot
+---@return duet.open.Candidate
+function M.fallback(snap)
+  local screen = start_screen(snap)
+  if screen then
+    return { kind = "start", win = screen }
+  end
+  return split(snap)
+end
+
+---The windows to try opening `target` in, in order: the code windows (see
+---code_windows()), then the fallback (see fallback()), from the same snapshot. open()
+---plans the fallback again from a fresh one when it gets there. The snapshot is taken
+---after the terminal of the request was hidden (see hides()).
 ---@param snap duet.open.Snapshot
 ---@param target duet.open.Target
 ---@return duet.open.Candidate[]
 function M.candidates(snap, target)
-  local list = code_windows(snap, target)
-  local screen = start_screen(snap)
-  if screen then
-    table.insert(list, { kind = "start", win = screen })
-  else
-    table.insert(list, split(snap))
-  end
+  local list = M.code_windows(snap, target)
+  table.insert(list, M.fallback(snap))
   return list
 end
 
