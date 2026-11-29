@@ -520,6 +520,13 @@ function M.fit(win)
   fit_split(win, config(), editor_size())
 end
 
+---The editor area windows can use now, as the terminal's floats are sized by (also used
+---by duet.show's floats).
+---@return duet.EditorSize
+function M.editor_size()
+  return editor_size()
+end
+
 ---Size of the window the configured layout opens, for a terminal started without one (see
 ---duet.terminal.size.layout_size()).
 ---@return integer width

@@ -667,4 +667,41 @@ M.register_tool({
   end,
 })
 
+M.register_tool({
+  name = "show",
+  title = "Show a document in the editor",
+  description = "Show the user a document in a buffer of their Neovim editor, next to their code. Call it "
+    .. "for longer content they should read in the editor rather than in this terminal: explanations, "
+    .. 'tables, reports, summaries, or when they ask to see something "in a buffer". `content` is '
+    .. "markdown by default (set `filetype` for another kind). A call with the same `title` replaces "
+    .. "the document shown under it (unless `reuse` is false). Or give `path` instead of `content` to "
+    .. "show a file read-only (relative to the project root, or absolute). The user's focus stays "
+    .. 'where it was unless `focus` is true. Returns "shown" at once, or an error for bad '
+    .. "arguments or a missing file. The user can reopen recent documents later.",
+  input_schema = {
+    type = "object",
+    properties = {
+      title = { type = "string", description = "The document's name, one line: the same title replaces it." },
+      content = { type = "string", description = "The text to show (give content or path, not both)." },
+      path = {
+        type = "string",
+        description = "A file to show read-only instead: relative to the project root, or absolute.",
+      },
+      filetype = { type = "string", description = 'Filetype of `content` (default "markdown").' },
+      reuse = {
+        type = "boolean",
+        description = "Replace the document with the same title (default true); false opens another.",
+      },
+      focus = {
+        type = "boolean",
+        description = "Move the user's focus to the document. Default false: only when they asked to go there.",
+      },
+    },
+    required = { "title" },
+  },
+  handler = function(args, req)
+    return require("duet.tools.show").call(args, req)
+  end,
+})
+
 return M

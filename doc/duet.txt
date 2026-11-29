@@ -94,6 +94,10 @@ Defaults: >lua
         fix = "Fix {diagnostics}",
         review = "Review {file}",
       },
+      show = {
+        layout = "split",
+        float = { width = 0.8, height = 0.8, border = "rounded" },
+      },
       review = {},
     }
 <
@@ -375,6 +379,32 @@ prompts ~
           review = false,
         }
 <
+                                                            *duet-config-show*
+show ~
+    `table`
+    Where documents the agent shows go (|duet-tools-show|, |duet.show()|).
+    Read each time a document is shown.
+                                                     *duet-config-show-layout*
+    layout ~
+        `"split"|"float"|"tab"` (default: `"split"`)
+        Where a tab's document window opens, the first time one is shown
+        there: `"split"`, a vertical split right of the code window (a
+        floating agent terminal is hidden first, and the focus goes to the
+        document); `"float"`, a floating window with the title, which
+        takes the focus; `"tab"`, a new tab, which takes the focus (the
+        next documents go in that tab while its document window lives).
+        Each tab has one document window, which the next documents reuse
+        whatever this says, until you close it.
+                                                      *duet-config-show-float*
+                                                *duet-config-show-float-width*
+                                               *duet-config-show-float-height*
+                                               *duet-config-show-float-border*
+    float ~
+        `table` (default: `{ width = 0.8, height = 0.8, border = "rounded" }`)
+        The float of the `"float"` layout, as |duet-config-terminal-float|:
+        `width` and `height` are a fraction of the editor (<= 1) or cells,
+        `border` is a border name or list (see |nvim_open_win()|).
+
                                                           *duet-config-review*
 review ~
     `table` (default: `{}`)
@@ -486,6 +516,12 @@ review ~
         :Duet ask explain
         :'<,'>Duet ask fix
 <
+:Duet shown [{title}]                                            *:Duet-shown*
+    Show again a document the agent showed (|duet-tools-show|) and move
+    the cursor into it. Without {title}, pick one of the recent documents
+    with |vim.ui.select()|, the most recent first. <Tab> completes the
+    titles. A document whose buffer you wiped is made again from its
+    content. duet keeps the last 20 titles, until Neovim exits.
 
 ==============================================================================
 5. HEALTH                                                        *duet-health*
@@ -568,6 +604,34 @@ require("duet").render({template})                             *duet.render()*
     table with `used` (the placeholders found), `empty` (those that had
     nothing to add, failed ones included) and `errors` (why a placeholder
     failed, by name).
+
+require("duet").show({opts})                                    *duet.show()*
+    Show a document, as the agent does with |duet-tools-show|. {opts} is a
+    table with:
+    - `title`    `string` (required): one line. A content document is
+                 named `duet://show/<title>`; `:Duet shown` lists it by it.
+    - `content`  `string`: the text to show, in a scratch buffer
+                 ('buftype' `nofile`, 'bufhidden' `hide`, not modifiable).
+    - `path`     `string`: a file to show instead: absolute, `~/…`, or
+                 relative to `root`. A file you have not loaded is loaded
+                 read-only (as |:view| does); one you have is shown as it
+                 is. Give exactly one of `content` and `path`.
+    - `filetype` `string` (default: `"markdown"`): the content's filetype.
+                 A file keeps its own.
+    - `reuse`    `boolean` (default: `true`): replace the content of the
+                 document shown with the same title, in its buffer.
+                 `false` makes another buffer, named `… (2)`, `… (3)`, ….
+    - `focus`    `boolean` (default: `false`): move the cursor into the
+                 document. A float or a new tab takes it anyway, as does a
+                 split when a floating agent terminal was hidden.
+    - `root`     `string` (default: the project root): what a relative
+                 `path` is relative to.
+    The document goes in the current tab's document window, else in a
+    window |duet-config-show-layout| opens; 'wrap' and 'linebreak' are on
+    there. `q` in Normal mode closes it (in a file duet loaded, only in the
+    document window; elsewhere `q` records a macro as usual). In the last
+    window of the editor, an empty buffer takes its place instead. Returns
+    the buffer, or `nil` and an error message.
 
 require("duet.context").register({name}, {fn})     *duet.context.register()*
     Add a placeholder `{name}` (letters, digits and `_`), or replace one,
@@ -891,9 +955,22 @@ The tools ~
                three run as usual; when none of them is asked for (as by
                default), it returns "No file is open in the editor.".
 
-Both are described in duet's built-in system prompt, so the agent calls
-them when it points you at code, or when you say "this" or "the
-selection". More tools come with upcoming features. Add your own with
+                                                          *duet-tools-show*
+  `show`       Show you a document in an editor buffer: an explanation, a
+               table, a report. Arguments, as for |duet.show()|: `title`
+               (required), `content` (markdown by default) or `path` (a
+               file, shown read-only; relative to the session's project
+               root), `filetype`, `reuse` and `focus`. The same title
+               replaces the document. The focus stays where it was, as
+               for `open_file`, unless `focus` is true, the document
+               floats or opens a tab (|duet-config-show-layout|), or a
+               floating agent terminal is hidden for it. Returns "shown"
+               at once; errors: bad arguments, "no such file", a
+               directory. Reopen recent documents with |:Duet-shown|.
+
+They are described in duet's built-in system prompt, so the agent calls
+them when it points you at code, when you say "this" or "the
+selection", or for longer content to read. More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 
                                          *duet.launch.register_system_prompt()*
