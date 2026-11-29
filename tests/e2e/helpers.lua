@@ -984,13 +984,24 @@ function E.start_bridge(child, opts)
     stdin = true,
     env = env,
     stdout = function(_, data)
-      pending = pending .. (data or "")
-      while pending:find("\n", 1, true) do
-        local line, rest = pending:match("^([^\n]*)\n(.*)$")
-        pending = rest
+      local function add(line)
         table.insert(bridge.lines, line)
         local ok, msg = pcall(vim.json.decode, line)
         table.insert(bridge.messages, ok and type(msg) == "table" and msg or { raw = line })
+      end
+      if data == nil then
+        -- EOF: output without a newline is a line too, for `assert_clean`.
+        if pending ~= "" then
+          add(pending)
+          pending = ""
+        end
+        return
+      end
+      pending = pending .. data
+      while pending:find("\n", 1, true) do
+        local line, rest = pending:match("^([^\n]*)\n(.*)$")
+        pending = rest
+        add(line)
       end
     end,
     stderr = function(_, data)

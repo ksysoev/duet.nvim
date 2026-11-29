@@ -229,17 +229,35 @@ T["the agent cancels a call and reuses its id: the new call is polled by one cha
   child.lua("_G.first = ...", { first })
   eq(child.lua_get("_G.wait(function() return _G.reqs.ask.id ~= _G.first end)"), true)
   local second = child.lua_get("_G.reqs.ask.id")
-  -- One chain: 25, 50, 100 ms, then every 200 ms. A second chain would poll in between.
+  -- One chain waits 25, 50, 100 ms, then 200 ms each time, between polls: poll i comes at
+  -- least the sum of those delays after the first, however slow the runner (less the jitter
+  -- of the first poll's trip). A second chain on the call polls it about twice as often.
   child.lua("_G.second = ...", { second })
-  eq(child.lua_get("_G.wait(function() return #(_G.polls[_G.second] or {}) >= 8 end, 5000)"), true)
+  eq(child.lua_get("_G.wait(function() return #(_G.polls[_G.second] or {}) >= 10 end, 10000)"), true)
   local times = child.lua_get("_G.polls[_G.second]")
-  for i = 5, #times do
-    local gap = times[i] - times[i - 1]
-    eq({ "gap before poll " .. i, gap >= 190 }, { "gap before poll " .. i, true })
+  local least, delay = 0, 25
+  for i = 2, #times do
+    least = least + delay
+    delay = math.min(delay * 2, 200)
+    local after = times[i] - times[1]
+    eq({ "poll " .. i, after >= least - 150 }, { "poll " .. i, true })
   end
   bridge:request(2, "ping")
   bridge:wait_response(2)
   eq(bridge:response(1), nil)
+end
+
+T["a poll that fails while the editor runs: the call gets the error, the request is withdrawn"] = function()
+  register_tool("ask")
+  child.lua([[require("duet.broker").poll = function() error("poll broke", 0) end]])
+  local bridge = start()
+  bridge:initialize()
+  bridge:request(1, "tools/call", call("ask"))
+  local result = tool_result(bridge:wait_response(1))
+  eq(result[2], true)
+  eq(result[1]:find("poll broke", 1, true) ~= nil, true)
+  eq(wait_cancelled("ask"), { "bridge: poll failed" })
+  eq(child.lua_get("_G.reqs.ask.state"), "cancelled")
 end
 
 T["errors: an unknown tool, a failing handler, a call the editor cancels, a timeout"] = function()

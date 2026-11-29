@@ -111,8 +111,24 @@ T["the editor exits: closed() turns true, on_close runs once, call() fails"] = f
   local res, err = c:call("list_tools")
   eq(res, nil)
   eq(err, "rpc: list_tools: the editor is gone")
-  vim.wait(100)
+  vim.wait(h.timeout(100))
   eq(fired, 1)
+end
+
+T["the editor dies during a call: the call says the editor is gone, on_close runs at once"] = function()
+  local c = connect()
+  local fired = 0
+  c:on_close(function()
+    fired = fired + 1
+  end, 60000) -- the watch's check comes too late: the failed call must find it
+  -- A broker function that keeps the editor busy, killed while the call waits for it.
+  child.lua("require('duet.broker').busy = function() vim.uv.sleep(10000) end")
+  local pid = child.lua_get("vim.fn.getpid()")
+  vim.system({ "sh", "-c", "sleep 0.3; kill -9 " .. pid })
+  local res, err = c:call("busy")
+  eq({ res, err }, { nil, "rpc: busy: the editor is gone" })
+  eq(fired, 1)
+  eq(c:closed(), true)
 end
 
 T["close() closes the channel and stops the watch; later calls say the client is closed"] = function()
@@ -132,7 +148,7 @@ T["close() closes the channel and stops the watch; later calls say the client is
   c:on_close(function()
     fired = fired + 1
   end, 20)
-  vim.wait(100)
+  vim.wait(h.timeout(100))
   eq(fired, 0)
 end
 

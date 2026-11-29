@@ -120,11 +120,21 @@ local function fire_close(self)
   end
 end
 
+---Whether an error of `vim.rpcrequest` says the channel is lost: the peer closed it during the
+---request ("ch N was closed by the peer"), or it is gone ("Invalid channel: N"). The channel's
+---info can still be listed for a while after the first, so `closed()` alone misses it.
+---@param err any
+---@return boolean
+local function channel_lost(err)
+  local text = tostring(err)
+  return text:match("^ch %d+ was closed") ~= nil or text:match("^Invalid channel") ~= nil
+end
+
 ---Call `require("duet.broker")[fn](...)` in the parent and return all its values, nils in
 ---place. Call it from the main loop (a scheduled callback or a timer of `vim.defer_fn`), not
 ---from a luv callback: it waits for the answer. A transport failure (the parent is gone, the
----function threw) returns `nil, "rpc: <fn>: <err>"`; if the channel is closed then, the
----`on_close` functions run.
+---function threw) returns `nil, "rpc: <fn>: <err>"`; a lost channel (see `channel_lost`) or a
+---closed one is `nil, "rpc: <fn>: the editor is gone"`, and the `on_close` functions run.
 ---@param fn string a function of duet.broker, e.g. "submit"
 ---@param ... any its arguments
 ---@return duet.bridge.Results|nil results
@@ -146,8 +156,12 @@ function Client:call(fn, ...)
   end
   local ok, list = pcall(vim.rpcrequest, self.chan, "nvim_exec_lua", CALL, { fn, n, args })
   if not ok then
+    if channel_lost(list) then
+      self.is_closed = true
+    end
     if self:closed() then
       fire_close(self)
+      return nil, ("rpc: %s: the editor is gone"):format(fn)
     end
     return nil, ("rpc: %s: %s"):format(fn, tostring(list))
   end

@@ -24,6 +24,8 @@ package.path = ("%s/lua/?.lua;%s/lua/?/init.lua;%s"):format(root, root, package.
 
 local protocol = dofile(root .. "/bridge/protocol.lua")
 local rpc = dofile(root .. "/bridge/rpc.lua")
+-- The one duet module the bridge requires. With $DUET_LOG_LEVEL unset, it loads duet.config for
+-- the level, which is then the default one: setup() never runs here.
 local log = require("duet.log")
 
 local M = {}
@@ -169,6 +171,13 @@ poll = function(call)
     return
   end
   if not res then
+    if not client:closed() then
+      -- The editor is still there: withdraw the request, so it does not stay pending.
+      local _, cancel_err = client:call("cancel", call.broker_id, "bridge: poll failed")
+      if cancel_err then
+        log.warn("bridge: cancel of request %d failed: %s", call.broker_id, cancel_err)
+      end
+    end
     settle(key, nil, "duet: " .. err)
     return
   end
@@ -272,7 +281,10 @@ local server = protocol.Server.new({ name = "duet", version = M.VERSION, tools =
 -- The exit waits a turn, so lines read already are still handled: their calls fail at once.
 client:on_close(function()
   local keys = vim.tbl_keys(inflight)
-  table.sort(keys)
+  -- In the order they were submitted.
+  table.sort(keys, function(a, b)
+    return inflight[a].broker_id < inflight[b].broker_id
+  end)
   for _, key in ipairs(keys) do
     settle(key, nil, "duet: the editor is gone")
   end

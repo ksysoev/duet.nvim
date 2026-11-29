@@ -235,7 +235,8 @@ session id it submits with), else it writes why to stderr and exits 1. It reads 
 pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
 flight on its own (25 ms, doubling to 200 ms). Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
 exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
-result `"duet: the editor is gone"`, then exit 1. It loads only `duet.log` from `lua/` (tag `bridge:<pid>`).
+result `"duet: the editor is gone"`, then exit 1. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
+`$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).
 
 **Renderer** (`lua/duet/review/render/*.lua`): `open(file, old, new)`, `cursor_location() -> {side, line}`,
 `goto(side, line)`, `windows()`, `close()`. Annotations must not depend on which renderer is in use.
