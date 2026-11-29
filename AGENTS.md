@@ -133,6 +133,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field is_ready? fun(self, lines: string[]): boolean               -- deprecated: use read_screen
 ---@field read_input? fun(self, lines: string[]): string|nil          -- deprecated: use read_screen
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
+---@field submit_text? fun(self, text: string): string                 -- text to paste before Enter submits it
 ---@field health? fun(self)                                            -- extra vim.health reports
 
 ---@class duet.ScreenState             -- returned by read_screen

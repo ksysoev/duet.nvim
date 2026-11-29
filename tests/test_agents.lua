@@ -154,6 +154,7 @@ local bad_adapters = {
   { name = "missing launch", adapter = fake("x", { launch = 1 }) },
   { name = "is_ready not a function", adapter = fake("x", { is_ready = true }) },
   { name = "read_screen not a function", adapter = fake("x", { read_screen = true }) },
+  { name = "submit_text not a function", adapter = fake("x", { submit_text = "x" }) },
 }
 
 local read_screen_cases = {
@@ -227,6 +228,44 @@ T["read_screen()"]["reports a failing read_input apart"] = function()
   local state, err, input_err = agents().read_screen(agent, {})
   eq({ state, err }, { { ready = true }, nil })
   eq(input_err:match("^x read_input failed: .*boom$") ~= nil, true)
+end
+
+local submit_text_cases = {
+  { name = "no submit_text: the text as it is", methods = {}, want = "a\\" },
+  {
+    name = "the adapter's text",
+    methods = {
+      submit_text = function(_, text)
+        return text .. "!"
+      end,
+    },
+    want = "a\\!",
+  },
+  {
+    name = "one that fails: the text as it is",
+    methods = {
+      submit_text = function()
+        error("boom")
+      end,
+    },
+    want = "a\\",
+  },
+  {
+    name = "one that returns no string: the text as it is",
+    methods = {
+      submit_text = function()
+        return 1
+      end,
+    },
+    want = "a\\",
+  },
+}
+
+T["submit_text()"] = MiniTest.new_set()
+for _, case in ipairs(submit_text_cases) do
+  T["submit_text()"][case.name] = function()
+    eq(agents().submit_text(fake("x", case.methods), "a\\"), case.want)
+  end
 end
 
 for _, case in ipairs(bad_adapters) do
