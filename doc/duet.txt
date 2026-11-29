@@ -537,28 +537,45 @@ Fields:
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
                   `self.env` already include the user's overrides.
-- `is_ready`      (optional) `fun(self, lines): boolean`: whether the
-                  agent's terminal accepts input, given its screen down to
-                  the last non-blank row (at least the last 50 lines
-                  ending there, and just those for a terminal no window
-                  has shown yet; no lines while a screen of known height
-                  is blank): `false` while the agent starts up or shows a
-                  dialog, such as a permission prompt. Without it, duet sends text
-                  as soon as the agent runs and can't tell when it is
-                  asking something, so define it for any agent with a TUI.
-- `read_input`    (optional) `fun(self, lines): string|nil`: the agent's
-                  input box as shown in its terminal (given the same lines
-                  as `is_ready`), or `nil` if no input box is on screen. It
-                  can be the box's raw lines, placeholder included: duet
-                  compares it from one moment to the next, and checks
-                  whether it ends with a one-line text of up to 200 bytes
-                  (whitespace and no-break spaces ignored, so wrapped rows
-                  are fine).
-                  With it, a send presses <Enter> once the paste shows in
-                  the box, and the next send waits until <Enter> has been
-                  taken in (the box changed and no longer shows the text),
-                  so two sends can't merge into one message (see
-                  |duet-send|).
+- `read_screen`   (optional) `fun(self, lines): state`: what the agent's
+                  terminal shows, read from its screen. `lines` are the
+                  screen's rows, trailing blank rows left out (none while
+                  the screen is blank), never the scrollback above it;
+                  where the screen's height is unknown (a terminal started
+                  where no window could show it), the last 50 lines down
+                  to the last non-blank one. `state` is a table:
+                  `ready`   `boolean`: the agent accepts input; `false`
+                            while it starts up or shows a dialog, such as
+                            a permission prompt.
+                  `input`   `string|nil`: the agent's input box as shown.
+                            It can be the box's raw lines, placeholder
+                            included: duet compares it from one moment to
+                            the next, and checks whether it ends with a
+                            one-line text of up to 200 bytes (whitespace
+                            and no-break spaces ignored, so wrapped rows
+                            are fine). Leave it `nil` if the adapter can't
+                            read the box: a ready state with no `input`
+                            turns the waits on the box off for that send.
+                  `reason`  `string|nil`: why it is not ready, written to
+                            the log (|duet-log|) when a send times out
+                            waiting for it.
+                  duet reads the screen once per check. With `input`, a
+                  send presses <Enter> once the paste shows in the box, and
+                  the next send waits until <Enter> has been taken in (the
+                  box changed and no longer shows the text), so two sends
+                  can't merge into one message (see |duet-send|). Without
+                  `read_screen` (or `is_ready`), duet sends text as soon as
+                  the agent runs and can't tell when it is asking
+                  something, so define it for any agent with a TUI.
+- `is_ready`      (optional, deprecated: use `read_screen`)
+                  `fun(self, lines): boolean`: whether the agent accepts
+                  input, given the same lines. Still works; ignored when
+                  the adapter has `read_screen`.
+- `read_input`    (optional, deprecated: use `read_screen`)
+                  `fun(self, lines): string|nil`: the agent's input box as
+                  shown, as `input` above, or `nil` if no input box is on
+                  screen. Still works; ignored when the adapter has
+                  `read_screen`.
 - `format_ref`    (optional) `fun(self, path, range?): string`: how to
                   refer to a file in a prompt (|duet-context|). `path` is
                   relative to the project; `range` is `{ first, last }`
@@ -650,22 +667,30 @@ require("duet.terminal").ensure([{agent}] [, {opts}]) *duet.terminal.ensure()*
     restarted: its terminal is shown, so you can read its output, and an
     error is returned; the next call restarts it.
 
+                                                          *duet-session-read*
+session:read()
+    Read the agent's terminal screen once and ask its adapter what it shows
+    (`read_screen`, or the deprecated `is_ready` and `read_input`, see
+    |duet-agents-adapter|). Returns the state, `{ ready, input?, reason? }`,
+    or `nil` and an error message if the agent is gone or the adapter
+    failed. An adapter without any of them is ready whenever the agent runs.
+
                                                      *duet-session-when_ready*
 session:when_ready({timeout_ms}, {cb})
-    Call {cb} once the agent accepts input, as its adapter's `is_ready`
-    tells from the terminal's screen (see |duet-agents-adapter|; an adapter
-    without `is_ready` is ready whenever the agent runs). Checked afresh on
-    every call, so a dialog the agent shows makes it wait. {cb} gets an
-    error message if the agent is not ready after {timeout_ms} milliseconds,
-    or exits or is stopped first. `session:is_ready()` answers the same
-    question now.
+    Call {cb} once the agent accepts input, as |duet-session-read| tells.
+    Checked afresh every 50 ms, so a dialog the agent shows makes it wait.
+    {cb} gets an error message if the agent is not ready after
+    {timeout_ms} milliseconds, or exits or is stopped first. On a timeout,
+    the adapter's last `reason` is written to the log at debug level
+    (|duet-log|). `session:is_ready()` answers the same question now, in
+    one read.
 
                                                           *duet-session-input*
 session:input()
-    What the agent's input box holds now, as its adapter's `read_input`
-    reads it from the terminal's screen (see |duet-agents-adapter|), or `nil`
-    if no input box is on screen or the adapter has no `read_input`. Returns
-    `nil` and an error message if the agent is gone or `read_input` failed.
+    What the agent's input box holds now, as |duet-session-read| tells, or
+    `nil` if no input box is on screen or the adapter can't read it (it has
+    neither `read_screen` nor `read_input`). Returns `nil` and an error
+    message if the agent is gone or the adapter failed.
 
                                                            *duet-session-poll*
 session:poll({timeout_ms}, {check}, {cb})
@@ -721,7 +746,7 @@ decides a dialog opened, since the input prompt can leave the screen
 briefly while the agent redraws.
 
 An agent can be slow to take text in, as Claude Code is while it starts.
-When the adapter can read the agent's input box (`read_input` in
+When the adapter can read the agent's input box (`input` from `read_screen` in
 |duet-agents-adapter|; Claude Code's can), duet presses <Enter> only once
 the paste shows in the box, and starts the next send only once the box has
 changed after <Enter>, so texts sent back to back run as separate messages

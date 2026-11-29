@@ -68,6 +68,7 @@ lua/duet/
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   terminal.lua             -- agent sessions (spawn, toggle, layouts)
+  terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
   send.lua                 -- bracketed paste, submit, readiness
   context/init.lua         -- provider registry, capture(), render() of {name} placeholders
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
@@ -106,10 +107,16 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field cmd string[]
 ---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean }
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
----@field is_ready? fun(self, lines: string[]): boolean
----@field read_input? fun(self, lines: string[]): string|nil  -- input box as shown; send waits for it to change
+---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
+---@field is_ready? fun(self, lines: string[]): boolean               -- deprecated: use read_screen
+---@field read_input? fun(self, lines: string[]): string|nil          -- deprecated: use read_screen
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
 ---@field health? fun(self)                                            -- extra vim.health reports
+
+---@class duet.ScreenState             -- returned by read_screen
+---@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
+---@field input? string                 -- input box as shown; send waits for it to change. nil: can't read it
+---@field reason? string                -- why not ready, logged when a wait times out
 
 ---@class duet.LaunchSpec              -- built by the core
 ---@field cwd string
@@ -132,6 +139,13 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
 0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan.
+
+**Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
+screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
+the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()`, which
+wraps the deprecated `is_ready`/`read_input` for old adapters. `is_ready()` and `input()` are one read each;
+`when_ready(ms, cb)` polls `is_ready()` and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb)` checks
+every 50 ms. Each check should read the screen once: `send.lua` takes readiness and the box from the same `read()`.
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, description, input_schema, handler(args, req)}`. Handlers
 resolve with `req:resolve(text)` or `req:reject(err)`, and react to `req:on_cancel(fn)`. The bridge calls
@@ -209,8 +223,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     dirs too (not HOME).
   - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
     is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
-  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, is_ready?, read_input? }` registers a
-    fake adapter (in the child). Only `test_agents.lua`, whose subject is the registry, registers adapters itself.
+  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, read_screen?, is_ready?, read_input? }`
+    registers a fake adapter (in the child). Only `test_agents.lua`, whose subject is the registry, registers adapters
+    itself.
   - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
     clicks text in the terminal of the child's `_G.s` session.
   - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
@@ -243,8 +258,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
   case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
   `tests/e2e/fixtures/claude_screen.lua`, copied from captures of the real CLI (version in its header). A change to
-  the adapter's screen reading (`is_ready`, `read_input`), to the waits in `send.lua`, or to the terminal's sizing
-  needs an acceptance case against it. When Claude Code draws a screen differently, capture it from the real CLI and
+  the adapter's screen reading (`read_screen`, `is_ready`, `read_input`), to the waits in `send.lua`, or to the
+  terminal's sizing needs an acceptance case against it. When Claude Code draws a screen differently, capture it from the real CLI and
   change the fake to match, in the same PR. Knobs that make the fake slower than the real CLI
   (`FAKE_AGENT_PASTE_DELAY_MS`, `FAKE_AGENT_COMMAND_DELAY_MS`) stand for a late agent and are off by default. The fake
   does **not** replace the manual run against the real CLI (see "Manual E2E with tmux").
