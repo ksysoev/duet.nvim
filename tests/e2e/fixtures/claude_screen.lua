@@ -141,13 +141,25 @@ local function dialog(capture)
   assert(lines[k], capture.file .. ": no rule above the dialog")
   local spec = { head = {}, choices = {}, tail = {} }
   k = k + 1
+  -- The head shows the working directory in exactly one row.
+  local filled = 0
   while lines[k] and not vim.startswith(lines[k], M.CHOICE_SELECTED) do
-    spec.head[#spec.head + 1] = unfill(capture, lines[k]) or lines[k]
+    local row = unfill(capture, lines[k])
+    filled = filled + (row and 1 or 0)
+    spec.head[#spec.head + 1] = row or lines[k]
     k = k + 1
   end
   assert(lines[k], capture.file .. ": no selected choice")
+  assert(filled == 1, ("%s: %d rows above the choices show the cwd, not 1"):format(capture.file, filled))
+  -- Each choice is one row, with its marker.
   while lines[k] and lines[k] ~= "" do
-    local marker = vim.startswith(lines[k], M.CHOICE_SELECTED) and M.CHOICE_SELECTED or M.CHOICE_OTHER
+    local marker
+    if vim.startswith(lines[k], M.CHOICE_SELECTED) then
+      marker = M.CHOICE_SELECTED
+    elseif vim.startswith(lines[k], M.CHOICE_OTHER) and not vim.startswith(lines[k], M.CHOICE_CONTINUATION) then
+      marker = M.CHOICE_OTHER
+    end
+    assert(marker, ("%s: row %d is not a one-row choice"):format(capture.file, k))
     spec.choices[#spec.choices + 1] = { lines[k]:sub(#marker + 1) }
     k = k + 1
   end

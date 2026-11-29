@@ -12,7 +12,7 @@ indent_size = 2
 trim_trailing_whitespace = false
 
 # Agent screens: trailing spaces and blank rows are part of the capture.
-[tests/captures/**]
+[tests/captures/**.screen]
 trim_trailing_whitespace = false
 
 [doc/*.txt]

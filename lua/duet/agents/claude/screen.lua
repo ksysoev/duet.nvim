@@ -195,8 +195,8 @@ local function not_footer(line, k, prompt)
   return no_box("line %d below the box is not a footer row", k)
 end
 
----Find the live input box at the bottom of the screen, in one pass over the classified
----lines. The box is found from the bottom: its closing rule is the last rule on screen,
+---Find the live input box at the bottom of the screen, from the classified lines, read
+---from the bottom up. The box is found from the bottom: its closing rule is the last rule on screen,
 ---with only footer rows below it (see not_footer), and its top rule is the nearest rule
 ---above with the same width, with the prompt line right below it. The lines between are
 ---the user's input, so a `❯` there (a pasted shell prompt) or a narrower rule (pasted

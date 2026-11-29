@@ -1,6 +1,7 @@
--- Write a capture file (see tests/captures/load.lua) from the screen of a live duet session,
--- for a manual run against the real agent CLI (AGENTS.md, "Manual E2E with tmux"). Run it in
--- the Neovim that holds the session, over its --listen socket:
+-- Write a capture file (see tests/captures/load.lua) from the screen of a live duet session
+-- of the Claude Code adapter, for a manual run against the real agent CLI (AGENTS.md,
+-- "Manual E2E with tmux"). Run it in the Neovim that holds the session, over its --listen
+-- socket:
 --
 --   nvim --server <sock> --remote-expr \
 --     "luaeval('dofile(\"<repo>/tests/captures/capture.lua\")(_A)', ['<slug>'])"
@@ -8,16 +9,19 @@
 -- The slug is letters, digits, `.` and `-` (e.g. `real-2.1.332-ready-start`). The list is
 -- `[slug, version?, name?, note?]`; a dict `{'slug': …, 'version': …, 'name': …,
 -- 'note': …, 'force': v:true}` works too. It takes the screen of the current session (the
--- one in the current buffer, else the most recent one for the project root) as the core does
+-- one in the current buffer, else the most recent one for the project root; an error if
+-- there is none, or its agent is not claude) as the core does
 -- (duet.terminal.screen.snapshot, then the adapter's read_screen through duet.agents), and
--- writes tests/captures/<agent>/<slug>.screen with:
+-- writes tests/captures/claude/<slug>.screen with:
 --   name     `name`, or the slug with spaces for dashes
 --   version  `version`, or the agent's from a logo row `Claude Code v<version>` in the
 --            terminal buffer (an error if there is none, or it is empty)
 --   source   capture; size: the pty's columns x the screen's rows; cwd: the session's root
 --   note     `note`, if given
 --   ready/input/reason  what the adapter reads now: check them by eye, they become the
---            expectation of the tests.
+--            expectation of the tests. The input range is the live box's rows as the
+--            Claude screen parser finds them (duet.agents.claude.screen); the reason must
+--            be a string.
 -- It won't overwrite a file unless `force` is set. It returns a summary of what it wrote.
 
 ---@class duet.test.CaptureOpts
@@ -66,23 +70,20 @@ local function columns(session)
   return width
 end
 
----The rows `a`-`b` of `lines` that give `input` as the adapter reads it (trailing spaces
----removed, joined with "\n"), the lowest such range on the screen.
+---The rows `a`-`b` of the live input box on `lines`, as the Claude adapter reads its input
+---(duet.agents.claude.screen.box_text): from the box's first row to the row above its
+---closing rule, or to the last row when the box is cut off at the bottom.
 ---@param lines string[]
----@param input string
 ---@return string|nil range "a" or "a-b"
-local function input_range(lines, input)
-  local trimmed = vim.tbl_map(function(line)
-    return (line:gsub("%s+$", ""))
-  end, lines)
-  for b = #lines, 1, -1 do
-    for a = b, 1, -1 do
-      if table.concat(trimmed, "\n", a, b) == input then
-        return a == b and tostring(a) or ("%d-%d"):format(a, b)
-      end
-    end
+---@return string|nil text the rows' text, as the adapter reads it
+local function input_range(lines)
+  local screen = require("duet.agents.claude.screen")
+  local box = screen.parse(lines).box
+  if not box then
+    return nil
   end
-  return nil
+  local a, b = box.first, (box.close or #lines + 1) - 1
+  return a == b and tostring(a) or ("%d-%d"):format(a, b), screen.box_text(lines, box)
 end
 
 ---@param buf integer
@@ -110,9 +111,10 @@ return function(arg)
   )
 
   local terminal = require("duet.terminal")
-  local session = terminal.current() or terminal.list()[1]
-  assert(session, "capture: no duet session")
+  local session = terminal.current()
+  assert(session, "capture: no duet session in the current buffer or for the project root")
   local agent = session.agent
+  assert(agent.name == "claude", "capture: the session's agent is " .. agent.name .. ", not claude")
   local version = opts.version or logo_version(session.buf)
   assert(version, "capture: no version given and no `Claude Code v…` row in the terminal")
   assert(version ~= "", "capture: an empty version")
@@ -136,11 +138,13 @@ return function(arg)
   end
   out[#out + 1] = "ready: " .. tostring(state.ready)
   if state.ready then
-    local range = state.input and input_range(snapshot.lines, state.input)
-    assert(range, "capture: the adapter's input is not a range of rows on the screen")
+    local range, text = input_range(snapshot.lines)
+    assert(range, "capture: the adapter is ready, but the screen parser finds no input box")
+    assert(text == state.input, "capture: the input box's rows do not give the adapter's input")
     out[#out + 1] = "input: " .. range
   else
-    out[#out + 1] = "reason: " .. tostring(state.reason)
+    assert(type(state.reason) == "string", "capture: not ready, and the adapter gives no reason")
+    out[#out + 1] = "reason: " .. state.reason
   end
   out[#out + 1] = "screen:"
   for _, line in ipairs(snapshot.lines) do
