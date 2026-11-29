@@ -352,20 +352,6 @@ local function note_windows()
   seen = { win = vim.api.nvim_get_current_win(), sizes = sizes }
 end
 
----On WinResized: add the current window to `pending` when it was entered with no WinEnter
----(see `seen`) and Neovim enlarges it.
-local function note_silent_enter()
-  local win = vim.api.nvim_get_current_win()
-  local was = seen.sizes[win]
-  if win == seen.win or not was then
-    return
-  end
-  local entry = enlargement(win, was.width, was.height)
-  if entry then
-    add_pending(entry)
-  end
-end
-
 ---Whether the window of `entry` grew since it was entered on an axis Neovim was to enlarge.
 ---@param entry duet.Entered
 ---@return boolean
@@ -376,6 +362,22 @@ local function grew(entry)
   end
   return (entry.width ~= nil and vim.api.nvim_win_get_width(win) > entry.width)
     or (entry.height ~= nil and vim.api.nvim_win_get_height(win) > entry.height)
+end
+
+---Add `win` to `pending` when it was entered with no WinEnter (see `seen`) and Neovim
+---enlarges it: on WinResized, the current window; on WinEnter, the window left, which
+---Neovim has enlarged by then if it did (`only_grown`).
+---@param win integer
+---@param only_grown? boolean
+local function note_silent_enter(win, only_grown)
+  local was = seen.sizes[win]
+  if win == seen.win or not was then
+    return
+  end
+  local entry = enlargement(win, was.width, was.height)
+  if entry and (not only_grown or grew(entry)) then
+    add_pending(entry)
+  end
 end
 
 ---Whether a window in `pending` is among `windows`, the ones a WinResized reports, and grew
@@ -403,7 +405,7 @@ end
 ---windows again.
 local function on_win_resized()
   local windows = vim.v.event.windows or {}
-  note_silent_enter()
+  note_silent_enter(vim.api.nvim_get_current_win())
   local event = { room_changed = room_changed(), enlarging = #pending > 0, entered_grew = entered_grew(windows) }
   pending = {}
   if M.resize_kind(event) == "relayout" then
@@ -444,6 +446,11 @@ local function on_win_enter()
   -- One that grew stays pending, also when this window needs no enlargement: the WinResized
   -- of its enlargement is still to come (`:wincmd h | wincmd p`).
   pending = vim.tbl_filter(grew, pending)
+  -- The window left may have been entered with no WinEnter, and enlarged, in the same command.
+  local left = vim.fn.win_getid(vim.fn.winnr("#"))
+  if left ~= 0 and left ~= win then
+    note_silent_enter(left, true)
+  end
   if entry then
     add_pending(entry)
   end

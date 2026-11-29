@@ -2145,6 +2145,27 @@ T["layout"]["a window entered from an autocmd, with no WinEnter, is not a hand s
   eq(child.lua_get("vim.api.nvim_win_get_width(win)"), 80)
 end
 
+T["layout"]["a window entered from an autocmd, then left with a WinEnter, is not a hand size"] = function()
+  fake("fake", CAT)
+  child.o.columns = 30
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  -- One call: an autocmd that is not nested enters the code window, which Neovim widens, then
+  -- the panel is entered with a WinEnter before the WinResized.
+  child.lua([[
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "DuetTestEnter",
+      callback = function()
+        vim.api.nvim_set_current_win(code)
+      end,
+    })
+    vim.api.nvim_exec_autocmds("User", { pattern = "DuetTestEnter" })
+    vim.api.nvim_set_current_win(win)
+  ]])
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(code), hand(win) or false }"), { 20, false })
+  child.o.columns = 200
+  eq(child.lua_get("vim.api.nvim_win_get_width(win)"), 80)
+end
+
 T["layout"]["the buffer of a session duet let go of gets no hand size"] = function()
   fake("fake", CAT)
   -- The stop fails to wipe the buffer (as E11 does in the command-line window), so it
