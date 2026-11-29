@@ -256,13 +256,17 @@ function E.claude_on_path(child)
   vim.fn.mkdir(bin, "p")
   local path = bin .. "/claude"
   local progpath = child.lua_get("vim.v.progpath")
+  -- Quoted for sh by hand: shellescape() follows 'shell', which may be csh or fish.
+  local function quote(s)
+    return "'" .. s:gsub("'", "'\\''") .. "'"
+  end
   local script = {
     "#!/bin/sh",
     'if [ "$1" = "--version" ]; then',
-    "  echo " .. vim.fn.shellescape(E.CLAUDE_VERSION),
+    "  echo " .. quote(E.CLAUDE_VERSION),
     "  exit 0",
     "fi",
-    ('exec %s --clean -l %s "$@"'):format(vim.fn.shellescape(progpath), vim.fn.shellescape(E.FAKE_AGENT)),
+    ('exec %s --clean -l %s "$@"'):format(quote(progpath), quote(E.FAKE_AGENT)),
   }
   vim.fn.writefile(script, path)
   vim.uv.fs_chmod(path, tonumber("755", 8))

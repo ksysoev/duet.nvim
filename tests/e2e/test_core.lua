@@ -116,6 +116,11 @@ T["without setup()"] = bare
 -- Criterion 1
 bare["defines :Duet and loads no duet module until it is used"] = function()
   eq(bare_child.fn.exists(":Duet"), 2)
+  -- Let the callbacks scheduled at startup run first, so a deferred require would show.
+  bare_child.lua("vim.schedule(function() _G.ticked = true end)")
+  h.wait(function()
+    return bare_child.lua_get("_G.ticked") == true
+  end)
   eq(loaded_modules(bare_child), {})
   e.cmd(bare_child, "Duet nosuch")
   eq(vim.tbl_contains(loaded_modules(bare_child), "duet.commands"), true)
