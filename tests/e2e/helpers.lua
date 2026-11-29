@@ -251,9 +251,22 @@ end
 ---@param needle string
 ---@param key? string default "<C-LeftMouse>"
 ---@param offset? integer cells after the start of `needle`
-function E.click(child, needle, key, offset)
+---@param rest? string keys sent after the press at the same place, one event each, e.g.
+---  "<C-LeftRelease> <C-LeftMouse> <C-LeftRelease>" for a double click
+function E.click(child, needle, key, offset, rest)
   child.lua("_G.s = require('duet.terminal').current() or require('duet.terminal').list()[1]")
-  h.click(child, needle, key, offset)
+  h.click(child, needle, key, offset, rest)
+end
+
+---Click with `key` at a screen cell, 1-based as `screenpos()` and `win_screenpos()` give it:
+---anywhere on the screen, such as another window or a status line. Unlike `E.click`, it
+---does not wait for the place to show anything first.
+---@param child table
+---@param row integer
+---@param col integer
+---@param key? string default "<C-LeftMouse>"
+function E.click_at(child, row, col, key)
+  child.api.nvim_input(("%s<%d,%d>"):format(key or "<C-LeftMouse>", col - 1, row - 1))
 end
 
 -- Runs in the child: the buffer of the current duet session, else of the latest one.
@@ -590,6 +603,68 @@ function E.wait_for_mode(child, mode, ms)
   end
 end
 
+---Leave Terminal mode in the agent's terminal with `<C-\\><C-n>`, as the user does, and wait
+---until the mode is "nt".
+---@param child table
+function E.normal_mode(child)
+  E.type(child, [[<C-\><C-n>]])
+  E.wait_for_mode(child, "nt")
+end
+
+---Write a file at `rel` under the child's project directory (its directories created).
+---@param child table
+---@param rel string
+---@param lines string[]
+---@return string path absolute
+function E.write_file(child, rel, lines)
+  local path = vim.fs.joinpath(child.project, rel)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  vim.fn.writefile(lines, path)
+  return path
+end
+
+---Move the cursor in the current window to the first `needle` after it, as the user does:
+---a typed `/\V<needle><CR>` (Normal mode; the search wraps around the end). Fails the case
+---when the cursor is not on `needle` then.
+---@param child table
+---@param needle string plain text
+function E.search(child, needle)
+  local pattern = needle:gsub("\\", "\\\\"):gsub("/", "\\/"):gsub("<", "<lt>")
+  child.type_keys("/\\V" .. pattern .. "<CR>")
+  local at = child.lua(
+    [[
+    local line, col = vim.api.nvim_get_current_line(), vim.fn.col(".")
+    return line:sub(col, col + #... - 1) == ... or line
+  ]],
+    { needle }
+  )
+  if at ~= true then
+    error(("the cursor is not on %q: %q"):format(needle, at), 2)
+  end
+end
+
+---@class duet.e2e.Where
+---@field name string the current buffer's name (absolute for a file)
+---@field line integer the cursor's line
+---@field col integer its 1-based byte column
+---@field terminal boolean the buffer is a terminal
+---@field win integer the current window
+
+---Where the user is: the current window, its buffer and the cursor.
+---@param child table
+---@return duet.e2e.Where
+function E.where(child)
+  return child.lua([[
+    return {
+      name = vim.api.nvim_buf_get_name(0),
+      line = vim.fn.line("."),
+      col = vim.fn.col("."),
+      terminal = vim.bo.buftype == "terminal",
+      win = vim.api.nvim_get_current_win(),
+    }
+  ]])
+end
+
 ---Make a git repository at `rel` under the child's project directory (created), so it goes
 ---away with the case's directory.
 ---@param child table
@@ -666,12 +741,46 @@ function E.wait_for_agent_exit(child, ms)
   end
 end
 
+---Set duet up again with `config` over `{ agent = "fake" }` (setup() starts from the
+---defaults, so the options of `E.new_set` are dropped). The fake agent's environment can be
+---set per case there: `{ agents = { fake = { env = { FAKE_AGENT_PRINT = "a.lua:1" } } } }`.
+---@param child table
+---@param config table
+function E.setup(child, config)
+  child.lua("require('duet').setup(...)", { vim.tbl_deep_extend("force", { agent = "fake" }, config) })
+end
+
+---Set duet up with `config` (see `E.setup`) and the fake agent printing `text` at start, open
+---the agent with `:Duet` and wait until it is ready, in Terminal mode (`terminal.auto_insert`).
+---@param child table
+---@param text string
+---@param config? table
+function E.open_agent(child, text, config)
+  E.setup(
+    child,
+    vim.tbl_deep_extend("force", { agents = { fake = { env = { FAKE_AGENT_PRINT = text } } } }, config or {})
+  )
+  E.cmd(child, "Duet")
+  E.wait_for_event(child, "ready")
+  E.wait_for_terminal(child, "fake>")
+  E.wait_for_mode(child, "t")
+end
+
+---`n` lines `line 1` … `line <n>`, for a file whose lines are easy to tell apart.
+---@param n integer
+---@return string[]
+function E.numbered(n)
+  return vim.tbl_map(function(i)
+    return "line " .. i
+  end, vim.fn.range(1, n))
+end
+
 ---Set duet up again with `terminal` options and the fake agent as `agent` (setup() starts
 ---from the defaults, so the options of `E.new_set` are dropped).
 ---@param child table
 ---@param terminal table
 function E.setup_terminal(child, terminal)
-  child.lua("require('duet').setup(...)", { { agent = "fake", terminal = terminal } })
+  E.setup(child, { terminal = terminal })
 end
 
 ---A directory name for the case: its description, with anything but letters, digits, `.`,
