@@ -22,8 +22,8 @@ local POLL_MS = 10
 local TIMEOUT_MS = 2000
 
 ---@alias duet.ExecState "exec"|"forked"|"gone"
----@alias duet.ExecResult "exec"|"gone"|"timeout"
----@alias duet.ExecWaitResult duet.ExecResult|"unknown"
+---@alias duet.ExecResult "exec"|"gone"|"timeout"|"unknown"
+---@alias duet.ExecWaitResult duet.ExecResult
 
 ---What a process's command line says about it, given Neovim's own.
 ---@param own string Neovim's command line
@@ -118,9 +118,23 @@ end
 
 ---Watch the process `pid`, just started by Neovim, until it has run exec or is gone. Never
 ---blocks: it checks on a timer every few milliseconds, on the main loop, and calls `cb` once,
----always after this function has returned: "exec", "gone" or "timeout". When the command
----lines can't be read (ps is missing or fails), it stops checking but still reports
----"timeout" only at the deadline, so the process counts as not exec'd until then.
+---always after this function has returned: "exec", "gone", "timeout" (the command lines were
+---read, and the process was still forked at the deadline) or "unknown" (no read came
+---through by then). When the command lines can't be read (ps is missing or fails, or there
+---is no timer to check on), it stops checking but still reports "unknown" only at the
+---deadline, so the process counts as not exec'd until then.
+---
+---A timeout means "not seen", never "exec'd": the terminal keeps treating the process as
+---not run exec yet (#167). Counting it as exec'd would let a stop send the hangup that ends
+---the editor if the process really is still in the fork (a very busy machine), to spare an
+---agent that has run exec a SIGKILL instead of a hangup. So after a timeout the terminal
+---keeps asking: a stop reads the process with check() (/proc) or, without /proc, a short
+---wait(); each time the terminal leaves its last window it waits for exec with wait() (at
+---most 500 ms). Either one's "exec" or "gone" ends it; a stop that still can't tell kills
+---with SIGKILL, and the agent misses its cleanup. "unknown" is different: nothing will ever
+---tell, so the terminal counts the process as exec'd past the deadline, as it always did.
+---The start's hidden float closes on either, so a later wipe of a terminal started hidden is
+---not covered.
 ---@param pid integer
 ---@param cb fun(result: duet.ExecResult)
 ---@param opts? duet.ExecWatchOpts
@@ -137,13 +151,14 @@ function M.watch(pid, cb, opts)
   local deadline = vim.uv.hrtime() + (opts.timeout_ms or TIMEOUT_MS) * 1e6
   local timer = vim.uv.new_timer()
   if not timer then
-    -- No timer to check on (e.g. out of handles): give up, as on a timeout.
+    -- No timer to check on (e.g. out of handles): nothing to tell exec by.
     vim.schedule(function()
-      cb("timeout")
+      cb("unknown")
     end)
     return
   end
-  local done, busy, failed = false, false, false
+  -- seen: a read has shown the process still forked, so a deadline is a timeout, not unknown.
+  local done, busy, failed, seen = false, false, false, false
 
   local function finish(result)
     if done then
@@ -155,7 +170,7 @@ function M.watch(pid, cb, opts)
     cb(result)
   end
 
-  -- Nothing to tell exec by: stop checking, and time out at the deadline as usual.
+  -- Nothing to tell exec by: stop checking, and report "unknown" at the deadline.
   local function give_up()
     if done or failed then
       return
@@ -167,7 +182,7 @@ function M.watch(pid, cb, opts)
       left_ms,
       0,
       vim.schedule_wrap(function()
-        finish("timeout")
+        finish("unknown")
       end)
     )
   end
@@ -182,6 +197,7 @@ function M.watch(pid, cb, opts)
     if state ~= "forked" then
       return finish(state)
     end
+    seen = true
     if vim.uv.hrtime() > deadline then
       finish("timeout")
     end
@@ -194,7 +210,7 @@ function M.watch(pid, cb, opts)
     end
     -- Before the in-flight check: a ps that never answers must not hold the watch open.
     if vim.uv.hrtime() > deadline then
-      return finish("timeout")
+      return finish(seen and "timeout" or "unknown")
     end
     if busy then
       return
