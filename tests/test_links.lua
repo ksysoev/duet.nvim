@@ -1569,6 +1569,36 @@ T["terminal"]["a new row with the text of an old one is looked up afresh"] = fun
   eq(got, { before = {}, after = { 1 } })
 end
 
+-- #121: a row drawn before its file exists (a tool call waiting for permission) keeps its
+-- text and row: its file, once written, is underlined by a pass a second later.
+T["terminal"]["a row drawn before its file exists is underlined once the file is written"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "Write(src/new.lua)" })
+    vim.api.nvim_set_current_buf(buf)
+    local cwd, now, t = L.cwd, L._now, 0
+    L.cwd = function() return root end
+    L._now = function() return t end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function marks()
+      L.highlight(buf)
+      return #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+    end
+    local before = marks()
+    vim.fn.mkdir(root .. "/src", "p")
+    vim.fn.writefile({ "x" }, root .. "/src/new.lua")
+    local soon = marks()
+    t = t + 1000
+    local later = marks()
+    L.cwd, L._now = cwd, now
+    vim.fn.delete(root, "rf")
+    return { before = before, soon = soon, later = later }
+  ]])
+  eq(got, { before = 0, soon = 0, later = 1 })
+end
+
 -- #121: the git root is found again on each pass: a repo made after the rows were shown
 -- underlines the files in it that the rows name.
 T["terminal"]["a highlight pass finds a git root made since the last one"] = function()

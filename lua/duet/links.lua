@@ -331,11 +331,47 @@ end
 
 -- Highlighting ---------------------------------------------------------------
 
+-- What a highlight() pass found missing (no such file, or not a file) is looked up again by
+-- a pass this long after: a row drawn before its file is written (a tool call waiting for
+-- permission) is underlined once it is. What it found stays until the row changes.
+local MISS_TTL_MS = 1000
+
+---The time, in milliseconds, that the memos of highlight() are dated with (tests set it).
+---@return number
+function M._now()
+  return vim.uv.hrtime() / 1e6
+end
+
+---@class duet.links.RowMemo: duet.links.Memo
+---@field at number when its misses were looked up (M._now())
+
 -- What highlight() looked up in each buffer while its root and git root stay the same: the
 -- git root (nil: not looked up yet, false: none), and by buffer row and text, the memos of
 -- the rows of the last pass (see duet.links.FindOpts). Forgotten when the buffer is unloaded.
----@type table<integer, { cwd: string, git: string|false|nil, rows: table<string, duet.links.Memo> }>
+---@type table<integer, { cwd: string, git: string|false|nil, rows: table<string, duet.links.RowMemo> }>
 local looked_up = {}
+
+---`memo` as a pass at `now` uses it: without its misses once they are MISS_TTL_MS old.
+---@param memo duet.links.RowMemo
+---@param now number
+---@return duet.links.RowMemo
+local function current(memo, now)
+  if now - memo.at < MISS_TTL_MS then
+    return memo
+  end
+  local kept = { paths = {}, files = {}, at = now }
+  for path, abs in pairs(memo.paths) do
+    if abs then
+      kept.paths[path] = abs
+    end
+  end
+  for abs, file in pairs(memo.files) do
+    if file then
+      kept.files[abs] = file
+    end
+  end
+  return kept
+end
 
 ---The lookups for a highlight() pass over `buf`, shared by its windows: a row with the text
 ---the last pass saw in it is not looked up again. Call `done` at the end of the pass, to keep
@@ -377,14 +413,18 @@ local function pass_lookups(buf, cwd)
     end
     return state.git
   end)
-  local seen = {}
+  local seen, now = {}, M._now()
   local lookups = {
     resolve = resolve,
     -- By row and text: a new row with the text of another one is looked up afresh.
     memo = function(row, text)
       local key = row .. ":" .. text
-      local memo = seen[key] or state.rows[key] or { paths = {}, files = {} }
-      seen[key] = memo
+      local memo = seen[key]
+      if not memo then
+        local last = state.rows[key]
+        memo = last and current(last, now) or { paths = {}, files = {}, at = now }
+        seen[key] = memo
+      end
       return memo
     end,
   }
@@ -394,8 +434,8 @@ local function pass_lookups(buf, cwd)
 end
 
 ---Underline the links that resolve in every window showing `buf`. A row with the same text
----as in the last pass keeps what was looked up for it then: a file created since
----is underlined, and a file deleted since is no longer, once the row changes.
+---as in the last pass keeps the files found for it then: a file deleted since is no longer
+---underlined once the row changes. A missing file is looked up again after a second.
 ---@param buf integer
 function M.highlight(buf)
   -- A pass scheduled before an unload can run after it.

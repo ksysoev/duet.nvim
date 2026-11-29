@@ -244,9 +244,11 @@ links ~
         Underline the links in the visible part of the terminal that point
         to existing files, with |hl-DuetLink|. It checks the files on
         screen, so it is off by default. Each update checks only the rows
-        that changed since the last one: a file created after its row was
-        shown is underlined once that row changes, and a file deleted
-        stays underlined until then. Read when a terminal starts.
+        that changed since the last one, and the missing files of the
+        others once a second has passed: a file created after its row was
+        shown is underlined by the first update a second later, and a file
+        deleted stays underlined until its row changes. Read when a
+        terminal starts.
                                                *duet-config-links-debounce_ms*
     debounce_ms ~
         `integer` (default: `100`)
