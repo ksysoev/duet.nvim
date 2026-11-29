@@ -1,6 +1,7 @@
 ---@brief Terminal key actions: the one table of what a key in `terminal.keys` can do.
 --- Config validation and the defaults, the terminal's mappings and the links module all
---- read it, so an action added here is accepted, mapped and reported with no other change.
+--- read it, so an action added here is accepted, listed in the error and mapped with no other
+--- change. Its `defaults` count only for an action there when duet.config loads.
 --- Loads nothing at load time: each action requires what it needs when it runs.
 
 local M = {}
@@ -13,7 +14,7 @@ local M = {}
 ---@field rhs? string mapped as is, instead of `fn`
 ---@field defaults? string[] keys bound to it by default
 ---@field variants? fun(lhs: string): string[] more keys mapped along with `lhs`, unless `terminal.keys` names them
----@field everywhere? boolean its keys are also mapped in Normal mode in every window (see duet.links.mouse)
+---@field click? boolean opens a link with a mouse click: its keys are also mapped in Normal mode in every window, and the links health reports them (see duet.links.mouse)
 
 ---The actions, in the order the error for an unknown one lists them.
 ---@type duet.terminal.KeyAction[]
@@ -59,7 +60,7 @@ M.actions = {
     variants = function(lhs)
       return require("duet.links").counted_clicks(lhs)
     end,
-    everywhere = true,
+    click = true,
   },
   {
     name = "next_link",
@@ -144,16 +145,16 @@ function M.bound(filter)
 end
 
 ---Map `terminal.keys` in the session's terminal buffer. Returns the keys of the actions
----mapped in every window, for duet.links.mouse to map globally.
+---that open a link with a click, for duet.links.mouse to map in every window.
 ---@param session duet.Session
----@return string[] everywhere
+---@return string[] clicks
 function M.map(session)
   local keys = configured()
   local named = {} -- keys in terminal.keys, even turned off: variants don't replace them
   for lhs in pairs(keys) do
     named[vim.keycode(lhs)] = true
   end
-  local everywhere = {}
+  local clicks = {}
   for lhs, action in pairs(M.bound()) do
     local all = { lhs }
     for _, variant in ipairs(action.variants and action.variants(lhs) or {}) do
@@ -166,12 +167,12 @@ function M.map(session)
         action.fn(session, key)
       end
       vim.keymap.set(action.modes, key, rhs, { buffer = session.buf, desc = action.desc })
-      if action.everywhere then
-        everywhere[#everywhere + 1] = key
+      if action.click then
+        clicks[#clicks + 1] = key
       end
     end
   end
-  return everywhere
+  return clicks
 end
 
 return M

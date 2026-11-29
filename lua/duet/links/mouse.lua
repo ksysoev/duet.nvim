@@ -503,11 +503,11 @@ end
 -- Health ---------------------------------------------------------------------
 
 ---Report on opening links with a mouse click (for |duet-health|): the keys bound to
----the action mapped in every window (see duet.terminal.keys), and whether 'mouse' lets the
+---the click actions (see duet.terminal.keys), and whether 'mouse' lets the
 ---click reach Neovim: Terminal and Normal mode get clicks with its `n` flag (or `a`).
 function M.health()
   local bound = require("duet.terminal.keys").bound(function(action)
-    return action.everywhere == true
+    return action.click == true
   end)
   local keys = vim.tbl_keys(bound)
   if #keys == 0 then

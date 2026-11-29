@@ -479,10 +479,10 @@ end
 ---Map `terminal.keys` in the terminal (see duet.terminal.keys).
 ---@param self duet.Session
 local function set_keymaps(self)
-  local everywhere = require("duet.terminal.keys").map(self)
+  local clicks = require("duet.terminal.keys").map(self)
   -- In Normal mode in any window too, so a click on a link opens it from a code window;
   -- also with none, to stop mapping the keys no longer bound.
-  require("duet.links.mouse").map_global(everywhere)
+  require("duet.links.mouse").map_global(clicks)
 end
 
 ---Follow file links in the terminal: OSC 8 hyperlinks always, and underlining with
