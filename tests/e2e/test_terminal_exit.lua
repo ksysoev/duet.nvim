@@ -56,6 +56,23 @@ insert["on: Terminal mode when the terminal opens and when its window is entered
   eq(in_terminal(child), true)
 end
 
+-- The Terminal mode asked for as the terminal opens must not land in the window the cursor
+-- moves to when the terminal goes in the same call (#168).
+insert["on: Normal mode in the window left current after an immediate wipe"] = function()
+  e.edit(child, "a.txt", { "one" })
+  child.lua("vim.cmd('Duet'); vim.cmd('bwipeout!')")
+  eq({ in_terminal(child), settled_mode(child) }, { false, "n" })
+  eq(vim.fs.basename(e.where(child).name), "a.txt")
+end
+
+insert["on: Normal mode in the window left current after an immediate hide"] = function()
+  e.edit(child, "a.txt", { "one" })
+  child.lua("vim.cmd('Duet'); vim.cmd('Duet')")
+  eq({ in_terminal(child), settled_mode(child) }, { false, "n" })
+  eq(e.session(child).visible, false)
+  eq(vim.fs.basename(e.where(child).name), "a.txt")
+end
+
 insert["off: Normal mode when the terminal opens and when its window is entered"] = function()
   e.setup_terminal(child, { auto_insert = false })
   e.cmd(child, "Duet")
