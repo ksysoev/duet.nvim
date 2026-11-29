@@ -2008,17 +2008,16 @@ T["readiness"]["stopping with a pending when_ready closes its timer and says why
     }
   ]])
   local counts = child.lua(([[
-    -- The libuv timers among `timers` (all of them by default) that are open (not closing).
+    -- The libuv timers among `timers` that are open (not closing).
     local function open_timers(timers)
       local n = 0
       vim.uv.walk(function(handle)
-        if handle:get_type() == "timer" and not handle:is_closing() and (not timers or timers[handle]) then
+        if handle:get_type() == "timer" and not handle:is_closing() and timers[handle] then
           n = n + 1
         end
       end)
       return n
     end
-    local before = open_timers()
     -- The timers when_ready starts.
     local started = {}
     local new_timer = vim.uv.new_timer
@@ -2030,7 +2029,7 @@ T["readiness"]["stopping with a pending when_ready closes its timer and says why
     _G.result = nil
     _G.poll = s:when_ready(60000, function(err, timed_out) _G.result = { err or false, timed_out or false } end)
     vim.uv.new_timer = new_timer
-    local waiting = open_timers() - before
+    local waiting = open_timers(started)
     local pending = _G.poll:pending()
     if %q == "stop" then
       assert(s:stop())
@@ -2055,7 +2054,7 @@ T["readiness"]["a poll cancelled after a stop never calls back"] = function()
     assert(s:stop())
     _G.cancelled = poll:cancel()
   ]])
-  child.lua("vim.wait(100)")
+  child.lua("vim.wait(h.timeout(100))")
   eq(child.lua_get("{ _G.cancelled, _G.result == nil }"), { true, true })
 end
 

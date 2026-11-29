@@ -48,10 +48,11 @@ local FILETYPE = "duet_terminal"
 -- when its height is known, never the scrollback above them, else the last lines down to the
 -- last non-blank one.
 local READY_POLL_MS = 50
--- Each session's pending polls (see Session:poll), ended on release. Kept off the session,
--- so a session stays plain data (e.g. for terminal.list() over RPC).
+-- Each session's pending polls (see Session:poll), ended on release. A poll leaves when it
+-- calls back; one its caller cancelled, when the session starts its next poll. Kept off the
+-- session, so a session stays plain data (e.g. for terminal.list() over RPC).
 ---@type table<duet.Session, table<duet.Poll, true>>
-local pending_polls = setmetatable({}, { __mode = "k" })
+local pending_polls = {}
 
 local function config()
   return require("duet.config").get().terminal
@@ -1006,30 +1007,36 @@ end
 ---pending polls end at once (see duet.Poll:fail): their timers close, and their `cb`
 ---gets, on the next event-loop turn, the error that says why the agent no longer runs,
 ---unless the caller cancels the poll first. The same holds for a poll started on a
----session already released.
+---session already released, without a check.
 ---@param timeout_ms integer
 ---@param check fun(): boolean|nil, string|nil
 ---@param cb fun(err?: string, timed_out?: boolean)
----@param opts? duet.PollOpts `interval_ms` is ignored
+---@param opts? duet.PollOpts `interval_ms` is ignored; `name` defaults to "terminal"
 ---@return duet.Poll poll cancelling it means `cb` is never called
 function Session:poll(timeout_ms, check, cb, opts)
-  local poll = require("duet.util").poll(
-    timeout_ms,
-    check,
-    cb,
-    { later = opts and opts.later, interval_ms = READY_POLL_MS, name = "terminal" }
-  )
+  opts = opts or {}
+  local poll
+  poll = require("duet.util").poll(timeout_ms, check, function(err, timed_out)
+    if poll and pending_polls[self] then
+      pending_polls[self][poll] = nil
+    end
+    cb(err, timed_out)
+  end, {
+    -- Released before this poll started: it ends below, with no check.
+    later = opts.later or self.released,
+    interval_ms = READY_POLL_MS,
+    name = opts.name or "terminal",
+  })
   if not poll:pending() then
     return poll
   end
   if self.released then
-    -- Released before this poll started: nothing would end it.
     poll:fail(self:ended() or ("terminal: %s was stopped"):format(self.agent.name))
     return poll
   end
   local polls = pending_polls[self] or {}
   pending_polls[self] = polls
-  -- Forget the polls that have ended or were cancelled.
+  -- Forget the polls their callers cancelled.
   for other in pairs(polls) do
     if not other:pending() then
       polls[other] = nil
