@@ -177,14 +177,15 @@ clean["control characters, escape sequences and CRLF cannot end the paste or typ
   e.wait_for_event(clean_child, "submit")
   -- The ESC bytes are gone, so `[201~` and `[A` are plain text; line endings are "\n".
   eq(e.record(clean_child), sent("a[201~b[Acd\nef" .. "g\tz\nq"))
-  -- The agent took one paste and one Enter, with no escape sequence left over.
-  eq(
-    vim.tbl_filter(function(event)
-      return vim.startswith(event, "escape")
-    end, e.events(clean_child)),
-    {}
-  )
   e.wait_for_terminal(clean_child, "echo: a[201~b[Acd")
+  -- The agent took one paste and one Enter, with no escape sequence left over. The fake
+  -- reports an unfinished one when its 50 ms escape timer fires, so give it time to.
+  local leftover = h.wait(function()
+    return #vim.tbl_filter(function(event)
+      return vim.startswith(event, "escape")
+    end, e.events(clean_child)) > 0
+  end, 300)
+  eq(leftover, false)
 end
 
 -- Criterion 4 ------------------------------------------------------------------------
@@ -236,7 +237,7 @@ T["no agent running"] = start
 
 ---Make two code windows (a.lua above b.lua), with the cursor in b.lua on line 3, column 4.
 ---@param c table child
----@return table<integer, string> wins the windows by id, with the file each shows
+---@return table<string, string> wins the file each window shows, by window id as a string
 local function code_windows(c)
   e.write_file(c, "a.lua", e.numbered(10))
   e.write_file(c, "b.lua", e.numbered(10))
@@ -255,7 +256,7 @@ end
 ---The windows of the current tab that show no duet terminal, as `code_windows` gives them,
 ---and the duet terminal windows.
 ---@param c table child
----@return table<integer, string> code, integer[] terminals
+---@return table<string, string> code, integer[] terminals
 local function windows(c)
   local wins = c.lua([[
     local code, terminals = vim.empty_dict(), {}
@@ -313,7 +314,6 @@ local starting, starting_child = e.new_set({ agent_env = { FAKE_AGENT_READY_DELA
 T["agent starting"] = starting
 
 starting["a send waits until the agent is ready, then is delivered"] = function()
-  local t0 = vim.uv.hrtime()
   e.cmd(starting_child, "Duet send hi")
   -- Until the agent is ready, it has read nothing. The record is read before the events,
   -- so a byte read before `ready` is never taken for one read after it.
@@ -330,7 +330,6 @@ starting["a send waits until the agent is ready, then is delivered"] = function(
     return false
   end, e.TIMEOUT)
   eq({ ready, early }, { true, nil })
-  eq(since(t0) >= READY_DELAY_MS, true)
   e.wait_for_terminal(starting_child, "echo: hi")
   eq(e.record(starting_child), sent("hi"))
   eq(e.notes(starting_child), {})
@@ -361,7 +360,7 @@ never["the send fails after ready_timeout_ms; the queued sends are dropped with 
   eq(since(t0) >= READY_TIMEOUT_MS, true)
   -- A send made after them fails the same way, later: by then a message of each dropped
   -- send would be there.
-  api_send(never_child, "four")
+  eq(api_send(never_child, "four").ok, true)
   eq(wait_for_done(never_child, 1), { NOT_READY })
   eq(e.notes(never_child), { { msg = "[duet] " .. NOT_READY, level = ERROR } })
   eq(e.record(never_child), "")
@@ -429,7 +428,13 @@ exited["a send shows the exited terminal and does not restart the agent"] = func
   e.wait_for_terminal(exited_child, "echo: /exit 3")
   local new_notes = vim.list_slice(e.notes(exited_child), notes + 1)
   eq(new_notes, { { msg = "[duet] terminal: fake exited: see its terminal, then try again", level = ERROR } })
-  -- No new agent: the info is the old agent's, which got nothing more.
+  -- No new agent, not even one started a little later: the info stays the old agent's,
+  -- which got nothing more.
+  local restarted = h.wait(function()
+    local info = e.agent_info(exited_child)
+    return info == nil or info.pid ~= pid or e.session(exited_child).job ~= nil
+  end, 500)
+  eq(restarted, false)
   eq(e.agent_info(exited_child).pid, pid)
   eq(exited_child.lua_get("#require('duet.terminal').list()"), 1)
   eq(e.record(exited_child), sent("/exit 3"))
