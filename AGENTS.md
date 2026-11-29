@@ -80,6 +80,7 @@ lua/duet/
   links/find.lua           -- references in terminal rows, with the wrap rules (pure given a resolver)
   links/osc8.lua           -- OSC 8 hyperlinks the agent prints
   links/mouse.lua          -- open links with a mouse click; its health report
+  open.lua                 -- open a location in the best code window (links, tools)
   watch.lua                -- auto checktime
   launch.lua               -- LaunchSpec (parts gated on capabilities), plan check, $NVIM, run dir files
   broker.lua               -- tool/prompt/hook registry plus pending requests
@@ -101,6 +102,8 @@ doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite
   captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
+  e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
+  e2e/coverage.lua         -- coverage map: each user-facing name and its case (test_coverage.lua checks it)
 ```
 
 ## Core contracts
@@ -285,6 +288,14 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   through user entry points. A feature PR without them is not mergeable. A bug fix adds a regression test at the lowest
   level that reproduces the bug. Criteria that need the real agent CLI are listed under "Manual E2E" in the PR (see
   below).
+- **The coverage map**, `tests/e2e/coverage.lua`, lists every `:Duet` subcommand, config option (each
+  `config.schema` key), default terminal key, placeholder, default prompt template and `:checkhealth duet` section,
+  each with the case that covers it (`"<file>: <case name>"`) or a `reason`. Update it in the PR that adds, renames or
+  removes one of them: `tests/e2e/test_coverage.lua` fails while a name has no entry, an entry names something gone,
+  or a case is not in its file. A case outside `tests/e2e/` needs `note = "lower level because …"`.
+- **Journeys**, `tests/e2e/test_journeys.lua`: a few cross-feature paths (pair loop, background send, crash and
+  recover, two projects, float layout), one case each. A change that breaks a path a user takes through several
+  features should fail one of them; add a journey for a new such path.
 - **Entry points only**: a case drives duet through what a user has: `:Duet …` commands, mapped keys, mouse clicks,
   `require("duet").setup()` and the documented public API. Reading state for assertions through the API is fine.
   Assert on terminal-buffer text, buffer contents, window layout and notifications; no reference screenshots (they
@@ -292,12 +303,13 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
   input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
   records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). A submitted
-  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In the `fake> ` mode, submitted file commands
-  (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`) make its own process
-  change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part that is not one, is an
-  event `fs error`. At start it writes its arguments, environment, cwd, pid
-  and terminal size to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
-  write a file, exit with a code, delay or never become ready); its header lists them.
+  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In both modes (`fake> ` and Claude-like),
+  submitted file commands (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`)
+  make its own process change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part
+  that is not one, is an event `fs error`. At start it writes its arguments, environment, cwd, pid and terminal size
+  to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
+  write a file, exit with a code, delay or never become ready, or become ready only once a file exists:
+  `FAKE_AGENT_READY_FILE`, for a case that says when, instead of a timed delay); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
   their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
   case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
@@ -324,7 +336,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     events at the same place, e.g. the release and second press of a double click), `e.click_at(child, row, col,
     key?)` (a screen cell, such as another window or a status line) and `e.search(child, needle)` (a typed
     `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
-    file and `e.where(child)` is the current window, buffer name and cursor.
+    file, `e.edit(child, rel, lines)` writes it and opens it with `:edit`, `e.buffer_lines(child, rel)` and
+    `e.wait_for_buffer(child, rel, lines, ms?)` read its buffer (`rel` always under `child.project`), and
+    `e.where(child)` is the current window, buffer name and cursor.
   - `e.wait_for_terminal(child, needle, ms?)` and `e.wait_for_screen(child, needle, ms?)` wait for a text and fail
     with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),
     `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
@@ -340,7 +354,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     without one). `e.setup(child, config)` runs `setup()` again with `config` over the fake agent (per-case
     agent env: `agents = { fake = { env = … } }`), `e.setup_terminal(child, terminal)` with `terminal` options;
     `e.open_agent(child, text, config?)` sets up with the fake agent printing `text`, runs `:Duet` and waits until it
-    is ready in Terminal mode. `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
+    is ready in Terminal mode; `e.open_claude(child, ready?)` runs `:Duet` in a `{ claude = true }` set and waits
+    for the Claude-like fake's input box. `e.wait_watching(child, rel?)` waits until duet's watcher of a project
+    directory (default the project) sees changes, before the agent changes a file there (macOS starts watching
+    late). `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI

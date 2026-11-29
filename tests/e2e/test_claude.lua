@@ -37,14 +37,6 @@ local function errors(child)
   end, e.notes(child))
 end
 
----Open the agent and wait until its input box is up.
----@param child table
-local function open(child)
-  e.cmd(child, "Duet")
-  e.wait_for_event(child, "ready")
-  e.wait_for_terminal(child, "⏵⏵ auto mode on")
-end
-
 ---Whether the fake agent had event `a` before event `b` (each the first time).
 ---@param child table
 ---@param a string
@@ -101,7 +93,7 @@ for _, variant in ipairs({ { "no status line", false }, { "a status line", "~/de
   T["a prompt, " .. variant[1]] = set
 
   set["is pasted and submitted, and the box is empty afterwards"] = function()
-    open(child)
+    e.open_claude(child)
     if status_line then
       e.wait_for_terminal(child, "  " .. status_line)
     end
@@ -121,7 +113,7 @@ T["slash commands taken in late"] = late
 
 late["two sent back to back arrive as two prompts"] = function()
   local child = late_child
-  open(child)
+  e.open_claude(child)
   child.lua([[require("duet").send("/copy"); require("duet").send("/copy")]])
   eq(e.wait_for_prompts(child, 2), { "/copy", "/copy" })
   eq(e.record(child), sent("/copy") .. sent("/copy"))
@@ -139,7 +131,7 @@ for _, where in ipairs({ "above", "below" }) do
   T["a slash command, the menu " .. where .. " the box"] = set
 
   set["is submitted while the menu is open"] = function()
-    open(child)
+    e.open_claude(child)
     e.cmd(child, "Duet send /copy")
     eq(e.wait_for_prompts(child, 1), { "/copy" })
     -- The menu's selected row was drawn, on its side of the box, before the command went in.
@@ -234,7 +226,7 @@ T["a question asked after a prompt"] = ask
 
 ask["holds the next send until it is answered"] = function()
   local child = ask_child
-  open(child)
+  e.open_claude(child)
   child.lua([[
     _G.done = {}
     local duet = require("duet")
@@ -275,7 +267,7 @@ T["a multi-line paste"] = paste
 
 paste["is submitted once its summary shows"] = function()
   local child = paste_child
-  open(child)
+  e.open_claude(child)
   child.lua([[require("duet").send("a\nb\nc\nd")]])
   eq(e.wait_for_prompts(child, 1), { "a\nb\nc\nd" })
   -- The summary was drawn before the prompt went in, and duet's Enter came after it: none
@@ -290,7 +282,7 @@ end
 -- A paste of three lines is shown as it is, over three rows of the box.
 paste["of three lines is submitted once it shows"] = function()
   local child = paste_child
-  open(child)
+  e.open_claude(child)
   child.lua([[require("duet").send("a\nb\nc")]])
   eq(e.wait_for_prompts(child, 1), { "a\nb\nc" })
   eq(count(child, "enter dropped"), 0)
@@ -305,7 +297,7 @@ for _, layout in ipairs(LAYOUTS) do
   T["after a resize, layout " .. layout[1]] = set
   set["the agent stays ready"] = function()
     local child = set_child
-    open(child)
+    e.open_claude(child)
     e.cmd(child, "Duet send one")
     eq(e.wait_for_prompts(child, 1), { "one" })
     -- Resize the terminal's window as a user does: a split along its free side (the right
@@ -381,7 +373,7 @@ T["an input taller than the box"] = tall
 
 tall["takes a send at its end"] = function()
   local child = tall_child
-  open(child)
+  e.open_claude(child)
   focus_terminal(child)
   for i = 1, 30 do
     e.type(child, ("line %d\\<CR>"):format(i))
@@ -409,7 +401,7 @@ T["on a short split"] = short
 
 short["two sends back to back arrive as two prompts"] = function()
   local child = short_child
-  open(child)
+  e.open_claude(child)
   e.cmd(child, "Duet send one")
   eq(e.wait_for_prompts(child, 1), { "one" })
   local size = child.lua([[
