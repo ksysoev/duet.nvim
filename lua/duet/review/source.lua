@@ -1,0 +1,762 @@
+---@brief Diff sources: a review spec (revdiff's scopes) turned into the changed files of a git
+--- repository and their old and new contents. Pure git plumbing, no UI.
+---
+--- Modes, by the spec's fields:
+---   {}                      HEAD vs worktree (staged and unstaged changes)
+---   { staged = true }       HEAD vs index
+---   { base = "B" }          B vs worktree
+---   { base = "A", against = "B" } or { base = "A..B" }   A vs B
+---   { base = "A...B" }      merge-base of A and B vs B
+--- `base = "default"` is origin/HEAD, else main, else master. Every git call runs through
+--- |vim.system()| with a callback, and every callback of this module runs on the main loop on a
+--- later turn. `M.wait()` is a synchronous wrapper for tests.
+---
+--- ```lua
+--- require("duet.review.source").resolve({ base = "main...HEAD" }, function(src, err)
+---   src:files(function(files, err) end)
+--- end)
+--- ```
+
+local M = {}
+
+---@class duet.review.Spec
+---@field cwd? string directory inside the repository (default: the current directory)
+---@field base? string ref, `"A..B"`, `"A...B"`, or `"default"` (origin/HEAD, then main, then master)
+---@field against? string second ref, with `base`
+---@field staged? boolean the index instead of the worktree
+---@field untracked? boolean include untracked files (only when the new side is the worktree)
+---@field files? string[] only these paths (exact, or a suffix after a `/`)
+---@field include? string[] only paths under these (a path or a directory prefix)
+---@field exclude? string[] leave out paths under these (after `include`)
+
+---@class duet.review.File
+---@field path string repo-relative path (the new path of a rename)
+---@field old_path? string the old path, renames only
+---@field status "A"|"M"|"D"|"R"
+---@field added integer lines added (0 for a binary file)
+---@field removed integer lines removed (0 for a binary file)
+---@field binary? true
+---@field untracked? true
+
+---@class duet.review.Commit
+---@field hash string abbreviated hash
+---@field subject string
+
+---@class duet.review.Description
+---@field label string e.g. `"main...HEAD (3 commits)"`
+---@field commits duet.review.Commit[] the commits in range, newest first
+---@field truncated? true more than `MAX_COMMITS` commits: the list stops there
+
+---@class duet.review.Side
+---@field kind "rev"|"index"|"worktree"
+---@field rev? string commit or tree hash, for kind `"rev"`
+
+---@class duet.review.Source
+---@field root string repository root
+---@field mode "uncommitted"|"staged"|"base"|"range"
+---@field old duet.review.Side always kind `"rev"`
+---@field new duet.review.Side
+---@field head? string HEAD's commit, nil when HEAD is unborn
+---@field base? string the base ref as given (`"default"` resolved to its name), for labels
+---@field against? string the second ref as given, for labels
+---@field symmetric boolean `A...B`: `old` is their merge base
+---@field untracked boolean untracked files are listed
+---@field filter { files?: string[], include?: string[], exclude?: string[] }
+local Source = {}
+Source.__index = Source
+
+local MAX_COMMITS = 500
+-- Git reads this much of a file to tell a binary one (a NUL in it).
+local BINARY_PROBE = 8000
+
+-- Asynchronous steps written in order: `async(body, cb)` runs `body` in a coroutine, and
+-- `await(start)` inside it calls `start(resume)` and yields until `resume(...)` runs, giving
+-- its values. `cb` gets body's return values. Every `start` here calls back on a later turn,
+-- never inside the call, and `body` starts on a later turn too, so `cb` never runs inside the
+-- call that started it.
+
+---@param body fun(): any, any
+---@param cb fun(value: any, err: any)
+local function async(body, cb)
+  local co = coroutine.create(body)
+  local function step(...)
+    local ok, a, b = coroutine.resume(co, ...)
+    if not ok then
+      error(debug.traceback(co, a), 0)
+    end
+    if coroutine.status(co) == "dead" then
+      cb(a, b)
+    else
+      a(step)
+    end
+  end
+  vim.schedule(step)
+end
+
+---@param start fun(resume: fun(...))
+local function await(start)
+  return coroutine.yield(start)
+end
+
+---@param text? string
+---@return string
+local function first_line(text)
+  local line = vim.trim(vim.split(text or "", "\n", { plain = true })[1] or "")
+  return line ~= "" and line or "failed"
+end
+
+---Run git in `root`; `cb(stdout, nil)` or `cb(nil, err)` on the main loop.
+---@param root string
+---@param args string[]
+---@param opts? { stdin?: string, index?: string }
+---@param cb fun(stdout: string|nil, err: string|nil)
+local function git(root, args, opts, cb)
+  opts = opts or {}
+  local cmd = { "git", "-c", "core.quotepath=off" }
+  vim.list_extend(cmd, args)
+  local env = { GIT_LITERAL_PATHSPECS = "1", GIT_OPTIONAL_LOCKS = "0", GIT_INDEX_FILE = opts.index }
+  local ok, err = pcall(vim.system, cmd, { cwd = root, env = env, text = false, stdin = opts.stdin }, function(res)
+    vim.schedule(function()
+      if res.code ~= 0 then
+        cb(nil, ("source: git %s: %s"):format(args[1], first_line(res.stderr)))
+      else
+        cb(res.stdout or "", nil)
+      end
+    end)
+  end)
+  if not ok then
+    vim.schedule(function()
+      cb(nil, "source: git: " .. tostring(err))
+    end)
+  end
+end
+
+---`git()` inside `async`: returns stdout, or nil and the error.
+---@param root string
+---@param args string[]
+---@param opts? { stdin?: string, index?: string }
+---@return string|nil stdout
+---@return string|nil err
+local function run_git(root, args, opts)
+  return await(function(resume)
+    git(root, args, opts, resume)
+  end)
+end
+
+---A libuv fs call inside `async`: returns its result, or nil and the error.
+---@param name string e.g. "fs_lstat"
+---@return any result
+---@return string|nil err
+local function fs(name, ...)
+  local args = vim.F.pack_len(...)
+  return await(function(resume)
+    args.n = args.n + 1
+    args[args.n] = vim.schedule_wrap(function(err, result)
+      resume(result, err)
+    end)
+    vim.uv[name](vim.F.unpack_len(args))
+  end)
+end
+
+---Run `tasks` at once; `cb(results)` when all are done, or `cb(nil, err)` on the first error.
+---@param tasks fun(done: fun(value: any, err: string|nil))[]
+---@param cb fun(results: any[]|nil, err: string|nil)
+local function all(tasks, cb)
+  local results, left, failed = {}, #tasks, false
+  for i, task in ipairs(tasks) do
+    task(function(value, err)
+      if failed then
+        return
+      end
+      if err then
+        failed = true
+        return cb(nil, err)
+      end
+      results[i] = value
+      left = left - 1
+      if left == 0 then
+        cb(results)
+      end
+    end)
+  end
+end
+
+---@param text string
+---@return string[]
+local function split_nul(text)
+  local parts = vim.split(text, "\0", { plain = true })
+  if parts[#parts] == "" then
+    parts[#parts] = nil
+  end
+  return parts
+end
+
+---The commit `ref` names, or nil and `"source: invalid ref '<ref>'"`.
+---@param root string
+---@param ref string
+---@return string|nil hash
+---@return string|nil err
+local function verify(root, ref)
+  local invalid = ("source: invalid ref '%s'"):format(ref)
+  if ref == "" or ref:sub(1, 1) == "-" then
+    return nil, invalid
+  end
+  local out = run_git(root, { "rev-parse", "--verify", "--quiet", ref .. "^{commit}" })
+  if not out then
+    return nil, invalid
+  end
+  return vim.trim(out)
+end
+
+---The default branch: origin/HEAD's target, else main, else master.
+---@param root string
+---@return string|nil name
+---@return string|nil err
+local function default_branch(root)
+  local candidates = {}
+  local origin = run_git(root, { "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD" })
+  if origin and vim.trim(origin) ~= "" then
+    candidates[#candidates + 1] = vim.trim(origin)
+  end
+  vim.list_extend(candidates, { "main", "master" })
+  for _, name in ipairs(candidates) do
+    if verify(root, name) then
+      return name
+    end
+  end
+  return nil, "source: no default branch (origin/HEAD, main, master)"
+end
+
+---@param value any
+---@return boolean
+local function is_string_list(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  for _, item in pairs(value) do
+    if type(item) ~= "string" then
+      return false
+    end
+  end
+  return vim.islist(value)
+end
+
+---@param spec duet.review.Spec
+---@return string|nil err
+local function validate(spec)
+  if type(spec) ~= "table" then
+    return "source: spec must be a table"
+  end
+  for _, key in ipairs({ "cwd", "base", "against" }) do
+    if spec[key] ~= nil and type(spec[key]) ~= "string" then
+      return ("source: %s must be a string"):format(key)
+    end
+  end
+  for _, key in ipairs({ "staged", "untracked" }) do
+    if spec[key] ~= nil and type(spec[key]) ~= "boolean" then
+      return ("source: %s must be a boolean"):format(key)
+    end
+  end
+  for _, key in ipairs({ "files", "include", "exclude" }) do
+    if spec[key] ~= nil and not is_string_list(spec[key]) then
+      return ("source: %s must be a list of strings"):format(key)
+    end
+  end
+  if spec.include and spec.files then
+    return "source: include cannot be used with files"
+  end
+  if spec.against and not spec.base then
+    return "source: against needs base"
+  end
+end
+
+---Split the base into its refs: `a`, then `b` for two refs, and whether it is `A...B`.
+---@param spec duet.review.Spec
+---@return { a?: string, b?: string, symmetric: boolean }|nil refs
+---@return string|nil err
+local function parse_refs(spec)
+  local base = spec.base
+  if not base then
+    return { symmetric = false }
+  end
+  for _, sep in ipairs({ "...", ".." }) do
+    local at = base:find(sep, 1, true)
+    if at then
+      if spec.against then
+        return nil, ("source: against cannot be used with a range '%s'"):format(base)
+      end
+      local a, b = base:sub(1, at - 1), base:sub(at + #sep)
+      return { a = a ~= "" and a or "HEAD", b = b ~= "" and b or "HEAD", symmetric = sep == "..." }
+    end
+  end
+  return { a = base, b = spec.against, symmetric = false }
+end
+
+---The empty tree's hash (sha1 or sha256, as the repository uses).
+---@param root string
+---@return string|nil hash
+---@return string|nil err
+local function empty_tree(root)
+  local out, err = run_git(root, { "hash-object", "-t", "tree", "--stdin" }, { stdin = "" })
+  return out and vim.trim(out), err
+end
+
+---Resolve `spec` into a source; `cb(source)` or `cb(nil, err)`, on the main loop.
+---@param spec duet.review.Spec
+---@param cb fun(source: duet.review.Source|nil, err: string|nil)
+function M.resolve(spec, cb)
+  async(function()
+    local err = validate(spec)
+    if err then
+      return nil, err
+    end
+    local cwd = spec.cwd or vim.fn.getcwd()
+    local not_repo = "source: not a git repository: " .. cwd
+    if vim.fn.isdirectory(cwd) ~= 1 then
+      return nil, not_repo
+    end
+    local top = run_git(cwd, { "rev-parse", "--show-toplevel" })
+    if not top or vim.trim(top) == "" then
+      return nil, not_repo
+    end
+    local root = vim.trim(top)
+
+    local refs
+    refs, err = parse_refs(spec)
+    if not refs then
+      return nil, err
+    end
+    if spec.staged and refs.b then
+      return nil, "source: staged cannot be used with two refs"
+    end
+    if refs.a == "default" and not refs.b then
+      refs.a, err = default_branch(root)
+      if not refs.a then
+        return nil, err
+      end
+    end
+
+    local self = setmetatable({
+      root = root,
+      symmetric = refs.symmetric,
+      untracked = false,
+      filter = { files = spec.files, include = spec.include, exclude = spec.exclude },
+    }, Source)
+    self.head = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
+    self.head = self.head and vim.trim(self.head) or nil
+
+    if not refs.a then
+      self.mode = spec.staged and "staged" or "uncommitted"
+      local old = self.head
+      if not old then
+        old, err = empty_tree(root)
+        if not old then
+          return nil, err
+        end
+      end
+      self.old = { kind = "rev", rev = old }
+    else
+      local a, b
+      a, err = verify(root, refs.a)
+      if not a then
+        return nil, err
+      end
+      self.base = refs.a
+      if refs.b then
+        b, err = verify(root, refs.b)
+        if not b then
+          return nil, err
+        end
+        self.against = refs.b
+        self.mode = "range"
+        self.new = { kind = "rev", rev = b }
+        if refs.symmetric then
+          local mb = run_git(root, { "merge-base", a, b })
+          if not mb then
+            return nil, ("source: no merge base for '%s...%s'"):format(refs.a, refs.b)
+          end
+          a = vim.trim(mb)
+        end
+      else
+        self.mode = spec.staged and "staged" or "base"
+      end
+      self.old = { kind = "rev", rev = a }
+    end
+    if not self.new then
+      self.new = spec.staged and { kind = "index" } or { kind = "worktree" }
+    end
+    self.untracked = spec.untracked == true and self.new.kind == "worktree"
+    return self
+  end, cb)
+end
+
+---The revisions `git diff` compares.
+---@return string[]
+function Source:diff_revs()
+  if self.new.kind == "rev" then
+    return { self.old.rev, self.new.rev }
+  elseif self.new.kind == "index" then
+    return { "--cached", self.old.rev }
+  end
+  return { self.old.rev }
+end
+
+---Parse `git diff --name-status -z`.
+---@param out string
+---@return duet.review.File[]
+local function parse_name_status(out)
+  local files, parts, i = {}, split_nul(out), 1
+  while i <= #parts do
+    local letter = parts[i]:sub(1, 1)
+    if letter == "R" or letter == "C" then
+      local old, new = parts[i + 1], parts[i + 2]
+      if letter == "R" then
+        files[#files + 1] = { path = new, old_path = old, status = "R", added = 0, removed = 0 }
+      else
+        files[#files + 1] = { path = new, status = "A", added = 0, removed = 0 }
+      end
+      i = i + 3
+    else
+      local status = (letter == "A" or letter == "D") and letter or "M"
+      files[#files + 1] = { path = parts[i + 1], status = status, added = 0, removed = 0 }
+      i = i + 2
+    end
+  end
+  return files
+end
+
+---Parse `git diff --numstat -z` into counts by new path.
+---@param out string
+---@return table<string, { added: integer, removed: integer, binary: boolean }>
+local function parse_numstat(out)
+  local counts, parts, i = {}, split_nul(out), 1
+  while i <= #parts do
+    local added, removed, path = parts[i]:match("^(%S+)\t(%S+)\t(.*)$")
+    i = i + 1
+    if added and path == "" then
+      path = parts[i + 1]
+      i = i + 2
+    end
+    if added and path then
+      local binary = added == "-"
+      counts[path] = {
+        added = tonumber(added) or 0,
+        removed = tonumber(removed) or 0,
+        binary = binary,
+      }
+    end
+  end
+  return counts
+end
+
+---@param path string
+---@return string
+local function clean(path)
+  path = path:gsub("^%./", "")
+  return (path:gsub("/+$", ""))
+end
+
+---@param path string
+---@param prefix string
+---@return boolean
+local function under(path, prefix)
+  prefix = clean(prefix)
+  return path == prefix or path:sub(1, #prefix + 1) == prefix .. "/"
+end
+
+---@param filter { files?: string[], include?: string[], exclude?: string[] }
+---@param path string
+---@return boolean
+local function wanted(filter, path)
+  if filter.files then
+    local found = false
+    for _, pattern in ipairs(filter.files) do
+      pattern = clean(pattern)
+      if path == pattern or vim.endswith(path, "/" .. pattern) then
+        found = true
+        break
+      end
+    end
+    if not found then
+      return false
+    end
+  end
+  if filter.include then
+    local found = false
+    for _, prefix in ipairs(filter.include) do
+      if under(path, prefix) then
+        found = true
+        break
+      end
+    end
+    if not found then
+      return false
+    end
+  end
+  for _, prefix in ipairs(filter.exclude or {}) do
+    if under(path, prefix) then
+      return false
+    end
+  end
+  return true
+end
+
+---A copy of the index with the untracked `paths` added as intent-to-add, so a diff against it
+---lists them as added files. The real index is not touched.
+---@param root string
+---@param paths string[]
+---@return string|nil index path of the temporary index
+---@return string|nil err
+local function untracked_index(root, paths)
+  local real, err = run_git(root, { "rev-parse", "--git-path", "index" })
+  if not real then
+    return nil, err
+  end
+  real = vim.trim(real)
+  if not vim.startswith(real, "/") then
+    real = vim.fs.joinpath(root, real)
+  end
+  local tmp = vim.fn.tempname()
+  if fs("fs_stat", real) then
+    local ok
+    ok, err = fs("fs_copyfile", real, tmp, 0)
+    if not ok then
+      return nil, ("source: copy the index: %s"):format(err)
+    end
+  end
+  local stdin = table.concat(paths, "\0") .. "\0"
+  local added
+  added, err = run_git(
+    root,
+    { "add", "--intent-to-add", "--pathspec-from-file=-", "--pathspec-file-nul" },
+    { stdin = stdin, index = tmp }
+  )
+  if not added then
+    fs("fs_unlink", tmp)
+    return nil, err
+  end
+  return tmp
+end
+
+---The changed files, sorted by path; `cb(files)` or `cb(nil, err)`, on the main loop.
+---@param cb fun(files: duet.review.File[]|nil, err: string|nil)
+function Source:files(cb)
+  async(function()
+    local index, untracked = nil, {}
+    if self.untracked then
+      local out, err = run_git(self.root, { "ls-files", "--others", "--exclude-standard", "-z" })
+      if not out then
+        return nil, err
+      end
+      local paths = split_nul(out)
+      for _, path in ipairs(paths) do
+        untracked[path] = true
+      end
+      if #paths > 0 then
+        index, err = untracked_index(self.root, paths)
+        if not index then
+          return nil, err
+        end
+      end
+    end
+
+    local diff = { "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "-M", "-z" }
+    local function task(format)
+      local args = vim.list_extend(vim.list_extend(vim.list_extend({}, diff), { format }), self:diff_revs())
+      args[#args + 1] = "--"
+      return function(done)
+        git(self.root, args, { index = index }, done)
+      end
+    end
+    local results, err = await(function(resume)
+      all({ task("--name-status"), task("--numstat") }, resume)
+    end)
+    if index then
+      fs("fs_unlink", index)
+    end
+    if not results then
+      return nil, err
+    end
+
+    local counts = parse_numstat(results[2])
+    local files = {}
+    for _, file in ipairs(parse_name_status(results[1])) do
+      if wanted(self.filter, file.path) then
+        local count = counts[file.path]
+        if count then
+          file.added, file.removed = count.added, count.removed
+          file.binary = count.binary or nil
+        end
+        file.untracked = untracked[file.path] or nil
+        files[#files + 1] = file
+      end
+    end
+    table.sort(files, function(x, y)
+      return x.path < y.path
+    end)
+    return files
+  end, cb)
+end
+
+---Lines of `content`; `{}` for a binary one (and `file.binary` set).
+---@param file duet.review.File
+---@param content string
+---@return string[]
+local function to_lines(file, content)
+  if content:sub(1, BINARY_PROBE):find("\0", 1, true) then
+    file.binary = true
+    return {}
+  end
+  if content == "" then
+    return {}
+  end
+  local lines = vim.split(content, "\n", { plain = true })
+  if lines[#lines] == "" then
+    lines[#lines] = nil
+  end
+  return lines
+end
+
+---@param root string
+---@param object string e.g. "<rev>:<path>" or ":<path>"
+---@return string|nil content
+---@return string|nil err
+local function blob(root, object)
+  return run_git(root, { "cat-file", "blob", object })
+end
+
+---A worktree file as git stores it: a symlink's target, else the file's bytes.
+---@param path string
+---@return string|nil content
+---@return string|nil err
+local function read_worktree(path)
+  local stat, err = fs("fs_lstat", path)
+  if not stat then
+    return nil, err
+  end
+  if stat.type == "link" then
+    return fs("fs_readlink", path)
+  end
+  local fd
+  fd, err = fs("fs_open", path, "r", 438)
+  if not fd then
+    return nil, err
+  end
+  local data
+  data, err = fs("fs_read", fd, stat.size, 0)
+  fs("fs_close", fd)
+  return data, err
+end
+
+---The file's lines on the old side; `{}` for an added or binary file.
+---@param file duet.review.File
+---@param cb fun(lines: string[]|nil, err: string|nil)
+function Source:old_lines(file, cb)
+  async(function()
+    if file.status == "A" or file.binary then
+      return {}
+    end
+    local content, err = blob(self.root, self.old.rev .. ":" .. (file.old_path or file.path))
+    if not content then
+      return nil, err
+    end
+    return to_lines(file, content)
+  end, cb)
+end
+
+---The file's lines on the new side; `{}` for a deleted or binary file.
+---@param file duet.review.File
+---@param cb fun(lines: string[]|nil, err: string|nil)
+function Source:new_lines(file, cb)
+  async(function()
+    if file.status == "D" or file.binary then
+      return {}
+    end
+    local content, err
+    if self.new.kind == "rev" then
+      content, err = blob(self.root, self.new.rev .. ":" .. file.path)
+    elseif self.new.kind == "index" then
+      content, err = blob(self.root, ":" .. file.path)
+    else
+      content, err = read_worktree(vim.fs.joinpath(self.root, file.path))
+      if not content then
+        err = ("source: read %s: %s"):format(file.path, err)
+      end
+    end
+    if not content then
+      return nil, err
+    end
+    return to_lines(file, content)
+  end, cb)
+end
+
+---@param n integer
+---@param truncated? true
+---@return string
+local function count_label(n, truncated)
+  return ("%d%s commit%s"):format(n, truncated and "+" or "", n == 1 and "" or "s")
+end
+
+---A label for the review and the commits in range; `cb(description)` or `cb(nil, err)`.
+---@param cb fun(description: duet.review.Description|nil, err: string|nil)
+function Source:describe(cb)
+  async(function()
+    local range, label
+    if self.mode == "uncommitted" then
+      return { label = "uncommitted changes", commits = {} }
+    elseif self.mode == "staged" and not self.base then
+      return { label = "staged changes", commits = {} }
+    elseif self.mode == "range" then
+      label = self.base .. (self.symmetric and "..." or "..") .. self.against
+      range = self.old.rev .. ".." .. self.new.rev
+    else
+      label = ("%s vs %s"):format(self.base, self.mode == "staged" and "index" or "worktree")
+      range = self.head and (self.old.rev .. ".." .. self.head)
+    end
+
+    local commits, truncated = {}, nil
+    if range then
+      local out, err =
+        run_git(self.root, { "log", "--no-color", "-z", "--format=%h%x1f%s", "-n", tostring(MAX_COMMITS + 1), range })
+      if not out then
+        return nil, err
+      end
+      for _, entry in ipairs(split_nul(out)) do
+        local hash, subject = entry:match("^([^\31]*)\31(.*)$")
+        if hash then
+          commits[#commits + 1] = { hash = vim.trim(hash), subject = subject }
+        end
+      end
+      if #commits > MAX_COMMITS then
+        commits[#commits] = nil
+        truncated = true
+      end
+    end
+    return {
+      label = ("%s (%s)"):format(label, count_label(#commits, truncated)),
+      commits = commits,
+      truncated = truncated,
+    }
+  end, cb)
+end
+
+---Wait for an asynchronous call (tests only): `start(cb)` is called with a callback, and the
+---values it gets are returned, or nil and `"source: timed out after N ms"`.
+---@param start fun(cb: fun(...))
+---@param timeout_ms? integer default 10000
+---@return any ...
+function M.wait(start, timeout_ms)
+  timeout_ms = timeout_ms or 10000
+  local result
+  start(function(...)
+    result = vim.F.pack_len(...)
+  end)
+  if not vim.wait(timeout_ms, function()
+    return result ~= nil
+  end, 10) then
+    return nil, ("source: timed out after %d ms"):format(timeout_ms)
+  end
+  return vim.F.unpack_len(result)
+end
+
+return M

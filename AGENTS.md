@@ -106,7 +106,7 @@ lua/duet/
   tools/request_review.lua -- planned (M3, #21): MCP tool request_review
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
   show.lua                 -- planned (M2, #15): scratch document buffers
-  review/source.lua        -- planned (M3, #16): git ranges → files and old/new contents (pure plumbing)
+  review/source.lua        -- git ranges → files and old/new contents (pure plumbing)
   review/store.lua         -- planned (M3, #17): annotation model and persistence
   review/format.lua        -- planned (M3, #17): revdiff format (format and parse)
   review/ui.lua            -- planned (M3, #18): review tab, file panel
