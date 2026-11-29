@@ -1131,6 +1131,32 @@ T["session"]["a stop in the command-line window leaves no terminal state in the 
   )
 end
 
+-- #121: a stop must not throw when the terminal is its tab's last window and that window
+-- can't be looked into for its alternate buffer. No real trigger was found (the command-line
+-- window and textlock both let nvim_win_call run), so it fails on purpose here.
+T["session"]["a stop whose last window can't be looked into still wipes the terminal"] = function()
+  fake("fake", CAT)
+  local info = child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("only")
+    local win = s:window()
+    local win_call = vim.api.nvim_win_call
+    vim.api.nvim_win_call = function() error("nvim_win_call failed") end
+    local ok, stopped, err = pcall(s.stop, s)
+    vim.api.nvim_win_call = win_call
+    return {
+      ok = ok,
+      stopped = stopped,
+      err = err,
+      valid = vim.api.nvim_buf_is_valid(s.buf),
+      shown = vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) ~= s.buf,
+      list = #T.list(),
+    }
+  ]])
+  eq(info, { ok = true, stopped = true, valid = false, shown = true, list = 0 })
+end
+
 T["session"]["a restart whose old buffer can't be wiped yet warns and wipes it later"] = function()
   fake("fake", CAT)
   -- Wiping the old buffer fails on purpose, as from the command-line window (E11), where

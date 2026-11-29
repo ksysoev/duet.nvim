@@ -203,10 +203,10 @@ local function close_window(win, buf)
   if not is_last_window(win) then
     return pcall(vim.api.nvim_win_close, win, false)
   end
-  local alt = vim.api.nvim_win_call(win, function()
+  local looked, alt = pcall(vim.api.nvim_win_call, win, function()
     return vim.fn.bufnr("#")
   end)
-  if alt <= 0 or alt == buf or not vim.bo[alt].buflisted then
+  if not looked or alt <= 0 or alt == buf or not vim.bo[alt].buflisted then
     alt = empty_buffer(buf)
   end
   -- A buffer put in a window takes over the local values of the one it replaces, unless it
