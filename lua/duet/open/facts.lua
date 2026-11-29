@@ -40,9 +40,10 @@ function M.target(abs)
   return { path = abs, file_id = file_id(abs) }
 end
 
+---What the planner knows of `win`, a window in the current tab.
 ---@param win integer
 ---@return duet.open.WinFacts
-local function window_facts(win)
+function M.window(win)
   local util = require("duet.util")
   local terminal = require("duet.terminal")
   local buf = vim.api.nvim_win_get_buf(win)
@@ -75,7 +76,7 @@ function M.snapshot(from)
   local current = vim.api.nvim_get_current_win()
   local wins = {}
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    table.insert(wins, window_facts(win))
+    table.insert(wins, M.window(win))
   end
   local nr = vim.fn.winnr("#")
   local from_win

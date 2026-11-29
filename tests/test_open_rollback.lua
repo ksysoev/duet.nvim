@@ -308,4 +308,63 @@ T["what an autocommand did meanwhile"]["keeps another window's buffer it changed
   eq(child.lua_get("vim.api.nvim_win_get_buf(_G.other) == _G.other_buf"), true)
 end
 
+T["what an autocommand did meanwhile"]["keeps a sidebar it opened during a code window's attempt"] = function()
+  -- Before the failing write: it ends the autocommands.
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        -- A sidebar (a file tree, the quickfix list), not entered.
+        _G.sidebar = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, { split = "left", win = -1 })
+      end,
+    })
+    _G.unwritable("b.lua")
+  ]])
+  -- `:edit` keeps b.lua, then the file opens in a split.
+  eq(child.lua_get("_G.open() ~= vim.NIL"), true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.sidebar)"), true)
+end
+
+T["what an autocommand did meanwhile"]["keeps an empty buffer it made before a split failed"] = function()
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        _G.made = vim.api.nvim_create_buf(false, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+    vim.api.nvim_create_autocmd("WinNew", { callback = function() error("no split") end })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"):find("no split", 1, true) ~= nil, true)
+  eq(child.lua_get("vim.api.nvim_buf_is_valid(_G.made)"), true)
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
+end
+
+T["what an autocommand did meanwhile"]["skips a code window it closed"] = function()
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_win_close(_G.second, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+    local first = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vsplit")
+    _G.unwritable("c.lua")
+    _G.second = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(first)
+  ]])
+  -- The next window planned is gone: the file opens in a split.
+  local win = child.lua_get("_G.open()")
+  eq(win ~= vim.NIL, true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.second)"), false)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+end
+
 return T

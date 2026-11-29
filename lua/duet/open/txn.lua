@@ -85,14 +85,18 @@ end
 ---@field win? integer the window the attempt opened the file in, to show its buffer again
 ---with its context mark and alternate file; nil for a split, which is closed, and for a
 ---code window where `:edit` failed after leaving its buffer, which keeps what it shows
+---@field split? integer the split the attempt made, which is closed
 ---@field made? integer[] the buffers the attempt made, e.g. the empty one of its split
----@field split_failed? boolean the split failed: it may have made an empty buffer it does
----not show
+---@field split_failed? boolean the split failed: it may have left a window (and an empty
+---buffer it does not show), which go
+---@field last_buf? integer with `split_failed`: the highest buffer number before the split
+---command; only a buffer above it can be its empty one
 
----Put the tab back as it was captured: the split an attempt opened is closed, the window
----it used (`opts.win`) shows its buffer again with its context mark and alternate file,
----and the buffers the attempt left go. Other windows, and floats an autocommand opened
----(e.g. a notification), are left alone. Entering a window runs autocommands, which may fail too:
+---Put the tab back as it was captured: the split an attempt made (`opts.split`, or after
+---a failed split the windows that appeared) is closed, the window it used (`opts.win`)
+---shows its buffer again with its context mark and alternate file, and the buffers the
+---attempt left go. Other windows, those an autocommand opened (a sidebar, a notification)
+---included, are left alone. Entering a window runs autocommands, which may fail too:
 ---every step is protected, so open() still returns its error rather than raising one.
 ---@param opts? duet.open.RollbackOpts
 function Txn:rollback(opts)
@@ -106,9 +110,9 @@ function Txn:rollback(opts)
     touched[b] = true
   end
   if opts.split_failed then
-    -- The split's empty buffer, which it may not show.
+    -- The split's empty buffer, which it may not show. Buffer numbers only grow.
     for _, b in ipairs(vim.api.nvim_list_bufs()) do
-      if self.bufs[b] == nil and is_blank(b) then
+      if b > (opts.last_buf or 0) and self.bufs[b] == nil and is_blank(b) then
         touched[b] = true
       end
     end
@@ -122,14 +126,23 @@ function Txn:rollback(opts)
   if not self.wins[vim.api.nvim_get_current_win()] and vim.api.nvim_win_is_valid(cur) then
     pcall(vim.api.nvim_set_current_win, cur)
   end
-  -- A split may have been left unentered (WinLeave failed), or still showing the buffer it
-  -- was split from (BufLeave failed) while its empty one is not shown: it is found by
-  -- being new. A new float is a plugin's (a notification, a progress window), not the
-  -- split's.
-  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if not self.wins[win] and not util.is_float(win) then
-      touched[vim.api.nvim_win_get_buf(win)] = true
-      pcall(vim.api.nvim_win_close, win, true)
+  local close = {}
+  if opts.split then
+    table.insert(close, opts.split)
+  elseif opts.split_failed then
+    -- A failed split may have been left unentered (WinLeave failed), or still showing the
+    -- buffer it was split from (BufLeave failed) while its empty one is not shown: it is
+    -- found by being new. A new float is a plugin's (a notification), not the split's.
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if not self.wins[w] and not util.is_float(w) then
+        table.insert(close, w)
+      end
+    end
+  end
+  for _, w in ipairs(close) do
+    if vim.api.nvim_win_is_valid(w) then
+      touched[vim.api.nvim_win_get_buf(w)] = true
+      pcall(vim.api.nvim_win_close, w, true)
     end
   end
   local win = opts.win

@@ -126,6 +126,16 @@ function M.is_replaceable(facts, filetypes)
     and vim.tbl_contains(filetypes, facts.filetype)
 end
 
+---Whether the file may open in a code window: one that shows it, or else one that does not
+---set 'winfixbuf' and whose buffer `:edit` may leave (see can_leave()).
+---@param facts duet.open.WinFacts
+---@param target duet.open.Target
+---@param options { hidden: boolean, autowriteall: boolean, write: boolean }
+---@return boolean
+function M.accepts(facts, target, options)
+  return facts.code and (M.shows(facts, target) or (not facts.winfixbuf and M.can_leave(facts, options)))
+end
+
 ---The code windows the file may open in, in util.code_window() order: the current window
 ---when it shows code (even a float), then the previous window, then the tab's windows,
 ---neither floating. A code window is skipped unless it already shows the file when
@@ -141,10 +151,8 @@ local function code_windows(snap, target)
       return
     end
     seen[facts.win] = true
-    if M.shows(facts, target) then
-      table.insert(list, { kind = "shows", win = facts.win })
-    elseif not facts.winfixbuf and M.can_leave(facts, snap.options) then
-      table.insert(list, { kind = "code", win = facts.win })
+    if M.accepts(facts, target, snap.options) then
+      table.insert(list, { kind = M.shows(facts, target) and "shows" or "code", win = facts.win })
     end
   end
   consider(facts_of(snap, snap.current), true)

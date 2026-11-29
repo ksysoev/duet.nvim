@@ -350,6 +350,33 @@ for _, case in ipairs(leave_cases) do
   end
 end
 
+T["accepts()"] = MiniTest.new_set()
+
+local accepts_cases = {
+  { name = "a code window", facts = {}, want = true },
+  { name = "not a window that shows no code", facts = { code = false }, want = false },
+  { name = "#52 not one that sets 'winfixbuf'", facts = { winfixbuf = true }, want = false },
+  {
+    name = "#52 one that sets 'winfixbuf' and shows the file",
+    facts = { winfixbuf = true, path = "/p/a.lua" },
+    want = true,
+  },
+  { name = "#59 not a modified buffer under nohidden", facts = { modified = true }, options = NOHIDDEN, want = false },
+  {
+    name = "#59 a modified buffer under nohidden that shows the file",
+    facts = { modified = true, path = "/p/a.lua" },
+    options = NOHIDDEN,
+    want = true,
+  },
+}
+
+for _, case in ipairs(accepts_cases) do
+  T["accepts()"][case.name] = function()
+    local options = case.options or { hidden = true, autowriteall = false, write = true }
+    eq(plan.accepts(code(1, case.facts), TARGET, options), case.want)
+  end
+end
+
 T["shows()"] = MiniTest.new_set()
 
 local shows_cases = {

@@ -49,13 +49,14 @@ local function attempt(candidate, abs, jump)
   -- The window to put back: not a split, which the rollback closes.
   local undo = { win = candidate.kind ~= "split" and candidate.win or nil }
   if candidate.kind == "split" then
+    local last_buf = vim.fn.bufnr("$")
     win, err = make_split(candidate)
     if not win then
-      undo.split_failed = true
+      undo.split_failed, undo.last_buf = true, last_buf
       return nil, "failed", err, undo
     end
     -- A failed `:edit` may have named it, and a failed enter may not show it.
-    undo.made = { vim.api.nvim_win_get_buf(win) }
+    undo.split, undo.made = win, { vim.api.nvim_win_get_buf(win) }
   end
   -- Entering it runs autocommands (WinLeave of the window the request came from, when the
   -- split was made without entering the terminal), which may fail: the layout goes back.
@@ -80,6 +81,29 @@ local function attempt(candidate, abs, jump)
     undo.win = nil
   end
   return nil, outcome, err, undo
+end
+
+---Whether `candidate`'s window still does as plan.candidates() found it: in the tab, and
+---a code window that shows the file or that `:edit` may leave, or a start screen. A split
+---is checked when it is made.
+---@param candidate duet.open.Candidate
+---@param snap duet.open.Snapshot
+---@param target duet.open.Target
+---@return boolean
+local function usable(candidate, snap, target)
+  local win = candidate.win
+  if candidate.kind == "split" then
+    return true
+  end
+  if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_tabpage(win) ~= vim.api.nvim_get_current_tabpage() then
+    return false
+  end
+  local plan = require("duet.open.plan")
+  local facts = require("duet.open.facts").window(win)
+  if candidate.kind == "start" then
+    return plan.is_replaceable(facts, snap.replace_filetypes)
+  end
+  return plan.accepts(facts, target, snap.options)
 end
 
 ---Open `abs` in the first window plan.candidates() gives where it opens, which is then
@@ -117,16 +141,21 @@ local function open_in_window(abs, jump, from)
     snap = facts.snapshot()
   end
   local tx = require("duet.open.txn").begin(abs)
+  local target = facts.target(abs)
   local err
-  for _, candidate in ipairs(plan.candidates(snap, facts.target(abs))) do
-    local win, outcome, undo
-    win, outcome, err, undo = attempt(candidate, abs, jump)
-    if win then
-      return win, nil, tx.rolled_back
-    end
-    tx:rollback(undo)
-    if not ((candidate.kind == "code" or candidate.kind == "shows") and outcome == "kept") then
-      break
+  for _, candidate in ipairs(plan.candidates(snap, target)) do
+    -- Planned before the first attempt, whose autocommands may have closed or changed the
+    -- window since: then it is skipped.
+    if usable(candidate, snap, target) then
+      local win, outcome, undo
+      win, outcome, err, undo = attempt(candidate, abs, jump)
+      if win then
+        return win, nil, tx.rolled_back
+      end
+      tx:rollback(undo)
+      if not ((candidate.kind == "code" or candidate.kind == "shows") and outcome == "kept") then
+        break
+      end
     end
   end
   if hidden then
