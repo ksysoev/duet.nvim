@@ -1349,6 +1349,43 @@ end
 
 -- #121: a wipe left for later is tried once more: one that keeps failing (here on purpose)
 -- must not be tried again on every event.
+-- #121: a stop from an autocommand of the terminal's buffer can't wipe it (E937, which
+-- Neovim also gives the command that closed the window). The retry must not wait for
+-- SafeState, which never comes while the user types in Terminal mode.
+T["session"]["a stop from an autocommand of its buffer wipes it soon, in Terminal mode too"] = function()
+  fake("fake", CAT)
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("wincmd p")
+    vim.cmd("terminal cat") -- where the user types
+    vim.api.nvim_create_autocmd("BufWinLeave", {
+      buffer = s.buf,
+      once = true,
+      callback = function()
+        _G.stopped = { s:stop() }
+      end,
+    })
+  ]])
+  child.cmd("startinsert")
+  eq(mode_becomes("t"), "t")
+  local info = child.lua([[
+    local closed, close_err = pcall(vim.api.nvim_win_close, s:window(), true)
+    return {
+      closed = not closed and close_err:find("E937", 1, true) ~= nil,
+      ok = stopped[1] == nil,
+      err = type(stopped[2]) == "string" and stopped[2]:match("^terminal: cannot close fake's buffer") ~= nil,
+      var = vim.b[s.buf].duet_session == nil,
+    }
+  ]])
+  eq(info, { closed = true, ok = true, err = true, var = true })
+  -- Polled from here, so the child stays in its main loop, in Terminal mode.
+  local gone = vim.wait(h.timeout(2000), function()
+    return not child.lua_get("vim.api.nvim_buf_is_valid(s.buf)")
+  end, 20)
+  eq({ gone = gone, mode = child.api.nvim_get_mode().mode }, { gone = true, mode = "t" })
+end
+
 T["session"]["a wipe that fails again is not tried a third time"] = function()
   fake("fake", CAT)
   local info = child.lua([[

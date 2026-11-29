@@ -657,8 +657,9 @@ local function spawn(self, plan, win)
   return true
 end
 
----Wipe `buf`. When it can't be wiped now, e.g. from the command-line window (E11), try
----once more when the editor is back in its main loop and out of that window, closing its
+---Wipe `buf`. When it can't be wiped now, try once more: from the command-line window
+---(E11), once that is closed; otherwise (e.g. in an autocommand of the buffer, E937) on the
+---next turn of the main loop, which also comes in Terminal mode. The retry closes its
 ---windows first (see close_window). Never throws.
 ---@param buf integer
 ---@return boolean ok false if the buffer is still there for now
@@ -673,8 +674,26 @@ local function wipe(buf)
   end
   local log = require("duet.log")
   log.debug("terminal: cannot wipe buffer %d yet: %s", buf, err)
+  -- Once only: what still keeps it from being wiped would on every later try too.
+  local function retry()
+    if not vim.api.nvim_buf_is_valid(buf) then
+      return
+    end
+    -- As a stop does first: a window left to the wipe would keep the terminal's state.
+    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+      close_window(win, buf)
+    end
+    local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    if not wiped then
+      log.warn("terminal: cannot wipe buffer %d: %s", buf, retry_err)
+    end
+  end
+  if vim.fn.getcmdwintype() == "" then
+    vim.schedule(retry)
+    return false, err
+  end
   local id
-  id = vim.api.nvim_create_autocmd({ "SafeState", "CmdwinLeave" }, {
+  id = vim.api.nvim_create_autocmd("CmdwinLeave", {
     group = augroup,
     desc = "duet: wipe a terminal buffer that could not be wiped",
     callback = function()
@@ -683,19 +702,9 @@ local function wipe(buf)
         if not id or vim.fn.getcmdwintype() ~= "" then
           return
         end
-        -- Once only: what still keeps it from being wiped would on every later event too.
         pcall(vim.api.nvim_del_autocmd, id)
         id = nil
-        if vim.api.nvim_buf_is_valid(buf) then
-          -- As a stop does first: a window left to the wipe would keep the terminal's state.
-          for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-            close_window(win, buf)
-          end
-          local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
-          if not wiped then
-            log.warn("terminal: cannot wipe buffer %d: %s", buf, retry_err)
-          end
-        end
+        retry()
       end)
     end,
   })

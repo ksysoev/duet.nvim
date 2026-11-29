@@ -361,7 +361,8 @@ review ~
     Starts it if it is not running. If the old terminal buffer can't be
     wiped yet (e.g. from the command-line window), duet warns, takes its
     own keys (not yours) and `b:duet_session` off it, and wipes it once
-    you leave the command-line window (trying once). The same goes for
+    it can (trying once): once you leave the command-line window, or else
+    right after the command that stopped it. The same goes for
     `:Duet! close`, which then shows the error.
 
 :[range]Duet send {text}                                          *:Duet-send*
