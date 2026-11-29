@@ -82,7 +82,7 @@ end
 ---@class duet.links.Lookups what resolved_links() resolves with: one resolver, and memos
 ---of what it and the file check gave by row (see duet.links.FindOpts)
 ---@field resolve fun(path: string): string|nil
----@field memo fun(key: string): duet.links.Memo
+---@field memo fun(row: integer, key: string): duet.links.Memo
 
 ---Links that resolve in rows `first` to `last` of `buf`, including those that wrap into
 ---the range from the row above or out of it into the row below.
@@ -332,13 +332,13 @@ end
 -- Highlighting ---------------------------------------------------------------
 
 -- What highlight() looked up in each buffer while its root and git root stay the same: the
--- resolver, and by row text, the memos of the rows of the last pass (see
+-- resolver, and by buffer row and text, the memos of the rows of the last pass (see
 -- duet.links.FindOpts). Forgotten when the buffer is unloaded.
 ---@type table<integer, { cwd: string, git: string|false, resolve: fun(path: string): string|nil, rows: table<string, duet.links.Memo> }>
 local looked_up = {}
 
----The lookups for a highlight() pass over `buf`, shared by its windows: a row whose text
----the last pass saw too is not looked up again. Call `done` at the end of the pass, to keep
+---The lookups for a highlight() pass over `buf`, shared by its windows: a row with the text
+---the last pass saw in it is not looked up again. Call `done` at the end of the pass, to keep
 ---the rows of this pass only.
 ---@param buf integer
 ---@param cwd string
@@ -369,7 +369,9 @@ local function pass_lookups(buf, cwd)
   local seen = {}
   local lookups = {
     resolve = state.resolve,
-    memo = function(key)
+    -- By row and text: a new row with the text of another one is looked up afresh.
+    memo = function(row, text)
+      local key = row .. ":" .. text
       local memo = seen[key] or state.rows[key] or { paths = {}, files = {} }
       seen[key] = memo
       return memo
@@ -380,8 +382,8 @@ local function pass_lookups(buf, cwd)
   end
 end
 
----Underline the links that resolve in every window showing `buf`. A row whose text is
----the same as in the last pass keeps what was looked up for it then: a file created since
+---Underline the links that resolve in every window showing `buf`. A row with the same text
+---as in the last pass keeps what was looked up for it then: a file created since
 ---is underlined, and a file deleted since is no longer, once the row changes.
 ---@param buf integer
 function M.highlight(buf)

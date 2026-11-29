@@ -1541,6 +1541,34 @@ T["terminal"]["a second highlight pass looks up nothing for unchanged rows"] = f
   eq(got, { first = { true, 40 }, second = { stats = 0, marks = 40 }, changed = { true, 40 }, new = 2 })
 end
 
+-- #121: only an unchanged row keeps what was looked up for it: a new row with the text of
+-- another one names a file created since.
+T["terminal"]["a new row with the text of an old one is looked up afresh"] = function()
+  local got = child.lua([[
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root, "p")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see later.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local cwd = L.cwd
+    L.cwd = function() return root end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function rows()
+      L.highlight(buf)
+      return vim.tbl_map(function(mark) return mark[2] end, vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {}))
+    end
+    local before = rows()
+    vim.fn.writefile({ "x" }, root .. "/later.lua")
+    vim.api.nvim_buf_set_lines(buf, 1, 1, false, { "see later.lua:1" })
+    local after = rows()
+    L.cwd = cwd
+    vim.fn.delete(root, "rf")
+    return { before = before, after = after }
+  ]])
+  -- The first row is unchanged: it keeps what was looked up for it (see links.highlight).
+  eq(got, { before = {}, after = { 1 } })
+end
+
 -- #121: the git root is found again on each pass: a repo made after the rows were shown
 -- underlines the files in it that the rows name.
 T["terminal"]["a highlight pass finds a git root made since the last one"] = function()

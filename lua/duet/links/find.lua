@@ -15,9 +15,10 @@ local WRAP_SLACK = 1
 ---grep context lines (default: asks the filesystem)
 ---@field first? integer buffer row of `lines[1]` (default 1)
 ---@field width? integer the terminal's width in cells; without it, no lines are joined
----@field memo? fun(key: string): duet.links.Memo where to keep what `resolve` and `is_file`
----gave for the paths of a row, by the row's text (`key`; for a row joined with the next
----one, both texts with a newline between them). Without it, one memo serves the call.
+---@field memo? fun(row: integer, key: string): duet.links.Memo where to keep what `resolve`
+---and `is_file` gave for the paths of a row, by its buffer row and its text (`key`; for a
+---row joined with the next one, both texts with a newline between them). Without it, one
+---memo serves the call.
 
 ---@class duet.links.Memo what `resolve` and `is_file` gave, by path and by absolute path
 ---@field paths table<string, string|false>
@@ -80,8 +81,8 @@ function M.find(lines, opts)
   local shared = { paths = {}, files = {} }
   -- The memo in use: that of the row being parsed.
   local memo = shared
-  local function use(key)
-    memo = opts.memo and opts.memo(key) or shared
+  local function use(row, key)
+    memo = opts.memo and opts.memo(row, key) or shared
   end
   -- A path another row of this call looked up is not looked up again.
   local function resolve(path)
@@ -109,7 +110,7 @@ function M.find(lines, opts)
   local rows = {}
   for i, text in ipairs(lines) do
     rows[i] = {}
-    use(text)
+    use(first + i - 1, text)
     for _, link in ipairs(parse(text, parse_opts)) do
       link.abs = resolve(link.path)
       if link.abs then
@@ -127,7 +128,7 @@ function M.find(lines, opts)
     local indent, rest = trimmed[i + 1]:match("^(%s*)(.*)$")
     if rest ~= "" and may_wrap(head, opts.width) then
       local joined = head .. rest
-      use(lines[i] .. "\n" .. lines[i + 1])
+      use(first + i - 1, lines[i] .. "\n" .. lines[i + 1])
       for _, link in ipairs(parse(joined, parse_opts)) do
         local abs = link.s <= #head
           and link.e > #head
