@@ -71,7 +71,7 @@ lua/duet/
   terminal.lua             -- agent sessions (spawn, toggle, layouts)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
   send.lua                 -- bracketed paste, submit, readiness
-  context/init.lua         -- provider registry, capture(), render() of {name} placeholders
+  context/init.lua         -- provider registry, editor(), target(), capture(), render() of {name}
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
   context/prompts.lua      -- prompt templates and :Duet ask
   links.lua                -- path:line links in terminal output: lookup in buffers, open, follow, jump, highlight
