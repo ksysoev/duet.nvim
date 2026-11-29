@@ -1842,6 +1842,16 @@ T["mouse"]["a click kept for itself ends with its release, with or without Ctrl"
   eq(child.lua_get("vim.fn.maparg('<LeftRelease>', 't')"), "")
 end
 
+T["mouse"]["a click kept for itself is forgotten when its terminal is wiped before the release"] = function()
+  agent("printf 'nothing here\\n'")
+  terminal_mode()
+  click("nothing", nil, 2, "<C-LeftDrag>")
+  local kept = "require('duet.links.mouse')._kept_buffers()"
+  eq(child.lua_get(kept), { child.lua_get("s.buf") })
+  child.lua("assert(s:stop())")
+  eq(child.lua_get(kept), {})
+end
+
 T["mouse"]["a release mapped in terminal.keys keeps its action"] = function()
   agent("printf 'nothing here\\n'", { terminal = { keys = { ["<C-LeftRelease>"] = "hide" } } })
   terminal_mode()
