@@ -1995,6 +1995,55 @@ T["readiness"]["a timeout logs the adapter's last reason"] = function()
   )
 end
 
+T["readiness"]["stopping with a pending when_ready closes its timer and says why"] = MiniTest.new_set({
+  parametrize = { { "stop" }, { "restart" } },
+})
+
+T["readiness"]["stopping with a pending when_ready closes its timer and says why"]["%s"] = function(how)
+  ready_agent([[
+    return {
+      read_screen = function()
+        return { ready = false, reason = "dialog open" }
+      end,
+    }
+  ]])
+  local counts = child.lua(([[
+    -- The libuv timers among `timers` (all of them by default) that are open (not closing).
+    local function open_timers(timers)
+      local n = 0
+      vim.uv.walk(function(handle)
+        if handle:get_type() == "timer" and not handle:is_closing() and (not timers or timers[handle]) then
+          n = n + 1
+        end
+      end)
+      return n
+    end
+    local before = open_timers()
+    -- The timers when_ready starts.
+    local started = {}
+    local new_timer = vim.uv.new_timer
+    vim.uv.new_timer = function()
+      local timer = new_timer()
+      started[timer] = true
+      return timer
+    end
+    _G.result = nil
+    _G.poll = s:when_ready(60000, function(err, timed_out) _G.result = { err or false, timed_out or false } end)
+    vim.uv.new_timer = new_timer
+    local waiting = open_timers() - before
+    local pending = _G.poll:pending()
+    if %q == "stop" then
+      assert(s:stop())
+    else
+      assert(s:restart())
+    end
+    return { waiting, vim.tbl_count(started), open_timers(started), pending, _G.poll:pending(), _G.result == nil }
+  ]]):format(how))
+  eq(counts, { 1, 1, 0, true, false, true })
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(child.lua_get("_G.result"), { "terminal: screen was stopped", false })
+end
+
 T["hidden start"] = MiniTest.new_set()
 
 -- An agent that prints its terminal's size as "SIZE <rows> <cols>", then waits.

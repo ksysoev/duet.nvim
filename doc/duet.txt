@@ -829,7 +829,28 @@ session:poll({timeout_ms}, {check}, {cb} [, {opts}])
     After {timeout_ms} milliseconds, {cb} gets `nil, true` (timed out)
     instead. With `{ later = true }` in {opts}, the first check comes after
     50 ms instead of at once: for a caller that has just read the screen.
-    |duet-session-when_ready| is built on it.
+    A {check} that throws ends the poll: the error is written to the log
+    and given to {cb}. |duet-session-when_ready| is built on it, and both
+    return the poll's handle (see below).
+
+    When the session is released (stopped, restarted, or its buffer
+    wiped), its pending polls are cancelled at once, so their timers close,
+    and {cb} gets, on the next event-loop turn, the error message that says
+    why the agent no longer runs.
+
+                                                           *duet-poll-handle*
+    The handle of a poll has two methods:
+      `poll:cancel()`   stop the poll: {cb} is never called. Returns `true`
+                      if the poll was still waiting. Safe to call again, or
+                      after the poll has ended.
+      `poll:pending()`  whether the poll is still waiting: it has neither
+                      ended nor been cancelled.
+    The handle is returned even when the first check settles the poll at
+    once, after {cb} was called: `pending()` is then `false`.
+
+    The poll itself is `require("duet.util").poll(`{timeout_ms}`, `{check}`,
+    `{cb}` [, `{opts}`])`, with no session: {timeout_ms} may be `nil` (no
+    timeout) and {opts} also takes `interval_ms` (default 50).
 
 ==============================================================================
 10. SENDING TEXT                                                   *duet-send*

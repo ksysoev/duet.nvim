@@ -38,6 +38,10 @@ M.Session = Session
 ---@type table<string, duet.Session>
 local sessions = {}
 local id_counter = 0
+-- Each session's pending polls and their callbacks (see Session:poll), cancelled on release.
+-- Kept off the session, so a session stays plain data (e.g. for terminal.list() over RPC).
+---@type table<duet.Session, table<{ poll: duet.Poll, cb: fun(err?: string) }, true>>
+local pending_polls = setmetatable({}, { __mode = "k" })
 local use_counter = 0
 ---@type integer|nil
 local augroup
@@ -142,6 +146,21 @@ local function stop_job(self)
   pcall(vim.fn.jobstop, self.job)
 end
 
+---Cancel the session's pending polls (see Session:poll), closing their timers now, and
+---tell their callers on the next turn why the agent no longer runs.
+---@param self duet.Session
+local function cancel_polls(self)
+  local polls = pending_polls[self] or {}
+  pending_polls[self] = nil
+  for entry in pairs(polls) do
+    if entry.poll:cancel() then
+      vim.schedule(function()
+        entry.cb(self:ended() or ("terminal: %s was stopped"):format(self.agent.name))
+      end)
+    end
+  end
+end
+
 ---Let go of the session: stop its job, forget it and clean up now. Safe to call more than once.
 ---@param self duet.Session
 local function release(self)
@@ -152,6 +171,7 @@ local function release(self)
     self.stopped = true
     stop_job(self)
   end
+  cancel_polls(self)
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
 end
@@ -983,56 +1003,38 @@ function Session:input()
   return state.input
 end
 
----@class duet.PollOpts
----@field later? boolean make the first check after one interval, not at once: the caller
----  has just read the screen in this event loop turn, so it would only read it again
-
----Call `check` now (or with `opts.later`, after one interval) and then every few
----milliseconds, without blocking, until it returns true or an error, then call `cb` with
----that error. After `timeout_ms`, `cb` gets `timed_out = true` instead.
+---Call `check` now (or with `opts.later`, after one interval) and then every 50 ms,
+---without blocking, until it returns true or an error, then call `cb` with that error.
+---After `timeout_ms`, `cb` gets `timed_out = true` instead. See duet.util.poll, which this
+---runs on. When the session is released (stopped, restarted, its buffer wiped), its
+---pending polls are cancelled and their `cb` gets, on the next event-loop turn, the error
+---that says why the agent no longer runs.
 ---@param timeout_ms integer
 ---@param check fun(): boolean|nil, string|nil
 ---@param cb fun(err?: string, timed_out?: boolean)
----@param opts? duet.PollOpts
+---@param opts? duet.PollOpts `interval_ms` is ignored
+---@return duet.Poll poll cancelling it means `cb` is never called
 function Session:poll(timeout_ms, check, cb, opts)
-  if not (opts and opts.later) then
-    local passed, err = check()
-    if passed or err then
-      cb(err)
-      return
+  local entry = { cb = cb }
+  local poll = require("duet.util").poll(timeout_ms, check, function(err, timed_out)
+    if pending_polls[self] then
+      pending_polls[self][entry] = nil
     end
-  end
-  local timer, timer_err = vim.uv.new_timer()
-  if not timer then
-    cb(("terminal: cannot start a timer: %s"):format(tostring(timer_err)))
-    return
-  end
-  local deadline = vim.uv.now() + timeout_ms
-  local done = false
-  local function finish(finish_err, timed_out)
-    if done then
-      return
+    cb(err, timed_out)
+  end, { later = opts and opts.later, interval_ms = READY_POLL_MS })
+  if poll:pending() then
+    entry.poll = poll
+    local polls = pending_polls[self] or {}
+    pending_polls[self] = polls
+    -- Forget polls the caller cancelled.
+    for other in pairs(polls) do
+      if not other.poll:pending() then
+        polls[other] = nil
+      end
     end
-    done = true
-    timer:stop()
-    timer:close()
-    cb(finish_err, timed_out)
+    polls[entry] = true
   end
-  timer:start(
-    READY_POLL_MS,
-    READY_POLL_MS,
-    vim.schedule_wrap(function()
-      if done then
-        return
-      end
-      local now_passed, check_err = check()
-      if now_passed or check_err then
-        finish(check_err)
-      elseif vim.uv.now() >= deadline then
-        finish(nil, true)
-      end
-    end)
-  )
+  return poll
 end
 
 ---Call `cb` once the agent's TUI accepts input (see Session:read), with the read that found
@@ -1043,9 +1045,10 @@ end
 ---@param timeout_ms integer
 ---@param cb fun(err?: string, timed_out?: boolean, state?: duet.ScreenState)
 ---@param opts? duet.PollOpts
+---@return duet.Poll poll cancelling it means `cb` is never called
 function Session:when_ready(timeout_ms, cb, opts)
   local last
-  self:poll(timeout_ms, function()
+  return self:poll(timeout_ms, function()
     local state, err = self:read()
     last = state
     return state and state.ready, err

@@ -120,4 +120,107 @@ function M.code_window(accept)
   return win, false
 end
 
+-- How often M.poll checks when the caller gives no interval.
+local POLL_INTERVAL_MS = 50
+
+---A poll started by M.poll: cancel it, or ask whether it is still waiting.
+---@class duet.Poll
+---@field private timer uv.uv_timer_t|nil
+---@field private done boolean
+local Poll = {}
+Poll.__index = Poll
+
+---Stop the poll's timer. Safe to call more than once.
+---@param self duet.Poll
+local function close(self)
+  self.done = true
+  local timer = self.timer
+  self.timer = nil
+  if timer and not timer:is_closing() then
+    timer:stop()
+    timer:close()
+  end
+end
+
+---Stop the poll: its callback is not called. Safe to call more than once, and after the
+---poll has ended.
+---@return boolean cancelled whether the poll was still waiting
+function Poll:cancel()
+  if self.done then
+    return false
+  end
+  close(self)
+  return true
+end
+
+---Whether the poll is still waiting: it has neither ended nor been cancelled.
+---@return boolean
+function Poll:pending()
+  return not self.done
+end
+
+---@class duet.PollOpts
+---@field later? boolean make the first check after one interval, not at once
+---@field interval_ms? integer how often to check (default 50)
+
+---Call `check` now (or with `opts.later`, after one interval) and then every interval,
+---without blocking, until it returns true or an error, then call `cb` with that error.
+---After `timeout_ms` (none when nil), `cb` gets `timed_out = true` instead. A `check` that
+---throws ends the poll: the error is logged and given to `cb`. Checks after the first run
+---on the main loop. `cb` is called at most once, and never after the poll is cancelled.
+---@param timeout_ms integer|nil
+---@param check fun(): boolean|nil, string|nil true when done, or nil and an error
+---@param cb fun(err?: string, timed_out?: boolean)
+---@param opts? duet.PollOpts
+---@return duet.Poll poll cancels the poll; already ended when `cb` was called at once
+function M.poll(timeout_ms, check, cb, opts)
+  opts = opts or {}
+  local self = setmetatable({ done = false }, Poll)
+  local function finish(err, timed_out)
+    if self.done then
+      return
+    end
+    close(self)
+    cb(err, timed_out)
+  end
+  -- Whether the poll is over after one check.
+  local function run_check()
+    local ok, passed, err = pcall(check)
+    if not ok then
+      local msg = ("poll: check failed: %s"):format(tostring(passed))
+      require("duet.log").error("%s", msg)
+      finish(msg)
+      return true
+    elseif passed or err then
+      finish(err)
+      return true
+    end
+    return false
+  end
+  if not opts.later and run_check() then
+    return self
+  end
+  local timer, timer_err = vim.uv.new_timer()
+  if not timer then
+    finish(("poll: cannot start a timer: %s"):format(tostring(timer_err)))
+    return self
+  end
+  self.timer = timer
+  local interval = opts.interval_ms or POLL_INTERVAL_MS
+  local deadline = timeout_ms and vim.uv.now() + timeout_ms
+  timer:start(
+    interval,
+    interval,
+    vim.schedule_wrap(function()
+      if self.done or run_check() then
+        return
+      end
+      if deadline and vim.uv.now() >= deadline then
+        finish(nil, true)
+      end
+    end)
+  )
+  return self
+end
+
 return M
