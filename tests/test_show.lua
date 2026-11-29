@@ -22,6 +22,16 @@ local PRELUDE = [[
   _G.show = function(opts)
     return _G.S.show(opts)
   end
+  -- Let the callbacks scheduled so far run (vim.schedule runs them in order).
+  _G.flush = function()
+    local done = false
+    vim.schedule(function()
+      done = true
+    end)
+    _G.wait(function()
+      return done
+    end)
+  end
   -- What a buffer is, as the tests compare it.
   _G.buf_info = function(buf)
     return {
@@ -144,18 +154,22 @@ end
 T["reuse"]["reuse = false makes another buffer, (2), in the same document window"] = function()
   local got = child.lua([[
     local a = assert(_G.show({ title = "Report", content = "one" }))
+    local doc = _G.wins_of(a)[1]
+    -- The first one stays while another window shows it (see "regressions").
+    vim.cmd.split()
+    vim.api.nvim_win_set_buf(0, a)
     local b = assert(_G.show({ title = "Report", content = "two", reuse = false }))
     return {
       names = { vim.api.nvim_buf_get_name(a), vim.api.nvim_buf_get_name(b) },
       lines = { _G.buf_info(a).lines, _G.buf_info(b).lines },
-      wins = #vim.api.nvim_tabpage_list_wins(0),
+      in_doc = vim.api.nvim_win_get_buf(doc) == b,
       shown = #_G.wins_of(b),
     }
   ]])
   eq(got, {
     names = { "duet://show/Report", "duet://show/Report (2)" },
     lines = { { "one" }, { "two" } },
-    wins = 2,
+    in_doc = true,
     shown = 1,
   })
 end
@@ -234,6 +248,9 @@ T["errors"] = MiniTest.new_set({
     { "a missing file", { title = "t", path = "nope.md" }, "show: no such file: %s/nope.md" },
     { "a directory", { title = "t", path = "lua" }, "show: %s/lua is a directory, not a file" },
     { "an empty filetype", { title = "t", content = "x", filetype = "" }, "show: filetype must be a non-empty string" },
+    -- Review round 2, findings 1 and 7.
+    { "a device, not a regular file", { title = "t", path = "/dev/null" }, "show: /dev/null is not a regular file" },
+    { "a title of only spaces", { title = "  \t ", content = "x" }, "show: title must be a non-empty string" },
     -- Review round 1, finding 2: Neovim rejects it (E474) once the buffer is named.
     {
       "a filetype Neovim rejects",
@@ -575,6 +592,175 @@ T["regressions"]["completion of titles with spaces"] = function()
   eq(complete("Duet shown My o"), { "other doc" })
   eq(complete("Duet shown My other d"), { "doc" })
   eq(complete("Duet shown Plan x"), {})
+end
+
+-- Review round 2 ---------------------------------------------------------------
+
+T["regressions 2"] = MiniTest.new_set()
+
+T["regressions 2"]["a split of the document window gives the file duet loaded back"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "n", path = "lua/notes.md", focus = true }))
+    -- The check scheduled when it entered the document window runs first.
+    _G.flush()
+    assert(vim.bo[buf].readonly)
+    vim.cmd.split()
+    _G.wait(function()
+      return not vim.bo[buf].readonly
+    end)
+    return { vim.bo[buf].readonly, _G.has_q(buf) }
+  ]])
+  eq(got, { false, false })
+end
+
+T["regressions 2"]["a split that fails keeps the floating agent terminal shown and focused"] = function()
+  child.lua([[
+    h.fake_agent({ script = "cat" })
+    require("duet").setup({ agent = "fake", terminal = { layout = "float" } })
+    _G.s = assert(require("duet.terminal").open())
+  ]])
+  local got = child.lua([[
+    local id = vim.api.nvim_create_autocmd("BufWinEnter", {
+      pattern = "duet://show/*",
+      callback = function()
+        error("not now")
+      end,
+    })
+    local buf = _G.show({ title = "Doc", content = "x" })
+    vim.api.nvim_del_autocmd(id)
+    return {
+      failed = buf == nil,
+      visible = _G.s:is_visible(),
+      current = vim.api.nvim_get_current_win() == _G.s:window(),
+    }
+  ]])
+  eq(got, { failed = true, visible = true, current = true })
+end
+
+T["regressions 2"]["a focus that cannot move is no failure: the document is shown and in the history"] = function()
+  child.lua([[require("duet").setup({ show = { layout = "float" } })]])
+  local got = child.lua([[
+    local id = vim.api.nvim_create_autocmd("WinEnter", {
+      callback = function()
+        if vim.api.nvim_buf_get_name(0):find("^duet://show/") then
+          error("no entry")
+        end
+      end,
+    })
+    local buf, err = _G.show({ title = "Doc", content = "x" })
+    vim.api.nvim_del_autocmd(id)
+    return { ok = buf ~= nil, err = err, history = #_G.S.list(), shown = buf and #vim.fn.win_findbuf(buf) }
+  ]])
+  eq(got, { ok = true, history = 1, shown = 1 })
+end
+
+T["regressions 2"]["a file that failed to show is not a document: neither read-only nor reused as one"] = function()
+  local got = child.lua([[
+    local a = assert(_G.show({ title = "A", content = "a" }))
+    local doc = _G.wins_of(a)[1]
+    local id = vim.api.nvim_create_autocmd("BufWinEnter", {
+      pattern = "*/notes.md",
+      callback = function()
+        -- Not while it loads: when it goes in the document window.
+        if vim.api.nvim_get_current_win() == doc then
+          error("not now")
+        end
+      end,
+    })
+    local buf = _G.show({ title = "n", path = "lua/notes.md" })
+    vim.api.nvim_del_autocmd(id)
+    local file = vim.fn.bufnr(_G.project .. "/lua/notes.md")
+    local after = { readonly = vim.bo[file].readonly, q = _G.has_q(file) }
+    -- The user puts the file in that window: it is theirs, not a document.
+    vim.api.nvim_win_set_buf(doc, file)
+    assert(_G.show({ title = "B", content = "b" }))
+    return { failed = buf == nil, after = after, kept = vim.api.nvim_win_get_buf(doc) == file }
+  ]])
+  eq(got, { failed = true, after = { readonly = false, q = false }, kept = true })
+end
+
+T["regressions 2"]["q says why the document window cannot be closed"] = function()
+  child.lua([[
+    vim.o.hidden = false
+    _G.doc = assert(_G.show({ title = "n", path = "lua/notes.md", focus = true }))
+    vim.api.nvim_buf_set_lines(_G.doc, 0, 1, false, { "changed" })
+  ]])
+  child.type_keys("q")
+  local got = child.lua([[
+    return {
+      shown = #vim.fn.win_findbuf(_G.doc),
+      note = _G.notes[#_G.notes] and _G.notes[#_G.notes].msg,
+      readonly = vim.bo[_G.doc].readonly,
+    }
+  ]])
+  eq(got.shown, 1)
+  eq(got.readonly, true)
+  eq(got.note:find("show: cannot close the document: .*E37") ~= nil, true)
+end
+
+T["regressions 2"]["a title is trimmed and its runs of spaces are one, so :Duet shown names it"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "  My \t  doc ", content = "x" }))
+    _G.S.close()
+    vim.cmd("Duet shown My   doc")
+    return {
+      name = vim.api.nvim_buf_get_name(buf),
+      title = _G.S.list()[1].title,
+      current = vim.api.nvim_get_current_buf() == buf,
+      complete = vim.fn.getcompletion("Duet shown My d", "cmdline"),
+    }
+  ]])
+  eq(got, { name = "duet://show/My doc", title = "My doc", current = true, complete = { "doc" } })
+end
+
+T["regressions 2"]["a failed update leaves the document not modifiable"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "R", content = "one" }))
+    -- In an <expr> mapping text is locked (E565): setting the lines fails.
+    vim.keymap.set("n", "Z", function()
+      _G.res = { _G.show({ title = "R", content = "two" }) }
+      return ""
+    end, { expr = true })
+    vim.api.nvim_feedkeys("Z", "x", false)
+    return { failed = _G.res[1] == nil, modifiable = vim.bo[buf].modifiable, lines = _G.buf_info(buf).lines }
+  ]])
+  eq(got, { failed = true, modifiable = false, lines = { "one" } })
+end
+
+T["regressions 2"]["content buffers that leave the history are wiped, or once hidden when shown"] = function()
+  local got = child.lua([[
+    _G.S.max_history = 2
+    local a = assert(_G.show({ title = "a", content = "a" }))
+    local b = assert(_G.show({ title = "b", content = "b" }))
+    -- b stays shown in a window of the user's.
+    vim.cmd.split()
+    vim.api.nvim_win_set_buf(0, b)
+    vim.cmd.wincmd("p")
+    assert(_G.show({ title = "c", content = "c" }))
+    assert(_G.show({ title = "d", content = "d" }))
+    local r1 = assert(_G.show({ title = "d", content = "d2", reuse = false }))
+    return {
+      a = vim.api.nvim_buf_is_valid(a),
+      b = vim.api.nvim_buf_is_valid(b) and vim.bo[b].bufhidden,
+      d_names = #vim.tbl_filter(function(x)
+        return vim.api.nvim_buf_get_name(x):find("^duet://show/d") ~= nil
+      end, vim.api.nvim_list_bufs()),
+      r1 = vim.api.nvim_buf_get_name(r1),
+    }
+  ]])
+  eq(got, { a = false, b = "wipe", d_names = 1, r1 = "duet://show/d (2)" })
+end
+
+T["regressions 2"]["q in one tab keeps the file read-only in another tab's document window"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "n", path = "lua/notes.md" }))
+    vim.cmd.tabnew()
+    assert(_G.show({ title = "n", path = "lua/notes.md", focus = true }))
+    _G.S.close()
+    _G.flush()
+    return { vim.bo[buf].readonly, _G.has_q(buf) }
+  ]])
+  eq(got, { true, true })
 end
 
 -- The tool ---------------------------------------------------------------------

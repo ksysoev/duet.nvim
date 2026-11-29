@@ -53,6 +53,14 @@ local augroup
 
 local PREFIX = "duet://show/"
 
+---A title as duet keeps it: trimmed, each run of white space one space, so that what
+---`:Duet shown` takes (and completes) names it.
+---@param title string
+---@return string
+local function normalize_title(title)
+  return vim.trim((title:gsub("%s+", " ")))
+end
+
 ---Check the options.
 ---@param opts any
 ---@return string|nil err
@@ -60,11 +68,14 @@ local function check(opts)
   if type(opts) ~= "table" then
     return "show: opts must be a table"
   end
-  if type(opts.title) ~= "string" or opts.title == "" then
+  if type(opts.title) ~= "string" then
     return "show: title must be a non-empty string"
   end
   if opts.title:find("[\r\n]") then
     return "show: title must be one line"
+  end
+  if normalize_title(opts.title) == "" then
+    return "show: title must be a non-empty string"
   end
   if opts.content ~= nil and type(opts.content) ~= "string" then
     return "show: content must be a string"
@@ -138,12 +149,31 @@ local function doc_window(tab)
   return nil
 end
 
+---Close the current window for the `q` mappings, saying why when it cannot be closed.
+function M.close_current()
+  local ok, err = M.close(vim.api.nvim_get_current_win())
+  if not ok then
+    require("duet.util").notify(err or "show: cannot close the document", vim.log.levels.ERROR)
+  end
+end
+
+---Whether a document window of any tab shows `buf`.
+---@param buf integer
+---@return boolean
+local function in_doc_window(buf)
+  for tab in pairs(windows) do
+    local win = doc_window(tab)
+    if win and vim.api.nvim_win_get_buf(win) == buf then
+      return true
+    end
+  end
+  return false
+end
+
 ---Set the `q` mapping of a content buffer: close the window it is in.
 ---@param buf integer
 local function map_q_content(buf)
-  vim.keymap.set("n", "q", function()
-    M.close(vim.api.nvim_get_current_win())
-  end, { buffer = buf, nowait = true, desc = "duet: close the document" })
+  vim.keymap.set("n", "q", M.close_current, { buffer = buf, nowait = true, desc = "duet: close the document" })
 end
 
 ---Set the `q` mapping of a file duet loaded: close the document window when it is the
@@ -152,20 +182,24 @@ end
 local function map_q_file(buf)
   vim.keymap.set("n", "q", function()
     if is_doc_window(vim.api.nvim_get_current_win()) then
-      return "<Cmd>lua require('duet.show').close()<CR>"
+      return "<Cmd>lua require('duet.show').close_current()<CR>"
     end
     return "q"
   end, { buffer = buf, expr = true, desc = "duet: close the document, in the document window" })
 end
 
----Put `lines` in the content buffer `buf`, which is not modifiable otherwise.
+---Put `lines` in the content buffer `buf`, which is not modifiable otherwise, also when
+---setting them fails (raised).
 ---@param buf integer
 ---@param lines string[]
 ---@param filetype string
 local function set_content(buf, lines, filetype)
   vim.bo[buf].modifiable = true
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
+  if not ok then
+    error(err, 0)
+  end
   vim.bo[buf].modified = false
   if vim.bo[buf].filetype ~= filetype then
     vim.bo[buf].filetype = filetype
@@ -276,14 +310,17 @@ local function ensure_autocmds()
     return
   end
   augroup = vim.api.nvim_create_augroup("duet.show", { clear = true })
-  vim.api.nvim_create_autocmd("BufWinEnter", {
+  -- BufWinEnter: the file goes in another window; WinNew/WinEnter: a window split from the
+  -- document window (`:split`, `<C-w>v`, `:tab split`) shows it with no BufWinEnter.
+  vim.api.nvim_create_autocmd({ "BufWinEnter", "WinNew", "WinEnter" }, {
     group = augroup,
     desc = "duet: a file shown read-only is the user's again outside the document window",
     callback = function(ev)
-      if loaded_readonly[ev.buf] then
+      local buf = ev.event == "BufWinEnter" and ev.buf or vim.api.nvim_get_current_buf()
+      if loaded_readonly[buf] then
         -- On the next turn: place() records the document window after the file entered it.
         vim.schedule(function()
-          check_released(ev.buf)
+          check_released(buf)
         end)
       end
     end,
@@ -305,6 +342,9 @@ local function resolve(path, root)
     return nil, ("show: no such file: %s"):format(path)
   elseif stat.type == "directory" then
     return nil, ("show: %s is a directory, not a file"):format(path)
+  elseif stat.type ~= "file" then
+    -- A FIFO would block the load, a device such as /dev/zero would never end it.
+    return nil, ("show: %s is not a regular file"):format(path)
   end
   return path
 end
@@ -398,18 +438,22 @@ local function place(buf, title)
     win = doc_window(doc_tab)
   end
   local util = require("duet.util")
-  -- A document in a split of this tab: a floating terminal would hide it. The focus goes
-  -- to the document only when that terminal had it.
-  local hidden = false
-  if
-    (win and not util.is_float(win) and vim.api.nvim_win_get_tabpage(win) == tab) or (not win and cfg.layout == "split")
-  then
-    local err
-    hidden, err = hide_floating_terminals()
-    if err then
-      return nil, ("show: %s"):format(err)
+  -- A document in a split of this tab: a floating terminal would hide it, so it is hidden
+  -- once the document is there. The focus goes to the document only when that terminal
+  -- had it.
+  local split = (win and not util.is_float(win) and vim.api.nvim_win_get_tabpage(win) == tab)
+    or (not win and cfg.layout == "split")
+  local function hide()
+    if not split then
+      return false
     end
+    local had_focus, err = hide_floating_terminals()
+    if err then
+      require("duet.log").warn("show: %s", err)
+    end
+    return had_focus
   end
+
   if win then
     if vim.api.nvim_win_get_buf(win) ~= buf then
       local ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
@@ -417,13 +461,18 @@ local function place(buf, title)
         return nil, ("show: cannot show %s: %s"):format(title, err)
       end
     end
-    if vim.api.nvim_win_get_tabpage(win) ~= tab then
-      vim.api.nvim_set_current_tabpage(vim.api.nvim_win_get_tabpage(win))
+    local other_tab = vim.api.nvim_win_get_tabpage(win) ~= tab
+    if other_tab then
+      local ok, err = pcall(vim.api.nvim_set_current_tabpage, vim.api.nvim_win_get_tabpage(win))
+      if not ok then
+        require("duet.log").warn("show: cannot go to the document's tab: %s", err)
+      end
     end
     if util.is_float(win) and vim.api.nvim_win_get_config(win).title then
       pcall(vim.api.nvim_win_set_config, win, { title = " " .. title .. " ", title_pos = "center" })
     end
-    return win, hidden or util.is_float(win) or vim.api.nvim_win_get_tabpage(win) ~= tab
+    local had_focus = hide()
+    return win, had_focus or util.is_float(win) or other_tab
   end
 
   local ok, result, focus = true, nil, true
@@ -434,13 +483,15 @@ local function place(buf, title)
   elseif cfg.layout == "tab" then
     ok, result = pcall(open_tab, buf)
   else
-    focus = hidden
     ok, result = pcall(vim.api.nvim_open_win, buf, false, { split = "right", win = split_from() })
   end
   if not ok then
     return nil, ("show: cannot open a window for %s: %s"):format(title, result)
   end
   windows[vim.api.nvim_win_get_tabpage(result)] = result
+  if split then
+    focus = hide()
+  end
   return result, focus
 end
 
@@ -455,7 +506,11 @@ local function restore_focus(prev, mode)
     return
   end
   if vim.api.nvim_get_current_win() ~= prev then
-    vim.api.nvim_set_current_win(prev)
+    local ok, err = pcall(vim.api.nvim_set_current_win, prev)
+    if not ok then
+      require("duet.log").warn("show: cannot go back to window %d: %s", prev, err)
+      return
+    end
   end
   local buf = vim.api.nvim_win_get_buf(prev)
   if vim.bo[buf].buftype ~= "terminal" then
@@ -468,17 +523,38 @@ local function restore_focus(prev, mode)
   end
 end
 
+---Let go of the content buffer of `old`, an entry that left the history or whose title
+---has another buffer now (not `keep`): wiped when no window shows it, else once hidden. A
+---file's buffer is the user's and stays.
+---@param old duet.show.Entry
+---@param keep integer the buffer of the entry that replaced it, if any
+local function forget(old, keep)
+  local buf = old.buf
+  if not old.content or buf == keep or not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  if docs[old.title] == buf then
+    docs[old.title] = nil
+  end
+  if #vim.fn.win_findbuf(buf) == 0 then
+    doc_bufs[buf] = nil
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  else
+    vim.bo[buf].bufhidden = "wipe"
+  end
+end
+
 ---Put `entry` first in the history, in place of an entry with its title.
 ---@param entry duet.show.Entry
 local function remember(entry)
   for i = #history, 1, -1 do
     if history[i].title == entry.title then
-      table.remove(history, i)
+      forget(table.remove(history, i), entry.buf)
     end
   end
   table.insert(history, 1, entry)
   while #history > M.max_history do
-    history[#history] = nil
+    forget(table.remove(history), entry.buf)
   end
 end
 
@@ -492,9 +568,10 @@ end
 local function display(buf, entry, focus, top)
   local prev = vim.api.nvim_get_current_win()
   local mode = vim.api.nvim_get_mode().mode
-  doc_bufs[buf] = true
   local win, took = place(buf, entry.title)
-  if not win then
+  if win then
+    doc_bufs[buf] = true
+  else
     -- Back to the tab the call came from (a "tab" layout may have left it).
     if vim.api.nvim_win_is_valid(prev) then
       pcall(vim.api.nvim_set_current_tabpage, vim.api.nvim_win_get_tabpage(prev))
@@ -508,11 +585,16 @@ local function display(buf, entry, focus, top)
     vim.api.nvim_win_set_cursor(win, { 1, 0 })
   end
   if focus or took then
-    vim.api.nvim_set_current_win(win)
+    -- The document is shown: a focus that cannot move (e.g. E11 in the command-line
+    -- window) is not a failure.
+    local ok, err = pcall(vim.api.nvim_set_current_win, win)
+    if not ok then
+      require("duet.log").warn("show: cannot focus %s: %s", entry.title, err)
+    end
     -- Insert or Replace mode from a code buffer would go on in the document (E21 when it
     -- is not modifiable); Terminal mode ends with leaving the terminal.
     local first = mode:sub(1, 1)
-    if (first == "i" or first == "R") and win ~= prev then
+    if ok and (first == "i" or first == "R") and win ~= prev then
       vim.cmd.stopinsert()
     end
   else
@@ -535,15 +617,16 @@ function M.show(opts)
     return nil, err
   end
   local reuse = opts.reuse ~= false
+  local title = normalize_title(opts.title)
   if opts.content then
     local filetype = opts.filetype or "markdown"
-    local buf, buf_err = content_buffer(opts.title, opts.content, filetype, reuse)
+    local buf, buf_err = content_buffer(title, opts.content, filetype, reuse)
     if not buf then
       return nil, buf_err
     end
     return display(
       buf,
-      { title = opts.title, content = opts.content, filetype = filetype, buf = buf },
+      { title = title, content = opts.content, filetype = filetype, buf = buf },
       opts.focus == true,
       true
     )
@@ -557,12 +640,13 @@ function M.show(opts)
     return nil, load_err
   end
   ensure_autocmds()
-  return display(
-    buf,
-    { title = opts.title, path = path, filetype = vim.bo[buf].filetype, buf = buf },
-    opts.focus == true,
-    false
-  )
+  local shown, show_err =
+    display(buf, { title = title, path = path, filetype = vim.bo[buf].filetype, buf = buf }, opts.focus == true, false)
+  if not shown and not in_doc_window(buf) then
+    -- Not shown, so not read-only for duet's sake.
+    release(buf)
+  end
+  return shown, show_err
 end
 
 ---Close the document window: `win`, or the current tab's. In the last window of the last
@@ -576,21 +660,29 @@ function M.close(win)
     return true
   end
   local tab = vim.api.nvim_win_get_tabpage(win)
-  if windows[tab] == win then
+  local was_doc = windows[tab] == win
+  if was_doc then
     windows[tab] = nil
   end
-  release(vim.api.nvim_win_get_buf(win))
+  local buf = vim.api.nvim_win_get_buf(win)
+  -- Another tab's document window may show the same file: it stays read-only there.
+  local elsewhere = in_doc_window(buf)
   local ok, err = pcall(vim.api.nvim_win_close, win, false)
-  if ok then
-    return true
-  end
-  if tostring(err):find("E444", 1, true) then
+  -- The last window (E444), or the last one but floats (E5601): it shows an empty buffer.
+  if not ok and (tostring(err):find("E444", 1, true) or tostring(err):find("E5601", 1, true)) then
     ok, err = pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
-    if ok then
-      return true
-    end
   end
-  return nil, ("show: cannot close the document: %s"):format(err)
+  if not ok then
+    -- Still the document window.
+    if was_doc and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+      windows[tab] = win
+    end
+    return nil, ("show: cannot close the document: %s"):format(err)
+  end
+  if not elsewhere then
+    release(buf)
+  end
+  return true
 end
 
 ---The documents shown, most recent first (copies).
@@ -605,6 +697,7 @@ end
 ---@return integer|nil buf
 ---@return string|nil err
 function M.reopen(title)
+  title = normalize_title(title)
   local entry
   for _, e in ipairs(history) do
     if e.title == title then
