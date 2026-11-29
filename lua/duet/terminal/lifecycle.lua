@@ -4,13 +4,16 @@
 
 local M = {}
 
----A session's lifecycle state (see Session:state()), or "none" when there is no session:
+---A session's lifecycle state (see Session:state()):
 --- - "starting": the agent runs, and its TUI has not been ready for input yet
 --- - "running": the agent runs, and its TUI has been ready for input
 --- - "exited": the agent exited, and its terminal has not been seen since
 --- - "exited_seen": the agent exited, and its terminal has been seen since
 --- - "released": duet let go of the session (stopped, wiped, or replaced by a restart)
----@alias duet.SessionState "none"|"starting"|"running"|"exited"|"exited_seen"|"released"
+---@alias duet.SessionState "starting"|"running"|"exited"|"exited_seen"|"released"
+
+---A session's state as decide() takes it: "none" when there is no session.
+---@alias duet.SessionLookup duet.SessionState|"none"
 
 ---A request for the agent's session of a project:
 --- - "open": `:Duet open`, start or show the session and focus it
@@ -66,7 +69,7 @@ DECISIONS.toggle = DECISIONS.open
 
 ---What `request` does to a session in `state`. Pure.
 ---@param request duet.SessionRequest
----@param state duet.SessionState
+---@param state duet.SessionLookup
 ---@param visible boolean the session is shown in the current tab
 ---@return duet.SessionDecision
 function M.decide(request, state, visible)

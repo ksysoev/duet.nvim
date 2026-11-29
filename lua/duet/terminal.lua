@@ -1232,8 +1232,26 @@ local target = M.target
 ---@return string|nil err
 local function handle(request, name)
   local session, err = target(name), nil
+  ---@type duet.SessionLookup
   local state = session and session:state() or "none"
   local decision = lifecycle.decide(request, state, session ~= nil and session:is_visible())
+
+  ---Show or focus the session as the decision says.
+  ---@return boolean|nil ok
+  ---@return string|nil err
+  local function present()
+    if not decision.show then
+      return true
+    end
+    local win, show_err
+    if decision.show == "focus" then
+      win, show_err = session:focus()
+    else
+      win, show_err = session:show()
+    end
+    return win ~= nil, show_err
+  end
+
   if decision.act == "hide" then
     local ok, hide_err = session:hide()
     if not ok then
@@ -1241,8 +1259,8 @@ local function handle(request, name)
     end
     return session
   elseif decision.act == "fail" then
-    local win, show_err = session:show()
-    if not win then
+    local ok, show_err = present()
+    if not ok then
       return nil, show_err
     end
     return nil, ("terminal: %s exited: see its terminal, then try again"):format(session.agent.name)
@@ -1259,16 +1277,10 @@ local function handle(request, name)
   if not session then
     return nil, err
   end
-  if decision.show == "focus" then
-    local win, focus_err = session:focus()
-    if not win then
-      return nil, focus_err
-    end
-  elseif decision.show == "show" then
-    local win, show_err = session:show()
-    if not win then
-      return nil, show_err
-    end
+  -- The session started or restarted above, or the one found.
+  local ok, show_err = present()
+  if not ok then
+    return nil, show_err
   end
   return session
 end
