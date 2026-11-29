@@ -157,6 +157,9 @@ T["check()"]["returns a new plan and leaves the adapter's alone"] = function()
   eq(checked, { argv = copy.argv, env = {}, files = copy.files })
   eq(checked ~= plan, true)
   eq(plan, copy)
+  table.insert(checked.argv, "--more")
+  table.insert(checked.files, { path = RUN .. "/b", content = "b" })
+  eq(plan, copy)
 end
 
 -- write() --------------------------------------------------------------------
@@ -266,6 +269,20 @@ for _, case in ipairs(prepare_errors) do
     eq(err:match(case.err) ~= nil, true)
     eq(exists(spec.run_dir), false)
   end
+end
+
+T["prepare()"]["fails with no run dir left when the RPC server cannot start"] = function()
+  local spec = spec_in_tmp()
+  local L = launch()
+  local servername = L.servername
+  L.servername = function()
+    error("Vim:E5555: no socket", 0)
+  end
+  local plan, err = L.prepare(agent(), spec)
+  L.servername = servername
+  eq(plan, nil)
+  eq(err, "launch: cannot start the RPC server: E5555: no socket")
+  eq(exists(spec.run_dir), false)
 end
 
 -- remove() -------------------------------------------------------------------

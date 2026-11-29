@@ -128,7 +128,11 @@ function M.check(plan, run_dir)
       return nil, ("launch: file '%s' is outside the run dir %s"):format(file.path, run_dir)
     end
   end
-  return { argv = plan.argv, env = plan.env or {}, files = plan.files or {} }
+  return {
+    argv = vim.list_extend({}, plan.argv),
+    env = vim.tbl_extend("force", {}, plan.env or {}),
+    files = vim.list_extend({}, plan.files or {}),
+  }
 end
 
 ---Write `files` with mode 0600 into a new run dir (mode 0700). On failure, a run dir this
@@ -190,11 +194,16 @@ function M.prepare(agent, spec)
   if not plan then
     return nil, err
   end
+  -- Before the files are written, so a failure here leaves no run dir behind.
+  local server_ok, server = pcall(M.servername)
+  if not server_ok then
+    return nil, ("launch: cannot start the RPC server: %s"):format((tostring(server):gsub("^Vim:", "")))
+  end
   local written, write_err = M.write(spec.run_dir, plan.files)
   if not written then
     return nil, write_err
   end
-  plan.env = vim.tbl_extend("force", plan.env, { NVIM = M.servername() })
+  plan.env = vim.tbl_extend("force", plan.env, { NVIM = server })
   return plan
 end
 
