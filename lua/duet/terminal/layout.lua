@@ -10,18 +10,32 @@ local M = {}
 local size = require("duet.terminal.size")
 local is_float = require("duet.util").is_float
 
--- Set on WinEnter when Neovim is about to enlarge the window entered to 'winwidth' or
--- 'winheight', and cleared by the WinResized that follows: that resize is not the user's.
--- When Neovim does not enlarge it after all, no WinResized follows, so the first SafeState
--- after the WinEnter clears it too (see on_win_enter()).
-local enlarging = false
--- The window entered when `enlarging` was set, and its size then on each axis Neovim is
--- about to enlarge (nil for the other): a WinResized is the enlargement only if that window
--- grew on one of them.
----@type { win: integer, width?: integer, height?: integer }|nil
-local entered
--- A SafeState autocmd that clears `enlarging` is pending.
+---A window Neovim is about to enlarge to 'winwidth' or 'winheight', as it was entered: its
+---size on each axis Neovim is to enlarge (nil for the other).
+---@class duet.Entered
+---@field win integer
+---@field width? integer
+---@field height? integer
+
+-- The windows entered since the last WinResized that Neovim is about to enlarge, one entry
+-- per window, with its size when first entered: a WinResized is an enlargement only if one
+-- of them grew on an axis it was to grow on, and then it is not the user's. Several can be
+-- entered before one WinResized (`:wincmd h | wincmd p`). The WinResized that follows clears
+-- the list; when Neovim does not enlarge a window after all, no WinResized follows, so the
+-- first SafeState after the WinEnter clears it too (see on_win_enter()).
+---@type duet.Entered[]
+local pending = {}
+-- A SafeState autocmd that clears `pending` is pending.
 local clearing = false
+-- The current window and the size of each window in the current tab, as of the last WinEnter
+-- or WinResized. A window entered with no WinEnter, from an autocmd that is not nested, is
+-- still enlarged by Neovim: on WinResized, a current window other than `seen.win` was entered
+-- that way, and its size here is the one it was entered with. A window entered and left again
+-- inside such an autocmd is not seen: no event names it, and telling its growth from the
+-- user's resize of a neighbour would take a guess. Nor is a window created and entered that
+-- way (`:vsplit` in such an autocmd): it has no size here to compare with.
+---@type { win?: integer, sizes: table<integer, { width: integer, height: integer }> }
+local seen = { sizes = {} }
 ---@type integer|nil the augroup given to M.autocmds()
 local augroup
 
@@ -273,8 +287,8 @@ end
 
 ---@class duet.ResizeFacts
 ---@field room_changed boolean the room for windows changed since duet sized its windows
----@field enlarging boolean Neovim is enlarging the window just entered ('winwidth'/'winheight')
----@field entered_grew boolean the window just entered is among the resized ones and grew
+---@field enlarging boolean Neovim is enlarging a window entered since the last WinResized ('winwidth'/'winheight')
+---@field entered_grew boolean such a window is among the resized ones and grew
 ---@field recorded? integer the split's size duet last recorded (`w:duet_size`)
 ---@field size? integer the split's size now (nil: the facts of the event, before any split)
 
@@ -296,17 +310,88 @@ function M.resize_kind(facts)
   return nil
 end
 
----Whether the window entered when `enlarging` was set is among `windows`, the ones a
----WinResized reports, and grew since then on an axis Neovim was to enlarge: only then is
----that resize Neovim's enlargement.
+---The entry for `win`, entered with this size, if Neovim enlarges it: when it is narrower than
+---'winwidth' or lower than 'winheight' and that size is not fixed. Neovim does not enlarge a
+---float.
+---@param win integer
+---@param width integer
+---@param height integer
+---@return duet.Entered|nil
+local function enlargement(win, width, height)
+  if is_float(win) then
+    return nil
+  end
+  local wo = vim.wo[win]
+  local wider = width < vim.o.winwidth and not wo.winfixwidth
+  local taller = height < vim.o.winheight and not wo.winfixheight
+  if not (wider or taller) then
+    return nil
+  end
+  -- Only the sizes Neovim is about to enlarge: a growth on the other axis is not its.
+  return { win = win, width = wider and width or nil, height = taller and height or nil }
+end
+
+---Add the entry of a window entered to `pending`, unless it is there already: the size it
+---was first entered with counts.
+---@param entry duet.Entered
+local function add_pending(entry)
+  for _, other in ipairs(pending) do
+    if other.win == entry.win then
+      return
+    end
+  end
+  pending[#pending + 1] = entry
+end
+
+---Note the current window and the sizes of the current tab's windows (see `seen`).
+local function note_windows()
+  local sizes = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    sizes[win] = { width = vim.api.nvim_win_get_width(win), height = vim.api.nvim_win_get_height(win) }
+  end
+  seen = { win = vim.api.nvim_get_current_win(), sizes = sizes }
+end
+
+---Whether the window of `entry` grew since it was entered on an axis Neovim was to enlarge.
+---@param entry duet.Entered
+---@return boolean
+local function grew(entry)
+  local win = entry.win
+  if not vim.api.nvim_win_is_valid(win) then
+    return false
+  end
+  return (entry.width ~= nil and vim.api.nvim_win_get_width(win) > entry.width)
+    or (entry.height ~= nil and vim.api.nvim_win_get_height(win) > entry.height)
+end
+
+---Add `win` to `pending` when it was entered with no WinEnter (see `seen`) and Neovim
+---enlarges it: on WinResized, the current window; on WinEnter, the window left, which
+---Neovim has enlarged by then if it did (`only_grown`).
+---@param win integer
+---@param only_grown? boolean
+local function note_silent_enter(win, only_grown)
+  local was = seen.sizes[win]
+  if win == seen.win or not was then
+    return
+  end
+  local entry = enlargement(win, was.width, was.height)
+  if entry and (not only_grown or grew(entry)) then
+    add_pending(entry)
+  end
+end
+
+---Whether a window in `pending` is among `windows`, the ones a WinResized reports, and grew
+---since it was entered on an axis Neovim was to enlarge: only then is that resize Neovim's
+---enlargement.
 ---@param windows integer[]
 ---@return boolean
 local function entered_grew(windows)
-  if not entered or not vim.api.nvim_win_is_valid(entered.win) or not vim.tbl_contains(windows, entered.win) then
-    return false
+  for _, entry in ipairs(pending) do
+    if grew(entry) and vim.tbl_contains(windows, entry.win) then
+      return true
+    end
   end
-  return (entered.width ~= nil and vim.api.nvim_win_get_width(entered.win) > entered.width)
-    or (entered.height ~= nil and vim.api.nvim_win_get_height(entered.win) > entered.height)
+  return false
 end
 
 ---On WinResized: a split whose size changed since duet last recorded it was resized by
@@ -320,16 +405,21 @@ end
 ---windows again.
 local function on_win_resized()
   local windows = vim.v.event.windows or {}
-  local event = { room_changed = room_changed(), enlarging = enlarging, entered_grew = entered_grew(windows) }
-  enlarging, entered = false, nil
+  note_silent_enter(vim.api.nvim_get_current_win())
+  local event = { room_changed = room_changed(), enlarging = #pending > 0, entered_grew = entered_grew(windows) }
+  pending = {}
   if M.resize_kind(event) == "relayout" then
     relayout({ tab = vim.api.nvim_get_current_tabpage(), stale_only = true })
+    note_windows()
     return
   end
+  local terminal = require("duet.terminal")
   for _, win in ipairs(windows) do
     local axis = vim.api.nvim_win_is_valid(win) and split_axis(win)
     local buf = axis and vim.api.nvim_win_get_buf(win)
-    if axis and not is_float(win) and vim.b[buf].duet_session then
+    -- A live session's terminal only, as relayout() sizes: not the buffer of a session duet
+    -- let go of that survived it (e.g. a stop that failed to wipe it).
+    if axis and not is_float(win) and terminal.session_of(buf) then
       local now = get_size(win, axis)
       local kind = M.resize_kind(vim.tbl_extend("force", event, { recorded = vim.w[win].duet_size, size = now }))
       if kind == "duet" then
@@ -342,33 +432,36 @@ local function on_win_resized()
       end
     end
   end
+  note_windows()
 end
 
 ---On WinEnter, before Neovim sizes the window entered: whether it will enlarge it, which
 ---it does for a window narrower than 'winwidth' or lower than 'winheight' whose size is
----not fixed.
+---not fixed (see enlargement()).
 local function on_win_enter()
   local win = vim.api.nvim_get_current_win()
-  if is_float(win) then
-    -- Neovim does not enlarge a float: forget an earlier window's enlargement, as for any
-    -- other window that needs none.
-    enlarging, entered = false, nil
-    return
+  local entry = enlargement(win, vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win))
+  -- Neovim enlarges a window right after its WinEnter, so an earlier window that has not grown
+  -- by now was not enlarged and is forgotten (in Terminal mode no SafeState would clear it).
+  -- One that grew stays pending, also when this window needs no enlargement: the WinResized
+  -- of its enlargement is still to come (`:wincmd h | wincmd p`).
+  pending = vim.tbl_filter(grew, pending)
+  -- The window left may have been entered with no WinEnter, and enlarged, in the same command.
+  local left = vim.fn.win_getid(vim.fn.winnr("#"))
+  if left ~= 0 and left ~= win then
+    note_silent_enter(left, true)
   end
-  local wo = vim.wo[win]
-  local width, height = vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win)
-  local wider = width < vim.o.winwidth and not wo.winfixwidth
-  local taller = height < vim.o.winheight and not wo.winfixheight
-  enlarging = wider or taller
-  -- Only the sizes Neovim is about to enlarge: a growth on the other axis is not its.
-  entered = enlarging and { win = win, width = wider and width or nil, height = taller and height or nil } or nil
+  if entry then
+    add_pending(entry)
+  end
+  note_windows()
   -- Neovim may not enlarge the window after all, e.g. a full-width window on an editor
-  -- narrower than 'winwidth'. No WinResized comes then, so clear the flag on the first
+  -- narrower than 'winwidth'. No WinResized comes then, so clear `pending` on the first
   -- SafeState: it comes after the WinResized of an enlargement. A vim.schedule() callback
   -- would not do: over RPC (nvim_set_current_win()) it can run before that WinResized.
   -- SafeState does not come in Terminal mode, and a resize can come before it: a
-  -- WinResized counts as the enlargement only if the entered window grew (entered_grew()).
-  if enlarging and not clearing and augroup then
+  -- WinResized counts as the enlargement only if an entered window grew (entered_grew()).
+  if entry and not clearing and augroup then
     clearing = true
     vim.api.nvim_create_autocmd("SafeState", {
       group = augroup,
@@ -376,7 +469,7 @@ local function on_win_enter()
       desc = "duet: forget a window enlargement Neovim did not make",
       callback = function()
         clearing = false
-        enlarging, entered = false, nil
+        pending = {}
       end,
     })
   end
@@ -465,7 +558,8 @@ end
 function M.autocmds(group)
   augroup = group
   -- A new group has none of the old one's autocmds, a pending SafeState among them.
-  enlarging, entered, clearing = false, nil, false
+  pending, clearing = {}, false
+  note_windows()
   vim.api.nvim_create_autocmd("VimResized", {
     group = group,
     desc = "duet: resize agent terminals",
