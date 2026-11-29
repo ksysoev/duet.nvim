@@ -338,8 +338,11 @@ review ~
     agent and wipe its terminal buffer. Without {agent}, acts on the shown
     session, else the current one.
     duet stops an agent with a hangup, so it can clean up. A stop right
-    after the start, before the agent's process has started its program,
-    kills that process (SIGKILL) instead: a hangup then would end Neovim.
+    after the start, before duet has seen the agent's process start its
+    program, kills that process (SIGKILL) instead: a hangup before that
+    point would end Neovim. duet watches for at most 2 seconds after the
+    start; without /proc (e.g. macOS) it looks with `ps`, so a stop within
+    the first few milliseconds kills the agent even if it has started.
     This applies to every stop duet makes (`:Duet! close`, |:Duet-restart|,
     quitting Neovim), not to a terminal buffer you wipe yourself.
 

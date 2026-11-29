@@ -67,7 +67,8 @@ end
 local function parse_ps(out)
   local lines = {}
   for line in vim.gsplit(out, "\n", { plain = true }) do
-    local pid, args = line:match("^%s*(%d+)%s+(.-)%s*$")
+    -- A process inside exec has an empty command line, and ps may drop the space after its pid.
+    local pid, args = line:match("^%s*(%d+)%s*(.-)%s*$")
     if pid then
       lines[tonumber(pid)] = args
     end

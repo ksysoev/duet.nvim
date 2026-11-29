@@ -107,6 +107,25 @@ T["watch on a failing read"]["%s: times out at the deadline, not before"] = func
   eq(elapsed_ms >= 290, true)
 end
 
+-- ps prints a process inside exec with an empty command line, and may drop the space after
+-- its pid: that is still "forked", not "gone".
+T["watch on ps output"] = MiniTest.new_set()
+
+T["watch on ps output"]["a process with no command line is still watched"] = function()
+  local real = vim.system
+  local own = vim.uv.os_getpid()
+  vim.system = function(_, _, on_exit)
+    vim.schedule(function()
+      on_exit({ code = 0, stdout = ("  %d nvim --embed\n  999999\n"):format(own) })
+    end)
+    return {}
+  end
+  local ok, result = pcall(watch, 999999, { backend = "ps", timeout_ms = 300 })
+  vim.system = real
+  eq(ok, true)
+  eq(result, "timeout")
+end
+
 T["check"] = MiniTest.new_set()
 
 T["check"]["reads /proc at once, or says nothing without it"] = function()
