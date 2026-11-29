@@ -213,6 +213,17 @@ local function abort(req, state, result, reason)
   end
 end
 
+---A cancel reason as given over RPC: a string, or nil (`vim.NIL`, JSON null, is nil).
+---@param reason any
+---@return string|nil
+local function reason_arg(reason)
+  if reason == vim.NIL then
+    return nil
+  end
+  vim.validate("reason", reason, "string", true)
+  return reason
+end
+
 ---Cancel the request from the editor's side, e.g. when the user gives up on it: its
 ---on_cancel functions run with `reason` (default "cancelled"), and the bridge's next poll
 ---gets the state "cancelled" with `reason` as the result. Ignored, with a log entry, when it
@@ -220,6 +231,7 @@ end
 ---@param reason? string
 ---@return boolean cancelled
 function Request:cancel(reason)
+  reason = reason_arg(reason)
   if not self:pending() then
     log.warn("broker: request %d (%s) is %s already; cancel ignored", self.id, self.tool, self.state)
     return false
@@ -299,6 +311,16 @@ end
 function M.register_prompt(spec)
   validate_spec(spec, "prompt")
   vim.validate("spec.arguments", spec.arguments, "table", true)
+  for i, arg in ipairs(spec.arguments or {}) do
+    local field = ("spec.arguments[%d]"):format(i)
+    vim.validate(field, arg, "table")
+    vim.validate(field .. ".name", arg.name, "string")
+    vim.validate(field .. ".description", arg.description, "string", true)
+    vim.validate(field .. ".required", arg.required, "boolean", true)
+    if arg.name == "" then
+      error(("broker: prompt %s: %s.name is empty"):format(spec.name, field), 2)
+    end
+  end
   prompts[spec.name] = {
     name = spec.name,
     title = spec.title,
@@ -345,7 +367,17 @@ function M.get_prompt(name, args)
   if not spec then
     return nil, "broker: unknown prompt: " .. tostring(name), "unknown"
   end
-  args = args or {}
+  -- MCP prompt arguments are strings; a JSON null is one not given.
+  local given = {}
+  for key, value in pairs(args or {}) do
+    if value ~= vim.NIL then
+      if type(value) ~= "string" then
+        return nil, ("%s: argument %s must be a string"):format(name, tostring(key)), "invalid_params"
+      end
+      given[key] = value
+    end
+  end
+  args = given
   for _, arg in ipairs(spec.arguments or {}) do
     if arg.required and args[arg.name] == nil then
       return nil, ("%s: missing argument: %s"):format(name, arg.name), "invalid_params"
@@ -423,14 +455,18 @@ end
 ---@param req duet.broker.Request
 ---@param timeout_ms integer
 local function start_timeout(req, timeout_ms)
-  req.timeout = require("duet.util").poll(timeout_ms, function()
+  local handle = require("duet.util").poll(timeout_ms, function()
     return not req:pending()
-  end, function(_, timed_out)
+  end, function(err, timed_out)
     req.timeout = nil
-    if timed_out and req:pending() then
+    if err then
+      log.error("broker: request %d (%s): its timeout failed: %s", req.id, req.tool, err)
+    elseif timed_out and req:pending() then
       abort(req, "error", ("%s: timed out after %d ms"):format(req.tool, timeout_ms), "timeout")
     end
   end, { later = true, interval_ms = timeout_ms, name = ("broker: request %d (%s) timeout"):format(req.id, req.tool) })
+  -- A poll that ended at once (no timer) has called back already.
+  req.timeout = handle:pending() and handle or nil
 end
 
 ---@param req duet.broker.Request
@@ -442,7 +478,11 @@ local function run_handler(req, spec)
   local ok, result, err = pcall(spec.handler, req.args, req)
   if not ok then
     log.warn("broker: tool %s failed: %s", req.tool, tostring(result))
-    req:reject(("%s: %s"):format(req.tool, error_text(result) or "failed"))
+    -- A handler that settled its request before it threw (e.g. a resolve() with a
+    -- non-string, which fails it first) keeps that state.
+    if req:pending() then
+      req:reject(("%s: %s"):format(req.tool, error_text(result) or "failed"))
+    end
   elseif result ~= nil then
     if type(result) == "string" then
       req:resolve(result)
@@ -518,6 +558,7 @@ end
 ---@param reason? string
 ---@return boolean cancelled whether the request was pending
 function M.cancel(id, reason)
+  reason = reason_arg(reason)
   local req = requests[id]
   if not req then
     return false
@@ -537,6 +578,7 @@ end
 ---@param reason? string default "bridge gone"
 ---@return integer count how many requests were dropped
 function M.cancel_channel(chan, reason)
+  reason = reason_arg(reason)
   local ids = {}
   for id, req in pairs(requests) do
     if req.chan == chan then

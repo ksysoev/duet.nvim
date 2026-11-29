@@ -200,9 +200,10 @@ handler(args, req)}` and `register_prompt{name, title?, description?, arguments?
 spec; names follow MCP's tool-name rule (1 to 128 of `A-Za-z0-9_.-`) for tools and prompts alike. `list_tools()` and
 `list_prompts()` give the shapes `bridge/protocol.lua`'s providers list, and `get_prompt(name, args)` runs a prompt at
 once. `submit` and `get_prompt` fail with `nil, err, kind`: kind `"unknown"` (no such tool or prompt),
-`"invalid_params"` (a required prompt argument missing; the handler does not run), the kind a prompt handler returned
-as its third value, or nil, so the bridge can pick the JSON-RPC error. Both take `vim.NIL` (JSON null) arguments as
-none. A tool handler runs on the main loop, on the turn after `submit`; it returns the text, `nil, err`, or nothing
+`"invalid_params"` (a required prompt argument missing, or one that is not a string; the handler does not run), the
+kind a prompt handler returned as its third value, or nil, so the bridge can pick the JSON-RPC error. Both take
+`vim.NIL` (JSON null) arguments as none (a prompt argument that is `vim.NIL` too); a cancel reason is a string or
+`vim.NIL`. A tool handler runs on the main loop, on the turn after `submit`; it returns the text, `nil, err`, or nothing
 and settles later with `req:resolve(text)`, `req:reject(err)` or, from the editor's side, `req:cancel(reason?)` (a
 throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"<tool>: failed"`), and reacts to
 `req:on_cancel(fn)`, which runs on the turn after the cancel, never inside it. `resolve()` with a non-string fails the

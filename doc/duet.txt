@@ -1459,7 +1459,7 @@ require("duet.broker").register_prompt({spec})
     Add an MCP prompt, or replace the one with the same name. {spec} has
     `name` (the same rule as a tool's), `title`, `description` as for a
     tool, `arguments` (optional, a list of `{ name, description?,
-    required? }`) and `handler`, a `fun(args: table<string, string>)` that
+    required? }`: a non-empty string, a string, a boolean) and `handler`, a `fun(args: table<string, string>)` that
     returns the prompt text, a whole MCP `prompts/get` result
     (`{ description?, messages }`), or `nil, err` and optionally a kind,
     `"unknown"` or `"invalid_params"` (see |duet.broker.get_prompt()|). It
@@ -1481,9 +1481,13 @@ require("duet.broker").get_prompt({name} [, {args}])
     - "broker: unknown prompt: <name>" and `"unknown"`;
     - "<name>: missing argument: <arg>" and `"invalid_params"` when a
       required argument is not in {args} (the handler does not run);
+    - "<name>: argument <arg> must be a string" and `"invalid_params"`
+      for a value that is not a string (MCP prompt arguments are strings;
+      the handler does not run);
     - the handler's error and the kind it gave (another kind is dropped),
       or "<name>: <message>" when it throws, and no kind.
-    {args} may be `vim.NIL` (JSON null), taken as none.
+    {args} may be `vim.NIL` (JSON null), taken as none, and so is an
+    argument whose value is `vim.NIL`.
 
 The bridge's side ~
 These are what the bridge calls over RPC.
@@ -1513,5 +1517,8 @@ require("duet.broker").cancel_channel({chan} [, {reason}])
     Cancel every request submitted with RPC channel {chan}, with {reason}
     (default `"bridge gone"`), as duet does once the channel closes.
     Returns how many requests were forgotten.
+
+A {reason} (here and for `req:cancel()`) is a string; `vim.NIL` (JSON null)
+gives the default.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

@@ -261,6 +261,15 @@ T["Request"]["ignores a second resolve or reject, with a log entry"] = function(
   eq(text:find("broker: request 1 (t) is done already; reject ignored", 1, true) ~= nil, true)
 end
 
+T["Request"]["resolve() with a non-string in the handler itself: one failure, one log entry"] = function()
+  run("_G.tool('t', 'req:resolve(42)'); _G.id = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  eq(run("return broker.poll(_G.id)"), { state = "error", result = "t: resolve() needs a string, got a number" })
+  local text = log_text()
+  eq(text:find("already", 1, true), nil)
+  eq(text:find("broker: tool t failed: ", 1, true) ~= nil, true)
+end
+
 T["Request"]["resolve() with a non-string fails the request, then raises"] = function()
   run("_G.tool('t'); _G.id = broker.submit('s', 't')")
   wait_for("#_G.ran > 0")
@@ -409,12 +418,15 @@ end
 
 T["timeout_ms"]["does not touch a request settled in time"] = function()
   run([[
-    _G.tool('quick', 'return "fast"', { timeout_ms = 50 })
+    _G.tool('quick', 'if args.slow then return end return "fast"', { timeout_ms = 50 })
     _G.id = broker.submit('s', 'quick')
-    vim.defer_fn(function() _G.later = true end, 150)
+    -- A second request on the same tool, which times out: by then the first one's
+    -- timeout is long due.
+    _G.slow = broker.submit('s', 'quick', { slow = true })
   ]])
-  wait_for("_G.later")
-  eq(run("return { _G.cancelled, broker.poll(_G.id) }"), { {}, { state = "done", result = "fast" } })
+  wait_for("#_G.cancelled > 0")
+  eq(run("return { _G.cancelled, broker.poll(_G.id) }"), { { "timeout" }, { state = "done", result = "fast" } })
+  eq(run("return broker.poll(_G.slow)"), { state = "error", result = "quick: timed out after 50 ms" })
 end
 
 T["bridge channel"] = MiniTest.new_set()
@@ -476,16 +488,43 @@ end
 T["bridge channel"]["cancel_channel() cancels that channel's requests"] = function()
   run([[
     _G.tool('t')
-    _G.a = broker.submit('s', 't', {}, { chan = 1000 })
-    _G.b = broker.submit('s', 't', {}, { chan = 1000 })
-    _G.c = broker.submit('s', 't', {}, { chan = 1001 })
+    -- Open channels, so the watch leaves them alone.
+    _G.one = vim.fn.jobstart({ "cat" })
+    _G.two = vim.fn.jobstart({ "cat" })
+    _G.a = broker.submit('s', 't', {}, { chan = _G.one })
+    _G.b = broker.submit('s', 't', {}, { chan = _G.one })
+    _G.c = broker.submit('s', 't', {}, { chan = _G.two })
   ]])
   wait_for("#_G.ran == 3")
-  eq(run("return { broker.cancel_channel(1000, 'bridge exited'), #_G.cancelled }"), { 2, 0 })
+  eq(run("return { broker.cancel_channel(_G.one, 'bridge exited'), #_G.cancelled }"), { 2, 0 })
   wait_for("#_G.cancelled == 2")
   eq(run("return _G.cancelled"), { "bridge exited", "bridge exited" })
   eq(run("return broker.poll(_G.c)"), { state = "pending" })
-  eq(run("return broker.cancel_channel(1000)"), 0)
+  eq(run("return broker.cancel_channel(_G.one)"), 0)
+  run("vim.fn.jobstop(_G.one); vim.fn.jobstop(_G.two)")
+end
+
+T["bridge channel"]["a reason must be a string; JSON null is none"] = function()
+  run([[
+    _G.tool('t')
+    _G.a = broker.submit('s', 't')
+    _G.b = broker.submit('s', 't')
+  ]])
+  wait_for("#_G.ran == 2")
+  eq(run("return { pcall(broker.cancel, _G.a, 1) }")[1], false)
+  eq(run("return { pcall(broker.cancel_channel, 5, {}) }")[1], false)
+  eq(run("return { pcall(_G.req.cancel, _G.req, true) }")[1], false)
+  eq(run("return { broker.poll(_G.a), broker.poll(_G.b) }"), { { state = "pending" }, { state = "pending" } })
+  eq(run("return { broker.cancel(_G.a, vim.NIL), _G.req:cancel(vim.NIL), broker.cancel_channel(5, vim.NIL) }"), {
+    true,
+    true,
+    0,
+  })
+  wait_for("#_G.cancelled == 2")
+  eq(run("return { _G.cancelled, broker.poll(_G.b) }"), {
+    { "cancelled", "cancelled" },
+    { state = "cancelled", result = "cancelled" },
+  })
 end
 
 T["prompts"] = MiniTest.new_set()
@@ -555,6 +594,13 @@ T["prompts"]["get_prompt() gives the prompt or an error"] = function()
     { "bad_kind", {}, { err = "bad_kind: odd" } },
     { "unknown", {}, { err = "broker: unknown prompt: unknown", kind = "unknown" } },
     { "needs", { note = "x" }, { err = "needs: missing argument: file", kind = "invalid_params" } },
+    { "needs", { file = vim.NIL }, { err = "needs: missing argument: file", kind = "invalid_params" } },
+    { "needs", { file = 3 }, { err = "needs: argument file must be a string", kind = "invalid_params" } },
+    {
+      "needs",
+      { file = "a", note = true },
+      { err = "needs: argument note must be a string", kind = "invalid_params" },
+    },
   }
   for _, case in ipairs(cases) do
     local got = run(
@@ -579,6 +625,17 @@ T["prompts"]["register_prompt() rejects an invalid spec"] = function()
     { "no name", "{ handler = function() end }" },
     { "no handler", "{ name = 'x' }" },
     { "arguments that are not a table", "{ name = 'x', handler = function() end, arguments = 'file' }" },
+    { "an argument that is not a table", "{ name = 'x', handler = function() end, arguments = { 'file' } }" },
+    { "an argument without a name", "{ name = 'x', handler = function() end, arguments = { {} } }" },
+    { "an argument with an empty name", "{ name = 'x', handler = function() end, arguments = { { name = '' } } }" },
+    {
+      "required that is not a boolean",
+      "{ name = 'x', handler = function() end, arguments = { { name = 'a', required = 'yes' } } }",
+    },
+    {
+      "a description that is not a string",
+      "{ name = 'x', handler = function() end, arguments = { { name = 'a', description = 1 } } }",
+    },
   }
   for _, case in ipairs(cases) do
     eq({ case[1], run(("return pcall(broker.register_prompt, %s)"):format(case[2])) }, { case[1], false })
