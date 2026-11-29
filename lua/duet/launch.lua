@@ -57,10 +57,16 @@ function M.plugin_root()
   return root
 end
 
+---The bridge's script, `<root>/bridge/mcp.lua`.
+---@return string
+function M.bridge_path()
+  return vim.fs.joinpath(M.plugin_root(), "bridge", "mcp.lua")
+end
+
 ---The command that starts duet's MCP server, the bridge: this Neovim as a Lua interpreter.
 ---@return string[]
 function M.bridge_command()
-  return { vim.v.progpath, "-l", vim.fs.joinpath(M.plugin_root(), "bridge", "mcp.lua") }
+  return { vim.v.progpath, "-l", M.bridge_path() }
 end
 
 -- Parts of the built-in system prompt, in the order they were first registered.
@@ -109,6 +115,8 @@ function M.system_prompt()
     end
     if type(text) == "string" and text ~= "" then
       texts[#texts + 1] = text
+    elseif text ~= nil and type(text) ~= "string" then
+      require("duet.log").warn("launch: system prompt part %s gave a %s, not a string: left out", part.name, type(text))
     end
   end
   if #texts == 0 then
@@ -133,31 +141,58 @@ function M.options(agent, session_id, cwd)
     return nil, err
   end
   local caps = agent.capabilities or {}
+  local log = require("duet.log")
+  if vim.fn.filereadable(M.bridge_path()) ~= 1 then
+    log.warn("launch: the MCP bridge %s is not readable: the agent cannot reach the editor", M.bridge_path())
+  end
+  -- A `DUET_LOG_LEVEL` in the user's `agents.<name>.env` is meant for the bridge too: it wins
+  -- over the editor's level, which mcp.json's env would otherwise set.
+  local level = (agent.env or {}).DUET_LOG_LEVEL or log.level_name()
   return {
     cwd = cwd,
     session_id = session_id,
     mcp = {
       name = "duet",
       command = M.bridge_command(),
-      env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = require("duet.log").level_name() },
+      env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = level },
     },
     system_prompt = caps.system_prompt and M.system_prompt() or nil,
     tool_timeout_ms = require("duet.config").get().tool_timeout_ms,
   }
 end
 
--- Argument and variable names whose values redact() hides, matched in any case.
-local SECRET_NAMES = { "key", "token", "secret", "password", "passwd", "auth", "credential" }
+-- Segments of an argument or variable name (split on `-`, `_` and `.`, any case) that make
+-- redact() hide its value. A segment that ends in "key" or "token" does too (apikey).
+local SECRET_SEGMENTS = {
+  key = true,
+  token = true,
+  secret = true,
+  password = true,
+  passwd = true,
+  auth = true,
+  authorization = true,
+  credential = true,
+  credentials = true,
+}
 -- Longer words are cut by redact(), e.g. the system prompt.
 local MAX_WORD = 200
 local REDACTED = "<redacted>"
 
+---Whether a flag or variable name looks like it names a secret: one of its segments is in
+---SECRET_SEGMENTS or ends in "key" or "token", and it does not start with a "no" segment
+---(`--no-auth` turns something off; it takes no secret).
 ---@param name string
 ---@return boolean
 local function is_secret(name)
-  name = name:lower()
-  for _, secret in ipairs(SECRET_NAMES) do
-    if name:find(secret, 1, true) then
+  local segments = {}
+  for segment in name:lower():gmatch("[^%-_.]+") do
+    segments[#segments + 1] = segment
+  end
+  if segments[1] == "no" then
+    return false
+  end
+  for _, segment in ipairs(segments) do
+    if SECRET_SEGMENTS[segment] or vim.endswith(segment, "key") or vim.endswith(segment, "token") then
       return true
     end
   end
@@ -190,12 +225,11 @@ local function cut(text, n)
   return text:sub(1, n)
 end
 
----A command line to show: values that look secret hidden, long words cut. Pure. A name is
----secret-like when it has key, token, secret, password, passwd, auth or credential in it
----(any case). Hidden: the word after a flag (`-x`, `--name`) with such a name, unless that
----word is a long flag (`--name`; a value may start with a single `-`); the value of a `--name=value` or `NAME=value` word with such a
----name; and any other word with such a name right before a `:` or `=` (a header, JSON), as
----a whole. A word longer than 200 bytes is cut to its first 60 or so (whole characters),
+---A command line to show: values that look secret hidden, long words cut. Pure. Which names
+---look secret: see is_secret(). Hidden: the word after a flag (`-x`, `--name`) with such a
+---name, unless that word is a long flag (`--name`; a value may start with a single `-`); the
+---value of a `--name=value` or `NAME=value` word with such a name; and any other word with
+---such a name right before a `:` or `=` (a header, JSON), as a whole. A word longer than 200 bytes is cut to its first 60 or so (whole characters),
 ---with its length.
 ---@param argv string[]
 ---@return string[]

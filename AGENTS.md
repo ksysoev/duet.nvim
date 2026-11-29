@@ -176,7 +176,7 @@ defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
 0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan. What a session offers comes from
 `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
-env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (`<root>` made absolute when `launch.lua` loads), `tool_timeout_ms`
+env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `tool_timeout_ms`
 (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist). The session keeps the
@@ -302,8 +302,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   Read options with `config.get()` at call time rather than caching them. Some options set something up when a session
   starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
   mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends),
-  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), and `tool_timeout_ms` and
-  `system_prompt` (given to the agent when its session starts). Their vimdoc entries say
+  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), and `tool_timeout_ms`,
+  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts). Their vimdoc entries say
   so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.

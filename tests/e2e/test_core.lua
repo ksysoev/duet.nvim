@@ -150,6 +150,7 @@ bare[":checkhealth duet reports the core, the links and the agent"] = function()
     "OK config is valid",
     "WARNING unknown option(s): nosuch",
     "log file: " .. vim.fs.joinpath(bare_child.log_dir, "duet.log"),
+    "OK MCP bridge: " .. vim.fs.normalize(vim.fn.fnamemodify("bridge/mcp.lua", ":p")),
     "OK <C-LeftMouse> opens links ('mouse' is ",
     "OK claude (default): `claude` → " .. path,
     "OK claude version: " .. e.CLAUDE_VERSION,

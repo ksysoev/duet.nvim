@@ -105,7 +105,9 @@ log_level ~
     `string|integer` (default: `"warn"`)
     Minimum level written to the log file |duet-log|. One of `"trace"`,
     `"debug"`, `"info"`, `"warn"`, `"error"`, `"off"`, or a |vim.log.levels|
-    number. Overridden by the `$DUET_LOG_LEVEL` environment variable.
+    number. Overridden by the `$DUET_LOG_LEVEL` environment variable. The
+    MCP bridge of a session (|duet-bridge|) gets the level when the session
+    starts: sessions already running keep theirs.
 
                                                            *duet-config-agent*
 agent ~
@@ -441,12 +443,16 @@ review ~
     Show the agent session: its id, the agent and its state, the project
     root, the run dir, the command line the agent was started with, one
     word per line, and the files duet wrote for it (such as the MCP config,
-    see |duet-launch|). Values that look secret are hidden. A name looks
-    secret when it has `key`, `token`, `secret`, `password`, `passwd`,
-    `auth` or `credential` in it (any case). Hidden are: the word after a
-    flag with such a name, unless that word is a long flag (`--…`); the
-    value of a `--name=value` or `NAME=value` word with such a name; and, as a
-    whole, any other word with such a name right before a `:` or `=`, such
+    see |duet-launch|). Values that look secret are hidden. A flag or
+    variable name is split into parts at `-`, `_` and `.`; it looks secret
+    when a part (any case) is `key`, `token`, `secret`, `password`,
+    `passwd`, `auth`, `authorization`, `credential` or `credentials`, or
+    ends in `key` or `token` (`--api-key`, `OPENAI_API_KEY`, `--apikey`,
+    `--x-auth-token`), unless its first part is `no` (`--no-auth`).
+    `--author` and `--keybindings` do not look secret. Hidden are: the word
+    after a flag with such a name, unless that word is a long flag (`--…`);
+    the value of a `--name=value` or `NAME=value` word with such a name;
+    and, as a whole, any other word with such a name right before a `:` or `=`, such
     as a header (`Authorization: Bearer …`) or JSON
     (`{"GITHUB_TOKEN":"…"}`). This is a heuristic: a secret with no such
     name next to it (e.g. a bare `sk-…` argument) is shown, and a word of
@@ -489,6 +495,8 @@ Run `:checkhealth duet` to check:
 - that `git` is on your PATH (needed for reviews),
 - your configuration (invalid values and unknown options),
 - the location of the log file,
+- that the MCP bridge's script, `bridge/mcp.lua`, can be read
+  (|duet-bridge|),
 - that 'mouse' lets the terminal get clicks when a key opens links with one,
   and that such a key is a mouse click
   (|duet-links-mouse|),
@@ -507,8 +515,11 @@ Run `:checkhealth duet` to check:
 
 duet writes debug detail to `stdpath("log")/duet.log` (see |stdpath()|),
 filtered by |duet-config-log_level|. Set `$DUET_LOG_LEVEL` (for example
-`DUET_LOG_LEVEL=debug`) to override the level, including in the helper
-processes duet starts for the agent.
+`DUET_LOG_LEVEL=debug`) before starting Neovim to override the level; duet
+reads it once. The MCP bridge (|duet-bridge|) logs to the same file, at the
+editor's level as it is when the session starts, unless you set
+`DUET_LOG_LEVEL` in the agent's environment (|duet-config-agents-env|),
+which then sets the bridge's level alone.
 
 ==============================================================================
 7. LUA API                                                          *duet-api*
@@ -808,7 +819,8 @@ capabilities allow it:
   by the Neovim you use (|v:progpath|) as a Lua interpreter, so it needs
   nothing else installed: `nvim -l <plugin>/bridge/mcp.lua`, with `NVIM`
   (the editor's socket), `DUET_SESSION` (the session id) and
-  `DUET_LOG_LEVEL` (the editor's log level) in its environment. For Claude
+  `DUET_LOG_LEVEL` (the editor's log level, or the one in
+  |duet-config-agents-env|) in its environment. For Claude
   Code, it is written to the session's `mcp.json` and passed with
   `--mcp-config`; `/mcp` in Claude Code then lists `duet`.
 - `tool_timeout_ms`: |duet-config-tool_timeout_ms|.

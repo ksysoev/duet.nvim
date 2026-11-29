@@ -483,6 +483,21 @@ T["redact()"] = MiniTest.new_set({
     },
     { "a --flag=header", { "--header=Authorization: x" }, { "<redacted>" } },
     { "a URL", { "https://example.com/a" }, { "https://example.com/a" } },
+    -- Names are split into segments: only a whole secret segment (or one ending in key or
+    -- token) counts, and a name that starts with "no" turns something off.
+    {
+      "flags that only contain a secret name",
+      { "--author", "me", "--keybindings", "vim", "--no-auth", "x" },
+      { "--author", "me", "--keybindings", "vim", "--no-auth", "x" },
+    },
+    { "an API key flag", { "--api-key", "k" }, { "--api-key", "<redacted>" } },
+    { "an API key variable", { "OPENAI_API_KEY=k" }, { "OPENAI_API_KEY=<redacted>" } },
+    { "a header-like flag", { "--x-auth-token", "t" }, { "--x-auth-token", "<redacted>" } },
+    {
+      "a segment ending in key",
+      { "--apikey", "k", "--authToken", "t" },
+      { "--apikey", "<redacted>", "--authToken", "<redacted>" },
+    },
   },
 })
 
@@ -503,6 +518,59 @@ T["options()"]["the bridge gets the level duet.log writes at, not $DUET_LOG_LEVE
   vim.env.DUET_LOG_LEVEL = "error"
   local opts = assert(launch().options(agent(EVERY), "s1", "/w"), "no options")
   eq(opts.mcp.env.DUET_LOG_LEVEL, "info")
+end
+
+---Run `fn` with duet.log's warnings recorded, and return them.
+---@param fn fun()
+---@return string[]
+local function warnings(fn)
+  local log = require("duet.log")
+  local warn, got = log.warn, {}
+  log.warn = function(fmt, ...)
+    got[#got + 1] = fmt:format(...)
+  end
+  local ok, err = pcall(fn)
+  log.warn = warn
+  assert(ok, err)
+  return got
+end
+
+T["options()"]["a DUET_LOG_LEVEL in the agent's env sets the bridge's level"] = function()
+  require("duet.config").setup({ log_level = "info" })
+  local with_env = agent(EVERY)
+  with_env.env = { DUET_LOG_LEVEL = "trace" }
+  eq(assert(launch().options(with_env, "s1", "/w"), "no options").mcp.env.DUET_LOG_LEVEL, "trace")
+  eq(assert(launch().options(agent(EVERY), "s1", "/w"), "no options").mcp.env.DUET_LOG_LEVEL, "info")
+end
+
+T["options()"]["warns in the log when the bridge file is not readable"] = function()
+  local L = launch()
+  eq(
+    warnings(function()
+      L.options(agent(EVERY), "s1", "/w")
+    end),
+    {}
+  )
+  L.bridge_path = function()
+    return "/nonexistent/bridge/mcp.lua"
+  end
+  local got = warnings(function()
+    eq(L.options(agent(EVERY), "s1", "/w").mcp.command[3], "/nonexistent/bridge/mcp.lua")
+  end)
+  eq(got, { "launch: the MCP bridge /nonexistent/bridge/mcp.lua is not readable: the agent cannot reach the editor" })
+end
+
+T["options()"]["warns in the log about a prompt part that is not a string"] = function()
+  local L = launch()
+  L.register_system_prompt("number", function()
+    return 42
+  end)
+  local prompt
+  local got = warnings(function()
+    prompt = options().system_prompt
+  end)
+  eq(got, { "launch: system prompt part number gave a number, not a string: left out" })
+  eq(prompt:find("42", 1, true), nil)
 end
 
 T["options()"]["builds no system prompt for an agent without the capability"] = function()
