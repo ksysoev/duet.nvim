@@ -213,6 +213,29 @@ T["open()"]["after a split from the terminal of `from` the previous window is th
   eq(child.lua_get("vim.fn.win_getid(vim.fn.winnr('#'))"), scratch)
 end
 
+T["open()"]["a failure to enter the split from the terminal of `from` puts the layout back"] = function()
+  -- The split is made without leaving the window open() is called from: leaving it to
+  -- enter the split runs its WinLeave, which fails here.
+  local scratch = child.lua_get("_G.scratch()")
+  child.lua("_G.agent()")
+  child.lua(
+    [[local scratch = ...
+    vim.api.nvim_create_autocmd("WinLeave", {
+      callback = function()
+        if vim.api.nvim_get_current_win() == scratch then error("boom") end
+      end,
+    })]],
+    { scratch }
+  )
+  local before = child.lua_get("#vim.api.nvim_tabpage_list_wins(0)")
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq(got.win, nil)
+  eq(got.buf:find("^open: cannot open '") ~= nil and got.reason:find("boom", 1, true) ~= nil, true)
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), before)
+  eq(child.lua_get("_G.layout(nil, ...)", { scratch }), { "row", { "scratch", "term" } })
+  eq(child.lua_get("_G.notes"), {})
+end
+
 T["open()"]["from a floating window splits the previous window"] = function()
   -- Three windows that are not code windows; the middle one was current before the float,
   -- and the split goes on its left. A split made in the float itself would go elsewhere

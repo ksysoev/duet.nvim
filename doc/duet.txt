@@ -1049,8 +1049,9 @@ require("duet.open").open({loc})
     depend on the current buffer, so it can be called from any window, or
     with no duet terminal at all. {loc} is a table with:
     - `path`: the file or directory, absolute, `~/…`, or relative to `root`
-      (then to the git root that contains it). An absolute path is opened as
-      it is, like |:edit|.
+      (then to the git root that contains it). An absolute or `~/…` path is
+      not checked: as with |:edit|, one to a missing file opens a new buffer
+      for it. Only a relative path can give "no such file".
     - `line`, `col` (optional): 1-based, clamped to the buffer.
     - `end_line` (optional): the last line of a range, for the caller; the
       opener does not use it, and the cursor goes to `line`.
@@ -1061,17 +1062,18 @@ require("duet.open").open({loc})
       previous window (else the first one in the tab) when the current one
       floats. A split made from a window that is not current does not enter
       that window first.
+    - `root` (optional): where a relative `path` is resolved from. Default:
+      the root of `from`, else the project root of the current tab's
+      working directory.
     Modes: when a try fails and the layout is put back through a terminal
     that starts Insert or Terminal mode (`auto_insert`), the file still opens
     in Normal mode, unless open() was called in Insert mode. When it does not
     open, Insert and Terminal mode are kept and any other mode ends in Normal
     mode.
-    - `root` (optional): where a relative `path` is resolved from. Default:
-      the root of `from`, else the project root of the current tab's
-      working directory.
     Returns the window and its buffer, or `nil`, an error and, when the file
     did not open, the reason without the path. The errors are
-    `open: no such file '<path>'` and `open: cannot open '<path>': <reason>`.
+    `open: no such file '<path>'` (a relative path only) and
+    `open: cannot open '<path>': <reason>`.
     It never shows a notification.
 
 ==============================================================================

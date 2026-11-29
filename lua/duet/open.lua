@@ -361,7 +361,13 @@ local function open_in_window(abs, jump, exclude, from)
     restore_layout(undo)
     return nil, target_err
   end
-  vim.api.nvim_set_current_win(win)
+  -- Entering it runs autocommands (WinLeave of the window the request came from, when the
+  -- split was made without entering the terminal), which may fail: the layout goes back.
+  local entered, enter_err = pcall(vim.api.nvim_set_current_win, win)
+  if not entered then
+    restore_layout(undo)
+    return nil, enter_err
+  end
   if shows(win, abs) then
     if jump then
       vim.cmd("normal! m'")
@@ -498,7 +504,9 @@ local function clamp(value, low, high)
 end
 
 ---@class duet.Location
----@field path string the file or directory: absolute, `~`, or relative to `root`
+---@field path string the file or directory: absolute, `~`, or relative to `root`. An
+---absolute or `~` path is not checked: one to a missing file opens a new buffer, as with
+---`:edit`
 ---@field line? integer 1-based; clamped to the buffer
 ---@field end_line? integer last line of a range, for the caller: open() does not use it,
 ---the cursor goes to `line`
@@ -533,7 +541,7 @@ end
 ---@param loc duet.Location
 ---@return integer|nil win the window that shows the file, or nil
 ---@return integer|string|nil buf_or_err its buffer; when `win` is nil, the error:
----`open: no such file '…'` or `open: cannot open '…': …`
+---`open: no such file '…'` (for a relative path only) or `open: cannot open '…': …`
 ---@return string|nil reason when the file did not open: why, without the path (nil for
 ---a missing file)
 function M.open(loc)
