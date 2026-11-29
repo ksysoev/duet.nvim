@@ -1383,21 +1383,31 @@ A request is in one of these states:
   `pending`    the handler has not settled it yet.
   `done`       resolved; the result is the tool's text.
   `error`      rejected, failed or timed out; the result is the message.
-  `cancelled`  cancelled by the bridge, or its bridge went away.
-A settled result is given to |duet.broker.poll()| once, and the request is
-then forgotten. A cancelled request is forgotten at once. Requests submitted
-with a bridge's RPC channel (`chan`) are cancelled, with the reason
-`"bridge gone"`, once that channel closes (checked once a second).
+  `cancelled`  cancelled in the editor (`req:cancel()`); the result is the
+               reason.
+A settled result, a cancelled one included, is given to |duet.broker.poll()|
+once, and the request is then forgotten. A request the bridge withdraws
+(|duet.broker.cancel()|) is forgotten at once. Requests submitted with a
+bridge's RPC channel (`chan`) are cancelled and forgotten, with the reason
+`"bridge gone"`, once that channel closes (checked once a second). A request
+submitted without `chan` stays until it is polled after settling, or
+cancelled: a bridge should pass its channel.
 
 A handler gets the request as its second argument, with these methods:
   `req:resolve({text})`  settle it with the string {text} as its result.
-  `req:reject({err})`    fail it with {err} as its message.
-  `req:on_cancel({fn})`  call `fn(reason)` when the request is cancelled or
-                         times out (reason `"timeout"`). On a request
-                         cancelled already, `fn` runs on the next turn.
+  `req:reject({err})`    fail it with {err} as its message: a string, or a
+                         table with a string `message`; without one,
+                         "<tool>: failed".
+  `req:cancel([{reason}])` cancel it from the editor, e.g. when the user
+                         gives up (default reason `"cancelled"`). The
+                         bridge's next poll gets `cancelled` and the reason.
+  `req:on_cancel({fn})`  call `fn(reason)` on the turn after the request is
+                         cancelled (any way) or times out (reason
+                         `"timeout"`). On a request cancelled already, `fn`
+                         runs on the next turn.
   `req:pending()`        whether it is still pending.
-`resolve` and `reject` return whether they settled the request: on one that
-is settled or cancelled already they do nothing and log a warning
+`resolve`, `reject` and `cancel` return whether they settled the request: on
+one that is settled or cancelled already they do nothing and log a warning
 (|duet-log|). The request also has `id`, `session_id`, `tool` and `args`.
 
                                                  *duet.broker.register_tool()*
@@ -1459,8 +1469,13 @@ require("duet.broker").list_prompts()           *duet.broker.list_prompts()*
                                                     *duet.broker.get_prompt()*
 require("duet.broker").get_prompt({name} [, {args}])
     Run the prompt {name} with {args}. Returns what its handler returns, or
-    `nil` and an error message: "broker: unknown prompt: <name>", or
-    "<name>: <message>" when the handler throws.
+    `nil`, an error message and what the error is about (for the bridge's
+    JSON-RPC error):
+    - "broker: unknown prompt: <name>" and `"unknown"`;
+    - "<name>: missing argument: <arg>" and `"invalid_params"` when a
+      required argument is not in {args} (the handler does not run);
+    - the handler's error, or "<name>: <message>" when it throws, and no
+      third value.
 
 The bridge's side ~
 These are what the bridge calls over RPC.
@@ -1469,8 +1484,8 @@ require("duet.broker").submit({session_id}, {tool} [, {args} [, {opts}]])
     Submit a call of {tool} with {args} (a table) from the agent session
     {session_id}. {opts} may set `chan`, the bridge's RPC channel id, so its
     requests are cancelled when it goes away. Returns the request id, an
-    integer, or `nil` and "broker: unknown tool: <tool>". The handler runs
-    after this returns.
+    integer, or `nil`, "broker: unknown tool: <tool>" and `"unknown"`. The
+    handler runs after this returns.
 
 require("duet.broker").poll({id})                       *duet.broker.poll()*
     The request's state: `{ state = "pending" }`, or `{ state, result }`
@@ -1479,8 +1494,9 @@ require("duet.broker").poll({id})                       *duet.broker.poll()*
     `{ state = "error", result = "broker: unknown request <id>" }`.
 
 require("duet.broker").cancel({id} [, {reason}])      *duet.broker.cancel()*
-    Cancel a pending request: its `on_cancel` functions run with {reason}
-    (default `"cancelled"`), and it is forgotten. Returns `true`, or `false`
+    Withdraw a request (the bridge no longer wants it): it is forgotten,
+    and if it was pending its `on_cancel` functions run with {reason}
+    (default `"cancelled"`) after this returns. Returns `true`, or `false`
     when it was not pending (a settled request is forgotten too).
 
                                                 *duet.broker.cancel_channel()*

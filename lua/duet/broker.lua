@@ -38,8 +38,15 @@ local WATCH_INTERVAL_MS = 1000
 ---@field state duet.broker.State
 ---@field result? string             -- the text when done, the message on an error, the reason when cancelled
 
+---What a failed `submit` or `get_prompt` was about, so the bridge can answer with the right
+---JSON-RPC error: "unknown" (no such tool or prompt), "invalid_params" (a required prompt
+---argument missing), or nil (the prompt itself failed).
+---@alias duet.broker.ErrorKind "unknown"|"invalid_params"
+
 ---@class duet.broker.SubmitOpts
----@field chan? integer              -- the bridge's RPC channel: its requests are cancelled once it closes
+---A bridge passes its RPC channel: its requests are cancelled and dropped once it closes.
+---Without it, a request stays until it is polled after settling, or cancelled.
+---@field chan? integer
 
 ---@class duet.broker.Request
 ---@field id integer
@@ -51,7 +58,7 @@ local WATCH_INTERVAL_MS = 1000
 ---@field result? string
 ---@field cancel_reason? string      -- why it was cancelled, or "timeout"
 ---@field private cancel_fns fun(reason: string)[]
----@field private timer? uv.uv_timer_t
+---@field private timeout? duet.Poll
 local Request = {}
 Request.__index = Request
 
@@ -90,13 +97,26 @@ function Request:pending()
 end
 
 ---@param req duet.broker.Request
-local function stop_timer(req)
-  local timer = req.timer
-  req.timer = nil
-  if timer and not timer:is_closing() then
-    timer:stop()
-    timer:close()
+local function stop_timeout(req)
+  local timeout = req.timeout
+  req.timeout = nil
+  if timeout then
+    timeout:cancel()
   end
+end
+
+---The message of an error value: a string as it is, a table's string `message`, nil for nil.
+---@param err any
+---@return string|nil
+local function error_text(err)
+  if type(err) == "string" then
+    return err
+  elseif type(err) == "table" and type(err.message) == "string" then
+    return err.message
+  elseif err == nil then
+    return nil
+  end
+  return tostring(err)
 end
 
 ---Settle the request, or log why it cannot be.
@@ -112,7 +132,7 @@ local function settle(req, state, result, what)
   end
   req.state = state
   req.result = result
-  stop_timer(req)
+  stop_timeout(req)
   log.debug("broker: request %d (%s) %s", req.id, req.tool, state)
   return true
 end
@@ -128,12 +148,12 @@ function Request:resolve(text)
   return settle(self, "done", text, "resolve")
 end
 
----Fail the request with `err` as its message. Ignored, with a log entry, when it is no
----longer pending.
+---Fail the request with `err` as its message (a string, or a table with a string `message`;
+---nil is "<tool>: failed"). Ignored, with a log entry, when it is no longer pending.
 ---@param err any
 ---@return boolean settled
 function Request:reject(err)
-  return settle(self, "error", tostring(err), "reject")
+  return settle(self, "error", error_text(err) or (self.tool .. ": failed"), "reject")
 end
 
 ---@param req duet.broker.Request
@@ -146,8 +166,9 @@ local function call_cancel_fn(req, fn, reason)
   end
 end
 
----Call `fn(reason)` when the request is cancelled or times out (reason "timeout"). Several
----may be added. On a request cancelled already, `fn` runs on the next event-loop turn.
+---Call `fn(reason)` on the event-loop turn after the request is cancelled or times out
+---(reason "timeout"). Several may be added. On a request cancelled already, `fn` runs on the
+---next turn.
 ---@param fn fun(reason: string)
 function Request:on_cancel(fn)
   vim.validate("fn", fn, "function")
@@ -163,8 +184,8 @@ function Request:on_cancel(fn)
   end
 end
 
----End a pending request as `state` and run its on_cancel functions with `reason`. The state
----is set first, so a function that settles the request again is ignored.
+---End a pending request as `state` now, and run its on_cancel functions with `reason` on
+---the next turn, in order, so a caller over RPC (the bridge's cancel) gets its answer first.
 ---@param req duet.broker.Request
 ---@param state duet.broker.State
 ---@param result string
@@ -173,13 +194,33 @@ local function abort(req, state, result, reason)
   req.state = state
   req.result = result
   req.cancel_reason = reason
-  stop_timer(req)
+  stop_timeout(req)
   log.debug("broker: request %d (%s) %s: %s", req.id, req.tool, state, reason)
   local fns = req.cancel_fns
   req.cancel_fns = {}
-  for _, fn in ipairs(fns) do
-    call_cancel_fn(req, fn, reason)
+  if #fns > 0 then
+    vim.schedule(function()
+      for _, fn in ipairs(fns) do
+        call_cancel_fn(req, fn, reason)
+      end
+    end)
   end
+end
+
+---Cancel the request from the editor's side, e.g. when the user gives up on it: its
+---on_cancel functions run with `reason` (default "cancelled"), and the bridge's next poll
+---gets the state "cancelled" with `reason` as the result. Ignored, with a log entry, when it
+---is no longer pending.
+---@param reason? string
+---@return boolean cancelled
+function Request:cancel(reason)
+  if not self:pending() then
+    log.warn("broker: request %d (%s) is %s already; cancel ignored", self.id, self.tool, self.state)
+    return false
+  end
+  reason = reason or "cancelled"
+  abort(self, "cancelled", reason, reason)
+  return true
 end
 
 ---@param spec table
@@ -267,19 +308,27 @@ end
 ---@param name string
 ---@param args? table<string, string>
 ---@return string|duet.mcp.PromptResult|nil prompt
----@return string|nil err e.g. "broker: unknown prompt: x", or "<name>: <why it failed>"
+---@return string|nil err e.g. "broker: unknown prompt: x", "x: missing argument: file", or
+---  "<name>: <why it failed>"
+---@return duet.broker.ErrorKind|nil kind "unknown" or "invalid_params" (the handler did not run)
 function M.get_prompt(name, args)
   local spec = prompts[name]
   if not spec then
-    return nil, "broker: unknown prompt: " .. tostring(name)
+    return nil, "broker: unknown prompt: " .. tostring(name), "unknown"
   end
-  local ok, prompt, err = pcall(spec.handler, args or {})
+  args = args or {}
+  for _, arg in ipairs(spec.arguments or {}) do
+    if arg.required and args[arg.name] == nil then
+      return nil, ("%s: missing argument: %s"):format(name, arg.name), "invalid_params"
+    end
+  end
+  local ok, prompt, err = pcall(spec.handler, args)
   if not ok then
     log.warn("broker: prompt %s failed: %s", name, tostring(prompt))
-    return nil, ("%s: %s"):format(name, tostring(prompt))
+    return nil, ("%s: %s"):format(name, error_text(prompt) or "failed")
   end
   if prompt == nil then
-    return nil, err ~= nil and tostring(err) or ("%s: the prompt returned nothing"):format(name)
+    return nil, error_text(err) or ("%s: the prompt returned nothing"):format(name)
   end
   if type(prompt) ~= "string" and type(prompt) ~= "table" then
     return nil, ("%s: the prompt returned a %s"):format(name, type(prompt))
@@ -287,11 +336,12 @@ function M.get_prompt(name, args)
   return prompt
 end
 
+---Whether channel `chan` is open: a closed one's info is empty. An error is not taken for a
+---closed channel: it ends the check, and the watch starts again later.
 ---@param chan integer
 ---@return boolean
 local function chan_open(chan)
-  local ok, info = pcall(vim.api.nvim_get_chan_info, chan)
-  return ok and next(info) ~= nil
+  return next(vim.api.nvim_get_chan_info(chan)) ~= nil
 end
 
 ---@return boolean
@@ -329,29 +379,28 @@ local function start_watch()
   watch = require("duet.util").poll(nil, check_channels, function(err)
     watch = nil
     if err then
-      log.error("broker: %s", err)
+      -- A check that failed (util.poll logged it) ends the watch: start it again, later,
+      -- while it has work.
+      vim.defer_fn(function()
+        if any_chan() then
+          start_watch()
+        end
+      end, WATCH_INTERVAL_MS)
     end
   end, { interval_ms = WATCH_INTERVAL_MS, later = true, name = "broker: bridge watch" })
 end
 
 ---@param req duet.broker.Request
 ---@param timeout_ms integer
-local function start_timer(req, timeout_ms)
-  local timer, err = vim.uv.new_timer()
-  if not timer then
-    log.error("broker: request %d (%s): cannot start its timeout: %s", req.id, req.tool, tostring(err))
-    return
-  end
-  req.timer = timer
-  timer:start(
-    timeout_ms,
-    0,
-    vim.schedule_wrap(function()
-      if req:pending() then
-        abort(req, "error", ("%s: timed out after %d ms"):format(req.tool, timeout_ms), "timeout")
-      end
-    end)
-  )
+local function start_timeout(req, timeout_ms)
+  req.timeout = require("duet.util").poll(timeout_ms, function()
+    return not req:pending()
+  end, function(_, timed_out)
+    req.timeout = nil
+    if timed_out and req:pending() then
+      abort(req, "error", ("%s: timed out after %d ms"):format(req.tool, timeout_ms), "timeout")
+    end
+  end, { later = true, interval_ms = timeout_ms, name = ("broker: request %d (%s) timeout"):format(req.id, req.tool) })
 end
 
 ---@param req duet.broker.Request
@@ -363,7 +412,7 @@ local function run_handler(req, spec)
   local ok, result, err = pcall(spec.handler, req.args, req)
   if not ok then
     log.warn("broker: tool %s failed: %s", req.tool, tostring(result))
-    req:reject(("%s: %s"):format(req.tool, tostring(result)))
+    req:reject(("%s: %s"):format(req.tool, error_text(result) or "failed"))
   elseif result ~= nil then
     if type(result) == "string" then
       req:resolve(result)
@@ -383,6 +432,7 @@ end
 ---@param opts? duet.broker.SubmitOpts
 ---@return integer|nil id
 ---@return string|nil err e.g. "broker: unknown tool: x"
+---@return duet.broker.ErrorKind|nil kind "unknown" for an unknown tool
 function M.submit(session_id, tool, args, opts)
   vim.validate("session_id", session_id, "string")
   vim.validate("tool", tool, "string")
@@ -392,14 +442,14 @@ function M.submit(session_id, tool, args, opts)
   vim.validate("opts.chan", opts.chan, "number", true)
   local spec = tools[tool]
   if not spec then
-    return nil, "broker: unknown tool: " .. tool
+    return nil, "broker: unknown tool: " .. tool, "unknown"
   end
   last_id = last_id + 1
   local req = Request.new(last_id, session_id, tool, args or {}, opts.chan)
   requests[req.id] = req
   log.debug("broker: request %d (%s) from session %s", req.id, tool, session_id)
   if spec.timeout_ms then
-    start_timer(req, spec.timeout_ms)
+    start_timeout(req, spec.timeout_ms)
   end
   if req.chan then
     start_watch()
@@ -425,8 +475,9 @@ function M.poll(id)
   return { state = req.state, result = req.result }
 end
 
----Cancel request `id` and drop it: its on_cancel functions run with `reason` (default
----"cancelled"). A settled request is only dropped.
+---Withdraw request `id` (the bridge no longer wants it) and drop it: its on_cancel
+---functions run with `reason` (default "cancelled") on the next turn. A settled request is
+---only dropped.
 ---@param id integer
 ---@param reason? string
 ---@return boolean cancelled whether the request was pending

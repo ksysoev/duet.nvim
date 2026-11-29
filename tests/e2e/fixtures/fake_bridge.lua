@@ -3,12 +3,12 @@
 -- way bridge/mcp.lua does (#12): over the editor's socket, with its own channel id.
 --
 -- It reads one JSON command per line on stdin and writes one JSON answer per line on stdout:
---   {"op":"submit","tool":"x","args":{…}}  -> {"id":1} or {"err":"…"}  (submitted with its channel)
+--   {"op":"submit","tool":"x","args":{…}}  -> {"id":1} or {"err":"…","kind":"…"}  (with its channel)
 --   {"op":"poll","id":1}                   -> {"state":"…","result":"…"}
 --   {"op":"cancel","id":1}                 -> {"cancelled":true}
 --   {"op":"tools"}                         -> {"tools":[…]}            (list_tools)
 --   {"op":"prompts"}                       -> {"prompts":[…]}          (list_prompts)
---   {"op":"prompt","name":"x","args":{…}}  -> {"prompt":…} or {"err":"…"}  (get_prompt)
+--   {"op":"prompt","name":"x","args":{…}}  -> {"prompt":…} or {"err":"…","kind"?:"…"}  (get_prompt)
 --   {"op":"exit"}                          -> exits at once, closing its channel
 -- At start it writes {"chan":N}, its channel id as the editor sees it. A command that fails
 -- answers {"err":"…"}.
@@ -29,8 +29,8 @@ end
 local ops = {
   submit = function(cmd)
     return call(
-      [[local id, err = require("duet.broker").submit("fake-session", ...)
-        return { id = id, err = err }]],
+      [[local id, err, kind = require("duet.broker").submit("fake-session", ...)
+        return { id = id, err = err, kind = kind }]],
       cmd.tool,
       cmd.args or vim.empty_dict(),
       { chan = own }
@@ -50,8 +50,8 @@ local ops = {
   end,
   prompt = function(cmd)
     return call(
-      [[local prompt, err = require("duet.broker").get_prompt(...)
-        return { prompt = prompt, err = err }]],
+      [[local prompt, err, kind = require("duet.broker").get_prompt(...)
+        return { prompt = prompt, err = err, kind = kind }]],
       cmd.name,
       cmd.args or vim.empty_dict()
     )

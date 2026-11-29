@@ -2,8 +2,9 @@
 -- by a bridge, a real RPC client process (tests/e2e/fixtures/fake_bridge.lua), the way
 -- bridge/mcp.lua will (#12). The bridge gets an id at once and polls; a tool that waits for
 -- the user stays pending while the editor works on, and the bridge gets the user's answer, a
--- handler's error or a timeout. A bridge that cancels, or exits, cancels its requests. The
--- bridge lists the tools and prompts and gets a prompt.
+-- handler's error or a timeout. A request the user gives up on is polled as cancelled. A
+-- bridge that cancels, or exits, cancels its requests. The bridge lists the tools and
+-- prompts and gets a prompt, with the kind of error for an unknown one or a missing argument.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -173,7 +174,7 @@ T["a handler that returns a value or fails: the bridge gets the result or the er
     local submitted = request(bridge, { op = "submit", tool = case.tool, args = case.args })
     eq({ case.tool, settled(bridge, submitted.id) }, { case.tool, case.want })
   end
-  eq(request(bridge, { op = "submit", tool = "nope" }), { err = "broker: unknown tool: nope" })
+  eq(request(bridge, { op = "submit", tool = "nope" }), { err = "broker: unknown tool: nope", kind = "unknown" })
 end
 
 T["a tool that times out: the bridge gets the timeout and the handler is told"] = function()
@@ -184,12 +185,32 @@ T["a tool that times out: the bridge gets the timeout and the handler is told"] 
   eq(child.lua_get("_G.cancelled"), { "timeout" })
 end
 
+T["the user gives up on a request: the bridge polls it as cancelled, with the reason"] = function()
+  register_waiting_tool(
+    "ask",
+    [[vim.api.nvim_create_user_command("GiveUp", function(o) req:cancel(o.args) end, { nargs = 1 })]]
+  )
+  local bridge = start_bridge()
+  local submitted = request(bridge, { op = "submit", tool = "ask" })
+  wait_handler("ask")
+  eq(request(bridge, { op = "poll", id = submitted.id }), { state = "pending" })
+  e.cmd(child, "GiveUp not now")
+  eq(request(bridge, { op = "poll", id = submitted.id }), { state = "cancelled", result = "not now" })
+  eq(child.lua_get("_G.wait(function() return #_G.cancelled > 0 end)"), true)
+  eq(child.lua_get("_G.cancelled"), { "not now" })
+  eq(
+    request(bridge, { op = "poll", id = submitted.id }),
+    { state = "error", result = "broker: unknown request " .. submitted.id }
+  )
+end
+
 T["a bridge that cancels a request: the handler is told and the request is gone"] = function()
   register_waiting_tool("ask")
   local bridge = start_bridge()
   local submitted = request(bridge, { op = "submit", tool = "ask" })
   wait_handler("ask")
   eq(request(bridge, { op = "cancel", id = submitted.id }), { cancelled = true })
+  eq(child.lua_get("_G.wait(function() return #_G.cancelled > 0 end)"), true)
   eq(child.lua_get("_G.cancelled"), { "cancelled" })
   eq(child.lua_get("_G.reqs.ask.state"), "cancelled")
   eq(
@@ -244,7 +265,11 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
     },
   })
   eq(request(bridge, { op = "prompt", name = "review", args = { file = "a.lua" } }), { prompt = "Review a.lua" })
-  eq(request(bridge, { op = "prompt", name = "nope" }), { err = "broker: unknown prompt: nope" })
+  eq(request(bridge, { op = "prompt", name = "nope" }), { err = "broker: unknown prompt: nope", kind = "unknown" })
+  eq(
+    request(bridge, { op = "prompt", name = "review" }),
+    { err = "review: missing argument: file", kind = "invalid_params" }
+  )
 end
 
 return T

@@ -124,8 +124,9 @@ T["submit()"]["returns an id at once and runs the handler on a later turn"] = fu
 end
 
 T["submit()"]["fails for an unknown tool"] = function()
-  eq(run("local id, err = broker.submit('s', 'nope', {}); return { id = id, err = err }"), {
+  eq(run("local id, err, kind = broker.submit('s', 'nope', {}); return { id = id, err = err, kind = kind }"), {
     err = "broker: unknown tool: nope",
+    kind = "unknown",
   })
 end
 
@@ -137,6 +138,10 @@ T["submit()"]["settles the request from what the handler returns or throws"] = f
     { "not a string", "return 42", { state = "error", result = "t: the handler returned a number" } },
     { "nothing, then resolve()", "req:resolve('later')", { state = "done", result = "later" } },
     { "nothing, then reject()", "req:reject('bad')", { state = "error", result = "bad" } },
+    { "nil and an error table", "return nil, { message = 'no access' }", { state = "error", result = "no access" } },
+    { "an error table thrown", "error({ message = 'bad args' })", { state = "error", result = "t: bad args" } },
+    { "reject() with a table", "req:reject({ message = 'denied' })", { state = "error", result = "denied" } },
+    { "reject() with nil", "req:reject()", { state = "error", result = "t: failed" } },
   }
   for _, case in ipairs(cases) do
     run("_G.ran = {}; _G.tool('t', ...); _G.id = broker.submit('s', 't', { who = 'you' })", { case[2] })
@@ -177,13 +182,48 @@ T["Request"]["resolve() needs a string"] = function()
   eq(run("return _G.req:pending()"), true)
 end
 
+T["Request"]["cancel() from the editor: kept until polled as cancelled, with the reason"] = function()
+  run("_G.tool('t'); _G.id = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  eq(run("return { _G.req:cancel('user gave up'), #_G.cancelled, _G.req.state }"), { true, 0, "cancelled" })
+  wait_for("#_G.cancelled > 0")
+  eq(run("return _G.cancelled"), { "user gave up" })
+  eq(run("return broker.poll(_G.id)"), { state = "cancelled", result = "user gave up" })
+  eq(run("return broker.poll(_G.id)"), { state = "error", result = "broker: unknown request 1" })
+end
+
+T["Request"]["cancel() gives the default reason, and is ignored on a settled request"] = function()
+  run("_G.tool('t'); _G.a = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  run("_G.first = _G.req; _G.b = broker.submit('s', 't')")
+  wait_for("#_G.ran > 1")
+  eq(run("return { _G.first:cancel(), _G.req:resolve('ok'), _G.req:cancel(), _G.first:cancel() }"), {
+    true,
+    true,
+    false,
+    false,
+  })
+  eq(run("return { broker.poll(_G.a), broker.poll(_G.b) }"), {
+    { state = "cancelled", result = "cancelled" },
+    { state = "done", result = "ok" },
+  })
+  eq(log_text():find("broker: request 2 (t) is done already; cancel ignored", 1, true) ~= nil, true)
+end
+
 T["cancel()"] = MiniTest.new_set()
 
 T["cancel()"]["runs on_cancel with the reason and forgets the request"] = function()
   run("_G.tool('t'); _G.id = broker.submit('s', 't')")
   wait_for("#_G.ran > 0")
-  eq(run("return broker.cancel(_G.id, 'user left')"), true)
-  eq(run("return { _G.cancelled, _G.req.state, _G.req:pending() }"), { { "user left" }, "cancelled", false })
+  -- on_cancel runs after the call has returned (to the bridge, over RPC), not inside it.
+  eq(run("return { broker.cancel(_G.id, 'user left'), #_G.cancelled, _G.req.state, _G.req:pending() }"), {
+    true,
+    0,
+    "cancelled",
+    false,
+  })
+  wait_for("#_G.cancelled > 0")
+  eq(run("return _G.cancelled"), { "user left" })
   eq(run("return broker.poll(_G.id)"), { state = "error", result = "broker: unknown request 1" })
   -- A handler that settles it afterwards is ignored; a second cancel finds nothing.
   eq(run("return { _G.req:resolve('too late'), broker.cancel(_G.id) }"), { false, false })
@@ -255,6 +295,29 @@ T["timeout_ms"]["fails a request not settled in time and tells the handler"] = f
   eq(run("return broker.poll(_G.id)"), { state = "error", result = "slow: timed out after 50 ms" })
 end
 
+T["timeout_ms"]["is a util.poll, cancelled once the request settles"] = function()
+  run([[
+    local util = require("duet.util")
+    local poll = util.poll
+    _G.polls = {}
+    util.poll = function(timeout_ms, check, cb, opts)
+      local handle = poll(timeout_ms, check, cb, opts)
+      table.insert(_G.polls, { name = opts.name, timeout_ms = timeout_ms, handle = handle })
+      return handle
+    end
+    _G.tool('quick', nil, { timeout_ms = 5000 })
+    _G.id = broker.submit('s', 'quick')
+  ]])
+  wait_for("#_G.ran > 0")
+  eq(run("return { _G.polls[1].name, _G.polls[1].timeout_ms, _G.polls[1].handle:pending() }"), {
+    "broker: request 1 (quick) timeout",
+    5000,
+    true,
+  })
+  run("_G.req:resolve('ok')")
+  eq(run("return _G.polls[1].handle:pending()"), false)
+end
+
 T["timeout_ms"]["does not touch a request settled in time"] = function()
   run([[
     _G.tool('quick', 'return "fast"', { timeout_ms = 50 })
@@ -294,6 +357,31 @@ T["bridge channel"]["closed: its requests are cancelled and forgotten, others ke
   run("vim.fn.jobstop(_G.other)")
 end
 
+T["bridge channel"]["a check that fails: the watch starts again"] = function()
+  run([[
+    _G.tool('t')
+    _G.bridge = vim.fn.jobstart({ "cat" })
+    _G.id = broker.submit('s', 't', {}, { chan = _G.bridge })
+    -- The first check throws; the later ones see the channel as it is.
+    local get_chan_info = vim.api.nvim_get_chan_info
+    _G.checks = 0
+    vim.api.nvim_get_chan_info = function(chan)
+      _G.checks = _G.checks + 1
+      if _G.checks == 1 then
+        error("stub failure")
+      end
+      return get_chan_info(chan)
+    end
+  ]])
+  wait_for("_G.checks >= 1", 5000)
+  eq(run("return broker.poll(_G.id)"), { state = "pending" })
+  run("vim.fn.jobstop(_G.bridge)")
+  -- Restarted a second after the failure, then checked a second later.
+  wait_for("#_G.cancelled > 0", 8000)
+  eq(run("return _G.cancelled"), { "bridge gone" })
+  eq(log_text():find("broker: bridge watch: check failed: ", 1, true) ~= nil, true)
+end
+
 T["bridge channel"]["cancel_channel() cancels that channel's requests"] = function()
   run([[
     _G.tool('t')
@@ -302,7 +390,8 @@ T["bridge channel"]["cancel_channel() cancels that channel's requests"] = functi
     _G.c = broker.submit('s', 't', {}, { chan = 1001 })
   ]])
   wait_for("#_G.ran == 3")
-  eq(run("return broker.cancel_channel(1000, 'bridge exited')"), 2)
+  eq(run("return { broker.cancel_channel(1000, 'bridge exited'), #_G.cancelled }"), { 2, 0 })
+  wait_for("#_G.cancelled == 2")
   eq(run("return _G.cancelled"), { "bridge exited", "bridge exited" })
   eq(run("return broker.poll(_G.c)"), { state = "pending" })
   eq(run("return broker.cancel_channel(1000)"), 0)
@@ -346,22 +435,40 @@ T["prompts"]["get_prompt() gives the prompt or an error"] = function()
       refuses = function() return nil, "refuses: no file" end,
       empty = function() end,
       number = function() return 1 end,
+      table_err = function() return nil, { message = "no access" } end,
     }) do
       broker.register_prompt({ name = name, handler = body })
     end
+    _G.prompt_ran = false
+    broker.register_prompt({
+      name = "needs",
+      arguments = { { name = "file", required = true }, { name = "note" } },
+      handler = function(args)
+        _G.prompt_ran = true
+        return "file " .. args.file
+      end,
+    })
   ]])
   local cases = {
-    { "table", { prompt = { messages = { { role = "user", content = { type = "text", text = "hi" } } } } } },
-    { "throws", { err = "throws: boom" } },
-    { "refuses", { err = "refuses: no file" } },
-    { "empty", { err = "empty: the prompt returned nothing" } },
-    { "number", { err = "number: the prompt returned a number" } },
-    { "unknown", { err = "broker: unknown prompt: unknown" } },
+    { "table", {}, { prompt = { messages = { { role = "user", content = { type = "text", text = "hi" } } } } } },
+    { "throws", {}, { err = "throws: boom" } },
+    { "refuses", {}, { err = "refuses: no file" } },
+    { "empty", {}, { err = "empty: the prompt returned nothing" } },
+    { "number", {}, { err = "number: the prompt returned a number" } },
+    { "table_err", {}, { err = "no access" } },
+    { "unknown", {}, { err = "broker: unknown prompt: unknown", kind = "unknown" } },
+    { "needs", { note = "x" }, { err = "needs: missing argument: file", kind = "invalid_params" } },
   }
   for _, case in ipairs(cases) do
-    local got = run("local prompt, err = broker.get_prompt(...); return { prompt = prompt, err = err }", { case[1] })
-    eq({ case[1], got }, { case[1], case[2] })
+    local got = run(
+      "local prompt, err, kind = broker.get_prompt(...); return { prompt = prompt, err = err, kind = kind }",
+      { case[1], case[2] }
+    )
+    eq({ case[1], got }, { case[1], case[3] })
   end
+  -- A required argument missing: the handler did not run.
+  eq(run("return _G.prompt_ran"), false)
+  eq(run("return broker.get_prompt('needs', { file = 'a.lua' })"), "file a.lua")
 end
 
 T["prompts"]["register_prompt() rejects an invalid spec"] = function()

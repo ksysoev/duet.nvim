@@ -198,16 +198,21 @@ registers the new one, so a lookup by agent and project never finds both.
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
 handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}`; `list_tools()` and
 `list_prompts()` give the shapes `bridge/protocol.lua`'s providers list, and `get_prompt(name, args)` runs a prompt at
-once. A tool handler runs on the main loop, on the turn after `submit`; it returns the text, `nil, err`, or nothing
-and settles later with `req:resolve(text)` or `req:reject(err)` (a throw is an error `"<tool>: <msg>"`), and reacts to
-`req:on_cancel(fn)`. A second resolve or reject is ignored with a log warning. The bridge calls
-`submit(session_id, tool, args, { chan })` (an integer id at once, or `nil, err`), `poll(id)` (`{ state, result? }`:
-`pending`, `done`, `error`, `cancelled`; a settled result is given once, then the request is dropped) and
-`cancel(id, reason?)` (runs `on_cancel`, drops it). `timeout_ms` makes a request an error
-`"<tool>: timed out after N ms"` (`on_cancel("timeout")`), kept until polled. `chan` is the bridge's RPC channel (it
-reads its own with a remote `nvim_get_api_info()`, which Lua in the editor cannot see): while requests have one, a
-watch on `util.poll` checks the channels every second and `cancel_channel(chan, "bridge gone")` the closed ones.
-Handlers must never wait synchronously for the user.
+once. `submit` and `get_prompt` fail with `nil, err, kind`: kind `"unknown"` (no such tool or prompt),
+`"invalid_params"` (a required prompt argument missing; the handler does not run), or nil (the prompt failed), so the
+bridge can pick the JSON-RPC error. A tool handler runs on the main loop, on the turn after `submit`; it returns the
+text, `nil, err`, or nothing and settles later with `req:resolve(text)`, `req:reject(err)` or, from the editor's side,
+`req:cancel(reason?)` (a throw is an error `"<tool>: <msg>"`; an error table gives its `message`), and reacts to
+`req:on_cancel(fn)`, which runs on the turn after the cancel, never inside it. A second resolve, reject or cancel is
+ignored with a log warning. The bridge calls `submit(session_id, tool, args, { chan })` (an integer id at once),
+`poll(id)` (`{ state, result? }`: `pending`, `done`, `error`, `cancelled` with the reason; a settled result is given
+once, then the request is dropped) and `cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel`
+runs). `timeout_ms` (a `util.poll`) makes a request an error `"<tool>: timed out after N ms"` (`on_cancel("timeout")`),
+kept until polled. `chan` is the bridge's RPC channel (it reads its own with a remote `nvim_get_api_info()`, which Lua
+in the editor cannot see): while requests have one, a watch on `util.poll` checks the channels every second and
+`cancel_channel(chan, "bridge gone")` the closed ones; a check that fails starts the watch again a second later. A
+request without `chan` stays until polled or cancelled, so a bridge always passes it. Handlers must never wait
+synchronously for the user.
 
 **MCP protocol** (`bridge/protocol.lua`, pure): `Server.new{ name, version, instructions?, tools?, prompts? }`;
 `server:handle_line(line, send)` decodes one line and gives `send` each response as an encoded line, and
