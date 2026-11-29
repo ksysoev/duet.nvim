@@ -56,7 +56,9 @@ end
 function M.ask(name, opts)
   opts = vim.deepcopy(opts or {})
   local context = require("duet.context")
-  if not opts.ctx then
+  local prompts = require("duet.context.prompts")
+  -- An unknown prompt is reported first, by prompts.ask(), before the agent is resolved.
+  if not opts.ctx and prompts.get(name) then
     local err
     opts.ctx, err = context.capture({ agent = opts.agent })
     if not opts.ctx then
@@ -65,7 +67,7 @@ function M.ask(name, opts)
     end
   end
   context.leave_visual()
-  return require("duet.context.prompts").ask(name, opts)
+  return prompts.ask(name, opts)
 end
 
 ---Expand the `{name}` placeholders in `template` with the current context: the visual
