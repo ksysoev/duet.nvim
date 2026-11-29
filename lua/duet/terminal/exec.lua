@@ -1,0 +1,179 @@
+---@brief Whether a just-started terminal job's process has run exec yet.
+--- Neovim starts a terminal job with forkpty(). The child resets the signal handlers it
+--- inherited (SIGHUP, SIGTERM, …) only after forkpty() returns, then runs exec. A signal that
+--- reaches it in between runs Neovim's own (libuv's) handler in the child, which writes to the
+--- signal pipe the child shares with Neovim: Neovim reads it as its own signal and exits with
+--- "Caught deadly signal 'SIGHUP'". jobstop() sends exactly that hangup, so stopping an agent
+--- right after starting it can end the editor. A SIGKILL can't be caught, so it is safe in
+--- that window; the terminal uses it for a process this module has not seen run exec.
+---
+--- Until exec, the process's command line is Neovim's own; it changes at exec (to "" for an
+--- instant on Linux while exec runs). It is read from /proc where there is one, else with ps.
+--- Windows starts jobs without fork (ConPTY), so a job there counts as exec'd at once.
+
+local M = {}
+
+-- How often a watch checks the process, and how long it waits at most by default.
+local POLL_MS = 10
+local TIMEOUT_MS = 2000
+
+---@alias duet.ExecState "exec"|"forked"|"gone"
+---@alias duet.ExecResult "exec"|"gone"|"timeout"
+
+---What a process's command line says about it, given Neovim's own.
+---@param own string Neovim's command line
+---@param now string|nil the process's command line, nil if it is gone (or a zombie)
+---@return duet.ExecState state "forked": not run exec yet (or inside it); "exec": runs its program
+function M.classify(own, now)
+  if now == nil then
+    return "gone"
+  elseif now == "" or now == own then
+    return "forked"
+  end
+  return "exec"
+end
+
+---@param path string
+---@return string|nil
+local function read(path)
+  local file = io.open(path, "rb")
+  if not file then
+    return nil
+  end
+  local text = file:read("*a")
+  file:close()
+  return text
+end
+
+---The command line of `pid` from /proc, nil once it is gone or a zombie.
+---@param pid integer
+---@return string|nil
+local function proc_cmdline(pid)
+  local text = read("/proc/" .. pid .. "/cmdline")
+  if text == "" then
+    -- Inside exec, or a zombie.
+    local stat = read("/proc/" .. pid .. "/stat") or ""
+    if stat == "" or stat:match("^%d+ %b() (%a)") == "Z" then
+      return nil
+    end
+  end
+  return text
+end
+
+---Parse `ps -o pid=,args=` output into command lines by pid.
+---@param out string
+---@return table<integer, string>
+local function parse_ps(out)
+  local lines = {}
+  for line in vim.gsplit(out, "\n", { plain = true }) do
+    local pid, args = line:match("^%s*(%d+)%s+(.-)%s*$")
+    if pid then
+      lines[tonumber(pid)] = args
+    end
+  end
+  return lines
+end
+
+---@return "proc"|"ps"|"none"
+local function default_backend()
+  if vim.fn.has("win32") == 1 then
+    return "none"
+  end
+  return vim.uv.fs_stat("/proc/self/cmdline") and "proc" or "ps"
+end
+
+---@class duet.ExecWatchOpts
+---@field timeout_ms? integer give up after this long (default 2000)
+---@field backend? "proc"|"ps" how to read command lines (default: /proc where there is one, else ps)
+
+---Watch the process `pid`, just started by Neovim, until it has run exec or is gone. Never
+---blocks: it checks on a timer every few milliseconds, on the main loop, and calls `cb` once,
+---always after this function has returned: "exec", "gone" or "timeout" (also when the
+---command lines can't be read: ps is missing or fails).
+---@param pid integer
+---@param cb fun(result: duet.ExecResult)
+---@param opts? duet.ExecWatchOpts
+function M.watch(pid, cb, opts)
+  opts = opts or {}
+  local backend = opts.backend or default_backend()
+  if backend == "none" then
+    vim.schedule(function()
+      cb("exec")
+    end)
+    return
+  end
+  local own_pid = vim.uv.os_getpid()
+  local deadline = vim.uv.hrtime() + (opts.timeout_ms or TIMEOUT_MS) * 1e6
+  local timer = vim.uv.new_timer()
+  if not timer then
+    -- No timer to check on (e.g. out of handles): give up, as on a timeout.
+    vim.schedule(function()
+      cb("timeout")
+    end)
+    return
+  end
+  local done, busy = false, false
+
+  local function finish(result)
+    if done then
+      return
+    end
+    done = true
+    timer:stop()
+    timer:close()
+    cb(result)
+  end
+
+  ---@param own string|nil
+  ---@param now string|nil
+  local function check(own, now)
+    if not own or own == "" then
+      return finish("timeout")
+    end
+    local state = M.classify(own, now)
+    if state ~= "forked" then
+      return finish(state)
+    end
+    if vim.uv.hrtime() > deadline then
+      finish("timeout")
+    end
+  end
+
+  local own_proc = backend == "proc" and proc_cmdline(own_pid) or nil
+  local function tick()
+    if done or busy then
+      return
+    end
+    if backend == "proc" then
+      return check(own_proc, proc_cmdline(pid))
+    end
+    busy = true
+    local ok = pcall(
+      vim.system,
+      { "ps", "-ww", "-o", "pid=,args=", "-p", own_pid .. "," .. pid },
+      { text = true },
+      function(res)
+        vim.schedule(function()
+          busy = false
+          if done then
+            return
+          end
+          local lines = parse_ps(res.stdout or "")
+          if not lines[own_pid] then
+            -- ps failed, or can't show us: nothing to tell exec by.
+            return finish("timeout")
+          end
+          check(lines[own_pid], lines[pid])
+        end)
+      end
+    )
+    if not ok then
+      busy = false
+      finish("timeout")
+    end
+  end
+
+  timer:start(0, POLL_MS, vim.schedule_wrap(tick))
+end
+
+return M

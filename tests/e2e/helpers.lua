@@ -44,6 +44,8 @@ end
 ---@field bare? boolean start the child as a user's Neovim with the plugin on 'runtimepath' and no
 ---  more: no adapter registered, no setup() call and no duet module loaded (`config` and
 ---  `agent_env` are not used). `E.claude_on_path` gives such a child an agent to run.
+---@field exec_wait? boolean false: the child's jobstart() does not wait until the job has run
+---  exec (see EXEC_WAIT), for cases that stop an agent before that (default true)
 
 ---Create a child Neovim for e2e cases. `E.start(child)` (re)starts it; `E.new_set` does that
 ---before each case.
@@ -174,7 +176,8 @@ local EXEC_WAIT = [[
 ---agent in its Claude-like mode (the adapter's flags after the script are left in its `arg`).
 ---With `bare`, it stops before that: no adapter is registered and setup() is not called, so
 ---no duet module is loaded. The child's jobstart() waits until the job has run exec
----(see EXEC_WAIT above), so a case can stop an agent right after starting it.
+---(see EXEC_WAIT above), so a case can stop an agent right after starting it; with
+---`exec_wait = false` it does not, for a case about that race itself.
 ---@param child table made by `E.new_child`
 function E.start(child)
   local opts = child.e2e or {}
@@ -182,7 +185,9 @@ function E.start(child)
   -- Where duet.log goes, asked now: a dump may find the child gone, and stdpath("log")
   -- differs across Neovim versions.
   child.log_dir = child.fn.stdpath("log")
-  child.lua(EXEC_WAIT, { h.timeout(E.TIMEOUT) })
+  if opts.exec_wait ~= false then
+    child.lua(EXEC_WAIT, { h.timeout(E.TIMEOUT) })
+  end
   -- The project the case works in, so the agent and duet never touch this repo.
   child.project = child.home .. "/project"
   vim.fn.mkdir(child.project, "p")

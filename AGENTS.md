@@ -70,6 +70,7 @@ lua/duet/
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
+  terminal/exec.lua        -- has a just-started job's process run exec (async watch); a stop before that SIGKILLs
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
@@ -376,7 +377,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     directory (default the project) sees changes, before the agent changes a file there (macOS starts watching
     late). `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
-    kill the child (`Caught deadly signal 'SIGHUP'`).
+    kill the child (`Caught deadly signal 'SIGHUP'`). duet's own stops are safe from it (see `terminal/exec.lua`),
+    but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,
+    for a case about that race (`test_terminal_stop.lua`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
   sets 3). `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
 - **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,
