@@ -145,6 +145,24 @@ local function is_blank(buf)
   return vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
 end
 
+---The window a split is made from when the current one floats: the previous window if
+---it is in the tab and does not float, else the tab's first window that does not.
+---@return integer
+local function split_window()
+  local util = require("duet.util")
+  local nr = vim.fn.winnr("#")
+  local prev = nr ~= 0 and vim.fn.win_getid(nr) or 0
+  if prev ~= 0 and not util.is_float(prev) then
+    return prev
+  end
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if not util.is_float(win) then
+      return win
+    end
+  end
+  return vim.api.nvim_get_current_win()
+end
+
 ---The window to open `abs` in: a code window in the tab, else a start screen window,
 ---else a new split. A code window is skipped unless it already shows the file when
 ---`:edit` would fail there: it sets 'winfixbuf', or its buffer can't be left (see
@@ -204,20 +222,38 @@ local function target_window(abs, exclude, from)
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
     bufs[b] = true
   end
-  -- The split is made from the terminal's window, entered first when it is not current:
-  -- `undo.win` stays the window the request came from, for a failure to go back to.
+  -- The split is made from the terminal's window, else the current one; not from a float
+  -- (e.g. a picker), where Neovim would put it anywhere.
   local split_win = term_win or cur
-  if split_win ~= vim.api.nvim_get_current_win() then
-    local entered, enter_err = pcall(vim.api.nvim_set_current_win, split_win)
-    if not entered then
-      return nil, undo, enter_err
-    end
+  if util.is_float(split_win) then
+    split_win = split_window()
   end
-  local ok, split_err = pcall(vim.cmd, SPLIT_FROM[terminal.layout_of(split_win)] or "leftabove vnew")
-  if ok then
-    undo.created = vim.api.nvim_get_current_win()
-    undo.buf = vim.api.nvim_get_current_buf()
-    return undo.created, undo
+  local split_cmd = SPLIT_FROM[terminal.layout_of(split_win)] or "leftabove vnew"
+  local ok, split_err
+  if split_win == vim.api.nvim_get_current_win() then
+    ok, split_err = pcall(vim.cmd, split_cmd)
+    if ok then
+      undo.created = vim.api.nvim_get_current_win()
+      undo.buf = vim.api.nvim_get_current_buf()
+      return undo.created, undo
+    end
+  else
+    -- In another window without entering it: entering a terminal could start Insert mode
+    -- (`auto_insert`), and the previous window stays the one the request came from.
+    -- open_in_window() then enters the split; `undo.win` is where a failure goes back to.
+    local created
+    ok, split_err = pcall(vim.api.nvim_win_call, split_win, function()
+      vim.cmd(split_cmd)
+      created = vim.api.nvim_get_current_win()
+    end)
+    if ok and created and created ~= split_win and vim.api.nvim_win_is_valid(created) then
+      undo.created = created
+      undo.buf = vim.api.nvim_win_get_buf(created)
+      return created, undo
+    end
+    if ok then
+      split_err = "the split was not made"
+    end
   end
   -- An autocommand failed: the split may be left unentered (WinLeave), or still showing
   -- the buffer it was split from (BufLeave) while its empty one is not shown. Both are
@@ -464,7 +500,8 @@ end
 ---@class duet.Location
 ---@field path string the file or directory: absolute, `~`, or relative to `root`
 ---@field line? integer 1-based; clamped to the buffer
----@field end_line? integer last line of a range; clamped to the buffer
+---@field end_line? integer last line of a range, for the caller: open() does not use it,
+---the cursor goes to `line`
 ---@field col? integer 1-based byte column
 ---@field from? duet.Session the agent terminal the request comes from
 ---@field root? string where a relative path is resolved from (then from the git root
@@ -489,14 +526,16 @@ end
 ---a code window without leaving its buffer, the file is opened again in the next window
 ---that would do, with that one left out, for each such window in turn (not after an
 ---interrupt or Quit, e.g. Abort at the swap file's ATTENTION prompt). The error is the
----last attempt's. After a failed attempt, the file opens in Normal mode unless open() was
----called in Insert mode; when it does not open, Insert and Terminal mode are kept and any
----other mode ends in Normal mode. Never notifies.
+---last attempt's. Modes: after a failed attempt, whose layout was put back through a
+---terminal that may have started Insert or Terminal mode (`auto_insert`), the file opens
+---in Normal mode unless open() was called in Insert mode; when it does not open, Insert
+---and Terminal mode are kept and any other mode ends in Normal mode. Never notifies.
 ---@param loc duet.Location
----@return integer|nil win the window that shows the file
----@return integer|nil buf_or_err its buffer, or the error: `open: no such file '…'` or
----`open: cannot open '…': …`
----@return string|nil reason why `:edit` failed, without the path
+---@return integer|nil win the window that shows the file, or nil
+---@return integer|string|nil buf_or_err its buffer; when `win` is nil, the error:
+---`open: no such file '…'` or `open: cannot open '…': …`
+---@return string|nil reason when the file did not open: why, without the path (nil for
+---a missing file)
 function M.open(loc)
   local path = loc.path
   local abs

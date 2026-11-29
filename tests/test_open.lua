@@ -33,6 +33,7 @@ local function start()
       local cur = vim.api.nvim_get_current_win()
       _G.s = assert(require("duet.terminal").open())
       vim.api.nvim_set_current_win(cur)
+      vim.cmd.stopinsert() -- what focusing the terminal started with `auto_insert`
     end
     -- open() with `loc`, `from` the session when `with_from`: what it returned and where
     -- the editor is then.
@@ -190,6 +191,58 @@ T["open()"]["splits on the other side of the terminal of `from`"]["%s"] = functi
   eq({ got.win == got.cur, rel(got.name) }, { true, "a.lua" })
   eq(child.lua_get("_G.layout(...)", { got.win, scratch }), want)
   eq(child.lua_get("_G.notes"), {})
+end
+
+T["open()"]["a split from the terminal of `from` does not enter it"] = function()
+  -- Entering it would start Insert mode in the file with `auto_insert`.
+  local scratch = child.lua_get("_G.scratch()")
+  child.lua("_G.agent(...)", { { terminal = { auto_insert = true } } })
+  eq(child.lua_get("vim.api.nvim_get_mode().mode"), "n")
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq({ got.win == got.cur, rel(got.name) }, { true, "a.lua" })
+  eq(child.lua_get("_G.layout(...)", { got.win, scratch }), { "row", { "scratch", "new", "term" } })
+  eq(child.lua_get("vim.api.nvim_get_mode().mode"), "n")
+  eq(child.lua_get("_G.notes"), {})
+end
+
+T["open()"]["after a split from the terminal of `from` the previous window is the caller's"] = function()
+  local scratch = child.lua_get("_G.scratch()")
+  child.lua("_G.agent()")
+  local got = open({ path = root .. "/a.lua", line = 1 }, true)
+  eq({ got.win == got.cur, rel(got.name) }, { true, "a.lua" })
+  eq(child.lua_get("vim.fn.win_getid(vim.fn.winnr('#'))"), scratch)
+end
+
+T["open()"]["from a floating window splits the previous window"] = function()
+  -- Three windows that are not code windows; the middle one was current before the float,
+  -- and the split goes on its left. A split made in the float itself would go elsewhere
+  -- (Neovim puts it to the right of the previous window here).
+  local wins = child.lua_get([[(function()
+    local wins = {}
+    for i = 1, 3 do
+      if i > 1 then vim.cmd("rightbelow vnew") end
+      wins[i] = _G.scratch()
+    end
+    vim.api.nvim_set_current_win(wins[3])
+    vim.api.nvim_set_current_win(wins[2])
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_open_win(buf, true, { relative = "editor", row = 5, col = 5, width = 30, height = 5 })
+    return wins
+  end)()]])
+  local got = open({ path = root .. "/a.lua", line = 1 })
+  eq({ got.win == got.cur, rel(got.name) }, { true, "a.lua" })
+  local layout = child.lua_get(
+    [[(function(wins, new)
+      local w1, w2, w3 = unpack(wins)
+      local names = { [w1] = "w1", [w2] = "w2", [w3] = "w3", [new] = "new" }
+      return vim.tbl_map(function(leaf)
+        local win = leaf[2]
+        return names[win] or win
+      end, vim.fn.winlayout()[2])
+    end)(...)]],
+    { wins, got.win }
+  )
+  eq(layout, { "w1", "new", "w2", "w3" })
 end
 
 T["open()"]["without `from` splits the current window"] = function()
