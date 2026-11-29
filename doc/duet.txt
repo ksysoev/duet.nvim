@@ -176,8 +176,11 @@ terminal ~
         that no longer leaves that room shrinks, and grows back toward its
         size when there is room again. A split in another tab page is sized
         when you enter it. If you resize the split by hand, that size is the
-        one it keeps, shrinks from and grows back to, until the split is
-        closed or `setup()` changes `width` or `height`. Any other change to
+        one it keeps, shrinks from and grows back to, also when you hide
+        and show the terminal or restart the agent, until `setup()` changes
+        `width` or `height`, or `layout` to one that sets the other size.
+        A split opened in another tab page starts from the last size you
+        gave one, and each keeps its own after that. Any other change to
         its size counts as yours, except one that comes with a change in the
         room: dragging the last status line to resize the command line
         leaves the split's size alone. A change made in the same instant as
