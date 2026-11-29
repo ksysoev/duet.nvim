@@ -56,10 +56,13 @@ function M.edit(win, abs)
   local swapped = false
   calls = calls + 1
   local group = vim.api.nvim_create_augroup("duet.open.edit." .. calls, { clear = true })
+  -- Only for this file: an `:edit` nested in an autocommand may come up with its own.
   vim.api.nvim_create_autocmd("SwapExists", {
     group = group,
-    callback = function()
-      swapped = true
+    callback = function(ev)
+      if names_file(ev.buf, abs) then
+        swapped = true
+      end
     end,
   })
   -- The jump from where the window was, added once `:edit` leaves its buffer: past the
