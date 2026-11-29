@@ -1073,16 +1073,19 @@ T["session"]["a stop in the command-line window forgets the buffer, then wipes i
   child.type_keys("q:")
   eq(child.fn.getcmdwintype(), ":")
   local info = child.lua([[
-    local maps = 0
-    for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
-      maps = maps + #vim.api.nvim_buf_get_keymap(s.buf, mode)
+    -- duet's mappings (Neovim's own in a terminal, such as `[[`, stay).
+    local function duet_maps()
+      local n = 0
+      for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
+        for _, map in ipairs(vim.api.nvim_buf_get_keymap(s.buf, mode)) do
+          if map.desc and vim.startswith(map.desc, "duet:") then n = n + 1 end
+        end
+      end
+      return n
     end
-    assert(maps > 0)
+    assert(duet_maps() > 0)
     local ok, err = s:stop()
-    maps = 0
-    for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
-      maps = maps + #vim.api.nvim_buf_get_keymap(s.buf, mode)
-    end
+    local maps = duet_maps()
     return {
       ok = ok == nil,
       err = type(err) == "string" and err:match("^terminal: cannot close fake's buffer: .*E11") ~= nil,
@@ -1101,6 +1104,44 @@ T["session"]["a stop in the command-line window forgets the buffer, then wipes i
     list = 0,
     stopped = true,
   })
+end
+
+-- #121: a stop that can't wipe the buffer yet takes duet's keys off it, not yours.
+T["session"]["a stop in the command-line window keeps your own mappings of the buffer"] = function()
+  fake("fake", CAT, { "mcp.json" })
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.keymap.set("n", "Z", "<Nop>", { buffer = s.buf, desc = "mine" })
+    vim.keymap.set("t", "<C-z>", "<Nop>", { buffer = s.buf })
+    vim.cmd("wincmd p")
+  ]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  local maps = child.lua([[
+    local function maps()
+      local duet, mine = 0, {}
+      for _, mode in ipairs({ "n", "x", "s", "o", "i", "c", "t" }) do
+        for _, map in ipairs(vim.api.nvim_buf_get_keymap(s.buf, mode)) do
+          if map.desc and vim.startswith(map.desc, "duet:") then
+            duet = duet + 1
+          elseif map.lhs == "Z" or map.lhs == "<C-Z>" then
+            mine[#mine + 1] = mode .. " " .. map.lhs
+          end
+        end
+      end
+      table.sort(mine)
+      return { duet = duet, mine = mine }
+    end
+    local before = maps()
+    assert(s:stop() == nil)
+    return { before = before, after = maps() }
+  ]])
+  eq(maps.before.duet > 0, true)
+  eq(maps.after, { duet = 0, mine = { "n Z", "t <C-Z>" } })
+  child.type_keys("<C-c>")
+  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
 end
 
 -- #121: the wipe left for later must take the terminal's window state with it, as a stop

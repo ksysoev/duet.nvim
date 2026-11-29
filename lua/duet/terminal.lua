@@ -1126,14 +1126,17 @@ end
 local MAP_MODES = { "n", "x", "s", "o", "i", "c", "t" }
 
 ---Take the duet state off a stopped session's buffer that can't be wiped yet: it is no
----longer the session's terminal (`b:duet_session`) and its keys are unmapped.
+---longer the session's terminal (`b:duet_session`) and duet's keys (those whose `desc`
+---starts with "duet:") are unmapped. Other buffer-local mappings stay.
 ---@param self duet.Session
 local function forget_buffer(self)
   local buf = self.buf
   vim.b[buf].duet_session = nil
   for _, mode in ipairs(MAP_MODES) do
     for _, map in ipairs(vim.api.nvim_buf_get_keymap(buf, mode)) do
-      pcall(vim.api.nvim_buf_del_keymap, buf, mode, map.lhs)
+      if map.desc and vim.startswith(map.desc, "duet:") then
+        pcall(vim.api.nvim_buf_del_keymap, buf, mode, map.lhs)
+      end
     end
   end
 end
