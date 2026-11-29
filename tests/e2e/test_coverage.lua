@@ -81,28 +81,76 @@ names["every one of %s duet has, and no other"] = function(kind)
   eq(problems, {})
 end
 
----Whether the Lua source `text` has `name` as a whole string literal ("name", 'name' or
----[[name]]) outside a comment: a name only inside a longer one, or in a comment, is not a
----case of the file.
+---The tokens of the Lua source `text`: its string literals ({ string = <body> }) and the code
+---between them ({ code = <text> }), with comments (`-- …` and `--[[ … ]]`) left out.
+---@param text string
+---@return { string?: string, code?: string }[]
+local function lex(text)
+  local tokens = {}
+  local i, from = 1, 1
+  local function code(to)
+    if to >= from then
+      tokens[#tokens + 1] = { code = text:sub(from, to) }
+    end
+  end
+  ---The position after the long bracket that closes `level` `=` signs, from `at`.
+  local function long_end(at, level)
+    local close = text:find("]" .. level .. "]", at, true)
+    return close and close + #level + 2 or #text + 1, close and close - 1 or #text
+  end
+  while i <= #text do
+    local c = text:sub(i, i)
+    if text:sub(i, i + 1) == "--" then
+      code(i - 1)
+      local level = text:match("^%[(=*)%[", i + 2)
+      if level then
+        i = long_end(i + #level + 4, level)
+      else
+        i = (text:find("\n", i, true) or #text) + 1
+      end
+      from = i
+    elseif c == '"' or c == "'" then
+      code(i - 1)
+      local j = i + 1
+      while j <= #text and text:sub(j, j) ~= c do
+        j = j + (text:sub(j, j) == "\\" and 2 or 1)
+      end
+      tokens[#tokens + 1] = { string = text:sub(i + 1, j - 1) }
+      i, from = j + 1, j + 1
+    elseif text:match("^%[=*%[", i) then
+      code(i - 1)
+      local level = text:match("^%[(=*)%[", i)
+      local body = i + #level + 2
+      local after, last = long_end(body, level)
+      tokens[#tokens + 1] = { string = text:sub(body, last) }
+      i, from = after, after
+    else
+      i = i + 1
+    end
+  end
+  code(#text)
+  return tokens
+end
+
+---Whether the Lua source `text` has a case named `name`: a key set to a value (`T["name"] =`,
+---`["name"] =` in a table), the first string of a parametrize row (`{ "name", …`), or the
+---`name` field of a row of cases that a loop makes sets of (`{ name = "name", …`). The
+---name anywhere else (an argument, only part of a longer name, a comment) does not count.
 ---@param text string
 ---@param name string
 ---@return boolean
 local function has_case(text, name)
-  for _, literal in ipairs({ '"' .. name .. '"', "'" .. name .. "'", "[[" .. name .. "]]" }) do
-    local from = 1
-    while true do
-      local at = text:find(literal, from, true)
-      if not at then
-        break
-      end
-      local line_start = at
-      while line_start > 1 and text:sub(line_start - 1, line_start - 1) ~= "\n" do
-        line_start = line_start - 1
-      end
-      if not text:sub(line_start, at - 1):find("--", 1, true) then
+  local tokens = lex(text)
+  for k, token in ipairs(tokens) do
+    if token.string == name then
+      local before = vim.trim((tokens[k - 1] or {}).code or "")
+      local after = (tokens[k + 1] or {}).code or ""
+      local key = vim.endswith(before, "[") and after:match("^%s*%]%s*=") and not after:match("^%s*%]%s*==")
+      local row = vim.endswith(before, "{") and after:match("^%s*,")
+      local named_row = before:match("[{,]%s*name%s*=$") and after:match("^%s*[,}]")
+      if key or row or named_row then
         return true
       end
-      from = at + 1
     end
   end
   return false
@@ -119,7 +167,10 @@ local function check_entry(entry)
   if (case == nil) == (reason == nil) then
     return "needs exactly one of `case` and `reason`"
   elseif reason ~= nil then
-    return (type(reason) ~= "string" or vim.trim(reason) == "") and "has an empty `reason`" or nil
+    if type(reason) ~= "string" then
+      return "has a `reason` that is not a string"
+    end
+    return vim.trim(reason) == "" and "has an empty `reason`" or nil
   end
   local file, name = tostring(case):match("^(%S+): (.+)$")
   if not file then
@@ -157,29 +208,49 @@ T["each entry"]["names a case its file has, or a reason"] = function()
   eq(problems, {})
 end
 
-T["each entry"]["names a case as a whole string, not in a comment"] = MiniTest.new_set({
+T["each entry"]["names a case by its key or parametrize row only"] = MiniTest.new_set({
   parametrize = {
     { "double quotes", 'T["a case"] = function() end', true },
     { "single quotes", "T['a case'] = function() end", true },
     { "long brackets", "T[ [[a case]] ] = function() end", true },
+    { "a nested key", 'T["set"]["a case"] = function() end', true },
+    { "a key in a set", 'local set = MiniTest.new_set({ ["a case"] = function() end })', true },
+    { "a parametrize row", 'parametrize = { { "a case", 1 } }', true },
+    { "a parametrize row on lines", 'parametrize = {\n  {\n    "a case",\n    1,\n  },\n}', true },
     { "after a comment line", '-- a case\nT["a case"] = function() end', true },
+    { "after a block comment", '--[[ a case ]] T["a case"] = function() end', true },
+    { "after -- in a string", 'local s = "--"; T["a case"] = function() end', true },
     { "only in a longer name", 'T["a case of mine"] = function() end', false },
     { "only in a comment", "-- see a case\nlocal x = 1", false },
     { "quoted in a comment", '-- T["a case"] was here\nlocal x = 1', false },
+    { "quoted in a block comment", '--[[\nT["a case"] = 1\n]]\nlocal x = 1', false },
+    { "quoted in a level block comment", '--[==[\nT["a case"] = 1 ]]\n]==]\nlocal x = 1', false },
+    { "an eq() argument", 'eq(x, "a case")', false },
+    { "the first eq() argument", 'eq("a case", x)', false },
+    { "a compared key", 'if t["a case"] == 1 then end', false },
+    { "a read key", 'local x = t["a case"]', false },
+    { "a later row string", 'parametrize = { { "first", "a case" } }', false },
+    { "a row's name field", 'local cases = { { name = "a case", x = 1 } }', true },
+    { "another field", 'local cases = { { name = "first", title = "a case" } }', false },
     { "bare", "local a case = 1", false },
   },
 })
 
-T["each entry"]["names a case as a whole string, not in a comment"]["%s"] = function(_, text, want)
+T["each entry"]["names a case by its key or parametrize row only"]["%s"] = function(_, text, want)
   eq(has_case(text, "a case"), want)
 end
 
-T["each entry"]["is reported when its case is only in a longer name or a comment"] = function()
+T["each entry"]["is reported when its case is only in a longer name, a comment or an argument"] = function()
   local file = vim.fn.tempname() .. ".lua"
-  vim.fn.writefile({ "-- a case", 'T["a case of mine"] = function() end' }, file)
+  vim.fn.writefile({ "-- a case", 'T["a case of mine"] = function() end', 'eq(x, "a case")' }, file)
   local problem = check_entry({ case = file .. ": a case", note = "lower level because it is a test" })
   vim.fn.delete(file)
   eq(problem, ("names a case %s does not have: %q"):format(file, "a case"))
+end
+
+T["each entry"]["is reported when its reason is not a string"] = function()
+  eq(check_entry({ reason = 1 }), "has a `reason` that is not a string")
+  eq(check_entry({ reason = " " }), "has an empty `reason`")
 end
 
 T["each entry"]["of the map's kinds only"] = function()

@@ -684,6 +684,46 @@ function E.write_file(child, rel, lines)
   return path
 end
 
+---Write a file at `rel` under the child's project with `lines` (`E.write_file`) and open it
+---in the current window with `:edit`, as the user does.
+---@param child table
+---@param rel string
+---@param lines string[]
+---@return string path absolute
+function E.edit(child, rel, lines)
+  local path = E.write_file(child, rel, lines)
+  E.cmd(child, "edit " .. vim.fn.fnameescape(rel))
+  return path
+end
+
+---The lines of the buffer of the file `rel` under the child's project; {} without one.
+---@param child table
+---@param rel string
+---@return string[]
+function E.buffer_lines(child, rel)
+  return child.lua(
+    [[
+    local buf = vim.fn.bufnr(...)
+    return buf == -1 and {} or vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  ]],
+    { vim.fs.joinpath(child.project, rel) }
+  )
+end
+
+---Wait until the buffer of the file `rel` under the child's project holds `lines`. Fails
+---the case with what it holds if it doesn't in time.
+---@param child table
+---@param rel string
+---@param lines string[]
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_buffer(child, rel, lines, ms)
+  if not poll(function()
+    return vim.deep_equal(E.buffer_lines(child, rel), lines)
+  end, ms) then
+    error(("buffer %s holds %s, not %s"):format(rel, vim.inspect(E.buffer_lines(child, rel)), vim.inspect(lines)), 2)
+  end
+end
+
 ---Move the cursor in the current window to the first `needle` after it, as the user does:
 ---a typed `/\V<needle><CR>` (Normal mode; the search wraps around the end). Fails the case
 ---when the cursor is not on `needle` then.

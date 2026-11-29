@@ -41,6 +41,8 @@
 --   FAKE_AGENT_WRITE_CONTENT=<text>   this content (default empty)
 --   FAKE_AGENT_EXIT=<code>            exit with <code> at start, after the print and the write
 --   FAKE_AGENT_READY_DELAY_MS=<n>     wait <n> ms before drawing the prompt (being ready)
+--   FAKE_AGENT_READY_FILE=<path>      draw the prompt only once <path> exists (polled), after
+--                                     FAKE_AGENT_READY_DELAY_MS: the test says when it is ready
 --   FAKE_AGENT_NEVER_READY=1          never draw the prompt
 --   FAKE_AGENT_INFO=<path>            write (replace) <path> at start, before the print, with
 --                                     a JSON object: `args` (the script's arguments), `env`
@@ -54,9 +56,10 @@
 -- closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
 -- selected row, above or below the box's prompt line) and `summary` (a paste summary) are
 -- written once the screen that goes with them is drawn (`submit` after the prompt is saved
--- in the prompts file). The logo shows at once; the input box (or the dialog of
--- FAKE_AGENT_DIALOG) after FAKE_AGENT_READY_DELAY_MS, and bytes read before it are dropped
--- (event `input before ready`). In the box:
+-- in the prompts file); so is `later drawn`, once the commands of a `/later` have run and
+-- the screen is drawn again over what they wrote. The logo shows at once; the input box (or the dialog of
+-- FAKE_AGENT_DIALOG) after FAKE_AGENT_READY_DELAY_MS and FAKE_AGENT_READY_FILE, and bytes
+-- read before it are dropped (event `input before ready`). In the box:
 -- - typed bytes go into the input (a tab shows as a space, other control characters in
 --   caret notation); `\` then Enter is a newline; Enter submits (event `submit`): the box is
 --   emptied and the prompt goes into the transcript;
@@ -108,6 +111,7 @@ local NAMES = {
   "WRITE_CONTENT",
   "EXIT",
   "READY_DELAY_MS",
+  "READY_FILE",
   "NEVER_READY",
   "INFO",
   "MODE",
@@ -405,6 +409,9 @@ local function file_commands(line)
       if not file_commands(rest) and not FILE_COMMANDS[rest:match("^/(%a+) %S") or ""] then
         warn(("%q: not file commands"):format(rest))
         event("fs error")
+      end
+      if claude then
+        keys.announce("later drawn")
       end
       keys.redraw()
     end)
@@ -1023,12 +1030,28 @@ local function start()
   if env.FAKE_AGENT_NEVER_READY == "1" then
     return
   end
+  -- Ready once the ready file (if any) exists, polled, after the delay (if any).
+  local ready_file = env.FAKE_AGENT_READY_FILE
+  local function when_file()
+    if not ready_file or ready_file == "" then
+      keys.become_ready()
+      return
+    end
+    local poll = assert(uv.new_timer())
+    poll:start(0, 20, function()
+      if uv.fs_stat(ready_file) then
+        poll:stop()
+        poll:close()
+        keys.become_ready()
+      end
+    end)
+  end
   local delay = tonumber(env.FAKE_AGENT_READY_DELAY_MS) or 0
   if delay > 0 then
     local timer = assert(uv.new_timer())
-    timer:start(delay, 0, keys.become_ready)
+    timer:start(delay, 0, when_file)
   else
-    keys.become_ready()
+    when_file()
   end
 end
 

@@ -35,41 +35,6 @@ local function back_to_code(child)
   eq(e.where(child).terminal, false)
 end
 
----Write `rel` in the project with `lines` and open it in the current window.
----@param child table
----@param rel string
----@param lines string[]
-local function edit(child, rel, lines)
-  e.write_file(child, rel, lines)
-  e.cmd(child, "edit " .. rel)
-end
-
----The lines of the buffer of the file `path` (absolute); {} without one.
----@param child table
----@param path string
----@return string[]
-local function buffer_lines(child, path)
-  return child.lua(
-    [[
-    local buf = vim.fn.bufnr(...)
-    return buf == -1 and {} or vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-  ]],
-    { path }
-  )
-end
-
----Wait until the buffer of `path` holds `lines`. Fails the case with what it holds.
----@param child table
----@param path string
----@param lines string[]
-local function wait_for_buffer(child, path, lines)
-  if not h.wait(function()
-    return vim.deep_equal(buffer_lines(child, path), lines)
-  end, e.TIMEOUT) then
-    error(("buffer %s holds %s, not %s"):format(path, vim.inspect(buffer_lines(child, path)), vim.inspect(lines)), 2)
-  end
-end
-
 ---Whether a window of the current tab shows a duet terminal, split or float.
 ---@param child table
 ---@return boolean
@@ -107,9 +72,10 @@ end
 local function follow_reply(child, prompt, ref)
   e.normal_mode(child)
   e.search(child, "echo: " .. prompt)
-  -- Onto the reference, on that row.
-  local at = prompt:find(ref, 1, true)
-  e.type(child, ("%dl"):format(#"echo: " + at - 1))
+  -- Onto the reference, on that row: the first one after the cursor is the reply's.
+  local row = e.where(child).line
+  e.search(child, ref)
+  eq(e.where(child).line, row)
   e.type(child, "gf")
 end
 
@@ -121,7 +87,7 @@ T["pair loop"] = pair
 pair["ask about a selection, follow the reply's link, see the agent's rewrite, hide"] = function()
   local child = pair_child
   local file = vim.fs.joinpath(child.project, "a.lua")
-  edit(child, "a.lua", e.numbered(6))
+  e.edit(child, "a.lua", e.numbered(6))
   local code = e.where(child).win
   open(child)
   back_to_code(child)
@@ -143,7 +109,7 @@ pair["ask about a selection, follow the reply's link, see the agent's rewrite, h
   e.wait_watching(child)
   e.cmd(child, "Duet send /write a.lua rewritten by the agent")
   e.wait_for_event(child, "done write a.lua")
-  wait_for_buffer(child, file, { "rewritten by the agent" })
+  e.wait_for_buffer(child, "a.lua", { "rewritten by the agent" })
   eq(child.lua_get("vim.bo.modified"), false)
 
   -- :Duet from the code window hides the terminal; the agent keeps running.
@@ -157,10 +123,20 @@ end
 
 -- 2. Background send --------------------------------------------------------------------
 
--- The agent takes a while to be ready (scaled, as the waits are), so the user's edit comes
--- before it.
-local background, background_child =
-  e.new_set({ claude = true, agent_env = { FAKE_AGENT_READY_DELAY_MS = tostring(h.timeout(1000)) } })
+-- The agent is ready only once the case writes the ready file, after the user's edit.
+local ready_file = vim.fn.tempname()
+local background, background_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_READY_FILE = ready_file },
+  hooks = {
+    pre_case = function()
+      vim.fn.delete(ready_file)
+    end,
+    post_once = function()
+      vim.fn.delete(ready_file)
+    end,
+  },
+})
 T["background send"] = background
 
 -- doc/duet.txt (|duet-send|): with no agent running, a send starts it and shows its terminal
@@ -168,7 +144,7 @@ T["background send"] = background
 background["a send with no agent starts it, the user keeps editing, :Duet shows the prompt"] = function()
   local child = background_child
   local file = vim.fs.joinpath(child.project, "a.lua")
-  edit(child, "a.lua", e.numbered(4))
+  e.edit(child, "a.lua", e.numbered(4))
   local code = e.where(child).win
   eq(e.session(child), nil)
 
@@ -182,12 +158,15 @@ background["a send with no agent starts it, the user keeps editing, :Duet shows 
   eq({ at.win, at.name, e.mode(child) }, { code, file, "n" })
   eq(vim.tbl_contains(e.events(child), "ready"), false)
 
-  -- The user keeps editing while the agent starts.
+  -- The user keeps editing while the agent starts: it runs, and is not ready yet.
   e.type(child, "Gonew line<Esc>")
-  eq(buffer_lines(child, file), { "line 1", "line 2", "line 3", "line 4", "new line" })
+  eq(e.buffer_lines(child, "a.lua"), { "line 1", "line 2", "line 3", "line 4", "new line" })
+  e.wait_for_terminal(child, "Claude Code v")
   eq(vim.tbl_contains(e.events(child), "ready"), false)
+  eq(e.prompts(child), {})
 
   -- The prompt is delivered once the agent is ready, with the lines selected before.
+  vim.fn.writefile({}, ready_file)
   eq(e.wait_for_prompts(child, 1), { "Refactor\na.lua:L2-L3\n```lua\nline 2\nline 3\n```" })
   eq(vim.tbl_contains(e.events(child), "input before ready"), false)
   eq({ e.where(child).win, e.mode(child) }, { code, "n" })
@@ -275,7 +254,7 @@ projects["each tab's send reaches its own agent, and its links resolve in its ow
   local two, two_file = project(child, "two")
 
   -- Tab 1: project one.
-  e.cmd(child, "tcd " .. one)
+  e.cmd(child, "tcd " .. vim.fn.fnameescape(one))
   e.cmd(child, "edit a.lua")
   open(child, 1)
   local first = e.session(child)
@@ -285,7 +264,7 @@ projects["each tab's send reaches its own agent, and its links resolve in its ow
 
   -- Tab 2: project two.
   e.cmd(child, "tabnew")
-  e.cmd(child, "tcd " .. two)
+  e.cmd(child, "tcd " .. vim.fn.fnameescape(two))
   e.cmd(child, "edit a.lua")
   open(child, 2)
   local second = e.session(child)
@@ -304,9 +283,11 @@ projects["each tab's send reaches its own agent, and its links resolve in its ow
   e.wait_for_terminal(child, "⏺ echo: see a.lua:2 from one")
   eq(table.concat(e.terminal_lines(child), "\n"):find("from two", 1, true), nil)
 
-  -- In each tab, the link opens that tab's project's file.
+  -- In each tab, the link opens that tab's project's file: it resolves against the session's
+  -- root, not the tab's cwd, which is moved away (to a dir with no a.lua) first.
   e.cmd(child, "Duet open")
   e.wait_for_mode(child, "t")
+  e.cmd(child, "tcd " .. vim.fn.fnameescape(child.project))
   follow_reply(child, "see a.lua:2 from one", "a.lua:2")
   local at = e.where(child)
   eq({ at.name, at.line, at.terminal }, { one_file, 2, false })
@@ -318,6 +299,7 @@ projects["each tab's send reaches its own agent, and its links resolve in its ow
   eq(table.concat(e.terminal_lines(child), "\n"):find("from one", 1, true), nil)
   e.cmd(child, "Duet open")
   e.wait_for_mode(child, "t")
+  e.cmd(child, "tcd " .. vim.fn.fnameescape(child.project))
   follow_reply(child, "see a.lua:2 from two", "a.lua:2")
   at = e.where(child)
   eq({ at.name, at.line, at.terminal }, { two_file, 2, false })
@@ -335,7 +317,7 @@ T["float layout"] = float
 float["the pair loop in a float: a link hides it, :Duet brings it back"] = function()
   local child = float_child
   local file = vim.fs.joinpath(child.project, "a.lua")
-  edit(child, "a.lua", e.numbered(6))
+  e.edit(child, "a.lua", e.numbered(6))
   local code = e.where(child).win
   open(child)
   eq(#e.layout(child).floats, 1)
@@ -362,7 +344,7 @@ float["the pair loop in a float: a link hides it, :Duet brings it back"] = funct
   e.wait_watching(child)
   e.cmd(child, "Duet send /write a.lua rewritten by the agent")
   e.wait_for_event(child, "done write a.lua")
-  wait_for_buffer(child, file, { "rewritten by the agent" })
+  e.wait_for_buffer(child, "a.lua", { "rewritten by the agent" })
 
   -- :Duet shows the float again, with the conversation.
   e.cmd(child, "Duet")

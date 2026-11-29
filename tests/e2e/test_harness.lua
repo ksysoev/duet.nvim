@@ -340,11 +340,18 @@ claude_set["the fake agent changes files with its file commands"] = function()
   e.cmd(claude_child, "Duet send /write a.txt one")
   e.wait_for_event(claude_child, "done write a.txt")
   eq(vim.fn.readfile(file), { "one" })
-  -- /later draws the whole screen again, its box at the bottom.
-  e.cmd(claude_child, "Duet send /later 50 /replace a.txt two")
+  -- /later draws the whole screen again, over what its commands wrote: a warning here.
+  e.cmd(claude_child, "Duet send /later 50 /replace a.txt two && /rm nosuch")
   e.wait_for_event(claude_child, "done replace a.txt")
+  e.wait_for_event(claude_child, "later drawn")
   eq(vim.fn.readfile(file), { "two" })
-  eq(e.wait_for_prompts(claude_child, 2), { "/write a.txt one", "/later 50 /replace a.txt two" })
+  eq(
+    h.wait(function()
+      return not table.concat(e.screen_lines(claude_child), "\n"):find("fake_agent:", 1, true)
+    end, e.TIMEOUT),
+    true
+  )
+  eq(e.wait_for_prompts(claude_child, 2), { "/write a.txt one", "/later 50 /replace a.txt two && /rm nosuch" })
   e.cmd(claude_child, "Duet send after")
   eq(e.wait_for_prompts(claude_child, 3)[3], "after")
   eq(e.notes(claude_child), {})
@@ -360,6 +367,35 @@ claude_set["/exit <code> exits with that code"] = function()
     true
   )
   eq(e.prompts(claude_child), { "/exit 3" })
+end
+
+-- FAKE_AGENT_READY_FILE: the box shows, and input is taken, only once the file exists.
+local ready_file = vim.fn.tempname()
+local ready_set, ready_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_READY_FILE = ready_file },
+  hooks = {
+    pre_case = function()
+      vim.fn.delete(ready_file)
+    end,
+    post_once = function()
+      vim.fn.delete(ready_file)
+    end,
+  },
+})
+T["ready file"] = ready_set
+
+ready_set["the agent is ready once the file exists, and not before"] = function()
+  e.cmd(ready_child, "Duet")
+  e.wait_for_terminal(ready_child, "Claude Code v")
+  -- Bytes typed now are dropped: it is running, and not ready.
+  ready_child.lua("vim.api.nvim_chan_send(require('duet.terminal').current().job, 'x')")
+  e.wait_for_event(ready_child, "input before ready")
+  eq(vim.tbl_contains(e.events(ready_child), "ready"), false)
+  vim.fn.writefile({}, ready_file)
+  e.wait_for_event(ready_child, "ready")
+  e.cmd(ready_child, "Duet send later")
+  eq(e.wait_for_prompts(ready_child, 1), { "later" })
 end
 
 -- A bare child: the plugin on 'runtimepath' and nothing else, set up as the other children.

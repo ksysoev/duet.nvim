@@ -280,7 +280,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   make its own process change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part
   that is not one, is an event `fs error`. At start it writes its arguments, environment, cwd, pid and terminal size
   to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
-  write a file, exit with a code, delay or never become ready); its header lists them.
+  write a file, exit with a code, delay or never become ready, or become ready only once a file exists:
+  `FAKE_AGENT_READY_FILE`, for a case that says when, instead of a timed delay); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
   their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
   case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
@@ -306,7 +307,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     events at the same place, e.g. the release and second press of a double click), `e.click_at(child, row, col,
     key?)` (a screen cell, such as another window or a status line) and `e.search(child, needle)` (a typed
     `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
-    file and `e.where(child)` is the current window, buffer name and cursor.
+    file, `e.edit(child, rel, lines)` writes it and opens it with `:edit`, `e.buffer_lines(child, rel)` and
+    `e.wait_for_buffer(child, rel, lines, ms?)` read its buffer (`rel` always under `child.project`), and
+    `e.where(child)` is the current window, buffer name and cursor.
   - `e.wait_for_terminal(child, needle, ms?)` and `e.wait_for_screen(child, needle, ms?)` wait for a text and fail
     with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),
     `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
