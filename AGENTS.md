@@ -75,7 +75,7 @@ lua/duet/
   links.lua                -- path:line links in terminal output: lookup in buffers, open, follow, jump, highlight
   links/parse.lua          -- parse references in text (pure)
   links/resolve.lua        -- resolve a path against the root and the git root
-  links/find.lua           -- references in terminal rows, with the wrap rules (pure)
+  links/find.lua           -- references in terminal rows, with the wrap rules (pure given a resolver)
   links/osc8.lua           -- OSC 8 hyperlinks the agent prints
   links/mouse.lua          -- open links with a mouse click; its health report
   watch.lua                -- auto checktime

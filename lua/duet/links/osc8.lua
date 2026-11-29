@@ -279,6 +279,9 @@ function M.attach_osc8(buf)
   })
 end
 
+---The OSC 8 hyperlink at a (1-based row, 1-based byte col) position in `buf`, as a link
+---resolved from `cwd`, for duet.links.at() (see osc8_at()).
+---@type fun(buf: integer, row: integer, col: integer, cwd: string): duet.Link|nil
 M.link_at = osc8_at
 
 return M

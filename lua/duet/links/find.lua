@@ -1,5 +1,5 @@
----@brief Finding references in terminal rows (pure, given a resolver), joining those a
---- TUI wrapped onto the next row. Part of |duet-links|.
+---@brief Finding references in terminal rows (pure, given `resolve` and `is_file`),
+--- joining those a TUI wrapped onto the next row. Part of |duet-links|.
 
 local parse = require("duet.links.parse").parse
 

@@ -65,6 +65,26 @@ for _, case in ipairs(pure_cases) do
   end
 end
 
+-- The facade requires every sub-module when it loads: one that required the facade back
+-- at load would make loading it fail (a loop in require).
+T["sub-modules"] = MiniTest.new_set({
+  parametrize = {
+    { "duet.links.parse" },
+    { "duet.links.resolve" },
+    { "duet.links.find" },
+    { "duet.links.osc8" },
+    { "duet.links.mouse" },
+  },
+})
+
+T["sub-modules"]["load without the facade"] = function(module)
+  child.lua("require(...)", { module })
+  eq(vim.tbl_contains(loaded_modules(), "duet.links"), false)
+  MiniTest.expect.no_error(function()
+    child.lua([[require("duet.links")]])
+  end)
+end
+
 local PUBLIC = {
   "parse_ref",
   "parse",

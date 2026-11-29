@@ -2,10 +2,10 @@
 --- them against the session's root and open them in a code window. See |duet-links|.
 ---
 --- This module looks links up in buffers, opens, follows and jumps to them, and highlights
---- them. Parsing (`duet.links.parse`) and finding (`duet.links.find`) are pure; resolving
---- (`duet.links.resolve`) only touches the filesystem. OSC 8 hyperlinks are tracked in
---- `duet.links.osc8` and mouse clicks handled in `duet.links.mouse`; their public functions
---- are re-exported here.
+--- them. Parsing (`duet.links.parse`) and finding (`duet.links.find`, given a resolver and
+--- a file check) are pure; resolving (`duet.links.resolve`) only touches the filesystem.
+--- OSC 8 hyperlinks are tracked in `duet.links.osc8` and mouse clicks handled in
+--- `duet.links.mouse`; their public functions are re-exported here.
 
 local find = require("duet.links.find")
 local mouse = require("duet.links.mouse") -- mouse.lua does not require duet.links at load
