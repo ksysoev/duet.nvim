@@ -232,6 +232,11 @@ harness["the fake agent changes files with its file commands"] = function()
   e.wait_for_event(child, "fs error")
   e.wait_for_terminal(child, "fake_agent: /rm nosuch: ")
   eq(vim.tbl_contains(e.events(child), "done rm nosuch"), false)
+  -- A chain with a part that is not a file command runs nothing.
+  e.cmd(child, "Duet send /mkdir x && /nosuch y")
+  e.wait_for_event(child, "fs error", 2)
+  e.wait_for_terminal(child, [["/nosuch y" is not a file command]])
+  eq(vim.uv.fs_stat(child.project .. "/x"), nil)
 end
 
 -- Text the agent prints at start without a newline stays on screen: the prompt goes below.

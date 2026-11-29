@@ -16,10 +16,12 @@
 -- The prompt line wraps over as many rows as it needs; it is drawn again, over all of them,
 -- when the input changes or the terminal is resized (SIGWINCH).
 --
--- File commands, run by the agent's own process after the echo, with paths relative to its
--- cwd (the project). Each one, done, is an event `done <verb> <path>` (e.g. `done write
--- a.txt`); one that fails writes the error to stderr and is an event `fs error`. In <text>,
--- `\n` (a backslash and n) is a newline.
+-- File commands, in the `fake> ` mode only (not the Claude-like one), run by the agent's own
+-- process after the echo, with paths relative to its cwd (the project). Each one, done, is
+-- an event `done <verb> <path>` (e.g. `done write a.txt`); one that fails writes the error
+-- to stderr and is an event `fs error`. In <text>, `\n` (a backslash and n) is a newline;
+-- <text> cannot hold ` && `, which splits the line. A line that starts with a file command
+-- but has a part that is not one runs nothing: a warning on stderr and an event `fs error`.
 --   /write <path> <text>     write <path> in place (the same inode): <text> and a newline
 --   /replace <path> <text>   write <text> and a newline to a temporary file beside <path>,
 --                            then rename it over <path> (a new inode)
@@ -360,7 +362,8 @@ local function file_command(line)
 end
 
 ---Run `line` as file commands joined by ` && `, or `/later <ms> <commands>`. Returns false,
----running nothing, unless each part is a file command.
+---running nothing, unless each part is a file command; when the first part is one, that is
+---a warning and an event `fs error` (a mistyped chain).
 ---@param line string
 ---@return boolean
 local function file_commands(line)
@@ -369,7 +372,8 @@ local function file_commands(line)
     local timer = assert(uv.new_timer())
     timer:start(tonumber(ms), 0, function()
       timer:close()
-      if not file_commands(rest) then
+      -- A chain that starts with a file command has been reported.
+      if not file_commands(rest) and not FILE_COMMANDS[rest:match("^/(%a+) %S") or ""] then
         warn(("%q: not file commands"):format(rest))
         event("fs error")
       end
@@ -377,9 +381,13 @@ local function file_commands(line)
     return true
   end
   local parts = vim.split(line, " && ", { plain = true })
-  for _, part in ipairs(parts) do
+  for i, part in ipairs(parts) do
     local verb = part:match("^/(%a+) %S")
     if not (verb and FILE_COMMANDS[verb]) then
+      if i > 1 then
+        warn(("%q: %q is not a file command, nothing run"):format(line, part))
+        event("fs error")
+      end
       return false
     end
   end

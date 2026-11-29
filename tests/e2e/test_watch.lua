@@ -112,6 +112,16 @@ local function count_event(child, name)
   end, e.events(child))
 end
 
+---Check that duet is not watching: no watcher, and no check of a changed file has run. A
+---check would have warned: with 'autoread' off, :checktime of a changed file gives W11
+---(without a UI, Neovim keeps the buffer and only warns, see `warning`).
+---@param child table
+local function not_watching(child)
+  local state = child.lua_get("require('duet.watch')._state()")
+  eq({ active = state.active, dirs = state.dirs }, { active = false, dirs = {} })
+  eq(child.lua_get("vim.v.warningmsg"), "")
+end
+
 ---The event the fake agent writes once the last command of `line` is done, and how many of
 ---it there will be then.
 ---@param child table
@@ -390,6 +400,8 @@ leave["brings the buffers up to date at once"] = function()
   e.type(child, "/write a.txt v2 from the agent<CR>")
   e.wait_for_event(child, name, count)
   -- duet's own watching waits for the debounce; Neovim's (0.13+) may have reloaded already.
+  -- So on 0.13+ this case only shows the buffer is up to date once the user leaves: duet
+  -- does no check of its own there (see |duet-watch|), Neovim's watching reloads it.
   if not native(child) then
     eq(buffer_lines(child, "a.txt"), { "v1" })
   end
@@ -409,6 +421,7 @@ idle["a changed file is not reloaded"] = function()
   open_file(child, "a.txt", { "v1" })
   e.write_file(child, "a.txt", { "v2 not from an agent" })
   eq(keeps(child, "a.txt", { "v1" }), true)
+  not_watching(child)
 end
 
 idle["watching stops when the last session ends"] = function()
@@ -439,6 +452,7 @@ idle["watching stops when the last session ends"] = function()
   eq(child.lua_get("vim.go.autoread"), false)
   e.write_file(child, "a.txt", { "v3 after the agents" })
   eq(keeps(child, "a.txt", { "v2 from the first agent" }), true)
+  not_watching(child)
 end
 
 -- Criterion 9 ------------------------------------------------------------------------
@@ -454,6 +468,7 @@ disabled["nothing is reloaded and 'autoread' is left alone"] = function()
   eq(child.lua_get("vim.go.autoread"), false)
   agent_does(child, "/write a.txt v2 from the agent")
   eq(keeps(child, "a.txt", { "v1" }), true)
+  not_watching(child)
 end
 
 local no_autoread, no_autoread_child = e.new_set({ config = { watch = { autoread = false } } })
