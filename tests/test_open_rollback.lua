@@ -1,0 +1,451 @@
+-- After a failed duet.open.open() the editor is as it was: one case per outcome of
+-- `:edit`, comparing windows, buffers, alternate files, jumplists and the mode before and
+-- after. The state is captured once per open, and a floating terminal hidden once.
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set()
+
+local child = h.new_child()
+local root
+
+local function start()
+  root = h.tmp_git_repo({ ["a.lua"] = "a\n", ["b.lua"] = "b\n", ["c.lua"] = "c\n" })
+  child.setup()
+  child.o.columns, child.o.lines = 200, 50
+  child.fn.chdir(root)
+  child.lua([[
+    local function rel(buf)
+      local name = vim.api.nvim_buf_get_name(buf)
+      return name == "" and "" or vim.fn.fnamemodify(name, ":t")
+    end
+    -- What a failed open must leave as it was.
+    _G.state = function()
+      local function leaf(node)
+        if node[1] == "leaf" then
+          return { node[2], rel(vim.api.nvim_win_get_buf(node[2])) }
+        end
+        return { node[1], vim.tbl_map(leaf, node[2]) }
+      end
+      local bufs = {}
+      for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        table.insert(bufs, { b, rel(b), vim.api.nvim_buf_is_loaded(b), vim.bo[b].buflisted })
+      end
+      local wins = {}
+      for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        local alt = vim.api.nvim_win_call(win, function()
+          return vim.fn.bufnr("#")
+        end)
+        local list, idx = unpack(vim.fn.getjumplist(win))
+        local jumps = vim.tbl_map(function(jump)
+          return { rel(jump.bufnr), jump.lnum }
+        end, list)
+        local context = vim.api.nvim_win_call(win, function()
+          return vim.fn.getpos("''")
+        end)
+        wins[tostring(win)] = {
+          alt = alt > 0 and { alt, rel(alt) } or alt,
+          context = context,
+          jumps = jumps,
+          idx = idx,
+        }
+      end
+      return {
+        layout = leaf(vim.fn.winlayout()),
+        bufs = bufs,
+        wins = wins,
+        mode = vim.api.nvim_get_mode().mode,
+        cur = vim.api.nvim_get_current_win(),
+      }
+    end
+    -- open() a.lua; nil, or the window when it opened.
+    _G.open = function(loc)
+      local win, _, reason = require("duet.open").open(vim.tbl_extend("force", { path = vim.fn.getcwd() .. "/a.lua", line = 1 }, loc or {}))
+      _G.reason = reason
+      return win or vim.NIL
+    end
+    -- A scratch window that is not a code window, in the current window.
+    _G.scratch = function()
+      vim.cmd.enew()
+      vim.bo.buftype = "nofile"
+    end
+    -- Edit `file` in the current window, modified, where `:edit` can't leave it without
+    -- writing it ('nohidden', 'autowriteall') and the write fails: `:edit` keeps it.
+    _G.unwritable = function(file)
+      vim.o.hidden = false
+      vim.o.autowriteall = true
+      vim.cmd.edit(file)
+      vim.api.nvim_buf_set_lines(0, 0, -1, false, { "changed" })
+      vim.api.nvim_create_autocmd("BufWriteCmd", {
+        buffer = 0,
+        callback = function() error("cannot write") end,
+      })
+    end
+    -- Reading a.lua fails, after `:edit` has left the window's buffer.
+    _G.unreadable = function()
+      vim.api.nvim_create_autocmd("BufReadCmd", {
+        pattern = "*/a.lua",
+        callback = function() error("cannot read") end,
+      })
+    end
+    -- Leave a swap file for a.lua, as another Neovim would, and answer its ATTENTION
+    -- prompt with `choice` ("a" Abort, "q" Quit).
+    _G.swap_file = function(choice)
+      vim.o.directory = vim.fn.tempname() .. "//"
+      vim.fn.mkdir(vim.o.directory, "p")
+      vim.o.swapfile = true
+      vim.o.updatecount = 200
+      vim.cmd.edit("a.lua")
+      vim.cmd.preserve()
+      local swap = vim.fn.swapname("%")
+      local copy = vim.fn.readblob(swap)
+      vim.cmd("bwipeout!")
+      vim.fn.writefile(copy, swap)
+      vim.api.nvim_create_autocmd("SwapExists", {
+        callback = function() vim.v.swapchoice = choice end,
+      })
+    end
+    -- Count the calls of `tbl[key]` in `_G.calls[name]`.
+    _G.calls = {}
+    _G.count = function(name, tbl, key)
+      local orig = tbl[key]
+      _G.calls[name] = 0
+      tbl[key] = function(...)
+        _G.calls[name] = _G.calls[name] + 1
+        return orig(...)
+      end
+    end
+  ]])
+end
+
+T["a failed open leaves the editor as it was"] =
+  MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
+
+local outcome_cases = {
+  {
+    name = "kept: in a code window, then left in the split",
+    setup = [[
+      vim.cmd.edit("c.lua")
+      _G.unwritable("b.lua")
+      _G.unreadable()
+    ]],
+    reason = "cannot read",
+  },
+  {
+    name = "kept: in two code windows, then left in the split",
+    setup = [[
+      _G.unwritable("b.lua")
+      vim.cmd("rightbelow vsplit")
+      _G.unwritable("c.lua")
+      _G.unreadable()
+    ]],
+    reason = "cannot read",
+  },
+  {
+    name = "quit: at the swap file's prompt in a split",
+    setup = [[
+      _G.swap_file("q")
+      vim.cmd.edit("c.lua")
+      _G.scratch()
+    ]],
+    reason = ":edit did not open it",
+  },
+  {
+    name = "interrupted: Abort at the swap file's prompt in a split",
+    setup = [[
+      _G.swap_file("a")
+      vim.cmd.edit("c.lua")
+      _G.scratch()
+    ]],
+    reason = "Keyboard interrupt",
+  },
+  {
+    name = "left: in a split",
+    setup = [[
+      vim.cmd.edit("c.lua")
+      _G.scratch()
+      _G.unreadable()
+    ]],
+    reason = "cannot read",
+  },
+  {
+    name = "left: in a start screen",
+    -- Drawn, as start screens are, with c.lua as the alternate file and its context mark
+    -- on another line. Leaving it adds a jump, as without duet, which no API takes out:
+    -- its jumplist is left out of the comparison.
+    setup = [[
+      vim.cmd.edit("c.lua")
+      local buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_win_set_buf(0, buf)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "alpha", "", "menu" })
+      vim.bo[buf].filetype = "alpha"
+      vim.cmd("normal! 3Gm'1G")
+      _G.unreadable()
+    ]],
+    reason = "cannot read",
+    jump_stays = true,
+  },
+}
+
+---`state` without the jumplists.
+---@param state table
+---@return table
+local function without_jumps(state)
+  for _, win in pairs(state.wins) do
+    win.jumps, win.idx = nil, nil
+  end
+  return state
+end
+
+for _, case in ipairs(outcome_cases) do
+  T["a failed open leaves the editor as it was"][case.name] = function()
+    child.lua(case.setup)
+    child.lua([[_G.count("begin", require("duet.open.txn"), "begin")]])
+    local before = child.lua_get("_G.state()")
+    eq(child.lua_get("_G.open()"), vim.NIL)
+    eq(child.lua_get("_G.reason"):find(case.reason, 1, true) ~= nil, true)
+    local after = child.lua_get("_G.state()")
+    if case.jump_stays then
+      before, after = without_jumps(before), without_jumps(after)
+    end
+    eq(after, before)
+    -- Captured once, also when `:edit` failed in more than one window.
+    eq(child.lua_get("_G.calls.begin"), 1)
+  end
+end
+
+T["a floating terminal"] = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
+
+T["a floating terminal"]["is hidden once and shown again once across the attempts"] = function()
+  child.lua([[
+    _G.unwritable("b.lua")
+    vim.cmd("rightbelow vsplit")
+    _G.unwritable("c.lua")
+    _G.unreadable()
+    local cur = vim.api.nvim_get_current_win()
+    h.fake_agent({ script = "cat" })
+    require("duet").setup({ agent = "fake", terminal = { auto_insert = false, layout = "float" } })
+    _G.s = assert(require("duet.terminal").open())
+    vim.api.nvim_set_current_win(cur)
+    vim.cmd.stopinsert()
+    _G.count("hide", s, "hide")
+    _G.count("show", s, "show")
+    _G.count("begin", require("duet.open.txn"), "begin")
+  ]])
+  local cur = child.lua_get("vim.api.nvim_get_current_win()")
+  eq(child.lua_get("s:is_visible()"), true)
+  eq(child.lua_get("_G.open({ from = s })"), vim.NIL)
+  eq(child.lua_get("_G.reason"):find("cannot read", 1, true) ~= nil, true)
+  eq(child.lua_get("_G.calls"), { begin = 1, hide = 1, show = 1 })
+  eq(child.lua_get("{ s:is_visible(), vim.api.nvim_get_current_win() }"), { true, cur })
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 3)
+end
+
+T["a floating terminal"]["that fails to hide leaves the window open() was called from current"] = function()
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    local cur = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vsplit c.lua")
+    _G.other = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(cur)
+    h.fake_agent({ script = "cat" })
+    require("duet").setup({ agent = "fake", terminal = { auto_insert = false, layout = "float" } })
+    _G.s = assert(require("duet.terminal").open())
+    vim.api.nvim_set_current_win(cur)
+    vim.cmd.stopinsert()
+    -- Closing it entered another window before it failed.
+    s.hide = function()
+      vim.api.nvim_set_current_win(_G.other)
+      return nil, "cannot hide"
+    end
+  ]])
+  local cur = child.lua_get("vim.api.nvim_get_current_win()")
+  eq(child.lua_get("_G.open({ from = s })"), vim.NIL)
+  eq(child.lua_get("_G.reason"), "cannot hide")
+  eq(child.lua_get("vim.api.nvim_get_current_win()"), cur)
+end
+
+T["what an autocommand did meanwhile"] = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
+
+T["what an autocommand did meanwhile"]["keeps a float it opened"] = function()
+  child.lua([[
+    _G.scratch()
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/a.lua",
+      callback = function()
+        -- A notification, say.
+        local buf = vim.api.nvim_create_buf(false, true)
+        _G.float = vim.api.nvim_open_win(buf, false, { relative = "editor", row = 1, col = 1, width = 10, height = 1 })
+        error("cannot read")
+      end,
+    })
+  ]])
+  local layout = child.lua_get("vim.fn.winlayout()")
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.float)"), true)
+  eq(child.lua_get("vim.fn.winlayout()"), layout)
+end
+
+T["what an autocommand did meanwhile"]["keeps another window's buffer it changed"] = function()
+  child.lua([[
+    _G.scratch()
+    local cur = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vnew")
+    _G.scratch()
+    _G.other = vim.api.nvim_get_current_win()
+    _G.other_buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_set_current_win(cur)
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/a.lua",
+      callback = function()
+        vim.api.nvim_win_set_buf(_G.other, _G.other_buf)
+        error("cannot read")
+      end,
+    })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("vim.api.nvim_win_get_buf(_G.other) == _G.other_buf"), true)
+end
+
+T["what an autocommand did meanwhile"]["keeps a sidebar it opened during a code window's attempt"] = function()
+  -- Before the failing write: it ends the autocommands.
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        -- A sidebar (a file tree, the quickfix list), not entered.
+        _G.sidebar = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, { split = "left", win = -1 })
+      end,
+    })
+    _G.unwritable("b.lua")
+  ]])
+  -- `:edit` keeps b.lua, then the file opens in a split.
+  eq(child.lua_get("_G.open() ~= vim.NIL"), true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.sidebar)"), true)
+end
+
+T["what an autocommand did meanwhile"]["keeps an empty buffer it made before a split failed"] = function()
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        _G.made = vim.api.nvim_create_buf(false, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+    vim.api.nvim_create_autocmd("WinNew", { callback = function() error("no split") end })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"):find("no split", 1, true) ~= nil, true)
+  eq(child.lua_get("vim.api.nvim_buf_is_valid(_G.made)"), true)
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
+end
+
+T["what an autocommand did meanwhile"]["skips a code window it closed"] = function()
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_win_close(_G.second, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+    local first = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vsplit")
+    _G.unwritable("c.lua")
+    _G.second = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(first)
+  ]])
+  -- The next window planned is gone: the file opens in a split.
+  local win = child.lua_get("_G.open()")
+  eq(win ~= vim.NIL, true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.second)"), false)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+end
+
+T["what an autocommand did meanwhile"]["keeps a sidebar an earlier attempt opened when the split fails"] = function()
+  -- Before the failing write: it ends the autocommands.
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        _G.sidebar = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, { split = "left", win = -1 })
+        _G.no_split = true
+      end,
+    })
+    _G.unwritable("b.lua")
+    vim.api.nvim_create_autocmd("WinNew", {
+      callback = function()
+        if _G.no_split then error("no split") end
+      end,
+    })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"):find("no split", 1, true) ~= nil, true)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.sidebar)"), true)
+end
+
+T["what an autocommand did meanwhile"]["splits another window when it closed the one planned"] = function()
+  child.lua([[
+    _G.scratch()
+    _G.planned = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vnew")
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_win_close(_G.planned, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+    vim.api.nvim_set_current_win(_G.planned)
+  ]])
+  -- The split was planned from the scratch window, which is current.
+  eq(child.lua_get("_G.open() ~= vim.NIL"), true)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
+T["what an autocommand did meanwhile"]["splits when it closed the start screen"] = function()
+  child.lua([[
+    vim.cmd("botright new")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_win_set_buf(0, buf)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "alpha" })
+    vim.bo[buf].filetype = "alpha"
+    _G.screen = vim.api.nvim_get_current_win()
+    vim.cmd.wincmd("p")
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_create_autocmd("BufWriteCmd", {
+      buffer = 0,
+      callback = function()
+        vim.api.nvim_win_close(_G.screen, true)
+      end,
+    })
+    _G.unwritable("b.lua")
+  ]])
+  eq(child.lua_get("_G.open() ~= vim.NIL"), true)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "a.lua")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
+T["what an autocommand did meanwhile"]["is not taken for the split when it entered another window"] = function()
+  child.lua([[
+    _G.scratch()
+    _G.user = vim.api.nvim_get_current_win()
+    _G.unreadable()
+  ]])
+  local layout = child.lua_get("vim.fn.winlayout()")
+  child.lua([[vim.api.nvim_create_autocmd("WinEnter", { once = true, command = "wincmd p" })]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"), "the split was not made")
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.user)"), true)
+  eq(child.lua_get("vim.fn.winlayout()"), layout)
+end
+
+return T

@@ -1,0 +1,105 @@
+---@brief What duet.open.plan decides on, read from the editor: the tab's windows, the
+--- options `:edit` follows and the file to open. It changes nothing.
+
+local M = {}
+
+---The file id of `name` ("dev:ino"), or nil when it can't be read.
+---@param name string
+---@return string|nil
+local function file_id(name)
+  local stat = vim.uv.fs_stat(name)
+  -- "%.0f": exact for any number fs_stat() gives, where "%d" may overflow.
+  return stat and ("%.0f:%.0f"):format(stat.dev, stat.ino) or nil
+end
+
+---Whether `buf` is for the file `abs`, under this name or another one for the same file
+---(a symlink, a hard link, or `/var` for `/private/var` on macOS). Like `:edit`, which
+---finds a file's buffer by file id, it compares device and inode.
+---@param buf integer
+---@param abs string normalized absolute path
+---@return boolean
+function M.names_file(buf, abs)
+  -- Any 'buftype': `:edit` reuses a buffer by its name whatever kind it is. A URI name
+  -- (`duet://…`, `oil://…`) is not a path, so it never names `abs`.
+  local name = vim.api.nvim_buf_get_name(buf)
+  local path = require("duet.util").path_of_name(name)
+  if path == nil then
+    return false
+  end
+  if path == abs then
+    return true
+  end
+  local id = file_id(name)
+  return id ~= nil and id == file_id(abs)
+end
+
+---The file to open.
+---@param abs string normalized absolute path
+---@return duet.open.Target
+function M.target(abs)
+  return { path = abs, file_id = file_id(abs) }
+end
+
+---What the planner knows of `win`, a window in the current tab.
+---@param win integer
+---@return duet.open.WinFacts
+function M.window(win)
+  local util = require("duet.util")
+  local terminal = require("duet.terminal")
+  local buf = vim.api.nvim_win_get_buf(win)
+  local name = vim.api.nvim_buf_get_name(buf)
+  local path = util.path_of_name(name)
+  return {
+    win = win,
+    code = util.is_code(buf),
+    float = util.is_float(win),
+    winfixbuf = vim.wo[win].winfixbuf,
+    terminal = terminal.session_of(buf) ~= nil or vim.bo[buf].buftype == "terminal",
+    modified = vim.bo[buf].modified,
+    shown_elsewhere = #vim.fn.win_findbuf(buf) > 1,
+    bufhidden = vim.bo[buf].bufhidden,
+    readonly = vim.bo[buf].readonly,
+    named = name ~= "",
+    filetype = vim.bo[buf].filetype,
+    width = vim.api.nvim_win_get_width(win),
+    height = vim.api.nvim_win_get_height(win),
+    layout = terminal.layout_of(win),
+    path = path,
+    file_id = path and file_id(name) or nil,
+  }
+end
+
+---The options the window choice depends on, as they are now.
+---@return { hidden: boolean, autowriteall: boolean, write: boolean } options
+---@return string[] replace_filetypes `links.replace_filetypes`
+function M.options()
+  local options = { hidden = vim.o.hidden, autowriteall = vim.o.autowriteall, write = vim.o.write }
+  return options, require("duet.config").get().links.replace_filetypes
+end
+
+---The windows of the current tab and what the window choice depends on.
+---@param from? duet.Session the terminal the request comes from
+---@return duet.open.Snapshot
+function M.snapshot(from)
+  local current = vim.api.nvim_get_current_win()
+  local wins = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    table.insert(wins, M.window(win))
+  end
+  local nr = vim.fn.winnr("#")
+  local from_win
+  if from then
+    from_win = vim.api.nvim_win_get_buf(current) == from.buf and current or from:window()
+  end
+  local options, replace_filetypes = M.options()
+  return {
+    wins = wins,
+    current = current,
+    previous = nr ~= 0 and vim.fn.win_getid(nr) or nil,
+    from_win = from_win,
+    options = options,
+    replace_filetypes = replace_filetypes,
+  }
+end
+
+return M
