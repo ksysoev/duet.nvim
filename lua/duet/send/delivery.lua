@@ -1,0 +1,378 @@
+---@brief The delivery of one queued send (see duet.send) to the agent's terminal, as a
+--- sequence of named steps:
+---
+---   ready -> paste (one write per loop turn) -> shown -> enter -> settle -> done
+---
+--- `ready` waits until the agent accepts input, `paste` writes the bracketed paste, `shown`
+--- waits until the agent shows it in its input box, `enter` presses Enter and `settle` waits
+--- until the agent has taken it in. A send without submit is done after the paste. Each step
+--- runs through Delivery:go, which first checks once that the session still runs: one that
+--- has ended ends the delivery with the terminal's reason, before anything more is written
+--- (once Enter is written, or without submit the whole paste, the item counts as delivered:
+--- the next one reports the end).
+--- The delivery's state is in its fields; `on_end` is called once.
+
+local M = {}
+
+-- Default timings. Tests inject others through duet.SendOpts.timings.
+local DEFAULTS = {
+  -- How long the agent may look not ready when Enter is due before duet takes it for a
+  -- dialog: a redraw, e.g. after a large paste, can leave the input box off screen for a
+  -- while. A real dialog only makes the send fail later.
+  -- It is also how long the agent may take to show the paste in its input box (with an
+  -- adapter that reads the input box) before duet presses Enter anyway.
+  grace_ms = 2000,
+  -- With an adapter that reads the input box: how long the agent may take to show that it took
+  -- Enter in (its input box changes) before the next send goes on anyway.
+  settle_ms = 2000,
+}
+
+---Timings of a delivery, each in milliseconds. Internal: for tests, not part of |duet.send()|.
+---@class duet.SendTimings
+---@field grace_ms? integer how long Enter waits for the paste to show (and for a dialog to go)
+---@field settle_ms? integer how long the next send waits for Enter to be taken in
+
+---@class duet.DeliveryOpts
+---@field timings? duet.SendTimings over the defaults (see M.timings)
+
+---The default timings, as a copy.
+---@return { grace_ms: integer, settle_ms: integer }
+function M.timings()
+  return vim.deepcopy(DEFAULTS)
+end
+
+---@class duet.send.Delivery
+---@field session duet.Session
+---@field item duet.SendItem
+---@field timings { grace_ms: integer, settle_ms: integer }
+---@field on_end fun(err?: string)
+---@field writes? string[] the paste's writes (see duet.send.writes), set by the first paste step
+---@field next_write integer how many of them have been written
+---@field reading boolean duet waits on the input box for this item
+---@field probe? string the text's probe (see duet.send.probe)
+---@field before? string the input box before the paste
+---@field shown? string the input box when Enter went in
+---@field seen boolean the paste showed in the box before Enter
+---@field last? duet.ScreenState the grace poll's last read
+---@field delivered boolean the item is delivered: Enter has been written, or without submit the
+---  whole paste
+---@field ended boolean on_end has been called
+local Delivery = {}
+Delivery.__index = Delivery
+
+---A delivery of `item` to `session`, not started (see Delivery:go).
+---@param session duet.Session
+---@param item duet.SendItem
+---@param opts? duet.DeliveryOpts
+---@param on_end fun(err?: string) called once: with nil once the item is delivered, else with why not
+---@return duet.send.Delivery
+function Delivery.new(session, item, opts, on_end)
+  return setmetatable({
+    session = session,
+    item = item,
+    timings = vim.tbl_extend("force", DEFAULTS, opts and opts.timings or {}),
+    on_end = on_end,
+    next_write = 0,
+    reading = false,
+    seen = false,
+    delivered = false,
+    ended = false,
+  }, Delivery)
+end
+
+---End the delivery, once.
+---@param err? string
+function Delivery:finish(err)
+  if self.ended then
+    return
+  end
+  self.ended = true
+  self.on_end(err)
+end
+
+---Run step `step` with `...`, unless the delivery has ended. A session that no longer runs
+---ends it instead, with the terminal's reason (without an error once the item is delivered):
+---nothing more is written to it. Every step,
+---and every callback that goes on with the next one, goes through here.
+---@param step "ready"|"paste"|"shown"|"enter"|"settle"|"done"|"fail"
+---@param ... any
+function Delivery:go(step, ...)
+  if self.ended then
+    return
+  end
+  local err = self.session:ended()
+  if err then
+    if self.delivered then
+      -- Enter went in (or, without submit, the whole paste): the text is delivered, and the
+      -- waits after it only pace the next send, which reports the end. A text such as
+      -- `/exit` ends the agent on purpose.
+      self:finish(nil)
+    else
+      self:finish(err)
+    end
+    return
+  end
+  self[step](self, ...)
+end
+
+---@param data string
+---@return boolean|nil ok
+---@return string|nil err
+function Delivery:write(data)
+  local session = self.session
+  if not session:is_running() then
+    -- Stopped by duet (stop, restart) while it ran, though its job may still be ending.
+    local _, detail = session:state()
+    local how = detail.stopped and "was stopped" or "exited"
+    return nil, ("send: %s %s"):format(session.agent.name, how)
+  end
+  local ok, err = pcall(vim.api.nvim_chan_send, session.job, data)
+  if not ok then
+    return nil, ("send: cannot write to %s: %s"):format(session.agent.name, err)
+  end
+  return true
+end
+
+---Show the session if it is hidden, without moving the cursor, so the user sees what
+---the agent is asking.
+function Delivery:reveal()
+  local session = self.session
+  if session:is_visible() then
+    return
+  end
+  local win, err = session:show()
+  if not win then
+    require("duet.log").warn("session %s: cannot show the terminal: %s", session.id, err)
+  end
+end
+
+---The input box in a read of the screen (see Session:read), or nil. A read that fails
+---turns the waits off for this item: the send goes on as for an adapter that can't read
+---the box. A box that is missing from a later read counts as not changed yet.
+---@param state duet.ScreenState|nil
+---@param read_err? string
+---@return string|nil
+function Delivery:box_of(state, read_err)
+  local input_err = state and state.input_err or read_err
+  if not self.reading then
+    return nil
+  elseif input_err then
+    self.reading = false
+    -- A session that is gone is reported by the next step.
+    if self.session:is_running() then
+      require("duet.log").warn("session %s: %s: not waiting for the input box", self.session.id, input_err)
+    end
+    return nil
+  end
+  return state and state.input
+end
+
+---The input box now, as Session:input reads it: with a deprecated `read_input`, only it
+---runs, so a failing `is_ready` doesn't stop the waits on the box.
+---@return string|nil
+function Delivery:input()
+  if not self.reading then
+    return nil
+  end
+  local box, input_err = self.session:input()
+  return self:box_of({ ready = true, input = box }, input_err)
+end
+
+---Step: fail with `err`.
+---@param err string
+function Delivery:fail(err)
+  self:finish(err)
+end
+
+---Step: one read: ready now, or the agent is starting up or asking something (a dialog): let
+---the user see it, and wait.
+function Delivery:ready()
+  local session = self.session
+  local state, read_err = session:read()
+  if not state then
+    self:finish(read_err)
+    return
+  elseif state.ready then
+    self:go("paste", state)
+    return
+  end
+  self:reveal()
+  session:when_ready(require("duet.config").get().send.ready_timeout_ms, function(ready_err, _, ready_state)
+    if ready_err then
+      self:go("fail", ready_err)
+      return
+    end
+    self:go("paste", ready_state)
+  end, { later = true })
+end
+
+---Get ready to paste, from the read that found the agent ready.
+---@param ready_state duet.ScreenState the read that found it ready, in this loop turn
+function Delivery:prepare(ready_state)
+  local send = require("duet.send")
+  local session = self.session
+  self.writes = send.writes(self.item.text)
+  require("duet.log").debug("session %s: sending %d bytes in %d writes", session.id, #self.item.text, #self.writes)
+  -- With an adapter that reads the input box: what the box showed before the paste, to
+  -- tell when the agent has taken the paste in, then Enter.
+  self.reading = require("duet.agents").reads_input(session.agent)
+  self.probe = send.probe(self.item.text)
+  -- The read that found the agent ready shows the box as it is now: no need to read again.
+  self.before = self:box_of(ready_state)
+  -- A `read_screen` adapter that gives no box on the screen that found the agent ready
+  -- doesn't read the box: don't wait for it. A deprecated `read_input` that finds no box
+  -- keeps the waits on, as it always did. Later reads without a box count as not changed
+  -- yet (a redraw can leave the box off screen for a moment).
+  if self.reading and self.before == nil and session.agent.read_screen then
+    self.reading = false
+    require("duet.log").debug("session %s: no input box on the ready screen: not waiting for it", session.id)
+  end
+end
+
+---Step: write the next part of the paste (the first call gets the read that found the agent
+---ready), one write per loop turn. After the last one: submit after the submit delay, or
+---done.
+---@param ready_state? duet.ScreenState
+function Delivery:paste(ready_state)
+  if not self.writes then
+    self:prepare(assert(ready_state, "send: the first paste step needs the ready read"))
+  end
+  self.next_write = self.next_write + 1
+  local data = self.writes[self.next_write]
+  if not data then
+    if self.item.submit then
+      vim.defer_fn(function()
+        self:go("shown")
+      end, require("duet.config").get().send.submit_delay_ms)
+    else
+      self:go("done")
+    end
+    return
+  end
+  local ok, err = self:write(data)
+  if not ok then
+    self:finish(err)
+    return
+  end
+  if not self.item.submit and self.next_write == #self.writes then
+    self.delivered = true
+  end
+  vim.schedule(function()
+    self:go("paste")
+  end)
+end
+
+---Step: wait until the agent shows the paste in its input: Enter before it has taken the
+---paste in would be checked against an old screen. The agent may also have started asking
+---something (a permission dialog) since the paste: Enter would answer it. Leave the text in
+---its input instead, and drop the sends queued after it, which would be pasted after it and
+---submitted with it.
+function Delivery:shown()
+  local box = require("duet.send.box")
+  self.seen = false
+  -- The last check's read, made in the loop turn the poll ends in: what Enter goes by.
+  self.last = nil
+  self.session:poll(self.timings.grace_ms, function()
+    -- One read of the screen gives both whether the agent is ready and its input box.
+    local state, check_err = self.session:read()
+    self.last = state
+    if not state then
+      return nil, check_err
+    elseif not state.ready then
+      return false
+    end
+    local b = self:box_of(state)
+    self.seen = self.reading and box.paste_shown(b, self.before, self.probe)
+    return box.paste_check(state.ready, self.reading, b, self.before, self.probe)
+  end, function(poll_err, timed_out)
+    if poll_err then
+      self:go("fail", poll_err)
+      return
+    end
+    self:go("enter", timed_out)
+  end)
+end
+
+---Step: press Enter, once the grace poll has ended (see Delivery:shown), then wait for the
+---agent to take it in as M.after_enter says.
+---@param timed_out? boolean the grace poll ran out of time
+function Delivery:enter(timed_out)
+  local session = self.session
+  if timed_out then
+    if not self.last.ready then
+      self:reveal()
+      self:finish(("send: %s is asking something: the text was pasted but not submitted"):format(session.agent.name))
+      return
+    end
+    -- Ready, but the paste never showed: press Enter anyway, as for an agent
+    -- whose input duet can't read.
+    require("duet.log").debug("session %s: the paste did not show in the input", session.id)
+  end
+  self.shown = self:box_of(self.last)
+  local ok, err = self:write(require("duet.send").SUBMIT)
+  if not ok then
+    self:finish(err)
+    return
+  end
+  self.delivered = true
+  local wait = require("duet.send.box").after_enter(self.reading, self.seen)
+  if wait == "done" then
+    self:go("done")
+  elseif wait == "wait" then
+    -- Drawn later, the paste would pass for Enter taken in: wait the whole time, unless
+    -- the session ends first.
+    self.session:poll(self.timings.settle_ms, function()
+      return self.session:ended() ~= nil
+    end, function()
+      self:go("done")
+    end, { later = true })
+  else
+    self:go("settle")
+  end
+end
+
+---Step: wait until the agent has taken Enter in (see duet.send.box.enter_taken). Until then,
+---a paste would land in the text being submitted (Claude Code submits a slash command after
+---a moment, more so while it starts). A session that ends meanwhile turns the reading off,
+---which ends the poll at once.
+function Delivery:settle()
+  local box = require("duet.send.box")
+  local at = { before = self.before, shown = self.shown, probe = self.probe }
+  -- From the next check on: the agent can't have drawn anything since `shown` was read.
+  self.session:poll(self.timings.settle_ms, function()
+    local b = self:input()
+    if not self.reading then
+      return true
+    end
+    return box.enter_taken(b, at)
+  end, function(_, timed_out)
+    if timed_out then
+      require("duet.log").debug("session %s: the input did not change after Enter", self.session.id)
+    end
+    self:go("done")
+  end, { later = true })
+end
+
+---Step: the item is delivered.
+function Delivery:done()
+  self:finish(nil)
+end
+
+M.Delivery = Delivery
+
+---Deliver `item` to `session`: paste it once the agent is ready, and submit it if asked.
+---Starts at once, in this loop turn. `on_end` is called once, with nil once the item is
+---delivered, or with why it could not be (the session ended, a read or a write failed, the
+---agent is asking something).
+---@param session duet.Session
+---@param item duet.SendItem
+---@param opts? duet.DeliveryOpts
+---@param on_end fun(err?: string)
+---@return duet.send.Delivery
+function M.run(session, item, opts, on_end)
+  local delivery = Delivery.new(session, item, opts, on_end)
+  delivery:go("ready")
+  return delivery
+end
+
+return M
