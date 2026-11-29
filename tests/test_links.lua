@@ -1541,6 +1541,34 @@ T["terminal"]["a second highlight pass looks up nothing for unchanged rows"] = f
   eq(got, { first = { true, 40 }, second = { stats = 0, marks = 40 }, changed = { true, 40 }, new = 2 })
 end
 
+-- #121: the git root is found again on each pass: a repo made after the rows were shown
+-- underlines the files in it that the rows name.
+T["terminal"]["a highlight pass finds a git root made since the last one"] = function()
+  local got = child.lua([[
+    local top = vim.fs.normalize(vim.fn.tempname())
+    local inner = top .. "/inner"
+    vim.fn.mkdir(inner, "p")
+    vim.fn.writefile({ "x" }, top .. "/top.lua")
+    local buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see top.lua:1" })
+    vim.api.nvim_set_current_buf(buf)
+    local cwd = L.cwd
+    L.cwd = function() return inner end
+    local ns = vim.api.nvim_create_namespace("duet.links")
+    local function marks()
+      L.highlight(buf)
+      return #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+    end
+    local before = marks()
+    vim.fn.mkdir(top .. "/.git", "p")
+    local after = marks()
+    L.cwd = cwd
+    vim.fn.delete(top, "rf")
+    return { before = before, after = after }
+  ]])
+  eq(got, { before = 0, after = 1 })
+end
+
 T["terminal"]["attaching the highlighter twice leaves no timer once the buffer is wiped"] = function()
   local counts = child.lua([[
     local function timers()

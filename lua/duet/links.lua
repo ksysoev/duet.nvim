@@ -331,10 +331,10 @@ end
 
 -- Highlighting ---------------------------------------------------------------
 
--- What highlight() looked up in each buffer while its root stays the same: the resolver
--- (which keeps the git root it found), and by row text, the memos of the rows of the last
--- pass (see duet.links.FindOpts). Forgotten when the buffer is unloaded.
----@type table<integer, { cwd: string, resolve: fun(path: string): string|nil, rows: table<string, duet.links.Memo> }>
+-- What highlight() looked up in each buffer while its root and git root stay the same: the
+-- resolver, and by row text, the memos of the rows of the last pass (see
+-- duet.links.FindOpts). Forgotten when the buffer is unloaded.
+---@type table<integer, { cwd: string, git: string|false, resolve: fun(path: string): string|nil, rows: table<string, duet.links.Memo> }>
 local looked_up = {}
 
 ---The lookups for a highlight() pass over `buf`, shared by its windows: a row whose text
@@ -356,8 +356,14 @@ local function pass_lookups(buf, cwd)
       end,
     })
   end
-  if not state or state.cwd ~= cwd then
-    state = { cwd = cwd, resolve = M.resolver(cwd), rows = {} }
+  -- A git root found stays; none is looked for again on each pass, so that a repo made
+  -- since (git init) counts.
+  local git = state and state.cwd == cwd and state.git
+  if not git then
+    git = require("duet.util").git_root(cwd) or false
+  end
+  if not state or state.cwd ~= cwd or state.git ~= git then
+    state = { cwd = cwd, git = git, resolve = M.resolver(cwd, git), rows = {} }
     looked_up[buf] = state
   end
   local seen = {}
