@@ -13,9 +13,10 @@ local START = { "alpha", "dashboard" }
 ---The facts of a window that shows code another file, b.lua, with `over` on top.
 ---@param win integer
 ---@param over? table
+---@param unset? string[] fields left out, e.g. "path" for a buffer that names no file
 ---@return duet.open.WinFacts
-local function code(win, over)
-  return vim.tbl_extend("force", {
+local function code(win, over, unset)
+  local facts = vim.tbl_extend("force", {
     win = win,
     code = true,
     float = false,
@@ -32,6 +33,10 @@ local function code(win, over)
     path = "/p/b.lua",
     file_id = "1:200",
   }, over or {})
+  for _, key in ipairs(unset or {}) do
+    facts[key] = nil
+  end
+  return facts
 end
 
 ---A window that is not a code window (a "nofile" scratch buffer), with `over` on top.
@@ -39,7 +44,8 @@ end
 ---@param over? table
 ---@return duet.open.WinFacts
 local function scratch(win, over)
-  return code(win, vim.tbl_extend("force", { code = false, named = false, filetype = "", path = false }, over or {}))
+  local over_all = vim.tbl_extend("force", { code = false, named = false, filetype = "" }, over or {})
+  return code(win, over_all, { "path", "file_id" })
 end
 
 ---A start screen of `filetype` (default "alpha"), with `over` on top.
@@ -65,12 +71,6 @@ end
 ---@return duet.open.Snapshot
 local function snap(wins, opts)
   opts = opts or {}
-  for _, facts in ipairs(wins) do
-    -- `false` above stands for no path: tbl_extend() drops nil.
-    if facts.path == false then
-      facts.path, facts.file_id = nil, nil
-    end
-  end
   return {
     wins = wins,
     current = opts.current or wins[1].win,
@@ -356,20 +356,18 @@ local shows_cases = {
   { name = "the same path", facts = { path = "/p/a.lua", file_id = "9:9" }, want = true },
   { name = "#90 another path, the same file id", facts = { path = "/q/a.lua", file_id = "1:100" }, want = true },
   { name = "another path and file id", facts = { path = "/q/a.lua", file_id = "1:101" }, want = false },
-  { name = "another path, no file id", facts = { path = "/q/a.lua", file_id = false }, want = false },
-  { name = "no path (a URI), whatever the file id", facts = { path = false, file_id = "1:100" }, want = false },
+  { name = "another path, no file id", facts = { path = "/q/a.lua" }, unset = { "file_id" }, want = false },
+  {
+    name = "no path (a URI), whatever the file id",
+    facts = { file_id = "1:100" },
+    unset = { "path" },
+    want = false,
+  },
 }
 
 for _, case in ipairs(shows_cases) do
   T["shows()"][case.name] = function()
-    local facts = code(1, case.facts)
-    if facts.path == false then
-      facts.path = nil
-    end
-    if facts.file_id == false then
-      facts.file_id = nil
-    end
-    eq(plan.shows(facts, TARGET), case.want)
+    eq(plan.shows(code(1, case.facts, case.unset), TARGET), case.want)
   end
 end
 

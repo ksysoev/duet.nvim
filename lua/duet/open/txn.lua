@@ -12,7 +12,6 @@ local M = {}
 ---@field abs string the file being opened
 ---@field cur integer the window that was current
 ---@field wins table<integer, duet.open.WinState> the tab's windows
----@field order integer[] the tab's windows, in nvim_tabpage_list_wins() order
 ---@field bufs table<integer, string> each buffer's name: the only snapshot of the buffer
 ---list in an open
 ---@field rolled_back boolean whether rollback() ran
@@ -36,9 +35,9 @@ end
 ---Capture the tab's windows and the buffer list before opening `abs`.
 ---@param abs string normalized absolute path
 ---@return duet.open.Txn
-function M.begin(abs)
-  local wins, order = {}, vim.api.nvim_tabpage_list_wins(0)
-  for _, win in ipairs(order) do
+function Txn.new(abs)
+  local wins = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     -- nvim_win_call() returns one value.
     local marks = vim.api.nvim_win_call(win, function()
       return { context = vim.fn.getpos("''"), alt = vim.fn.bufnr("#") }
@@ -53,10 +52,16 @@ function M.begin(abs)
     abs = abs,
     cur = vim.api.nvim_get_current_win(),
     wins = wins,
-    order = order,
     bufs = bufs,
     rolled_back = false,
   }, Txn)
+end
+
+---Capture the tab's windows and the buffer list before opening `abs` (see Txn.new()).
+---@param abs string normalized absolute path
+---@return duet.open.Txn
+function M.begin(abs)
+  return Txn.new(abs)
 end
 
 ---Whether `buf` is one a failed attempt left behind: new, or renamed (`:edit` reuses an
@@ -77,20 +82,22 @@ local function is_stray(self, buf, touched)
 end
 
 ---@class duet.open.RollbackOpts
----@field keep? integer a window whose content stays as the attempt left it (a code window
----where `:edit` failed after leaving its buffer)
+---@field win? integer the window the attempt opened the file in, to show its buffer again
+---with its context mark and alternate file; nil for a split, which is closed, and for a
+---code window where `:edit` failed after leaving its buffer, which keeps what it shows
 ---@field made? integer[] the buffers the attempt made, e.g. the empty one of its split
 ---@field split_failed? boolean the split failed: it may have made an empty buffer it does
 ---not show
 
----Put the tab back as it was captured: the windows an attempt opened are closed, the
----others show their buffers again with their context marks and alternate files, and the
----buffers the attempt left go. Entering a window runs autocommands, which may fail too:
+---Put the tab back as it was captured: the split an attempt opened is closed, the window
+---it used (`opts.win`) shows its buffer again with its context mark and alternate file,
+---and the buffers the attempt left go. Other windows, and floats an autocommand opened
+---(e.g. a notification), are left alone. Entering a window runs autocommands, which may fail too:
 ---every step is protected, so open() still returns its error rather than raising one.
 ---@param opts? duet.open.RollbackOpts
 function Txn:rollback(opts)
   opts = opts or {}
-  local keep = opts.keep
+  local util = require("duet.util")
   self.rolled_back = true
   -- The buffers the attempt showed or made: one of them that is empty goes. Any other
   -- empty buffer stays, e.g. a scratch buffer an autocommand made.
@@ -117,31 +124,33 @@ function Txn:rollback(opts)
   end
   -- A split may have been left unentered (WinLeave failed), or still showing the buffer it
   -- was split from (BufLeave failed) while its empty one is not shown: it is found by
-  -- being new.
+  -- being new. A new float is a plugin's (a notification, a progress window), not the
+  -- split's.
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if not self.wins[win] then
+    if not self.wins[win] and not util.is_float(win) then
       touched[vim.api.nvim_win_get_buf(win)] = true
       pcall(vim.api.nvim_win_close, win, true)
     end
   end
-  for _, win in ipairs(self.order) do
-    local state = self.wins[win]
-    if win ~= keep and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) ~= state.buf then
-      touched[vim.api.nvim_win_get_buf(win)] = true
-      -- The buffer comes back if it is still loaded, e.g. a start screen. Most start
-      -- screens are wiped when left: the window then gets an empty buffer, as after the
-      -- start screen's own `:enew`, unless it shows one already (Quit or Abort at the swap
-      -- file's ATTENTION prompt leaves one in place of the empty buffer `:edit` reused).
-      if vim.api.nvim_buf_is_loaded(state.buf) then
-        pcall(vim.api.nvim_win_set_buf, win, state.buf)
-      elseif not is_blank(vim.api.nvim_win_get_buf(win)) then
-        pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
-      end
+  local win = opts.win
+  local state = win and self.wins[win]
+  local restore = state ~= nil and vim.api.nvim_win_is_valid(win)
+  if restore and vim.api.nvim_win_get_buf(win) ~= state.buf then
+    touched[vim.api.nvim_win_get_buf(win)] = true
+    -- The buffer comes back if it is still loaded, e.g. a start screen. Most start
+    -- screens are wiped when left: the window then gets an empty buffer, as after the
+    -- start screen's own `:enew`, unless it shows one already (Quit or Abort at the swap
+    -- file's ATTENTION prompt leaves one in place of the empty buffer `:edit` reused).
+    if vim.api.nvim_buf_is_loaded(state.buf) then
+      pcall(vim.api.nvim_win_set_buf, win, state.buf)
+    elseif not is_blank(vim.api.nvim_win_get_buf(win)) then
+      pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
     end
   end
-  -- `:edit` may have made a buffer for the file before it failed, or renamed the window's
-  -- own: an unlisted one, or one it left unloaded (Quit or Abort at the swap file's
-  -- ATTENTION prompt). The empty buffer a split opened with, or that Quit or Abort left in
+  -- `:edit` may have made a buffer for the file before it failed (unlisted, or left
+  -- unloaded by Quit or Abort at the swap file's ATTENTION prompt), or renamed the
+  -- window's own, e.g. the split's empty one: any such buffer in no window goes, listed
+  -- or not, loaded or not. The empty buffer a split opened with, or that Quit or Abort left in
   -- place of the one `:edit` reused, goes too. One the user had already stays, and so
   -- does any other buffer an autocommand made (see `touched`). So the next attempt, and
   -- what it leaves when it fails, is as this one would have been.
@@ -152,18 +161,15 @@ function Txn:rollback(opts)
   end
   -- The context mark and the alternate file are put back too: the file was never shown
   -- there.
-  for _, win in ipairs(self.order) do
-    local state = self.wins[win]
-    if win ~= keep and vim.api.nvim_win_is_valid(win) then
-      pcall(vim.api.nvim_win_call, win, function()
-        if not vim.deep_equal(vim.fn.getpos("''"), state.context) then
-          vim.fn.setpos("''", state.context)
-        end
-        if state.alt > 0 and state.alt ~= vim.fn.bufnr("#") and vim.api.nvim_buf_is_valid(state.alt) then
-          vim.fn.setreg("#", state.alt)
-        end
-      end)
-    end
+  if restore then
+    pcall(vim.api.nvim_win_call, win, function()
+      if not vim.deep_equal(vim.fn.getpos("''"), state.context) then
+        vim.fn.setpos("''", state.context)
+      end
+      if state.alt > 0 and state.alt ~= vim.fn.bufnr("#") and vim.api.nvim_buf_is_valid(state.alt) then
+        vim.fn.setreg("#", state.alt)
+      end
+    end)
   end
   if vim.api.nvim_win_is_valid(cur) then
     pcall(vim.api.nvim_set_current_win, cur)

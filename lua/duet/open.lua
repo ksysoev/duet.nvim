@@ -46,7 +46,8 @@ end
 ---@return duet.open.RollbackOpts undo what the rollback needs to know of the attempt
 local function attempt(candidate, abs, jump)
   local win, err = candidate.win, nil
-  local undo = {}
+  -- The window to put back: not a split, which the rollback closes.
+  local undo = { win = candidate.kind ~= "split" and candidate.win or nil }
   if candidate.kind == "split" then
     win, err = make_split(candidate)
     if not win then
@@ -76,7 +77,7 @@ local function attempt(candidate, abs, jump)
   -- A code window where `:edit` failed after leaving its buffer keeps what it shows: a
   -- buffer for the file, or its own empty one renamed, as without duet.
   if outcome == "left" and (candidate.kind == "code" or candidate.kind == "shows") then
-    undo.keep = win
+    undo.win = nil
   end
   return nil, outcome, err, undo
 end
@@ -105,6 +106,10 @@ local function open_in_window(abs, jump, from)
   if plan.hides(snap) then
     local ok, err = from:hide()
     if not ok then
+      -- Closing the float may have entered another window before it failed.
+      if vim.api.nvim_win_is_valid(before) then
+        pcall(vim.api.nvim_set_current_win, before)
+      end
       return nil, err, true
     end
     hidden = from
@@ -176,10 +181,11 @@ end
 ---its line and column and center the view. The window is focused. When `:edit` fails in
 ---a code window without leaving its buffer, the next window that would do is tried, for
 ---each such window in turn (not after an interrupt or Quit, e.g. Abort at the swap file's
----ATTENTION prompt). The error is the last attempt's. Modes: after a failed attempt, whose layout was put back through a
----terminal that may have started Insert or Terminal mode (`auto_insert`), the file opens
----in Normal mode unless open() was called in Insert mode; when it does not open, Insert
----and Terminal mode are kept and any other mode ends in Normal mode. Never notifies.
+---ATTENTION prompt). The error is the last attempt's. Modes: after a failed attempt,
+---whose layout was put back through a terminal that may have started Insert or Terminal
+---mode (`auto_insert`), the file opens in Normal mode unless open() was called in Insert
+---mode; when it does not open, Insert and Terminal mode are kept and any other mode ends
+---in Normal mode. Never notifies.
 ---@param loc duet.Location
 ---@return integer|nil win the window that shows the file, or nil
 ---@return integer|string|nil buf_or_err its buffer; when `win` is nil, the error:

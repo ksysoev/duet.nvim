@@ -242,4 +242,70 @@ T["a floating terminal"]["is hidden once and shown again once across the attempt
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 3)
 end
 
+T["a floating terminal"]["that fails to hide leaves the window open() was called from current"] = function()
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    local cur = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vsplit c.lua")
+    _G.other = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(cur)
+    h.fake_agent({ script = "cat" })
+    require("duet").setup({ agent = "fake", terminal = { auto_insert = false, layout = "float" } })
+    _G.s = assert(require("duet.terminal").open())
+    vim.api.nvim_set_current_win(cur)
+    vim.cmd.stopinsert()
+    -- Closing it entered another window before it failed.
+    s.hide = function()
+      vim.api.nvim_set_current_win(_G.other)
+      return nil, "cannot hide"
+    end
+  ]])
+  local cur = child.lua_get("vim.api.nvim_get_current_win()")
+  eq(child.lua_get("_G.open({ from = s })"), vim.NIL)
+  eq(child.lua_get("_G.reason"), "cannot hide")
+  eq(child.lua_get("vim.api.nvim_get_current_win()"), cur)
+end
+
+T["what an autocommand did meanwhile"] = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
+
+T["what an autocommand did meanwhile"]["keeps a float it opened"] = function()
+  child.lua([[
+    _G.scratch()
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/a.lua",
+      callback = function()
+        -- A notification, say.
+        local buf = vim.api.nvim_create_buf(false, true)
+        _G.float = vim.api.nvim_open_win(buf, false, { relative = "editor", row = 1, col = 1, width = 10, height = 1 })
+        error("cannot read")
+      end,
+    })
+  ]])
+  local layout = child.lua_get("vim.fn.winlayout()")
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.float)"), true)
+  eq(child.lua_get("vim.fn.winlayout()"), layout)
+end
+
+T["what an autocommand did meanwhile"]["keeps another window's buffer it changed"] = function()
+  child.lua([[
+    _G.scratch()
+    local cur = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vnew")
+    _G.scratch()
+    _G.other = vim.api.nvim_get_current_win()
+    _G.other_buf = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_set_current_win(cur)
+    vim.api.nvim_create_autocmd("BufReadCmd", {
+      pattern = "*/a.lua",
+      callback = function()
+        vim.api.nvim_win_set_buf(_G.other, _G.other_buf)
+        error("cannot read")
+      end,
+    })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("vim.api.nvim_win_get_buf(_G.other) == _G.other_buf"), true)
+end
+
 return T
