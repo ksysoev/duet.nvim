@@ -422,6 +422,39 @@ from_code["in the code window, your mapping's own buffer-local mapping of the cl
   eq(normal_map(child, "<C-LeftMouse>"), { desc = "mine", buffer = 1 })
 end
 
+from_code["on a link that fails to open warns, and you stay in the code window in Normal mode"] = function()
+  local child = from_code_child
+  -- Your own autocommand fails to read the file, wherever it is edited.
+  e.cmd(child, [[autocmd BufReadPre */lua/a.lua lua error("boom")]])
+  open_agent(child, "see lua/a.lua:2 now")
+  local code = to_code_window(child)
+  click_from_code(child, "lua/a.lua:2", 3)
+  eq(
+    h.wait(function()
+      return #e.notes(child) > 0
+    end),
+    true
+  )
+  e.type(child, "<Ignore>")
+  local notes = e.notes(child)
+  eq({ #notes, notes[1].msg:find("[duet] links: cannot open 'lua/a.lua'", 1, true) ~= nil }, { 1, true })
+  eq({ e.where(child).win, e.mode(child), opens(child) }, { code, "n", 0 })
+end
+
+from_code["from the command-line window does Neovim's own click"] = function()
+  local child = from_code_child
+  open_agent(child, "see lua/a.lua:2 now")
+  to_code_window(child)
+  e.type(child, "q:")
+  eq(child.fn.getcmdwintype(), ":")
+  click_from_code(child, "lua/a.lua:2", 3)
+  e.type(child, "<Ignore>")
+  eq({ child.fn.getcmdwintype(), opens(child), e.notes(child) }, { ":", 0, {} })
+  -- Neovim's own E11, not an error in duet's mapping.
+  local err = child.v.errmsg
+  eq({ err:find("Lua", 1, true) == nil, vim.startswith(err, "E11:"), err }, { true, true, err })
+end
+
 local keys, keys_child = e.new_set()
 T["open_link_mouse"] = keys
 

@@ -453,13 +453,14 @@ function M.click(lhs)
   if take_multiclick(lhs) then
     return
   end
+  local terminals = require("duet.terminal")
   local link, win = links.at_mouse()
-  if not win then
+  -- The command-line window can't be left for the terminal (E11): Neovim's own click.
+  if not win or (vim.fn.getcmdwintype() ~= "" and terminals.session_of(0) == nil) then
     replay(lhs)
     return
   end
   keep_multiclick(lhs)
-  local terminals = require("duet.terminal")
   if not link then
     if terminals.session_of(0) ~= nil then
       keep_rest(vim.api.nvim_get_current_buf(), lhs)
