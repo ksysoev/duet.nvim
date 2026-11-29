@@ -139,6 +139,7 @@ function M.find(lines, opts)
 end
 
 ---Whether a resolved path is a regular file (the default `is_file` of find()).
+---@type fun(abs: string): boolean
 M.is_file = is_file
 
 return M

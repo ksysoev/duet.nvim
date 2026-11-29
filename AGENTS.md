@@ -321,7 +321,9 @@ found bugs that unit tests and reviews missed.
   position from `vim.fn.screenpos()` (1-based). Don't use `send-keys -l` or `paste-buffer`: `paste-buffer` turns ESC
   into a literal `^[`. To see what Neovim read, record `vim.fn.keytrans(typed)` in a `vim.on_key()` callback.
 - **Compare with `main`** in the same session, so the difference is the change: load the old module with
-  `package.loaded["duet.links"] = dofile(<copy of git show main:…>)`, or delete the mapping the change adds.
+  `package.loaded["duet.links"] = dofile(<copy of git show main:…>)`, or delete the mapping the change adds. A facade
+  such as `duet.links` copies its sub-modules' functions when it loads: for an old `duet.links.mouse`, set
+  `package.loaded["duet.links.mouse"]`, then clear `package.loaded["duet.links"]` so the next `require` reloads it.
 - **Logs**: grep `stdpath("log")/duet.log` (with `DUET_LOG_LEVEL=debug`) for timeouts and errors. Messages shown with
   `notify` are in `--remote-expr 'execute("messages")'`.
 - **Clean up** with `tmux kill-session -t duet-e2e`.

@@ -5,7 +5,8 @@
 --- them. Parsing (`duet.links.parse`) and finding (`duet.links.find`, given a resolver and
 --- a file check) are pure; resolving (`duet.links.resolve`) only touches the filesystem.
 --- OSC 8 hyperlinks are tracked in `duet.links.osc8` and mouse clicks handled in
---- `duet.links.mouse`; their public functions are re-exported here.
+--- `duet.links.mouse`; their public functions are re-exported here, as the
+--- same functions (bound when this module loads).
 
 local find = require("duet.links.find")
 local mouse = require("duet.links.mouse") -- mouse.lua does not require duet.links at load
