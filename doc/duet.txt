@@ -465,6 +465,76 @@ require("duet.context").unregister({name})       *duet.context.unregister()*
     brings the built-in back; removing a built-in itself hides it, and
     `{name}` is then sent as typed.
 
+require("duet.context").capture([{opts}])         *duet.context.capture()*
+    Capture the context (|duet-context-ctx|) for a command or a call from
+    a mapping: the editor state, as |duet.context.editor()| gives it, plus
+    the agent and the root of the session the text would go to, as
+    |duet.send()| picks it (or that a session started for the send would
+    get). Call it before anything changes windows. {opts} may set:
+    - `range`, `line1`, `line2`: the range given to a command, as in the
+                 |nvim_create_user_command()| callback arguments.
+    - `agent`    an agent name, or an adapter from `agents.get()`: whose
+                 references to write (default: the current session's).
+    - `root`     the root that paths are relative to (default: that of
+                 the session).
+    With an adapter and a root, no session is looked up: a tool the agent
+    calls passes its own. Returns the context, or `nil` and an error
+    message for an unknown agent name.
+
+require("duet.context").editor([{opts}])           *duet.context.editor()*
+    Capture only the editor state: a table with `buf`, `win`, `cursor`
+    and `range`, as in |duet-context-ctx|. From the agent's terminal (or
+    another buffer that isn't code) it takes the code window instead,
+    without a range. A call from visual or Select mode takes the
+    selection, unless {opts} gives a range (`range`, `line1`, `line2`).
+    It knows nothing of sessions or agents.
+
+require("duet.context").get({name}, {ctx})            *duet.context.get()*
+    Run the provider of `{name}` with context {ctx}. Returns its result
+    (`{ text, data, block? }`), or `nil` when it has nothing to add, and
+    as a second value an error message when it failed or {name} is not a
+    placeholder.
+
+require("duet.context").expand({text}, {ctx})      *duet.context.expand()*
+    Replace the placeholders in {text} with context {ctx}, as
+    |:Duet-send| does. Returns the text, or `nil` and an error message
+    when every placeholder in it was empty (e.g. "nothing to send:
+    {selection} is empty"). A third value warns about placeholders that
+    failed while the text is returned anyway.
+
+Helpers for providers ~
+                                                     *duet.context.ref()*
+require("duet.context").ref({ctx}, {path} [, {range}])
+    A reference to the file at absolute {path}, relative to `ctx.cwd`, in
+    the agent's format (`format_ref`, see |duet-agents-adapter|), else
+    as |duet.context.location()| writes it. {range} is
+    `{ start_line, end_line }`.
+                                                 *duet.context.buf_path()*
+require("duet.context").buf_path({buf})
+    The absolute path of the file in {buf}, or `nil` for a buffer that
+    isn't a file (no name, a special 'buftype', a `scheme://` name).
+                                                  *duet.context.relpath()*
+require("duet.context").relpath({ctx}, {path})
+    {path} relative to `ctx.cwd`, or absolute when it is outside it.
+                                                 *duet.context.location()*
+require("duet.context").location({path} [, {range}])
+    `path`, `path:L10` or `path:L10-L20`, for {range}
+    `{ start_line, end_line }`.
+                                                 *duet.context.truncate()*
+require("duet.context").truncate({items})
+    The first 200 of {items}, and how many were left out.
+                                                *duet.context.list_text()*
+require("duet.context").list_text({lines}, {dropped})
+    {lines} joined with newlines, with "… and N more" after them when
+    {dropped} is more than 0. With |duet.context.truncate()|: >lua
+        local items, dropped = context.truncate(items)
+        local lines = vim.tbl_map(function(item)
+          return context.ref(ctx, item.path, { item.lnum, item.lnum })
+        end, items)
+        return { text = context.list_text(lines, dropped),
+          data = { items = items, dropped = dropped }, block = true }
+<
+
 require("duet.config").get()                              *duet.config.get()*
     Return the current configuration (treat it as read-only).
 

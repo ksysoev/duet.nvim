@@ -56,7 +56,14 @@ end
 function M.ask(name, opts)
   opts = vim.deepcopy(opts or {})
   local context = require("duet.context")
-  opts.ctx = opts.ctx or context.capture({ agent = opts.agent })
+  if not opts.ctx then
+    local err
+    opts.ctx, err = context.capture({ agent = opts.agent })
+    if not opts.ctx then
+      context.leave_visual()
+      return nil, err
+    end
+  end
   context.leave_visual()
   return require("duet.context.prompts").ask(name, opts)
 end
@@ -69,7 +76,8 @@ end
 function M.render(template)
   vim.validate("template", template, "string")
   local context = require("duet.context")
-  return context.render(template, context.capture())
+  -- Without an agent name, capture() can't fail.
+  return context.render(template, assert(context.capture()))
 end
 
 return M

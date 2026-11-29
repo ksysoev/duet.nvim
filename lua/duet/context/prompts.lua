@@ -44,7 +44,15 @@ function M.ask(name, opts)
     return nil, ("ask: unknown prompt '%s' (available: %s)"):format(name, available)
   end
   local context = require("duet.context")
-  local text, err, warning = context.expand(template, opts.ctx or context.capture({ agent = opts.agent }))
+  local ctx, err = opts.ctx, nil
+  if not ctx then
+    ctx, err = context.capture({ agent = opts.agent })
+    if not ctx then
+      return nil, err
+    end
+  end
+  local text, warning
+  text, err, warning = context.expand(template, ctx)
   if not text then
     return nil, ("ask: %s: %s"):format(name, err)
   end
@@ -81,7 +89,8 @@ function M.cmd_ask(args, opts)
     return nil, "ask: usage: :Duet ask [name]"
   end
   local context = require("duet.context")
-  local ctx = context.capture(opts)
+  -- Command options name no agent, so capture() can't fail.
+  local ctx = assert(context.capture(opts))
   context.leave_visual()
   local submit = not opts.bang
   if args[1] then

@@ -482,7 +482,8 @@ function M.cmd_send(args, opts)
     return nil, "send: usage: :Duet send <text>"
   end
   local context = require("duet.context")
-  local ctx = context.capture(opts)
+  -- Command options name no agent, so capture() can't fail.
+  local ctx = assert(context.capture(opts))
   context.leave_visual()
   return expand_and_send(text, ctx, not opts.bang)
 end
@@ -497,7 +498,8 @@ function M.cmd_prompt(args, opts)
   opts = opts or {}
   local default = opts.rest or table.concat(args, " ")
   local context = require("duet.context")
-  local ctx = context.capture(opts)
+  -- Command options name no agent, so capture() can't fail.
+  local ctx = assert(context.capture(opts))
   context.leave_visual()
   vim.ui.input({ prompt = "duet> ", default = default }, function(input)
     if input == nil or vim.trim(input) == "" then
