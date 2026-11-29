@@ -70,6 +70,8 @@ lua/duet/
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, toggle, layouts)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
+  terminal/size.lua        -- split and float sizes, window configs (pure)
+  terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   send.lua                 -- bracketed paste, submit, readiness
   context/init.lua         -- provider registry, capture(), render() of {name} placeholders
   context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
@@ -203,9 +205,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   rule applies to the broker's tools, prompts and hooks. `register()` stays public for runtime and third-party use.
 - **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
   terminal and its session, `terminal.layout_of(win)` the layout of its window (only the terminal module reads
-  `b:duet_session` and `w:duet_layout`), `util.is_float(win)` a floating window, and `util.file_path(buf)` /
-  `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra
-  conditions on top of them rather than copying their checks.
+  `b:duet_session`, and only `duet.terminal.layout` reads `w:duet_layout` and the other `w:duet_*` variables),
+  `util.is_float(win)` a floating window, and `util.file_path(buf)` / `util.path_of_name(name)` the real file a
+  buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
+  their checks.
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;
   `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` to show
   an error.

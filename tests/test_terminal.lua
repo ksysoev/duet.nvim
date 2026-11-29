@@ -1852,6 +1852,19 @@ T["layout"]["a resize by hand after an enlargement is still noticed"] = function
   eq(child.lua_get("vim.w[win].duet_hand or false"), 5)
 end
 
+T["layout"]["a resize by hand after an enlargement Neovim did not make is noticed"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "bottom" } })
+  child.o.columns = 80
+  child.o.winwidth = 100
+  child.lua("_G.code = vim.api.nvim_get_current_win(); _G.win = T.open():window()")
+  -- The code window is narrower than 'winwidth', but already as wide as the editor: Neovim
+  -- can't widen it, so no WinResized follows the WinEnter.
+  child.lua("vim.api.nvim_set_current_win(code)")
+  eq(child.lua_get("{ vim.api.nvim_win_get_width(code), vim.w[win].duet_hand or false }"), { 80, false })
+  child.lua("vim.api.nvim_win_set_height(win, 5)")
+  eq(child.lua_get("vim.w[win].duet_hand or false"), 5)
+end
+
 T["layout"]["restarting in a sidebar of the user's keeps its fixed width"] = function()
   fake("fake", CAT)
   child.lua([[
