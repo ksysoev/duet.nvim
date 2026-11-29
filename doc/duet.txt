@@ -16,6 +16,7 @@ CONTENTS                                                       *duet-contents*
   11. Context and prompts .................................... |duet-context|
   12. File links ............................................. |duet-links|
   13. Reloading changed files ................................ |duet-watch|
+  14. MCP broker ............................................. |duet-broker|
 
 ==============================================================================
 1. INTRODUCTION                                     *duet* *duet-introduction*
@@ -1364,5 +1365,128 @@ On Linux each directory uses one inotify watch. If the system limit
 directory is only checked on |TermLeave| and |FocusGained| until watching
 starts again. While a session runs, `:checkhealth duet` lists each such
 directory with its error (|duet-health|).
+
+==============================================================================
+14. MCP BROKER                                                   *duet-broker*
+
+The agent reaches the editor through duet's MCP server, a bridge process the
+agent starts. The bridge asks the broker, in the editor, for the tools and
+prompts to offer, and hands it each tool call. A call never blocks the
+editor: the bridge submits it and gets an id at once, then polls for the
+result. The tool's handler runs on the main loop and settles the request when
+it can, e.g. once you have submitted a review. Register your own tools and
+prompts with the functions below; duet registers its built-in ones itself.
+
+Requests ~
+                                                       *duet-broker-request*
+A request is in one of these states:
+  `pending`    the handler has not settled it yet.
+  `done`       resolved; the result is the tool's text.
+  `error`      rejected, failed or timed out; the result is the message.
+  `cancelled`  cancelled by the bridge, or its bridge went away.
+A settled result is given to |duet.broker.poll()| once, and the request is
+then forgotten. A cancelled request is forgotten at once. Requests submitted
+with a bridge's RPC channel (`chan`) are cancelled, with the reason
+`"bridge gone"`, once that channel closes (checked once a second).
+
+A handler gets the request as its second argument, with these methods:
+  `req:resolve({text})`  settle it with the string {text} as its result.
+  `req:reject({err})`    fail it with {err} as its message.
+  `req:on_cancel({fn})`  call `fn(reason)` when the request is cancelled or
+                         times out (reason `"timeout"`). On a request
+                         cancelled already, `fn` runs on the next turn.
+  `req:pending()`        whether it is still pending.
+`resolve` and `reject` return whether they settled the request: on one that
+is settled or cancelled already they do nothing and log a warning
+(|duet-log|). The request also has `id`, `session_id`, `tool` and `args`.
+
+                                                 *duet.broker.register_tool()*
+require("duet.broker").register_tool({spec})
+    Add an MCP tool, or replace the one with the same name. {spec} is a
+    table with:
+    - `name`         `string`: the tool's name, without whitespace.
+    - `title`        `string` (optional): a name to show.
+    - `description`  `string` (optional): what the tool does, for the agent.
+    - `input_schema` `table` (optional): JSON Schema of the arguments.
+    - `timeout_ms`   `integer` (optional): a request not settled by then
+                     fails with "<name>: timed out after N ms"; its
+                     `on_cancel` functions get `"timeout"`.
+    - `handler`      `fun(args: table, req)`: runs on the main loop, on the
+                     turn after the call was submitted. Return the result
+                     text, or `nil, err` to fail; or return nothing and
+                     settle `req` later (see |duet-broker-request|). An
+                     error thrown fails the request with
+                     "<name>: <message>". Never wait for the user here. >lua
+        require("duet.broker").register_tool({
+          name = "confirm",
+          description = "Ask the user a yes/no question.",
+          input_schema = { type = "object",
+            properties = { question = { type = "string" } } },
+          handler = function(args, req)
+            vim.ui.select({ "yes", "no" }, { prompt = args.question },
+              function(choice)
+                if req:pending() then
+                  req:resolve(choice or "no answer")
+                end
+              end)
+          end,
+        })
+<
+                                               *duet.broker.unregister_tool()*
+require("duet.broker").unregister_tool({name})
+    Remove a tool. Its pending requests are left to run.
+
+require("duet.broker").list_tools()               *duet.broker.list_tools()*
+    The tools, sorted by name: tables with `name`, `title`, `description`
+    and `input_schema`.
+
+                                               *duet.broker.register_prompt()*
+require("duet.broker").register_prompt({spec})
+    Add an MCP prompt, or replace the one with the same name. {spec} has
+    `name`, `title`, `description` as for a tool, `arguments` (optional, a
+    list of `{ name, description?, required? }`) and `handler`, a
+    `fun(args: table<string, string>)` that returns the prompt text, a whole
+    MCP `prompts/get` result (`{ description?, messages }`), or `nil, err`.
+    It runs when the prompt is asked for, so keep it quick.
+                                             *duet.broker.unregister_prompt()*
+require("duet.broker").unregister_prompt({name})
+    Remove a prompt.
+
+require("duet.broker").list_prompts()           *duet.broker.list_prompts()*
+    The prompts, sorted by name: tables with `name`, `title`,
+    `description` and `arguments`.
+
+                                                    *duet.broker.get_prompt()*
+require("duet.broker").get_prompt({name} [, {args}])
+    Run the prompt {name} with {args}. Returns what its handler returns, or
+    `nil` and an error message: "broker: unknown prompt: <name>", or
+    "<name>: <message>" when the handler throws.
+
+The bridge's side ~
+These are what the bridge calls over RPC.
+                                                        *duet.broker.submit()*
+require("duet.broker").submit({session_id}, {tool} [, {args} [, {opts}]])
+    Submit a call of {tool} with {args} (a table) from the agent session
+    {session_id}. {opts} may set `chan`, the bridge's RPC channel id, so its
+    requests are cancelled when it goes away. Returns the request id, an
+    integer, or `nil` and "broker: unknown tool: <tool>". The handler runs
+    after this returns.
+
+require("duet.broker").poll({id})                       *duet.broker.poll()*
+    The request's state: `{ state = "pending" }`, or `{ state, result }`
+    once it is settled (see |duet-broker-request|), after which the request
+    is forgotten. An unknown id gives
+    `{ state = "error", result = "broker: unknown request <id>" }`.
+
+require("duet.broker").cancel({id} [, {reason}])      *duet.broker.cancel()*
+    Cancel a pending request: its `on_cancel` functions run with {reason}
+    (default `"cancelled"`), and it is forgotten. Returns `true`, or `false`
+    when it was not pending (a settled request is forgotten too).
+
+                                                *duet.broker.cancel_channel()*
+require("duet.broker").cancel_channel({chan} [, {reason}])
+    Cancel every request submitted with RPC channel {chan}, with {reason}
+    (default `"bridge gone"`), as duet does once the channel closes.
+    Returns how many requests were forgotten.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

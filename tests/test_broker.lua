@@ -1,0 +1,379 @@
+-- Unit tests of duet.broker: the tool and prompt registry, and the lifecycle of a request
+-- (submit, pending, settled, polled, cancelled, timed out, its bridge gone). Each case runs
+-- in a fresh child Neovim, so the broker starts empty and its log is the case's own.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua([[
+        _G.broker = require("duet.broker")
+        _G.ran, _G.cancelled = {}, {}
+        -- A tool whose handler runs `body` (code with `args` and `req`) for its return values,
+        -- after keeping its request in `_G.req` and recording why it was cancelled.
+        function _G.tool(name, body, extra)
+          local run = assert(loadstring("local args, req = ... " .. (body or "")))
+          broker.register_tool(vim.tbl_extend("force", {
+            name = name,
+            handler = function(args, req)
+              table.insert(_G.ran, name)
+              _G.req = req
+              req:on_cancel(function(reason)
+                table.insert(_G.cancelled, reason)
+              end)
+              return run(args, req)
+            end,
+          }, extra or {}))
+        end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+---Run `code` in the child and return its value.
+---@param code string
+---@param args? any[]
+---@return any
+local function run(code, args)
+  return child.lua(code, args)
+end
+
+---Wait in the child until `expr` (Lua) is true.
+---@param expr string
+---@param ms? integer
+local function wait_for(expr, ms)
+  eq({ expr, run(("return _G.wait(function() return %s end, %d)"):format(expr, ms or 3000)) }, { expr, true })
+end
+
+---The lines of the child's duet.log.
+---@return string
+local function log_text()
+  return table.concat(run("return vim.fn.readfile(require('duet.log').path())"), "\n")
+end
+
+T["register_tool()"] = MiniTest.new_set()
+
+T["register_tool()"]["rejects an invalid spec"] = function()
+  local cases = {
+    { "no spec", "nil" },
+    { "no name", "{ handler = function() end }" },
+    { "an empty name", "{ name = '', handler = function() end }" },
+    { "a name with a space", "{ name = 'a b', handler = function() end }" },
+    { "no handler", "{ name = 'x' }" },
+    { "a schema that is not a table", "{ name = 'x', handler = function() end, input_schema = 'object' }" },
+    { "a zero timeout", "{ name = 'x', handler = function() end, timeout_ms = 0 }" },
+    { "a fractional timeout", "{ name = 'x', handler = function() end, timeout_ms = 1.5 }" },
+  }
+  for _, case in ipairs(cases) do
+    local ok = run(("return pcall(broker.register_tool, %s)"):format(case[2]))
+    eq({ case[1], ok }, { case[1], false })
+  end
+  eq(run("return broker.list_tools()"), {})
+end
+
+T["register_tool()"]["lists the tools sorted by name, as copies"] = function()
+  run([[
+    _G.tool("b", nil, { title = "B", description = "the b tool", input_schema = { type = "object" } })
+    _G.tool("a")
+    _G.tool("c")
+    broker.unregister_tool("c")
+    broker.list_tools()[2].input_schema.type = "changed"
+  ]])
+  eq(run("return broker.list_tools()"), {
+    { name = "a" },
+    { name = "b", title = "B", description = "the b tool", input_schema = { type = "object" } },
+  })
+end
+
+T["register_tool()"]["replaces a tool registered under the same name"] = function()
+  run([[
+    _G.tool("t", "return 'first'")
+    _G.tool("t", "return 'second'", { description = "second" })
+    _G.id = broker.submit("s", "t")
+  ]])
+  eq(run("return broker.list_tools()"), { { name = "t", description = "second" } })
+  wait_for("#_G.ran > 0")
+  eq(run("return broker.poll(_G.id)"), { state = "done", result = "second" })
+end
+
+T["submit()"] = MiniTest.new_set()
+
+T["submit()"]["returns an id at once and runs the handler on a later turn"] = function()
+  run("_G.tool('t')")
+  eq(run("local id = broker.submit('s', 't', { x = 1 }); return { id, #_G.ran, broker.poll(id) }"), {
+    1,
+    0,
+    { state = "pending" },
+  })
+  wait_for("#_G.ran > 0")
+  eq(run("return { _G.req.id, _G.req.session_id, _G.req.tool, _G.req.args, _G.req.state }"), {
+    1,
+    "s",
+    "t",
+    { x = 1 },
+    "pending",
+  })
+  eq(run("return { broker.submit('s', 't'), broker.submit('s', 't') }"), { 2, 3 })
+end
+
+T["submit()"]["fails for an unknown tool"] = function()
+  eq(run("local id, err = broker.submit('s', 'nope', {}); return { id = id, err = err }"), {
+    err = "broker: unknown tool: nope",
+  })
+end
+
+T["submit()"]["settles the request from what the handler returns or throws"] = function()
+  local cases = {
+    { "a value", "return 'hello ' .. args.who", { state = "done", result = "hello you" } },
+    { "nil and an error", "return nil, 'no file'", { state = "error", result = "no file" } },
+    { "an error thrown", "error('boom', 0)", { state = "error", result = "t: boom" } },
+    { "not a string", "return 42", { state = "error", result = "t: the handler returned a number" } },
+    { "nothing, then resolve()", "req:resolve('later')", { state = "done", result = "later" } },
+    { "nothing, then reject()", "req:reject('bad')", { state = "error", result = "bad" } },
+  }
+  for _, case in ipairs(cases) do
+    run("_G.ran = {}; _G.tool('t', ...); _G.id = broker.submit('s', 't', { who = 'you' })", { case[2] })
+    wait_for("#_G.ran > 0")
+    eq({ case[1], run("return broker.poll(_G.id)") }, { case[1], case[3] })
+  end
+end
+
+T["poll()"] = MiniTest.new_set()
+
+T["poll()"]["gives a settled result once, then forgets the request"] = function()
+  run("_G.tool('t'); _G.id = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  eq(run("return broker.poll(_G.id)"), { state = "pending" })
+  eq(run("return broker.poll(_G.id)"), { state = "pending" })
+  eq(run("return _G.req:resolve('ok')"), true)
+  eq(run("return broker.poll(_G.id)"), { state = "done", result = "ok" })
+  eq(run("return broker.poll(_G.id)"), { state = "error", result = "broker: unknown request 1" })
+  eq(run("return broker.poll(99)"), { state = "error", result = "broker: unknown request 99" })
+end
+
+T["Request"] = MiniTest.new_set()
+
+T["Request"]["ignores a second resolve or reject, with a log entry"] = function()
+  run("_G.tool('t'); _G.id = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  eq(run("return { _G.req:resolve('first'), _G.req:resolve('second'), _G.req:reject('late') }"), { true, false, false })
+  eq(run("return broker.poll(_G.id)"), { state = "done", result = "first" })
+  local text = log_text()
+  eq(text:find("broker: request 1 (t) is done already; resolve ignored", 1, true) ~= nil, true)
+  eq(text:find("broker: request 1 (t) is done already; reject ignored", 1, true) ~= nil, true)
+end
+
+T["Request"]["resolve() needs a string"] = function()
+  run("_G.tool('t'); broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  eq(run("return pcall(_G.req.resolve, _G.req, { 1 })"), false)
+  eq(run("return _G.req:pending()"), true)
+end
+
+T["cancel()"] = MiniTest.new_set()
+
+T["cancel()"]["runs on_cancel with the reason and forgets the request"] = function()
+  run("_G.tool('t'); _G.id = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  eq(run("return broker.cancel(_G.id, 'user left')"), true)
+  eq(run("return { _G.cancelled, _G.req.state, _G.req:pending() }"), { { "user left" }, "cancelled", false })
+  eq(run("return broker.poll(_G.id)"), { state = "error", result = "broker: unknown request 1" })
+  -- A handler that settles it afterwards is ignored; a second cancel finds nothing.
+  eq(run("return { _G.req:resolve('too late'), broker.cancel(_G.id) }"), { false, false })
+  eq(run("return _G.cancelled"), { "user left" })
+end
+
+T["cancel()"]["gives the default reason; an on_cancel added later runs on the next turn"] = function()
+  run("_G.tool('t'); _G.id = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  run("broker.cancel(_G.id)")
+  eq(run("_G.req:on_cancel(function(r) table.insert(_G.cancelled, 'late ' .. r) end); return _G.cancelled"), {
+    "cancelled",
+  })
+  wait_for("#_G.cancelled == 2")
+  eq(run("return _G.cancelled"), { "cancelled", "late cancelled" })
+end
+
+T["cancel()"]["before the handler ran: the handler never runs"] = function()
+  run([[
+    _G.tool('t')
+    local id = broker.submit('s', 't')
+    _G.result = broker.cancel(id)
+    -- Scheduled after the handler's run, so it runs once that turn is over.
+    vim.schedule(function() _G.after = true end)
+  ]])
+  wait_for("_G.after")
+  eq(run("return { _G.result, _G.ran }"), { true, {} })
+end
+
+T["cancel()"]["of a settled request only forgets it"] = function()
+  run("_G.tool('t', 'return \"ok\"'); _G.id = broker.submit('s', 't')")
+  wait_for("#_G.ran > 0")
+  eq(run("return broker.cancel(_G.id)"), false)
+  eq(run("return { _G.cancelled, broker.poll(_G.id).result }"), { {}, "broker: unknown request 1" })
+end
+
+T["a handler that waits for the user does not block the editor"] = function()
+  -- The handler returns at once; a timer settles the request once the "user" has answered.
+  run([[
+    _G.tool("ask", [=[
+      local timer = vim.uv.new_timer()
+      timer:start(20, 20, vim.schedule_wrap(function()
+        if _G.answer then
+          timer:close()
+          req:resolve(_G.answer)
+        end
+      end))
+    ]=])
+    _G.id = broker.submit("s", "ask")
+  ]])
+  wait_for("#_G.ran > 0")
+  -- The editor answers other requests while the tool waits.
+  eq(child.lua_get("1 + 1"), 2)
+  child.api.nvim_buf_set_lines(0, 0, -1, false, { "typed meanwhile" })
+  eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { "typed meanwhile" })
+  eq(run("return broker.poll(_G.id)"), { state = "pending" })
+  run("_G.answer = 'yes'")
+  wait_for("_G.req.state == 'done'")
+  eq(run("return broker.poll(_G.id)"), { state = "done", result = "yes" })
+end
+
+T["timeout_ms"] = MiniTest.new_set()
+
+T["timeout_ms"]["fails a request not settled in time and tells the handler"] = function()
+  run("_G.tool('slow', nil, { timeout_ms = 50 }); _G.id = broker.submit('s', 'slow')")
+  wait_for("#_G.cancelled > 0")
+  eq(run("return { _G.cancelled, _G.req:resolve('late') }"), { { "timeout" }, false })
+  -- Kept until the bridge polls it.
+  eq(run("return broker.poll(_G.id)"), { state = "error", result = "slow: timed out after 50 ms" })
+end
+
+T["timeout_ms"]["does not touch a request settled in time"] = function()
+  run([[
+    _G.tool('quick', 'return "fast"', { timeout_ms = 50 })
+    _G.id = broker.submit('s', 'quick')
+    vim.defer_fn(function() _G.later = true end, 150)
+  ]])
+  wait_for("_G.later")
+  eq(run("return { _G.cancelled, broker.poll(_G.id) }"), { {}, { state = "done", result = "fast" } })
+end
+
+T["bridge channel"] = MiniTest.new_set()
+
+T["bridge channel"]["closed: its requests are cancelled and forgotten, others kept"] = function()
+  run([[
+    _G.tool('t')
+    _G.tool('done', 'return "unread"')
+    _G.bridge = vim.fn.jobstart({ "cat" })
+    _G.other = vim.fn.jobstart({ "cat" })
+    _G.pending_id = broker.submit('s', 't', {}, { chan = _G.bridge })
+    _G.unread_id = broker.submit('s', 'done', {}, { chan = _G.bridge })
+    _G.other_id = broker.submit('s', 't', {}, { chan = _G.other })
+    _G.plain_id = broker.submit('s', 't')
+  ]])
+  wait_for("#_G.ran == 4")
+  run("vim.fn.jobstop(_G.bridge)")
+  -- The channels are checked once a second.
+  wait_for("#_G.cancelled > 0", 5000)
+  eq(run("return _G.cancelled"), { "bridge gone" })
+  eq(run("return { broker.poll(_G.pending_id).result, broker.poll(_G.unread_id).result }"), {
+    "broker: unknown request 1",
+    "broker: unknown request 2",
+  })
+  eq(run("return { broker.poll(_G.other_id), broker.poll(_G.plain_id) }"), {
+    { state = "pending" },
+    { state = "pending" },
+  })
+  run("vim.fn.jobstop(_G.other)")
+end
+
+T["bridge channel"]["cancel_channel() cancels that channel's requests"] = function()
+  run([[
+    _G.tool('t')
+    _G.a = broker.submit('s', 't', {}, { chan = 1000 })
+    _G.b = broker.submit('s', 't', {}, { chan = 1000 })
+    _G.c = broker.submit('s', 't', {}, { chan = 1001 })
+  ]])
+  wait_for("#_G.ran == 3")
+  eq(run("return broker.cancel_channel(1000, 'bridge exited')"), 2)
+  eq(run("return _G.cancelled"), { "bridge exited", "bridge exited" })
+  eq(run("return broker.poll(_G.c)"), { state = "pending" })
+  eq(run("return broker.cancel_channel(1000)"), 0)
+end
+
+T["prompts"] = MiniTest.new_set()
+
+T["prompts"]["lists and gets the registered prompts"] = function()
+  run([[
+    broker.register_prompt({ name = "z", handler = function() return "zed" end })
+    broker.register_prompt({
+      name = "review",
+      title = "Review",
+      description = "review a file",
+      arguments = { { name = "file", required = true } },
+      handler = function(args) return "Review " .. args.file end,
+    })
+    broker.register_prompt({ name = "gone", handler = function() end })
+    broker.unregister_prompt("gone")
+  ]])
+  eq(run("return broker.list_prompts()"), {
+    {
+      name = "review",
+      title = "Review",
+      description = "review a file",
+      arguments = { { name = "file", required = true } },
+    },
+    { name = "z" },
+  })
+  eq(run("return broker.get_prompt('review', { file = 'a.lua' })"), "Review a.lua")
+end
+
+T["prompts"]["get_prompt() gives the prompt or an error"] = function()
+  run([[
+    local results = {
+      table = { messages = { { role = "user", content = { type = "text", text = "hi" } } } },
+    }
+    for name, body in pairs({
+      table = function() return results.table end,
+      throws = function() error("boom", 0) end,
+      refuses = function() return nil, "refuses: no file" end,
+      empty = function() end,
+      number = function() return 1 end,
+    }) do
+      broker.register_prompt({ name = name, handler = body })
+    end
+  ]])
+  local cases = {
+    { "table", { prompt = { messages = { { role = "user", content = { type = "text", text = "hi" } } } } } },
+    { "throws", { err = "throws: boom" } },
+    { "refuses", { err = "refuses: no file" } },
+    { "empty", { err = "empty: the prompt returned nothing" } },
+    { "number", { err = "number: the prompt returned a number" } },
+    { "unknown", { err = "broker: unknown prompt: unknown" } },
+  }
+  for _, case in ipairs(cases) do
+    local got = run("local prompt, err = broker.get_prompt(...); return { prompt = prompt, err = err }", { case[1] })
+    eq({ case[1], got }, { case[1], case[2] })
+  end
+end
+
+T["prompts"]["register_prompt() rejects an invalid spec"] = function()
+  local cases = {
+    { "no name", "{ handler = function() end }" },
+    { "a name with a space", "{ name = 'a b', handler = function() end }" },
+    { "no handler", "{ name = 'x' }" },
+    { "arguments that are not a table", "{ name = 'x', handler = function() end, arguments = 'file' }" },
+  }
+  for _, case in ipairs(cases) do
+    eq({ case[1], run(("return pcall(broker.register_prompt, %s)"):format(case[2])) }, { case[1], false })
+  end
+end
+
+return T
