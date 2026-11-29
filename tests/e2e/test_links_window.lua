@@ -348,9 +348,6 @@ set["when the split fails, the layout is restored (#89)"]["with its windows, buf
 end
 
 set["when the split fails, the layout is restored (#89)"]["with the windows' sizes"] = function()
-  MiniTest.skip(
-    "the terminal is left 3 columns narrower, kept as a size set by hand: https://github.com/ksysoev/duet.nvim/issues/131"
-  )
   local _, before = fail_split()
   eq(
     h.wait(function()
@@ -359,6 +356,19 @@ set["when the split fails, the layout is restored (#89)"]["with the windows' siz
     true
   )
   eq(e.layout(child), before.layout)
+  -- Not kept as a size set by hand (#131): shown again, the split gets the configured width.
+  local width = child.api.nvim_win_get_width(e.session(child).window)
+  e.cmd(child, "autocmd! WinLeave")
+  e.cmd(child, "Duet toggle")
+  eq(e.session(child).visible, false)
+  e.cmd(child, "Duet toggle")
+  eq(
+    h.wait(function()
+      local win = e.session(child).window
+      return win ~= nil and child.api.nvim_win_get_width(win) == width
+    end),
+    true
+  )
 end
 
 set["a hard link to the file the window shows opens there (#90)"] = function()

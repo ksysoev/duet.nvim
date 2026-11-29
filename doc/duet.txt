@@ -1027,7 +1027,10 @@ Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
 Quit or Abort at the swap file's prompt, or an autocommand that aborts the
 edit once it leaves the buffer (e.g. in |BufWinLeave|), it has the jump, as
 without duet. A window that showed an empty buffer, which |:edit| reuses for
-the file, gets a new empty one after Quit or Abort.
+the file, gets a new empty one after Quit or Abort. A split made for the file
+is closed, and the windows get back the sizes they had: a terminal split keeps
+its width or height, not taken for a size set by hand. When an autocommand
+opened or closed another window meanwhile, the sizes are left as they are.
 (|duet-context|'s `{file}` still refers to a skipped window.) A floating
 terminal is hidden first, so the file isn't behind it. With no such window,
 the file replaces a start screen, as |:edit| would: a window whose filetype is
