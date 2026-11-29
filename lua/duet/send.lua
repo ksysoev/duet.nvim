@@ -147,7 +147,7 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 local function write(session, data)
-  if not session.job then
+  if not session:is_running() then
     return nil, ("send: %s exited"):format(session.agent.name)
   end
   local ok, err = pcall(vim.api.nvim_chan_send, session.job, data)
