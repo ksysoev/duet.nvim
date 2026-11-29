@@ -905,6 +905,102 @@ T["wait for exec"]["does not wait while Neovim exits"] = function()
   eq(vim.fn.filereadable(marker), 0)
 end
 
+-- A watch that times out has not seen exec (#167): the agent stays pending, so a stop kills
+-- it, and the next time the terminal leaves its last window the wait for exec settles it.
+T["watch timeout"] = MiniTest.new_set()
+
+-- Without /proc to look at once, a stop after a timeout waits for exec itself, briefly
+-- (stubbed here): exec seen, the agent gets the hangup; still not seen, it is killed.
+T["watch timeout"]["keeps the agent pending: a stop waits briefly, then hangs up or kills"] = MiniTest.new_set({
+  parametrize = { { "exec", "hup", false }, { "timeout", "", true } },
+})
+
+T["watch timeout"]["keeps the agent pending: a stop waits briefly, then hangs up or kills"]["wait says %s"] = function(
+  waited,
+  trapped,
+  killed
+)
+  local trap = vim.fs.joinpath(h.tmp_dir(), "trapped")
+  local script = ('trap "echo hup > %s; exit 0" HUP TERM; echo started; while :; do sleep 0.05; done'):format(trap)
+  fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
+  local r = child.lua(
+    [[
+    local waited = ...
+    local exec = require('duet.terminal.exec')
+    exec.watch = function(_, cb) vim.schedule(function() cb("timeout"); _G.reported = true end) end
+    exec.check = function() return nil end
+    local waits = {}
+    exec.wait = function(p, o)
+      waits[#waits + 1] = { p, o.timeout_ms }
+      return waited
+    end
+    local s = assert(T.open())
+    wait(function() return text(s.id):find("started", 1, true) ~= nil end)
+    assert(wait(function() return _G.reported end), "the watch did not report")
+    local pending = s.exec_pending
+    local pid = vim.fn.jobpid(s.job)
+    s:stop()
+    return { pending = pending, pid = pid, waits = waits }
+  ]],
+    { waited }
+  )
+  eq(r.pending, true)
+  eq(r.waits, { { r.pid, 100 } })
+  h.wait(function()
+    return vim.uv.kill(r.pid, 0) ~= 0
+  end, 5000)
+  h.wait(function()
+    return (vim.fn.filereadable(trap) == 1) == (trapped ~= "")
+  end, 1000)
+  eq(vim.fn.filereadable(trap) == 1 and vim.fn.readfile(trap)[1] or "", trapped)
+  local log = table.concat(child.lua_get("vim.fn.readfile(require('duet.log').path())"), "\n")
+  eq(log:find("not seen to run exec in time", 1, true) ~= nil, true)
+  eq(log:find("stopped before its agent ran exec, killed it", 1, true) ~= nil, killed)
+end
+
+-- Where the command lines can't be read, nothing will tell: past the deadline the agent
+-- counts as exec'd, as before, and gets the hangup without a wait.
+T["watch timeout"]["an unknown result counts as exec'd"] = function()
+  fake("fake", CAT, {}, { log_level = "debug" })
+  local r = child.lua([[
+    local exec = require('duet.terminal.exec')
+    exec.watch = function(_, cb) vim.schedule(function() cb("unknown"); _G.reported = true end) end
+    local s = assert(T.open())
+    assert(wait(function() return _G.reported end), "the watch did not report")
+    return s.exec_pending
+  ]])
+  eq(r, false)
+  local log = table.concat(child.lua_get("vim.fn.readfile(require('duet.log').path())"), "\n")
+  eq(log:find("not seen to run exec in time", 1, true), nil)
+end
+
+T["watch timeout"]["a later hide waits for exec and ends the pending state"] = function()
+  fake("fake", CAT)
+  local r = child.lua(
+    [[
+    local timeout_ms = ...
+    local exec = require('duet.terminal.exec')
+    local real_wait = exec.wait
+    exec.watch = function(_, cb) vim.schedule(function() cb("timeout"); _G.reported = true end) end
+    exec.check = function() return nil end
+    local s = assert(T.open())
+    assert(wait(function() return _G.reported end), "the watch did not report")
+    local before = s.exec_pending
+    local pid = vim.fn.jobpid(s.job)
+    assert(real_wait(pid, { timeout_ms = timeout_ms }) == "exec", "the agent did not run exec")
+    local waited = {}
+    exec.wait = function(p)
+      waited[#waited + 1] = p
+      return "exec"
+    end
+    assert(s:hide())
+    return { before = before, waited = waited, pid = pid, after = s.exec_pending, running = running(s.job) }
+  ]],
+    { h.timeout(5000) }
+  )
+  eq({ r.before, r.waited, r.after, r.running }, { true, { r.pid }, false, true })
+end
+
 T["session"]["state follows the session's lifecycle"] = function()
   fake("fake", CAT)
   local states = child.lua([[
@@ -2330,6 +2426,17 @@ T["hidden start"]["a float left as the only window before exec stays until the w
   child.lua("report('exec')")
   eq(child.lua_get("#vim.fn.win_findbuf(s.buf)"), 0)
   eq(child.lua_get("{ s.start_float, running(s.job) }"), { vim.NIL, true })
+end
+
+-- A timeout keeps the agent pending (#167), but no later report comes: the float still
+-- closes, once it can be.
+T["hidden start"]["a watch timeout still closes the float, later if it must"] = function()
+  refused_float()
+  child.lua("report('timeout')")
+  eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s.exec_pending }"), { true, true })
+  child.lua("_G.refuse = false")
+  eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
+  eq(child.lua_get("{ s.start_float, s.exec_pending, running(s.job) }"), { vim.NIL, true, true })
 end
 
 T["hidden start"]["drops the float when the session is stopped"] = function()
