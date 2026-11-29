@@ -172,7 +172,7 @@ end
 ---is nothing to wait on.
 ---@param self duet.Session
 local function settle_exec(self)
-  if not self.exec_pending or self.released or self.replaced or vim.v.exiting ~= vim.NIL then
+  if not self.exec_pending or self.replaced or vim.v.exiting ~= vim.NIL or self:state() == "released" then
     return
   end
   local ok, pid = pcall(vim.fn.jobpid, self.job)
