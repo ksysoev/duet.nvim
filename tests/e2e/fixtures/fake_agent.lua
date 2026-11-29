@@ -25,8 +25,8 @@
 --   /write <path> <text>     write <path> in place (the same inode): <text> and a newline
 --   /replace <path> <text>   write <text> and a newline to a temporary file beside <path>,
 --                            then rename it over <path> (a new inode)
---   /mkdir <path>            create the directory and its parents
---   /rm <path>               remove a file, or a directory and all in it
+--   /mkdir <path>            create the directory and its parents (nothing may follow <path>)
+--   /rm <path>               remove a file, or a directory and all in it (the same)
 --   <cmd> && <cmd> …         run the commands in order, at once
 --   /later <ms> <cmds>       run <cmds> (the rest of the line, `&&` included) <ms> from now
 --
@@ -338,12 +338,21 @@ local FILE_COMMANDS = {
       return false, err
     end
     local renamed, rename_err = uv.fs_rename(tmp, path)
+    if not renamed then
+      uv.fs_unlink(tmp)
+    end
     return renamed ~= nil, rename_err
   end,
-  mkdir = function(path)
+  mkdir = function(path, text)
+    if text ~= "" then
+      return false, "takes a path only"
+    end
     return mkdir_p(path)
   end,
-  rm = function(path)
+  rm = function(path, text)
+    if text ~= "" then
+      return false, "takes a path only"
+    end
     return rm_r(path)
   end,
 }
@@ -372,11 +381,16 @@ local function file_commands(line)
     local timer = assert(uv.new_timer())
     timer:start(tonumber(ms), 0, function()
       timer:close()
+      -- Off the prompt line: a warning goes on rows of its own, and the prompt below it.
+      local up = math.max(1, math.ceil(drawn / width)) - 1
+      out("\r" .. (up > 0 and ("\27[" .. up .. "A") or "") .. "\27[J")
+      drawn = 0
       -- A chain that starts with a file command has been reported.
       if not file_commands(rest) and not FILE_COMMANDS[rest:match("^/(%a+) %S") or ""] then
         warn(("%q: not file commands"):format(rest))
         event("fs error")
       end
+      redraw()
     end)
     return true
   end

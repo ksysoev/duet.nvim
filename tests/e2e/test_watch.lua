@@ -45,12 +45,18 @@ local function open_file(child, rel, lines)
   e.cmd(child, "edit " .. rel)
 end
 
----The lines of the buffer of `rel`.
+---The lines of the buffer of `rel`; {} without one.
 ---@param child table
 ---@param rel string
 ---@return string[]
 local function buffer_lines(child, rel)
-  return child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(...), 0, -1, false)", { path_of(child, rel) })
+  return child.lua(
+    [[
+    local buf = vim.fn.bufnr(...)
+    return buf == -1 and {} or vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  ]],
+    { path_of(child, rel) }
+  )
 end
 
 ---The lines of the file `rel` on disk.
@@ -146,11 +152,11 @@ end
 
 ---Have the agent run the file commands of `line` `ms` (scaled) after it takes them in
 ---(`/later`), and wait until it has taken them in. Returns a function that waits until it
----has done the last one.
+---has done the last one, and one that says whether it has.
 ---@param child table
 ---@param ms integer
 ---@param line string
----@return fun()
+---@return fun() wait, fun(): boolean landed
 local function agent_does_later(child, ms, line)
   local name, count = done_event(child, line)
   local submits = count_event(child, "submit") + 1
@@ -158,6 +164,8 @@ local function agent_does_later(child, ms, line)
   e.wait_for_event(child, "submit", submits)
   return function()
     e.wait_for_event(child, name, count)
+  end, function()
+    return count_event(child, name) >= count
   end
 end
 
@@ -191,6 +199,14 @@ local function wait_watching(child, rel)
   local function pending()
     return vim.tbl_contains(child.lua_get("require('duet.watch')._state().pending"), dir)
   end
+  -- Only the probe may make the directory pending: a check from elsewhere (e.g. leaving the
+  -- terminal) is waited out first.
+  eq(
+    h.wait(function()
+      return not pending()
+    end, e.TIMEOUT),
+    true
+  )
   local seen = h.wait(function()
     n = n + 1
     vim.fn.writefile({ tostring(n) }, probe)
@@ -345,10 +361,11 @@ typing["in Insert mode, the question waits until they stop"] = function()
   open_file(child, "a.txt", { "v1" })
   start_agent(child)
   wait_watching(child, ".")
-  local done = agent_does_later(child, 500, "/write a.txt theirs && /write b.txt b2")
+  -- Typing first, so the change lands while the buffer has unsaved changes.
   e.type(child, "Amine")
   e.wait_for_mode(child, "i")
-  done()
+  eq(child.lua_get("vim.bo.modified"), true)
+  agent_does(child, "/write a.txt theirs && /write b.txt b2")
   wait_for_buffer(child, "b.txt", { "b2" })
   eq(child.api.nvim_get_mode(), { mode = "i", blocking = false })
   eq(warning(child), "")
@@ -368,9 +385,11 @@ typing["on the command line, the question waits until it is closed"] = function(
   wait_watching(child, ".")
   e.type(child, "ccmine<Esc>")
   e.wait_for_mode(child, "n")
-  local done = agent_does_later(child, 500, "/write a.txt theirs")
+  local done, landed = agent_does_later(child, 1000, "/write a.txt theirs")
   e.type(child, ":let g:typed = 1")
   e.wait_for_mode(child, "c")
+  -- The change must land while the command line is open, not before.
+  eq(landed(), false)
   done()
   eq(
     stays(function()
@@ -442,6 +461,7 @@ idle["watching stops when the last session ends"] = function()
   e.wait_for_agent_exit(child)
   eq(e.session(child).root, second)
   e.cmd(child, "cd " .. first)
+  eq(e.session(child).root, first)
   eq(e.session(child).exit_code, nil)
   -- The first agent's cwd is its root.
   agent_does(child, "/write ../a.txt v2 from the first agent")

@@ -237,6 +237,27 @@ harness["the fake agent changes files with its file commands"] = function()
   e.wait_for_event(child, "fs error", 2)
   e.wait_for_terminal(child, [["/nosuch y" is not a file command]])
   eq(vim.uv.fs_stat(child.project .. "/x"), nil)
+  -- /mkdir and /rm take a path only.
+  e.cmd(child, "Duet send /mkdir x y")
+  e.wait_for_event(child, "fs error", 3)
+  eq(vim.uv.fs_stat(child.project .. "/x"), nil)
+  -- A /replace whose rename fails (over a directory) leaves no temporary file behind.
+  e.cmd(child, "Duet send /replace d text")
+  e.wait_for_event(child, "fs error", 4)
+  eq(vim.fn.readdir(child.project), { "d" })
+  -- A /later that fails warns on rows of its own, and the prompt is drawn again below.
+  e.cmd(child, "Duet send /later 10 /rm nosuch")
+  e.wait_for_event(child, "fs error", 5)
+  local lines
+  eq(
+    h.wait(function()
+      lines = vim.tbl_filter(function(line)
+        return line ~= ""
+      end, e.terminal_lines(child))
+      return lines[#lines] == "fake> " and vim.startswith(lines[#lines - 1], "fake_agent: /rm nosuch: ")
+    end, e.TIMEOUT),
+    true
+  )
 end
 
 -- Text the agent prints at start without a newline stays on screen: the prompt goes below.
