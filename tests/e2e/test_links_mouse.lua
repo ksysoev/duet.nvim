@@ -273,20 +273,20 @@ local function click_code(child, win)
   e.click_at(child, pos[1], pos[2] + 1, "<C-LeftRelease>")
 end
 
----`v:errmsg` after `click`, a CTRL-click run with duet's global mapping of the key taken
+---`v:errmsg` after `act`, a CTRL-click run with duet's global mapping of the key taken
 ---away, so it is Neovim's own. It differs across Neovim versions (no error on nightly),
 ---so cases compare duet's click with it.
 ---@param child table
----@param click fun()
+---@param act fun()
 ---@return string
-local function builtin_errmsg(child, click)
+local function builtin_errmsg(child, act)
   child.o.mousetime = 1 -- the click after it, at the same place, is not a double click
   -- Kept in the child: the mapping's callback can't come over RPC.
   child.lua([[_G.saved_click = vim.fn.maparg("<C-LeftMouse>", "n", false, true)]])
   eq(child.lua_get("_G.saved_click.desc"), "duet: open the file link clicked")
   child.lua([[vim.keymap.del("n", "<C-LeftMouse>")]])
   child.v.errmsg = ""
-  click()
+  act()
   e.type(child, "<Ignore>")
   local err = child.v.errmsg
   child.lua([[vim.fn.mapset("n", false, _G.saved_click)]])
