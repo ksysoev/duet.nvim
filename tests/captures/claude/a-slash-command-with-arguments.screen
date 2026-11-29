@@ -1,0 +1,12 @@
+name: a slash command with arguments
+version: 2.1.330
+source: capture
+note: Captured from Claude Code 2.1.330 in a 100-column terminal, after pasting `/compact keep the tests`: arguments close the menu.
+ready: true
+input: 2
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /compact keep the tests
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)
+|                                                                      ctrl+y to paste deleted text

@@ -1,0 +1,12 @@
+name: a dialog choice that starts with a slash, below an old box holding a command
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: line 4 below the box is not a footer row
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /add-dir
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+| Pick a directory
+| ❯ /tmp/a
+|   /tmp/b

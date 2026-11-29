@@ -684,6 +684,47 @@ function E.write_file(child, rel, lines)
   return path
 end
 
+---Write a file at `rel` under the child's project with `lines` (`E.write_file`) and open it
+---in the current window with `:edit`, as the user does.
+---@param child table
+---@param rel string
+---@param lines string[]
+---@return string path absolute
+function E.edit(child, rel, lines)
+  local path = E.write_file(child, rel, lines)
+  -- Relative to the child's cwd when under it, as the user types it; else absolute.
+  E.cmd(child, "edit " .. vim.fn.fnameescape(child.fn.fnamemodify(path, ":.")))
+  return path
+end
+
+---The lines of the buffer of the file `rel` under the child's project; {} without one.
+---@param child table
+---@param rel string
+---@return string[]
+function E.buffer_lines(child, rel)
+  return child.lua(
+    [[
+    local buf = vim.fn.bufnr(...)
+    return buf == -1 and {} or vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  ]],
+    { vim.fs.joinpath(child.project, rel) }
+  )
+end
+
+---Wait until the buffer of the file `rel` under the child's project holds `lines`. Fails
+---the case with what it holds if it doesn't in time.
+---@param child table
+---@param rel string
+---@param lines string[]
+---@param ms? integer default `E.TIMEOUT`, scaled
+function E.wait_for_buffer(child, rel, lines, ms)
+  if not poll(function()
+    return vim.deep_equal(E.buffer_lines(child, rel), lines)
+  end, ms) then
+    error(("buffer %s holds %s, not %s"):format(rel, vim.inspect(E.buffer_lines(child, rel)), vim.inspect(lines)), 2)
+  end
+end
+
 ---Move the cursor in the current window to the first `needle` after it, as the user does:
 ---a typed `/\V<needle><CR>` (Normal mode; the search wraps around the end). Fails the case
 ---when the cursor is not on `needle` then.
@@ -825,6 +866,57 @@ function E.open_agent(child, text, config)
   E.wait_for_event(child, "ready")
   E.wait_for_terminal(child, "fake>")
   E.wait_for_mode(child, "t")
+end
+
+---Open the agent of a `{ claude = true }` set with `:Duet` and wait until the Claude-like
+---fake shows its input box.
+---@param child table
+---@param ready? integer how many agents have been ready by then (default 1)
+function E.open_claude(child, ready)
+  E.cmd(child, "Duet")
+  E.wait_for_event(child, "ready", ready)
+  E.wait_for_terminal(child, "⏵⏵ auto mode on")
+end
+
+---Wait until duet's watcher of the directory `rel` of the project reports changes. macOS
+---starts the watching of a directory (FSEvents) on another thread, so a change right after
+---a watch starts can go unseen; a real agent writes long after the buffer is opened. A file
+---no buffer shows is written there until duet has it pending, then the check of it is
+---waited for. Neovim's own watching (0.13+) watches files, with no such delay.
+---@param child table
+---@param rel? string a directory relative to the project (default ".", the project)
+function E.wait_watching(child, rel)
+  rel = rel or "."
+  if child.lua_get("require('duet.watch').native()") then
+    return
+  end
+  local eq = MiniTest.expect.equality
+  local dir = vim.fs.normalize(vim.fs.joinpath(child.project, rel))
+  local probe = vim.fs.joinpath(dir, ".probe")
+  local n = 0
+  local function pending()
+    return vim.tbl_contains(child.lua_get("require('duet.watch')._state().pending"), dir)
+  end
+  -- Only the probe may make the directory pending: a check from elsewhere (e.g. leaving the
+  -- terminal) is waited out first.
+  eq(
+    h.wait(function()
+      return not pending()
+    end, E.TIMEOUT),
+    true
+  )
+  local seen = h.wait(function()
+    n = n + 1
+    vim.fn.writefile({ tostring(n) }, probe)
+    return pending()
+  end, E.TIMEOUT)
+  eq({ "watching " .. rel, seen }, { "watching " .. rel, true })
+  eq(
+    h.wait(function()
+      return not pending()
+    end, E.TIMEOUT),
+    true
+  )
 end
 
 ---`n` lines `line 1` … `line <n>`, for a file whose lines are easy to tell apart.

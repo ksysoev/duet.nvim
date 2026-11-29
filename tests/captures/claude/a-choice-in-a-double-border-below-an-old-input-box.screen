@@ -1,0 +1,11 @@
+name: a choice in a double border below an old input box
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: choice row at line 4
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ║ ❯ 1. Yes ║
+|  ║   2. No  ║

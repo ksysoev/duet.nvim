@@ -1,0 +1,10 @@
+name: a multi-line input cut off at the bottom
+version: 2.1.330
+source: variant
+ready: true
+input: 2-4
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ line one
+|  line two
+|

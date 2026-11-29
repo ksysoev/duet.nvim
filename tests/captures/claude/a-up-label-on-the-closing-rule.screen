@@ -1,0 +1,11 @@
+name: a ↑ label on the closing rule
+version: 2.1.332
+source: variant
+note: With a footer row below, this would read as a scrolled box cut off at the bottom.
+ready: false
+reason: no input box on screen: nothing below the ↑ rule at line 4
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ line 1
+|  line 2
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────

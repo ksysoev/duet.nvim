@@ -67,6 +67,7 @@ lua/duet/
   util.lua  log.lua        -- notify, paths, git root; file logger
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
+  agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, toggle, layouts)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
   send.lua                 -- bracketed paste, submit, readiness
@@ -103,7 +104,10 @@ bridge/
   mcp.lua  hook.lua        -- entry points run with `nvim -l`
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite
+  captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
+  e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
+  e2e/coverage.lua         -- coverage map: each user-facing name and its case (test_coverage.lua checks it)
 ```
 
 ## Core contracts
@@ -257,12 +261,45 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - Every acceptance criterion in an issue maps to a test, or, for manual E2E criteria, a note in the PR describing what
   you ran.
 
+### Capture files
+
+- **What**: one agent screen per file, `tests/captures/<agent>/<slug>.screen`, with a header (`name`, `version`,
+  `source`, optional `size`, `cwd` and `note`s) and what the adapter must read from it (`ready`, then `input` as a row
+  range or `reason`), then `screen:` and the rows, each after a `|`. The header of `tests/captures/load.lua` (the
+  loader) is the source of truth for the format.
+- **Capture or variant**: `source: capture` is a screen taken from the real CLI (new ones are named
+  `real-<version>-<what>`); `variant` is hand-built to cover a case. `version` is the CLI version the screen came from
+  or was modelled on.
+- **Who reads them**: `tests/test_agents_claude.lua` runs every capture through the adapter's `read_screen`,
+  `is_ready` and `read_input`. The Claude-like fake takes its logo and folder-trust rows from
+  `real-2.1.332-ready-start` and `real-2.1.332-trust-dialog-100cols`.
+- **Adding one from a tmux run** (see "Manual E2E with tmux"): with the screen on the agent's terminal, run
+
+  ```sh
+  nvim --server <sock> --remote-expr "luaeval('dofile(\"<repo>/tests/captures/capture.lua\")(_A)', ['<slug>'])"
+  ```
+
+  (or `['<slug>', '<version>', '<name>', '<note>']`; the helper's header has the rest). It writes
+  `tests/captures/<agent>/<slug>.screen` with the adapter's current reading as the expectation: check `ready`, `input`
+  and `reason` by eye, and correct them if the adapter is wrong (the test then fails until the adapter is fixed).
+  Replace personal paths (home dir, user name, scratch dirs) in `cwd` and the rows with a neutral path of the **same
+  length**, so wrapping and rule widths stay valid (the helper's summary warns when the file shows the home dir or the
+  session's root). Then run `mise run test`.
+
 ### Acceptance tests
 
 - **The rule**: every acceptance criterion of a feature issue maps to an acceptance test in `tests/e2e/`, written
   through user entry points. A feature PR without them is not mergeable. A bug fix adds a regression test at the lowest
   level that reproduces the bug. Criteria that need the real agent CLI are listed under "Manual E2E" in the PR (see
   below).
+- **The coverage map**, `tests/e2e/coverage.lua`, lists every `:Duet` subcommand, config option (each
+  `config.schema` key), default terminal key, placeholder, default prompt template and `:checkhealth duet` section,
+  each with the case that covers it (`"<file>: <case name>"`) or a `reason`. Update it in the PR that adds, renames or
+  removes one of them: `tests/e2e/test_coverage.lua` fails while a name has no entry, an entry names something gone,
+  or a case is not in its file. A case outside `tests/e2e/` needs `note = "lower level because …"`.
+- **Journeys**, `tests/e2e/test_journeys.lua`: a few cross-feature paths (pair loop, background send, crash and
+  recover, two projects, float layout), one case each. A change that breaks a path a user takes through several
+  features should fail one of them; add a journey for a new such path.
 - **Entry points only**: a case drives duet through what a user has: `:Duet …` commands, mapped keys, mouse clicks,
   `require("duet").setup()` and the documented public API. Reading state for assertions through the API is fine.
   Assert on terminal-buffer text, buffer contents, window layout and notifications; no reference screenshots (they
@@ -270,16 +307,18 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **The fake agent**, `tests/e2e/fixtures/fake_agent.lua`, is a TUI run with `nvim -l`: it draws `fake> ` and the
   input, echoes a submitted line as `echo: <line>`, parses its input as a byte stream (bracketed paste, Enter), and
   records every byte it reads and its events (`ready`, `submit`, `escape dropped`, `escape kept`). A submitted
-  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In the `fake> ` mode, submitted file commands
-  (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`) make its own process
-  change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part that is not one, is an
-  event `fs error`. At start it writes its arguments, environment, cwd, pid
-  and terminal size to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
-  write a file, exit with a code, delay or never become ready); its header lists them.
+  `/exit` exits with code 0, `/exit <code>` with that code (0 to 255). In both modes (`fake> ` and Claude-like),
+  submitted file commands (`/write`, `/replace`, `/mkdir`, `/rm`, joined by ` && `, or run later with `/later <ms>`)
+  make its own process change files, each with an event `done <verb> <path>`; one that fails, or a chain with a part
+  that is not one, is an event `fs error`. At start it writes its arguments, environment, cwd, pid and terminal size
+  to an info file (`FAKE_AGENT_INFO`). The test scripts it through `FAKE_AGENT_*` env vars (print,
+  write a file, exit with a code, delay or never become ready, or become ready only once a file exists:
+  `FAKE_AGENT_READY_FILE`, for a case that says when, instead of a timed delay); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
   their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
   case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
-  `tests/e2e/fixtures/claude_screen.lua`, copied from captures of the real CLI (version in its header). A change to
+  `tests/e2e/fixtures/claude_screen.lua`, which takes the logo and the trust dialog from capture files of the real CLI
+  (see "Capture files") and has the others literal, copied from captures (version in its header). A change to
   the adapter's screen reading (`read_screen`, `is_ready`, `read_input`), to the waits in `send.lua`, or to the
   terminal's sizing needs an acceptance case against it. When Claude Code draws a screen differently, capture it from the real CLI and
   change the fake to match, in the same PR. Knobs that make the fake slower than the real CLI
@@ -301,7 +340,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     events at the same place, e.g. the release and second press of a double click), `e.click_at(child, row, col,
     key?)` (a screen cell, such as another window or a status line) and `e.search(child, needle)` (a typed
     `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
-    file and `e.where(child)` is the current window, buffer name and cursor.
+    file, `e.edit(child, rel, lines)` writes it and opens it with `:edit`, `e.buffer_lines(child, rel)` and
+    `e.wait_for_buffer(child, rel, lines, ms?)` read its buffer (`rel` always under `child.project`), and
+    `e.where(child)` is the current window, buffer name and cursor.
   - `e.wait_for_terminal(child, needle, ms?)` and `e.wait_for_screen(child, needle, ms?)` wait for a text and fail
     with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),
     `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
@@ -317,7 +358,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     without one). `e.setup(child, config)` runs `setup()` again with `config` over the fake agent (per-case
     agent env: `agents = { fake = { env = … } }`), `e.setup_terminal(child, terminal)` with `terminal` options;
     `e.open_agent(child, text, config?)` sets up with the fake agent printing `text`, runs `:Duet` and waits until it
-    is ready in Terminal mode. `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
+    is ready in Terminal mode; `e.open_claude(child, ready?)` runs `:Duet` in a `{ claude = true }` set and waits
+    for the Claude-like fake's input box. `e.wait_watching(child, rel?)` waits until duet's watcher of a project
+    directory (default the project) sees changes, before the agent changes a file there (macOS starts watching
+    late). `e.numbered(n)` gives the lines `line 1` … `line <n>` for a file.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
@@ -342,7 +386,9 @@ found bugs that unit tests and reviews missed.
   ```
 
 - **Start**: `tmux new-session -d -s duet-e2e -x 200 -y 50 -c <repo> "nvim -n -u <init> --listen <sock>"`. Use `-n`
-  and no file argument: the ATTENTION prompt for a swap file left by your own Neovim blocks remote calls. For mouse
+  and no file argument: the ATTENTION prompt for a swap file left by your own Neovim blocks remote calls. Inside a
+  Claude Code session, unset its `CLAUDECODE` and `CLAUDE_CODE_*` env vars before starting tmux: the inner `claude`
+  inherits them and labels its top rule with the outer session's name. For mouse
   tests, `tmux set -t duet-e2e mouse on` (never `-g`). Open the agent with `nvim --server <sock> --remote-send
   ':Duet<CR>'`.
 - **Drive it over `--listen`**: put Lua in script files and run them with `nvim --server <sock> --remote-expr

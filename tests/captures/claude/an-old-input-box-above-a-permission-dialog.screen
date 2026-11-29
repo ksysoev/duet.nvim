@@ -1,0 +1,14 @@
+name: an old input box above a permission dialog
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: no rule above the one at line 5 opens an input box (line 4 under the rule at line 3 is not a prompt row)
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────
+|⏺ Bash(touch created.txt)
+|────────────────────────────────────────────────────────────────────────────────
+| Do you want to proceed?
+| ❯ 1. Yes
+|   2. No

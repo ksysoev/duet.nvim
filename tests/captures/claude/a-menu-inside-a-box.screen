@@ -1,0 +1,11 @@
+name: a menu inside a box
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: no rule
+screen:
+|╭────────────────────────────────────────────────────────────────────────────────────────────────────╮
+|│ Do you trust the files in this folder? │
+|│ ❯ 1. Yes, proceed                      │
+|│   2. No, exit                          │
+|╰────────────────────────────────────────────────────────────────────────────────────────────────────╯

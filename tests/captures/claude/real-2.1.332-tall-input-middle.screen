@@ -1,0 +1,57 @@
+name: real 2.1.332 tall input middle
+version: 2.1.332
+source: capture
+size: 80x48
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
+note: Cursor moved up 30 rows (arrow keys sent at once, which Claude Code took for a scroll wheel: the hint above the box)
+ready: true
+input: 28-46
+screen:
+|
+| ▐▛███▛█   Claude Code v2.1.332
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-projects/repo2
+|
+|
+|❯ Run touch created.txt with the Bash tool. Nothing else.                       
+|
+|  Did not run 1 call  
+|  ⎿  $ touch created.txt
+|  ⎿  Interrupted · What should Claude do instead?
+|
+|❯ Reply with just the word OK, nothing else. Ignore these lines:                
+|  filler line 2                                                                 
+|  filler line 3                                                                 
+|  filler line 4                                                                 
+|  filler line 5                                                                 
+|
+|⏺ OK
+|
+|✻ Baked for 1s · done 10:05 AM
+|
+|
+|
+|
+|                      scroll wheel is sending arrow keys · PgUp/PgDn to scroll
+|─── ↑ 20 more ──────────────────────────────────────────────────────────────────
+|  row 21
+|  row 22
+|  row 23
+|  row 24
+|  row 25
+|  row 26
+|  row 27
+|  row 28
+|  row 29
+|  row 30
+|  row 31
+|  row 32
+|  row 33
+|  row 34
+|  row 35
+|  row 36
+|  row 37
+|  row 38
+|  row 39
+|─── ↓ 21 more ──────────────────────────────────────────────────────────────────
+|  ⏸ manual mode on

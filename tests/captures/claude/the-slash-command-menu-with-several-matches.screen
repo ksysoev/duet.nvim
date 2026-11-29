@@ -1,0 +1,16 @@
+name: the slash-command menu with several matches
+version: 2.1.330
+source: capture
+note: Captured from Claude Code 2.1.330 in a 100-column terminal, after pasting `/co` (cut short).
+ready: true
+input: 4
+screen:
+|❯ /copy
+|  ⎿  No assistant message to copy
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ /co
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ❯ /copy                       Copy the last response to clipboard (/copy 2 for the one before)
+|    /color                      Set the prompt bar color for this session
+|    /config                     Open settings
+|    /usage (cost)               Show session cost, plan usage, and activity stats

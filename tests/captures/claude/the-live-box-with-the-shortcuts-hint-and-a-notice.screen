@@ -1,0 +1,13 @@
+name: the live box with the shortcuts hint and a notice
+version: 2.1.330
+source: variant
+note: Footer rows below the live box, as Claude Code 2.1.330 draws them.
+ready: true
+input: 2
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ? for shortcuts
+|  ⚠ Transcript saving is off
+|

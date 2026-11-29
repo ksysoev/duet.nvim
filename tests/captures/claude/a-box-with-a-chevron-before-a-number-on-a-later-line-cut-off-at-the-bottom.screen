@@ -1,0 +1,9 @@
+name: a box with a ❯ before a number on a later line, cut off at the bottom
+version: 2.1.330
+source: variant
+ready: true
+input: 2-3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  took ❯ 2.5 seconds

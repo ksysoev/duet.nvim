@@ -1,0 +1,325 @@
+---@brief Claude Code's screen, read in two pure stages.
+--- First each line is classified into a kind on its own (M.classify), then the screen is
+--- parsed from the kinds (M.parse): the live input box at the bottom of the screen, what is
+--- below it, or the reason there is no live box. No I/O and no other duet modules, so the
+--- adapter tests and tests/captures/capture.lua can load it on their own.
+
+local M = {}
+
+-- A no-break space (U+00A0): Claude Code puts one after the shell-mode `!`.
+local NBSP = "\194\160"
+
+-- The reason given when there is no live box starts with this.
+local NO_BOX = "no input box on screen: "
+
+---@alias duet.claude.Kind "blank"|"rule"|"prompt"|"choice"|"result"|"indented"|"other"
+
+---One line of the screen, classified on its own (see M.classify).
+---@class duet.claude.Line
+---@field kind duet.claude.Kind
+---@field indent integer leading spaces (ASCII " ") count
+---@field width? integer rule: its width in characters (see parse_rule)
+---@field label? "up"|"down" rule: its scroll label
+---@field command? boolean prompt: it holds a slash command
+---@field menu? boolean choice: the slash-command menu's selected entry
+
+---The live input box (see M.parse). Indexes are 1-based in the screen's lines.
+---@class duet.claude.Box
+---@field top integer the top rule's index
+---@field first integer the first row: the prompt line, or the first row shown when scrolled
+---@field close? integer the closing rule's index; nil when the box is cut off at the bottom
+---@field scrolled boolean the top rule is labelled ↑ (the prompt line is hidden above) or the closing rule ↓
+---@field cut boolean no closing rule on screen
+
+---The screen, parsed (see M.parse).
+---@class duet.claude.Screen
+---@field lines duet.claude.Line[] each line, classified
+---@field box? duet.claude.Box nil if there is no live box
+---@field below? { first: integer, last: integer } the rows below the closing rule (an empty range if none); nil when the box is cut off
+---@field reason? string why there is no live box; set when box is nil
+
+---Whether `s` is made only of "─" characters (at least one). (A Lua pattern can't repeat
+---"─" because it is several bytes long.)
+---@param s string
+---@return boolean
+local function only_dashes(s)
+  local rest, n = s:gsub("─", "")
+  return rest == "" and n > 0
+end
+
+---Parse a horizontal rule: a line made only of "─" (then optional spaces), or one with a
+---scroll label in it, `─── ↑ 38 more ───…` or `─── ↓ 38 more ───…`, which Claude Code
+---draws when the input has more lines than its box shows. Returns the rule's width in
+---characters (the number of "─" for a plain rule) and its label: nil for a plain rule, "up"
+---for `↑` (lines hidden above) or "down" for `↓` (lines hidden below). The width is 0
+---if `line` is not a rule, which includes a malformed label. Characters, not display
+---columns: with 'ambiwidth' "double", "─", "↑" and "↓" take two columns each, so the
+---display width of a labelled rule would not match that of a plain rule as wide.
+---@param line string
+---@return integer width
+---@return "up"|"down"|nil label
+local function parse_rule(line)
+  local body = line:gsub("%s+$", "")
+  if only_dashes(body) then
+    local _, width = body:gsub("─", "")
+    return width, nil
+  end
+  local left, arrow, right = body:match("^(%S+) (%S+) %d+ more (%S+)$")
+  if not left or not only_dashes(left) or not only_dashes(right) then
+    return 0, nil
+  end
+  local label = ({ ["↑"] = "up", ["↓"] = "down" })[arrow]
+  if not label then
+    return 0, nil
+  end
+  return vim.fn.strchars(body), label
+end
+
+---Whether `line` is the first line of the input box: `❯` (or `!` in shell mode) in the
+---first column. A `❯` before a number is a menu choice.
+---@param line string
+---@return boolean
+local function is_prompt(line)
+  if line:match("^❯") then
+    return not line:match("^❯%s*%d+%.")
+  end
+  return line == "!" or line:match("^!%s") ~= nil or vim.startswith(line, "!" .. NBSP)
+end
+
+---Whether `line` has a `❯` with no letter or digit before it (`  ❯ 1. Yes`, `  │ ❯ Yes │`):
+---where a dialog marks its selected choice, whatever border or symbol it draws first. A
+---`❯` after a word, as in a status line (`  ~/dev ❯ main`), is not one.
+---@param line string
+---@return boolean
+local function starts_with_marker(line)
+  local before = line:match("^(.-)❯")
+  return before ~= nil and not before:find("%w")
+end
+
+---Whether an input box's prompt line holds a slash command. In a Neovim terminal, Claude
+---Code puts a no-break space after the `❯` of the live input box (a plain space in the
+---transcript and the menu).
+---@param line string
+---@return boolean
+local function holds_command(line)
+  return vim.startswith(line, "❯ /") or vim.startswith(line, "❯" .. NBSP .. "/")
+end
+
+---Classify one line of the screen on its own. The first kind that matches wins:
+--- - `blank`: only whitespace.
+--- - `rule`: a horizontal rule, plain or labelled (see parse_rule), with its `width` and
+---   `label`.
+--- - `prompt`: the first line of an input box (see is_prompt), with `command` if it holds a
+---   slash command (see holds_command).
+--- - `choice`: a `❯` with no letter or digit before it (see starts_with_marker), as a
+---   dialog's selected choice; `❯ 1. Yes` in the first column is one too. `menu` if it is
+---   the selected entry of the slash-command menu (`  ❯ /clear   Start a new session…`,
+---   indented by two spaces).
+--- - `result`: a tool result (`  ⎿ …`).
+--- - `indented`: indented by two spaces or more. Nothing inside the box but the prompt line
+---   reaches the first columns, and the rows below the box are indented too (the footer
+---   such as `  ⏵⏵ auto mode on`, notices, a status line, the slash-command menu,
+---   right-aligned hints), so the line alone can't tell a row of the input from a footer
+---   row: M.parse gives it its role by its place. A `❯` after other text here (`  a ❯ b`,
+---   or a starship-style status line `  ~/dev ❯ main`) is not a choice.
+--- - `other`: anything else. Newer content starts further left: output (`⏺ …`) and
+---   spinners in the first column, dialog text and choices after one space.
+---The order is safe: a prompt line starts in the first column, so it is never indented,
+---and a rule starts with a "─", so it is neither.
+---@param line string
+---@return duet.claude.Line
+function M.classify(line)
+  local indent = #line:match("^ *")
+  if line:match("^%s*$") then
+    return { kind = "blank", indent = indent }
+  end
+  local width, label = parse_rule(line)
+  if width > 0 then
+    return { kind = "rule", indent = indent, width = width, label = label }
+  end
+  if is_prompt(line) then
+    return { kind = "prompt", indent = indent, command = holds_command(line) }
+  end
+  if starts_with_marker(line) then
+    return { kind = "choice", indent = indent, menu = line:match("^  ❯ /%S") ~= nil }
+  end
+  if line:match("^%s*⎿") then
+    return { kind = "result", indent = indent }
+  end
+  if line:match("^  ") then
+    return { kind = "indented", indent = indent }
+  end
+  return { kind = "other", indent = indent }
+end
+
+---@param detail string
+---@param ... any
+---@return string
+local function no_box(detail, ...)
+  return NO_BOX .. detail:format(...)
+end
+
+---Whether the line can be the first row of a box under a top rule labelled `↑ N more`: the
+---prompt line has scrolled out of the box, so it is a row that continues the input, a blank
+---row or one indented by two spaces (nothing inside the box but the prompt line reaches the
+---first columns). A dialog's choice can't be told from a row of the input that starts with
+---a `❯`, so it is not one.
+---@param line duet.claude.Line
+---@return boolean
+local function continues_input(line)
+  return line.kind == "blank" or line.kind == "indented" or (line.kind == "result" and line.indent >= 2)
+end
+
+---Why the row `k` below the closing rule of the box whose prompt line is `prompt` is not a
+---footer row, or nil if it is one. Footer rows are blank or indented (see M.classify).
+---Newer content starts further left: output (`⏺ …`) and spinners in the first column,
+---dialog text and choices after one space, rules. A row that starts with a `❯` marks a
+---dialog's choice, unless it is the selected entry of the slash-command menu below a box
+---that holds a slash command. A tool result (`  ⎿ …`) is indented like the footer but only
+---comes below newer output.
+---@param line duet.claude.Line
+---@param k integer
+---@param prompt duet.claude.Line the box's first row
+---@return string|nil reason
+local function not_footer(line, k, prompt)
+  if line.kind == "blank" or line.kind == "indented" then
+    return nil
+  elseif line.kind == "choice" then
+    if line.menu and prompt.command then
+      return nil
+    end
+    return no_box("choice row at line %d", k)
+  elseif line.kind == "result" then
+    return no_box("tool result at line %d below the box", k)
+  end
+  return no_box("line %d below the box is not a footer row", k)
+end
+
+---Find the live input box at the bottom of the screen, from the classified lines, read
+---from the bottom up: its closing rule is the last rule on screen,
+---with only footer rows below it (see not_footer), and its top rule is the nearest rule
+---above with the same width, with the prompt line right below it. The lines between are
+---the user's input, so a `❯` there (a pasted shell prompt) or a narrower rule (pasted
+---box-drawing text or Claude Code output) is just text.
+---An older box left above a dialog or newer output doesn't count: the dialog's rule or the
+---output comes below its closing rule. Dialogs (folder trust, permission prompts) replace
+---the input box, so a rule closing a dialog has no prompt line below its top rule.
+---
+---A box cut off at the bottom has no closing rule: its prompt line sits right below the
+---last rule, and close is nil. It counts only if its later lines are blank or indented
+---(the rest of a multi-line input is indented by two spaces), none starting with a `❯`, as
+---such a row can't be told from a dialog's choice. A `❯` after other text (`  a ❯ b`) is
+---the user's input.
+---
+---An input taller than the box scrolls: the top rule is then labelled `↑ N more` and the
+---box's first row continues the input (see continues_input), not the prompt line, and the
+---closing rule may be labelled `↓ N more` (see parse_rule). A labelled rule's width is its
+---whole length in characters. An `↑` rule is only ever a top rule and a `↓` rule only a
+---closing rule, so a box with them the other way round is not live. A scrolled box cut off
+---at the bottom follows the rules above, with no row (the first included) starting with a
+---`❯`.
+---@param raw string[] the screen's lines
+---@return duet.claude.Screen
+function M.parse(raw)
+  local lines = vim.tbl_map(M.classify, raw)
+  local function fail(reason)
+    return { lines = lines, reason = reason }
+  end
+
+  -- 1. The last rule on screen.
+  local last
+  for i = #lines, 1, -1 do
+    if lines[i].kind == "rule" then
+      last = i
+      break
+    end
+  end
+  if not last then
+    return fail(no_box("no rule"))
+  end
+
+  -- 2. A top rule of a box cut off at the bottom, or a closing rule. Only a top rule is
+  -- labelled ↑, so a last rule labelled ↑ tops a scrolled box cut off at the bottom.
+  local top, close
+  local next_row = lines[last + 1]
+  if lines[last].label == "up" or (lines[last].label == nil and next_row and next_row.kind == "prompt") then
+    top = last
+  else
+    close = last
+    for i = close - 1, 1, -1 do
+      if lines[i].kind == "rule" and lines[i].width == lines[close].width then
+        top = i
+        break
+      end
+    end
+    if not top then
+      return fail(no_box("no rule as wide as the one at line %d above it", close))
+    end
+  end
+
+  -- 3. The top rule and the box's first row.
+  local up = lines[top].label == "up"
+  local first = top + 1
+  if lines[top].label == "down" then
+    return fail(no_box("the top rule at line %d is labelled ↓", top))
+  elseif close and first >= close then
+    return fail(no_box("nothing between the rules at lines %d and %d", top, close))
+  elseif first > #lines then
+    return fail(no_box("nothing below the ↑ rule at line %d", top))
+  end
+  if lines[first].kind == "choice" then
+    return fail(no_box("choice row at line %d", first))
+  elseif up and not continues_input(lines[first]) then
+    return fail(no_box("line %d under the ↑ rule is not a row of the input", first))
+  elseif not up and lines[first].kind ~= "prompt" then
+    -- Only a closing rule gets here: a last rule taken as a top rule has a prompt row under it.
+    -- The rule as wide above it closes an older box (a dialog or output came below that box) or
+    -- tops a broken one.
+    return fail(
+      no_box(
+        "no rule above the one at line %d opens an input box (line %d under the rule at line %d is not a prompt row)",
+        close,
+        first,
+        top
+      )
+    )
+  end
+
+  -- 4. What is below: footer rows below a closing rule; in a box cut off at the bottom,
+  -- rows of the input after the prompt line (all of them when scrolled, the first included).
+  local box = { top = top, first = first, close = close, cut = close == nil }
+  box.scrolled = up or (close ~= nil and lines[close].label == "down")
+  if close then
+    for k = close + 1, #lines do
+      local reason = not_footer(lines[k], k, lines[first])
+      if reason then
+        return fail(reason)
+      end
+    end
+    return { lines = lines, box = box, below = { first = close + 1, last = #lines } }
+  end
+  for k = up and first or first + 1, #lines do
+    local kind = lines[k].kind
+    if kind == "choice" then
+      return fail(no_box("choice row at line %d", k))
+    elseif kind ~= "blank" and kind ~= "indented" then
+      return fail(no_box("line %d of a box cut off at the bottom is neither input nor footer", k))
+    end
+  end
+  return { lines = lines, box = box }
+end
+
+---The input box's rows from its first row to the line above its closing rule (or the last
+---line, if the box is cut off), with trailing spaces removed, joined with "\n".
+---@param raw string[] the screen's lines
+---@param box duet.claude.Box
+---@return string
+function M.box_text(raw, box)
+  local rows = {}
+  for i = box.first, (box.close or #raw + 1) - 1 do
+    rows[#rows + 1] = (raw[i]:gsub("%s+$", ""))
+  end
+  return table.concat(rows, "\n")
+end
+
+return M

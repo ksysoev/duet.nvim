@@ -1,0 +1,14 @@
+name: a scrolled input: the top rule is labelled ↑ N more
+version: 2.1.332
+source: variant
+note: An input of about 50 lines, scrolled to its end: the prompt line is hidden above.
+ready: true
+input: 3-5
+screen:
+|⏺ an earlier answer
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────
+|  line 39
+|  line 40
+|  line 41
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

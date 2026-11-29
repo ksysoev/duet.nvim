@@ -1,0 +1,10 @@
+name: a scrolled input cut off at the bottom
+version: 2.1.332
+source: variant
+ready: true
+input: 3-4
+screen:
+|⏺ an earlier answer
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────
+|  line 39
+|  line 40

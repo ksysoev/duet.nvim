@@ -1,0 +1,12 @@
+name: a scrolled input: the rows shown
+version: 2.1.332
+source: variant
+ready: true
+input: 2-4
+screen:
+|─── ↑ 38 more ──────────────────────────────────────────────────────────────────
+|  line 39   
+|
+|  line 41
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on

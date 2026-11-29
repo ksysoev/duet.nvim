@@ -1,0 +1,12 @@
+name: a scrolled input: the closing rule is labelled ↓ N more
+version: 2.1.332
+source: variant
+ready: true
+input: 2-4
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ line 1
+|  line 2
+|  line 3
+|─── ↓ 38 more ──────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

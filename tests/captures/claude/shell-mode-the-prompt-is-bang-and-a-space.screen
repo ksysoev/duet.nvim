@@ -1,0 +1,12 @@
+name: shell mode: the prompt is ! and a space
+version: 2.1.330
+source: variant
+ready: true
+input: 4
+screen:
+|❯ an earlier message
+|⏺ an answer
+|────────────────────────────────────────────────────────────────────────────────
+|! echo hi
+|────────────────────────────────────────────────────────────────────────────────
+|  ! for shell mode

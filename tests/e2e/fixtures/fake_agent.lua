@@ -16,8 +16,9 @@
 -- The prompt line wraps over as many rows as it needs; it is drawn again, over all of them,
 -- when the input changes or the terminal is resized (SIGWINCH).
 --
--- File commands, in the `fake> ` mode only (not the Claude-like one), run by the agent's own
--- process after the echo, with paths relative to its cwd (the project). Each one, done, is
+-- File commands, in both modes, run by the agent's own process once the line is submitted
+-- (after the echo; in the Claude-like mode, when the prompt is taken in, so their events can
+-- come before its `submit`), with paths relative to its cwd (the project). Each one, done, is
 -- an event `done <verb> <path>` (e.g. `done write a.txt`); one that fails writes the error
 -- to stderr and is an event `fs error`. In <text>, `\n` (a backslash and n) is a newline;
 -- <text> cannot hold ` && `, which splits the line. A line that starts with a file command
@@ -40,6 +41,8 @@
 --   FAKE_AGENT_WRITE_CONTENT=<text>   this content (default empty)
 --   FAKE_AGENT_EXIT=<code>            exit with <code> at start, after the print and the write
 --   FAKE_AGENT_READY_DELAY_MS=<n>     wait <n> ms before drawing the prompt (being ready)
+--   FAKE_AGENT_READY_FILE=<path>      draw the prompt only once <path> exists (polled), after
+--                                     FAKE_AGENT_READY_DELAY_MS: the test says when it is ready
 --   FAKE_AGENT_NEVER_READY=1          never draw the prompt
 --   FAKE_AGENT_INFO=<path>            write (replace) <path> at start, before the print, with
 --                                     a JSON object: `args` (the script's arguments), `env`
@@ -53,9 +56,10 @@
 -- closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
 -- selected row, above or below the box's prompt line) and `summary` (a paste summary) are
 -- written once the screen that goes with them is drawn (`submit` after the prompt is saved
--- in the prompts file). The logo shows at once; the input box (or the dialog of
--- FAKE_AGENT_DIALOG) after FAKE_AGENT_READY_DELAY_MS, and bytes read before it are dropped
--- (event `input before ready`). In the box:
+-- in the prompts file); so is `later drawn`, once the commands of a `/later` have run and
+-- the screen is drawn again over what they wrote. The logo shows at once; the input box (or the dialog of
+-- FAKE_AGENT_DIALOG) after FAKE_AGENT_READY_DELAY_MS and FAKE_AGENT_READY_FILE, and bytes
+-- read before it are dropped (event `input before ready`). In the box:
 -- - typed bytes go into the input (a tab shows as a space, other control characters in
 --   caret notation); `\` then Enter is a newline; Enter submits (event `submit`): the box is
 --   emptied and the prompt goes into the transcript;
@@ -64,7 +68,12 @@
 --   Backspace right after a summary deletes all of it;
 -- - while the input is `/` and a word, the slash-command menu shows above the box (below it
 --   with FAKE_AGENT_MENU=below, as Claude Code 2.1.330 drew it); Enter submits its selected
---   command.
+--   command. Input with a space after the word (`/write a.lua x`, `/exit 3`) has no menu and
+--   is submitted as it is (what Claude Code does with a command it does not know is not
+--   imitated);
+-- - a submitted `/exit` or `/exit <code>`, and the file commands, act as in the `fake> ` mode;
+--   their warnings (and all others in this mode) are not written to the terminal, where
+--   they would scroll the screen, but are events `warning <msg>`.
 -- A dialog replaces the box (event `dialog`) and takes the input until it is answered
 -- (event `dialog closed`). The trust dialog takes Up and Down (move the selection) and Enter
 -- (`No, exit` exits with 1); the permission question takes a digit 1 to 4 and Enter, which
@@ -102,6 +111,7 @@ local NAMES = {
   "WRITE_CONTENT",
   "EXIT",
   "READY_DELAY_MS",
+  "READY_FILE",
   "NEVER_READY",
   "INFO",
   "MODE",
@@ -117,6 +127,9 @@ local NAMES = {
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
 end
+
+---Whether the Claude-like mode is on (see the header).
+local claude = env.FAKE_AGENT_MODE == "claude"
 
 local PROMPT = "fake> "
 local PASTE_START = "\27[200~"
@@ -134,9 +147,29 @@ local function out(text)
   io.flush()
 end
 
----Report a problem on stderr: stdout is the terminal.
+---Note an event in the events file, for a test to wait on.
+---@param name string
+local function event(name)
+  local path = env.FAKE_AGENT_EVENTS
+  if not path or path == "" then
+    return
+  end
+  local file = io.open(path, "ab")
+  if file then
+    file:write(name .. "\n")
+    file:close()
+  end
+end
+
+---Report a problem on stderr: stdout is the terminal. The Claude-like mode draws a full
+---screen, which a line on the terminal would scroll into the scrollback, so there it is an
+---event `warning <msg>` instead.
 ---@param msg string
 local function warn(msg)
+  if claude then
+    event("warning " .. msg)
+    return
+  end
   -- selene: allow(incorrect_standard_library_use)
   io.stderr:write("fake_agent: " .. msg .. "\n")
 end
@@ -232,20 +265,6 @@ local function redraw()
   drawn = cells(line)
 end
 
----Note an event in the events file, for a test to wait on.
----@param name string
-local function event(name)
-  local path = env.FAKE_AGENT_EVENTS
-  if not path or path == "" then
-    return
-  end
-  local file = io.open(path, "ab")
-  if file then
-    file:write(name .. "\n")
-    file:close()
-  end
-end
-
 local function record(data)
   local path = env.FAKE_AGENT_RECORD
   if not path or path == "" then
@@ -259,6 +278,10 @@ local function record(data)
   file:write(data)
   file:close()
 end
+
+---What the parser hands keys and pastes to: the `fake> ` prompt's, or the Claude-like
+---mode's (below). Declared here for the file commands, which draw the screen again.
+local keys
 
 -- File commands (see the header). They run in fast callbacks, so they use libuv and io
 -- only, not vim.fn.
@@ -382,15 +405,21 @@ local function file_commands(line)
     timer:start(tonumber(ms), 0, function()
       timer:close()
       -- Off the prompt line: a warning goes on rows of its own, and the prompt below it.
-      local up = math.max(1, math.ceil(drawn / width)) - 1
-      out("\r" .. (up > 0 and ("\27[" .. up .. "A") or "") .. "\27[J")
-      drawn = 0
+      -- The Claude-like mode draws its whole screen again instead.
+      if not claude then
+        local up = math.max(1, math.ceil(drawn / width)) - 1
+        out("\r" .. (up > 0 and ("\27[" .. up .. "A") or "") .. "\27[J")
+        drawn = 0
+      end
       -- A chain that starts with a file command has been reported.
       if not file_commands(rest) and not FILE_COMMANDS[rest:match("^/(%a+) %S") or ""] then
         warn(("%q: not file commands"):format(rest))
         event("fs error")
       end
-      redraw()
+      if claude then
+        keys.announce("later drawn")
+      end
+      keys.redraw()
     end)
     return true
   end
@@ -411,26 +440,36 @@ local function file_commands(line)
   return true
 end
 
+---Act on a submitted line, in either mode: run its file commands, or exit on `/exit` or
+---`/exit <code>`.
+---@param text string
+---@return boolean exiting
+local function act_on(text)
+  file_commands(text)
+  if text == "/exit" then
+    exit_code = 0
+    return true
+  end
+  local code = tonumber(text:match("^/exit (%d+)$"))
+  -- An exit status is a byte: 256 would wrap to 0.
+  if code and code <= 255 then
+    exit_code = code
+    return true
+  elseif vim.startswith(text, "/exit") then
+    warn(("%q: not `/exit` or `/exit <code>` with <code> 0 to 255, no exit"):format(text))
+  end
+  return false
+end
+
 local function submit()
   local text = input
   input = ""
   out("\r\n" .. "echo: " .. carets(text):gsub("\n", "\r\n") .. "\r\n")
   drawn = 0
   event("submit")
-  file_commands(text)
-  if text == "/exit" then
-    exit_code = 0
-    return
+  if not act_on(text) then
+    redraw()
   end
-  local code = tonumber(text:match("^/exit (%d+)$"))
-  -- An exit status is a byte: 256 would wrap to 0.
-  if code and code <= 255 then
-    exit_code = code
-    return
-  elseif vim.startswith(text, "/exit") then
-    warn(("%q: not `/exit` or `/exit <code>` with <code> 0 to 255, no exit"):format(text))
-  end
-  redraw()
 end
 
 ---How many bytes at the end of `data` could start `marker`.
@@ -454,9 +493,7 @@ local function drop_last(text)
   return text:sub(1, last - 1)
 end
 
----What the parser hands keys and pastes to: the `fake> ` prompt's, or the Claude-like
----mode's (below).
-local keys = {
+keys = {
   ---A printable byte.
   ---@param c string
   char = function(c)
@@ -483,9 +520,6 @@ local keys = {
 }
 
 -- The Claude-like mode (see the header). -------------------------------------
-
----Whether the Claude-like mode is on.
-local claude = env.FAKE_AGENT_MODE == "claude"
 
 ---Append `text` to the prompts file, a JSON string on a line.
 ---@param text string
@@ -658,9 +692,7 @@ if claude then
     menu_seen, summary_seen = false, false
     save_prompt(text)
     announce("submit")
-    if text == "/exit" then
-      exit_code = 0
-    elseif env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then
+    if not act_on(text) and env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then
       open_dialog("permission")
     end
   end
@@ -1004,12 +1036,28 @@ local function start()
   if env.FAKE_AGENT_NEVER_READY == "1" then
     return
   end
+  -- Ready once the ready file (if any) exists, polled, after the delay (if any).
+  local ready_file = env.FAKE_AGENT_READY_FILE
+  local function when_file()
+    if not ready_file or ready_file == "" then
+      keys.become_ready()
+      return
+    end
+    local poll = assert(uv.new_timer())
+    poll:start(0, 20, function()
+      if uv.fs_stat(ready_file) then
+        poll:stop()
+        poll:close()
+        keys.become_ready()
+      end
+    end)
+  end
   local delay = tonumber(env.FAKE_AGENT_READY_DELAY_MS) or 0
   if delay > 0 then
     local timer = assert(uv.new_timer())
-    timer:start(delay, 0, keys.become_ready)
+    timer:start(delay, 0, when_file)
   else
-    keys.become_ready()
+    when_file()
   end
 end
 

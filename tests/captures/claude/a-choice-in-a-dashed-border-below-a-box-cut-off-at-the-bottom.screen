@@ -1,0 +1,9 @@
+name: a choice in a dashed border below a box cut off at the bottom
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: choice row at line 3
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ first
+|  ┆ ❯ 1. Yes ┆

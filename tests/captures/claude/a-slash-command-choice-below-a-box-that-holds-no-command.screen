@@ -1,0 +1,10 @@
+name: a slash-command choice below a box that holds no command
+version: 2.1.330
+source: variant
+ready: false
+reason: no input box on screen: choice row at line 4
+screen:
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|❯ hello
+|────────────────────────────────────────────────────────────────────────────────────────────────────
+|  ❯ /clear   Start a new session
