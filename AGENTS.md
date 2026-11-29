@@ -70,7 +70,7 @@ lua/duet/
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
-  terminal/exec.lua        -- whether a just-started job's process has run exec (async watch); a stop before that SIGKILLs
+  terminal/exec.lua        -- whether a just-started job's process has run exec (watch; wait before a wipe); a stop before that SIGKILLs
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
@@ -208,8 +208,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `duet.log` to `stdpath("log")/duet.log`. Never `print` in the bridge: **stdout belongs to the MCP protocol**, so
   diagnostics go to stderr or the log.
 - **Don't block the editor.** Run git and other subprocesses through `vim.system` with callbacks. Schedule UI work
-  with `vim.schedule`. Sync wrappers are for tests only. The one exception is health checks, which may run short
-  synchronous subprocesses with a timeout (e.g. `claude --version`).
+  with `vim.schedule`. Sync wrappers are for tests only. The exceptions: health checks, which may run short
+  synchronous subprocesses with a timeout (e.g. `claude --version`), and the terminal's BufWinLeave, which waits at
+  most 500 ms (`terminal/exec.lua` `wait()`) for a just-started agent to run exec before Neovim can hang it up.
 - **Registries and lazy loading.** Nothing under `duet.*` loads at startup, so never rely on a module registering
   itself when it loads. Built-in subcommands go in the built-in section at the bottom of `commands.lua`, and health
   checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same

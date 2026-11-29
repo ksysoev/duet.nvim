@@ -156,6 +156,36 @@ local function release(self)
   require("duet.watch").refresh()
 end
 
+---Before the terminal leaves its last window, wait (blocking, briefly) until a process not
+---seen to run exec yet has run it or is gone. A wipe (:bwipeout!, nvim_buf_delete()) closes
+---the pty, which hangs the process up, in buf_freeall(), before BufUnload: too late for
+---stop_job()'s SIGKILL. BufWinLeave comes before that for a shown buffer (close_buffer() in
+---Neovim's buffer.c). It also comes when the window is only closed or the terminal hidden,
+---which can't be told apart here, so this waits rather than kills. A terminal wiped while in
+---no window gets no event before the hangup: that case is not covered (#153). A stop duet
+---makes releases the session first and kills such a process itself, so it is not waited for;
+---a restart hands the window to the new session before it releases this one, so it waits.
+---@param self duet.Session
+local function settle_exec(self)
+  if not self.exec_pending or self.released then
+    return
+  end
+  local ok, pid = pcall(vim.fn.jobpid, self.job)
+  if not ok or pid <= 0 then
+    return
+  end
+  local result = require("duet.terminal.exec").wait(pid)
+  if result == "timeout" then
+    require("duet.log").debug(
+      "session %s (%s): agent not seen to run exec before its window closed",
+      self.id,
+      self.agent.name
+    )
+  else
+    self.exec_pending = false
+  end
+end
+
 ---Whether `win` is the only non-floating window of its tab (it can't be closed then).
 ---@param win integer
 ---@return boolean
@@ -563,8 +593,9 @@ local function setup_buffer(self)
   vim.api.nvim_create_autocmd("BufWinLeave", {
     group = augroup,
     buffer = buf,
-    desc = "duet: remember the terminal's height while it is hidden",
+    desc = "duet: let the agent run exec, remember the terminal's height while it is hidden",
     callback = function()
+      settle_exec(self)
       require("duet.terminal.screen").rows(self)
     end,
   })

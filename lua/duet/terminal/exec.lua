@@ -10,6 +10,10 @@
 --- Until exec, the process's command line is Neovim's own; it changes at exec (to "" for an
 --- instant on Linux while exec runs). It is read from /proc where there is one, else with ps.
 --- Windows starts jobs without fork (ConPTY), so a job there counts as exec'd at once.
+---
+--- watch() follows a job from its start without blocking. wait() blocks for a few
+--- milliseconds, for a terminal about to be wiped: Neovim closes its pty (a hangup) before
+--- any event duet could kill the process in (see Session's BufWinLeave in duet.terminal).
 
 local M = {}
 
@@ -224,6 +228,60 @@ function M.watch(pid, cb, opts)
   end
 
   timer:start(0, POLL_MS, vim.schedule_wrap(tick))
+end
+
+-- How long wait() blocks the editor at most by default. The child resets its handlers as
+-- soon as it runs, so this is a few milliseconds unless the machine is very busy.
+local WAIT_TIMEOUT_MS = 500
+
+---@class duet.ExecWaitOpts
+---@field timeout_ms? integer give up after this long (default 500)
+---@field backend? "proc"|"ps" how to read command lines (default: /proc where there is one, else ps)
+
+---Wait, blocking the editor, until `pid` has run exec or is gone, for at most `timeout_ms`.
+---For the one moment that can't wait for a watch: a terminal buffer about to be wiped, whose
+---pty Neovim closes (hanging its process up) before any later event runs. "exec" at once
+---where jobs start without fork (Windows); "timeout" at once when the command lines can't be
+---read (ps fails or can't show us), as there is nothing to wait on.
+---@param pid integer
+---@param opts? duet.ExecWaitOpts
+---@return duet.ExecResult
+function M.wait(pid, opts)
+  opts = opts or {}
+  local backend = opts.backend or default_backend()
+  if backend == "none" then
+    return "exec"
+  end
+  local own_pid = vim.uv.os_getpid()
+  local deadline = vim.uv.hrtime() + (opts.timeout_ms or WAIT_TIMEOUT_MS) * 1e6
+  local own = backend == "proc" and proc_cmdline(own_pid) or nil
+  while true do
+    local now
+    if backend == "proc" then
+      now = proc_cmdline(pid)
+    else
+      local left_ms = math.max(1, math.ceil((deadline - vim.uv.hrtime()) / 1e6))
+      local ok, res = pcall(function()
+        return vim
+          .system({ "ps", "-ww", "-o", "pid=,args=", "-p", own_pid .. "," .. pid }, { text = true })
+          :wait(left_ms)
+      end)
+      local lines = parse_ps(ok and res and res.stdout or "")
+      own, now = lines[own_pid], lines[pid]
+    end
+    if not own or own == "" then
+      -- Nothing to tell exec by.
+      return "timeout"
+    end
+    local state = M.classify(own, now)
+    if state ~= "forked" then
+      return state
+    end
+    if vim.uv.hrtime() > deadline then
+      return "timeout"
+    end
+    vim.uv.sleep(1)
+  end
 end
 
 return M

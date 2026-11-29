@@ -683,11 +683,13 @@ local function stop_agent(action, pending)
   local script = ('trap "echo hup > %s; exit 0" HUP TERM; echo started; while :; do sleep 0.05; done'):format(trap)
   fake("fake", { "sh", "-c", script }, {}, { log_level = "debug" })
   if pending then
-    -- Nor does the stop's own look (/proc): to duet, the process is still just forked.
+    -- Nor does the stop's own look (/proc), nor the wait as a restart takes the window
+    -- (BufWinLeave): to duet, the process is still just forked.
     child.lua([[
       local exec = require('duet.terminal.exec')
       exec.watch = function() end
       exec.check = function() return nil end
+      exec.wait = function() return "timeout" end
     ]])
   end
   local pid = child.lua(
@@ -778,6 +780,88 @@ T["stop"]["hangs up an agent that ran exec before the watch looked"] = function(
   eq(vim.fn.readfile(trap), { "hup" })
   local log = child.lua_get("vim.fn.readfile(require('duet.log').path())")
   eq(table.concat(log, "\n"):find("killed it", 1, true), nil)
+end
+
+-- A wipe hangs the terminal's process up before BufUnload (see above): for a shown terminal
+-- whose agent is not seen to run exec yet, BufWinLeave waits for exec first (#153). The
+-- watch never reports here, and exec.wait() is a stub that records the pid it got.
+T["wait for exec"] = MiniTest.new_set()
+
+---Start an agent the watch never sees run exec, do `action` to it, and say what exec.wait()
+---was called with.
+---@param action string
+---@return { waited: integer[], pid: integer, pending: boolean, running: boolean, buf_valid: boolean }
+local function leave_window(action)
+  fake("fake", CAT)
+  return child.lua(
+    [[
+    local action = ...
+    local exec = require('duet.terminal.exec')
+    exec.watch = function() end
+    exec.check = function() return nil end
+    local waited = {}
+    exec.wait = function(pid)
+      waited[#waited + 1] = pid
+      return action == "hide, timeout" and "timeout" or "exec"
+    end
+    local s
+    if action == "wipe hidden" then
+      s = assert(T.Session.new(require("duet.agents").get("fake"), { hidden = true }))
+    else
+      s = assert(T.open())
+    end
+    if action == "wipe, not pending" then
+      s.exec_pending = false
+    end
+    local pid = vim.fn.jobpid(s.job)
+    local job = s.job
+    if action == "stop" then
+      s:stop()
+    elseif vim.startswith(action, "hide") then
+      assert(s:hide())
+    else
+      vim.cmd("bwipeout! " .. s.buf)
+    end
+    return {
+      waited = waited,
+      pid = pid,
+      pending = s.exec_pending,
+      running = running(job),
+      buf_valid = vim.api.nvim_buf_is_valid(s.buf),
+    }
+  ]],
+    { action }
+  )
+end
+
+T["wait for exec"]["a wipe of a shown terminal waits for exec before the buffer goes"] = function()
+  local r = leave_window("wipe")
+  eq({ r.waited, r.pending, r.buf_valid }, { { r.pid }, false, false })
+end
+
+T["wait for exec"]["a hide waits for exec and keeps the agent running"] = function()
+  local r = leave_window("hide")
+  eq({ r.waited, r.pending, r.running, r.buf_valid }, { { r.pid }, false, true, true })
+end
+
+T["wait for exec"]["a hide that times out keeps the agent running and pending"] = function()
+  local r = leave_window("hide, timeout")
+  eq({ r.waited, r.pending, r.running }, { { r.pid }, true, true })
+end
+
+T["wait for exec"]["does not wait"] = MiniTest.new_set({
+  parametrize = {
+    -- No event before the hangup for a terminal in no window: the known gap.
+    { "wipe hidden" },
+    { "wipe, not pending" },
+    -- duet's own stop kills the process itself.
+    { "stop" },
+  },
+})
+
+T["wait for exec"]["does not wait"]["%s"] = function(action)
+  local r = leave_window(action)
+  eq({ r.waited, r.buf_valid }, { {}, false })
 end
 
 T["session"]["state follows the session's lifecycle"] = function()

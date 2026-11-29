@@ -354,7 +354,12 @@ review ~
     start; without /proc (e.g. macOS) it looks with `ps`, so a stop within
     the first few milliseconds kills the agent even if it has started.
     This applies to every stop duet makes (`:Duet! close`, |:Duet-restart|,
-    quitting Neovim), not to a terminal buffer you wipe yourself.
+    quitting Neovim), not to a terminal buffer you wipe yourself. When you
+    wipe a shown terminal (e.g. `:bwipeout!`) that soon after the start,
+    duet waits (at most half a second, usually a few milliseconds) for its
+    process to start its program first. A terminal wiped while it is in no
+    window in its first milliseconds is not covered: Neovim hangs its
+    process up before duet hears of it.
 
 :Duet restart [{agent}]                                       *:Duet-restart*
     Stop the agent and start it again, in the same window if it is shown.
