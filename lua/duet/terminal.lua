@@ -31,6 +31,7 @@ local lifecycle = require("duet.terminal.lifecycle")
 ---  it next: the BufWinLeave wait is skipped
 ---@field start_float integer|nil the hidden float a hidden start keeps the terminal in until its agent has run
 ---  exec (see call_hidden()); never the session's window
+---@field closing_float boolean|nil a poll is closing `start_float`, which could not be closed at once
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
@@ -126,30 +127,53 @@ local function ensure_autocmds()
   layout.autocmds(augroup)
 end
 
+---Close `win`, a hidden start float, without autocmds, if it is still open.
+---@param win integer
+---@return boolean closed the window is gone
+local function try_close_float(win)
+  if vim.api.nvim_win_is_valid(win) then
+    pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
+  end
+  return not vim.api.nvim_win_is_valid(win)
+end
+
 ---Close the hidden float a hidden start keeps the terminal in (see call_hidden()), without
 ---autocmds: no BufWinLeave wait, and the terminal's height stays as recorded. A float that
----can't be closed now (e.g. where the window layout is locked) is kept as `start_float`, so
----it still never counts as the session's window, and closed on the next turn.
+---can't be closed now (e.g. from the command-line window, or where the window layout is
+---locked) is kept as `start_float`, so it never counts as the session's window, and closed
+---by a poll once it can be. While the agent is not seen to run exec yet and no other window
+---shows the terminal, the poll leaves it to the exec watch, which calls this again: the
+---float is then what makes a wipe wait for exec.
 ---@param self duet.Session
 local function close_start_float(self)
   local win = self.start_float
-  if win and vim.api.nvim_win_is_valid(win) then
-    pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
-  end
-  if win and vim.api.nvim_win_is_valid(win) then
-    vim.schedule(function()
-      if self.start_float == win and vim.api.nvim_win_is_valid(win) then
-        pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
-      end
-      if self.start_float == win and not vim.api.nvim_win_is_valid(win) then
-        self.start_float = nil
-      end
-    end)
+  if not win then
     return
   end
-  if self.start_float == win then
+  if try_close_float(win) then
     self.start_float = nil
+    return
   end
+  if self.closing_float then
+    return
+  end
+  self.closing_float = true
+  require("duet.util").poll(nil, function()
+    if self.start_float ~= win then
+      return true
+    end
+    local guards = self:state() ~= "released" and self.exec_pending and #vim.fn.win_findbuf(self.buf) <= 1
+    if guards then
+      return true
+    end
+    if try_close_float(win) then
+      self.start_float = nil
+      return true
+    end
+    return false
+  end, function()
+    self.closing_float = false
+  end, { later = true, name = "start float" })
 end
 
 ---Stop the session's job. A process that has not been seen to run exec yet still has

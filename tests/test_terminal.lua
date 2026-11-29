@@ -2285,32 +2285,51 @@ T["hidden start"]["keeps a hidden float until exec that never counts as shown"] 
   eq(child.lua_get("running(s.job)"), true)
 end
 
-T["hidden start"]["a float that can't be closed yet still never counts as shown"] = function()
+-- Set up a hidden start whose exec watch the test reports (`_G.report`), with window closes
+-- refused while `_G.refuse` is set, as from the command-line window (E11).
+local function refused_float()
   fake("fake", CAT)
-  local r = child.lua([[
+  child.lua([[
     local exec = require("duet.terminal.exec")
-    local report
-    exec.watch = function(_, cb) report = cb end
-    local s = assert(T.Session.new(require("duet.agents").get("fake"), { hidden = true }))
-    _G.s = s
-    local float = vim.fn.win_findbuf(s.buf)[1]
-    -- The first close is refused, as where the window layout is locked.
+    exec.watch = function(_, cb) _G.report = cb end
+    _G.s = assert(T.Session.new(require("duet.agents").get("fake"), { hidden = true }))
+    _G.float = vim.fn.win_findbuf(s.buf)[1]
     local cmd = vim.cmd
+    _G.refuse = true
     vim.cmd = function(c)
-      vim.cmd = cmd
-      error("E11: not allowed here: " .. c)
+      if _G.refuse and type(c) == "string" and c:find("nvim_win_close", 1, true) then
+        error("E11: not allowed here")
+      end
+      return cmd(c)
     end
-    report("exec")
-    vim.cmd = cmd
-    return {
-      kept = vim.api.nvim_win_is_valid(float),
-      visible = s:is_visible(),
-      tracked = s.start_float == float,
-    }
   ]])
-  eq(r, { kept = true, visible = false, tracked = true })
+end
+
+T["hidden start"]["a float that can't be closed yet never counts as shown, and closes later"] = function()
+  refused_float()
+  child.lua("report('exec')")
+  -- Refused on later turns too, until it can be closed.
+  eq(child.lua_get("wait(function() return false end, 300)"), false)
+  eq(
+    child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible(), s.start_float == float }"),
+    { true, false, true }
+  )
+  child.lua("_G.refuse = false")
   eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
   eq(child.lua_get("s.start_float"), vim.NIL)
+end
+
+-- A show whose close of the float is refused, then a hide before exec: the float is the
+-- terminal's only window again, so it stays until the watch reports, and a wipe still waits.
+T["hidden start"]["a float left as the only window before exec stays until the watch reports"] = function()
+  refused_float()
+  child.lua("assert(s:show()); assert(s:hide())")
+  child.lua("_G.refuse = false")
+  eq(child.lua_get("wait(function() return false end, 300)"), false)
+  eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible() }"), { true, false })
+  child.lua("report('exec')")
+  eq(child.lua_get("#vim.fn.win_findbuf(s.buf)"), 0)
+  eq(child.lua_get("{ s.start_float, running(s.job) }"), { vim.NIL, true })
 end
 
 T["hidden start"]["drops the float when the session is stopped"] = function()
