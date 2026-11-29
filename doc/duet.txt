@@ -746,7 +746,11 @@ require("duet.terminal").current()                  *duet.terminal.current()*
     project. Never starts a session. A session has `id`, `agent`, `root`,
     `buf`, `job` (`nil` once exited), `exit_code` (set once exited) and the
     methods `show()`, `hide()`, `focus()`, `toggle()`, `restart()`, `stop()`
-    and `is_visible()`.
+    and `is_visible()`. `restart()` returns the new session, with a
+    warning as a second value when the old buffer can't be wiped yet (see
+    |:Duet-restart|), or `nil` and an error. `stop()` returns `true`, or
+    `nil` and an error when the buffer can't be wiped yet; the agent is
+    stopped either way.
 
 require("duet.terminal").target([{agent}])            *duet.terminal.target()*
     Return the session that commands such as |:Duet-send| act on, or `nil`:
