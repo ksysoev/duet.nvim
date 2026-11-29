@@ -177,6 +177,16 @@ T["other help tags exist"] = function()
     "duet.links.open()",
     "hl-DuetLink",
     "duet-watch",
+    "duet-broker",
+    "duet-broker-request",
+    "duet.broker.register_tool()",
+    "duet.broker.list_tools()",
+    "duet.broker.register_prompt()",
+    "duet.broker.get_prompt()",
+    "duet.broker.submit()",
+    "duet.broker.poll()",
+    "duet.broker.cancel()",
+    "duet.broker.cancel_channel()",
   }) do
     eq({ tag, tags[tag] == true }, { tag, true })
   end
