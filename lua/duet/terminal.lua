@@ -662,7 +662,7 @@ end
 ---next turn of the main loop, which also comes in Terminal mode. The retry closes its
 ---windows first (see close_window). Never throws.
 ---@param buf integer
----@return boolean ok false if the buffer is still there for now
+---@return true|nil ok nil if the buffer is still there for now
 ---@return string|nil err
 local function wipe(buf)
   if not vim.api.nvim_buf_is_valid(buf) then
@@ -690,7 +690,7 @@ local function wipe(buf)
   end
   if vim.fn.getcmdwintype() == "" then
     vim.schedule(retry)
-    return false, err
+    return nil, err
   end
   local id
   id = vim.api.nvim_create_autocmd("CmdwinLeave", {
@@ -708,7 +708,7 @@ local function wipe(buf)
       end)
     end,
   })
-  return false, err
+  return nil, err
 end
 
 ---Throw away a session that never started: its buffer and run dir.
@@ -1152,7 +1152,7 @@ end
 
 ---Session:stop(), with why the buffer could not be wiped as it came.
 ---@param self duet.Session
----@return boolean ok
+---@return true|nil ok
 ---@return string|nil err
 local function stop(self)
   release(self)
@@ -1161,7 +1161,7 @@ local function stop(self)
     local ok, err = wipe(self.buf)
     if not ok then
       forget_buffer(self)
-      return false, err
+      return nil, err
     end
   end
   return true
