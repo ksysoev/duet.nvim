@@ -264,7 +264,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     for an agent event.
   - `e.session(child)` is the current session as data (`id`, `buf`, `job`, `exit_code`, `visible`, `window`, …);
     `e.agent_info(child)` / `e.wait_for_info(child, check?)` read the agent's info file (by default, wait for the current session's); `e.mode(child)` /
-    `e.wait_for_mode(child, mode)` the mode; `e.git_repo(child, rel)` makes another git root under `child.project`;
+    `e.wait_for_mode(child, mode)` the mode, and `e.normal_mode(child)` leaves Terminal mode with `<C-\><C-n>` and
+    waits for `nt`; `e.git_repo(child, rel)` makes another git root under `child.project`;
     `e.process_alive(pid)` and `e.wait_for_exit(child)` (the child Neovim exited; make it quit with
     `child.api.nvim_input()`, not `e.type`) check processes; `e.job_running(child, job)` a session's job (false once
     stopped, though its process may live on: wait for `not e.process_alive(pid)` to see it go), and

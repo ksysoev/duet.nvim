@@ -94,8 +94,7 @@ end
 click["on a link opens it from Normal mode"] = function()
   local child = click_child
   open_agent(child, "see lua/a.lua:12:5 now")
-  e.type(child, [[<C-\><C-n>]])
-  e.wait_for_mode(child, "nt")
+  e.normal_mode(child)
   e.click(child, "lua/a.lua")
   wait_opened(child)
   local at = e.where(child)
@@ -208,7 +207,7 @@ mapping["still works in another window, clicked from the terminal in %s"] = func
   local code = child.api.nvim_get_current_win()
   open_agent(child, "see lua/a.lua:12 now")
   if mode == "nt" then
-    e.type(child, [[<C-\><C-n>]])
+    e.normal_mode(child)
   end
   e.wait_for_mode(child, mode)
   local pos = child.fn.win_screenpos(code)

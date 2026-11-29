@@ -603,6 +603,14 @@ function E.wait_for_mode(child, mode, ms)
   end
 end
 
+---Leave Terminal mode in the agent's terminal with `<C-\\><C-n>`, as the user does, and wait
+---until the mode is "nt".
+---@param child table
+function E.normal_mode(child)
+  E.type(child, [[<C-\><C-n>]])
+  E.wait_for_mode(child, "nt")
+end
+
 ---Write a file at `rel` under the child's project directory (its directories created).
 ---@param child table
 ---@param rel string
@@ -772,7 +780,7 @@ end
 ---@param child table
 ---@param terminal table
 function E.setup_terminal(child, terminal)
-  child.lua("require('duet').setup(...)", { { agent = "fake", terminal = terminal } })
+  E.setup(child, { terminal = terminal })
 end
 
 ---A directory name for the case: its description, with anything but letters, digits, `.`,

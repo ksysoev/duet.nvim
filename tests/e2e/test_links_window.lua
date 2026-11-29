@@ -21,8 +21,7 @@ end
 ---@param child table
 ---@param needle string
 local function follow(child, needle)
-  e.type(child, [[<C-\><C-n>]])
-  e.wait_for_mode(child, "nt")
+  e.normal_mode(child)
   e.search(child, needle)
   e.type(child, "gf")
 end
@@ -203,7 +202,8 @@ set["with no usable window, a split opens away from the terminal"]["with the ter
   write_files(child)
   e.open_agent(child, "see lua/a.lua:7 now", { terminal = { layout = layout } })
   -- The terminal alone in the tab.
-  e.type(child, [[<C-\><C-n>]], "<C-w>o")
+  e.normal_mode(child)
+  e.type(child, "<C-w>o")
   eq(window_count(child), 1)
   follow(child, "lua/a.lua")
   opened_in(child, current(child), 7)
@@ -326,8 +326,7 @@ local function fail_split()
   e.cmd(child, "setlocal winfixbuf")
   local code = current(child)
   e.open_agent(child, "see lua/a.lua:7 now")
-  e.type(child, [[<C-\><C-n>]])
-  e.wait_for_mode(child, "nt")
+  e.normal_mode(child)
   e.search(child, "lua/a.lua")
   local before = { layout = e.layout(child), bufs = #child.api.nvim_list_bufs(), win = current(child) }
   e.cmd(child, [[autocmd WinLeave * lua if vim.api.nvim_win_get_config(0).relative == "" then error("boom") end]])
