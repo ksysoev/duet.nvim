@@ -329,4 +329,29 @@ exit_set["another /exit… is a warning, and no exit"] = function()
   eq(e.job_running(exit_child, job), true)
 end
 
+-- A bare child: the plugin on 'runtimepath' and nothing else, set up as the other children.
+local bare_set, bare_child = e.new_set({ bare = true })
+T["bare"] = bare_set
+
+bare_set["loads no duet module, in the project at the screen size"] = function()
+  eq(
+    bare_child.lua_get([[vim.tbl_filter(function(name)
+    return name == "duet" or vim.startswith(name, "duet.")
+  end, vim.tbl_keys(package.loaded))]]),
+    {}
+  )
+  eq(bare_child.fn.getcwd(), bare_child.project)
+  eq({ bare_child.o.columns, bare_child.o.lines }, { e.COLUMNS, e.LINES })
+end
+
+bare_set["claude_on_path puts a claude on PATH that answers --version"] = function()
+  local path = e.claude_on_path(bare_child)
+  eq(bare_child.fn.exepath("claude"), path)
+  eq(
+    bare_child.lua_get("vim.system({ 'claude', '--version' }, { text = true }):wait().stdout"),
+    e.CLAUDE_VERSION .. "\n"
+  )
+  eq(bare_child.lua_get("vim.env.FAKE_AGENT_MODE"), "claude")
+end
+
 return T
