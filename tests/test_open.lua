@@ -337,4 +337,34 @@ T["open()"]["a failure goes back to the window open() was called from"]["with a 
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["open()"]["an :edit nested in an autocommand of another one leaves the outer one's alone"] = function()
+  -- An autocommand while a.lua is read opens b.lua in another window, as a plugin
+  -- calling duet's open from BufReadPost would.
+  local got = child.lua([[
+    local E = require("duet.open.edit")
+    local outer = vim.api.nvim_get_current_win()
+    vim.cmd("vsplit")
+    local other = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(outer)
+    local inner
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      pattern = "*/a.lua",
+      once = true,
+      callback = function()
+        inner = vim.api.nvim_win_call(other, function()
+          return E.edit(other, vim.fn.getcwd() .. "/b.lua")
+        end)
+      end,
+    })
+    local ok, outcome = pcall(E.edit, outer, vim.fn.getcwd() .. "/a.lua")
+    return {
+      outer = { ok, outcome },
+      inner = inner,
+      names = { vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(outer))),
+        vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other))) },
+    }
+  ]])
+  eq(got, { outer = { true, "opened" }, inner = "opened", names = { "a.lua", "b.lua" } })
+end
+
 return T
