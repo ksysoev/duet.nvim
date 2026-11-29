@@ -1559,10 +1559,13 @@ end
 
 ---The layout duet opened `win` with ("float", "right", "left" or "bottom"), or nil for a
 ---window duet did not open for a terminal, e.g. one of the user's that shows it. Other
----modules ask this rather than read `w:duet_layout`.
+---modules ask this rather than read `w:duet_layout`. An invalid window gives nil.
 ---@param win integer 0 for the current window
 ---@return "float"|"right"|"left"|"bottom"|nil
 function M.layout_of(win)
+  if win ~= 0 and not vim.api.nvim_win_is_valid(win) then
+    return nil
+  end
   return vim.w[win].duet_layout
 end
 

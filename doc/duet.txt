@@ -641,6 +641,12 @@ require("duet.terminal").session_of({buf})       *duet.terminal.session_of()*
     current buffer), or `nil` for any other buffer. Use it to tell a duet
     terminal from other buffers instead of reading `b:duet_session`.
 
+require("duet.terminal").layout_of({win})         *duet.terminal.layout_of()*
+    Return the layout duet opened the window {win} with (`0` for the
+    current window): `"float"`, `"right"`, `"left"` or `"bottom"` (see
+    |duet-config-terminal-layout|), or `nil` for any other window, e.g. one
+    of yours that shows the terminal.
+
 require("duet.terminal").list()                        *duet.terminal.list()*
     Return all sessions, most recently used first.
 

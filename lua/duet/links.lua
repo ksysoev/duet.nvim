@@ -276,7 +276,8 @@ end
 ---@param abs string normalized absolute path
 ---@return boolean
 local function names_file(buf, abs)
-  -- Any 'buftype': `:edit` reuses a buffer by its name whatever kind it is.
+  -- Any 'buftype': `:edit` reuses a buffer by its name whatever kind it is. A URI name
+  -- (`duet://…`, `oil://…`) is not a path, so it never names `abs`.
   local name = vim.api.nvim_buf_get_name(buf)
   local path = require("duet.util").path_of_name(name)
   if path == nil then

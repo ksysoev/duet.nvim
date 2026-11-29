@@ -1261,9 +1261,11 @@ T["session_of() and layout_of()"]["tell a duet terminal and its window from othe
   fake("fake", CAT, {}, { terminal = { layout = "right" } })
   local info = child.lua([[
     local code_win, code_buf = vim.api.nvim_get_current_win(), vim.api.nvim_get_current_buf()
-    vim.cmd("terminal")
-    local other_term = vim.api.nvim_get_current_buf()
-    vim.cmd("buffer " .. code_buf)
+    -- A terminal that is not duet's, with a plain `sh` rather than the user's $SHELL.
+    local other_term = vim.api.nvim_create_buf(false, true)
+    vim.api.nvim_buf_call(other_term, function()
+      vim.fn.jobstart({ "sh", "-c", "sleep 30" }, { term = true })
+    end)
     local s = assert(T.open())
     local win = s:window()
     return {
@@ -1289,10 +1291,13 @@ T["session_of() and layout_of()"]["a float has the float layout; no session give
     vim.b[stale].duet_session = "no-such-session"
     local wiped = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_delete(wiped, { force = true })
+    local closed = vim.api.nvim_open_win(stale, false, { split = "below" })
+    vim.api.nvim_win_close(closed, true)
     return {
       layout = layout,
       stale = T.session_of(stale),
       wiped = T.session_of(wiped),
+      closed = T.layout_of(closed),
       live = T.session_of(s.buf) == s,
     }
   ]])

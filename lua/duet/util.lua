@@ -87,6 +87,7 @@ end
 ---@param buf integer
 ---@return boolean
 function M.is_code(buf)
+  -- Required here, not at load: duet.terminal requires this module when it loads.
   return vim.bo[buf].buftype == "" and require("duet.terminal").session_of(buf) == nil
 end
 
