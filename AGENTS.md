@@ -79,6 +79,7 @@ lua/duet/
   links/find.lua           -- references in terminal rows, with the wrap rules (pure given a resolver)
   links/osc8.lua           -- OSC 8 hyperlinks the agent prints
   links/mouse.lua          -- open links with a mouse click; its health report
+  open.lua                 -- open a location in the best code window (links, tools)
   watch.lua                -- auto checktime
   launch.lua               -- LaunchSpec (parts gated on capabilities), plan check, $NVIM, run dir files
   broker.lua               -- tool/prompt/hook registry plus pending requests
