@@ -273,6 +273,27 @@ local function click_code(child, win)
   e.click_at(child, pos[1], pos[2] + 1, "<C-LeftRelease>")
 end
 
+---`v:errmsg` after `click`, a CTRL-click run with duet's global mapping of the key taken
+---away, so it is Neovim's own. It differs across Neovim versions (no error on nightly),
+---so cases compare duet's click with it.
+---@param child table
+---@param click fun()
+---@return string
+local function builtin_errmsg(child, click)
+  child.o.mousetime = 1 -- the click after it, at the same place, is not a double click
+  -- Kept in the child: the mapping's callback can't come over RPC.
+  child.lua([[_G.saved_click = vim.fn.maparg("<C-LeftMouse>", "n", false, true)]])
+  eq(child.lua_get("_G.saved_click.desc"), "duet: open the file link clicked")
+  child.lua([[vim.keymap.del("n", "<C-LeftMouse>")]])
+  child.v.errmsg = ""
+  click()
+  e.type(child, "<Ignore>")
+  local err = child.v.errmsg
+  child.lua([[vim.fn.mapset("n", false, _G.saved_click)]])
+  child.v.errmsg = ""
+  return err
+end
+
 -- Your own global mapping of the click: it records the window clicked in `_G.hit`.
 local MAP_HIT = [[lua vim.keymap.set("n", "<C-LeftMouse>", function() _G.hit = vim.fn.getmousepos().winid end)]]
 
@@ -340,11 +361,13 @@ from_code["in the code window runs Neovim's own CTRL-click"] = function()
   open_agent(child, "see lua/a.lua:2 now")
   local code = to_code_window(child)
   e.edit(child, "lua/b.lua", { "word" })
+  -- The built-in tag jump to the word clicked (on 0.11 and 0.12: E433, no tags file).
+  local want = builtin_errmsg(child, function()
+    click_code(child, code)
+  end)
   click_code(child, code)
   e.type(child, "<Ignore>")
-  -- The built-in tag jump to the word clicked: there is no tags file.
-  local err = child.v.errmsg
-  eq({ err:find("E433", 1, true) ~= nil or err:find("E426", 1, true) ~= nil, err }, { true, err })
+  eq(child.v.errmsg, want)
   eq({ e.where(child).win, opens(child) }, { code, 0 })
 end
 
@@ -447,12 +470,14 @@ from_code["from the command-line window does Neovim's own click"] = function()
   to_code_window(child)
   e.type(child, "q:")
   eq(child.fn.getcmdwintype(), ":")
+  -- Neovim's own click (on 0.11 and 0.12: E11), not an error in duet's mapping.
+  local want = builtin_errmsg(child, function()
+    click_from_code(child, "lua/a.lua:2", 3)
+  end)
   click_from_code(child, "lua/a.lua:2", 3)
   e.type(child, "<Ignore>")
   eq({ child.fn.getcmdwintype(), opens(child), e.notes(child) }, { ":", 0, {} })
-  -- Neovim's own E11, not an error in duet's mapping.
-  local err = child.v.errmsg
-  eq({ err:find("Lua", 1, true) == nil, vim.startswith(err, "E11:"), err }, { true, true, err })
+  eq(child.v.errmsg, want)
 end
 
 local keys, keys_child = e.new_set()
