@@ -97,6 +97,9 @@
 --   FAKE_AGENT_PASTE_LINES=<n>        newlines that make a paste a summary (default 3)
 --   FAKE_AGENT_PASTE_DELAY_MS=<n>     see above (default 0)
 --   FAKE_AGENT_COMMAND_DELAY_MS=<n>   see above (default 0)
+-- In this mode the arguments `--name <name>` (as Claude Code's) label the box's top rule with
+-- the name at its right end, `…─── <name> ─` (cut with `…` when too long; see
+-- claude_screen.lua's named_rule).
 --
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
@@ -577,6 +580,14 @@ if claude then
   }
   if env.FAKE_AGENT_STATUS_LINE and env.FAKE_AGENT_STATUS_LINE ~= "" then
     state.status_line = env.FAKE_AGENT_STATUS_LINE
+  end
+  -- `--name <name>`, as Claude Code takes it: the name labels the box's top rule.
+  -- selene: allow(global_usage)
+  local args = _G.arg or {}
+  for i = 1, #args - 1 do
+    if args[i] == "--name" then
+      state.name = args[i + 1]
+    end
   end
   local box_shown = false -- the box has shown: `ready` came
   local pastes = {} -- summary -> the pasted text

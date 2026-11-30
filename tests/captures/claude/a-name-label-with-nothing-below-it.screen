@@ -1,0 +1,8 @@
+name: a name label with nothing below it
+version: 2.1.332
+source: variant
+ready: false
+reason: no input box on screen: the labelled rule at line 2 has no prompt row under it
+screen:
+|⏺ an earlier answer
+|───────────────────────────────────────────────────────────────── demo-session ─

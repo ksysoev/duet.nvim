@@ -389,6 +389,62 @@ tall["takes a send at its end"] = function()
   eq(e.notes(child), {})
 end
 
+-- #184: with `--name`, Claude Code writes the name into the box's top rule (`…─── x ─`), and
+-- above a tall input after the scroll label (`─── ↑ N more ───…─── x ─`).
+local named, named_child = e.new_set({
+  claude = true,
+  config = { agents = { claude = { args = { "--name", "x" } } } },
+})
+T["a session started with --name"] = named
+
+named["takes a send"] = function()
+  local child = named_child
+  e.open_claude(child)
+  e.wait_for_terminal(child, "─ x ─")
+  e.cmd(child, "Duet send hello")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(e.record(child), sent("hello"))
+  eq(e.notes(child), {})
+end
+
+named["takes a send at the end of an input taller than the box"] = function()
+  local child = named_child
+  e.open_claude(child)
+  focus_terminal(child)
+  for i = 1, 30 do
+    e.type(child, ("line %d\\<CR>"):format(i))
+  end
+  e.wait_for_terminal(child, "  line 30")
+  e.wait_for_terminal(child, " more ─")
+  e.wait_for_terminal(child, "─ x ─")
+  e.type(child, "<C-\\><C-N>")
+  e.cmd(child, "Duet send end")
+  local prompts = e.wait_for_prompts(child, 1)
+  eq(#prompts, 1)
+  local lines = vim.split(prompts[1], "\n")
+  eq({ #lines, lines[1], lines[#lines] }, { 31, "line 1", "end" })
+  eq(e.notes(child), {})
+end
+
+-- A name longer than the terminal is wide: Claude Code cuts it with `…` and draws no "─"
+-- before it, so the top rule starts with a space (` a-…… ─`).
+local LONG_NAME = string.rep("long-name-", 20)
+local long, long_child = e.new_set({
+  claude = true,
+  config = { agents = { claude = { args = { "--name", LONG_NAME } } } },
+})
+T["a session started with a --name longer than the terminal"] = long
+
+long["takes a send"] = function()
+  local child = long_child
+  e.open_claude(child)
+  e.wait_for_terminal(child, "… ─")
+  e.cmd(child, "Duet send hello")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(e.record(child), sent("hello"))
+  eq(e.notes(child), {})
+end
+
 -- #114: the adapter sees exactly the terminal's screen, read once per check. On a short
 -- split the box is on the last rows, with older output above them: two sends back to back,
 -- taken in late, still arrive as two prompts.

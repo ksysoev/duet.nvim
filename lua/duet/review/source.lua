@@ -923,6 +923,99 @@ function Source:describe(cb)
   end, cb)
 end
 
+---@class duet.review.RepoState
+---@field root string repository root
+---@field branch? string the current branch, nil when HEAD is detached
+---@field default? string the default branch (see `"default"`), nil when there is none
+---@field dirty boolean tracked files have changes, staged or not (untracked files count only when asked)
+---@field has_parent boolean HEAD has a parent commit
+---@field at_default boolean HEAD is the default branch's commit (e.g. detached there)
+
+---The state of the repository at `cwd` that the smart default of |:Duet-review| reads (see
+---duet.review.args.smart_default()); `cb(state)` or `cb(nil, err)`, on the main loop.
+---@param cwd string
+---@param opts? { untracked?: boolean, files?: string[], include?: string[], exclude?: string[] } untracked
+---files count as changes (a review with `--untracked`); only the changes the filters keep count
+---@param cb fun(state: duet.review.RepoState|nil, err: string|nil)
+function M.repo_state(cwd, opts, cb)
+  opts = opts or {}
+  async(function()
+    local not_repo = "source: not a git repository: " .. cwd
+    if vim.fn.isdirectory(cwd) ~= 1 then
+      return nil, not_repo
+    end
+    local top, err = run_git(cwd, { "rev-parse", "--show-toplevel" })
+    if not top then
+      return nil, err:find("not a git repository", 1, true) and not_repo or err
+    end
+    local root = strip_newline(top)
+    if root == "" then
+      return nil, not_repo
+    end
+    local branch, branch_err, code = run_git(root, { "symbolic-ref", "--quiet", "--short", "HEAD" })
+    if not branch and code ~= 1 then
+      return nil, branch_err
+    end
+    local filter = {}
+    for _, key in ipairs({ "files", "include", "exclude" }) do
+      if opts[key] then
+        filter[key], err = repo_relative(root, opts[key])
+        if not filter[key] then
+          return nil, err
+        end
+      end
+    end
+    local status, status_err = run_git(root, {
+      "status",
+      "--porcelain",
+      "-z",
+      -- Each untracked file, as Source:files() lists them, not their directories.
+      opts.untracked and "--untracked-files=all" or "--untracked-files=no",
+    })
+    if not status then
+      return nil, status_err
+    end
+    -- Each entry is `XY <path>`; a rename or copy (in X or Y) is followed by its old path. A
+    -- nested repository is listed as its directory, `dir/`: left out, as Source:files() does.
+    local dirty = false
+    local entries = split_nul(status)
+    local i = 1
+    while i <= #entries and not dirty do
+      local entry = entries[i]
+      local xy = entry:sub(1, 2)
+      local renamed = xy:find("[RC]") ~= nil
+      local path = entry:sub(4)
+      dirty = (not vim.endswith(path, "/") and wanted(filter, path))
+        or (renamed and entries[i + 1] ~= nil and wanted(filter, entries[i + 1]))
+      i = i + (renamed and 2 or 1)
+    end
+    local parent, parent_err, parent_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD~1^{commit}" })
+    if not parent and parent_code ~= 1 then
+      -- An unborn HEAD has no parent either; any other failure is git's.
+      local head, _, head_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
+      if head or head_code ~= 1 then
+        return nil, parent_err
+      end
+    end
+    -- No default branch is not an error here: the smart default does without.
+    local default = default_branch(root)
+    local at_default = false
+    if default then
+      local head = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
+      local tip = verify(root, default)
+      at_default = head ~= nil and tip ~= nil and vim.trim(head) == tip
+    end
+    return {
+      root = root,
+      branch = branch and vim.trim(branch) ~= "" and vim.trim(branch) or nil,
+      default = default,
+      dirty = dirty,
+      has_parent = parent ~= nil,
+      at_default = at_default,
+    }
+  end, cb)
+end
+
 ---Wait for an asynchronous call (tests only): `start(cb)` is called with a callback, and the
 ---values it gets are returned, or nil and `"source: timed out after N ms"`.
 ---@param start fun(cb: fun(...))

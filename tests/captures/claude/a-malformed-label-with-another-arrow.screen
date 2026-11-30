@@ -1,8 +1,9 @@
 name: a malformed label with another arrow
 version: 2.1.332
 source: variant
+note: Without an arrow, `x 3 more` is a text label, which only a top rule has: here it tops no prompt row.
 ready: false
-reason: no input box on screen: no rule as wide as the one at line 3 above it
+reason: no input box on screen: no rule above the one at line 3 opens an input box (line 2 under the rule at line 1 is not a prompt row)
 screen:
 |─── x 3 more ───────────────────────────────────────────────────────────────────
 |  line 39

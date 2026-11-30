@@ -684,6 +684,142 @@ T["default base"]["either side of a range, and as against"] = function()
   eq({ against.base, against.against, against.new.rev }, { "v1", "main", vim.trim(git(root, "rev-parse", "main")) })
 end
 
+T["repo_state()"] = MiniTest.new_set()
+
+---The state of the repository at `cwd`, and the smart default of :Duet review for it.
+local function state_of(cwd, opts)
+  local state, err = wait(function(cb)
+    source().repo_state(cwd, opts, cb)
+  end)
+  eq(err, nil)
+  return state, { require("duet.review.args").smart_default(state) }
+end
+
+T["repo_state()"]["each state of a fixture repository and the smart default for it"] = function()
+  -- main with two commits, clean.
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  write(root, "a.txt", "A\n")
+  commit(root, "change")
+  local state, pick = state_of(root)
+  eq(state, { root = root, branch = "main", default = "main", dirty = false, has_parent = true, at_default = true })
+  eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
+
+  -- main, dirty: a staged change counts, as an unstaged one does; an untracked file does not.
+  write(root, "new.txt", "untracked\n")
+  eq(state_of(root).dirty, false)
+  -- '--untracked': an untracked file counts.
+  eq(state_of(root, { untracked = true }).dirty, true)
+  write(root, "a.txt", "AA\n")
+  state, pick = state_of(root)
+  eq({ state.dirty, pick }, { true, { { fields = {} } } })
+  git(root, "add", "a.txt")
+  eq(state_of(root).dirty, true)
+  git(root, "reset", "-q", "--hard")
+
+  -- feature, clean, from a subdirectory.
+  git(root, "checkout", "-q", "-b", "feature")
+  write(root, "sub/b.txt", "b\n")
+  commit(root, "feature")
+  state, pick = state_of(root .. "/sub")
+  eq(state, { root = root, branch = "feature", default = "main", dirty = false, has_parent = true, at_default = false })
+  eq(pick, { { fields = { base = "main...HEAD" } } })
+
+  -- feature, dirty: ask.
+  write(root, "a.txt", "dirty\n")
+  state, pick = state_of(root)
+  eq(state.dirty, true)
+  eq(pick, {
+    {
+      ask = {
+        { label = "Uncommitted changes", fields = {} },
+        { label = "Branch vs main", fields = { base = "main...HEAD" } },
+      },
+    },
+  })
+
+  -- detached HEAD: no branch.
+  git(root, "checkout", "-q", "--detach", "HEAD")
+  eq(state_of(root).branch, nil)
+  -- detached at main's tip: the branch against main is empty, the last commit instead.
+  git(root, "checkout", "--", "a.txt")
+  git(root, "checkout", "-q", "--detach", "main")
+  state, pick = state_of(root)
+  eq({ state.branch, state.at_default }, { nil, true })
+  eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
+end
+
+T["repo_state()"]["on origin/HEAD's branch, neither main nor master: the default branch"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial", "trunk")
+  write(root, "a.txt", "A\n")
+  commit(root, "change")
+  git(root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+  local state, pick = state_of(root)
+  eq({ state.branch, state.default }, { "trunk", "origin/trunk" })
+  eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
+  write(root, "a.txt", "dirty\n")
+  eq(select(2, state_of(root)), { { fields = {} } })
+end
+
+T["repo_state()"]["only the changes the path filters keep count, renames by either path"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n", ["lua/b.lua"] = "b\n", ["old.txt"] = "o\n" }, "initial")
+  write(root, "a.txt", "A\n")
+  eq(state_of(root, { files = { "lua/b.lua" } }).dirty, false)
+  eq(state_of(root, { files = { "a.txt" } }).dirty, true)
+  eq(state_of(root, { include = { "lua" } }).dirty, false)
+  eq(state_of(root, { exclude = { "a.txt" } }).dirty, false)
+  eq(state_of(root, { exclude = { "lua" } }).dirty, true)
+  git(root, "checkout", "--", "a.txt")
+  git(root, "mv", "old.txt", "new.txt")
+  eq(state_of(root, { files = { "old.txt" } }).dirty, true)
+  eq(state_of(root, { files = { "new.txt" } }).dirty, true)
+  eq(state_of(root, { files = { "a.txt" } }).dirty, false)
+end
+
+T["repo_state()"]["--untracked: each untracked file counts, by its path, a nested repository not"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  write(root, "dir/u.txt", "u\n")
+  eq(state_of(root, { untracked = true, files = { "dir/u.txt" } }).dirty, true)
+  eq(state_of(root, { untracked = true, exclude = { "dir/u.txt" } }).dirty, false)
+  vim.fn.delete(root .. "/dir", "rf")
+  local nested = root .. "/nested"
+  vim.fn.mkdir(nested, "p")
+  git(nested, "init", "-q")
+  eq(state_of(root, { untracked = true }).dirty, false)
+end
+
+T["repo_state()"]["a rename in the worktree (an intent-to-add file) counts by its old path"] = function()
+  local root = new_repo({ ["old.txt"] = "same\nlines\nhere\n" }, "initial")
+  vim.uv.fs_rename(root .. "/old.txt", root .. "/new.txt")
+  git(root, "add", "-N", "new.txt")
+  -- ` R new.txt\0old.txt\0`: the old path follows in the next entry.
+  eq(vim.startswith(git(root, "status", "--porcelain"), " R"), true)
+  eq(state_of(root, { files = { "old.txt" } }).dirty, true)
+  eq(state_of(root, { files = { "other.txt" } }).dirty, false)
+end
+
+T["repo_state()"]["an unborn HEAD has no parent, and is no error"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" })
+  local state = state_of(root)
+  eq({ state.branch, state.has_parent }, { "main", false })
+end
+
+T["repo_state()"]["a root commit has no parent; no repository is an error"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  local state, pick = state_of(root)
+  eq({ state.branch, state.dirty, state.has_parent }, { "main", false, false })
+  eq(pick, { nil, "review: HEAD has no parent commit: give a base" })
+
+  local plain = vim.fn.tempname()
+  vim.fn.mkdir(plain, "p")
+  eq(
+    { wait(function(cb)
+      source().repo_state(plain, nil, cb)
+    end) },
+    { nil, "source: not a git repository: " .. plain }
+  )
+end
+
 T["describe()"] = MiniTest.new_set()
 
 T["describe()"]["parses the commits with log.showSignature set"] = function()

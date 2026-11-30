@@ -759,6 +759,21 @@ function Annotator:sync(buf)
   self:changed()
 end
 
+---Write the lines the anchors moved to back to the store now, in every buffer the
+---annotations are drawn in that can be edited: before the store is read (e.g. to submit
+---the annotations), as TextChanged may not have come yet after an edit.
+function Annotator:sync_all()
+  local bufs = {}
+  for buf in pairs(self.marks) do
+    if vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modifiable then
+      bufs[#bufs + 1] = buf
+    end
+  end
+  for _, buf in ipairs(bufs) do
+    self:sync(buf)
+  end
+end
+
 ---Clear what render() drew and its autocommands, but the marks of the kept anchors.
 ---@private
 function Annotator:clear()

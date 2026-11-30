@@ -37,4 +37,21 @@ T["claude_screen"]["takes the folder-trust dialog with two one-row choices"] = f
   eq(filled, 1)
 end
 
+-- The top rule the fake draws with `--name` is the one Claude Code drew, row for row.
+local LONG_NAME = "a-very-long-session-name-for-testing-how-claude-code-draws-it-xyz"
+local named_rule_cases = {
+  { slug = "real-2.1.332-name-label", row = 35, name = "demo-session" },
+  { slug = "real-2.1.332-name-label-scrolled", row = 22, name = "demo-session", head = "─── ↑ 26 more " },
+  { slug = "real-2.1.332-name-label-truncated", row = 35, name = LONG_NAME },
+  { slug = "real-2.1.332-name-label-truncated-scrolled", row = 22, name = LONG_NAME, head = "─── ↑ 26 more " },
+}
+
+for _, case in ipairs(named_rule_cases) do
+  T["claude_screen"]["draws the named top rule of " .. case.slug] = function()
+    local capture = dofile("tests/captures/load.lua").get("claude", case.slug)
+    local width = tonumber(capture.size:match("^(%d+)x"))
+    eq(screen().named_rule(case.name, width, case.head), capture.lines[case.row])
+  end
+end
+
 return T
