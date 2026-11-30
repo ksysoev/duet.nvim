@@ -237,6 +237,37 @@ for _, case in ipairs(outcome_cases) do
   end
 end
 
+-- #190: open() prefers the tab's last code window, and get_context reads it.
+T["a failed open leaves the editor as it was"]["and the last code window too"] = function()
+  local got = child.lua([[
+    local util = require("duet.util")
+    util.track_code_windows(vim.api.nvim_create_augroup("test_track", {}))
+    _G.swap_file("a")
+    _G.unwritable("b.lua")
+    local top = vim.api.nvim_get_current_win()
+    vim.cmd("belowright split c.lua")
+    local bottom = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(top)
+    vim.cmd("belowright new")
+    _G.scratch()
+    -- top is tried first, as the last code window, and can't be left; bottom, entered
+    -- after it, stops at the swap file's prompt.
+    local entered = {}
+    vim.api.nvim_create_autocmd("WinEnter", {
+      callback = function()
+        entered[vim.api.nvim_get_current_win()] = true
+      end,
+    })
+    local win = _G.open()
+    return {
+      win = win,
+      last = util.last_code_window() == top,
+      entered = entered[top] and entered[bottom] and bottom ~= top,
+    }
+  ]])
+  eq(got, { win = vim.NIL, last = true, entered = true })
+end
+
 T["a floating terminal"] = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
 
 T["a floating terminal"]["is hidden once and shown again once across the attempts"] = function()

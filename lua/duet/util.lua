@@ -175,6 +175,23 @@ function M.track_code_windows(group)
   record_code_window()
 end
 
+---What track_code_windows() recorded for the current tab, for restore_code_windows(): a
+---window entered for a while and left (a failed open) is then not the last code window.
+---@return { tab: integer, wins: integer[]|nil }
+function M.save_code_windows()
+  local tab = vim.api.nvim_get_current_tabpage()
+  local wins = code_history[tab]
+  return { tab = tab, wins = wins and vim.list_slice(wins) }
+end
+
+---Put back what save_code_windows() saved, for its tab.
+---@param saved { tab: integer, wins: integer[]|nil }
+function M.restore_code_windows(saved)
+  if vim.api.nvim_tabpage_is_valid(saved.tab) then
+    code_history[saved.tab] = saved.wins and vim.list_slice(saved.wins)
+  end
+end
+
 ---The current tab's last code window, as track_code_windows() recorded it: the most recent
 ---one that is still in the tab, does not float and shows code (is_code_window()). nil when
 ---none is.

@@ -746,11 +746,12 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     selection, unless {opts} gives a range (`range`, `line1`, `line2`).
     It knows nothing of sessions or agents.
     The code window: the current window when it shows code, else the
-    last window in the tab that showed code and still does (tracked once
-    a session has started, so a help or quickfix window entered on the way
-    to the terminal does not hide it), else the previous window, else the
-    first one in the tab that shows code. Files opened from the agent
-    (|duet-links|, `open_file`) go to the same window first.
+    most recent window in the tab that showed code and still does (tracked
+    once a session has started, so a help or quickfix window entered on
+    the way to the terminal does not hide it), else the previous window,
+    else the first one in the tab that shows code. Files opened from the
+    agent (|duet-links|, `open_file`) go to the same window first, unless
+    it can't take the file (see |duet-links|).
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -1395,12 +1396,12 @@ A directory opens in whatever handles directories (|netrw|, a file
 explorer plugin).
 
 Where the file opens: in the current window if it shows a file (as when
-|duet.links.open()| is called from one), else the last window in the tab that
-showed a file if it still does (the code window |duet.context.editor()| and
-`get_context` read, tracked once a session has started), else the previous
-window if it does, else the first window in the tab that does, never a
-floating one (such as a preview). A window is skipped, unless it already shows the file, when its
-buffer can't change: it sets 'winfixbuf', or
+|duet.links.open()| is called from one), else the most recent window in the
+tab that showed a file and still does (the code window |duet.context.editor()|
+and `get_context` read, tracked once a session has started), else the
+previous window if it does, else the first window in the tab that does, never
+a floating one (such as a preview). A window is skipped, unless it already
+shows the file, when its buffer can't change: it sets 'winfixbuf', or
 its buffer is modified and |:edit| would refuse to leave it (E37): the buffer
 is in no other window, and neither 'bufhidden' set to "hide", 'hidden' (when
 'bufhidden' is empty) nor 'autowriteall' lets it go. With 'confirm', the

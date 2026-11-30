@@ -16,6 +16,8 @@ local M = {}
 ---list in an open
 ---@field sizes { win: integer, width: integer, height: integer }[] the size of each window
 ---that is not a float, in the tab's order, put back after a failed split
+---@field code_windows table the tab's recorded code windows (util.save_code_windows()): an
+---attempt enters its window, which must not stay the last code window
 ---@field rolled_back boolean whether rollback() ran
 local Txn = {}
 Txn.__index = Txn
@@ -123,6 +125,7 @@ function Txn.new(abs)
     wins = wins,
     bufs = bufs,
     sizes = split_sizes(),
+    code_windows = require("duet.util").save_code_windows(),
     rolled_back = false,
   }, Txn)
 end
@@ -259,6 +262,9 @@ function Txn:rollback(opts)
   if vim.api.nvim_win_is_valid(cur) then
     pcall(vim.api.nvim_set_current_win, cur)
   end
+  -- The window the attempt entered is not where the user was: get_context and the next
+  -- open go on with the last code window from before.
+  util.restore_code_windows(self.code_windows)
   -- After entering `cur`, which Neovim may enlarge ('winwidth'), and only after a split:
   -- an attempt in a code window makes or closes no window, and a resize an autocommand
   -- made then (a focus plugin's) is kept.
