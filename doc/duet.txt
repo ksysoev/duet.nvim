@@ -1892,8 +1892,13 @@ the broker's tools and prompts over the editor's socket. Its environment:
                     request's `session_id`).
   `DUET_LOG_LEVEL`  the log level (|duet-log|); the bridge logs to the same
                     file as the editor, tagged `bridge:<pid>`.
-Without `NVIM` or `DUET_SESSION`, or when it cannot connect, it says why on
-stderr and exits 1. Its stdout carries the protocol only.
+  `DUET_RPC_TIMEOUT_MS`  how long the editor gets to answer each call of the
+                    bridge, in ms (default 5000; 4 times as long to
+                    connect). duet does not set it: it is for tests and
+                    debugging.
+Without `NVIM` or `DUET_SESSION`, or when it cannot connect (or the editor
+does not answer in time), it says why on stderr and exits 1. Its stdout
+carries the protocol only.
 
 A tool call is submitted to the broker (|duet.broker.submit()|) and polled
 until it is settled, first after 25 ms and then less often, up to every
@@ -1906,8 +1911,12 @@ message; an unknown tool as a JSON-RPC error.
 When the agent closes the bridge's stdin, the bridge exits 0, and the broker
 cancels its pending requests ("bridge gone"). When the editor goes away
 (checked every 200 ms), each call in flight gets the error result "duet: the
-editor is gone", and the bridge exits 1. While the editor is busy, e.g. at a
-prompt, the bridge waits for it.
+editor is gone", and the bridge exits 1. When the editor does not answer a
+call of the bridge in time (`DUET_RPC_TIMEOUT_MS`), e.g. it is stopped or
+stuck in a long blocking command, the tool call gets the error result "duet:
+the editor is not responding" instead of hanging; a pending request whose
+poll timed out is withdrawn once the editor answers again. The bridge goes on
+serving later calls.
 
 ==============================================================================
 15. REVIEW                                                       *duet-review*
