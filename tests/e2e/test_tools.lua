@@ -8,6 +8,7 @@
 -- needs the real CLI: see "Manual E2E" in the PR.
 
 local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
 local e = dofile("tests/e2e/helpers.lua")
 local eq = MiniTest.expect.equality
 
@@ -79,6 +80,38 @@ T["get_context returns the selection made before :Duet focused the terminal"] = 
   -- The user stays in the agent's terminal.
   eq(e.where(child).terminal, true)
   e.wait_for_mode(child, "t")
+end
+
+-- Issue #188
+T["get_context on a buffer with invalid UTF-8 returns valid JSON"] = function()
+  -- A file opened as binary keeps its bytes (else Neovim reads it as latin1): \xe9 (é in
+  -- latin1), \xff and a truncated 3-byte sequence.
+  e.write_file(child, "latin1.txt", { "caf\233", "a\255b", "c\226\130", "ok ❯" })
+  e.cmd(child, "edit ++bin latin1.txt")
+  e.type(child, "1G", "V", "3j", "<Esc>")
+  local bridge = open_and_connect()
+
+  bridge:request(1, "tools/call", { name = "get_context", arguments = { include = { "selection" } } })
+  bridge:wait_response(1)
+  local line
+  for i, msg in ipairs(bridge.messages) do
+    if msg.id == 1 then
+      line = bridge.lines[i]
+    end
+  end
+  eq(h.is_utf8(line), true)
+  local fffd = "\239\191\189"
+  eq(
+    vim.json.decode(line).result.content[1].text,
+    table.concat({
+      "selection:\nlatin1.txt:L1-L4\n```text",
+      "caf" .. fffd,
+      "a" .. fffd .. "b",
+      "c" .. fffd,
+      "ok ❯",
+      "```",
+    }, "\n")
+  )
 end
 
 -- Criteria 1, 4 and 5

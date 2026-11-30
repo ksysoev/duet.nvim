@@ -345,4 +345,26 @@ function H.click(child, needle, key, offset, rest)
   vim.uv.sleep(50)
 end
 
+-- The well-formed UTF-8 sequences of more than one byte (RFC 3629, table 3-7 of Unicode).
+local UTF8_SEQUENCES = {
+  "[\194-\223][\128-\191]",
+  "\224[\160-\191][\128-\191]",
+  "[\225-\236\238\239][\128-\191][\128-\191]",
+  "\237[\128-\159][\128-\191]",
+  "\240[\144-\191][\128-\191][\128-\191]",
+  "[\241-\243][\128-\191][\128-\191][\128-\191]",
+  "\244[\128-\143][\128-\191][\128-\191]",
+}
+
+---Whether `s` is valid UTF-8, checked apart from `bridge/protocol.lua`'s `to_utf8`: with every
+---well-formed sequence replaced by an ASCII byte (so no two bytes join), no byte above 0x7F is left.
+---@param s string
+---@return boolean
+function H.is_utf8(s)
+  for _, pattern in ipairs(UTF8_SEQUENCES) do
+    s = s:gsub(pattern, "x")
+  end
+  return s:find("[\128-\255]") == nil
+end
+
 return H

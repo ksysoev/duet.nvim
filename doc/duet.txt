@@ -1072,6 +1072,10 @@ them when it points you at code, when you say "this" or "the
 selection", or for longer content to read. More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 
+Every message the bridge sends is valid UTF-8: invalid bytes in a result,
+such as those of a binary or `++bin` buffer that `get_context` reads,
+reach the agent as U+FFFD (�).
+
                                          *duet.launch.register_system_prompt()*
 require("duet.launch").register_system_prompt({name}, {text})
     Add a part to the built-in system prompt, or replace the part named
