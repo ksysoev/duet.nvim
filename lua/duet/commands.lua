@@ -243,4 +243,14 @@ M.register("diff", {
   end,
 })
 
+M.register("review", {
+  desc = "Review changes and send the annotations to the agent (q submits)",
+  impl = function(args)
+    return require("duet.review.session").cmd_review(args)
+  end,
+  complete = function(arglead, args)
+    return require("duet.review.args").complete(arglead, args)
+  end,
+})
+
 return M

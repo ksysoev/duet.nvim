@@ -684,6 +684,78 @@ T["default base"]["either side of a range, and as against"] = function()
   eq({ against.base, against.against, against.new.rev }, { "v1", "main", vim.trim(git(root, "rev-parse", "main")) })
 end
 
+T["repo_state()"] = MiniTest.new_set()
+
+---The state of the repository at `cwd`, and the smart default of :Duet review for it.
+local function state_of(cwd)
+  local state, err = wait(function(cb)
+    source().repo_state(cwd, cb)
+  end)
+  eq(err, nil)
+  return state, { require("duet.review.args").smart_default(state) }
+end
+
+T["repo_state()"]["each state of a fixture repository and the smart default for it"] = function()
+  -- main with two commits, clean.
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  write(root, "a.txt", "A\n")
+  commit(root, "change")
+  local state, pick = state_of(root)
+  eq(state, { root = root, branch = "main", default = "main", dirty = false, has_parent = true })
+  eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
+
+  -- main, dirty: a staged change counts, as an unstaged one does; an untracked file does not.
+  write(root, "new.txt", "untracked\n")
+  eq(state_of(root).dirty, false)
+  write(root, "a.txt", "AA\n")
+  state, pick = state_of(root)
+  eq({ state.dirty, pick }, { true, { { fields = {} } } })
+  git(root, "add", "a.txt")
+  eq(state_of(root).dirty, true)
+  git(root, "reset", "-q", "--hard")
+
+  -- feature, clean, from a subdirectory.
+  git(root, "checkout", "-q", "-b", "feature")
+  write(root, "sub/b.txt", "b\n")
+  commit(root, "feature")
+  state, pick = state_of(root .. "/sub")
+  eq(state, { root = root, branch = "feature", default = "main", dirty = false, has_parent = true })
+  eq(pick, { { fields = { base = "main...HEAD" } } })
+
+  -- feature, dirty: ask.
+  write(root, "a.txt", "dirty\n")
+  state, pick = state_of(root)
+  eq(state.dirty, true)
+  eq(pick, {
+    {
+      ask = {
+        { label = "Uncommitted changes", fields = {} },
+        { label = "Branch vs main", fields = { base = "main...HEAD" } },
+      },
+    },
+  })
+
+  -- detached HEAD: no branch.
+  git(root, "checkout", "-q", "--detach", "HEAD")
+  eq(state_of(root).branch, nil)
+end
+
+T["repo_state()"]["a root commit has no parent; no repository is an error"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  local state, pick = state_of(root)
+  eq({ state.branch, state.dirty, state.has_parent }, { "main", false, false })
+  eq(pick, { nil, "review: HEAD has no parent commit: give a base" })
+
+  local plain = vim.fn.tempname()
+  vim.fn.mkdir(plain, "p")
+  eq(
+    { wait(function(cb)
+      source().repo_state(plain, cb)
+    end) },
+    { nil, "source: not a git repository: " .. plain }
+  )
+end
+
 T["describe()"] = MiniTest.new_set()
 
 T["describe()"]["parses the commits with log.showSignature set"] = function()

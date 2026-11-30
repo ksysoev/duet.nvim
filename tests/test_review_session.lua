@@ -1,0 +1,238 @@
+-- Integration tests of the review session (issue #20), duet.review.session, in a child Neovim
+-- on a fixture repository: what submit, flush and discard do with the annotations and the
+-- view, an on_submit that fails, the status line, and the send of :Duet review failing at
+-- once or later. The keys and the prompt the agent gets are in tests/e2e/test_review_session.lua.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+---@param root string
+---@param path string
+---@param content string
+local function write(root, path, content)
+  local f = assert(io.open(vim.fs.joinpath(root, path), "wb"))
+  f:write(content)
+  f:close()
+end
+
+local function git(root, ...)
+  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, root)
+end
+
+local function commit(root, message)
+  git(root, "add", "-A")
+  git(root, "commit", "-q", "-m", message)
+end
+
+-- Commit 1: mod.lua (a b c). Commit 2 (HEAD): b becomes B, add.txt comes.
+local function fixture()
+  local root = h.tmp_git_repo()
+  git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+  write(root, "mod.lua", "a\nb\nc\n")
+  commit(root, "initial")
+  write(root, "mod.lua", "a\nB\nc\n")
+  write(root, "add.txt", "new\n")
+  commit(root, "change")
+  return root
+end
+
+-- In the child: `_G.open(opts)` opens a session of `HEAD~1 HEAD` in `_G.s` (on_submit records
+-- its calls in `_G.calls` and returns `_G.answer`), waits for its first file and adds an
+-- annotation on line 2 of mod.lua.
+local PRELUDE = [[
+  local root = ...
+  vim.cmd.cd(root)
+  _G.session = require("duet.review.session")
+  _G.calls, _G.answer = {}, { true }
+  local source = require("duet.review.source")
+  _G.open = function(opts)
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    _G.s = assert(_G.session.ReviewSession.new(vim.tbl_extend("force", {
+      source = src,
+      spec = spec,
+      on_submit = function(text, annotations, info)
+        table.insert(_G.calls, { text = text, n = #annotations, final = info.final })
+        return unpack(_G.answer)
+      end,
+    }, opts or {})))
+    assert(_G.wait(function()
+      return _G.s.view.shown ~= nil
+    end), "no file shown")
+    _G.s.view.store:clear()
+    assert(_G.s.view.store:add({ file = "mod.lua", side = "+", start_line = 2, text = "rename" }))
+    _G.s.view:render()
+  end
+  _G.state = function()
+    return {
+      open = require("duet.review.ui").current() ~= nil,
+      closed = _G.s.closed,
+      count = _G.s.view.store:count(),
+      tabs = #vim.api.nvim_list_tabpages(),
+    }
+  end
+]]
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua(PRELUDE, { fixture() })
+    end,
+    post_case = function()
+      child.stop()
+    end,
+  },
+})
+
+T["submit"] = MiniTest.new_set()
+
+T["submit"]["hands the revdiff text over, clears the store and closes"] = function()
+  child.lua("_G.open()")
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.calls"), { { text = "## mod.lua:2 (+)\nrename\n", n = 1, final = true } })
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
+  -- A closed session ignores further calls.
+  child.lua("_G.s:submit(); _G.s:flush(); _G.s:discard()")
+  eq(#child.lua_get("_G.calls"), 1)
+end
+
+T["submit"]["an on_submit that fails keeps the view and the annotations"] = function()
+  child.lua("_G.open()")
+  child.lua([[_G.answer = { nil, "review: the agent is gone" }]])
+  child.lua("_G.s:submit()")
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+  eq(child.lua_get("_G.notes[#_G.notes]"), { msg = "[duet] review: the agent is gone", level = vim.log.levels.ERROR })
+  -- One that throws, too.
+  child.lua([[_G.answer = nil]])
+  child.lua("_G.s:flush()")
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+  eq(child.lua_get("_G.notes[#_G.notes].level"), vim.log.levels.ERROR)
+end
+
+T["flush"] = MiniTest.new_set()
+
+T["flush"]["hands them over, clears them and keeps the view open"] = function()
+  child.lua("_G.open()")
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.s.view.panel_buf, 3, 4, false)[1]"), "   M +1 -1 mod.lua  [1]")
+  child.lua("_G.s:flush()")
+  eq(child.lua_get("_G.calls"), { { text = "## mod.lua:2 (+)\nrename\n", n = 1, final = false } })
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 0, tabs = 2 })
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.s.view.panel_buf, 3, 4, false)[1]"), "   M +1 -1 mod.lua")
+end
+
+T["discard"] = MiniTest.new_set()
+
+T["discard"]["without annotations closes at once"] = function()
+  child.lua("_G.open({ on_discard = function() _G.discarded = true end })")
+  child.lua("_G.s.view.store:clear()")
+  child.lua("vim.ui.select = function() error('asked') end")
+  child.lua("_G.s:discard()")
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
+  eq(child.lua_get("_G.discarded"), true)
+  eq(child.lua_get("_G.calls"), {})
+end
+
+T["discard"]["with annotations asks; keep reviewing keeps them, Discard clears them"] = function()
+  child.lua("_G.open({ on_discard = function() _G.discarded = true end })")
+  child.lua([[
+    vim.ui.select = function(items, opts, cb)
+      _G.asked = { items = items, prompt = opts.prompt }
+      cb(_G.choice)
+    end
+  ]])
+  child.lua("_G.choice = 'Keep reviewing'; _G.s:discard()")
+  eq(child.lua_get("_G.asked"), { items = { "Discard", "Keep reviewing" }, prompt = "Discard 1 annotation?" })
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+  child.lua("_G.choice = nil; _G.s:discard()")
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+  child.lua("_G.choice = 'Discard'; _G.s:discard()")
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
+  eq(child.lua_get("_G.discarded"), true)
+  eq(child.lua_get("_G.calls"), {})
+end
+
+T["new()"] = MiniTest.new_set()
+
+T["new()"]["a document is not supported yet"] = function()
+  eq(
+    child.lua([[return { _G.session.ReviewSession.new({ document = {}, on_submit = function() end }) }]]),
+    { vim.NIL, "review: document review is not supported yet" }
+  )
+end
+
+T["new()"][":Duet diff keeps q as close: its view has no session"] = function()
+  child.lua("_G.open()")
+  eq(child.lua("return _G.session.current() == _G.s"), true)
+  child.lua("vim.cmd('Duet diff HEAD~1 HEAD')")
+  child.lua("_G.wait(function() return require('duet.review.ui').current() ~= _G.s.view end)")
+  eq(child.lua("return _G.session.current()"), vim.NIL)
+  eq(child.lua("return vim.fn.maparg('q', 'n', false, true).desc"), "duet: close the review")
+end
+
+T["statusline()"] = MiniTest.new_set()
+
+T["statusline()"]["the label, the file of how many and the annotations; empty outside a review"] = function()
+  eq(child.lua("return _G.session.statusline()"), "")
+  child.lua("_G.open()")
+  child.lua("_G.wait(function() return _G.s.view:status().label ~= 'loading…' end)")
+  -- The first file, add.txt, is shown.
+  eq(child.lua("return _G.session.statusline()"), "HEAD~1..HEAD (1 commit)  1/2  1 annotation")
+  child.lua("_G.s.view.store:add({ file = 'add.txt', file_level = true, text = '100%' })")
+  eq(child.lua("return _G.session.statusline()"), "HEAD~1..HEAD (1 commit)  1/2  2 annotations")
+  child.lua("vim.cmd.tabprevious()")
+  eq(child.lua("return _G.session.statusline()"), "")
+end
+
+T[":Duet review"] = MiniTest.new_set()
+
+-- `:Duet review HEAD~1 HEAD` with duet.send replaced by `send(text, opts)` in the child, then
+-- an annotation added.
+local function review_with(send)
+  child.lua(([[
+    require("duet").send = %s
+    vim.cmd("Duet review HEAD~1 HEAD")
+    assert(_G.wait(function()
+      local s = _G.session.current()
+      return s and s.view.shown ~= nil
+    end))
+    _G.s = _G.session.current()
+    _G.store = _G.s.view.store
+    _G.store:add({ file = "mod.lua", side = "+", start_line = 2, text = "rename" })
+  ]]):format(send))
+end
+
+T[":Duet review"]["a send that fails at once keeps the view and the annotations"] = function()
+  review_with([[function() return nil, "send: no agent" end]])
+  child.lua("_G.s:submit()")
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] send: no agent")
+end
+
+T[":Duet review"]["a send that fails later puts the annotations back"] = function()
+  review_with([[function(text, opts)
+    _G.sent = text
+    vim.schedule(function() opts.on_done("send: the agent exited") end)
+    return true
+  end]])
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.s.closed"), true)
+  child.lua("_G.wait(function() return _G.store:count() > 0 end)")
+  eq(
+    child.lua_get("vim.tbl_map(function(a) return { a.file, a.side, a.start_line, a.text } end, _G.store:list())"),
+    { { "mod.lua", "+", 2, "rename" } }
+  )
+  eq(vim.startswith(child.lua_get("_G.sent"), "Please address these review comments."), true)
+  eq(
+    child.lua_get("_G.notes[#_G.notes].msg"),
+    "[duet] review: sending the annotations failed: send: the agent exited; they are back in the review"
+      .. " (:Duet review opens it again)"
+  )
+end
+
+return T

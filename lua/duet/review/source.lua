@@ -923,6 +923,56 @@ function Source:describe(cb)
   end, cb)
 end
 
+---@class duet.review.RepoState
+---@field root string repository root
+---@field branch? string the current branch, nil when HEAD is detached
+---@field default? string the default branch (see `"default"`), nil when there is none
+---@field dirty boolean tracked files have changes, staged or not (untracked files do not count)
+---@field has_parent boolean HEAD has a parent commit
+
+---The state of the repository at `cwd` that the smart default of |:Duet-review| reads (see
+---duet.review.args.smart_default()); `cb(state)` or `cb(nil, err)`, on the main loop.
+---@param cwd string
+---@param cb fun(state: duet.review.RepoState|nil, err: string|nil)
+function M.repo_state(cwd, cb)
+  async(function()
+    local not_repo = "source: not a git repository: " .. cwd
+    if vim.fn.isdirectory(cwd) ~= 1 then
+      return nil, not_repo
+    end
+    local top, err = run_git(cwd, { "rev-parse", "--show-toplevel" })
+    if not top then
+      return nil, err:find("not a git repository", 1, true) and not_repo or err
+    end
+    local root = strip_newline(top)
+    if root == "" then
+      return nil, not_repo
+    end
+    local branch, branch_err, code = run_git(root, { "symbolic-ref", "--quiet", "--short", "HEAD" })
+    if not branch and code ~= 1 then
+      return nil, branch_err
+    end
+    local status, status_err = run_git(root, { "status", "--porcelain", "--untracked-files=no" })
+    if not status then
+      return nil, status_err
+    end
+    local parent, parent_err, parent_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD~1^{commit}" })
+    if not parent and parent_code ~= 1 then
+      -- An unborn HEAD fails with 128 too: it has no parent either.
+      require("duet.log").debug("review: no parent of HEAD: %s", parent_err)
+    end
+    -- No default branch is not an error here: the smart default does without.
+    local default = default_branch(root)
+    return {
+      root = root,
+      branch = branch and vim.trim(branch) ~= "" and vim.trim(branch) or nil,
+      default = default,
+      dirty = vim.trim(status) ~= "",
+      has_parent = parent ~= nil,
+    }
+  end, cb)
+end
+
 ---Wait for an asynchronous call (tests only): `start(cb)` is called with a callback, and the
 ---values it gets are returned, or nil and `"source: timed out after N ms"`.
 ---@param start fun(cb: fun(...))

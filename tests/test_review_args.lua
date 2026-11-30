@@ -48,6 +48,60 @@ T["parse errors"]["%s"] = function(_, words, want)
   eq({ args.parse(words) }, { nil, want })
 end
 
+T["parse errors"]["name :Duet review's errors"] = function()
+  eq({ args.parse({ "--foo" }, "review") }, { nil, "review: unknown flag '--foo'" })
+end
+
+local BRANCH = { base = "main...HEAD" }
+local ASK = {
+  ask = {
+    { label = "Uncommitted changes", fields = {} },
+    { label = "Branch vs main", fields = BRANCH },
+  },
+}
+
+T["smart_default"] = MiniTest.new_set({
+  parametrize = {
+    { "main, dirty: the uncommitted changes", { branch = "main", default = "main", dirty = true }, { fields = {} } },
+    {
+      "main, clean: the last commit",
+      { branch = "main", default = "main", dirty = false, has_parent = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
+    {
+      "master without a default branch, clean",
+      { branch = "master", dirty = false, has_parent = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
+    {
+      "origin/HEAD's branch is the default one",
+      { branch = "trunk", default = "trunk", dirty = true },
+      { fields = {} },
+    },
+    { "feature, clean: the branch", { branch = "feature", default = "main", dirty = false }, { fields = BRANCH } },
+    { "detached, clean: the branch", { default = "main", dirty = false }, { fields = BRANCH } },
+    { "feature, dirty: ask", { branch = "feature", default = "main", dirty = true }, ASK },
+    {
+      "feature without a default branch: resolve() says why",
+      { branch = "feature", dirty = false },
+      { fields = { base = "default...HEAD" } },
+    },
+  },
+})
+
+T["smart_default"]["%s"] = function(_, state, want)
+  eq({ args.smart_default(state) }, { want })
+end
+
+T["smart_default error"] = MiniTest.new_set()
+
+T["smart_default error"]["main, clean, a root commit"] = function()
+  eq(
+    { args.smart_default({ branch = "main", default = "main", dirty = false, has_parent = false }) },
+    { nil, "review: HEAD has no parent commit: give a base" }
+  )
+end
+
 T["complete"] = MiniTest.new_set({
   parametrize = {
     { "every flag", "", { "--staged", "--untracked", "--only=", "--include=", "--exclude=" } },

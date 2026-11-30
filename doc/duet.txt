@@ -102,6 +102,7 @@ Defaults: >lua
       review = {
         worktree_buffer = true,
         annotation_sign = "»",
+        header = "Please address these review comments. Line refs: (+) new file, (-) old file.",
       },
     }
 <
@@ -429,6 +430,13 @@ review ~
         `string` (default: `"»"`)
         The sign on the lines of an annotation (|duet-review-annotations|),
         1 or 2 cells wide. Read each time the annotations are drawn.
+                                                   *duet-config-review-header*
+    header ~
+        `string` (default: `"Please address these review comments. Line`
+        `refs: (+) new file, (-) old file."`)
+        The first lines of the prompt |:Duet-review| sends: then a blank
+        line and the annotations in revdiff's format. `""`: the annotations
+        only. Read each time a review is submitted.
 
 ==============================================================================
 4. COMMANDS                                               *duet-commands* *:Duet*
@@ -566,6 +574,25 @@ review ~
         :Duet diff
         :Duet diff main...HEAD
         :Duet diff HEAD~3 HEAD --exclude=vendor
+<
+                                                                *:Duet-review*
+:Duet review [{base}] [{against}] [--staged] [--untracked] [{paths}]
+    Review changes as |:Duet-diff| does, then send your annotations to the
+    agent (|duet-review-session|): `q` sends them and closes the review,
+    `Q` throws them away, `O` sends them and keeps the review open. The
+    arguments are those of |:Duet-diff|. Without a ref or `--staged`, the
+    scope depends on the repository:
+      on the default branch (origin/HEAD, `main` or `master`):
+        with uncommitted changes, those (HEAD vs the worktree);
+        else the last commit (`HEAD~1 HEAD`; a root commit is an error).
+      on another branch, or a detached HEAD:
+        the branch against the default one (`<default>...HEAD`);
+        with uncommitted changes, you choose one of the two with
+        |vim.ui.select()| (cancel: nothing opens).
+    Uncommitted means changes to tracked files, staged or not. <Tab>
+    completes the flags. >vim
+        :Duet review
+        :Duet review main...HEAD --exclude=vendor
 <
 ==============================================================================
 5. HEALTH                                                        *duet-health*
@@ -1846,7 +1873,8 @@ prompt, the bridge waits for it.
 ==============================================================================
 15. REVIEW                                                       *duet-review*
 
-|:Duet-diff| opens a review in a new tab: the file panel on the left and the
+|:Duet-diff| (and |:Duet-review|, which sends your annotations to the agent:
+see |duet-review-session|) opens a review in a new tab: the file panel on the left and the
 diff of one file on the right, its old version left of its new one, in
 Neovim's |diff-mode|. The focus starts in the panel. The files and their
 contents are read in the background, so a large diff does not block the
@@ -1913,7 +1941,10 @@ In the panel and the scratch diff buffers:
   @               list the annotations and go to the one chosen.
   ?               show these keys.
   q               close the review and its tab (in the last tab, an empty
-                  buffer is left).
+                  buffer is left). In a |:Duet-review|: submit (see
+                  |duet-review-session|).
+  Q O             in a |:Duet-review| only: discard, send now (see
+                  |duet-review-session|).
 In the scratch diff buffers, `a`, `d` and `e` are the review's keys, not
 Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
 |:diffget| instead. In Visual mode in the scratch diff buffers and the panel,
@@ -2003,8 +2034,44 @@ needed, and wrap around. `@` lists them all with |vim.ui.select()|.
 The annotations of a review are saved under
 `stdpath("state")/duet/reviews/`, one file per project and diff (the refs as
 given and the flags), soon after each change and when the review closes, so
-opening the same review again shows them.
+opening the same review again shows them. |:Duet-diff| and |:Duet-review|
+of the same diff share them.
 
+Sending a review ~
+                                                         *duet-review-session*
+In a review opened with |:Duet-review|, three keys of the panel and the
+scratch diff buffers end it (`?` lists them):
+  q               submit: send the annotations to the agent (starting it
+                  when none runs) and close the review. The prompt is
+                  |duet-config-review-header|, a blank line, then the
+                  annotations in revdiff's format, e.g. >
+                      Please address these review comments. ...
+
+                      ## lua/a.lua:12 (+)
+                      rename this
+<                 Without annotations, nothing is sent and the review
+                  closes. When the send fails at once, the review stays
+                  open with its annotations; when it fails later, the
+                  annotations are put back into the review's store, so
+                  |:Duet-review| of the same diff shows them again.
+  Q               discard: throw the annotations away and close the review;
+                  with annotations, you confirm with |vim.ui.select()|
+                  first ("Keep reviewing" keeps everything).
+  O               send the annotations now and keep reviewing: they are
+                  cleared from the review, so the next `O` or `q` sends
+                  only the new ones.
+Once sent or discarded, the annotations are removed from the store.
+
+Status line ~
+                                                      *duet-review-statusline*
+require("duet.review.session").statusline()
+    A component for 'statusline' or 'winbar' in a review's tab (of
+    |:Duet-diff| or |:Duet-review|): the review's label, the current file
+    of how many and the number of annotations, e.g.
+    `main...HEAD (2 commits)  2/5  3 annotations`; `""` outside a review.
+    `%` is escaped. It loads nothing while no review was opened. >lua
+        vim.o.statusline = "%{%v:lua.require'duet.review.session'.statusline()%} %=%l:%c"
+<
 Renderers ~
                                                               *duet.Renderer*
 The diff is drawn by a renderer, the native one by default. Annotations do
@@ -2030,7 +2097,10 @@ require("duet.review.ui").open({source}, {opts})
     (`require("duet.review.source").resolve()`), in a new tab. {opts}:
     `renderer`, a function that makes the renderer from
     `{ win, on_buffer, on_release }`; `spec`, the spec {source} came from,
-    which `R` resolves again. Returns the view, or `nil` and an error.
+    which `R` resolves again; `keys`, more Normal-mode keys
+    `{ lhs, desc, run(view) }` mapped over the view's own ones (`?` lists
+    them); `on_teardown(view)`, called once when the review ends. Returns
+    the view, or `nil` and an error.
     `require("duet.review.ui").current()` is the view of the current tab.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

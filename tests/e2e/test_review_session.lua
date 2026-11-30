@@ -1,0 +1,296 @@
+-- Acceptance tests of `:Duet review` (issue #20), the way a user reviews a change and sends
+-- the annotations to the agent: `:Duet review` in a git project, the review's keys (`a` and
+-- the annotation's input, then `q`, `Q` or `O`), and the prompt the agent takes in. The agent
+-- is the Claude-like fake, which records each prompt it takes in as a whole (`e.prompts`).
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
+
+local function git(child, ...)
+  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, child.project)
+end
+
+local function commit(child, message)
+  git(child, "add", "-A")
+  git(child, "commit", "-q", "-m", message)
+end
+
+-- The project, on main: commit 1 has mod.lua (a b c d e g) and work.lua (x y z); commit 2
+-- (HEAD) changes b to B and adds f in mod.lua and adds add.txt. The worktree is clean.
+local function project(child)
+  git(child, "init", "-q")
+  git(child, "symbolic-ref", "HEAD", "refs/heads/main")
+  git(child, "config", "user.name", "duet-test")
+  git(child, "config", "user.email", "duet-test@example.invalid")
+  e.write_file(child, "mod.lua", { "a", "b", "c", "d", "e", "g" })
+  e.write_file(child, "work.lua", { "x", "y", "z" })
+  commit(child, "initial")
+  e.write_file(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g" })
+  e.write_file(child, "add.txt", { "new" })
+  commit(child, "change")
+end
+
+-- The child of the case running: each set's hook sets it.
+local child
+
+---Make a set whose cases start in the project, with `config` given to setup().
+---@param config? table
+local function new_set(config)
+  local set, own
+  set, own = e.new_set({
+    claude = true,
+    config = config,
+    hooks = {
+      pre_case = function()
+        child = own
+        project(own)
+      end,
+    },
+  })
+  return set
+end
+
+local T = MiniTest.new_set()
+
+---What the current review shows: `{ file, window }`, nil without a review.
+---@return table|nil
+local function where()
+  local w = child.lua([[
+    local view = require("duet.review.ui").current()
+    if not view then
+      return vim.NIL
+    end
+    local win = vim.api.nvim_get_current_win()
+    local wins = view.renderer:windows()
+    local kind = win == wins.old and "old" or win == wins.new and "new" or win == view:panel_window() and "panel"
+      or "?"
+    return { view.shown or vim.NIL, kind }
+  ]])
+  return w ~= vim.NIL and w or nil
+end
+
+---Wait until a review shows a file.
+local function wait_review()
+  if not h.wait(function()
+    local w = where()
+    return w ~= nil and w[1] ~= vim.NIL
+  end, e.TIMEOUT) then
+    error("no review shows a file", 2)
+  end
+end
+
+---`:Duet review <args>` and show `path` in the new window.
+---@param args string
+---@param path string
+local function open(args, path)
+  e.cmd(child, "Duet review " .. args)
+  wait_review()
+  e.search(child, path)
+  e.type(child, "<CR>")
+  if
+    not h.wait(function()
+      local w = where()
+      return w ~= nil and w[1] == path and w[2] == "new"
+    end, e.TIMEOUT)
+  then
+    error(("the review does not show %s: %s"):format(path, vim.inspect(where())), 2)
+  end
+end
+
+---Annotate line `line` of the window with the cursor: `a`, the text, <C-s>.
+---@param line integer
+---@param text string
+local function annotate(line, text)
+  e.type(child, line .. "G", "a", text, "<C-s>")
+end
+
+---The annotations of the current review's store: `{ file, side, start, text }`.
+---@return table[]
+local function annotations()
+  return child.lua([[
+    return vim.tbl_map(function(a)
+      return { a.file, a.side or "file", a.start_line or false, a.text }
+    end, require("duet.review.ui").current().store:list())
+  ]])
+end
+
+---The panel's lines.
+---@return string[]
+local function panel()
+  return child.lua([[
+    local win = require("duet.review.ui").current():panel_window()
+    return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+  ]])
+end
+
+---Whether a notification has `msg` in it.
+---@param msg string
+---@return boolean
+local function notified(msg)
+  for _, note in ipairs(e.notes(child)) do
+    if note.msg:find(msg, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+---Wait until the review of the current tab is gone.
+local function wait_closed()
+  if not h.wait(function()
+    return where() == nil
+  end, e.TIMEOUT) then
+    error("the review is still open", 2)
+  end
+end
+
+-- The two annotations of mod.lua the cases add, in revdiff's format.
+local TWO = "## mod.lua:2 (+)\nrename B\n\n## mod.lua:6 (+)\nwhy f?\n"
+
+local main = new_set()
+T["review"] = main
+
+-- Criteria 1 and 5 -----------------------------------------------------------------------
+
+main["q sends the header and the annotations in revdiff format, starting the agent, and closes"] = function()
+  eq(e.session(child), nil)
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(6, "why f?")
+  annotate(2, "rename B")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
+  wait_closed()
+  eq(#child.api.nvim_list_tabpages(), 1)
+  eq(e.session(child) ~= nil, true)
+  -- Sent: the next review of the same diff starts without them.
+  open("HEAD~1 HEAD", "mod.lua")
+  eq(annotations(), {})
+end
+
+-- Criterion 2 ------------------------------------------------------------------------------
+
+main["Q with annotations asks: Keep reviewing keeps them, Discard closes and sends nothing"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "rename B")
+  -- The default vim.ui.select asks with a numbered list.
+  e.type(child, "Q")
+  e.wait_for_screen(child, "Discard 1 annotation?")
+  e.type(child, "2<CR>")
+  eq(where() ~= nil, true)
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
+  e.type(child, "Q")
+  e.wait_for_screen(child, "Discard 1 annotation?")
+  e.type(child, "1<CR>")
+  wait_closed()
+  eq(e.session(child), nil)
+  open("HEAD~1 HEAD", "mod.lua")
+  eq(annotations(), {})
+end
+
+main["O sends the annotations now, keeps the review open and clears them"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "rename B")
+  annotate(6, "why f?")
+  eq(panel()[4], ">  M +2 -1 mod.lua  [2]")
+  e.type(child, "O")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
+  eq(where(), { "mod.lua", "new" })
+  eq(annotations(), {})
+  eq(panel()[4], ">  M +2 -1 mod.lua")
+  -- Only what is new goes next time; with nothing new, nothing is sent.
+  annotate(7, "and g")
+  e.type(child, "O")
+  eq(e.wait_for_prompts(child, 2)[2], HEADER .. "\n\n## mod.lua:7 ( )\nand g\n")
+  e.type(child, "O")
+  eq(
+    h.wait(function()
+      return notified("review: no annotations, nothing sent")
+    end),
+    true
+  )
+  eq(#e.prompts(child), 2)
+  eq(where(), { "mod.lua", "new" })
+end
+
+-- Inferred criteria ------------------------------------------------------------------------
+
+main["q without annotations sends nothing, says so and closes"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "q")
+  wait_closed()
+  eq(notified("review: no annotations, nothing sent"), true)
+  eq(e.session(child), nil)
+  eq(e.prompts(child), {})
+end
+
+main[":Duet diff keeps q as close: nothing is sent and the annotations stay"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_review()
+  e.search(child, "mod.lua")
+  e.type(child, "<CR>")
+  h.wait(function()
+    local w = where()
+    return w ~= nil and w[1] == "mod.lua" and w[2] == "new"
+  end)
+  annotate(2, "rename B")
+  e.type(child, "q")
+  wait_closed()
+  eq(e.session(child), nil)
+  open("HEAD~1 HEAD", "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
+end
+
+main["? lists q, Q and O in a review"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "?")
+  eq(notified("  q              submit the annotations and close the review\n"), true)
+  eq(notified("  Q              discard the annotations and close the review\n"), true)
+  eq(notified("  O              submit the annotations now and keep reviewing\n"), true)
+  eq(notified("  q              close the review"), false)
+end
+
+-- Criterion 3, through the command: the smart default --------------------------------------
+
+main["on main and clean, :Duet review shows the last commit"] = function()
+  e.cmd(child, "Duet review")
+  wait_review()
+  h.wait(function()
+    return vim.startswith(panel()[1], "HEAD~1..HEAD")
+  end)
+  eq(panel()[1], "HEAD~1..HEAD (1 commit)")
+end
+
+main["on a feature branch with uncommitted changes, :Duet review asks for the scope"] = function()
+  git(child, "checkout", "-q", "-b", "feature")
+  e.write_file(child, "work.lua", { "x", "Y", "z" })
+  commit(child, "feature")
+  e.write_file(child, "mod.lua", { "a", "B", "c" })
+  e.cmd(child, "Duet review")
+  e.wait_for_screen(child, "Review what?")
+  e.wait_for_screen(child, "2: Branch vs main")
+  e.type(child, "2<CR>")
+  wait_review()
+  h.wait(function()
+    return vim.startswith(panel()[1], "main...HEAD")
+  end)
+  eq(panel()[1], "main...HEAD (1 commit)")
+  eq(where()[1], "work.lua")
+end
+
+-- The header -------------------------------------------------------------------------------
+
+local custom = new_set({ review = { header = "" } })
+T["review.header"] = custom
+
+custom["review.header = '' sends the annotations only"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "rename B")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { "## mod.lua:2 (+)\nrename B\n" })
+end
+
+return T
