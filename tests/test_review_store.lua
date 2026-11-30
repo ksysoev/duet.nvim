@@ -146,6 +146,39 @@ T["model"]["update() changes the text and end line only"] = function()
   eq({ got.after.text, got.after.end_line }, { "y", nil })
 end
 
+T["model"]["update() moves the start line, never onto another annotation"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "a.go", side = "+", start_line = 4, end_line = 6, text = "x" })
+    local b = s:add({ file = "a.go", side = "+", start_line = 10, text = "y" })
+    local c = s:add({ file = "a.go", side = "-", start_line = 3, text = "z" })
+    local f = s:add({ file = "a.go", file_level = true, text = "f" })
+    local r = {}
+    r.moved = s:update(a.id, { start_line = 5 })
+    r.both = s:update(a.id, { start_line = 7, end_line = 9 })
+    r.onto = { s:update(a.id, { start_line = 10, end_line = false }) }
+    r.before_start = { s:update(a.id, { start_line = 12 }) }
+    -- Another side of the same line is another place.
+    r.other_side = s:update(c.id, { start_line = 10 })
+    r.file_level = { s:update(f.id, { start_line = 1 }) }
+    r.after = s:list()
+    return r
+  ]])
+  eq({ got.moved.start_line, got.moved.end_line }, { 5, 6 })
+  eq({ got.both.start_line, got.both.end_line }, { 7, 9 })
+  eq(got.onto, { vim.NIL, "store: another annotation is at a.go:10" })
+  eq(got.before_start[1], vim.NIL)
+  eq(got.before_start[2]:find("bad end line", 1, true) ~= nil, true)
+  eq(got.other_side.start_line, 10)
+  eq(got.file_level[1], vim.NIL)
+  eq(
+    vim.tbl_map(function(a)
+      return { a.text, a.start_line or false, a.end_line or false }
+    end, got.after),
+    { { "f", false, false }, { "x", 7, 9 }, { "z", 10, false }, { "y", 10, false } }
+  )
+end
+
 T["model"]["delete()"] = function()
   local got = lua([[
     local s = open()

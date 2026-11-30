@@ -1,0 +1,394 @@
+-- Acceptance tests of the annotations of a review (issue #19), the way a user annotates a
+-- diff: `:Duet diff` in a git project, then the review's keys and the annotation's input. No
+-- agent is involved. The annotations are read through the API
+-- (`require("duet.review.ui").current().store`).
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local function git(child, ...)
+  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, child.project)
+end
+
+local function commit(child, message)
+  git(child, "add", "-A")
+  git(child, "commit", "-q", "-m", message)
+end
+
+-- The project: commit 1 has mod.lua (a b c d e g), hunk.lua (h1 … h4) and work.lua (x y z);
+-- commit 2 (HEAD) changes b to B and adds f in mod.lua, changes h2 and h3 in hunk.lua and
+-- adds add.txt; the worktree changes y to Y in work.lua and adds w.
+local function project(child)
+  git(child, "init", "-q")
+  git(child, "symbolic-ref", "HEAD", "refs/heads/main")
+  git(child, "config", "user.name", "duet-test")
+  git(child, "config", "user.email", "duet-test@example.invalid")
+  e.write_file(child, "mod.lua", { "a", "b", "c", "d", "e", "g" })
+  e.write_file(child, "hunk.lua", { "h1", "h2", "h3", "h4" })
+  e.write_file(child, "work.lua", { "x", "y", "z" })
+  commit(child, "initial")
+  e.write_file(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g" })
+  e.write_file(child, "hunk.lua", { "h1", "H2", "H3", "h4" })
+  e.write_file(child, "add.txt", { "new" })
+  commit(child, "change")
+  e.write_file(child, "work.lua", { "x", "Y", "z", "w" })
+end
+
+-- Declared first: the hook refers to the child.
+local T, child
+T, child = e.new_set({
+  hooks = {
+    pre_case = function()
+      project(child)
+    end,
+  },
+})
+
+---The annotations of the current review: `{ file, side or "file", start, end, text }`.
+---@return table[]
+local function annotations()
+  return child.lua([[
+    return vim.tbl_map(function(a)
+      return { a.file, a.file_level and "file" or a.side, a.start_line or false, a.end_line or false, a.text }
+    end, require("duet.review.ui").current().store:list())
+  ]])
+end
+
+---What the current review shows and where the cursor is: `{ file, window, row }`.
+---@return table
+local function where()
+  return child.lua([[
+    local view = require("duet.review.ui").current()
+    if not view then
+      return vim.NIL
+    end
+    local win = vim.api.nvim_get_current_win()
+    local wins = view.renderer:windows()
+    local kind = win == wins.old and "old" or win == wins.new and "new" or win == view:panel_window() and "panel"
+      or "?"
+    return { view.shown or vim.NIL, kind, vim.api.nvim_win_get_cursor(win)[1] }
+  ]])
+end
+
+---Wait until `where()` is `want`.
+---@param want table
+local function wait_where(want)
+  if not h.wait(function()
+    return vim.deep_equal(where(), want)
+  end, e.TIMEOUT) then
+    error(("want %s, got %s"):format(vim.inspect(want), vim.inspect(where())), 2)
+  end
+end
+
+---`:Duet diff <args>` and show `path` in the new window, the cursor on its first line.
+---@param args string
+---@param path string
+local function open(args, path)
+  e.cmd(child, "Duet diff " .. args)
+  if not h.wait(function()
+    local w = where()
+    return w ~= vim.NIL and w[1] ~= vim.NIL
+  end, e.TIMEOUT) then
+    error("the review shows no file", 2)
+  end
+  e.search(child, path)
+  e.type(child, "<CR>")
+  if not h.wait(function()
+    local w = where()
+    return w[1] == path and w[2] == "new"
+  end, e.TIMEOUT) then
+    error(("the review does not show %s: %s"):format(path, vim.inspect(where())), 2)
+  end
+end
+
+---Type `text` into the annotation's input (in Insert mode) and save it with <C-s>.
+---@param text string
+local function save(text)
+  e.type(child, text, "<C-s>")
+end
+
+---The input float as the user sees it: its lines and the mode, nil when it is not open.
+---@return table|nil
+local function input()
+  return child.lua([[
+    local buf = vim.api.nvim_get_current_buf()
+    if not vim.api.nvim_buf_get_name(buf):find("^duet://review/annotation") then
+      return vim.NIL
+    end
+    return { lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false), mode = vim.api.nvim_get_mode().mode }
+  ]])
+end
+
+---The panel's lines.
+---@return string[]
+local function panel()
+  return child.lua([[
+    local win = require("duet.review.ui").current():panel_window()
+    return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+  ]])
+end
+
+-- Criterion 1 ------------------------------------------------------------------------
+
+T["a on an added line annotates it with side + and its new-file line"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "6G", "a")
+  eq(input(), { lines = { "" }, mode = "i" })
+  save("why f?")
+  eq(annotations(), { { "mod.lua", "+", 6, false, "why f?" } })
+  wait_where({ "mod.lua", "new", 6 })
+  eq(e.mode(child), "n")
+end
+
+T["a on a removed line in the old window annotates it with side - and its old-file line"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "<C-w>h", "2G", "a")
+  save("b was better")
+  eq(annotations(), { { "mod.lua", "-", 2, false, "b was better" } })
+end
+
+T["a in Visual mode annotates the lines selected"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "3G", "V", "2j", "a")
+  save("c to e")
+  eq(annotations(), { { "mod.lua", " ", 3, 5, "c to e" } })
+end
+
+T["A annotates the file"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "4G", "A")
+  save("the whole file")
+  eq(annotations(), { { "mod.lua", "file", false, false, "the whole file" } })
+end
+
+T["e edits the annotation under the cursor, filled in"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "2G", "a")
+  save("first")
+  e.type(child, "e")
+  eq(input(), { lines = { "first" }, mode = "n" })
+  e.type(child, "A", " and second", "<Esc>", ":w<CR>")
+  h.wait(function()
+    return input() == vim.NIL
+  end)
+  eq(annotations(), { { "mod.lua", "+", 2, false, "first and second" } })
+end
+
+T["d deletes the annotation under the cursor; one of more lines once confirmed"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "2G", "a")
+  save("one line")
+  e.type(child, "6G", "a")
+  save("two<CR>lines")
+  e.type(child, "2G", "d")
+  eq(annotations(), { { "mod.lua", "+", 6, false, "two\nlines" } })
+  -- The default vim.ui.select asks with a numbered list: 2 keeps it, 1 deletes it.
+  e.type(child, "6G", "d")
+  e.wait_for_screen(child, "Delete the annotation (2 lines)?")
+  e.type(child, "2<CR>")
+  eq(annotations(), { { "mod.lua", "+", 6, false, "two\nlines" } })
+  e.type(child, "d")
+  e.wait_for_screen(child, "Delete the annotation (2 lines)?")
+  e.type(child, "1<CR>")
+  eq(annotations(), {})
+end
+
+T["the input: <Esc> and q cancel, an empty text adds nothing"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "2G", "a", "draft", "<Esc>", "<Esc>")
+  eq(input(), vim.NIL)
+  e.type(child, "a", "draft", "<Esc>", "q")
+  eq(input(), vim.NIL)
+  e.type(child, "a", "<C-s>")
+  eq(input(), vim.NIL)
+  eq(annotations(), {})
+  wait_where({ "mod.lua", "new", 2 })
+end
+
+T["the word hunk in the text annotates the change hunk to its end"] = function()
+  open("HEAD~1 HEAD", "hunk.lua")
+  e.type(child, "2G", "a")
+  save("rename this Hunk")
+  eq(annotations(), { { "hunk.lua", "+", 2, 3, "rename this Hunk" } })
+end
+
+-- Criterion 2 ------------------------------------------------------------------------
+
+---The screen rows and columns (1-based cells) where `needle` is shown.
+---@param needle string
+---@return integer[][] { row, col }
+local function on_screen(needle)
+  local chars = vim.fn.split(needle, "\\zs")
+  local found = {}
+  for r, row in ipairs(child.get_screenshot().text) do
+    for c = 1, #row - #chars + 1 do
+      local match = true
+      for k, ch in ipairs(chars) do
+        if row[c + k - 1] ~= ch then
+          match = false
+          break
+        end
+      end
+      if match then
+        found[#found + 1] = { r, c }
+      end
+    end
+  end
+  return found
+end
+
+---Which diff window the screen cell `{ row, col }` is in.
+---@param cell integer[]
+---@return string
+local function window_at(cell)
+  return child.lua(
+    [[
+    local row, col = ...
+    local wins = require("duet.review.ui").current().renderer:windows()
+    for _, kind in ipairs({ "old", "new" }) do
+      local win = wins[kind]
+      local pos = vim.api.nvim_win_get_position(win)
+      local height, width = vim.api.nvim_win_get_height(win), vim.api.nvim_win_get_width(win)
+      if row > pos[1] and row <= pos[1] + height and col > pos[2] and col <= pos[2] + width then
+        return kind
+      end
+    end
+    return "?"
+  ]],
+    cell
+  )
+end
+
+T["the text of an annotation shows below its line in its side's window only"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "6G", "a")
+  save("note on new f")
+  e.type(child, "<C-w>h", "2G", "a")
+  save("note on old b")
+  e.wait_for_screen(child, "» note on new f")
+  local new, old = on_screen("» note on new f"), on_screen("» note on old b")
+  eq(#new, 1)
+  eq(#old, 1)
+  eq(window_at(new[1]), "new")
+  eq(window_at(old[1]), "old")
+  -- The sign on the annotated lines.
+  eq(
+    child.lua([[
+      local wins = require("duet.review.ui").current().renderer:windows()
+      local out = {}
+      for _, kind in ipairs({ "old", "new" }) do
+        local buf = vim.api.nvim_win_get_buf(wins[kind])
+        local ns = vim.api.nvim_get_namespaces()["duet.review.annotate"]
+        out[kind] = {}
+        for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+          if m[4].sign_text then
+            out[kind][#out[kind] + 1] = { m[2] + 1, vim.trim(m[4].sign_text) }
+          end
+        end
+      end
+      return out
+    ]]),
+    { old = { { 2, "»" } }, new = { { 6, "»" } } }
+  )
+end
+
+T["review.annotation_sign sets the sign"] = function()
+  e.setup(child, { review = { annotation_sign = "!!" } })
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "2G", "a")
+  save("x")
+  -- The sign column of the new window, on line 2.
+  local cell = on_screen("!!")
+  eq(#cell, 1)
+  eq(window_at(cell[1]), "new")
+end
+
+-- Criterion 3 ------------------------------------------------------------------------
+
+T["annotations last when the review is closed with q and opened again"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "6G", "a")
+  save("kept")
+  e.type(child, "A")
+  save("file note")
+  e.type(child, "q")
+  eq(where(), vim.NIL)
+  eq(child.lua("return #vim.fn.glob(require('duet.review.store').dir() .. '/*.json', false, true)"), 1)
+  open("HEAD~1 HEAD", "mod.lua")
+  eq(annotations(), { { "mod.lua", "file", false, false, "file note" }, { "mod.lua", "+", 6, false, "kept" } })
+  e.wait_for_screen(child, "» kept")
+  e.wait_for_screen(child, "» file note")
+end
+
+-- Navigation and the panel --------------------------------------------------------------
+
+---Wait until the review shows `path`.
+---@param path string
+local function wait_shown(path)
+  if not h.wait(function()
+    return where()[1] == path
+  end, e.TIMEOUT) then
+    error(("the review does not show %s: %s"):format(path, vim.inspect(where())), 2)
+  end
+end
+
+T["]a and [a move between the annotations across the files; @ lists them"] = function()
+  open("HEAD~1 HEAD", "hunk.lua")
+  e.type(child, "2G", "a")
+  save("in hunk")
+  e.type(child, "<Tab>")
+  wait_shown("mod.lua")
+  e.type(child, "6G", "a")
+  save("in mod")
+  e.type(child, "<Tab>")
+  wait_shown("add.txt")
+  e.type(child, "A")
+  save("in add")
+  e.type(child, "]a")
+  wait_where({ "hunk.lua", "new", 2 })
+  e.type(child, "]a")
+  wait_where({ "mod.lua", "new", 6 })
+  -- Around to the first one, the file's: the cursor goes to its first line.
+  e.type(child, "]a")
+  wait_where({ "add.txt", "new", 1 })
+  e.type(child, "[a")
+  wait_where({ "mod.lua", "new", 6 })
+  e.type(child, "[a")
+  wait_where({ "hunk.lua", "new", 2 })
+  -- The default vim.ui.select asks with a numbered list.
+  e.type(child, "@")
+  e.wait_for_screen(child, "3: mod.lua:6 (+) in mod")
+  e.type(child, "3<CR>")
+  wait_where({ "mod.lua", "new", 6 })
+end
+
+T["the panel counts the annotations of each file as they are added"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "2G", "a")
+  save("one")
+  eq(panel()[5], ">  M +2 -1 mod.lua  [1]")
+  e.type(child, "6G", "a")
+  save("two")
+  eq(panel()[5], ">  M +2 -1 mod.lua  [2]")
+end
+
+-- The file's own buffer ---------------------------------------------------------------------
+
+T["on the file's own buffer, <LocalLeader>a annotates and editing moves the annotation"] = function()
+  e.cmd(child, "let maplocalleader = ','")
+  open("", "work.lua")
+  e.type(child, "2G", ",a")
+  save("on Y")
+  eq(annotations(), { { "work.lua", "+", 2, false, "on Y" } })
+  -- a is the file's own key there: it appends.
+  e.type(child, "1G", "O", "top", "<Esc>")
+  eq(e.buffer_lines(child, "work.lua"), { "top", "x", "Y", "z", "w" })
+  eq(annotations(), { { "work.lua", "+", 3, false, "on Y" } })
+  e.type(child, "a", "!", "<Esc>")
+  eq(e.buffer_lines(child, "work.lua"), { "top!", "x", "Y", "z", "w" })
+  e.wait_for_screen(child, "» on Y")
+end
+
+return T

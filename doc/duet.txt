@@ -101,6 +101,7 @@ Defaults: >lua
       },
       review = {
         worktree_buffer = true,
+        annotation_sign = "»",
       },
     }
 <
@@ -423,6 +424,11 @@ review ~
         stay right. `false`: a read-only scratch buffer, as for the other
         sides. A deleted, binary or submodule file, or a symlink, always
         gets a scratch buffer.
+                                          *duet-config-review-annotation_sign*
+    annotation_sign ~
+        `string` (default: `"»"`)
+        The sign on the lines of an annotation (|duet-review-annotations|),
+        1 or 2 cells wide. Read each time the annotations are drawn.
 
 ==============================================================================
 4. COMMANDS                                               *duet-commands* *:Duet*
@@ -1898,14 +1904,25 @@ In the panel and the scratch diff buffers:
                   the reviewed marks of the files still listed and show the
                   same file, else the first one (with `F` on, the first
                   one not reviewed).
+  a               annotate the line under the cursor; in Visual mode, the
+                  lines selected (see |duet-review-annotations|).
+  A               annotate the file shown as a whole.
+  e               edit the annotation under the cursor.
+  d               delete the annotation under the cursor.
+  ]a [a           the next or previous annotation, across the files.
+  @               list the annotations and go to the one chosen.
   ?               show these keys.
   q               close the review and its tab (in the last tab, an empty
                   buffer is left).
-On the file's own buffer only <Tab> and <S-Tab> are mapped, and only while a
-review shows it. In the tab of a review that shows it, they move through its
-files; elsewhere they do what they did before: your buffer-local mapping of
-the key, else your global one, else Neovim's key. Your buffer-local mapping
-is put back once no review shows the buffer.
+On the file's own buffer, which you can edit, only <Tab>, <S-Tab>, `]a` and
+`[a` are mapped, and <LocalLeader> before the other annotation keys:
+<LocalLeader>a (also in Visual mode), <LocalLeader>A, <LocalLeader>e,
+<LocalLeader>d and <LocalLeader>@ (see |maplocalleader|, which must be set
+before the review shows the buffer). They are mapped only while a review
+shows the buffer. In the tab of a review that shows it, they act on that
+review; elsewhere they do what they did before: your buffer-local mapping of
+the key, else your global one, else Neovim's key. Your buffer-local mappings
+are put back once no review shows the buffer.
 Closing the review's tab in another way (e.g. |:tabclose|) ends the review
 too.
 
@@ -1922,6 +1939,54 @@ DuetReviewDeleted   Status `D` and the lines removed. Linked to |hl-Removed|.
 DuetReviewRenamed   Status `R`. Linked to |hl-Changed|.
                                                         *hl-DuetReviewReviewed*
 DuetReviewReviewed  The row of a reviewed file. Linked to |hl-Comment|.
+                                                            *hl-DuetAnnotation*
+DuetAnnotation      The sign and the text of an annotation. Linked to
+                    |hl-DiagnosticInfo|.
+
+Annotations ~
+                                                      *duet-review-annotations*
+An annotation is a comment on a line, a range of lines or a whole file of the
+review, in revdiff's format. Its side says which version a line is of: `+` an
+added or changed line and ` ` a context line, numbered as in the new file;
+`-` a removed or changed line, numbered as in the old file. So `a` in the new
+window annotates the new line, and in the old window the removed one (on a
+context line of the old window, the same line of the new file). A selection
+must not mix removed lines with others: its side is `+` when either end is
+added or changed, else that of its ends.
+
+`a`, `A` and `e` open the text in a float below the cursor
+(`duet://review/annotation`, filetype `markdown`): empty, in Insert mode, for
+a new one; filled in, in Normal mode, for an annotation that is there (`a` on
+the line where one starts, `A` on a file that has one, `e`). In the float:
+  <C-s>           save (Normal and Insert mode); |:w| saves too.
+  <Esc> q         cancel (Normal mode); so does leaving the float.
+An empty text adds nothing; blank lines at its end are dropped. The cursor
+goes back where it was.
+
+When the text of a line annotation on an added, changed or removed line has
+the word "hunk" (in any case, as a whole word, as in revdiff) and no range
+was selected, it covers the rest of the change hunk on its side: from its
+line to the hunk's last one.
+
+`e` and `d` act on the annotation whose lines hold the cursor's, in the
+cursor's window; on the first line, without one there, on the file's. `d`
+asks first when the text has more than one line.
+
+Each annotation of the file shown has a sign on its lines
+(|duet-config-review-annotation_sign|) and its text in virtual lines below
+its last line: `-` in the old window, the others in the new one. A file's
+annotation shows above the first line of the new window. When you edit the
+file's own buffer, the annotations move with their lines, and their new lines
+are saved. The panel counts each file's annotations.
+
+`]a` and `[a` go through the annotations in the order of the files in the
+panel (in a file: the file's first, then by line), opening another file when
+needed, and wrap around. `@` lists them all with |vim.ui.select()|.
+
+The annotations of a review are saved under
+`stdpath("state")/duet/reviews/`, one file per project and diff (the refs as
+given and the flags), soon after each change and when the review closes, so
+opening the same review again shows them.
 
 Renderers ~
                                                               *duet.Renderer*

@@ -435,11 +435,13 @@ function Store:add(input)
   return vim.deepcopy(a)
 end
 
----Change the text or end line of an annotation. `end_line = false` removes the range.
+---Change the text, start line or end line of an annotation. `end_line = false` removes the
+---range. A start line is for a line annotation (not a file-level one), e.g. when the lines
+---above it change; it must not be the place of another annotation.
 ---@param id integer
----@param fields { text?: string, end_line?: integer|false }
+---@param fields { text?: string, start_line?: integer, end_line?: integer|false }
 ---@return duet.Annotation|nil annotation a copy
----@return string|nil err no such annotation, or bad fields
+---@return string|nil err no such annotation, bad fields, or another annotation at the new place
 function Store:update(id, fields)
   local i = self:index(id)
   if not i then
@@ -449,13 +451,16 @@ function Store:update(id, fields)
     return nil, "store: fields must be a table"
   end
   for name in pairs(fields) do
-    if name ~= "text" and name ~= "end_line" then
+    if name ~= "text" and name ~= "start_line" and name ~= "end_line" then
       return nil, ("store: cannot update field '%s'"):format(tostring(name))
     end
   end
   local new = vim.deepcopy(self.items[i])
   if fields.text ~= nil then
     new.text = fields.text
+  end
+  if fields.start_line ~= nil then
+    new.start_line = fields.start_line
   end
   if fields.end_line == false then
     new.end_line = nil
@@ -465,6 +470,11 @@ function Store:update(id, fields)
   local err = check(new)
   if err then
     return nil, err
+  end
+  for j, a in ipairs(self.items) do
+    if j ~= i and same_place(a, new) then
+      return nil, ("store: another annotation is at %s:%d"):format(new.file, new.start_line)
+    end
   end
   new.text = normalize(new.text)
   self.items[i] = new

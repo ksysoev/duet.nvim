@@ -60,6 +60,7 @@ M.defaults = {
   },
   review = {
     worktree_buffer = true,
+    annotation_sign = "»",
   },
 }
 
@@ -226,6 +227,16 @@ M.schema = {
   ["show.float.border"] = { type = validate_border, desc = "border name or list of 1, 2, 4 or 8 strings" },
   review = { type = "table" },
   ["review.worktree_buffer"] = { type = "boolean" },
+  ["review.annotation_sign"] = {
+    type = function(v)
+      if type(v) ~= "string" or v:find("[%c]") then
+        return false
+      end
+      local width = vim.fn.strdisplaywidth(v)
+      return width >= 1 and width <= 2
+    end,
+    desc = "a string of 1 or 2 cells",
+  },
 }
 
 ---@type duet.Config|nil

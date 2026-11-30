@@ -114,6 +114,9 @@ return {
     ["review.worktree_buffer"] = {
       case = "tests/e2e/test_review.lua: the new side of a worktree file, %s",
     },
+    ["review.annotation_sign"] = {
+      case = "tests/e2e/test_review_annotate.lua: review.annotation_sign sets the sign",
+    },
   },
 
   -- require("duet.config").defaults.terminal.keys
