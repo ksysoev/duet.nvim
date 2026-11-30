@@ -3436,6 +3436,19 @@ T["layout"]["a split opened again shares its room"] = MiniTest.new_set({
       { 39, 79, 39, 39 },
     },
     {
+      -- The top frame is a column: the split takes its room from all of it, and the code and
+      -- the document share what is left of the row above the bottom window.
+      "with a window across the tab below the code",
+      { layout = "right", split = { width = 80 } },
+      120,
+      [[vim.cmd('rightbelow vnew')
+        local doc = vim.api.nvim_get_current_win()
+        vim.cmd('botright new')
+        _G.sized = { code, doc, vim.api.nvim_get_current_win() }]],
+      "width",
+      { 19, 19, 39 },
+    },
+    {
       "and leaves a window that fixes its width",
       { layout = "right", split = { width = 80 } },
       200,

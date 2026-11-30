@@ -322,26 +322,35 @@ local function snapshot(node, axis)
   return frame
 end
 
----The current tab's layout before a split on `axis` opens at its edge, when its top frame is
----along the axis (a row for a side split): the split then sits beside each of its frames. Nil
----otherwise: the split takes its room from all of the tab.
+---The current tab's layout, before a split on `axis` opens at its edge.
 ---@param axis "width"|"height"
----@return duet.Frame|nil
+---@return duet.Frame
 local function edge_frames(axis)
-  local root = vim.fn.winlayout()
-  if not along(root, axis) then
-    return nil
+  return snapshot(vim.fn.winlayout(), axis)
+end
+
+local share
+
+---Share the room of the frames along the axis nested in `frame`, a frame across it (a column,
+---for the width), which gives each of them all its size.
+---@param frame duet.Frame
+---@param axis "width"|"height"
+local function share_inside(frame, axis)
+  for _, inner in ipairs(frame.children or {}) do
+    if inner.along then
+      share(inner, axis)
+    end
   end
-  return snapshot(root, axis)
 end
 
 ---Share the cells of `frame`, a frame along the axis, among the frames in it that do not fix
 ---their size, in proportion to their sizes before (`size`); then do the same in the frames
 ---along the axis nested in those. Stops where a frame to share among has no window that
----resizes it as a whole (a column whose every window sits in a row), or a window is gone.
+---resizes it as a whole (a column whose every window sits in a row), a window is gone, or
+---there is not a cell for each.
 ---@param frame duet.Frame
 ---@param axis "width"|"height"
-local function share(frame, axis)
+share = function(frame, axis)
   local parts, sizes, total = {}, {}, 0
   for _, child in ipairs(frame.children) do
     if not child.fixed then
@@ -358,38 +367,44 @@ local function share(frame, axis)
       total = total + extent(child.wins, axis)
     end
   end
+  if total < #parts then
+    return
+  end
   if #parts >= 2 then
     local shares = size.shares(sizes, total)
     local set = axis == "width" and vim.api.nvim_win_set_width or vim.api.nvim_win_set_height
     -- Each size set takes its cells from the frames after it, so the last gets what is left.
     for i = 1, #parts - 1 do
-      local ok, err = pcall(set, parts[i].handle, shares[i])
+      -- The size set is the handle's, which can be less than the frame's: a window of a row
+      -- with a winbar, where another has none, is a row shorter.
+      local handle = parts[i].handle
+      local overhead = extent(parts[i].wins, axis) - get_size(handle, axis)
+      local ok, err = pcall(set, handle, math.max(1, shares[i] - overhead))
       if not ok then
         require("duet.log").debug("terminal: cannot share the split's room: %s", err)
         return
       end
     end
   end
-  -- A frame across the axis gives each frame in it all its size: those along the axis share it.
   for _, child in ipairs(parts) do
-    for _, inner in ipairs(child.children or {}) do
-      if inner.along then
-        share(inner, axis)
-      end
-    end
+    share_inside(child, axis)
   end
 end
 
----Share the room a split opened at the edge took among the frames it sits beside, in
----proportion to their sizes before it opened (`before`, from edge_frames()), and so on inside
----them. Opened at the edge (`win = -1`), Neovim takes all its room from the frame next to it,
----which can leave that one a single column. Frames that keep their size ('winfixwidth',
----another terminal) are left alone.
+---Share the room a split opened at the edge took among the windows it sits beside, in
+---proportion to their sizes before it opened (`before`, from edge_frames()). Opened at the
+---edge (`win = -1`), Neovim takes all its room from the frame next to it, and inside a frame
+---from its last window, which can leave one a single column. Frames that keep their size
+---('winfixwidth', another terminal) are left alone. When the top frame is across the axis (code
+---and a document above a quickfix window, for a side split), the split takes its room from all
+---of it, and the frames along the axis inside it share theirs.
 ---@param axis "width"|"height"
----@param before duet.Frame|nil
+---@param before duet.Frame
 local function share_room(axis, before)
-  if before then
+  if before.along then
     share(before, axis)
+  else
+    share_inside(before, axis)
   end
 end
 
