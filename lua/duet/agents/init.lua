@@ -24,7 +24,8 @@ local M = {}
 
 ---@class duet.LaunchPlan
 ---@field argv string[]
----@field env? table<string, string> environment for the agent; missing means none
+---@field env? table<string, string|vim.NIL> environment for the agent, over the editor's; `vim.NIL`
+---  unsets a variable the agent would inherit. Missing means none
 ---@field files? duet.LaunchFile[] written by the core (mode 0600) before spawning; missing means none
 
 ---@class duet.Capabilities

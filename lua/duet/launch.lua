@@ -344,6 +344,11 @@ function M.check(plan, run_dir)
   if plan.env ~= nil and type(plan.env) ~= "table" then
     return nil, "launch: plan env must be a table"
   end
+  for name, value in pairs(plan.env or {}) do
+    if type(name) ~= "string" or (type(value) ~= "string" and value ~= vim.NIL) then
+      return nil, "launch: plan env must map names to strings or vim.NIL"
+    end
+  end
   if plan.files ~= nil and type(plan.files) ~= "table" then
     return nil, "launch: plan files must be a list"
   end
@@ -360,6 +365,35 @@ function M.check(plan, run_dir)
     env = vim.tbl_extend("force", {}, plan.env or {}),
     files = vim.list_extend({}, plan.files or {}),
   }
+end
+
+---The `env` and `clear_env` options of `jobstart()` for a plan's `env`. `jobstart()` passes
+---`vim.NIL` on as the text "v:null", so a plan that unsets a variable gets the whole
+---environment, `environ` without the unset variables and with the others set, and
+---`clear_env`. Pure.
+---@param env table<string, string|vim.NIL> a checked plan's env
+---@param environ table<string, string> the editor's environment (`vim.fn.environ()`)
+---@return table<string, string> env
+---@return boolean clear_env
+function M.job_env(env, environ)
+  local set, unset = {}, false
+  for name, value in pairs(env) do
+    if value == vim.NIL then
+      unset = true
+    else
+      set[name] = value
+    end
+  end
+  if not unset then
+    return set, false
+  end
+  local full = vim.tbl_extend("force", {}, environ, set)
+  for name, value in pairs(env) do
+    if value == vim.NIL then
+      full[name] = nil
+    end
+  end
+  return full, true
 end
 
 ---Write `files` with mode 0600 into a new run dir (mode 0700). On failure, a run dir this

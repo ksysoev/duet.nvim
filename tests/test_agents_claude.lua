@@ -131,13 +131,87 @@ local launch_cases = {
   },
 }
 
+---The plan's env without the outer session's variables it unsets.
+local function set_env(env)
+  return vim
+    .iter(env)
+    :filter(function(_, value)
+      return value ~= vim.NIL
+    end)
+    :fold({}, function(acc, name, value)
+      acc[name] = value
+      return acc
+    end)
+end
+
 for _, case in ipairs(launch_cases) do
   T["launch()"][case.name] = function()
     require("duet.config").setup({ agents = { claude = case.opts } })
     local plan = claude():launch(spec(case.spec))
     eq(plan.argv, case.argv)
-    eq(plan.env, case.env)
+    eq(set_env(plan.env), case.env)
     eq(decoded_files(plan), case.files)
+  end
+end
+
+---The names the plan's env unsets, sorted.
+local function unset_env(env)
+  local names = vim
+    .iter(env)
+    :filter(function(_, value)
+      return value == vim.NIL
+    end)
+    :map(function(name)
+      return name
+    end)
+    :totable()
+  table.sort(names)
+  return names
+end
+
+T["launch()"]["session variables"] = MiniTest.new_set()
+
+local session_env_cases = {
+  {
+    name = "are all unset",
+    set = { MCP_TOOL_TIMEOUT = "1000" },
+    kept = {},
+  },
+  {
+    name = "are kept where the user sets them in agents.claude.env",
+    opts = { env = { CLAUDECODE = "1", CLAUDE_PID = "42" } },
+    set = { MCP_TOOL_TIMEOUT = "1000", CLAUDECODE = "1", CLAUDE_PID = "42" },
+    kept = { CLAUDECODE = true, CLAUDE_PID = true },
+  },
+  {
+    name = "leave the user's configuration variables",
+    opts = { env = { CLAUDE_CONFIG_DIR = "/cfg", CLAUDE_CODE_USE_BEDROCK = "1" } },
+    set = { MCP_TOOL_TIMEOUT = "1000", CLAUDE_CONFIG_DIR = "/cfg", CLAUDE_CODE_USE_BEDROCK = "1" },
+    kept = {},
+  },
+}
+
+for _, case in ipairs(session_env_cases) do
+  T["launch()"]["session variables"][case.name] = function()
+    require("duet.config").setup({ agents = { claude = case.opts } })
+    local plan = claude():launch(spec({ tool_timeout_ms = 1000 }))
+    eq(set_env(plan.env), case.set)
+    local want = vim.tbl_filter(function(name)
+      return not case.kept[name]
+    end, require("duet.agents.claude").SESSION_ENV)
+    table.sort(want)
+    eq(unset_env(plan.env), want)
+  end
+end
+
+T["launch()"]["session variables"]["are the ones Claude Code sets, not its configuration"] = function()
+  local names = require("duet.agents.claude").SESSION_ENV
+  for _, name in ipairs({ "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_PID" }) do
+    eq({ name, vim.tbl_contains(names, name) }, { name, true })
+  end
+  local config = { "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_OAUTH_TOKEN" }
+  for _, name in ipairs(config) do
+    eq({ name, vim.tbl_contains(names, name) }, { name, false })
   end
 end
 

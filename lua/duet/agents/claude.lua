@@ -7,6 +7,9 @@
 ---   A hook `timeout` is in seconds.
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds.
+--- - Session variables: Claude Code sets `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`
+---   and others in the processes it starts (https://code.claude.com/docs/en/env-vars). A
+---   `claude` that inherits them runs as part of the outer session (see M.SESSION_ENV).
 --- - File references: `@path` (relative or absolute) includes the file in the prompt
 ---   (https://code.claude.com/docs/en/common-workflows). The docs give no form for a line
 ---   range, so the lines are named in words after the reference, and no way to quote a
@@ -22,6 +25,30 @@ local M = {}
 M.name = "claude"
 M.cmd = { "claude" }
 M.capabilities = { mcp = true, plan_hook = true, system_prompt = true }
+
+-- The variables an outer Claude Code session sets in the processes it starts, which a Neovim
+-- run from it passes on: with them, the agent duet starts runs as part of that session and
+-- labels its input box with the session's name. Each is unset in the agent's env, unless the
+-- user sets it in `agents.claude.env`. Only names Claude Code sets itself are listed; its
+-- configuration variables (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_USE_BEDROCK`, …) stay. The ones
+-- the env-vars docs don't name are from Claude Code 2.1.
+M.SESSION_ENV = {
+  "CLAUDECODE",
+  "CLAUDE_CODE_BRIDGE_SESSION_ID",
+  "CLAUDE_CODE_CHILD_NOTES_DIR",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_ENTRYPOINT",
+  "CLAUDE_CODE_EXECPATH",
+  "CLAUDE_CODE_HOST_SHORT_TEMP_DIRS",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CLAUDE_CODE_SESSION_ATTENDED",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_SSE_PORT",
+  "CLAUDE_EFFORT",
+  "CLAUDE_JOB_DIR",
+  "CLAUDE_PID",
+}
 
 -- Claude's default hook timeout is 600 s; a plan review can take longer.
 M.DEFAULT_HOOK_TIMEOUT_S = 3600
@@ -96,6 +123,9 @@ function M:launch(spec)
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
   local env = {}
+  for _, name in ipairs(M.SESSION_ENV) do
+    env[name] = vim.NIL
+  end
   local files = {}
 
   local function add_file(name, content)

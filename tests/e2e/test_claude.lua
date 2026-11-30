@@ -634,4 +634,29 @@ strict["the send to an agent whose screen never reads ready fails"] = function()
   eq(e.record(child), "")
 end
 
+-- #185: a Neovim run from a Claude Code session has the session's variables in its env.
+local nested, nested_child = e.new_set({
+  claude = true,
+  env = {
+    CLAUDECODE = "1",
+    CLAUDE_CODE_SESSION_ID = "outer",
+    CLAUDE_PID = "1",
+    CLAUDE_CONFIG_DIR = "/claude-config",
+  },
+  agent_env = { CLAUDE_PID = "42" },
+})
+T["an editor started from a Claude Code session"] = nested
+
+nested["starts claude without the session's variables, with the user's and the config's"] = function()
+  local child = nested_child
+  eq(child.lua_get("vim.env.CLAUDECODE"), "1")
+  e.open_claude(child)
+  local env = e.wait_for_info(child).env
+  eq({ env.CLAUDECODE, env.CLAUDE_CODE_SESSION_ID }, { nil, nil })
+  eq({ env.CLAUDE_PID, env.CLAUDE_CONFIG_DIR }, { "42", "/claude-config" })
+  -- The rest of the editor's env is still there.
+  eq({ env.HOME, env.NVIM }, { child.lua_get("vim.env.HOME"), child.v.servername })
+  eq(e.notes(child), {})
+end
+
 return T

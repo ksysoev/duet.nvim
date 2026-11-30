@@ -109,6 +109,16 @@ local check_errors = {
   { name = "argv not a list", plan = { argv = "fake" }, err = "launch: plan has an empty argv" },
   { name = "argv word not a string", plan = { argv = { "fake", 1 } }, err = "launch: plan argv must be strings" },
   { name = "env wrong type", plan = { argv = { "fake" }, env = "A=1" }, err = "launch: plan env must be a table" },
+  {
+    name = "env value not a string",
+    plan = { argv = { "fake" }, env = { A = 1 } },
+    err = "launch: plan env must map names to strings or vim.NIL",
+  },
+  {
+    name = "env name not a string",
+    plan = { argv = { "fake" }, env = { "A=1" } },
+    err = "launch: plan env must map names to strings or vim.NIL",
+  },
   { name = "files wrong type", plan = { argv = { "fake" }, files = "a" }, err = "launch: plan files must be a list" },
   {
     name = "file entry not a table",
@@ -162,6 +172,41 @@ T["check()"]["returns a new plan and leaves the adapter's alone"] = function()
   table.insert(checked.argv, "--more")
   table.insert(checked.files, { path = RUN .. "/b", content = "b" })
   eq(plan, copy)
+end
+
+T["check()"]["keeps vim.NIL in env"] = function()
+  eq(launch().check({ argv = { "fake" }, env = { A = "1", B = vim.NIL } }, RUN).env, { A = "1", B = vim.NIL })
+end
+
+-- job_env() ------------------------------------------------------------------
+
+T["job_env()"] = MiniTest.new_set()
+
+local ENVIRON = { HOME = "/home/u", A = "outer", B = "outer" }
+
+local job_env_cases = {
+  { name = "empty env", env = {}, want = {}, clear = false },
+  { name = "only set variables", env = { A = "1", C = "2" }, want = { A = "1", C = "2" }, clear = false },
+  {
+    name = "an unset variable gives the whole environment",
+    env = { A = "1", B = vim.NIL },
+    want = { HOME = "/home/u", A = "1" },
+    clear = true,
+  },
+  {
+    name = "unsetting a variable the editor does not have",
+    env = { MISSING = vim.NIL },
+    want = ENVIRON,
+    clear = true,
+  },
+}
+
+for _, case in ipairs(job_env_cases) do
+  T["job_env()"][case.name] = function()
+    local environ = vim.deepcopy(ENVIRON)
+    eq({ launch().job_env(case.env, environ) }, { case.want, case.clear })
+    eq(environ, ENVIRON)
+  end
 end
 
 -- write() --------------------------------------------------------------------
@@ -413,7 +458,8 @@ T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool
   local plan = claude:launch(spec)
   local config = spec.run_dir .. "/mcp.json"
   eq(plan.argv, { "claude", "--mcp-config", config, "--append-system-prompt", opts.system_prompt })
-  eq(plan.env, { MCP_TOOL_TIMEOUT = "7000" })
+  eq(plan.env.MCP_TOOL_TIMEOUT, "7000")
+  eq(plan.env.CLAUDECODE, vim.NIL)
   eq(#plan.files, 1)
   eq(plan.files[1].path, config)
   eq(vim.json.decode(plan.files[1].content), {
