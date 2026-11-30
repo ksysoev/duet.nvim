@@ -461,6 +461,10 @@ function View:layout()
     require("duet.log").debug("review: layout: %s", err)
   end
   self.laid_size = { vim.o.columns, vim.o.lines }
+  if self.description then
+    -- Wrapped to the panel's width.
+    self:render()
+  end
 end
 
 ---Whether `win` is a valid window of the view's tab.
@@ -604,6 +608,43 @@ function View:annotate_target()
   }
 end
 
+---`line` broken at spaces into rows of at most `width` display cells; a word longer than
+---that is cut.
+---@param line string
+---@param width integer
+---@return string[]
+local function wrap(line, width)
+  width = math.max(width, 1)
+  local rows, row = {}, ""
+  local function cut(word)
+    while vim.fn.strdisplaywidth(word) > width do
+      local chars = vim.fn.strchars(word)
+      local n = chars
+      while n > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(word, 0, n)) > width do
+        n = n - 1
+      end
+      rows[#rows + 1] = vim.fn.strcharpart(word, 0, n)
+      word = vim.fn.strcharpart(word, n)
+    end
+    return word
+  end
+  for word in line:gmatch("%S+") do
+    local joined = row == "" and word or (row .. " " .. word)
+    if vim.fn.strdisplaywidth(joined) <= width then
+      row = joined
+    else
+      if row ~= "" then
+        rows[#rows + 1] = row
+      end
+      row = cut(word)
+    end
+  end
+  if row ~= "" or #rows == 0 then
+    rows[#rows + 1] = row
+  end
+  return rows
+end
+
 ---Draw the panel. With `follow`, its cursor goes to the current file.
 ---@param follow? boolean
 function View:render(follow)
@@ -615,9 +656,13 @@ function View:render(follow)
   local marks = { { 0, 0, -1, "DuetReviewHeader" } }
   local description = vim.trim(self.description or "")
   if description ~= "" then
+    -- The panel does not wrap: the description is wrapped to its width, again on a resize.
+    local width = self:panel_shown() and vim.api.nvim_win_get_width(self.panel_win) or panel_width()
     for _, line in ipairs(vim.split(description, "\n", { plain = true })) do
-      lines[#lines + 1] = line
-      marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
+      for _, row in ipairs(wrap(line, width)) do
+        lines[#lines + 1] = row
+        marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
+      end
     end
   end
   lines[#lines + 1] = "? help" .. (self.filter and "  [unreviewed]" or "")

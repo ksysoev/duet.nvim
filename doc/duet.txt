@@ -1105,8 +1105,8 @@ The tools ~
   `request_review` Ask you to review the agent's changes, and wait for
                your review: a review opens in a new tab (as with
                |:Duet-diff|), which comes to the front even when you were
-               typing in the agent's terminal, and a message says the
-               agent asked for it. Arguments, all optional, as for
+               typing in the agent's terminal, and a one-line message
+               says the agent asked for it. Arguments, all optional, as for
                |:Duet-diff|:
                - `base`, `against`: refs; without them, the uncommitted
                  changes of the session's project.
@@ -1115,7 +1115,8 @@ The tools ~
                  is reviewed (default `true`: the agent creates files).
                - `files`: only these paths.
                - `description`: what the agent changed and why, shown in
-                 the file panel under the label (|hl-DuetReviewDescription|).
+                 the file panel under the label, wrapped to the panel's
+                 width (|hl-DuetReviewDescription|).
                The call waits until you end the review
                (|duet-review-session|):
                - `q` returns the annotations in revdiff's format (without
@@ -1128,7 +1129,8 @@ The tools ~
                  prompt from then on. Without annotations, `O` sends
                  nothing and the agent keeps waiting.
                When the agent stops waiting (it cancels the call, or
-               |duet-config-tool_timeout_ms| passes), the review stays
+               |duet-config-tool_timeout_ms| passes: duet then ends the
+               call itself, read when the call comes), the review stays
                open, a warning says so, and `q` sends the annotations as
                a prompt, as |:Duet-review| does. Such a prompt goes only
                to the agent that asked for the review: when it has exited
@@ -1138,11 +1140,15 @@ The tools ~
                one is an error. A new call closes the session's earlier
                review that the agent no longer waits for (its annotations
                stay in the store: the new review of the same changes shows
-               them). When the review cannot keep annotations (its store
+               them); one that cannot close sends nothing any more. When the review cannot keep annotations (its store
                cannot be read), `q` returns "The review could not take
                annotations: <why>. Ask the user for their review." Errors:
                bad arguments, a ref or path git does not know, a session
                duet does not know.
+               Claude Code moves a tool call that waits more than about
+               two minutes to a background task and goes on: the result
+               still reaches it, as a task notification, when you end the
+               review.
 
 The prompt ~
                                                         *duet-prompts-review*

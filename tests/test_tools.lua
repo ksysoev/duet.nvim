@@ -218,10 +218,11 @@ local REVIEW_PRELUDE = [[
   git("commit", "-q", "-m", "initial")
   vim.fn.writefile({ "line one" }, _G.project .. "/a.lua")
   _G.request = function(args)
+    local before = require("duet.review.session").current()
     local id = assert(require("duet.broker").submit(_G.s.id, "request_review", args or vim.NIL))
     assert(_G.wait(function()
       local review = require("duet.review.session").current()
-      return review ~= nil and review.view.shown ~= nil
+      return review ~= nil and review ~= before and review.view.shown ~= nil
     end), "no review")
     return id
   end
@@ -286,6 +287,84 @@ T["request_review"]["a description with CRLF line ends shows its lines without ^
     return { lines[2], lines[3], lines[4], _G.notes[#_G.notes].msg:find("\r", 1, true) == nil }
   ]])
   eq(got, { "Renamed.", "Why: clarity.", "? help", true })
+end
+
+T["request_review"]["the notification is one line, whatever the description"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  child.lua([[_G.request({ description = ("A long first line of the description. "):rep(10) .. "\nAnd a second." })]])
+  eq(child.lua_get("_G.notes[#_G.notes]"), {
+    msg = "[duet] review: the agent asked for a review: q submits, Q discards",
+    level = vim.log.levels.INFO,
+  })
+end
+
+T["request_review"]["an earlier review that cannot close sends nothing any more"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  local got = child.lua([[
+    local id = _G.request()
+    local earlier = require("duet.review.session").current()
+    assert(earlier.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "why one?" }))
+    earlier:flush()
+    assert(_G.poll_of(id).state == "done")
+    earlier.view.close = function() return nil, "E37" end
+    _G.request()
+    local note = _G.notes[#_G.notes].msg
+    assert(earlier.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "again?" }))
+    earlier:flush()
+    return { note, _G.notes[#_G.notes].msg, #vim.api.nvim_list_tabpages() }
+  ]])
+  eq(got, {
+    "[duet] review: the agent asked for a review (the earlier one is superseded: its q sends nothing): q submits, Q discards",
+    "[duet] review: superseded by a newer review of the agent",
+    3,
+  })
+  -- Nothing reached the agent.
+  eq(child.lua_get([[_G.h.wait_for_text(_G.s.buf, "## a.lua", 300)]]), false)
+end
+
+T["request_review"]["a review the agent stopped waiting for is forgotten once it closes"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  local got = child.lua([[
+    local tool = require("duet.tools.request_review")
+    local id = _G.request()
+    local review = require("duet.review.session").current()
+    assert(review.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "why one?" }))
+    review:flush()
+    assert(_G.poll_of(id).state == "done")
+    local before = tool._state()
+    review:discard()
+    return { before, tool._state() }
+  ]])
+  local sid = child.lua_get("_G.s.id")
+  eq(got, { { pending = {}, prompting = { sid } }, { pending = {}, prompting = {} } })
+end
+
+T["request_review"]["past tool_timeout_ms the review stops waiting, as after a cancel"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  child.lua([[require("duet.config").setup({ agent = "fake", tool_timeout_ms = 300 })]])
+  local got = child.lua([[
+    local id = _G.request()
+    local poll = _G.poll_of(id)
+    assert(_G.wait(function()
+      return _G.notes[#_G.notes].level == vim.log.levels.WARN
+    end))
+    return {
+      poll,
+      _G.notes[#_G.notes].msg,
+      require("duet.review.session").current() ~= nil,
+      require("duet.tools.request_review")._state().pending,
+    }
+  ]])
+  eq(got, {
+    { state = "cancelled", result = "timeout" },
+    "[duet] review: the agent stopped waiting: q sends the annotations as a prompt",
+    true,
+    {},
+  })
 end
 
 T["request_review"]["a call from a session duet does not know is an error"] = function()

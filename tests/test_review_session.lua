@@ -270,6 +270,43 @@ T["new()"]["the description is shown under the panel's label"] = function()
   )
 end
 
+T["new()"]["a long description is wrapped to the panel's width, again when it is resized"] = function()
+  local text = ("word "):rep(30) .. "x" .. ("y"):rep(60)
+  child.o.columns = 200
+  child.lua("_G.open({ description = ... })", { text })
+  local function rows()
+    return child.lua([[
+      local win = _G.s.view:panel_window()
+      local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+      local out = {}
+      for i = 2, #lines do
+        if lines[i] == "? help" then
+          break
+        end
+        out[#out + 1] = lines[i]
+      end
+      return { out, vim.api.nvim_win_get_width(win) }
+    ]])
+  end
+  local function check()
+    local got = rows()
+    local described, width = got[1], got[2]
+    eq(#described > 1, true)
+    for _, row in ipairs(described) do
+      eq(vim.fn.strdisplaywidth(row) <= width, true)
+    end
+    local joined = table.concat(described, " "):gsub("y y", "yy"):gsub("y y", "yy")
+    eq(joined, vim.trim(text))
+  end
+  check()
+  local before = rows()
+  child.o.columns = 80
+  child.cmd("doautocmd VimResized")
+  local after = rows()
+  eq(after[2] ~= before[2], true)
+  check()
+end
+
 T["statusline()"] = MiniTest.new_set()
 
 T["statusline()"]["the label, the file of how many and the annotations; empty outside a review"] = function()

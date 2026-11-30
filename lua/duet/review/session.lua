@@ -32,6 +32,7 @@ local M = {}
 ---@field private on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---@field private on_discard? fun()
 ---@field private on_close? fun()
+---@field private end_fns fun()[]
 ---@field private ended? boolean `q` or `Q` closes the view: on_close is not called
 ---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
@@ -64,6 +65,7 @@ function ReviewSession.new(opts)
     on_submit = opts.on_submit,
     on_discard = opts.on_discard,
     on_close = opts.on_close,
+    end_fns = {},
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
   local view, err = require("duet.review.ui").open(opts.source, {
@@ -103,6 +105,12 @@ function ReviewSession.new(opts)
           require("duet.log").error("review: on_close failed: %s", close_err)
         end
       end
+      for _, fn in ipairs(self.end_fns) do
+        local ok, end_err = pcall(fn)
+        if not ok then
+          require("duet.log").error("review: on_end failed: %s", end_err)
+        end
+      end
     end,
   })
   if not view then
@@ -119,6 +127,13 @@ end
 function ReviewSession:set_on_submit(fn)
   vim.validate("fn", fn, "function")
   self.on_submit = fn
+end
+
+---Call `fn` once the view goes away, however it does (`q`, `Q`, its tab closed).
+---@param fn fun()
+function ReviewSession:on_end(fn)
+  vim.validate("fn", fn, "function")
+  table.insert(self.end_fns, fn)
 end
 
 ---Stop calling `on_close`: the owner no longer needs to hear that the view went away.
