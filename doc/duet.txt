@@ -726,16 +726,16 @@ require("duet").show({opts})                                    *duet.show()*
                  device). A file you have not loaded is loaded read-only
                  (as |:view| does), with the `q` mapping below, until it
                  leaves the document windows: once another window shows
-                 it (a split of the document window included), or `q`
-                 closes the last document window showing it, 'readonly'
-                 is as Neovim loaded it (on for a file you cannot write)
-                 and `q` is Vim's again. When `q` closes it and no other
-                 window shows it, an unchanged file is unloaded, so
-                 |:Duet-shown| loads it read-only again. A file loaded
-                 only for a document that could not be shown is unloaded
-                 too. One
-                 you have loaded is shown as it is. Give exactly one of
-                 `content` and `path`.
+                 it (a split of the document window included), or the
+                 last document window showing it closes (`q`, |:quit|,
+                 |CTRL-W_c|, |:only|, |:tabclose|), 'readonly' is as
+                 Neovim loaded it (on for a file you cannot write) and
+                 `q` is Vim's again. When that window closes and no other
+                 window shows it, an unchanged file is unloaded, so a
+                 later show or |:Duet-shown| loads it read-only again. A
+                 file loaded only for a document that could not be shown
+                 is unloaded too. One you have loaded is shown as it is.
+                 Give exactly one of `content` and `path`.
     - `filetype` `string` (default: `"markdown"`): the content's filetype:
                  letters, digits, `.`, `_` and `-`, as 'filetype' takes. A
                  file keeps its own.
