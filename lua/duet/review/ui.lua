@@ -34,12 +34,126 @@ local views = {}
 local augroup
 local ns = vim.api.nvim_create_namespace("duet.review")
 
--- The keys a review maps on the file's own buffer it shows on the new side, and their step.
-local REAL_KEYS = { ["<Tab>"] = 1, ["<S-Tab>"] = -1 }
+---@class duet.review.Key
+---@field mode string
+---@field lhs string
+---@field desc string
+---@field run fun(view: duet.review.View)
+---@field plain? boolean an annotation key without <LocalLeader> on the file's own buffer
+
+---@param fn fun(a: duet.review.Annotator)
+---@return fun(view: duet.review.View)
+local function annotating(fn)
+  return function(view)
+    view:annotate(fn)
+  end
+end
+
+-- The annotation keys (duet.review.annotate). On the file's own buffer, those not `plain`
+-- follow <LocalLeader>: there the plain keys edit the file.
+---@type duet.review.Key[]
+local ANNOTATE_KEYS = {
+  {
+    mode = "n",
+    lhs = "a",
+    desc = "annotate the line",
+    run = annotating(function(a)
+      a:add_line()
+    end),
+  },
+  {
+    mode = "x",
+    lhs = "a",
+    desc = "annotate the lines selected",
+    run = annotating(function(a)
+      a:add_visual()
+    end),
+  },
+  {
+    mode = "n",
+    lhs = "A",
+    desc = "annotate the file",
+    run = annotating(function(a)
+      a:add_file()
+    end),
+  },
+  {
+    mode = "n",
+    lhs = "e",
+    desc = "edit the annotation",
+    run = annotating(function(a)
+      a:edit()
+    end),
+  },
+  {
+    mode = "n",
+    lhs = "d",
+    desc = "delete the annotation",
+    run = annotating(function(a)
+      a:delete()
+    end),
+  },
+  {
+    mode = "n",
+    lhs = "@",
+    desc = "list the annotations",
+    run = annotating(function(a)
+      a:list()
+    end),
+  },
+  {
+    mode = "n",
+    lhs = "]a",
+    plain = true,
+    desc = "next annotation",
+    run = annotating(function(a)
+      a:next(1)
+    end),
+  },
+  {
+    mode = "n",
+    lhs = "[a",
+    plain = true,
+    desc = "previous annotation",
+    run = annotating(function(a)
+      a:next(-1)
+    end),
+  },
+}
+
+-- The keys a review maps on the file's own buffer it shows on the new side.
+---@type duet.review.Key[]
+local REAL_KEYS = {
+  {
+    mode = "n",
+    lhs = "<Tab>",
+    desc = "next file",
+    run = function(view)
+      view:step(1)
+    end,
+  },
+  {
+    mode = "n",
+    lhs = "<S-Tab>",
+    desc = "previous file",
+    run = function(view)
+      view:step(-1)
+    end,
+  },
+}
+for _, key in ipairs(ANNOTATE_KEYS) do
+  REAL_KEYS[#REAL_KEYS + 1] = {
+    mode = key.mode,
+    lhs = key.plain and key.lhs or ("<LocalLeader>" .. key.lhs),
+    desc = key.desc,
+    run = key.run,
+  }
+end
 
 -- The file's own buffers the reviews show, by buffer: the views that show it, and the
--- buffer's own mappings of REAL_KEYS, put back once none does (see map_real()).
----@type table<integer, { holders: table<duet.review.View, true>, saved: table<string, table> }>
+-- buffer's own mappings of REAL_KEYS (by mode and lhs), put back once none does (see
+-- map_real()).
+---@type table<integer, { holders: table<duet.review.View, true>, saved: table<string, table>, keys: { mode: string, lhs: string }[] }>
 local real_bufs = {}
 
 local STATUS_HL = {
@@ -58,8 +172,15 @@ local HELP = {
   "  r              mark the file reviewed (or not); once reviewed, go to the next one",
   "  F              list only the files not reviewed",
   "  R              reload the changes",
+  "  a              annotate the line (Visual mode: the lines selected)",
+  "  A              annotate the file",
+  "  e  d           edit / delete the annotation under the cursor",
+  "  ]a [a          next / previous annotation",
+  "  @              list the annotations",
   "  ?              this help",
   "  q              close the review",
+  "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @",
+  "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
 }
 
 local function define_highlights()
@@ -169,6 +290,8 @@ end
 ---@field reviewed table<string, true> by path
 ---@field filter boolean list only the files not reviewed
 ---@field store? duet.Store the review's annotations, nil when its file cannot be read
+---@field annotator? duet.review.Annotator nil without a store
+---@field private store_error? string why there is no store
 ---@field closed boolean
 ---@field private label? string
 ---@field private error? string
@@ -324,17 +447,118 @@ function View:toggle_panel()
   end
 end
 
----Open the store of the review's annotations; the counts are blank when it cannot be read.
+---Open the store of the review's annotations and its annotator; when it cannot be read,
+---the counts are blank and the annotation keys say why.
 ---@private
 function View:open_store()
   local store = require("duet.review.store")
   local ok, result, err = pcall(function()
     return store.Store.new(store.key(self.source.root, scope_of(self.source)))
   end)
+  if self.annotator then
+    self.annotator:detach()
+    self.annotator = nil
+  end
   self.store = ok and result or nil
   if not self.store then
-    require("duet.log").debug("review: no annotation counts: %s", ok and err or result)
+    self.store_error = tostring(ok and err or result)
+    require("duet.log").debug("review: no annotation counts: %s", self.store_error)
+    return
   end
+  self.store_error = nil
+  self.annotator = require("duet.review.annotate").Annotator.new(self.store, self:annotate_target())
+  -- The file shown keeps its annotations, of the new store, until another one is shown, even
+  -- when listing the files or showing one fails.
+  self.annotator:render()
+end
+
+---Run `fn` with the view's annotator, or say why there is none.
+---@param fn fun(a: duet.review.Annotator)
+function View:annotate(fn)
+  if not self.annotator then
+    require("duet.util").notify(
+      "review: annotations are unavailable: " .. (self.store_error or "no store"),
+      vim.log.levels.WARN
+    )
+    return
+  end
+  fn(self.annotator)
+end
+
+---Where lines are in the view, for its annotator.
+---@private
+---@return duet.review.AnnotateTarget
+function View:annotate_target()
+  local function location(row)
+    if not row then
+      return self.renderer:cursor_location()
+    end
+    local win = vim.api.nvim_get_current_win()
+    local saved = vim.fn.winsaveview()
+    local ok, loc = pcall(function()
+      vim.api.nvim_win_set_cursor(win, { row, 0 })
+      return self.renderer:cursor_location()
+    end)
+    vim.fn.winrestview(saved)
+    return ok and loc or nil
+  end
+  local function go(side, line, done)
+    local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
+    if not ok then
+      return require("duet.util").notify(err or "review: cannot go there", vim.log.levels.ERROR)
+    end
+    if done then
+      done()
+    end
+  end
+  return {
+    file = function()
+      return self.shown
+    end,
+    location = location,
+    windows = function()
+      return self.renderer:windows()
+    end,
+    files = function()
+      return vim.tbl_map(function(file)
+        return file.path
+      end, self.files or {})
+    end,
+    show = function(file, side, line, done)
+      if self.shown == file and not self.stale then
+        return go(side, line, done)
+      end
+      local index = self:index_of(file)
+      if not index then
+        return require("duet.util").notify(("review: %s is not in this review"):format(file), vim.log.levels.WARN)
+      end
+      self:open_file(index, function(ok)
+        if ok then
+          go(side, line, done)
+        end
+      end)
+    end,
+    hunk_end = function(side, line)
+      local win = self.renderer:windows()[side == "-" and "old" or "new"]
+      if not win or not vim.api.nvim_win_is_valid(win) then
+        return nil
+      end
+      return vim.api.nvim_win_call(win, function()
+        local last
+        for row = line, vim.api.nvim_buf_line_count(0) do
+          local loc = location(row)
+          if not loc or loc.side ~= side then
+            break
+          end
+          last = loc.line
+        end
+        return last
+      end)
+    end,
+    changed = function()
+      self:render()
+    end,
+  }
 end
 
 ---Draw the panel. With `follow`, its cursor goes to the current file.
@@ -432,9 +656,10 @@ function View:real_path(file)
 end
 
 ---Show the file at `index` in the renderer, once its contents are read. A file asked for
----later wins over one still being read.
+---later wins over one still being read: then `done` is not called.
 ---@param index integer
-function View:open_file(index)
+---@param done? fun(ok: boolean) once the file is shown, or could not be
+function View:open_file(index, done)
   local file = self.files and self.files[index]
   if not file or self.closed then
     return
@@ -459,6 +684,9 @@ function View:open_file(index)
         self.index = self:index_of(self.shown) or self.index
         self:render(true)
         require("duet.util").notify(("review: %s: %s"):format(file.path, err), vim.log.levels.ERROR)
+        if done then
+          done(false)
+        end
         return
       end
       if which == "old" then
@@ -480,11 +708,17 @@ function View:open_file(index)
       end
       if ok then
         self.shown, self.stale = file.path, false
+        if self.annotator then
+          self.annotator:render()
+        end
       else
         -- The renderer still shows the file it showed: so does the panel.
         self.index = self:index_of(self.shown) or self.index
         self:render(true)
         require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
+      end
+      if done then
+        done(ok == true)
       end
     end
   end
@@ -627,6 +861,9 @@ function View:load()
       local closed, close_err = self:close_renderer()
       if closed then
         self.shown, self.stale = nil, false
+        if self.annotator then
+          self.annotator:render()
+        end
       else
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
       end
@@ -700,6 +937,11 @@ function View:map_keys(buf, panel)
   map("?", function()
     require("duet.util").notify(table.concat(HELP, "\n"))
   end, "review keys")
+  for _, key in ipairs(ANNOTATE_KEYS) do
+    vim.keymap.set(key.mode, key.lhs, function()
+      key.run(self)
+    end, { buffer = buf, nowait = true, desc = "duet: " .. key.desc })
+  end
   map("q", function()
     self:close()
   end, "close the review")
@@ -735,12 +977,13 @@ local function run_mapping(lhs, map)
   vim.api.nvim_feedkeys(count .. keys, map.noremap == 1 and "ni" or "mi", false)
 end
 
----The global Normal-mode mapping of `lhs`, if any.
+---The global mapping of `lhs` in `mode`, if any.
+---@param mode string
 ---@param lhs string
 ---@return table|nil
-local function global_mapping(lhs)
+local function global_mapping(mode, lhs)
   local raw = vim.keycode(lhs)
-  for _, map in ipairs(vim.api.nvim_get_keymap("n")) do
+  for _, map in ipairs(vim.api.nvim_get_keymap(mode)) do
     if (map.lhsraw or vim.keycode(map.lhs)) == raw then
       return map
     end
@@ -748,33 +991,46 @@ local function global_mapping(lhs)
   return nil
 end
 
----Map `<Tab>` and `<S-Tab>` on the file's own buffer `buf`, which the views of `holders`
----show on their new side: in the tab of one of them, they move through its files; elsewhere
----they are what they were: the buffer's own mapping, saved here, else the global one, else
----the key itself.
+---Map REAL_KEYS on the file's own buffer `buf`, which the views of `holders` show on their
+---new side: in the tab of one of them, they act on its review (`<Tab>` moves through its
+---files, …); elsewhere they are what they were: the buffer's own mapping, saved here, else
+---the global one, else the key itself.
 ---@param buf integer
 ---@param holders table<duet.review.View, true>
----@return table<string, table> saved the buffer's own mappings of the keys, by lhs
+---@return table<string, table> saved the buffer's own mappings of the keys, by mode and lhs
+---@return { mode: string, lhs: string }[] mapped the keys as mapped, <LocalLeader> as it was then
 local function map_real(buf, holders)
+  -- <LocalLeader> as it is now: the keys are deleted by what they were mapped as, even when
+  -- 'maplocalleader' changes meanwhile.
+  local leader = vim.fn.keytrans(vim.keycode("<LocalLeader>"))
+  local keys = {}
+  for _, key in ipairs(REAL_KEYS) do
+    keys[#keys + 1] =
+      { mode = key.mode, lhs = (key.lhs:gsub("^<LocalLeader>", function()
+        return leader
+      end)), key = key }
+  end
   local saved = {}
   vim.api.nvim_buf_call(buf, function()
-    for lhs in pairs(REAL_KEYS) do
-      local map = vim.fn.maparg(lhs, "n", false, true)
+    for _, k in ipairs(keys) do
+      local map = vim.fn.maparg(k.lhs, k.mode, false, true)
       if map.buffer == 1 then
-        saved[lhs] = map
+        saved[k.mode .. k.lhs] = map
       end
     end
   end)
-  for lhs, step in pairs(REAL_KEYS) do
-    vim.keymap.set("n", lhs, function()
+  local mapped = {}
+  for _, k in ipairs(keys) do
+    vim.keymap.set(k.mode, k.lhs, function()
       local view = M.current()
       if view and holders[view] then
-        return view:step(step)
+        return k.key.run(view)
       end
-      run_mapping(lhs, saved[lhs] or global_mapping(lhs))
-    end, { buffer = buf, desc = "duet: next or previous file, in the review's tab" })
+      run_mapping(k.lhs, saved[k.mode .. k.lhs] or global_mapping(k.mode, k.lhs))
+    end, { buffer = buf, desc = "duet: " .. k.key.desc .. ", in the review's tab" })
+    mapped[#mapped + 1] = { mode = k.mode, lhs = k.lhs }
   end
-  return saved
+  return saved, mapped
 end
 
 ---Show the view's keys on the file's own buffer `buf`, shown on its new side (see
@@ -788,7 +1044,7 @@ function View:map_real(buf)
   local entry = real_bufs[buf]
   if not entry then
     entry = { holders = {} }
-    entry.saved = map_real(buf, entry.holders)
+    entry.saved, entry.keys = map_real(buf, entry.holders)
     real_bufs[buf] = entry
   end
   entry.holders[self] = true
@@ -816,12 +1072,12 @@ function View:unmap_real(buf)
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  for lhs in pairs(REAL_KEYS) do
-    pcall(vim.keymap.del, "n", lhs, { buffer = buf })
+  for _, key in ipairs(entry.keys) do
+    pcall(vim.keymap.del, key.mode, key.lhs, { buffer = buf })
   end
   vim.api.nvim_buf_call(buf, function()
-    for _, map in pairs(entry.saved) do
-      local ok, err = pcall(vim.fn.mapset, "n", false, map)
+    for mode_lhs, map in pairs(entry.saved) do
+      local ok, err = pcall(vim.fn.mapset, mode_lhs:sub(1, 1), false, map)
       if not ok then
         require("duet.log").warn("review: cannot put back the mapping of %s: %s", map.lhs, err)
       end
@@ -853,6 +1109,17 @@ function View:teardown()
   self.closed = true
   if views[self.tab] == self then
     views[self.tab] = nil
+  end
+  if self.annotator then
+    self.annotator:detach()
+  end
+  if self.store then
+    -- Saved now, not after the debounce: the store stays open (another view may hold it,
+    -- and a review opened again gets it), but its file is up to date once the review closes.
+    local flushed, flush_err = self.store:flush()
+    if not flushed then
+      require("duet.log").warn("%s", flush_err)
+    end
   end
   local ok, err = self:close_renderer()
   if not ok then

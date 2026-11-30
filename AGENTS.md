@@ -115,7 +115,8 @@ lua/duet/
   review/ui.lua            -- review tab: file panel, keys, reviewed marks, reload; :Duet diff
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer
   review/render/codediff.lua -- planned (M5, #27): codediff.nvim renderer
-  review/annotate.lua      -- planned (M3, #19): add/edit/delete/navigate annotations
+  review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
+                           --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
   review/session.lua       -- planned (M3, #20): review lifecycle: submit / discard / flush
   plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
   history.lua              -- planned (M5, #26): review history and resume
@@ -260,6 +261,12 @@ for a real buffer that leaves). `open(file, old, new, ctx)` (`ctx`: `old_label`,
 `cursor_location() -> {side, line}` (from `review/diff.lua`'s hunks, context in new-file numbering; nil outside
 the diff windows and on a side with no lines), `goto(side, line)` (a Lua keyword: `r["goto"](r, side, line)`), `windows()`, `close()`.
 Annotations must not depend on which renderer is in use.
+
+**Annotator** (`lua/duet/review/annotate.lua`): `Annotator.new(store, target)` works on a `duet.review.AnnotateTarget`
+the view gives, never on the renderer or `review/ui.lua`, so a document review can reuse it: `file()` (the file shown),
+`location(row?)` (`{side, line}` of a row of the current window, the cursor's by default), `windows()` (`{ old?, new? }`:
+"-" is drawn in old, "+" and " " in new), `files()` (review order, for `]a`/`[a`), `show(file, side?, line?, done?)`,
+optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 
