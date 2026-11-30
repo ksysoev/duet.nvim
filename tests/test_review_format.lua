@@ -74,6 +74,12 @@ local format_cases = {
     opts = { header = "Review:", footer = "End." },
     want = "Review:\n\n## a.go:1 (+)\nnote\n\nEnd.",
   },
+  {
+    name = "a missing file_level is false",
+    records = { { file = "a.go", side = "+", start_line = 1, text = "line" }, file_level("a.go", "file") },
+    want = "## a.go (file-level)\nfile\n\n## a.go:1 (+)\nline\n",
+  },
+  { name = "one-line range", records = { line("a.go", "+", 3, "note", 3) }, want = "## a.go:3-3 (+)\nnote\n" },
 }
 
 for _, case in ipairs(format_cases) do
@@ -90,17 +96,25 @@ T["format()"]["does not change its argument"] = function()
 end
 
 local bad_cases = {
-  { name = "no file", record = { file_level = true, text = "x" } },
-  { name = "no text", record = { file = "a", file_level = true } },
-  { name = "bad side", record = line("a", "?", 1, "x") },
-  { name = "no start line", record = line("a", "+", nil, "x") },
-  { name = "fractional line", record = line("a", "+", 1.5, "x") },
-  { name = "bad end line", record = line("a", "+", 1, "x", "2") },
+  { name = "not a table", record = "x", err = "must be a table" },
+  { name = "no file", record = { file_level = true, text = "x" }, err = "needs a file" },
+  { name = "no text", record = { file = "a", file_level = true }, err = "text must be a string" },
+  { name = "bad side", record = line("a", "?", 1, "x"), err = "bad side" },
+  { name = "no start line", record = line("a", "+", nil, "x"), err = "bad start line" },
+  { name = "line zero", record = line("a", "+", 0, "x"), err = "bad start line" },
+  { name = "fractional line", record = line("a", "+", 1.5, "x"), err = "bad start line" },
+  { name = "end line not a number", record = line("a", "+", 1, "x", "2"), err = "bad end line" },
+  { name = "range ending before it starts", record = line("a", "+", 5, "x", 3), err = "bad end line" },
 }
 
 for _, case in ipairs(bad_cases) do
   T["format()"]["throws on a malformed annotation: " .. case.name] = function()
-    eq(pcall(format().format, { case.record }), false)
+    -- With other records, so a sort would meet it before the check if it came first.
+    local records = { line("a", "+", 2, "ok"), case.record, line("b", "-", 1, "ok") }
+    local ok, err = pcall(format().format, records)
+    eq(ok, false)
+    eq(tostring(err):find("format: ", 1, true) ~= nil, true)
+    eq(tostring(err):find(case.err, 1, true) ~= nil, true)
   end
 end
 
@@ -267,6 +281,9 @@ local parse_cases = {
   { name = "shortest path takes the line", text = "## a:1:2 (+)\nx\n", want = { line("a:1", "+", 2, "x") } },
   { name = "path ending in a colon", text = "## a::1 (+)\nx\n", want = { line("a:", "+", 1, "x") } },
   { name = "path with a type-like part", text = "## a (+):3 (-)\nx\n", want = { line("a (+)", "-", 3, "x") } },
+  { name = "line 0 is file-level", text = "## f.go:0 (+)\nx\n", want = { file_level("f.go", "x") } },
+  { name = "range from line 0 is file-level", text = "## f.go:0-5 (-)\nx\n", want = { file_level("f.go", "x") } },
+  { name = "one-line range", text = "## f.go:3-3 (+)\nx\n", want = { line("f.go", "+", 3, "x", 3) } },
   {
     name = "one trailing blank line dropped",
     text = "## a.go:1 (+)\nnote\n\n\n## b.go:1 (+)\nb\n",
@@ -290,6 +307,11 @@ local parse_error_cases = {
   { name = "no line number", text = "## file.go (+)\nbody\n", err = "malformed annotation header line number" },
   { name = "no path", text = "##  (+)\nbody\n", err = "malformed annotation header" },
   { name = "no path before the line", text = "## :5 (+)\nbody\n", err = "malformed annotation header line number" },
+  {
+    name = "range ending before it starts",
+    text = "## f.go:5-3 (+)\nbody\n",
+    err = "malformed annotation header range",
+  },
   { name = "content before any header", text = "garbage\n## file.go:1 (+)\nbody\n", err = "content before any header" },
   { name = "content and no header", text = "just text\n", err = "content before any header" },
   {

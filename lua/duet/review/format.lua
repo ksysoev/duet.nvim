@@ -64,10 +64,12 @@ function M.compare(a, b)
   if a.file ~= b.file then
     return byte_less(a.file, b.file)
   end
-  if a.file_level ~= b.file_level then
-    return a.file_level == true
+  -- A missing file_level is false.
+  local a_file, b_file = a.file_level == true, b.file_level == true
+  if a_file ~= b_file then
+    return a_file
   end
-  if a.file_level then
+  if a_file then
     return false
   end
   if a.start_line ~= b.start_line then
@@ -134,23 +136,37 @@ end
 ---@param value any
 ---@return boolean
 local function is_line(value)
-  return type(value) == "number" and value >= 0 and value == math.floor(value)
+  return type(value) == "number" and value >= 1 and value == math.floor(value)
 end
 
----The header line of an annotation. Throws on a malformed one (a programmer error).
+---Check an annotation. Throws on a malformed one (a programmer error): lines are 1 or more
+---(revdiff writes line 0 as file-level) and a range does not end before it starts.
 ---@param a duet.AnnotationRecord
----@return string
-local function header(a)
+local function validate(a)
   assert(type(a) == "table", "format: annotation must be a table")
   assert(type(a.file) == "string" and a.file ~= "", "format: annotation needs a file")
   assert(type(a.text) == "string", "format: annotation text must be a string")
   if a.file_level then
-    return ("## %s (file-level)"):format(a.file)
+    return
   end
   assert(SIDE_ORDER[a.side], ("format: bad side %s"):format(vim.inspect(a.side)))
   assert(is_line(a.start_line), ("format: bad start line %s"):format(vim.inspect(a.start_line)))
   if a.end_line ~= nil then
-    assert(is_line(a.end_line), ("format: bad end line %s"):format(vim.inspect(a.end_line)))
+    assert(
+      is_line(a.end_line) and a.end_line >= a.start_line,
+      ("format: bad end line %s"):format(vim.inspect(a.end_line))
+    )
+  end
+end
+
+---The header line of a valid annotation.
+---@param a duet.AnnotationRecord
+---@return string
+local function header(a)
+  if a.file_level then
+    return ("## %s (file-level)"):format(a.file)
+  end
+  if a.end_line ~= nil then
     return ("## %s:%d-%d (%s)"):format(a.file, a.start_line, a.end_line, a.side)
   end
   return ("## %s:%d (%s)"):format(a.file, a.start_line, a.side)
@@ -165,6 +181,10 @@ end
 ---@return string
 function M.format(annotations, opts)
   opts = opts or {}
+  -- Before sorting, which would fail on a malformed one with a less useful error.
+  for _, a in ipairs(annotations) do
+    validate(a)
+  end
   local records = {}
   for i, a in ipairs(M.sorted(annotations)) do
     records[i] = header(a) .. "\n" .. escape(a.text) .. "\n"
@@ -208,12 +228,20 @@ local function parse_header(line)
   if not file then
     return nil, ("format: malformed annotation header line number: %q"):format(line)
   end
+  first, last = tonumber(first), last and tonumber(last) or nil
+  if first == 0 then
+    -- revdiff's model has line 0 for file-level, and writes it so.
+    return { file = file, file_level = true, text = "" }
+  end
+  if last and last < first then
+    return nil, ("format: malformed annotation header range: %q"):format(line)
+  end
   return {
     file = file,
     file_level = false,
     side = kind,
-    start_line = tonumber(first),
-    end_line = last and tonumber(last) or nil,
+    start_line = first,
+    end_line = last,
     text = "",
   }
 end

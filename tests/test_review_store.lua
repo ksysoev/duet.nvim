@@ -15,6 +15,15 @@ local T = MiniTest.new_set({
         _G.open = function(key, opts)
           return S.Store.new(key or "k", opts or { debounce_ms = 60000 })
         end
+        -- The texts saved in the file of `key`, nil when there is none.
+        _G.saved = function(key)
+          local path = S.dir() .. "/" .. key .. ".json"
+          if not vim.uv.fs_stat(path) then
+            return nil
+          end
+          local data = vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+          return vim.tbl_map(function(a) return a.text end, data.annotations)
+        end
         _G.mode = function(path)
           local stat = vim.uv.fs_stat(path)
           return stat and stat.mode % 512 or nil
@@ -39,6 +48,7 @@ local key_cases = {
   { name = "unsafe characters", root = "/p/my proj (1)", scope = "x", slug = "my_proj__1_" },
   { name = "long name", root = "/p/" .. ("a"):rep(60), scope = "x", slug = ("a"):rep(40) },
   { name = "filesystem root", root = "/", scope = "x", slug = "review" },
+  { name = "trailing slash", root = "/p/duet.nvim/", scope = "x", slug = "duet.nvim" },
 }
 
 for _, case in ipairs(key_cases) do
@@ -55,6 +65,18 @@ T["key()"]["differs by root and by scope"] = function()
   local keys = lua([[return { S.key("/p/a", "x"), S.key("/q/a", "x"), S.key("/p/a", "y") }]])
   eq(keys[1] ~= keys[2], true)
   eq(keys[1] ~= keys[3], true)
+end
+
+local same_root_cases = {
+  { name = "trailing slash", root = "/p/a/" },
+  { name = "trailing slashes", root = "/p/a//" },
+  { name = "double slash", root = "/p//a" },
+}
+
+for _, case in ipairs(same_root_cases) do
+  T["key()"]["normalizes the root: " .. case.name] = function()
+    eq(lua("return S.key(...)", case.root, "x"), lua([[return S.key("/p/a", "x")]]))
+  end
 end
 
 T["key()"]["a key that is not filename-safe is a programmer error"] = function()
@@ -169,8 +191,8 @@ local invalid_cases = {
     err = "bad start line",
   },
   {
-    name = "end line not after start",
-    input = { file = "a", side = "+", start_line = 3, end_line = 3, text = "x" },
+    name = "end line before start",
+    input = { file = "a", side = "+", start_line = 3, end_line = 2, text = "x" },
     err = "bad end line",
   },
   {
@@ -197,6 +219,54 @@ for _, case in ipairs(invalid_cases) do
   end
 end
 
+T["model"]["add() takes a one-line range, as parse() gives it"] = function()
+  local got = lua([[
+    local s = open()
+    local a = assert(s:add({ file = "a", side = "+", start_line = 3, end_line = 3, text = "x" }))
+    return require("duet.review.format").format(s:list())
+  ]])
+  eq(got, "## a:3-3 (+)\nx\n")
+end
+
+-- One store per key ---------------------------------------------------------------
+
+T["registry"] = MiniTest.new_set()
+
+T["registry"]["Store.new() gives the store open under a key, so no change is lost"] = function()
+  local got = lua([[
+    local a = open("r")
+    local b = open("r")
+    a:add({ file = "a.go", side = "+", start_line = 1, text = "from a" })
+    b:add({ file = "b.go", side = "+", start_line = 1, text = "from b" })
+    assert(a:flush())
+    return { rawequal(a, b), rawequal(a, open("other")), saved("r") }
+  ]])
+  eq(got, { true, false, { "from a", "from b" } })
+end
+
+T["registry"]["after close(), Store.new() loads the key from its file again"] = function()
+  local got = lua([[
+    local a = open("r")
+    a:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    assert(a:close())
+    local b = open("r")
+    return { rawequal(a, b), b:count(), b:list()[1].text }
+  ]])
+  eq(got, { false, 1, "x" })
+end
+
+T["registry"]["a close() that cannot save keeps the store open"] = function()
+  local got = lua([[
+    vim.fn.mkdir(vim.fs.dirname(S.dir()), "p")
+    vim.fn.writefile({}, S.dir())
+    local a = open("r")
+    a:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    local ok = a:close()
+    return { ok or false, rawequal(a, open("r")) }
+  ]])
+  eq(got, { false, true })
+end
+
 -- Persistence ------------------------------------------------------------------
 
 T["persistence"] = MiniTest.new_set()
@@ -211,7 +281,7 @@ T["persistence"]["flush() saves; a new Store with the same key lists the same an
     s:delete(gone.id)
     local before = s:list()
     local saved = vim.uv.fs_stat(s:path()) ~= nil
-    assert(s:flush())
+    assert(s:close())
     local again = assert(open("proj-1"))
     local next = again:add({ file = "z.go", side = "+", start_line = 1, text = "z" })
     return {
@@ -241,10 +311,10 @@ T["persistence"]["a change is saved after the debounce, without flush()"] = func
     s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
   ]])
   lua([[wait(function() return vim.uv.fs_stat(s:path()) ~= nil end)]])
-  eq(lua([[return assert(open("timed")):list()[1].text]]), "x")
+  eq(lua([[return saved("timed")]]), { "x" })
   -- A later change is saved too.
   lua([[s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })]])
-  lua([[wait(function() return assert(open("timed")):count() == 2 end)]])
+  eq(lua([[return wait(function() return #(saved("timed") or {}) == 2 end)]]), true)
 end
 
 T["persistence"]["changes are flushed when Neovim exits"] = function()
@@ -288,6 +358,19 @@ local corrupt_cases = {
     content = [[{"version":1,"next_id":2,"annotations":[{"id":1,"created_at":0,"file":"a","side":"?","start_line":1,"text":"x"}]}]],
   },
   {
+    name = "a null in the list",
+    content = [[{"version":1,"next_id":3,"annotations":[null,{"id":2,"created_at":0,"file":"a","file_level":true,"text":"x"}]}]],
+  },
+  { name = "annotations not a list", content = [[{"version":1,"next_id":1,"annotations":{"a":1}}]] },
+  {
+    name = "duplicate id",
+    content = [[{"version":1,"next_id":3,"annotations":[{"id":1,"created_at":0,"file":"a","file_level":true,"text":"x"},{"id":1,"created_at":0,"file":"b","file_level":true,"text":"y"}]}]],
+  },
+  {
+    name = "two at one place",
+    content = [[{"version":1,"next_id":3,"annotations":[{"id":1,"created_at":0,"file":"a","side":"+","start_line":4,"text":"x"},{"id":2,"created_at":0,"file":"a","side":"+","start_line":4,"text":"y"}]}]],
+  },
+  {
     name = "id not below next_id",
     content = [[{"version":1,"next_id":1,"annotations":[{"id":1,"created_at":0,"file":"a","file_level":true,"text":"x"}]}]],
   },
@@ -310,6 +393,27 @@ for _, case in ipairs(corrupt_cases) do
     eq(vim.startswith(got[2], "store: cannot read "), true)
     eq(got[3], case.content)
   end
+end
+
+T["persistence"]["a timed save that fails warns again only after a save succeeded"] = function()
+  local got = lua([[
+    local function block()
+      vim.fn.delete(S.dir(), "rf")
+      vim.fn.mkdir(vim.fs.dirname(S.dir()), "p")
+      vim.fn.writefile({}, S.dir())
+    end
+    block()
+    local s = open("w", { debounce_ms = 10 })
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    wait(function() return #notes > 0 end)
+    vim.fn.delete(S.dir())
+    assert(s:flush())
+    block()
+    s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })
+    wait(function() return #notes > 1 end)
+    return #notes
+  ]])
+  eq(got, 2)
 end
 
 T["persistence"]["a timed save that fails warns once"] = function()

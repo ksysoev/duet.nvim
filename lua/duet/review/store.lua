@@ -40,6 +40,14 @@ local SIDES = { ["+"] = true, ["-"] = true, [" "] = true }
 local dirty = {}
 local exit_hook = false
 
+-- The stores open in this editor, by key: Store.new() gives the open one, so two callers
+-- of one review share it rather than overwrite each other's file.
+---@type table<string, duet.Store>
+local opened = {}
+
+-- Makes each temporary file name unique in this process.
+local tmp_count = 0
+
 ---The directory the stores are saved in.
 ---@return string
 function M.dir()
@@ -47,12 +55,17 @@ function M.dir()
 end
 
 ---A filename-safe store key for a review of `scope` in the project at `root`: a readable
----slug of the root's name and a hash of both.
+---slug of the root's name and a hash of both. The root is normalized first (trailing
+---slashes dropped, not resolved), so `/p/a/` and `/p/a` give the same key.
 ---@param root string project root
 ---@param scope string what is reviewed, e.g. a git range or a document name
 ---@return string key
 function M.key(root, scope)
   assert(type(root) == "string" and type(scope) == "string", "store: key() takes two strings")
+  root = vim.fs.normalize(root)
+  if root ~= "/" then
+    root = root:gsub("/+$", "")
+  end
   local slug = vim.fs.basename(root):gsub("[^%w._-]", "_"):sub(1, 40)
   if slug == "" then
     slug = "review"
@@ -91,8 +104,8 @@ local function check(a)
   if not is_line(a.start_line) then
     return ("store: bad start line %s"):format(vim.inspect(a.start_line))
   end
-  if a.end_line ~= nil and not (is_line(a.end_line) and a.end_line > a.start_line) then
-    return ("store: bad end line %s (must be after line %d)"):format(vim.inspect(a.end_line), a.start_line)
+  if a.end_line ~= nil and not (is_line(a.end_line) and a.end_line >= a.start_line) then
+    return ("store: bad end line %s (must not be before line %d)"):format(vim.inspect(a.end_line), a.start_line)
   end
   return nil
 end
@@ -152,13 +165,20 @@ local function write_atomic(path, content)
   if not made then
     return nil, mkdir_err
   end
-  local tmp = path .. ".tmp"
-  vim.uv.fs_unlink(tmp)
-  local fd, open_err = vim.uv.fs_open(tmp, "w", 384)
+  tmp_count = tmp_count + 1
+  local tmp = ("%s.%d.%d.tmp"):format(path, vim.uv.os_getpid(), tmp_count)
+  local fd, open_err = vim.uv.fs_open(tmp, "wx", 384)
   if not fd then
     return nil, open_err
   end
-  local _, write_err = vim.uv.fs_write(fd, content)
+  local written, write_err = vim.uv.fs_write(fd, content)
+  if not write_err and written ~= #content then
+    write_err = ("short write (%d of %d bytes)"):format(written, #content)
+  end
+  local synced, sync_err = vim.uv.fs_fsync(fd)
+  if not write_err and not synced then
+    write_err = sync_err
+  end
   vim.uv.fs_close(fd)
   if write_err then
     vim.uv.fs_unlink(tmp)
@@ -189,16 +209,18 @@ local function read(path)
   end
   local content = f:read("*a")
   f:close()
-  local ok, data = pcall(vim.json.decode, content, { luanil = { object = true, array = true } })
+  -- JSON null in a list stays vim.NIL, so a hole in the annotations is not skipped.
+  local ok, data = pcall(vim.json.decode, content, { luanil = { object = true } })
   if not ok then
     return fail(data)
   end
   if type(data) ~= "table" or data.version ~= VERSION then
     return fail(("unsupported version %s"):format(vim.inspect(type(data) == "table" and data.version or nil)))
   end
-  if type(data.annotations) ~= "table" or not is_line(data.next_id) then
+  if type(data.annotations) ~= "table" or not vim.islist(data.annotations) or not is_line(data.next_id) then
     return fail("malformed store")
   end
+  local ids, places = {}, {}
   for _, a in ipairs(data.annotations) do
     if type(a) ~= "table" or not is_line(a.id) or a.id >= data.next_id or type(a.created_at) ~= "number" then
       return fail("malformed annotation")
@@ -208,6 +230,14 @@ local function read(path)
     if err then
       return fail(err)
     end
+    local place = table.concat({ a.file, tostring(a.file_level), a.side or "", a.start_line or 0 }, "\n")
+    if ids[a.id] then
+      return fail(("duplicate id %d"):format(a.id))
+    end
+    if places[place] then
+      return fail(("two annotations at one place in %s"):format(a.file))
+    end
+    ids[a.id], places[place] = true, true
   end
   return data
 end
@@ -224,14 +254,18 @@ local Store = {}
 Store.__index = Store
 M.Store = Store
 
----Open the store named `key`, loading what was saved under it. Throws on a key that is
----not filename-safe (a programmer error: use key()).
+---Open the store named `key`, loading what was saved under it. A store already open under
+---`key` in this editor is returned as it is (`opts` then apply only to the first). Throws on
+---a key that is not filename-safe (a programmer error: use key()).
 ---@param key string
 ---@param opts? duet.StoreOpts
 ---@return duet.Store|nil store
 ---@return string|nil err the saved file cannot be read (it is left alone)
 function Store.new(key, opts)
   assert(type(key) == "string" and key:match("^[%w._-]+$"), "store: key must match [%w._-]+")
+  if opened[key] then
+    return opened[key]
+  end
   opts = opts or {}
   local self = setmetatable({
     key = key,
@@ -248,6 +282,7 @@ function Store.new(key, opts)
   if data then
     self.items, self.next_id = data.annotations, data.next_id
   end
+  opened[key] = self
   return self
 end
 
@@ -323,10 +358,12 @@ function Store:flush()
     return nil, err
   end
   dirty[self] = nil
+  self.warned = false
   return true
 end
 
----Flush and stop the timer. The store can still be used; a change starts a new timer.
+---Flush, stop the timer and, once saved, let go of the store: the next Store.new() with its
+---key loads it from the file again. Use that new store rather than this one.
 ---@return boolean|nil ok
 ---@return string|nil err
 function Store:close()
@@ -334,6 +371,10 @@ function Store:close()
   if self.timer then
     self.timer:close()
     self.timer = nil
+  end
+  -- Unsaved changes keep it open, so the next Store.new() gets them and exit retries.
+  if ok and opened[self.key] == self then
+    opened[self.key] = nil
   end
   return ok, err
 end
