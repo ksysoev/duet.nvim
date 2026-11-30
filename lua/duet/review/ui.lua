@@ -10,7 +10,7 @@ local M = {}
 ---where the cursor is in it. Annotations do not depend on which renderer is in use.
 ---@class duet.Renderer
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
----@field cursor_location fun(self): { side: duet.Side, line: integer }|nil nil outside the diff windows
+---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil nil outside the diff windows or on a side with no lines
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
 ---@field windows fun(self): { old: integer, new: integer }
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
@@ -140,6 +140,8 @@ end
 ---@field files? duet.review.File[] nil until listed
 ---@field index? integer the current file
 ---@field shown? string the path of the file the renderer shows
+---@field stale? boolean what the renderer shows is of the list before the last load: `<CR>`
+---on it shows it again
 ---@field reviewed table<string, true> by path
 ---@field filter boolean list only the files not reviewed
 ---@field store? duet.Store the review's annotations, nil when its file cannot be read
@@ -411,13 +413,16 @@ function View:open_file(index)
       if left > 0 then
         return
       end
-      local ok, open_err = self.renderer:open(file, old, new or {}, {
+      local called, ok, open_err = pcall(self.renderer.open, self.renderer, file, old, new or {}, {
         old_label = side_label(source.old),
         new_label = side_label(source.new),
         real_path = real,
       })
+      if not called then
+        ok, open_err = nil, "review: cannot show the file: " .. tostring(ok)
+      end
       if ok then
-        self.shown = file.path
+        self.shown, self.stale = file.path, false
       else
         -- The renderer still shows the file it showed: so does the panel.
         self.index = self:index_of(self.shown) or self.index
@@ -493,7 +498,7 @@ function View:open_under_cursor()
     return
   end
   pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
-  if index ~= self.index or self.shown ~= self.files[index].path then
+  if index ~= self.index or self.stale or self.shown ~= self.files[index].path then
     self:open_file(index)
   end
 end
@@ -555,18 +560,23 @@ function View:load()
         index = i
       end
     end
-    self.files, self.reviewed, self.index, self.shown = files, reviewed, nil, nil
+    -- The renderer still shows its file, of the old list, until it shows another one: a
+    -- failure to show one marks that one in the panel.
+    self.files, self.reviewed, self.index, self.stale = files, reviewed, nil, self.shown ~= nil
     -- A file still being read is of the old list.
     self.file_gen = self.file_gen + 1
     if #files == 0 then
       -- Nothing to show: the diff of a file no longer listed goes.
       local closed, close_err = self:close_renderer()
-      if not closed then
+      if closed then
+        self.shown, self.stale = nil, false
+      else
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
       end
       return self:render()
     end
-    self:open_file(index or 1)
+    -- The same file, else the first one (not reviewed, with the filter on).
+    self:open_file(index or self:next_index(0, 1) or 1)
   end)
 end
 
@@ -592,7 +602,8 @@ function View:reload()
   end)
 end
 
----Where the cursor is in the review (see |duet.Renderer|), nil outside the diff windows.
+---Where the cursor is in the review (see |duet.Renderer|), nil outside the diff windows
+---or on a side with no lines.
 ---@return { side: duet.Side, line: integer }|nil
 function View:cursor_location()
   return self.renderer:cursor_location()
@@ -637,12 +648,13 @@ function View:map_keys(buf, panel)
   end, "close the review")
 end
 
----Run the mapping `map` of `lhs` (a maparg() dict), or the key itself without one.
+---Run the mapping `map` of `lhs` (a maparg() dict), or the key itself without one. The keys
+---fed get the count typed before `lhs`, as a mapping's keys do.
 ---@param lhs string
 ---@param map? table
 local function run_mapping(lhs, map)
+  local count = vim.v.count > 0 and tostring(vim.v.count) or ""
   if not map then
-    local count = vim.v.count > 0 and tostring(vim.v.count) or ""
     vim.api.nvim_feedkeys(count .. vim.keycode(lhs), "ni", false)
     return
   end
@@ -663,7 +675,7 @@ local function run_mapping(lhs, map)
   if map.expr ~= 1 or map.replace_keycodes == 1 then
     keys = vim.keycode(keys)
   end
-  vim.api.nvim_feedkeys(keys, map.noremap == 1 and "ni" or "mi", false)
+  vim.api.nvim_feedkeys(count .. keys, map.noremap == 1 and "ni" or "mi", false)
 end
 
 ---The global Normal-mode mapping of `lhs`, if any.
@@ -703,7 +715,7 @@ local function map_real(buf, holders)
         return view:step(step)
       end
       run_mapping(lhs, saved[lhs] or global_mapping(lhs))
-    end, { buffer = buf, nowait = true, desc = "duet: next or previous file, in the review's tab" })
+    end, { buffer = buf, desc = "duet: next or previous file, in the review's tab" })
   end
   return saved
 end
@@ -916,8 +928,9 @@ function M.current(tab)
   return view and not view.closed and view or nil
 end
 
----Whether `win` is a diff window of a review (see util.is_code_window(): a file is never
----opened into one).
+---Whether `win` is a diff window of a review. duet.open never opens a file in one (see
+---duet.open.facts); it is still a code window when it shows the file's own buffer, so the
+---editor's context (`{this}`, `{selection}`, get_context) reads it.
 ---@param win integer
 ---@return boolean
 function M.is_review_window(win)

@@ -29,7 +29,7 @@ local M = {}
 ---@field private real? boolean the new side is a real buffer
 ---@field private old_lines string[]
 ---@field private new_lines string[] the new side's lines, when it is a scratch buffer
----@field private cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[] }
+---@field private cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer }
 local Native = {}
 Native.__index = Native
 
@@ -225,8 +225,39 @@ function Native:drop(old, new, real)
   end
 end
 
+---Keep the buffers `wins` show from being wiped when they are left ('bufhidden' "wipe"), so
+---open() can put them back; release() lets them go.
+---@param wins integer[]
+---@return table<integer, true> held
+local function hold(wins)
+  local held = {}
+  for _, win in ipairs(wins) do
+    local buf = vim.api.nvim_win_get_buf(win)
+    if vim.bo[buf].bufhidden == "wipe" then
+      vim.bo[buf].bufhidden = "hide"
+      held[buf] = true
+    end
+  end
+  return held
+end
+
+---Let go of the buffers hold() kept: wiped once hidden again, and at once when hidden now.
+---@param held table<integer, true>
+local function release(held)
+  for buf in pairs(held) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      vim.bo[buf].bufhidden = "wipe"
+      if #vim.fn.win_findbuf(buf) == 0 then
+        pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      end
+    end
+  end
+end
+
 ---Show `file`: `old_lines` on the left, and on the right `new_lines`, or the buffer of
----`ctx.real_path`, in diff mode; the cursor goes to the first change of the new side.
+---`ctx.real_path`, in diff mode; the cursor goes to the first change of the new side. When a
+---step fails (e.g. leaving a modified real buffer with 'nohidden', E37, or an autocommand),
+---the windows show what they showed before.
 ---@param file duet.review.File
 ---@param old_lines string[]
 ---@param new_lines string[]
@@ -251,34 +282,65 @@ function Native:open(file, old_lines, new_lines, ctx)
   local old_buf = scratch(file.old_path or file.path, old_lines)
   new_buf = new_buf or scratch(file.path, new_lines)
 
-  local prev_old, prev_new, prev_real = self.old_buf, self.new_buf, self.real
+  local prev = {
+    old_buf = self.old_buf,
+    new_buf = self.new_buf,
+    real = self.real,
+    old_lines = self.old_lines,
+    new_lines = self.new_lines,
+    cache = self.cache,
+  }
+  local shown = { [self.old_win] = vim.api.nvim_win_get_buf(self.old_win) }
+  shown[self.new_win] = vim.api.nvim_win_get_buf(self.new_win)
+  local held = hold({ self.old_win, self.new_win })
   win_cmd(self.old_win, "diffoff")
   win_cmd(self.new_win, "diffoff")
-  -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37). The
-  -- old side is a scratch buffer, which can always be left, and is wiped once it is.
-  local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, self.new_win, new_buf)
-  if not set_ok then
+  local ok, err = pcall(function()
+    -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37).
+    vim.api.nvim_win_set_buf(self.new_win, new_buf)
+    vim.api.nvim_win_set_buf(self.old_win, old_buf)
+    self.new_buf, self.real = new_buf, real
+    self.old_lines, self.new_lines, self.cache = old_lines, real and {} or new_lines, nil
+    win_cmd(self.old_win, "diffthis")
+    win_cmd(self.new_win, "diffthis")
+    local first = self:hunks()[1]
+    local line = first and math.max(first[3], 1) or 1
+    line = math.min(line, vim.api.nvim_buf_line_count(new_buf))
+    vim.api.nvim_win_set_cursor(self.new_win, { line, 0 })
+    win_cmd(self.new_win, "normal! zv")
+  end)
+  if not ok then
+    self.new_buf, self.real = prev.new_buf, prev.real
+    self.old_lines, self.new_lines, self.cache = prev.old_lines, prev.new_lines, prev.cache
+    for _, win in ipairs({ self.new_win, self.old_win }) do
+      pcall(win_cmd, win, "diffoff")
+      if vim.api.nvim_buf_is_valid(shown[win]) then
+        pcall(vim.api.nvim_win_set_buf, win, shown[win])
+      end
+    end
     for _, buf in ipairs({ old_buf, not real and new_buf or nil }) do
-      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      if vim.api.nvim_buf_is_valid(buf) then
+        pcall(vim.api.nvim_buf_delete, buf, { force = true })
+      end
     end
-    if prev_new then
-      win_cmd(self.old_win, "diffthis")
-      win_cmd(self.new_win, "diffthis")
+    release(held)
+    if prev.new_buf then
+      pcall(win_cmd, self.old_win, "diffthis")
+      pcall(win_cmd, self.new_win, "diffthis")
     end
-    return nil, ("review: cannot show %s: %s"):format(file.path, set_err)
+    return nil, ("review: cannot show %s: %s"):format(file.path, err)
   end
-  vim.api.nvim_win_set_buf(self.old_win, old_buf)
   if real then
     vim.bo[new_buf].buflisted = true
   end
-  self.old_buf, self.new_buf, self.real = old_buf, new_buf, real
-  self.old_lines, self.new_lines, self.cache = old_lines, real and {} or new_lines, nil
+  self.old_buf = old_buf
   -- The buffers shown before, unless the same real buffer is shown again.
-  if prev_real and prev_new == new_buf then
-    self:drop(prev_old, nil, false)
+  if prev.real and prev.new_buf == new_buf then
+    self:drop(prev.old_buf, nil, false)
   else
-    self:drop(prev_old, prev_new, prev_real)
+    self:drop(prev.old_buf, prev.new_buf, prev.real)
   end
+  release(held)
   name(old_buf, ctx.old_label, file.old_path or file.path)
   if not real then
     name(new_buf, ctx.new_label, file.path)
@@ -287,14 +349,6 @@ function Native:open(file, old_lines, new_lines, ctx)
     self.opts.on_buffer(old_buf, false)
     self.opts.on_buffer(new_buf, real)
   end
-  win_cmd(self.old_win, "diffthis")
-  win_cmd(self.new_win, "diffthis")
-
-  local first = self:hunks()[1]
-  local line = first and math.max(first[3], 1) or 1
-  line = math.min(line, vim.api.nvim_buf_line_count(new_buf))
-  vim.api.nvim_win_set_cursor(self.new_win, { line, 0 })
-  win_cmd(self.new_win, "normal! zv")
   return true
 end
 
@@ -322,13 +376,16 @@ function Native:hunks()
       new = {}
     end
   end
+  if vim.o.diffexpr ~= "" or not vim.tbl_contains(vim.split(diffopt, ","), "internal") then
+    require("duet.log").debug("review: the hunks follow the internal diff, diff mode uses an external one")
+  end
   local hunks = diff.hunks(self.old_lines, new, diff.options(diffopt))
-  self.cache = { new = tick, diffopt = diffopt, hunks = hunks }
+  self.cache = { new = tick, diffopt = diffopt, hunks = hunks, new_count = #new }
   return hunks
 end
 
 ---Where the cursor is in the review: its side and line (see duet.review.diff), or nil when
----the current window is neither diff window.
+---the current window is neither diff window, or its side has no lines.
 ---@return { side: duet.Side, line: integer }|nil
 function Native:cursor_location()
   local win = vim.api.nvim_get_current_win()
@@ -336,7 +393,10 @@ function Native:cursor_location()
   if not window or not self.new_buf then
     return nil
   end
-  return diff.locate(self:hunks(), window, vim.api.nvim_win_get_cursor(win)[1])
+  local hunks = self:hunks()
+  -- An added file's old side, or a deleted file's new side, has no lines.
+  local count = window == "old" and #self.old_lines or (self.cache and self.cache.new_count or 0)
+  return diff.locate(hunks, window, vim.api.nvim_win_get_cursor(win)[1], count)
 end
 
 ---Move the cursor to `line` of `side`: the old window for `"-"`, the new one otherwise.

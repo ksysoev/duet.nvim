@@ -11,6 +11,8 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@class duet.open.WinFacts what the planner knows of a window in the current tab
 ---@field win integer
 ---@field code boolean it shows code (util.is_code_window())
+---@field review? boolean it is a diff window of a review (duet.review.ui), which may show a
+---file's own buffer: a file is never opened in it
 ---@field float boolean
 ---@field winfixbuf boolean
 ---@field terminal boolean it shows a duet session or a buffer with 'buftype' "terminal"
@@ -126,14 +128,17 @@ function M.is_replaceable(facts, filetypes)
     and vim.tbl_contains(filetypes, facts.filetype)
 end
 
----Whether the file may open in a code window: one that shows it, or else one that does not
----set 'winfixbuf' and whose buffer `:edit` may leave (see can_leave()).
+---Whether the file may open in a code window that is not a diff window of a review: one
+---that shows it, or else one that does not set 'winfixbuf' and whose buffer `:edit` may
+---leave (see can_leave()).
 ---@param facts duet.open.WinFacts
 ---@param target duet.open.Target
 ---@param options { hidden: boolean, autowriteall: boolean, write: boolean }
 ---@return boolean
 function M.accepts(facts, target, options)
-  return facts.code and (M.shows(facts, target) or (not facts.winfixbuf and M.can_leave(facts, options)))
+  return facts.code
+    and not facts.review
+    and (M.shows(facts, target) or (not facts.winfixbuf and M.can_leave(facts, options)))
 end
 
 ---The code windows the file may open in: the current window when it shows code, then the

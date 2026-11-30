@@ -258,7 +258,7 @@ result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, 
 on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and
 for a real buffer that leaves). `open(file, old, new, ctx)` (`ctx`: `old_label`, `new_label`, `real_path?`),
 `cursor_location() -> {side, line}` (from `review/diff.lua`'s hunks, context in new-file numbering; nil outside
-the diff windows), `goto(side, line)` (a Lua keyword: `r["goto"](r, side, line)`), `windows()`, `close()`.
+the diff windows and on a side with no lines), `goto(side, line)` (a Lua keyword: `r["goto"](r, side, line)`), `windows()`, `close()`.
 Annotations must not depend on which renderer is in use.
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
@@ -295,9 +295,11 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   terminal and its session, `terminal.layout_of(win)` the layout of its window (only `duet.terminal` reads
   `b:duet_session`; only `duet.terminal.layout` reads `w:duet_layout` and the other `w:duet_*` variables, and
   `b:duet_hand`, the last hand size, kept on the terminal buffer), `util.is_float(win)` a floating window,
-  `util.is_code_window(win)` a window that shows code (not a terminal, list, document of `duet.show` or diff window of a review), and
+  `util.is_code_window(win)` a window that shows code (not a terminal, list or document of `duet.show`), and
   `util.file_path(buf)` / `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
-  their checks.
+  their checks. `review.ui.is_review_window(win)` tells a review's diff window: one that shows the file's own buffer
+  is a code window (the context reads it), but `duet.open` never opens a file in it (the `review` fact in
+  `open/facts.lua`, checked by `open/plan.lua`'s `accepts()`).
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;
   `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` (or
   `false, err`) to show an error.

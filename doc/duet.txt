@@ -1866,12 +1866,17 @@ of its path, so it is highlighted as code. When the new side is the
 worktree, it is the file's own buffer instead (|duet-config-review-worktree_buffer|),
 which you can edit and save; it stays loaded when the review closes. With
 'nohidden', a change of that buffer you have not saved keeps the review on
-the file (Neovim's |E37|) until you save it. The diff windows are not code
-windows: links and the agent's `open_file` open files elsewhere. A diff
-window you close (e.g. with |:q|) opens again with the next file, or when
-`f` shows the panel. The changes |duet.Renderer| finds follow 'diffopt'
-(`icase`, `iwhite`, …), as diff mode does. The cursor starts at the first change. A second review of the same diff names
-its buffers with ` (2)`.
+the file (Neovim's |E37|) until you save it. Links and the agent's
+`open_file` never open a file in a diff window: they open it elsewhere. The
+file's own buffer is still code: from it, `{this}`, `{selection}` and the
+agent's `get_context` read the file, as from any window. A diff window you
+close (e.g. with |:q|) opens again with the next file, or when `f` shows the
+panel. The changes |duet.Renderer| finds follow 'diffopt' (`icase`,
+`iwhite`, …) as Neovim's internal diff reads it: with an external diff
+('diffopt' without `internal`, or 'diffexpr' set) diff mode may highlight
+other changes than the ones `cursor_location()` gives. The cursor starts at
+the first change. A second review of the same diff names its buffers with
+` (2)`.
 
 Keys ~
 In the panel and the scratch diff buffers:
@@ -1887,7 +1892,8 @@ In the panel and the scratch diff buffers:
                   all of them again.
   R               reload: resolve the refs again and list the changes, keep
                   the reviewed marks of the files still listed and show the
-                  same file, else the first one.
+                  same file, else the first one (with `F` on, the first
+                  one not reviewed).
   ?               show these keys.
   q               close the review and its tab (in the last tab, an empty
                   buffer is left).
@@ -1924,7 +1930,9 @@ not depend on which one is in use. A renderer has:
                      `"+"` on an added or changed line, else `" "`; in the
                      old window `"-"` on a removed or changed line, else
                      `" "` with the line in new-file numbering. `nil`
-                     outside the diff windows.
+                     outside the diff windows, and in the window of a side
+                     with no lines (the old side of an added file, the new
+                     side of a deleted one).
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
   `windows()`          `{ old, new }`, the diff windows.

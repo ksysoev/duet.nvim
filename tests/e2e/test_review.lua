@@ -326,6 +326,23 @@ T["outside the review, <Tab> on the file's own buffer is the user's mapping"] = 
   eq(child.lua("return vim.g.user_tab"), 2)
 end
 
+T["a selection in the file's own buffer of the review is sent with :'<,'>Duet send"] = function()
+  e.cmd(child, "Duet diff")
+  eq(wait_shown("work.lua").windows[3], { kind = "new", name = "work.lua", diff = true })
+  e.type(child, "<C-w>b")
+  eq(review().focus, "new")
+  e.type(child, "ggVj:")
+  e.type(child, "Duet send {selection}<CR>")
+  -- The lines of the file's own buffer, as in any window that shows the file.
+  local paste = "work.lua:L1-L2\n```lua\nx\nY\n```"
+  if not h.wait(function()
+    return e.record(child):find(paste, 1, true) ~= nil
+  end, e.TIMEOUT) then
+    error("the agent did not get the selection: " .. vim.inspect(e.record(child)))
+  end
+  eq(e.notes(child), {})
+end
+
 -- :Duet diff ---------------------------------------------------------------------
 
 T[":Duet diff errors"] = MiniTest.new_set({

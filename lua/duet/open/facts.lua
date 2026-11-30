@@ -57,9 +57,12 @@ function M.window(win)
   local buf = vim.api.nvim_win_get_buf(win)
   local name = vim.api.nvim_buf_get_name(buf)
   local path = util.path_of_name(name)
+  -- Before duet.review.ui loads there are no reviews.
+  local review = package.loaded["duet.review.ui"]
   return {
     win = win,
     code = util.is_code_window(win),
+    review = review ~= nil and review.is_review_window(win),
     float = util.is_float(win),
     winfixbuf = vim.wo[win].winfixbuf,
     terminal = terminal.session_of(buf) ~= nil or vim.bo[buf].buftype == "terminal",

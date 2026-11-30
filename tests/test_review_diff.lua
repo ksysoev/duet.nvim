@@ -58,6 +58,11 @@ T["ignore"]["iwhite makes a whitespace change no hunk"] = function()
   eq(diff.hunks({ "a b" }, { "a  b" }, OPTS), { { 1, 1, 1, 1 } })
 end
 
+T["ignore"]["icase with a NUL in a line: the case is still ignored"] = function()
+  eq(diff.hunks({ "a\0B", "c" }, { "A\0b", "c" }, diff.options("icase")), {})
+  eq(diff.hunks({ "a\0B", "c" }, { "a\0c", "c" }, diff.options("icase")), { { 1, 1, 1, 1 } })
+end
+
 T["ignore"]["icase makes a change of case no hunk"] = function()
   eq(diff.hunks({ "a", "Bé" }, { "a", "bÉ" }, diff.options("icase")), {})
   eq(diff.hunks({ "a", "Bé" }, { "a", "bÉ" }, OPTS), { { 2, 1, 2, 1 } })
@@ -86,11 +91,17 @@ T["locate"] = MiniTest.new_set({
     { "added file: every new line is +", {}, { "a", "b" }, "new", 2, { side = "+", line = 2 } },
     { "deleted file: every old line is -", { "a", "b" }, {}, "old", 1, { side = "-", line = 1 } },
     { "no change: context", { "a" }, { "a" }, "old", 1, { side = " ", line = 1 } },
+    -- The window of a side with no lines shows one empty line: it is no place of the review.
+    { "added file: the old window's empty line is nothing", {}, { "a", "b" }, "old", 1, vim.NIL },
+    { "deleted file: the new window's empty line is nothing", { "a", "b" }, {}, "new", 1, vim.NIL },
+    { "past the last line is nothing", OLD, NEW, "new", 8, vim.NIL },
   },
 })
 
 T["locate"]["%s"] = function(_, old, new, window, line, want)
-  eq(diff.locate(diff.hunks(old, new, OPTS), window, line), want)
+  local count = window == "old" and #old or #new
+  local got = diff.locate(diff.hunks(old, new, OPTS), window, line, count)
+  eq(got == nil and vim.NIL or got, want)
 end
 
 T["position"] = MiniTest.new_set({
