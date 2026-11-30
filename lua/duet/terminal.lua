@@ -809,6 +809,20 @@ local function call_hidden(self, fn)
   return ok, result, win
 end
 
+---The error `err` caught while starting `agent` as one line for the user (see
+---util.error_message()), the full error (e.g. with a stack traceback) logged.
+---@param agent duet.Agent
+---@param err any
+---@return string
+local function start_error(agent, err)
+  local full = tostring(err)
+  local short = require("duet.util").error_message(err)
+  if short ~= full then
+    require("duet.log").warn("terminal: cannot start %s: %s", agent.name, full)
+  end
+  return short
+end
+
 ---Start the job in `win`, or hidden if `win` is nil (see call_hidden()).
 ---@param self duet.Session
 ---@param plan duet.LaunchPlan
@@ -838,7 +852,7 @@ local function spawn(self, plan, win)
     close_start_float(self)
   end
   if not ok then
-    return nil, ("terminal: cannot start %s: %s"):format(self.agent.name, (tostring(job):gsub("^Vim:", "")))
+    return nil, ("terminal: cannot start %s: %s"):format(self.agent.name, start_error(self.agent, job))
   end
   if type(job) ~= "number" or job <= 0 then
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
@@ -1024,8 +1038,7 @@ function Session.new(agent, opts)
     local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, win, self.buf)
     if not set_ok then
       discard(self, opts.replaces)
-      return nil,
-        ("terminal: cannot start %s in window %d: %s"):format(agent.name, win, (tostring(set_err):gsub("^Vim:", "")))
+      return nil, ("terminal: cannot start %s in window %d: %s"):format(agent.name, win, start_error(agent, set_err))
     end
     -- A window duet opened keeps its layout. Any other window, e.g. one of the user's that
     -- showed the terminal, is not made a split: duet would size it as one.

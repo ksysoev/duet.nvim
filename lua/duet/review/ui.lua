@@ -438,7 +438,9 @@ function View:toggle_panel()
     local ok, err = pcall(vim.api.nvim_win_close, self.panel_win, false)
     if not ok then
       -- The panel is still shown: forgetting it would open a second one on the next `f`.
-      require("duet.util").notify("review: cannot hide the file panel: " .. tostring(err), vim.log.levels.ERROR)
+      require("duet.log").warn("review: cannot hide the file panel: %s", tostring(err))
+      local msg = require("duet.util").error_message(err)
+      require("duet.util").notify("review: cannot hide the file panel: " .. msg, vim.log.levels.ERROR)
       return
     end
     self.panel_win = nil
@@ -1145,7 +1147,9 @@ function View:close()
     if #vim.api.nvim_list_tabpages() > 1 then
       local ok, err = pcall(vim.cmd.tabclose, vim.api.nvim_tabpage_get_number(tab))
       if not ok then
-        require("duet.util").notify("review: cannot close the tab: " .. tostring(err), vim.log.levels.ERROR)
+        require("duet.log").warn("review: cannot close the tab: %s", tostring(err))
+        local msg = require("duet.util").error_message(err)
+        require("duet.util").notify("review: cannot close the tab: " .. msg, vim.log.levels.ERROR)
         return nil, err
       end
     else

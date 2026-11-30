@@ -284,7 +284,13 @@ function M.open(loc)
     vim.cmd.stopinsert()
   end
   if not win then
-    local reason = tostring(open_err)
+    -- One line for the user and the agent: an error an autocommand raised carries a stack
+    -- traceback, kept in the log.
+    local full = tostring(open_err)
+    local reason = require("duet.util").error_message(open_err)
+    if reason ~= full then
+      require("duet.log").warn("open: cannot open '%s': %s", path, full)
+    end
     return nil, ("open: cannot open '%s': %s"):format(path, reason), reason
   end
   local buf = vim.api.nvim_win_get_buf(win)

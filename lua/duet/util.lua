@@ -20,6 +20,27 @@ function M.notify(msg, level)
   end
 end
 
+---The first meaningful line of a caught error, for a notification or a tool's error. Of
+---the first line, the message of a `Lua callback: ` (an autocommand's) when there is one,
+---and of that a Vim error from `E<n>: ` on (e.g. of a `:cmd` the callback ran), else that
+---without the `Lua: ` and `Vim:` prefixes pcall() of an API call adds. The stack traceback
+---a Lua error carries is dropped: log the full error with duet.log where it matters.
+---@param err any a caught error: a string, a table with a `message`, or anything else
+---@return string
+function M.error_message(err)
+  if type(err) == "table" and type(err.message) == "string" then
+    err = err.message
+  end
+  local line = tostring(err):match("^%s*([^\n]*)")
+  -- The innermost: the callback's message, then a Vim error in it.
+  line = line:match("Lua callback: (.+)$") or line
+  local vim_err = line:match("%f[%w](E%d+: .*)$")
+  if vim_err then
+    return vim_err
+  end
+  return (line:gsub("^Lua: ", ""):gsub("^Vim:", ""))
+end
+
 ---Find the git root that contains `path`.
 ---Uses only the filesystem (no git subprocess), so it handles worktrees and
 ---submodules, where `.git` is a file. With a string path it is safe in fast events;
