@@ -1986,9 +1986,10 @@ new one. A file's annotation shows above the first line of the new window.
 When you edit the file's own buffer, the annotations move with their lines,
 and their new lines are saved; an annotation whose lines you delete keeps its
 place and is hidden (undo brings its lines back), and one past the end of the
-file is shown on the last line and keeps its place. An annotation that would
-move onto the line where another one starts (e.g. after |J|) stays saved at
-its old line, with a warning, until it can move. Annotations follow edits of
+file is shown on the last line and keeps its place. An annotation whose first
+line you join to the one above (|J|) keeps its place until the join is
+undone. One that would move onto the line where another one starts stays
+saved at its old line, with a warning, until it can move. Annotations follow edits of
 a file only while the review shows that file: edits made while another file
 is shown, or the review is closed, do not move them. The signs and text show
 in the review's diff windows only, not in other windows of the file's own

@@ -666,32 +666,41 @@ T["real buffer"]["deleting the lines of an annotation keeps its place; undo brin
   eq(child.lua("return _G.list()"), { { "work.lua", "+", 3, false, "on Y" }, { "work.lua", "+", 5, false, "on w" } })
 end
 
-T["real buffer"]["an annotation that cannot move onto another's line stays, with a warning"] = function()
-  child.lua("vim.g.maplocalleader = ','")
+-- work.lua: x Y z w. J on line 2 joins line 3 (z) into it; undo splits them again.
+T["real buffer"]["J then u leaves an annotation of the joined line where it was"] = MiniTest.new_set({
+  parametrize = {
+    { "a range starting on the joined line", { side = " ", start_line = 3, end_line = 4 }, { 3, 4 }, { 4, 5 } },
+    { "a line annotation on the joined line", { side = " ", start_line = 3 }, { 3, false }, { 4, false } },
+  },
+})
+
+T["real buffer"]["J then u leaves an annotation of the joined line where it was"]["%s"] = function(_, at, stored, moved)
   open({}, "work.lua")
-  annotate("new", 2, { ",a" }, "on Y")
-  annotate("new", 4, { ",a" }, "on w")
+  child.lua(
+    [[
+    local at = ...
+    _G.v.store:add(vim.tbl_extend("force", { file = "work.lua", text = "note" }, at))
+    _G.v.annotator:render()
+  ]],
+    { at }
+  )
+  local function place()
+    local a = child.lua("return _G.list()[1]")
+    return { a[3], a[4] }
+  end
   child.lua("_G.at('new', 2)")
   child.type_keys("J")
-  eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 3, false, "on w" } })
-  child.type_keys("J")
-  eq(child.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "x", "Y z w" })
-  eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 3, false, "on w" } })
-  eq(notes(), {
-    {
-      msg = "[duet] review: 1 annotation(s) cannot move onto the line of another one: saved at their old lines",
-      level = vim.log.levels.WARN,
-    },
-  })
-  -- Its anchor stayed where J put it: undo takes it back to its line, and it moves with it.
-  local function on_w()
-    return child.lua("for _, a in ipairs(_G.list()) do if a[5] == 'on w' then return a end end")
-  end
+  eq(child.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "x", "Y z", "w" })
+  -- Not written at the line it was joined into.
+  eq(place(), stored)
   child.type_keys("u")
-  eq(on_w(), { "work.lua", "+", 3, false, "on w" })
+  eq(child.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "x", "Y", "z", "w" })
+  eq(place(), stored)
+  -- Drawn at its line again: it moves with it.
   child.lua("_G.at('new', 1)")
   child.type_keys("O", "top", "<Esc>")
-  eq(on_w(), { "work.lua", "+", 4, false, "on w" })
+  eq(place(), moved)
+  eq(notes(), {})
 end
 
 T["real buffer"]["the marks show in the review's windows only, not in another window of the buffer"] = function()

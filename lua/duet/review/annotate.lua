@@ -123,7 +123,7 @@ end
 ---@field ns integer the extmark namespace of its marks, its own: two reviews may show one buffer
 ---@field private group integer
 ---@field private marks table<integer, table<integer, duet.review.Anchor>> by buffer: anchor extmark -> its annotation
----@field private kept table<integer, { buf: integer, anchor: integer, virt: integer, stuck?: boolean }> by
+---@field private kept table<integer, { buf: integer, anchor: integer, virt: integer, stuck?: boolean, joined?: integer }> by
 ---annotation id: anchors whose lines were deleted, or that could not move (`stuck`: another
 ---annotation is there): render() keeps them where they are rather than drawing them at their
 ---stored lines
@@ -675,6 +675,20 @@ function Annotator:sync(buf)
     -- whose lines are deleted, and its marks stay where they are, so undo brings them back.
     if a and pos[1] and pos[3].invalid then
       self.kept[id] = { buf = buf, anchor = mark, virt = anchor.virt }
+    elseif a and pos[1] and pos[2] ~= 0 and not anchor.clamped then
+      -- Its first line was joined to the one above (`J`): its place stays as stored and its
+      -- marks where the join put them, until the join is undone (undo does not move them
+      -- back): then it is drawn at its place again.
+      local seq = vim.api.nvim_buf_call(buf, function()
+        return vim.fn.undotree().seq_cur
+      end)
+      local kept = self.kept[id]
+      if not (kept and kept.joined) then
+        self.kept[id] = { buf = buf, anchor = mark, virt = anchor.virt, joined = seq }
+      elseif seq < kept.joined then
+        self.kept[id] = nil
+        changed = true
+      end
     elseif a and pos[1] and not anchor.clamped then
       local start = pos[1] + 1
       -- The text's mark is on the last line; when that line is deleted (it is invalid), the
