@@ -421,7 +421,8 @@ unseen["the terminal opens at the end of the output"] = function(open)
   eq(view.cursor, view.last)
   eq(view.visible, true)
   eq(view.has_300, true)
-  eq(view.text, "300")
+  -- Neovim 0.11 writes its exit line into the terminal; later versions do not.
+  eq(vim.tbl_contains({ "300", "[Process exited 3]" }, view.text), true)
 end
 
 return T
