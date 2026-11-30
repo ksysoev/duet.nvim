@@ -745,7 +745,13 @@ function M.close(win)
     return nil, ("show: cannot close the document: %s"):format(err)
   end
   if not elsewhere then
+    local ours = loaded_readonly[buf] ~= nil
     release(buf)
+    -- A file duet loaded for the document goes with it, so a reopen loads it read-only
+    -- again, with `q`, rather than as the user's own buffer.
+    if ours and vim.api.nvim_buf_is_valid(buf) and not vim.bo[buf].modified and #vim.fn.win_findbuf(buf) == 0 then
+      pcall(vim.api.nvim_buf_delete, buf, {})
+    end
   end
   return true
 end

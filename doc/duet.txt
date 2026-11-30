@@ -626,8 +626,11 @@ require("duet").show({opts})                                    *duet.show()*
                  it (a split of the document window included), or `q`
                  closes the last document window showing it, 'readonly'
                  is as Neovim loaded it (on for a file you cannot write)
-                 and `q` is Vim's again. A file loaded only for a
-                 document that could not be shown is unloaded again. One
+                 and `q` is Vim's again. When `q` closes it and no other
+                 window shows it, an unchanged file is unloaded, so
+                 |:Duet-shown| loads it read-only again. A file loaded
+                 only for a document that could not be shown is unloaded
+                 too. One
                  you have loaded is shown as it is. Give exactly one of
                  `content` and `path`.
     - `filetype` `string` (default: `"markdown"`): the content's filetype:

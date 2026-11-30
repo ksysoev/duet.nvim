@@ -369,8 +369,8 @@ T["q"]["closes the document window of a file; elsewhere in that file it records 
   child.lua([[_G.doc = assert(_G.show({ title = "n", path = "lua/notes.md", focus = true }))]])
   child.type_keys("q")
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
-  -- The same buffer in a window that is not the document window: `q` is Vim's.
-  child.lua([[vim.api.nvim_win_set_buf(0, _G.doc)]])
+  -- The file in a window that is not the document window: `q` is Vim's.
+  child.lua([[vim.cmd.edit("lua/notes.md")]])
   child.type_keys("q", "a")
   eq(child.lua_get("vim.fn.reg_recording()"), "a")
   child.type_keys("q")
@@ -475,9 +475,30 @@ T["regressions"]["closing the document gives a file duet loaded back"] = functio
   local got = child.lua([[
     local buf = assert(_G.show({ title = "n", path = "lua/notes.md" }))
     _G.S.close()
-    return { vim.bo[buf].readonly, _G.has_q(buf), #vim.api.nvim_tabpage_list_wins(0) }
+    -- The buffer duet loaded goes with the document (manual run, M1): an :edit loads the
+    -- file as the user's.
+    local gone = not vim.api.nvim_buf_is_valid(buf)
+    vim.cmd.edit("lua/notes.md")
+    local file = vim.api.nvim_get_current_buf()
+    return { gone, vim.bo[file].readonly, _G.has_q(file), #vim.api.nvim_tabpage_list_wins(0) }
   ]])
-  eq(got, { false, false, 1 })
+  eq(got, { true, false, false, 1 })
+end
+
+T["regressions"]["a file document closed with q and reopened with :Duet shown is read-only with q again"] = function()
+  child.lua([[_G.doc = assert(_G.show({ title = "notes", path = "lua/notes.md", focus = true }))]])
+  child.type_keys("q")
+  child.cmd("Duet shown notes")
+  local got = child.lua([[
+    local buf = vim.api.nvim_get_current_buf()
+    return {
+      name = vim.api.nvim_buf_get_name(buf),
+      readonly = vim.bo[buf].readonly,
+      q = _G.has_q(buf),
+      doc = _G.S.is_document_window(vim.api.nvim_get_current_win()),
+    }
+  ]])
+  eq(got, { name = child.lua_get("_G.project") .. "/lua/notes.md", readonly = true, q = true, doc = true })
 end
 
 T["regressions"]["a new buffer that fails is wiped: the title keeps its name"] = function()
@@ -832,11 +853,16 @@ T["regressions 3"]["a file without write permission stays read-only once given b
     local path = _G.project .. "/lua/locked.md"
     vim.fn.writefile({ "locked" }, path)
     vim.uv.fs_chmod(path, tonumber("444", 8))
-    local buf = assert(_G.show({ title = "l", path = path }))
-    _G.S.close()
-    return vim.bo[buf].readonly
+    local buf = assert(_G.show({ title = "l", path = path, focus = true }))
+    _G.flush()
+    -- Given back once another window shows it.
+    vim.cmd.split()
+    _G.wait(function()
+      return not _G.has_q(buf)
+    end)
+    return { vim.bo[buf].readonly, _G.has_q(buf) }
   ]])
-  eq(got, true)
+  eq(got, { true, false })
 end
 
 T["regressions 3"]["a file loaded only to be shown goes when it cannot be shown"] = function()
