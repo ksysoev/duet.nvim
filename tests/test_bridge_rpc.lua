@@ -178,7 +178,7 @@ T["close() closes the channel and stops the watch; later calls say the client is
   eq(child.lua_get("_G.wait(function() return next(vim.api.nvim_get_chan_info(_G.chan)) == nil end)"), true)
   -- The client closed it: calls say so, and the editor is not taken for gone.
   eq({ c:call("list_tools") }, { nil, "rpc: list_tools: the client is closed", "closed" })
-  eq({ c:notify("list_tools") }, { false, "rpc: list_tools: the client is closed" })
+  eq({ c:notify("list_tools") }, { nil, "rpc: list_tools: the client is closed" })
   c:on_close(function()
     fired = fired + 1
   end, 20)
@@ -189,7 +189,7 @@ end
 T["an editor that takes the connection but never answers: connect() fails within the deadline"] = function()
   local address = child.lua_get("vim.v.servername")
   local ms, got, err = while_stopped(function()
-    return rpc.connect(address, { timeout_ms = DEADLINE_MS })
+    return rpc.connect(address, { connect_timeout_ms = DEADLINE_MS })
   end)
   eq({ got, err }, { nil, "rpc: cannot read the channel id from " .. address .. ": the editor is not responding" })
   eq({ "within the deadline", within_deadline(ms) }, { "within the deadline", true })
@@ -221,6 +221,39 @@ T["a busy editor answers after the deadline: the call fails, the late answer is 
   eq({ "within the deadline", within_deadline((vim.uv.hrtime() - start) / 1e6) }, { "within the deadline", true })
   -- The next call gets its own answer, not the late one.
   eq(c:call("list_prompts"), { n = 1, [1] = {} })
+end
+
+T["a submit that ends past its deadline is not answered, and its request is withdrawn"] = function()
+  local c = connect({ timeout_ms = DEADLINE_MS })
+  child.lua([[
+    local broker = require("duet.broker")
+    broker.register_tool({ name = "t", handler = function() end })
+    local submit = broker.submit
+    broker.submit = function(...)
+      vim.uv.sleep(...)
+      local id = submit(select(2, ...))
+      _G.sid = id
+      return id
+    end
+  ]])
+  -- The first argument is the sleep, the rest goes to the broker's submit.
+  eq(
+    { c:call("submit", DEADLINE_MS * 2, "s1", "t", {}) },
+    { nil, "rpc: submit: the editor is not responding", "timeout" }
+  )
+  eq(child.lua_get("type(_G.sid)"), "number")
+  eq(child.lua_get("require('duet.broker').poll(_G.sid).state"), "error") -- unknown: withdrawn
+  eq(c:call("list_prompts"), { n = 1, [1] = {} })
+end
+
+T["a value the editor cannot send back fails the call at once, not at the deadline"] = function()
+  local c = connect({ timeout_ms = 10000 })
+  child.lua("require('duet.broker').fn = function() return { f = function() end } end")
+  local start = vim.uv.hrtime()
+  local res, err, kind = c:call("fn")
+  eq({ res, kind }, { nil, "error" })
+  eq(vim.startswith(err, "rpc: fn: cannot answer: "), true)
+  eq((vim.uv.hrtime() - start) / 1e6 < 5000, true)
 end
 
 T["notify() runs the function in the editor without waiting for it"] = function()

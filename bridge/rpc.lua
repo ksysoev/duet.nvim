@@ -23,6 +23,9 @@ local M = {}
 -- How long an exchange with the editor may take, by default.
 M.TIMEOUT_MS = 5000
 
+-- The longest deadline: `vim.wait()` takes an int.
+M.MAX_TIMEOUT_MS = 0x7fffffff
+
 -- How often `on_close` checks the channel, by default.
 local CLOSE_CHECK_MS = 200
 
@@ -58,7 +61,8 @@ end
 ---| "error"     -- anything else: the function threw, an unexpected answer
 
 ---@class duet.bridge.ConnectOpts
----@field timeout_ms? integer        -- the deadline of each exchange (default `M.TIMEOUT_MS`)
+---@field timeout_ms? integer        -- the deadline of each call (default `M.TIMEOUT_MS`), 1 to 0x7fffffff
+---@field connect_timeout_ms? integer  -- the deadline of connect (default 4 × timeout_ms)
 
 ---@class duet.bridge.Client
 ---@field chan integer               -- the channel, in this process
@@ -77,18 +81,26 @@ Client.__index = Client
 M.Client = Client
 
 -- Answers the bridge: `{ token, ok, value }` to this process's reply function, on channel
--- `reply_chan`. Shared by the chunks below.
+-- `reply_chan`. A value that cannot be sent (e.g. a function in it) is answered as an error, so
+-- the bridge does not wait for nothing. Shared by the chunks below.
 local ANSWER = ([[
   local function answer(reply_chan, token, ok, value)
-    pcall(vim.rpcnotify, reply_chan, "nvim_exec_lua", 'return package.loaded[%q].reply(...)', { token, ok, value })
+    local code = 'return package.loaded[%q].reply(...)'
+    local sent, err = pcall(vim.rpcnotify, reply_chan, "nvim_exec_lua", code, { token, ok, value })
+    if not sent then
+      pcall(vim.rpcnotify, reply_chan, "nvim_exec_lua", code, { token, false, "cannot answer: " .. tostring(err) })
+    end
   end
 ]]):format(STATE)
 
 -- Runs in the parent: calls `require("duet.broker")[name]` with the arguments and answers with
 -- every value it returned as a list, `{ count, value… }`, with `vim.NIL` for a nil (a nil would
 -- end a list early), or with its error. The arguments come the same way. A call past its
--- `deadline` (hrtime, ns: one clock for every process on the machine) is not run: the bridge
--- has given up on it. Without `reply_chan` (vim.NIL), it is not answered: `notify()`.
+-- `deadline` (hrtime, ns: one clock for every process on the machine, so the bridge and the
+-- editor must share one, as duet's local socket does) is not run: the bridge has given up on
+-- it. One that ends past it is not answered (the bridge would drop the answer), and a request
+-- it submitted is withdrawn, since the agent was told the call failed. Without `reply_chan`
+-- (vim.NIL), it is not answered: `notify()`.
 local CALL = ANSWER
   .. [[
   local reply_chan, token, deadline, name, n, args = ...
@@ -104,6 +116,12 @@ local CALL = ANSWER
     return vim.F.pack_len(require("duet.broker")[name](unpack(args, 1, n)))
   end)
   if reply_chan == vim.NIL then
+    return
+  end
+  if deadline ~= vim.NIL and vim.uv.hrtime() > deadline then
+    if ok and name == "submit" and type(out[1]) == "number" then
+      pcall(require("duet.broker").cancel, out[1], "bridge: timed out")
+    end
     return
   end
   if not ok then
@@ -216,6 +234,9 @@ end
 function M.connect(address, opts)
   opts = opts or {}
   local timeout_ms = opts.timeout_ms or M.TIMEOUT_MS
+  -- A longer budget than a call's: a bridge that cannot connect is gone for the whole session,
+  -- so an editor busy for a few seconds as the agent starts must not cost that.
+  local connect_timeout_ms = opts.connect_timeout_ms or math.min(timeout_ms * 4, M.MAX_TIMEOUT_MS)
   if address == nil then
     address = os.getenv("NVIM")
   end
@@ -239,7 +260,7 @@ function M.connect(address, opts)
   )
   local outcome, err
   if named then
-    outcome, err = exchange(chan, HELLO, { token }, token, slot, timeout_ms, function()
+    outcome, err = exchange(chan, HELLO, { token }, token, slot, connect_timeout_ms, function()
       return chan_closed(chan)
     end)
   else
@@ -305,7 +326,13 @@ local function schedule_drain(self)
     -- during a call's wait does nothing: the call schedules another when it ends.
     while #self.queue > 0 and self.waiting == 0 and not self.owner_closed do
       local fn = table.remove(self.queue, 1)
-      fn()
+      local ok, err = pcall(fn)
+      if not ok then
+        -- Raised on a later turn, as a callback's error would be, so the rest still runs.
+        vim.schedule(function()
+          error(err, 0)
+        end)
+      end
     end
   end)
 end
@@ -351,7 +378,8 @@ function Client:call(fn, ...)
   local token, slot = new_slot()
   local deadline = vim.uv.hrtime() + self.timeout_ms * 1e6
   self.waiting = self.waiting + 1
-  local outcome, err = exchange(
+  local done, outcome, err = pcall(
+    exchange,
     self.chan,
     CALL,
     { self.remote_chan, token, deadline, fn, n, args },
@@ -365,6 +393,10 @@ function Client:call(fn, ...)
   self.waiting = self.waiting - 1
   if self.waiting == 0 then
     schedule_drain(self)
+  end
+  if not done then
+    state.waiting[token] = nil
+    error(outcome, 0)
   end
   if outcome == "lost" then
     if err == nil or channel_lost(err) then
@@ -397,23 +429,23 @@ function Client:call(fn, ...)
 end
 
 ---Call `require("duet.broker")[fn](...)` in the parent without waiting for it: its values and
----errors are not returned. For work the bridge does not need the outcome of, e.g. withdrawing a
----request after a call failed. Returns false and why when it cannot be sent.
+---errors are not returned, and it has no deadline. For work the bridge does not need the outcome
+---of, e.g. withdrawing a request. Returns nil and why when it cannot be sent.
 ---@param fn string
 ---@param ... any
----@return boolean sent
+---@return true|nil sent
 ---@return string|nil err
 function Client:notify(fn, ...)
   if self.owner_closed then
-    return false, ("rpc: %s: the client is closed"):format(fn)
+    return nil, ("rpc: %s: the client is closed"):format(fn)
   end
   if self:closed() then
-    return false, ("rpc: %s: the editor is gone"):format(fn)
+    return nil, ("rpc: %s: the editor is gone"):format(fn)
   end
   local args, n = pack_args(...)
   local sent, err = pcall(vim.rpcnotify, self.chan, "nvim_exec_lua", CALL, { vim.NIL, vim.NIL, vim.NIL, fn, n, args })
   if not sent then
-    return false, ("rpc: %s: %s"):format(fn, tostring(err))
+    return nil, ("rpc: %s: %s"):format(fn, tostring(err))
   end
   return true
 end

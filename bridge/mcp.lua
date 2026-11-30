@@ -93,8 +93,13 @@ local function rpc_timeout()
     return rpc.TIMEOUT_MS
   end
   local ms = tonumber(text)
-  if ms == nil or ms < 1 or ms ~= math.floor(ms) then
-    log.warn("bridge: $DUET_RPC_TIMEOUT_MS is not a positive integer: %s; using %d", text, rpc.TIMEOUT_MS)
+  if ms == nil or ms < 1 or ms > rpc.MAX_TIMEOUT_MS or ms ~= math.floor(ms) then
+    log.warn(
+      "bridge: $DUET_RPC_TIMEOUT_MS is not an integer from 1 to %d: %s; using %d",
+      rpc.MAX_TIMEOUT_MS,
+      text,
+      rpc.TIMEOUT_MS
+    )
     return rpc.TIMEOUT_MS
   end
   return ms
@@ -176,6 +181,7 @@ end
 ---@param kind? duet.bridge.ErrKind
 ---@return string
 local function transport_error(err, kind)
+  log.warn("bridge: %s", err)
   if client:closed() then
     return "duet: the editor is gone"
   end
@@ -241,9 +247,9 @@ end
 ---@type duet.mcp.ToolProvider
 local tools = {
   list = function()
-    local res, err = client:call("list_tools")
+    local res, err, kind = client:call("list_tools")
     if not res then
-      return nil, err
+      return nil, kind == "timeout" and transport_error(err, kind) or err
     end
     return res[1]
   end,
@@ -278,7 +284,8 @@ local tools = {
     end
     inflight[key] = nil
     log.debug("bridge: call %s (%s, request %d) cancelled by the agent", key, call.tool, call.broker_id)
-    local _, err = client:call("cancel", call.broker_id, reason)
+    -- Not waited for: past a deadline the editor would skip it, and the request would stay.
+    local _, err = client:notify("cancel", call.broker_id, reason)
     if err then
       log.warn("bridge: cancel of request %d failed: %s", call.broker_id, err)
     end
@@ -301,17 +308,17 @@ end
 ---@type duet.mcp.PromptProvider
 local prompts = {
   list = function()
-    local res, err = client:call("list_prompts")
+    local res, err, kind = client:call("list_prompts")
     if not res then
-      return nil, err
+      return nil, kind == "timeout" and transport_error(err, kind) or err
     end
     return res[1]
   end,
 
   get = function(name, args)
-    local res, err = client:call("get_prompt", name, args)
+    local res, err, kind = client:call("get_prompt", name, args)
     if not res then
-      return nil, err
+      return nil, kind == "timeout" and transport_error(err, kind) or err
     end
     if res[1] == nil then
       return nil, prompt_error(res[2], res[3])

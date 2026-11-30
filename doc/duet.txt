@@ -1827,7 +1827,9 @@ the broker's tools and prompts over the editor's socket. Its environment:
   `DUET_LOG_LEVEL`  the log level (|duet-log|); the bridge logs to the same
                     file as the editor, tagged `bridge:<pid>`.
   `DUET_RPC_TIMEOUT_MS`  how long the editor gets to answer each call of the
-                    bridge, in ms (default 5000).
+                    bridge, in ms (default 5000; 4 times as long to
+                    connect). duet does not set it: it is for tests and
+                    debugging.
 Without `NVIM` or `DUET_SESSION`, or when it cannot connect (or the editor
 does not answer in time), it says why on stderr and exits 1. Its stdout
 carries the protocol only.
