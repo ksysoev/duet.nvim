@@ -746,10 +746,11 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     selection, unless {opts} gives a range (`range`, `line1`, `line2`).
     It knows nothing of sessions or agents.
     The code window: the current window when it shows code, else the
-    last window in the tab that showed code (tracked once a session has
-    started, so a help or quickfix window entered on the way to the
-    terminal does not hide it), else the previous window, else the first
-    one in the tab that shows code.
+    last window in the tab that showed code and still does (tracked once
+    a session has started, so a help or quickfix window entered on the way
+    to the terminal does not hide it), else the previous window, else the
+    first one in the tab that shows code. Files opened from the agent
+    (|duet-links|, `open_file`) go to the same window first.
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -990,9 +991,9 @@ The tools ~
                  behind it, and the focus goes to the file whatever
                  `focus` says (the agent is told so).
                The file opens in a code window, chosen as for a link
-               (|duet-links|: the current window, else the previous one,
-               …), with the cursor on `line`. That may not be the window
-               `get_context` reads, the tab's last code window. `line` to
+               (|duet-links|: the current window, else the tab's last code
+               window, which `get_context` reads, else the previous one,
+               …), with the cursor on `line`. `line` to
                `end_line` is highlighted with |hl-DuetOpenRange| until the
                cursor moves in that window, or for 5 seconds; a new call
                replaces it. Returns e.g. "opened src/main.lua:10-20" (the
@@ -1394,9 +1395,11 @@ A directory opens in whatever handles directories (|netrw|, a file
 explorer plugin).
 
 Where the file opens: in the current window if it shows a file (as when
-|duet.links.open()| is called from one), else the previous window if it does,
-else the first window in the tab that does, never a floating one (such as a
-preview). A window is skipped, unless it already shows the file, when its
+|duet.links.open()| is called from one), else the last window in the tab that
+showed a file if it still does (the code window |duet.context.editor()| and
+`get_context` read, tracked once a session has started), else the previous
+window if it does, else the first window in the tab that does, never a
+floating one (such as a preview). A window is skipped, unless it already shows the file, when its
 buffer can't change: it sets 'winfixbuf', or
 its buffer is modified and |:edit| would refuse to leave it (E37): the buffer
 is in no other window, and neither 'bufhidden' set to "hide", 'hidden' (when

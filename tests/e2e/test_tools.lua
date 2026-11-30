@@ -128,4 +128,46 @@ T["open_file with focus = true moves the focus to the file"] = function()
   eq({ where.name, where.line, where.terminal }, { vim.fs.joinpath(child.project, "lib/util.lua"), 20, false })
 end
 
+-- Issue #190
+T["open_file opens in the code window get_context reads, past a quickfix window"] = function()
+  -- Code windows A (top) and B (bottom); the user works in B, opens the quickfix list and
+  -- goes to the agent's terminal, so neither the current nor the previous window shows code.
+  e.edit(child, "src/a.lua", e.numbered(5))
+  e.write_file(child, "src/b.lua", e.numbered(9))
+  e.write_file(child, "lib/util.lua", e.numbered(30))
+  local bridge = open_and_connect()
+  -- Back to A, then B below it; the session runs, so duet tracks the last code window.
+  e.normal_mode(child)
+  e.type(child, "<C-w>p")
+  e.cmd(child, "belowright split src/b.lua")
+  e.type(child, "7G")
+  local wins = child.lua([[
+    local function win_of(name)
+      return vim.fn.bufwinid(vim.fn.bufnr(name))
+    end
+    return { a = win_of("src/a.lua"), b = win_of("src/b.lua") }
+  ]])
+  e.cmd(child, "copen")
+  eq(child.bo.buftype, "quickfix")
+  e.cmd(child, "Duet open")
+  e.wait_for_mode(child, "t")
+
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this: src/b.lua:L7", false })
+  eq(call(bridge, "open_file", { path = "lib/util.lua", line = 3 }), { "opened lib/util.lua:3", false })
+  local shown = child.lua(
+    [[
+    local a, b = ...
+    local function name(win)
+      return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)), ":.")
+    end
+    return { a = name(a), b = name(b) }
+  ]],
+    { wins.a, wins.b }
+  )
+  eq(shown, { a = "src/a.lua", b = "lib/util.lua" })
+  -- get_context reads the window open_file used.
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this: lib/util.lua:L3", false })
+  eq(e.where(child).terminal, true)
+end
+
 return T

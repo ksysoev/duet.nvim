@@ -393,6 +393,23 @@ T["the last code window moved to another tab is not the tab's any more"] = funct
   eq(got, { last = vim.NIL, other_tab = false, found = false })
 end
 
+-- #190: `:copen` enters its window while it still shows the code buffer, so that window is
+-- recorded as a code window before the list replaces it.
+T["a quickfix window opened from a code window does not hide it"] = function()
+  local got = child.lua([[
+    vim.cmd.edit("a.lua")
+    local a = vim.api.nvim_get_current_win()
+    vim.cmd("belowright split b.lua")
+    local b = vim.api.nvim_get_current_win()
+    _G.s = assert(require("duet.terminal").ensure())
+    vim.cmd("copen")
+    local util = require("duet.util")
+    local win, found = util.code_window()
+    return { qf = vim.bo.buftype, last = util.last_code_window() == b, win = win == b, found = found, a = a ~= b }
+  ]])
+  eq(got, { qf = "quickfix", last = true, win = true, found = true, a = true })
+end
+
 T["last_selection()"] = MiniTest.new_set({
   parametrize = {
     { "none yet", {}, vim.NIL },
