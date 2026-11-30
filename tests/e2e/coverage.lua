@@ -30,6 +30,9 @@ return {
     ask = { case = "tests/e2e/test_context.lua: shows a picker with the templates and sends the chosen one" },
     prompt = { case = "tests/e2e/test_context.lua: sends the text typed into the input" },
     shown = { case = "tests/e2e/test_show.lua: :Duet shown picks one of the recent documents, most recent first" },
+    diff = {
+      case = "tests/e2e/test_review.lua: :Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the first file",
+    },
   },
 
   -- require("duet.config").schema
@@ -107,7 +110,10 @@ return {
     ["show.float.border"] = {
       case = "tests/e2e/test_show.lua: show.layout = 'float': the document floats with its title and takes the focus",
     },
-    review = { reason = "no review option exists yet: the table is reserved for upcoming features" },
+    review = { reason = "a table of the review.* options, each listed here" },
+    ["review.worktree_buffer"] = {
+      case = "tests/e2e/test_review.lua: the new side of a worktree file, %s",
+    },
   },
 
   -- require("duet.config").defaults.terminal.keys

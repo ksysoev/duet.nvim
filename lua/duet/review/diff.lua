@@ -1,0 +1,152 @@
+---@brief Line diffs for the review view (pure): the hunks between two versions of a file, and
+--- which side and line of the review a line of either window is. The hunks come from
+--- |vim.diff()| with the options 'diffopt' gives Neovim's internal diff, so they match what
+--- diff mode highlights with it; with an external diff ('diffopt' without `internal`, or
+--- 'diffexpr' set) diff mode may highlight other changes.
+---
+--- Sides (revdiff's): `"+"` a line added or changed, in new-file numbering; `"-"` a line
+--- removed or changed, in old-file numbering; `" "` a context line, in new-file numbering.
+
+local M = {}
+
+---A hunk as |vim.diff()| gives it with `result_type = "indices"`: `{ old_start, old_count,
+---new_start, new_count }`. A start with a count of 0 is the line after which the other side's
+---lines go (0: before the first line).
+---@alias duet.review.Hunk integer[]
+
+---The |vim.diff()| options for 'diffopt' (default: the current one): its `algorithm:`,
+---`indent-heuristic`, `iwhite`, `iwhiteall`, `iwhiteeol` and `iblank` items, and `icase` as
+---`icase = true`, which is not a |vim.diff()| option: hunks() compares the lines lowercased.
+---@param diffopt? string
+---@return table opts
+function M.options(diffopt)
+  local opts = {}
+  for _, item in ipairs(vim.split(diffopt or vim.o.diffopt, ",", { plain = true, trimempty = true })) do
+    local algorithm = item:match("^algorithm:(%a+)$")
+    if algorithm then
+      opts.algorithm = algorithm
+    elseif item == "indent-heuristic" then
+      opts.indent_heuristic = true
+    elseif item == "iwhite" then
+      opts.ignore_whitespace_change = true
+    elseif item == "iwhiteall" then
+      opts.ignore_whitespace = true
+    elseif item == "iwhiteeol" then
+      opts.ignore_whitespace_change_at_eol = true
+    elseif item == "iblank" then
+      opts.ignore_blank_lines = true
+    elseif item == "icase" then
+      opts.icase = true
+    end
+  end
+  return opts
+end
+
+---@param lines string[]
+---@return string
+local function text(lines)
+  if #lines == 0 then
+    return ""
+  end
+  return table.concat(lines, "\n") .. "\n"
+end
+
+---A line lowercased with tolower(), which folds more than string.lower(). A NUL can't
+---go to a Vimscript function: the text around it is lowered piece by piece.
+---@param line string
+---@return string
+local function lower_line(line)
+  if not line:find("\0", 1, true) then
+    return vim.fn.tolower(line)
+  end
+  local pieces = vim.split(line, "\0", { plain = true })
+  for i, piece in ipairs(pieces) do
+    pieces[i] = vim.fn.tolower(piece)
+  end
+  return table.concat(pieces, "\0")
+end
+
+---@param lines string[]
+---@return string[]
+local function lower(lines)
+  local out = {}
+  for i, line in ipairs(lines) do
+    out[i] = lower_line(line)
+  end
+  return out
+end
+
+---The hunks between `old` and `new`.
+---@param old string[]
+---@param new string[]
+---@param opts? table |vim.diff()| options (default: options())
+---@return duet.review.Hunk[]
+function M.hunks(old, new, opts)
+  if #old == 0 and #new == 0 then
+    return {}
+  end
+  local diff_opts = vim.tbl_extend("force", opts or M.options(), { result_type = "indices" })
+  local old_text, new_text = text(old), text(new)
+  if diff_opts.icase then
+    -- vim.diff() has no option for it.
+    old_text, new_text = text(lower(old)), text(lower(new))
+  end
+  diff_opts.icase = nil
+  -- vim.text.diff from Neovim 0.12, vim.diff before.
+  local diff = (vim.text and vim.text.diff) or vim.diff
+  return diff(old_text, new_text, diff_opts) --[[@as duet.review.Hunk[] ]]
+end
+
+---The last line of a hunk's range on one side, or the line its other side's lines go after
+---when the range is empty.
+---@param start integer
+---@param count integer
+---@return integer
+local function last_line(start, count)
+  return count > 0 and start + count - 1 or start
+end
+
+---Where line `line` of a window is in the review: in the `"new"` window, `"+"` inside a hunk
+---and `" "` outside; in the `"old"` window, `"-"` inside a hunk and `" "` outside, with the
+---line in new-file numbering. Nil past the `count` lines of the window's side, e.g. on the
+---one empty line a window shows for the old side of an added file.
+---@param hunks duet.review.Hunk[]
+---@param window "old"|"new"
+---@param line integer
+---@param count integer the number of lines of the window's side (0: none)
+---@return { side: duet.Side, line: integer }|nil
+function M.locate(hunks, window, line, count)
+  if line < 1 or line > count then
+    return nil
+  end
+  if window == "new" then
+    for _, hunk in ipairs(hunks) do
+      if hunk[4] > 0 and line >= hunk[3] and line < hunk[3] + hunk[4] then
+        return { side = "+", line = line }
+      end
+    end
+    return { side = " ", line = line }
+  end
+  local offset = 0
+  for _, hunk in ipairs(hunks) do
+    if hunk[2] > 0 and line >= hunk[1] and line < hunk[1] + hunk[2] then
+      return { side = "-", line = line }
+    end
+    if last_line(hunk[1], hunk[2]) < line then
+      offset = offset + hunk[4] - hunk[2]
+    end
+  end
+  return { side = " ", line = line + offset }
+end
+
+---The window and line where a place of the review is shown: `"-"` in the old window, `"+"`
+---and `" "` in the new one, at the same line.
+---@param side duet.Side
+---@param line integer
+---@return "old"|"new" window
+---@return integer line
+function M.position(side, line)
+  return side == "-" and "old" or "new", line
+end
+
+return M

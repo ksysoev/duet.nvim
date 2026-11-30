@@ -110,8 +110,11 @@ lua/duet/
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
-  review/ui.lua            -- planned (M3, #18): review tab, file panel
-  review/render/*.lua      -- planned (M3 #18, M5 #27): renderers behind duet.Renderer (native, codediff)
+  review/args.lua          -- :Duet diff arguments → a source spec (pure)
+  review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
+  review/ui.lua            -- review tab: file panel, keys, reviewed marks, reload; :Duet diff
+  review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer
+  review/render/codediff.lua -- planned (M5, #27): codediff.nvim renderer
   review/annotate.lua      -- planned (M3, #19): add/edit/delete/navigate annotations
   review/session.lua       -- planned (M3, #20): review lifecycle: submit / discard / flush
   plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
@@ -251,8 +254,12 @@ exit 0 (the broker cancels its requests once the channel closes). Parent gone: e
 result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
 `$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).
 
-**Renderer** (`lua/duet/review/render/*.lua`): `open(file, old, new)`, `cursor_location() -> {side, line}`,
-`goto(side, line)`, `windows()`, `close()`. Annotations must not depend on which renderer is in use.
+**Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`): made by a factory from `{ win,
+on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and
+for a real buffer that leaves). `open(file, old, new, ctx)` (`ctx`: `old_label`, `new_label`, `real_path?`),
+`cursor_location() -> {side, line}` (from `review/diff.lua`'s hunks, context in new-file numbering; nil outside
+the diff windows and on a side with no lines), `goto(side, line)` (a Lua keyword: `r["goto"](r, side, line)`), `windows()`, `close()`.
+Annotations must not depend on which renderer is in use.
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 
@@ -290,7 +297,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `b:duet_hand`, the last hand size, kept on the terminal buffer), `util.is_float(win)` a floating window,
   `util.is_code_window(win)` a window that shows code (not a terminal, list or document of `duet.show`), and
   `util.file_path(buf)` / `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
-  their checks.
+  their checks. `review.ui.is_review_window(win)` tells a review's diff window: one that shows the file's own buffer
+  is a code window (the context reads it), but `duet.open` never opens a file in it (the `review` fact in
+  `open/facts.lua`, checked by `open/plan.lua`'s `accepts()`).
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;
   `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` (or
   `false, err`) to show an error.

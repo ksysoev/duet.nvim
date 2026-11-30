@@ -41,7 +41,7 @@ local merge_cases = {
         ["[l"] = "prev_link",
         ["<C-LeftMouse>"] = "open_link_mouse",
       })
-      eq(c.review, { a = { b = 1 } })
+      eq(c.review, { a = { b = 1 }, worktree_buffer = true })
       eq(c.agent, "claude")
     end,
   },
@@ -111,7 +111,7 @@ local merge_cases = {
     setup_first = { review = { a = 1 } },
     opts = { review = { b = 2 } },
     check = function(c)
-      eq(c.review, { b = 2 })
+      eq(c.review, { b = 2, worktree_buffer = true })
     end,
   },
   {

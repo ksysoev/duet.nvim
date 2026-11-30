@@ -1,0 +1,1030 @@
+---@brief The review view: a new tab with a file panel on the left (`duet://review/files`,
+--- filetype `duet_review_files`) and a renderer (|duet.Renderer|) on the right, which shows
+--- the diff of the file chosen. Opened by |:Duet-diff|. The panel lists the changed files
+--- with their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first
+--- line is the source's label (`source:describe()`). Reviewed marks live in the view.
+
+local M = {}
+
+---A renderer shows one file of the review at a time, its old and new versions, and says
+---where the cursor is in it. Annotations do not depend on which renderer is in use.
+---@class duet.Renderer
+---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
+---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil nil outside the diff windows or on a side with no lines
+---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
+---@field windows fun(self): { old: integer, new: integer }
+---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
+
+---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts).
+---@alias duet.RendererFactory fun(opts: duet.review.NativeOpts): duet.Renderer
+
+---@class duet.review.ViewOpts
+---@field renderer? duet.RendererFactory default: the native renderer
+---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
+
+-- The panel's width: a quarter of the editor, at most PANEL_WIDTH and at least PANEL_MIN.
+local PANEL_WIDTH = 40
+local PANEL_MIN = 20
+local PANEL_NAME = "duet://review/files"
+
+-- The views, by tab handle.
+---@type table<integer, duet.review.View>
+local views = {}
+
+local augroup
+local ns = vim.api.nvim_create_namespace("duet.review")
+
+-- The keys a review maps on the file's own buffer it shows on the new side, and their step.
+local REAL_KEYS = { ["<Tab>"] = 1, ["<S-Tab>"] = -1 }
+
+-- The file's own buffers the reviews show, by buffer: the views that show it, and the
+-- buffer's own mappings of REAL_KEYS, put back once none does (see map_real()).
+---@type table<integer, { holders: table<duet.review.View, true>, saved: table<string, table> }>
+local real_bufs = {}
+
+local STATUS_HL = {
+  A = "DuetReviewAdded",
+  M = "DuetReviewModified",
+  D = "DuetReviewDeleted",
+  R = "DuetReviewRenamed",
+}
+
+local HELP = {
+  "duet review keys:",
+  "  <Tab> <S-Tab>  next / previous file",
+  "  ]c [c          next / previous change",
+  "  <CR>           open the file under the cursor (file panel)",
+  "  f              show or hide the file panel",
+  "  r              mark the file reviewed (or not); once reviewed, go to the next one",
+  "  F              list only the files not reviewed",
+  "  R              reload the changes",
+  "  ?              this help",
+  "  q              close the review",
+}
+
+local function define_highlights()
+  for group, link in pairs({
+    DuetReviewHeader = "Title",
+    DuetReviewAdded = "Added",
+    DuetReviewModified = "Changed",
+    DuetReviewDeleted = "Removed",
+    DuetReviewRenamed = "Changed",
+    DuetReviewReviewed = "Comment",
+  }) do
+    vim.api.nvim_set_hl(0, group, { link = link, default = true })
+  end
+end
+
+local function ensure_autocmds()
+  if augroup then
+    return
+  end
+  augroup = vim.api.nvim_create_augroup("duet.review", { clear = true })
+  vim.api.nvim_create_autocmd("VimResized", {
+    group = augroup,
+    desc = "duet: lay out the review of the current tab for the editor's new size",
+    callback = function()
+      local view = M.current()
+      if view then
+        view:layout()
+      end
+    end,
+  })
+  -- VimResized resizes the current tab only: Neovim resizes another tab when it is entered,
+  -- giving its last window what the editor gained or lost.
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = augroup,
+    desc = "duet: lay out a review whose tab was not current when the editor was resized",
+    callback = function()
+      local view = M.current()
+      if view and not view:laid_out() then
+        view:layout()
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("TabClosed", {
+    group = augroup,
+    desc = "duet: let go of the reviews whose tab is closed",
+    callback = function()
+      for tab, view in pairs(views) do
+        if not vim.api.nvim_tabpage_is_valid(tab) then
+          view:teardown()
+        end
+      end
+    end,
+  })
+end
+
+---The buffer named `name`, if any (bufnr() would take it as a pattern).
+---@param name string
+---@return integer|nil
+local function buf_named(name)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_get_name(buf) == name then
+      return buf
+    end
+  end
+  return nil
+end
+
+---What a review is of, for the key of its annotation store: the mode, the refs as given
+---and the filter, so a review of `main...HEAD` keeps its annotations as HEAD moves on.
+---@param source duet.review.Source
+---@return string
+local function scope_of(source)
+  local filter = source.filter or {}
+  return table.concat({
+    "diff",
+    source.mode,
+    source.base or "",
+    source.against or "",
+    source.symmetric and "..." or "..",
+    source.untracked and "untracked" or "",
+    table.concat(filter.files or {}, "\31"),
+    table.concat(filter.include or {}, "\31"),
+    table.concat(filter.exclude or {}, "\31"),
+  }, "\n")
+end
+
+---The label of a side's buffers: a short hash, `index` or `worktree`.
+---@param side duet.review.Side
+---@return string
+local function side_label(side)
+  if side.kind == "rev" then
+    return side.rev:sub(1, 7)
+  end
+  return side.kind
+end
+
+---@class duet.review.View
+---@field tab integer
+---@field source duet.review.Source
+---@field spec? duet.review.Spec
+---@field renderer duet.Renderer
+---@field files? duet.review.File[] nil until listed
+---@field index? integer the current file
+---@field shown? string the path of the file the renderer shows
+---@field stale? boolean what the renderer shows is of the list before the last load: `<CR>`
+---on it shows it again
+---@field reviewed table<string, true> by path
+---@field filter boolean list only the files not reviewed
+---@field store? duet.Store the review's annotations, nil when its file cannot be read
+---@field closed boolean
+---@field private label? string
+---@field private error? string
+---@field private panel_buf integer
+---@field private panel_win? integer
+---@field private rows table<integer, integer> panel line -> file index
+---@field private load_gen integer
+---@field private file_gen integer
+---@field private reload_gen integer
+---@field private mapped table<integer, true> real buffers with the view's keys
+---@field private laid_size? integer[] the editor's `{ columns, lines }` at the last layout()
+local View = {}
+View.__index = View
+
+---Lines of the panel buffer, which is not modifiable otherwise.
+---@param buf integer
+---@param lines string[]
+local function set_lines(buf, lines)
+  vim.bo[buf].modifiable = true
+  local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].modified = false
+  if not ok then
+    error(err, 0)
+  end
+end
+
+---The panel's width for the editor's width: a quarter of it, between PANEL_MIN and
+---PANEL_WIDTH columns.
+---@return integer
+local function panel_width()
+  return math.max(PANEL_MIN, math.min(PANEL_WIDTH, math.floor(vim.o.columns / 4)))
+end
+
+---@private
+function View:panel_buffer()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].buftype = "nofile"
+  vim.bo[buf].bufhidden = "hide"
+  vim.bo[buf].swapfile = false
+  local name, n = PANEL_NAME, 1
+  while buf_named(name) do
+    n = n + 1
+    name = ("%s (%d)"):format(PANEL_NAME, n)
+  end
+  vim.api.nvim_buf_set_name(buf, name)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].filetype = "duet_review_files"
+  self.panel_buf = buf
+  self:map_keys(buf, true)
+end
+
+---Whether the panel is shown in the view's tab.
+---@return boolean
+function View:panel_shown()
+  local win = self.panel_win
+  return win ~= nil
+    and vim.api.nvim_win_is_valid(win)
+    and vim.api.nvim_win_get_tabpage(win) == self.tab
+    and vim.api.nvim_win_get_buf(win) == self.panel_buf
+end
+
+---The panel's window, or nil while it is hidden.
+---@return integer|nil
+function View:panel_window()
+  return self:panel_shown() and self.panel_win or nil
+end
+
+---Open the panel window left of the diff.
+---@private
+---@param focus boolean
+function View:show_panel(focus)
+  if not vim.api.nvim_buf_is_valid(self.panel_buf) then
+    self:panel_buffer()
+  end
+  -- Left of the old window, or of the tab's first one when the user closed it.
+  local anchor = self.renderer:windows().old
+  local gone = not self:in_tab(anchor) or not self:in_tab(self.renderer:windows().new)
+  if not self:in_tab(anchor) then
+    anchor = vim.api.nvim_tabpage_list_wins(self.tab)[1]
+  end
+  local win = vim.api.nvim_open_win(self.panel_buf, focus, { split = "left", win = anchor, width = panel_width() })
+  self.panel_win = win
+  local wo = vim.wo[win][0]
+  wo.winfixwidth = true
+  wo.number = false
+  wo.relativenumber = false
+  wo.signcolumn = "no"
+  wo.foldcolumn = "0"
+  wo.cursorline = true
+  wo.wrap = false
+  wo.spell = false
+  wo.list = false
+  self:layout()
+  self:render(true)
+  if gone and self.index then
+    -- The renderer opens its windows again when it shows the file.
+    self:open_file(self.index)
+  end
+end
+
+---Whether the view's tab is laid out for the editor's size (see layout()).
+---@return boolean
+function View:laid_out()
+  local size = self.laid_size
+  return size ~= nil and size[1] == vim.o.columns and size[2] == vim.o.lines
+end
+
+---Lay out the view's tab for the editor's size: the panel gets panel_width() columns and
+---the diff windows share the rest equally. Only while the tab is current: another tab is laid
+---out when it is entered (see the TabEnter autocommand).
+function View:layout()
+  if self.closed or vim.api.nvim_get_current_tabpage() ~= self.tab then
+    return
+  end
+  local panel = self:panel_window()
+  local ok, err = pcall(function()
+    if panel then
+      vim.api.nvim_win_set_width(panel, panel_width())
+    end
+    -- The panel has 'winfixwidth': the other windows share the rest.
+    vim.cmd("wincmd =")
+  end)
+  if not ok then
+    require("duet.log").debug("review: layout: %s", err)
+  end
+  self.laid_size = { vim.o.columns, vim.o.lines }
+end
+
+---Whether `win` is a valid window of the view's tab.
+---@private
+---@param win? integer
+---@return boolean
+function View:in_tab(win)
+  return win ~= nil and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == self.tab
+end
+
+---Show or hide the file panel (`f`).
+function View:toggle_panel()
+  if self:panel_shown() then
+    if vim.api.nvim_get_current_win() == self.panel_win then
+      pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
+    end
+    local ok, err = pcall(vim.api.nvim_win_close, self.panel_win, false)
+    if not ok then
+      -- The panel is still shown: forgetting it would open a second one on the next `f`.
+      require("duet.util").notify("review: cannot hide the file panel: " .. tostring(err), vim.log.levels.ERROR)
+      return
+    end
+    self.panel_win = nil
+  else
+    self:show_panel(false)
+  end
+end
+
+---Open the store of the review's annotations; the counts are blank when it cannot be read.
+---@private
+function View:open_store()
+  local store = require("duet.review.store")
+  local ok, result, err = pcall(function()
+    return store.Store.new(store.key(self.source.root, scope_of(self.source)))
+  end)
+  self.store = ok and result or nil
+  if not self.store then
+    require("duet.log").debug("review: no annotation counts: %s", ok and err or result)
+  end
+end
+
+---Draw the panel. With `follow`, its cursor goes to the current file.
+---@param follow? boolean
+function View:render(follow)
+  local buf = self.panel_buf
+  if not buf or not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  local lines = { self.label or "loading…", "? help" .. (self.filter and "  [unreviewed]" or "") }
+  local marks = { { 0, 0, -1, "DuetReviewHeader" } }
+  self.rows = {}
+  local current_row
+  if self.error then
+    lines[#lines + 1] = "error: " .. self.error
+  elseif not self.files then
+    lines[#lines + 1] = "loading files…"
+  elseif #self.files == 0 then
+    lines[#lines + 1] = "no changes"
+  else
+    local counts = {}
+    if self.store then
+      for _, a in ipairs(self.store:list()) do
+        counts[a.file] = (counts[a.file] or 0) + 1
+      end
+    end
+    local stats, width = {}, 0
+    for i, file in ipairs(self.files) do
+      stats[i] = file.binary and "bin" or ("+%d -%d"):format(file.added, file.removed)
+      width = math.max(width, #stats[i])
+    end
+    for i, file in ipairs(self.files) do
+      local reviewed = self.reviewed[file.path] == true
+      if not self.filter or not reviewed or i == self.index then
+        local prefix = (i == self.index and ">" or " ") .. (reviewed and "✓" or " ") .. " "
+        local stat = stats[i] .. (" "):rep(width - #stats[i])
+        local path = file.old_path and (file.old_path .. " → " .. file.path) or file.path
+        local n = counts[file.path] or 0
+        lines[#lines + 1] = prefix
+          .. file.status
+          .. " "
+          .. stat
+          .. " "
+          .. path
+          .. (n > 0 and ("  [%d]"):format(n) or "")
+        local row = #lines - 1
+        self.rows[#lines] = i
+        if i == self.index then
+          current_row = #lines
+        end
+        if reviewed then
+          marks[#marks + 1] = { row, 0, -1, "DuetReviewReviewed" }
+        end
+        local col = #prefix
+        marks[#marks + 1] = { row, col, col + 1, STATUS_HL[file.status] }
+        if not file.binary then
+          local added = ("+%d"):format(file.added)
+          marks[#marks + 1] = { row, col + 2, col + 2 + #added, "DuetReviewAdded" }
+          marks[#marks + 1] = { row, col + 3 + #added, col + 2 + #stats[i], "DuetReviewDeleted" }
+        end
+      end
+    end
+  end
+  set_lines(buf, lines)
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for _, m in ipairs(marks) do
+    local row, col, end_col, group = m[1], m[2], m[3], m[4]
+    vim.api.nvim_buf_set_extmark(buf, ns, row, col, {
+      end_row = end_col == -1 and row + 1 or row,
+      end_col = end_col == -1 and 0 or end_col,
+      hl_group = group,
+      priority = group == "DuetReviewReviewed" and 100 or 110,
+    })
+  end
+  if follow and current_row and self:panel_shown() then
+    vim.api.nvim_win_set_cursor(self.panel_win, { current_row, 0 })
+  end
+end
+
+---The new side of `file` as the file's own buffer: its path, when `review.worktree_buffer` is
+---on, the new side is the worktree and the file is a regular one there.
+---@private
+---@param file duet.review.File
+---@return string|nil
+function View:real_path(file)
+  if not require("duet.config").get().review.worktree_buffer or self.source.new.kind ~= "worktree" then
+    return nil
+  end
+  if file.status == "D" or file.binary or file.submodule then
+    return nil
+  end
+  local path = vim.fs.joinpath(self.source.root, file.path)
+  local stat = vim.uv.fs_lstat(path)
+  return stat and stat.type == "file" and path or nil
+end
+
+---Show the file at `index` in the renderer, once its contents are read. A file asked for
+---later wins over one still being read.
+---@param index integer
+function View:open_file(index)
+  local file = self.files and self.files[index]
+  if not file or self.closed then
+    return
+  end
+  self.index = index
+  self.file_gen = self.file_gen + 1
+  local gen = self.file_gen
+  -- The reads and the labels come from the same source, even if `R` replaces it meanwhile.
+  local source = self.source
+  self:render(true)
+  local real = self:real_path(file)
+  local old, new
+  local left, failed = real and 1 or 2, false
+  local function got(which)
+    return function(lines, err)
+      if failed or self.closed or gen ~= self.file_gen then
+        return
+      end
+      if not lines then
+        failed = true
+        -- The renderer still shows the file it showed: so does the panel.
+        self.index = self:index_of(self.shown) or self.index
+        self:render(true)
+        require("duet.util").notify(("review: %s: %s"):format(file.path, err), vim.log.levels.ERROR)
+        return
+      end
+      if which == "old" then
+        old = lines
+      else
+        new = lines
+      end
+      left = left - 1
+      if left > 0 then
+        return
+      end
+      local called, ok, open_err = pcall(self.renderer.open, self.renderer, file, old, new or {}, {
+        old_label = side_label(source.old),
+        new_label = side_label(source.new),
+        real_path = real,
+      })
+      if not called then
+        ok, open_err = nil, "review: cannot show the file: " .. tostring(ok)
+      end
+      if ok then
+        self.shown, self.stale = file.path, false
+      else
+        -- The renderer still shows the file it showed: so does the panel.
+        self.index = self:index_of(self.shown) or self.index
+        self:render(true)
+        require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
+      end
+    end
+  end
+  source:old_lines(file, got("old"))
+  if not real then
+    source:new_lines(file, got("new"))
+  end
+end
+
+---The index of the file at `path`, if listed.
+---@private
+---@param path? string
+---@return integer|nil
+function View:index_of(path)
+  for i, file in ipairs(self.files or {}) do
+    if file.path == path then
+      return i
+    end
+  end
+  return nil
+end
+
+---The next file from `from`, `step` 1 or -1, wrapping; with the filter on, the next one not
+---reviewed. Nil when there is none.
+---@private
+---@param from integer
+---@param step integer
+---@return integer|nil
+function View:next_index(from, step)
+  local n = self.files and #self.files or 0
+  for k = 1, n do
+    local i = (from - 1 + k * step) % n + 1
+    if not self.filter or not self.reviewed[self.files[i].path] then
+      return i
+    end
+  end
+  return nil
+end
+
+---Go to the next file (`step` 1) or the previous one (-1).
+---@param step integer
+function View:step(step)
+  if not self.files or #self.files == 0 then
+    return
+  end
+  local i = self:next_index(self.index or 0, step)
+  if not i then
+    require("duet.util").notify("review: every file is reviewed")
+  elseif i ~= self.index then
+    self:open_file(i)
+  end
+end
+
+---The file index under the panel's cursor, when the panel is the current window.
+---@private
+---@return integer|nil
+function View:panel_index()
+  if self:panel_shown() and vim.api.nvim_get_current_win() == self.panel_win then
+    return self.rows[vim.api.nvim_win_get_cursor(self.panel_win)[1]]
+  end
+  return nil
+end
+
+---Open the file under the panel's cursor and go to its diff (`<CR>`).
+function View:open_under_cursor()
+  local index = self:panel_index()
+  if not index then
+    return
+  end
+  pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
+  if index ~= self.index or self.stale or self.shown ~= self.files[index].path then
+    self:open_file(index)
+  end
+end
+
+---Mark the file reviewed, or not (`r`): the one under the panel's cursor, else the current
+---one. Once marked, the next file opens.
+function View:toggle_reviewed()
+  local index = self:panel_index() or self.index
+  local file = index and self.files and self.files[index]
+  if not file then
+    return
+  end
+  self.reviewed[file.path] = (not self.reviewed[file.path]) or nil
+  if not self.reviewed[file.path] then
+    return self:render(true)
+  end
+  local i = self:next_index(index, 1)
+  if i and i ~= self.index then
+    self:open_file(i)
+  else
+    self:render(true)
+  end
+end
+
+---List only the files not reviewed, or all of them (`F`).
+function View:toggle_filter()
+  self.filter = not self.filter
+  self:render(true)
+end
+
+---List the files again and show the current one, or the first. Reviewed marks of the files
+---still listed are kept.
+---@private
+function View:load()
+  self.load_gen = self.load_gen + 1
+  local gen = self.load_gen
+  local keep = self.files and self.index and self.files[self.index] and self.files[self.index].path
+  self.source:describe(function(description, err)
+    if self.closed or gen ~= self.load_gen then
+      return
+    end
+    self.label = description and description.label or ("error: " .. tostring(err))
+    self:render()
+  end)
+  self.source:files(function(files, err)
+    if self.closed or gen ~= self.load_gen then
+      return
+    end
+    if not files then
+      self.error = err
+      require("duet.util").notify(err or "review: cannot list the files", vim.log.levels.ERROR)
+      return self:render()
+    end
+    self.error = nil
+    local reviewed, index = {}, nil
+    for i, file in ipairs(files) do
+      reviewed[file.path] = self.reviewed[file.path]
+      if file.path == keep then
+        index = i
+      end
+    end
+    -- The renderer still shows its file, of the old list, until it shows another one: a
+    -- failure to show one marks that one in the panel.
+    self.files, self.reviewed, self.index, self.stale = files, reviewed, nil, self.shown ~= nil
+    -- A file still being read is of the old list.
+    self.file_gen = self.file_gen + 1
+    if #files == 0 then
+      -- Nothing to show: the diff of a file no longer listed goes.
+      local closed, close_err = self:close_renderer()
+      if closed then
+        self.shown, self.stale = nil, false
+      else
+        require("duet.util").notify(close_err, vim.log.levels.ERROR)
+      end
+      return self:render()
+    end
+    -- The same file, else the first one (not reviewed, with the filter on).
+    self:open_file(index or self:next_index(0, 1) or 1)
+  end)
+end
+
+---Resolve the spec again (when the view has one) and list the changes again (`R`).
+function View:reload()
+  if not self.spec then
+    return self:load()
+  end
+  self.reload_gen = self.reload_gen + 1
+  local gen = self.reload_gen
+  require("duet.review.source").resolve(self.spec, function(source, err)
+    -- A later `R` wins over this one.
+    if self.closed or gen ~= self.reload_gen then
+      return
+    end
+    if not source then
+      require("duet.util").notify(err or "review: cannot reload", vim.log.levels.ERROR)
+      return
+    end
+    self.source = source
+    self:open_store()
+    self:load()
+  end)
+end
+
+---Where the cursor is in the review (see |duet.Renderer|), nil outside the diff windows
+---or on a side with no lines.
+---@return { side: duet.Side, line: integer }|nil
+function View:cursor_location()
+  return self.renderer:cursor_location()
+end
+
+---Map the view's keys on `buf`: the panel (`panel`) or a scratch diff buffer.
+---@private
+---@param buf integer
+---@param panel boolean
+function View:map_keys(buf, panel)
+  local function map(lhs, fn, desc)
+    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
+  end
+  map("<Tab>", function()
+    self:step(1)
+  end, "next file of the review")
+  map("<S-Tab>", function()
+    self:step(-1)
+  end, "previous file of the review")
+  if panel then
+    map("<CR>", function()
+      self:open_under_cursor()
+    end, "open the file under the cursor")
+  end
+  map("f", function()
+    self:toggle_panel()
+  end, "show or hide the file panel")
+  map("r", function()
+    self:toggle_reviewed()
+  end, "mark the file reviewed")
+  map("F", function()
+    self:toggle_filter()
+  end, "list only the files not reviewed")
+  map("R", function()
+    self:reload()
+  end, "reload the review")
+  map("?", function()
+    require("duet.util").notify(table.concat(HELP, "\n"))
+  end, "review keys")
+  map("q", function()
+    self:close()
+  end, "close the review")
+end
+
+---Run the mapping `map` of `lhs` (a maparg() dict), or the key itself without one. The keys
+---fed get the count typed before `lhs`, as a mapping's keys do.
+---@param lhs string
+---@param map? table
+local function run_mapping(lhs, map)
+  local count = vim.v.count > 0 and tostring(vim.v.count) or ""
+  if not map then
+    vim.api.nvim_feedkeys(count .. vim.keycode(lhs), "ni", false)
+    return
+  end
+  local keys
+  if map.callback then
+    keys = map.callback()
+    if map.expr ~= 1 then
+      return
+    end
+  elseif map.expr == 1 then
+    keys = vim.api.nvim_eval(map.rhs)
+  else
+    keys = map.rhs
+  end
+  if type(keys) ~= "string" or keys == "" then
+    return
+  end
+  if map.expr ~= 1 or map.replace_keycodes == 1 then
+    keys = vim.keycode(keys)
+  end
+  vim.api.nvim_feedkeys(count .. keys, map.noremap == 1 and "ni" or "mi", false)
+end
+
+---The global Normal-mode mapping of `lhs`, if any.
+---@param lhs string
+---@return table|nil
+local function global_mapping(lhs)
+  local raw = vim.keycode(lhs)
+  for _, map in ipairs(vim.api.nvim_get_keymap("n")) do
+    if (map.lhsraw or vim.keycode(map.lhs)) == raw then
+      return map
+    end
+  end
+  return nil
+end
+
+---Map `<Tab>` and `<S-Tab>` on the file's own buffer `buf`, which the views of `holders`
+---show on their new side: in the tab of one of them, they move through its files; elsewhere
+---they are what they were: the buffer's own mapping, saved here, else the global one, else
+---the key itself.
+---@param buf integer
+---@param holders table<duet.review.View, true>
+---@return table<string, table> saved the buffer's own mappings of the keys, by lhs
+local function map_real(buf, holders)
+  local saved = {}
+  vim.api.nvim_buf_call(buf, function()
+    for lhs in pairs(REAL_KEYS) do
+      local map = vim.fn.maparg(lhs, "n", false, true)
+      if map.buffer == 1 then
+        saved[lhs] = map
+      end
+    end
+  end)
+  for lhs, step in pairs(REAL_KEYS) do
+    vim.keymap.set("n", lhs, function()
+      local view = M.current()
+      if view and holders[view] then
+        return view:step(step)
+      end
+      run_mapping(lhs, saved[lhs] or global_mapping(lhs))
+    end, { buffer = buf, desc = "duet: next or previous file, in the review's tab" })
+  end
+  return saved
+end
+
+---Show the view's keys on the file's own buffer `buf`, shown on its new side (see
+---map_real()).
+---@private
+---@param buf integer
+function View:map_real(buf)
+  if self.mapped[buf] then
+    return
+  end
+  local entry = real_bufs[buf]
+  if not entry then
+    entry = { holders = {} }
+    entry.saved = map_real(buf, entry.holders)
+    real_bufs[buf] = entry
+  end
+  entry.holders[self] = true
+  self.mapped[buf] = true
+end
+
+---The view no longer shows the file's own buffer `buf`: once no view does, the keys are
+---what they were.
+---@private
+---@param buf integer
+function View:unmap_real(buf)
+  if not self.mapped[buf] then
+    return
+  end
+  self.mapped[buf] = nil
+  local entry = real_bufs[buf]
+  if not entry then
+    return
+  end
+  entry.holders[self] = nil
+  if next(entry.holders) then
+    return
+  end
+  real_bufs[buf] = nil
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  for lhs in pairs(REAL_KEYS) do
+    pcall(vim.keymap.del, "n", lhs, { buffer = buf })
+  end
+  vim.api.nvim_buf_call(buf, function()
+    for _, map in pairs(entry.saved) do
+      local ok, err = pcall(vim.fn.mapset, "n", false, map)
+      if not ok then
+        require("duet.log").warn("review: cannot put back the mapping of %s: %s", map.lhs, err)
+      end
+    end
+  end)
+end
+
+---Close the renderer: it leaves its windows with empty buffers.
+---@private
+---@return boolean|nil ok
+---@return string|nil err e.g. leaving a modified file's buffer failed ('nohidden'): nothing is closed
+function View:close_renderer()
+  local ok, closed, err = pcall(self.renderer.close, self.renderer)
+  if not ok then
+    return nil, "review: closing the diff failed: " .. tostring(closed)
+  end
+  if closed == nil and err then
+    return nil, err
+  end
+  return true
+end
+
+---Let go of the view: its renderer, its panel buffer and its keys on real buffers. The tab
+---is left alone (see close()). Idempotent.
+function View:teardown()
+  if self.closed then
+    return
+  end
+  self.closed = true
+  if views[self.tab] == self then
+    views[self.tab] = nil
+  end
+  local ok, err = self:close_renderer()
+  if not ok then
+    require("duet.log").warn("review: %s", err)
+  end
+  for buf in pairs(self.mapped) do
+    self:unmap_real(buf)
+  end
+  if vim.api.nvim_buf_is_valid(self.panel_buf) then
+    pcall(vim.api.nvim_buf_delete, self.panel_buf, { force = true })
+  end
+end
+
+---Close the review and its tab (`q`). In the last tab, an empty buffer is left instead.
+---@return boolean|nil ok
+---@return string|nil err
+function View:close()
+  if self.closed then
+    return true
+  end
+  local tab = self.tab
+  if vim.api.nvim_tabpage_is_valid(tab) then
+    if #vim.api.nvim_list_tabpages() > 1 then
+      local ok, err = pcall(vim.cmd.tabclose, vim.api.nvim_tabpage_get_number(tab))
+      if not ok then
+        require("duet.util").notify("review: cannot close the tab: " .. tostring(err), vim.log.levels.ERROR)
+        return nil, err
+      end
+    else
+      -- The renderer first: it puts empty scratch buffers in its windows, which enew leaves.
+      -- When it cannot (a modified file's buffer with 'nohidden'), the review stays as it is.
+      local closed, close_err = self:close_renderer()
+      if not closed then
+        require("duet.util").notify(close_err, vim.log.levels.ERROR)
+        return nil, close_err
+      end
+      self:teardown()
+      local ok, err = pcall(function()
+        vim.api.nvim_set_current_win(vim.api.nvim_tabpage_list_wins(tab)[1])
+        vim.cmd.enew()
+        vim.cmd("silent! only")
+      end)
+      if not ok then
+        require("duet.log").warn("review: cannot clear the last tab: %s", err)
+      end
+    end
+  end
+  self:teardown()
+  return true
+end
+
+---Open the review of `source` in a new tab, with the focus on the file panel. The files and
+---their contents load in the background.
+---@param source duet.review.Source
+---@param opts? duet.review.ViewOpts
+---@return duet.review.View|nil view
+---@return string|nil err
+function M.open(source, opts)
+  opts = opts or {}
+  ensure_autocmds()
+  define_highlights()
+  local prev_tab = vim.api.nvim_get_current_tabpage()
+  vim.cmd.tabnew()
+  local tab = vim.api.nvim_get_current_tabpage()
+  local win = vim.api.nvim_get_current_win()
+  local empty = vim.api.nvim_win_get_buf(win)
+  local self = setmetatable({
+    tab = tab,
+    source = source,
+    spec = opts.spec,
+    reviewed = {},
+    filter = false,
+    closed = false,
+    rows = {},
+    load_gen = 0,
+    file_gen = 0,
+    reload_gen = 0,
+    mapped = {},
+  }, View)
+  local ok, err = pcall(function()
+    -- The diff windows show an empty scratch buffer until the first file opens.
+    local placeholder = vim.api.nvim_create_buf(false, true)
+    vim.bo[placeholder].bufhidden = "wipe"
+    vim.api.nvim_win_set_buf(win, placeholder)
+    if vim.api.nvim_buf_get_name(empty) == "" and not vim.bo[empty].modified and #vim.fn.win_findbuf(empty) == 0 then
+      pcall(vim.api.nvim_buf_delete, empty, { force = true })
+    end
+    self:panel_buffer()
+    local factory = opts.renderer or require("duet.review.render.native").new
+    self.renderer = factory({
+      win = win,
+      on_buffer = function(buf, real)
+        if real then
+          self:map_real(buf)
+        else
+          self:map_keys(buf, false)
+        end
+      end,
+      on_release = function(buf)
+        self:unmap_real(buf)
+      end,
+    })
+    self:open_store()
+    self:show_panel(true)
+  end)
+  if not ok then
+    if self.renderer then
+      self:teardown()
+    elseif vim.api.nvim_buf_is_valid(self.panel_buf or -1) then
+      pcall(vim.api.nvim_buf_delete, self.panel_buf, { force = true })
+    end
+    if vim.api.nvim_tabpage_is_valid(tab) then
+      pcall(vim.cmd.tabclose, vim.api.nvim_tabpage_get_number(tab))
+    end
+    if vim.api.nvim_tabpage_is_valid(prev_tab) then
+      pcall(vim.api.nvim_set_current_tabpage, prev_tab)
+    end
+    return nil, "review: cannot open the review: " .. tostring(err)
+  end
+  views[tab] = self
+  self:load()
+  return self
+end
+
+---The review in `tab` (default: the current one), if any.
+---@param tab? integer
+---@return duet.review.View|nil
+function M.current(tab)
+  local view = views[tab or vim.api.nvim_get_current_tabpage()]
+  return view and not view.closed and view or nil
+end
+
+---Whether `win` is a diff window of a review. duet.open never opens a file in one (see
+---duet.open.facts); it is still a code window when it shows the file's own buffer, so the
+---editor's context (`{this}`, `{selection}`, get_context) reads it.
+---@param win integer
+---@return boolean
+function M.is_review_window(win)
+  if not vim.api.nvim_win_is_valid(win) then
+    return false
+  end
+  local view = M.current(vim.api.nvim_win_get_tabpage(win))
+  if not view or not view.renderer then
+    return false
+  end
+  local wins = view.renderer:windows()
+  return win == wins.old or win == wins.new
+end
+
+---`:Duet diff [base] [against] [flags]`: resolve the arguments into a source and open its
+---review. Errors (bad arguments, not a repository, a bad ref) are shown.
+---@param args string[]
+---@return boolean|nil ok
+---@return string|nil err
+function M.cmd_diff(args)
+  local spec, err = require("duet.review.args").parse(args)
+  if not spec then
+    return nil, err
+  end
+  -- `R` resolves the spec again, from this directory.
+  spec.cwd = vim.fn.getcwd()
+  require("duet.review.source").resolve(spec, function(source, resolve_err)
+    if not source then
+      require("duet.util").notify(resolve_err or "review: cannot resolve the diff", vim.log.levels.ERROR)
+      return
+    end
+    local _, open_err = M.open(source, { spec = spec })
+    if open_err then
+      require("duet.util").notify(open_err, vim.log.levels.ERROR)
+    end
+  end)
+  return true
+end
+
+return M

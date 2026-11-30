@@ -400,6 +400,12 @@ local accepts_cases = {
     facts = { winfixbuf = true, path = "/p/a.lua" },
     want = true,
   },
+  { name = "not a diff window of a review", facts = { review = true }, want = false },
+  {
+    name = "not a diff window of a review that shows the file",
+    facts = { review = true, path = "/p/a.lua" },
+    want = false,
+  },
   { name = "#59 not a modified buffer under nohidden", facts = { modified = true }, options = NOHIDDEN, want = false },
   {
     name = "#59 a modified buffer under nohidden that shows the file",
