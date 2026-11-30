@@ -157,6 +157,8 @@ T["other help tags exist"] = function()
     "duet.agents.get()",
     "duet-launch",
     "duet-tools",
+    "duet-tools-show",
+    "duet.show()",
     "duet.launch.register_system_prompt()",
     "duet-terminal",
     "duet.terminal.current()",

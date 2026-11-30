@@ -15,6 +15,7 @@ local M = {}
 ---@field prompts table<string, string|false> prompt templates for :Duet ask, by name
 ---@field links table file links in agent output
 ---@field watch table reloading buffers when files change on disk
+---@field show table documents the agent shows
 ---@field review table review options
 
 ---@type duet.Config
@@ -52,6 +53,10 @@ M.defaults = {
     explain = "Explain {this}",
     fix = "Fix {diagnostics}",
     review = "Review {file}",
+  },
+  show = {
+    layout = "split",
+    float = { width = 0.8, height = 0.8, border = "rounded" },
   },
   review = {},
 }
@@ -211,6 +216,12 @@ M.schema = {
     end,
     desc = "template string or false",
   },
+  show = { type = "table" },
+  ["show.layout"] = { type = one_of({ "split", "float", "tab" }), desc = '"split", "float" or "tab"' },
+  ["show.float"] = { type = "table" },
+  ["show.float.width"] = { type = validate_size, desc = "positive number" },
+  ["show.float.height"] = { type = validate_size, desc = "positive number" },
+  ["show.float.border"] = { type = validate_border, desc = "border name or list of 1, 2, 4 or 8 strings" },
   review = { type = "table" },
 }
 

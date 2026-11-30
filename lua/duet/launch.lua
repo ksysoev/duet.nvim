@@ -444,7 +444,10 @@ M.register_system_prompt(
     .. "When you point the user at code (a file, a function, the lines of a bug), call `open_file` "
     .. "with the path and lines, so the editor shows them; the focus stays in this terminal unless it floats. When the "
     .. 'user refers to the editor without details ("this", "here", "the selection", "this '
-    .. 'error"), call `get_context` to read their file, cursor, selection and diagnostics.'
+    .. 'error"), call `get_context` to read their file, cursor, selection and diagnostics. '
+    .. "For longer content the user should read (an explanation, a table, a report or summary), or "
+    .. 'when they ask to see something "in a buffer", call `show` with a title and markdown content; '
+    .. "the same title replaces it."
 )
 
 return M

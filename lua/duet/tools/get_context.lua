@@ -71,7 +71,7 @@ function M.call(args, req)
   local session = req and req.session_id and terminal.get(req.session_id)
   local root = session and session.root or terminal.root()
   local state = context.editor()
-  local has_file = require("duet.util").is_code(state.buf)
+  local has_file = require("duet.util").is_code_window(state.win)
   if not has_file then
     local any_other = vim.iter(names):any(function(name)
       return NO_FILE[name]

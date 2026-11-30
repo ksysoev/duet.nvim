@@ -110,9 +110,9 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
     vim.tbl_map(function(tool)
       return tool.name
     end, tools),
-    { "duet_ping", "echo", "get_context", "open_file" }
+    { "duet_ping", "echo", "get_context", "open_file", "show" }
   )
-  -- open_file and get_context: tests/e2e/test_tools.lua.
+  -- open_file and get_context: tests/e2e/test_tools.lua; show: tests/e2e/test_show.lua.
   eq({ tools[1], tools[2] }, {
     -- duet's own, built in.
     {
