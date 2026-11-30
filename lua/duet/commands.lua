@@ -223,4 +223,14 @@ M.register("prompt", {
   end,
 })
 
+M.register("shown", {
+  desc = "List or reopen the documents the agent showed",
+  impl = function(args, opts)
+    return require("duet.show").cmd_shown(args, opts)
+  end,
+  complete = function(arglead, args)
+    return require("duet.show").complete(arglead, args)
+  end,
+})
+
 return M

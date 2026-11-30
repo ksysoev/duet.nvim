@@ -21,11 +21,11 @@ T["the built-in tools are listed; duet_ping returns pong with the Neovim version
     end)
     return { names = names, poll = poll, version = tostring(vim.version()) }
   ]])
-  eq(got.names, { "duet_ping", "get_context", "open_file" })
+  eq(got.names, { "duet_ping", "get_context", "open_file", "show" })
   eq(got.poll, { state = "done", result = "pong (Neovim " .. got.version .. ")" })
 end
 
-T["open_file and get_context have descriptions and input schemas that encode as JSON objects"] = function()
+T["open_file, get_context and show have descriptions and input schemas that encode as JSON objects"] = function()
   local got = child.lua([[
     local out = {}
     for _, tool in ipairs(require("duet.broker").list_tools()) do
@@ -50,15 +50,24 @@ T["open_file and get_context have descriptions and input schemas that encode as 
       required = { "path" },
     },
     get_context = { described = true, type = "object", properties = { "include" } },
+    show = {
+      described = true,
+      type = "object",
+      properties = { "content", "filetype", "focus", "path", "reuse", "title" },
+      required = { "title" },
+    },
   })
 end
 
 T["the tools load nothing until they are called"] = function()
   eq(
-    child.lua_get(
-      [[{ package.loaded["duet.tools.open_file"] ~= nil, package.loaded["duet.tools.get_context"] ~= nil }]]
-    ),
-    { false, false }
+    child.lua_get([[{
+        package.loaded["duet.tools.open_file"] ~= nil,
+        package.loaded["duet.tools.get_context"] ~= nil,
+        package.loaded["duet.tools.show"] ~= nil,
+        package.loaded["duet.show"] ~= nil,
+      }]]),
+    { false, false, false, false }
   )
 end
 

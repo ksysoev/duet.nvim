@@ -147,7 +147,7 @@ end
 
 -- Capturing ------------------------------------------------------------------
 
-local is_code = require("duet.util").is_code
+local is_code_window = require("duet.util").is_code_window
 local code_window = require("duet.util").code_window
 
 -- Visual and Select modes (mode() values), and the kind of selection each makes.
@@ -221,7 +221,7 @@ function M.editor(opts)
   local buf = vim.api.nvim_win_get_buf(win)
   local range
   -- A range or selection made in a terminal (or other non-code buffer) is not code.
-  if win == vim.api.nvim_get_current_win() and is_code(buf) then
+  if win == vim.api.nvim_get_current_win() and is_code_window(win) then
     range = command_range(buf, opts, mode)
   end
   return { buf = buf, win = win, cursor = vim.api.nvim_win_get_cursor(win), range = range }

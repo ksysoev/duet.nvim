@@ -70,6 +70,15 @@ function M.ask(name, opts)
   return prompts.ask(name, opts)
 end
 
+---Show a document: `opts.content` in a scratch buffer (markdown by default), or the file at
+---`opts.path`, read-only, in the tab's document window. See |duet.show()|.
+---@param opts duet.ShowOpts
+---@return integer|nil buf
+---@return string|nil err
+function M.show(opts)
+  return require("duet.show").show(opts)
+end
+
 ---Expand the `{name}` placeholders in `template` with the current context: the visual
 ---selection when called from visual mode. Nothing is sent. See |duet.render()|.
 ---@param template string
