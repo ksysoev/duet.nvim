@@ -114,9 +114,18 @@ end
 ---@field target duet.review.AnnotateTarget
 ---@field ns integer the extmark namespace of its marks, its own: two reviews may show one buffer
 ---@field private group integer
----@field private marks table<integer, table<integer, { id: integer, clamped: boolean }>> by buffer: anchor extmark -> its annotation
+---@field private marks table<integer, table<integer, duet.review.Anchor>> by buffer: anchor extmark -> its annotation
+---@field private kept table<integer, { buf: integer, anchor: integer, virt: integer }> by annotation id: anchors
+---whose lines were deleted, or that could not move (another annotation is there): render() keeps
+---them where they are rather than drawing them at their stored lines
+---@field private topfill_key? string the file-level text render() last scrolled up to
 ---@field private input? { win: integer, buf: integer, finish: fun(save: boolean, focus: boolean) }
 ---@field private last? { id: integer, file: string, win: integer, row: integer } where show() went last
+---@class duet.review.Anchor
+---@field id integer the annotation's
+---@field virt integer the extmark of its text
+---@field clamped boolean drawn on another line than its own (past the end of the buffer)
+
 local Annotator = {}
 Annotator.__index = Annotator
 M.Annotator = Annotator
@@ -133,6 +142,7 @@ function Annotator.new(store, target)
     ns = vim.api.nvim_create_namespace("duet.review.annotate." .. count),
     group = vim.api.nvim_create_augroup("duet.review.annotate." .. count, { clear = true }),
     marks = {},
+    kept = {},
   }, Annotator)
 end
 
@@ -173,9 +183,9 @@ function Annotator:window()
   return nil
 end
 
----The annotation under the cursor: of the file shown, in the cursor's window ("-" in the
----old one, "+" and " " in the new one), whose lines hold the cursor's line; on the first
----line, else the file-level one.
+---The annotation under the cursor: of the file shown, one drawn in the cursor's window
+---whose lines (as drawn) hold the cursor's line, or in the old window on a context line,
+---one of that line in the new one; on the first line, else the file-level one.
 ---@return duet.Annotation|nil
 function Annotator:at_cursor()
   local file = self.target.file()
@@ -183,22 +193,40 @@ function Annotator:at_cursor()
   if not file or not window then
     return nil
   end
+  local buf = vim.api.nvim_get_current_buf()
   local row = vim.api.nvim_win_get_cursor(0)[1]
-  local found, file_level
-  for _, a in ipairs(self.store:list(file)) do
-    if a.file_level then
-      file_level = a
-    elseif (a.side == "-") == (window == "old") and row >= a.start_line and row <= (a.end_line or a.start_line) then
-      -- The innermost one: the latest start.
-      if not found or a.start_line >= found.start_line then
-        found = a
+  local found, found_start
+  local function consider(a, start, stop)
+    -- The innermost one: the latest start.
+    if row >= start and row <= stop and (not found or start >= found_start) then
+      found, found_start = a, start
+    end
+  end
+  for mark, anchor in pairs(self.marks[buf] or {}) do
+    local a = self.store:get(anchor.id)
+    local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, mark, { details = true })
+    if a and pos[1] and not pos[3].invalid then
+      consider(a, pos[1] + 1, (pos[3].end_row or pos[1]) + 1)
+    end
+  end
+  local loc = window == "old" and not found and self.target.location()
+  if loc and loc.side == " " then
+    row = loc.line
+    for _, a in ipairs(self.store:list(file)) do
+      if a.side == " " then
+        consider(a, a.start_line, a.end_line or a.start_line)
       end
     end
   end
-  if not found and row == 1 then
-    return file_level
+  if found or vim.api.nvim_win_get_cursor(0)[1] ~= 1 then
+    return found
   end
-  return found
+  for _, a in ipairs(self.store:list(file)) do
+    if a.file_level then
+      return a
+    end
+  end
+  return nil
 end
 
 ---Open the input of an annotation in a float under the cursor. `on_save` gets the text,
@@ -215,7 +243,9 @@ function Annotator:open_input(text, title, on_save)
   local lines = vim.split(text, "\n", { plain = true })
   local buf = vim.api.nvim_create_buf(false, true)
   vim.bo[buf].buftype = "acwrite"
-  vim.bo[buf].bufhidden = "wipe"
+  -- Hidden, not wiped, when its window closes: `:q` on a changed text closes it (and so
+  -- cancels) rather than failing with E37. finish() wipes it.
+  vim.bo[buf].bufhidden = "hide"
   vim.bo[buf].swapfile = false
   local name, n = INPUT_NAME, 1
   while buf_named(name) do
@@ -258,6 +288,9 @@ function Annotator:open_input(text, title, on_save)
     local current = vim.api.nvim_get_current_win() == win
     if vim.api.nvim_win_is_valid(win) then
       pcall(vim.api.nvim_win_close, win, true)
+    end
+    if vim.api.nvim_buf_is_valid(buf) then
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
     end
     if focus and vim.api.nvim_win_is_valid(from) then
       vim.api.nvim_set_current_win(from)
@@ -537,21 +570,32 @@ end
 ---@param buf integer
 function Annotator:sync(buf)
   local pending = {}
+  local changed = false
   for mark, anchor in pairs(self.marks[buf] or {}) do
     local id = anchor.id
     local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, mark, { details = true })
     local a = self.store:get(id)
-    -- A clamped one was drawn on another line than its own, and the lines of a deleted one
-    -- are gone (undo brings them back): both keep their place.
-    if a and pos[1] and not anchor.clamped and not pos[3].invalid then
+    -- A clamped one was drawn on another line than its own: it keeps its place. So does one
+    -- whose lines are deleted, and its marks stay where they are, so undo brings them back.
+    if a and pos[1] and pos[3].invalid then
+      self.kept[id] = { buf = buf, anchor = mark, virt = anchor.virt }
+    elseif a and pos[1] and not anchor.clamped then
       local start = pos[1] + 1
       local stop = math.max(start, (pos[3].end_row or pos[1]) + 1)
       if start ~= a.start_line or stop ~= (a.end_line or a.start_line) then
         pending[#pending + 1] = { id = id, start_line = start, end_line = stop > start and stop or false }
+        pending[#pending].kept = { buf = buf, anchor = mark, virt = anchor.virt }
+      elseif self.kept[id] then
+        -- Back where it was stored (e.g. undo).
+        self.kept[id] = nil
+        changed = true
       end
     end
   end
   if #pending == 0 then
+    if changed then
+      self:changed()
+    end
     return
   end
   -- One moving onto the old place of another goes once that one has moved.
@@ -563,6 +607,7 @@ function Annotator:sync(buf)
       local ok, err = self.store:update(p.id, { start_line = p.start_line, end_line = p.end_line })
       if ok then
         moved = true
+        self.kept[p.id] = nil
       else
         p.err = err
         left[#left + 1] = p
@@ -570,18 +615,34 @@ function Annotator:sync(buf)
     end
     pending = left
   end
+  -- Those that cannot move stay where the edit put them, and in the store where they were.
   for _, p in ipairs(pending) do
     require("duet.log").debug("review: annotation %d stays: %s", p.id, p.err)
+    self.kept[p.id] = p.kept
+  end
+  if #pending > 0 then
+    notify(
+      ("review: %d annotation(s) cannot move onto the line of another one: saved at their old lines"):format(#pending),
+      vim.log.levels.WARN
+    )
   end
   self:changed()
 end
 
----Clear what render() drew and its autocommands.
+---Clear what render() drew and its autocommands, but the marks of the kept anchors.
 ---@private
 function Annotator:clear()
+  local keep = {}
+  for _, k in pairs(self.kept) do
+    keep[k.anchor], keep[k.virt] = true, true
+  end
   for buf in pairs(self.marks) do
     if vim.api.nvim_buf_is_valid(buf) then
-      vim.api.nvim_buf_clear_namespace(buf, self.ns, 0, -1)
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, self.ns, 0, -1, {})) do
+        if not keep[m[1]] then
+          vim.api.nvim_buf_del_extmark(buf, self.ns, m[1])
+        end
+      end
     end
   end
   self.marks = {}
@@ -598,16 +659,43 @@ end
 ---others in the new one.
 function Annotator:render()
   vim.api.nvim_set_hl(0, HL, { link = "DiagnosticInfo", default = true })
-  self:clear()
   local file = self.target.file()
-  if not file then
-    return
-  end
-  local wins = self.target.windows()
+  local wins = file and self.target.windows() or {}
   local function valid(win)
     return win and vim.api.nvim_win_is_valid(win) and win or nil
   end
   local old, new = valid(wins.old), valid(wins.new)
+  -- A kept anchor stays while its buffer is shown and its annotation is of the file shown.
+  local shown, shown_wins = {}, {}
+  for _, win in pairs({ old = old, new = new }) do
+    shown[vim.api.nvim_win_get_buf(win)] = true
+    shown_wins[win] = true
+  end
+  for id, k in pairs(self.kept) do
+    local a = self.store:get(id)
+    local valid_mark = vim.api.nvim_buf_is_valid(k.buf)
+      and vim.api.nvim_buf_get_extmark_by_id(k.buf, self.ns, k.anchor, {})[1] ~= nil
+    if not a or a.file ~= file or not shown[k.buf] or not valid_mark then
+      self.kept[id] = nil
+      if vim.api.nvim_buf_is_valid(k.buf) then
+        pcall(vim.api.nvim_buf_del_extmark, k.buf, self.ns, k.anchor)
+        pcall(vim.api.nvim_buf_del_extmark, k.buf, self.ns, k.virt)
+      end
+    end
+  end
+  self:clear()
+  if not file then
+    self.topfill_key = nil
+    return
+  end
+  -- Drawn in the review's windows only, not in other windows of the file's own buffer.
+  -- nvim__ns_set is experimental (Neovim 0.11): without it they show in every window.
+  if vim.api.nvim__ns_set then
+    local ok, err = pcall(vim.api.nvim__ns_set, self.ns, { wins = vim.tbl_keys(shown_wins) })
+    if not ok then
+      require("duet.log").debug("review: annotations in every window: %s", err)
+    end
+  end
   local sign = require("duet.config").get().review.annotation_sign
   -- The text starts with the sign, under the line's text; the lines after it, under that.
   local first = "  " .. sign .. " "
@@ -630,21 +718,29 @@ function Annotator:render()
         virt[i] = { { (i == 1 and first or indent) .. piece, HL } }
       end
       self.marks[buf] = self.marks[buf] or {}
-      if a.file_level then
+      local kept = self.kept[a.id]
+      if kept and kept.buf == buf then
+        self.marks[buf][kept.anchor] = { id = a.id, virt = kept.virt, clamped = false }
+      elseif a.file_level then
         vim.api.nvim_buf_set_extmark(buf, self.ns, 0, 0, {
           sign_text = sign,
           sign_hl_group = HL,
           virt_lines = virt,
           virt_lines_above = true,
         })
-        -- Lines above the first one show only when the window is scrolled up to them.
-        vim.api.nvim_win_call(win, function()
-          local view = vim.fn.winsaveview()
-          if view.topline == 1 then
-            view.topfill = #virt
-            vim.fn.winrestview(view)
-          end
-        end)
+        -- Lines above the first one show only when the window is scrolled up to them: once
+        -- when the text is new, so a scroll of the user's stays.
+        local key = ("%s\n%d\n%d"):format(file, a.id, #virt)
+        if key ~= self.topfill_key then
+          self.topfill_key = key
+          vim.api.nvim_win_call(win, function()
+            local view = vim.fn.winsaveview()
+            if view.topline == 1 then
+              view.topfill = #virt + vim.fn.diff_filler(1)
+              vim.fn.winrestview(view)
+            end
+          end)
+        end
       else
         local stop = (a.end_line or a.start_line) - 1
         local row = math.min(a.start_line - 1, last)
@@ -660,8 +756,9 @@ function Annotator:render()
           sign_text = sign,
           sign_hl_group = HL,
         })
-        vim.api.nvim_buf_set_extmark(buf, self.ns, end_row, 0, { virt_lines = virt, invalidate = true })
-        self.marks[buf][anchor] = { id = a.id, clamped = row ~= a.start_line - 1 or end_row ~= stop }
+        local virt_mark =
+          vim.api.nvim_buf_set_extmark(buf, self.ns, end_row, 0, { virt_lines = virt, invalidate = true })
+        self.marks[buf][anchor] = { id = a.id, virt = virt_mark, clamped = row ~= a.start_line - 1 or end_row ~= stop }
       end
     end
   end
@@ -695,6 +792,7 @@ function Annotator:detach()
   if self.input then
     self.input.finish(false, false)
   end
+  self.kept = {}
   self:clear()
   pcall(vim.api.nvim_del_augroup_by_id, self.group)
 end

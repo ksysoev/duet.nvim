@@ -153,7 +153,7 @@ end
 -- The file's own buffers the reviews show, by buffer: the views that show it, and the
 -- buffer's own mappings of REAL_KEYS (by mode and lhs), put back once none does (see
 -- map_real()).
----@type table<integer, { holders: table<duet.review.View, true>, saved: table<string, table> }>
+---@type table<integer, { holders: table<duet.review.View, true>, saved: table<string, table>, keys: { mode: string, lhs: string }[] }>
 local real_bufs = {}
 
 local STATUS_HL = {
@@ -467,6 +467,9 @@ function View:open_store()
   end
   self.store_error = nil
   self.annotator = require("duet.review.annotate").Annotator.new(self.store, self:annotate_target())
+  -- The file shown keeps its annotations, of the new store, until another one is shown, even
+  -- when listing the files or showing one fails.
+  self.annotator:render()
 end
 
 ---Run `fn` with the view's annotator, or say why there is none.
@@ -858,6 +861,9 @@ function View:load()
       local closed, close_err = self:close_renderer()
       if closed then
         self.shown, self.stale = nil, false
+        if self.annotator then
+          self.annotator:render()
+        end
       else
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
       end
@@ -992,26 +998,39 @@ end
 ---@param buf integer
 ---@param holders table<duet.review.View, true>
 ---@return table<string, table> saved the buffer's own mappings of the keys, by mode and lhs
+---@return { mode: string, lhs: string }[] mapped the keys as mapped, <LocalLeader> as it was then
 local function map_real(buf, holders)
+  -- <LocalLeader> as it is now: the keys are deleted by what they were mapped as, even when
+  -- 'maplocalleader' changes meanwhile.
+  local leader = vim.fn.keytrans(vim.keycode("<LocalLeader>"))
+  local keys = {}
+  for _, key in ipairs(REAL_KEYS) do
+    keys[#keys + 1] =
+      { mode = key.mode, lhs = (key.lhs:gsub("^<LocalLeader>", function()
+        return leader
+      end)), key = key }
+  end
   local saved = {}
   vim.api.nvim_buf_call(buf, function()
-    for _, key in ipairs(REAL_KEYS) do
-      local map = vim.fn.maparg(key.lhs, key.mode, false, true)
+    for _, k in ipairs(keys) do
+      local map = vim.fn.maparg(k.lhs, k.mode, false, true)
       if map.buffer == 1 then
-        saved[key.mode .. key.lhs] = map
+        saved[k.mode .. k.lhs] = map
       end
     end
   end)
-  for _, key in ipairs(REAL_KEYS) do
-    vim.keymap.set(key.mode, key.lhs, function()
+  local mapped = {}
+  for _, k in ipairs(keys) do
+    vim.keymap.set(k.mode, k.lhs, function()
       local view = M.current()
       if view and holders[view] then
-        return key.run(view)
+        return k.key.run(view)
       end
-      run_mapping(key.lhs, saved[key.mode .. key.lhs] or global_mapping(key.mode, key.lhs))
-    end, { buffer = buf, desc = "duet: " .. key.desc .. ", in the review's tab" })
+      run_mapping(k.lhs, saved[k.mode .. k.lhs] or global_mapping(k.mode, k.lhs))
+    end, { buffer = buf, desc = "duet: " .. k.key.desc .. ", in the review's tab" })
+    mapped[#mapped + 1] = { mode = k.mode, lhs = k.lhs }
   end
-  return saved
+  return saved, mapped
 end
 
 ---Show the view's keys on the file's own buffer `buf`, shown on its new side (see
@@ -1025,7 +1044,7 @@ function View:map_real(buf)
   local entry = real_bufs[buf]
   if not entry then
     entry = { holders = {} }
-    entry.saved = map_real(buf, entry.holders)
+    entry.saved, entry.keys = map_real(buf, entry.holders)
     real_bufs[buf] = entry
   end
   entry.holders[self] = true
@@ -1053,7 +1072,7 @@ function View:unmap_real(buf)
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  for _, key in ipairs(REAL_KEYS) do
+  for _, key in ipairs(entry.keys) do
     pcall(vim.keymap.del, key.mode, key.lhs, { buffer = buf })
   end
   vim.api.nvim_buf_call(buf, function()

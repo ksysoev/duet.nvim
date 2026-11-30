@@ -1914,6 +1914,9 @@ In the panel and the scratch diff buffers:
   ?               show these keys.
   q               close the review and its tab (in the last tab, an empty
                   buffer is left).
+In the scratch diff buffers, `a`, `d` and `e` are the review's keys, not
+Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
+|:diffget| instead.
 On the file's own buffer, which you can edit, only <Tab>, <S-Tab>, `]a` and
 `[a` are mapped, and <LocalLeader> before the other annotation keys:
 <LocalLeader>a (also in Visual mode), <LocalLeader>A, <LocalLeader>e,
@@ -1959,7 +1962,8 @@ added or changed, else that of its ends.
 a new one; filled in, in Normal mode, for an annotation that is there (`a` on
 the line where one starts, `A` on a file that has one, `e`). In the float:
   <C-s>           save (Normal and Insert mode); |:w| saves too.
-  <Esc> q         cancel (Normal mode); so does leaving the float.
+  <Esc> q         cancel (Normal mode); so does leaving the float, or
+                  closing it with |:q| (even with a changed text).
 An empty text adds nothing; blank lines at its end are dropped. The cursor
 goes back where it was.
 
@@ -1978,11 +1982,15 @@ virtual lines below its last line: `-` in the old window, the others in the
 new one. A file's annotation shows above the first line of the new window.
 When you edit the file's own buffer, the annotations move with their lines,
 and their new lines are saved; an annotation whose lines you delete keeps its
-place (undo brings its lines back), and one past the end of the file is shown
-on the last line and keeps its place. Annotations follow edits of a file only
-while the review shows that file: edits made while another file is shown, or
-the review is closed, do not move them. The panel counts each file's
-annotations.
+place and is hidden (undo brings its lines back), and one past the end of the
+file is shown on the last line and keeps its place. An annotation that would
+move onto the line where another one starts (e.g. after |J|) stays saved at
+its old line, with a warning, until it can move. Annotations follow edits of
+a file only while the review shows that file: edits made while another file
+is shown, or the review is closed, do not move them. The signs and text show
+in the review's diff windows only, not in other windows of the file's own
+buffer (with Neovim's experimental `nvim__ns_set()`; without it, in every
+window of the buffer). The panel counts each file's annotations.
 
 `]a` and `[a` go through the annotations in the order of the files in the
 panel (in a file: the file's first, then by line), opening another file when

@@ -259,7 +259,8 @@ T["input"]["cancels with"] = MiniTest.new_set({
     { "q in Normal mode", { "text", "<Esc>", "q" } },
     { "an empty text", { "<C-s>" } },
     { "blank lines only", { "<CR>", "<CR>", "<C-s>" } },
-    { ":q", { "text", "<Esc>", ":q!<CR>" } },
+    { ":q!", { "text", "<Esc>", ":q!<CR>" } },
+    { ":q on a changed text", { "text", "<Esc>", ":q<CR>" } },
   },
 })
 
@@ -652,6 +653,87 @@ T["real buffer"]["deleting the lines of an annotation keeps its place; undo brin
   eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 3, false, "on w" } })
   child.type_keys("u")
   eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 4, false, "on w" } })
+  -- Its marks came back with its line, not a line off: both move with the next edit.
+  child.lua("_G.at('new', 1)")
+  child.type_keys("O", "top", "<Esc>")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 3, false, "on Y" }, { "work.lua", "+", 5, false, "on w" } })
+end
+
+T["real buffer"]["an annotation that cannot move onto another's line stays, with a warning"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 2, { ",a" }, "on Y")
+  annotate("new", 4, { ",a" }, "on w")
+  child.lua("_G.at('new', 2)")
+  child.type_keys("J")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 3, false, "on w" } })
+  child.type_keys("J")
+  eq(child.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "x", "Y z w" })
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 3, false, "on w" } })
+  eq(notes(), {
+    {
+      msg = "[duet] review: 1 annotation(s) cannot move onto the line of another one: saved at their old lines",
+      level = vim.log.levels.WARN,
+    },
+  })
+  -- Its anchor stayed where J put it: undo takes it back to its line, and it moves with it.
+  local function on_w()
+    return child.lua("for _, a in ipairs(_G.list()) do if a[5] == 'on w' then return a end end")
+  end
+  child.type_keys("u")
+  eq(on_w(), { "work.lua", "+", 3, false, "on w" })
+  child.lua("_G.at('new', 1)")
+  child.type_keys("O", "top", "<Esc>")
+  eq(on_w(), { "work.lua", "+", 4, false, "on w" })
+end
+
+T["real buffer"]["the marks show in the review's windows only, not in another window of the buffer"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 2, { ",a" }, "scoped note")
+  local function screen()
+    return table.concat(
+      vim.tbl_map(function(row)
+        return table.concat(row)
+      end, child.get_screenshot().text),
+      "\n"
+    )
+  end
+  eq(screen():find("scoped note", 1, true) ~= nil, true)
+  child.cmd("tabnew")
+  child.cmd("edit work.lua")
+  eq(screen():find("scoped note", 1, true), nil)
+  eq(screen():find("»", 1, true), nil)
+end
+
+T["real buffer"]["R that finds no changes clears the annotations from the file's own buffer"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 2, { ",a" }, "on Y")
+  child.lua("_G.buf = vim.api.nvim_get_current_buf()")
+  eq(child.lua("return #vim.api.nvim_buf_get_extmarks(_G.buf, _G.v.annotator.ns, 0, -1, {})"), 2)
+  child.lua("vim.fn.writefile({ 'x', 'y', 'z' }, 'work.lua')")
+  child.lua("_G.v:reload()")
+  child.lua("_G.wait(function() return _G.v.files and #_G.v.files == 0 end)")
+  eq(child.lua("return #vim.api.nvim_buf_get_extmarks(_G.buf, _G.v.annotator.ns, 0, -1, {})"), 0)
+end
+
+T["real buffer"]["the <LocalLeader> keys go once the review closes, though maplocalleader changed"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  child.cmd("edit work.lua")
+  child.lua("vim.keymap.set('n', ',a', function() end, { buffer = true, desc = 'mine' })")
+  open({}, "work.lua")
+  child.lua("_G.buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)")
+  child.lua("vim.g.maplocalleader = ';'")
+  child.lua("_G.v:close()")
+  eq(
+    child.lua([[
+      return vim.api.nvim_buf_call(_G.buf, function()
+        return { vim.fn.maparg(",a", "n", false, true).desc, vim.fn.maparg(",A", "n"), vim.fn.maparg(";a", "n") }
+      end)
+    ]]),
+    { "mine", "", "" }
+  )
 end
 
 T["real buffer"]["reloading the file from disk does not move the annotations"] = function()
@@ -695,6 +777,38 @@ T["real buffer"]["leaving the input for another window cancels it, and keeps Ins
   )
   eq(child.lua("return { _G.focus(), vim.api.nvim_get_mode().mode }"), { "new", "i" })
   eq(child.lua("return _G.list()"), {})
+end
+
+T["input"]["e in the old window, on a context line, edits the annotation of that line"] = function()
+  open(RANGE, "mod.lua")
+  -- Old line 6 (g) is new line 7.
+  annotate("new", 7, { "a" }, "on g")
+  child.lua("_G.at('old', 6)")
+  child.type_keys("e")
+  eq(child.lua("return _G.input().lines"), { "on g" })
+end
+
+T["input"]["e on the last line edits an annotation drawn there past the end of the file"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  child.lua([[
+    _G.v.store:add({ file = "work.lua", side = "+", start_line = 10, text = "far" })
+    _G.v.annotator:render()
+  ]])
+  child.lua("_G.at('new', 4)")
+  child.type_keys(",e")
+  eq(child.lua("return _G.input().lines"), { "far" })
+end
+
+T["render"]["a file's text scrolls into view once, a scroll of the user's stays"] = function()
+  open(RANGE, "mod.lua")
+  annotate("new", 3, { "A" }, "whole")
+  eq(child.lua("return vim.fn.winsaveview().topfill"), 1)
+  child.type_keys("gg", "<C-e>")
+  eq(child.lua("return vim.fn.winsaveview().topfill"), 0)
+  annotate("new", 2, { "a" }, "line")
+  child.lua("_G.at('new', 1)")
+  eq(child.lua("return { vim.fn.winsaveview().topline, vim.fn.winsaveview().topfill }"), { 1, 0 })
 end
 
 T["render"]["the text wraps again when the window is resized"] = function()
