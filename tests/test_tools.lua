@@ -1,4 +1,5 @@
--- Integration tests of the built-in tools open_file and get_context (issue #14), through the
+-- Integration tests of the built-in tools open_file and get_context (issue #14), and of
+-- request_review's errors (issue #21; its reviews are in tests/e2e/test_request_review.lua), through the
 -- broker (submit, then poll) in a child Neovim, with no agent on the other end: a fake agent
 -- (`cat`) runs in the terminal so the calls come from a real session. Also the pieces they
 -- rest on: the tab's last code window (duet.util) and the last selection (duet.context).
@@ -177,6 +178,37 @@ T["open_file"]["errors"]["%s"] = function(_, args, want)
   edit_then_open()
   local poll = child.lua_get("_G.call('open_file', ...)", { args })
   eq(poll, { state = "error", result = want:format(child.lua_get("_G.project")) })
+end
+
+T["request_review"] = MiniTest.new_set()
+
+T["request_review"]["errors"] = MiniTest.new_set({
+  parametrize = {
+    { "a number base", { base = 1 }, "request_review: base must be a string" },
+    { "against without base", { against = "HEAD" }, "request_review: against needs base" },
+    { "a string staged", { staged = "yes" }, "request_review: staged must be a boolean" },
+    { "a string untracked", { untracked = "no" }, "request_review: untracked must be a boolean" },
+    { "files not a list", { files = { a = "x" } }, "request_review: files must be an array of paths" },
+    { "an empty path in files", { files = { "" } }, "request_review: files must be an array of paths" },
+    { "a table description", { description = { "x" } }, "request_review: description must be a string" },
+  },
+})
+
+T["request_review"]["errors"]["%s"] = function(_, args, want)
+  edit_then_open()
+  eq(child.lua_get("_G.call('request_review', ...)", { args }), { state = "error", result = want })
+  -- Nothing opened, and the next call is not refused as a second one.
+  eq(#child.api.nvim_list_tabpages(), 1)
+  local poll = child.lua_get("_G.call('request_review', ...)", { args })
+  eq(poll.result, want)
+end
+
+T["request_review"]["outside a git repository: an error, no review opens"] = function()
+  edit_then_open()
+  local poll = child.lua_get("_G.call('request_review')")
+  eq(poll.state, "error")
+  eq(vim.startswith(poll.result, "request_review: "), true)
+  eq(#child.api.nvim_list_tabpages(), 1)
 end
 
 T["open_file"]["focus = true moves the focus to the file"] = function()

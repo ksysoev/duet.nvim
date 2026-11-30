@@ -2,7 +2,8 @@
 --- filetype `duet_review_files`) and a renderer (|duet.Renderer|) on the right, which shows
 --- the diff of the file chosen. Opened by |:Duet-diff|. The panel lists the changed files
 --- with their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first
---- line is the source's label (`source:describe()`). Reviewed marks live in the view.
+--- line is the source's label (`source:describe()`), then the view's description, if any (e.g.
+--- what the agent changed, for a review it asked for). Reviewed marks live in the view.
 
 local M = {}
 
@@ -21,6 +22,7 @@ local M = {}
 ---@class duet.review.ViewOpts
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
+---@field description? string shown in the panel under the label, one row per line
 ---@field keys? duet.review.ExtraKey[] more Normal-mode keys on the panel and the diff's scratch
 ---buffers, mapped after the view's own ones, so they replace them (e.g. `q`); `?` lists them
 ---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
@@ -227,6 +229,7 @@ local function define_highlights()
     DuetReviewDeleted = "Removed",
     DuetReviewRenamed = "Changed",
     DuetReviewReviewed = "Comment",
+    DuetReviewDescription = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -330,6 +333,7 @@ end
 ---@field private store_error? string why there is no store
 ---@field closed boolean
 ---@field private label? string
+---@field private description? string
 ---@field private error? string
 ---@field private panel_buf integer
 ---@field private panel_win? integer
@@ -607,8 +611,16 @@ function View:render(follow)
   if not buf or not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  local lines = { self.label or "loading…", "? help" .. (self.filter and "  [unreviewed]" or "") }
+  local lines = { self.label or "loading…" }
   local marks = { { 0, 0, -1, "DuetReviewHeader" } }
+  local description = vim.trim(self.description or "")
+  if description ~= "" then
+    for _, line in ipairs(vim.split(description, "\n", { plain = true })) do
+      lines[#lines + 1] = line
+      marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
+    end
+  end
+  lines[#lines + 1] = "? help" .. (self.filter and "  [unreviewed]" or "")
   self.rows = {}
   local current_row
   if self.error then
@@ -1294,6 +1306,7 @@ function M.open(source, opts)
     tab = tab,
     source = source,
     spec = opts.spec,
+    description = opts.description,
     reviewed = {},
     filter = false,
     closed = false,

@@ -209,6 +209,44 @@ T["new()"][":Duet diff keeps q as close: its view has no session"] = function()
   eq(child.lua("return vim.fn.maparg('q', 'n', false, true).desc"), "duet: close the review")
 end
 
+T["on_close"] = MiniTest.new_set()
+
+T["on_close"]["runs once when the tab is closed another way, never after q or Q"] = function()
+  local closes = "_G.closes = 0; _G.open({ on_close = function() _G.closes = _G.closes + 1 end })"
+  child.lua(closes)
+  child.cmd("tabclose")
+  eq({ child.lua_get("_G.closes"), child.lua_get("_G.s.closed") }, { 1, true })
+  child.lua(closes)
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.closes"), 0)
+  child.lua(closes)
+  child.lua("_G.s.view.store:clear(); _G.s:discard()")
+  eq({ child.lua_get("_G.closes"), child.lua_get("_G.s.closed") }, { 0, true })
+  -- Cleared by its owner: not called.
+  child.lua(closes)
+  child.lua("_G.s:clear_on_close()")
+  child.cmd("tabclose")
+  eq(child.lua_get("_G.closes"), 0)
+end
+
+T["on_close"]["set_on_submit() changes what q does"] = function()
+  child.lua("_G.open()")
+  child.lua([[_G.s:set_on_submit(function(text) _G.other = text; return true end)]])
+  child.lua("_G.s:submit()")
+  eq({ child.lua_get("_G.other"), child.lua_get("_G.calls") }, { "## mod.lua:2 (+)\nrename\n", {} })
+end
+
+T["new()"]["the description is shown under the panel's label"] = function()
+  child.lua([[_G.open({ description = "Renamed b.\nWhy: clarity.\n" })]])
+  eq(
+    child.lua([[
+      local win = _G.s.view:panel_window()
+      return vim.list_slice(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false), 1, 4)
+    ]]),
+    { "HEAD~1..HEAD (1 commit)", "Renamed b.", "Why: clarity.", "? help" }
+  )
+end
+
 T["statusline()"] = MiniTest.new_set()
 
 T["statusline()"]["the label, the file of how many and the annotations; empty outside a review"] = function()

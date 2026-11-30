@@ -167,8 +167,12 @@ tool_timeout_ms ~
     agents such as Claude Code can set. For Claude Code, it is passed as
     `MCP_TOOL_TIMEOUT`, which applies to the tools of every MCP server in
     that session, your own included (a server's own `timeout` in your MCP
-    config still wins for it). Read when a session starts: sessions already
-    running keep theirs.
+    config still wins for it), and as `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`:
+    Claude Code (2.1.187 and later) drops a call to a stdio server that
+    shows no progress for that long (30 minutes by default), which would end
+    a |duet-tools-request_review| before you finish the review. Set either in
+    `agents.claude.env` to override it. Read when a session starts: sessions
+    already running keep theirs.
 
                                                    *duet-config-system_prompt*
 system_prompt ~
@@ -1097,9 +1101,49 @@ The tools ~
                at once; errors: bad arguments, "no such file", a
                directory or another file that is not a regular one. Reopen recent documents with |:Duet-shown|.
 
+                                                *duet-tools-request_review*
+  `request_review` Ask you to review the agent's changes, and wait for
+               your review: a review opens in a new tab (as with
+               |:Duet-diff|), which comes to the front even when you were
+               typing in the agent's terminal, and a message says the
+               agent asked for it. Arguments, all optional, as for
+               |:Duet-diff|:
+               - `base`, `against`: refs; without them, the uncommitted
+                 changes of the session's project.
+               - `staged`: the staged changes instead.
+               - `untracked`: include untracked files when the worktree
+                 is reviewed (default `true`: the agent creates files).
+               - `files`: only these paths.
+               - `description`: what the agent changed and why, shown in
+                 the file panel under the label (|hl-DuetReviewDescription|).
+               The call waits until you end the review
+               (|duet-review-session|):
+               - `q` returns the annotations in revdiff's format (without
+                 |duet-config-review-header|), or "No annotations. The
+                 user approved the changes." without any.
+               - `Q`, or closing the review's tab another way, returns
+                 "The user closed the review without comments."
+               - `O` returns the annotations so far; the review stays
+                 open and works as one of |:Duet-review| from then on: `q`
+                 and `O` send further annotations as a prompt.
+               When the agent stops waiting (it cancels the call, or
+               |duet-config-tool_timeout_ms| passes), the review stays
+               open, a warning says so, and `q` sends the annotations as
+               a prompt, as |:Duet-review| does. One review per agent
+               session at a time: a second call while the agent waits for
+               one is an error. Errors: bad arguments, a ref or path git
+               does not know.
+
+The prompt ~
+                                                        *duet-prompts-review*
+  `review`     "Call request_review for the current changes, apply every
+               annotation, then call it again until there are none." In
+               Claude Code it is the slash command `/mcp__duet__review`.
+
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
-selection", or for longer content to read. More tools come with upcoming features. Add your own with
+selection", for longer content to read, or when you ask it to request your
+review. More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 
                                          *duet.launch.register_system_prompt()*
@@ -2055,6 +2099,10 @@ DuetReviewDeleted   Status `D` and the lines removed. Linked to |hl-Removed|.
 DuetReviewRenamed   Status `R`. Linked to |hl-Changed|.
                                                         *hl-DuetReviewReviewed*
 DuetReviewReviewed  The row of a reviewed file. Linked to |hl-Comment|.
+                                                     *hl-DuetReviewDescription*
+DuetReviewDescription  The description under the panel's first line, of a
+                    review the agent asked for (|duet-tools-request_review|).
+                    Linked to |hl-Comment|.
                                                             *hl-DuetAnnotation*
 DuetAnnotation      The sign and the text of an annotation. Linked to
                     |hl-DiagnosticInfo|.
@@ -2119,7 +2167,9 @@ of the same diff share them.
 
 Sending a review ~
                                                          *duet-review-session*
-In a review opened with |:Duet-review|, three keys of the panel and the
+In a review opened with |:Duet-review|, or by the agent
+(|duet-tools-request_review|: there `q`, `Q` and `O` answer its call
+instead of sending a prompt), three keys of the panel and the
 scratch diff buffers end it (`?` lists them):
   q               submit: close the review, then send the annotations to
                   the agent (starting it when none runs, in the tab you are

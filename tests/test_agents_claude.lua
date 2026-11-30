@@ -101,14 +101,17 @@ local launch_cases = {
     name = "tool timeout",
     spec = { tool_timeout_ms = 3600000 },
     argv = { "claude" },
-    env = { MCP_TOOL_TIMEOUT = "3600000" },
+    env = { MCP_TOOL_TIMEOUT = "3600000", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "3600000" },
     files = {},
   },
   {
     name = "a large tool timeout, in digits",
     spec = { tool_timeout_ms = 1e15 },
     argv = { "claude" },
-    env = { MCP_TOOL_TIMEOUT = "1000000000000000" },
+    env = {
+      MCP_TOOL_TIMEOUT = "1000000000000000",
+      CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "1000000000000000",
+    },
     files = {},
   },
   {
@@ -126,7 +129,7 @@ local launch_cases = {
       "--append-system-prompt",
       "hi",
     },
-    env = { MCP_TOOL_TIMEOUT = "1000", EXTRA = "1" },
+    env = { MCP_TOOL_TIMEOUT = "1000", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "1000", EXTRA = "1" },
     files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }), [SETTINGS_PATH] = settings_json(HOOK_CMD, 3600) },
   },
 }
