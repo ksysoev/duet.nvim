@@ -268,6 +268,28 @@ T["a failed open leaves the editor as it was"]["and the last code window too"] =
   eq(got, { win = vim.NIL, last = true, entered = true })
 end
 
+T["a failed open leaves the editor as it was"]["but a window left with the file is the last code window"] = function()
+  local got = child.lua([[
+    local util = require("duet.util")
+    util.track_code_windows(vim.api.nvim_create_augroup("test_track", {}))
+    vim.o.hidden = false
+    vim.cmd.edit("b.lua")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "changed" })
+    local top = vim.api.nvim_get_current_win()
+    vim.cmd("belowright split c.lua")
+    local bottom = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(top)
+    vim.cmd("belowright new")
+    _G.scratch()
+    _G.unreadable()
+    -- top, the last code window, can't be left; `:edit` leaves bottom's buffer, then fails.
+    local win = _G.open()
+    local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(bottom)), ":t")
+    return { win = win, name = name, last = util.last_code_window() == bottom, top = top ~= bottom }
+  ]])
+  eq(got, { win = vim.NIL, name = "a.lua", last = true, top = true })
+end
+
 T["a floating terminal"] = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
 
 T["a floating terminal"]["is hidden once and shown again once across the attempts"] = function()

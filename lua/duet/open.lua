@@ -87,7 +87,7 @@ local function attempt(candidate, abs, jump)
   -- A code window where `:edit` failed after leaving its buffer keeps what it shows: a
   -- buffer for the file, or its own empty one renamed, as without duet.
   if outcome == "left" and (candidate.kind == "code" or candidate.kind == "shows") then
-    undo.win = nil
+    undo.win, undo.left = nil, win
   end
   return nil, outcome, err, undo
 end

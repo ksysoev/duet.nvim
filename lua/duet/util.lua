@@ -175,9 +175,13 @@ function M.track_code_windows(group)
   record_code_window()
 end
 
+---@class duet.util.CodeWindows the code windows recorded for a tab (save_code_windows())
+---@field tab integer the tabpage
+---@field wins? integer[] its windows, the most recent first; nil when none was recorded
+
 ---What track_code_windows() recorded for the current tab, for restore_code_windows(): a
 ---window entered for a while and left (a failed open) is then not the last code window.
----@return { tab: integer, wins: integer[]|nil }
+---@return duet.util.CodeWindows
 function M.save_code_windows()
   local tab = vim.api.nvim_get_current_tabpage()
   local wins = code_history[tab]
@@ -185,7 +189,7 @@ function M.save_code_windows()
 end
 
 ---Put back what save_code_windows() saved, for its tab.
----@param saved { tab: integer, wins: integer[]|nil }
+---@param saved duet.util.CodeWindows
 function M.restore_code_windows(saved)
   if vim.api.nvim_tabpage_is_valid(saved.tab) then
     code_history[saved.tab] = saved.wins and vim.list_slice(saved.wins)
