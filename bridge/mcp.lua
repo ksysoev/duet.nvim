@@ -9,11 +9,13 @@
 --   NVIM            the editor's socket (duet sets it in the agent's environment); required
 --   DUET_SESSION    the agent session the calls come from; required
 --   DUET_LOG_LEVEL  the level of stdpath("log")/duet.log, where it logs as "bridge:<pid>"
+--   DUET_RPC_TIMEOUT_MS  how long the editor gets to answer each RPC call (default 5000)
 --
 -- stdout carries the protocol only: nothing else is ever written to it. A fatal error at start
 -- goes to stderr and the log, and the bridge exits 1. It exits 0 when stdin closes (the agent
 -- is gone; the broker then cancels its pending requests), and 1 when the editor goes away,
--- after answering each call in flight with an error.
+-- after answering each call in flight with an error. An editor that does not answer an RPC call
+-- in time fails that call ("duet: the editor is not responding"); the bridge goes on.
 
 local started = vim.uv.hrtime()
 
@@ -83,7 +85,22 @@ if session_id == nil or session_id == "" then
   fail("$DUET_SESSION is not set; the bridge must be started by duet")
 end
 
-local client, connect_err = rpc.connect()
+---The deadline of each RPC call: `$DUET_RPC_TIMEOUT_MS`, else rpc's default.
+---@return integer
+local function rpc_timeout()
+  local text = os.getenv("DUET_RPC_TIMEOUT_MS")
+  if text == nil or text == "" then
+    return rpc.TIMEOUT_MS
+  end
+  local ms = tonumber(text)
+  if ms == nil or ms < 1 or ms ~= math.floor(ms) then
+    log.warn("bridge: $DUET_RPC_TIMEOUT_MS is not a positive integer: %s; using %d", text, rpc.TIMEOUT_MS)
+    return rpc.TIMEOUT_MS
+  end
+  return ms
+end
+
+local client, connect_err = rpc.connect(nil, { timeout_ms = rpc_timeout() })
 if not client then
   fail(connect_err)
 end
@@ -153,12 +170,17 @@ local function current(call)
 end
 
 ---The error a tool call gets when the editor could not be asked: "duet: the editor is gone"
----once it is, as `on_close` answers the calls in flight, else the RPC error.
+---once it is, as `on_close` answers the calls in flight; "duet: the editor is not responding"
+---when it did not answer in time; else the RPC error.
 ---@param err string
+---@param kind? duet.bridge.ErrKind
 ---@return string
-local function transport_error(err)
+local function transport_error(err, kind)
   if client:closed() then
     return "duet: the editor is gone"
+  end
+  if kind == "timeout" then
+    return "duet: the editor is not responding"
   end
   return "duet: " .. err
 end
@@ -175,7 +197,10 @@ local function schedule_poll(call)
   local delay = call.delay
   call.delay = math.min(delay * 2, POLL_MAX_MS)
   vim.defer_fn(function()
-    poll(call)
+    -- After the call in progress, if any: the wait for its answer runs timers like this one.
+    client:when_idle(function()
+      poll(call)
+    end)
   end, delay)
 end
 
@@ -185,19 +210,20 @@ poll = function(call)
     return -- cancelled, answered since (the editor went away), or the bridge is ending
   end
   local key = call.key
-  local res, err = client:call("poll", call.broker_id)
+  local res, err, kind = client:call("poll", call.broker_id)
   if not current(call) then
     return
   end
   if not res then
     if not client:closed() then
-      -- The editor is still there: withdraw the request, so it does not stay pending.
-      local _, cancel_err = client:call("cancel", call.broker_id, "bridge: poll failed")
+      -- The editor is still there: withdraw the request, so it does not stay pending. Not
+      -- waited for: an editor that did not answer the poll may not answer this either.
+      local _, cancel_err = client:notify("cancel", call.broker_id, "bridge: poll failed")
       if cancel_err then
         log.warn("bridge: cancel of request %d failed: %s", call.broker_id, cancel_err)
       end
     end
-    settle(key, nil, transport_error(err))
+    settle(key, nil, transport_error(err, kind))
     return
   end
   local answer = res[1] or {}
@@ -223,9 +249,9 @@ local tools = {
   end,
 
   call = function(name, args, ctx, done)
-    local res, err = client:call("submit", session_id, name, args, { chan = client.remote_chan })
+    local res, err, kind = client:call("submit", session_id, name, args, { chan = client.remote_chan })
     if not res then
-      done(nil, transport_error(err))
+      done(nil, transport_error(err, kind))
       return
     end
     local broker_id = res[1]
@@ -315,13 +341,17 @@ client:on_close(function()
   end)
 end)
 
----Handle one line from stdin on the main loop, unless the bridge is ending.
+---Handle one line from stdin on the main loop, unless the bridge is ending. Lines are handled
+---in the order they came, each after the RPC call in progress (`when_idle`): the wait for an
+---answer runs scheduled callbacks like this one.
 ---@param line string
 local function handle(line)
   vim.schedule(function()
-    if not finished then
-      server:handle_line(line, send)
-    end
+    client:when_idle(function()
+      if not finished then
+        server:handle_line(line, send)
+      end
+    end)
   end)
 end
 

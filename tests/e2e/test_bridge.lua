@@ -8,6 +8,7 @@
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
 local eq = MiniTest.expect.equality
+local h = dofile("tests/helpers.lua")
 
 local INVALID_PARAMS = -32602
 
@@ -195,6 +196,74 @@ T["a bridge started without $NVIM or $DUET_SESSION, or with a dead socket, exits
     eq({ case.name, vim.startswith(bridge.stderr, "duet bridge: ") }, { case.name, true })
     eq({ case.name, bridge.stderr:find(case.want, 1, true) ~= nil }, { case.name, true })
   end
+end
+
+-- The deadline of each RPC call ($DUET_RPC_TIMEOUT_MS) in the cases with an editor that does
+-- not answer.
+local DEADLINE_MS = 500
+
+---Run `fn` with the child stopped (SIGSTOP): its socket still takes connections, but it answers
+---nothing. It is continued (SIGCONT) whatever `fn` does. Returns `fn`'s values.
+---@param fn fun(): ...
+---@return any ...
+local function while_stopped(fn)
+  local pid = child.lua_get("vim.fn.getpid()")
+  vim.uv.kill(pid, "sigstop")
+  local out = vim.F.pack_len(pcall(fn))
+  vim.uv.kill(pid, "sigcont")
+  assert(out[1], out[2])
+  return unpack(out, 2, out.n)
+end
+
+---ms since `t0` (an hrtime).
+---@param t0 number
+---@return number
+local function since(t0)
+  return (vim.uv.hrtime() - t0) / 1e6
+end
+
+T["an editor that takes the connection but never answers: the bridge exits 1 within the deadline"] = function()
+  local address = child.lua_get("vim.v.servername") -- not asked while the child is stopped
+  local bridge, ms = while_stopped(function()
+    local t0 = vim.uv.hrtime()
+    local b = start({ address = address, env = { DUET_RPC_TIMEOUT_MS = tostring(DEADLINE_MS) } })
+    b:wait_exit(DEADLINE_MS + h.timeout(3000))
+    return b, since(t0)
+  end)
+  eq(bridge.code, 1)
+  eq(bridge.lines, {})
+  eq(bridge.stderr:find("the editor is not responding", 1, true) ~= nil, true)
+  eq({ "after the deadline", ms >= DEADLINE_MS }, { "after the deadline", true })
+end
+
+T["the editor stops answering: a tool call gets an error result within the deadline, the bridge goes on"] = function()
+  register_tool("ask")
+  local bridge = start({ env = { DUET_RPC_TIMEOUT_MS = tostring(DEADLINE_MS) } })
+  bridge:initialize()
+  -- Call 1 is submitted while the editor answers, then polled while it does not; call 2 is
+  -- submitted while it does not.
+  bridge:request(1, "tools/call", call("ask"))
+  wait_handler("ask")
+  local polled, polled_ms, submitted, submitted_ms = while_stopped(function()
+    local t0 = vim.uv.hrtime()
+    local first = bridge:wait_response(1, DEADLINE_MS + h.timeout(3000))
+    local first_ms = since(t0)
+    t0 = vim.uv.hrtime()
+    bridge:request(2, "tools/call", call("ask"))
+    local second = bridge:wait_response(2, DEADLINE_MS + h.timeout(3000))
+    return first, first_ms, second, since(t0)
+  end)
+  eq(tool_result(polled), { "duet: the editor is not responding", true })
+  eq(tool_result(submitted), { "duet: the editor is not responding", true })
+  -- Within the deadline: the poll after at most 200 ms, plus the deadline.
+  eq({ "poll", polled_ms < DEADLINE_MS + 200 + h.timeout(1000) }, { "poll", true })
+  eq({ "submit", submitted_ms >= DEADLINE_MS, submitted_ms < DEADLINE_MS + h.timeout(1000) }, { "submit", true, true })
+  -- The editor answers again: the polled request is withdrawn, and the submit that reached it
+  -- past its deadline never ran.
+  eq(wait_cancelled("ask"), { "bridge: poll failed" })
+  eq(child.lua_get("_G.reqs.ask.id"), 1)
+  bridge:request(3, "tools/list")
+  eq(bridge:wait_response(3).result ~= nil, true)
 end
 
 ---The server socket of the bridge (its `v:servername`), from its start line in the child's
