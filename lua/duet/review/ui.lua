@@ -438,9 +438,8 @@ function View:toggle_panel()
     local ok, err = pcall(vim.api.nvim_win_close, self.panel_win, false)
     if not ok then
       -- The panel is still shown: forgetting it would open a second one on the next `f`.
-      require("duet.log").warn("review: cannot hide the file panel: %s", tostring(err))
-      local msg = require("duet.util").error_message(err)
-      require("duet.util").notify("review: cannot hide the file panel: " .. msg, vim.log.levels.ERROR)
+      local util = require("duet.util")
+      util.notify(util.error_line("review: cannot hide the file panel", err), vim.log.levels.ERROR)
       return
     end
     self.panel_win = nil
@@ -1147,10 +1146,10 @@ function View:close()
     if #vim.api.nvim_list_tabpages() > 1 then
       local ok, err = pcall(vim.cmd.tabclose, vim.api.nvim_tabpage_get_number(tab))
       if not ok then
-        require("duet.log").warn("review: cannot close the tab: %s", tostring(err))
-        local msg = require("duet.util").error_message(err)
-        require("duet.util").notify("review: cannot close the tab: " .. msg, vim.log.levels.ERROR)
-        return nil, err
+        local util = require("duet.util")
+        local msg = util.error_line("review: cannot close the tab", err)
+        util.notify(msg, vim.log.levels.ERROR)
+        return nil, msg
       end
     else
       -- The renderer first: it puts empty scratch buffers in its windows, which enew leaves.
@@ -1241,7 +1240,7 @@ function M.open(source, opts)
     if vim.api.nvim_tabpage_is_valid(prev_tab) then
       pcall(vim.api.nvim_set_current_tabpage, prev_tab)
     end
-    return nil, "review: cannot open the review: " .. tostring(err)
+    return nil, require("duet.util").error_line("review: cannot open the review", err)
   end
   views[tab] = self
   self:load()

@@ -249,6 +249,23 @@ T["error_message()"] = MiniTest.new_set({
     },
     { "a Vim error with its command", "Vim(edit):E37: No write since last change", "E37: No write since last change" },
     { "a Lua error of nvim_win_call()", "Lua: /p/x.lua:26: lua err" .. TRACE, "/p/x.lua:26: lua err" },
+    {
+      "nested autocommands: the last callback's message",
+      'WinLeave Autocommands for "*": Vim(append):Lua callback: /p/a.lua:2: BufReadPre Autocommands for "*": '
+        .. "Vim(append):Lua callback: /p/x.lua:3: no"
+        .. TRACE,
+      "/p/x.lua:3: no",
+    },
+    {
+      "an E<n>: in a plugin's message is not Vim's",
+      'BufReadPre Autocommands for "*": Vim(append):Lua callback: /p/x.lua:7: config: E42: bad' .. TRACE,
+      "/p/x.lua:7: config: E42: bad",
+    },
+    {
+      "duet's context before a Vim error it already shortened",
+      "terminal: cannot hide fake: E11: Invalid in command-line window",
+      "terminal: cannot hide fake: E11: Invalid in command-line window",
+    },
     { "a plain message", "Invalid window id: 99999", "Invalid window id: 99999" },
     { "a table with a message", { message = "E5555: from a table\nmore" }, "E5555: from a table" },
     { "not a string", 42, "42" },
@@ -258,6 +275,29 @@ T["error_message()"] = MiniTest.new_set({
 
 T["error_message()"]["%s"] = function(_, err, want)
   eq(require("duet.util").error_message(err), want)
+end
+
+T["error_line()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a shortened error is logged in full",
+      "Vim:E11: no" .. TRACE,
+      "show: x: E11: no",
+      { "show: x: Vim:E11: no" .. TRACE },
+    },
+    { "a one-line error is not logged", "Invalid window id: 9", "show: x: Invalid window id: 9", {} },
+  },
+})
+
+T["error_line()"]["%s"] = function(_, err, want, want_logged)
+  local logged = {}
+  package.loaded["duet.log"] = {
+    warn = function(fmt, ...)
+      logged[#logged + 1] = fmt:format(...)
+    end,
+  }
+  eq(require("duet.util").error_line("show: x", err), want)
+  eq(logged, want_logged)
 end
 
 T["notify()"] = MiniTest.new_set()

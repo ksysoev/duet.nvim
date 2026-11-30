@@ -32,13 +32,30 @@ function M.error_message(err)
     err = err.message
   end
   local line = tostring(err):match("^%s*([^\n]*)")
-  -- The innermost: the callback's message, then a Vim error in it.
-  line = line:match("Lua callback: (.+)$") or line
-  local vim_err = line:match("%f[%w](E%d+: .*)$")
+  -- The innermost: the last callback's message (autocommands may nest), then a Vim error
+  -- in it. Only Vim's own: one at the start, or after `Vim:` or `Vim(cmd):`, not an `E1: `
+  -- in a message of a plugin's or of duet's.
+  line = line:match(".*Lua callback: (.+)$") or line
+  local vim_err = line:match("^(E%d+: .*)$") or line:match("Vim:(E%d+: .*)$") or line:match("Vim%([^)]*%):(E%d+: .*)$")
   if vim_err then
     return vim_err
   end
   return (line:gsub("^Lua: ", ""):gsub("^Vim:", ""))
+end
+
+---`context: <error>` with the caught error `err` as one line (see error_message()), for a
+---notification or a tool's error; the full error (e.g. with its stack traceback) is logged
+---(warn) when the line leaves something out.
+---@param context string what failed, e.g. "show: cannot show notes"
+---@param err any a caught error
+---@return string
+function M.error_line(context, err)
+  local full = tostring(err)
+  local line = M.error_message(err)
+  if line ~= full then
+    require("duet.log").warn("%s: %s", context, full)
+  end
+  return ("%s: %s"):format(context, line)
 end
 
 ---Find the git root that contains `path`.

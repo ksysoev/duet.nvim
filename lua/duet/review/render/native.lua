@@ -203,7 +203,7 @@ function Native:ensure_windows()
     end
   end)
   if not ok then
-    return nil, "review: cannot open the diff windows again: " .. tostring(err)
+    return nil, require("duet.util").error_line("review: cannot open the diff windows again", err)
   end
   return true
 end
@@ -441,7 +441,7 @@ function Native:close()
       local ok, err = pcall(vim.api.nvim_win_set_buf, win, empty)
       if not ok then
         pcall(vim.api.nvim_buf_delete, empty, { force = true })
-        return nil, "review: cannot close the diff: " .. tostring(err)
+        return nil, require("duet.util").error_line("review: cannot close the diff", err)
       end
     end
   end

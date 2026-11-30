@@ -509,7 +509,7 @@ local function place(buf, title)
     if vim.api.nvim_win_get_buf(win) ~= buf then
       local ok, err = pcall(vim.api.nvim_win_set_buf, win, buf)
       if not ok then
-        return nil, ("show: cannot show %s: %s"):format(title, err)
+        return nil, util.error_line(("show: cannot show %s"):format(title), err)
       end
     end
     local other_tab = vim.api.nvim_win_get_tabpage(win) ~= tab
@@ -539,7 +539,7 @@ local function place(buf, title)
     ok, result = pcall(vim.api.nvim_open_win, buf, false, { split = "right", win = split_from() })
   end
   if not ok then
-    return nil, ("show: cannot open a window for %s: %s"):format(title, result)
+    return nil, util.error_line(("show: cannot open a window for %s"):format(title), result)
   end
   windows[vim.api.nvim_win_get_tabpage(result)] = result
   if split then
