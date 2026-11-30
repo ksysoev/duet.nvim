@@ -234,8 +234,68 @@ local classify_cases = {
     want = { kind = "other", indent = 0 },
   },
   {
-    name = "a malformed label with another arrow",
+    name = "a malformed label with another word",
+    line = "─── ↑ 3 lines ───",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a malformed label after a text label",
+    line = "─── x ─── ↓ more ───",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a label with another arrow is text",
     line = "─── x 3 more ───",
+    want = { kind = "rule", indent = 0, width = 16, label = "text" },
+  },
+  {
+    name = "a History label",
+    line = "─── History 1/1 " .. string.rep("─", 64),
+    want = { kind = "rule", indent = 0, width = 80, label = "text" },
+  },
+  {
+    name = "a name at the right end",
+    line = string.rep("─", 65) .. " demo-session ─",
+    want = { kind = "rule", indent = 0, width = 80, label = "text" },
+  },
+  {
+    name = "a name of wide characters, padded by display cells",
+    line = string.rep("─", 69) .. " 日本語ab ─",
+    want = { kind = "rule", indent = 0, width = 80, label = "text" },
+  },
+  {
+    name = "a ↑ label and a name",
+    line = "─── ↑ 26 more " .. string.rep("─", 51) .. " demo-session ─",
+    want = { kind = "rule", indent = 0, width = 80, label = "up" },
+  },
+  {
+    name = "a ↓ label and a name",
+    line = "─── ↓ 26 more " .. string.rep("─", 51) .. " demo-session ─",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "two text labels",
+    line = "─── a ─── b ───",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a label with two spaces before it",
+    line = "───  a ───",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a label with no space after it",
+    line = "─── a───",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a label at the end",
+    line = "─── a",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a label at the start",
+    line = "a ───",
     want = { kind = "other", indent = 0 },
   },
   { name = "a prompt", line = "❯ fix the bug", want = { kind = "prompt", indent = 0, command = false } },
@@ -334,6 +394,23 @@ local parse_cases = {
     slug = "a-scrolled-input-captured-cut-off-at-the-bottom",
     box = { top = 3, first = 4, scrolled = true, cut = true },
   },
+  {
+    name = "a box under a top rule with a text label",
+    slug = "real-2.1.332-name-label",
+    box = { top = 35, first = 36, close = 37, scrolled = false, cut = false },
+    below = { first = 38, last = 38 },
+  },
+  {
+    name = "a scrolled box under a rule with a ↑ label and a name",
+    slug = "real-2.1.332-name-label-scrolled",
+    box = { top = 22, first = 23, close = 37, scrolled = true, cut = false },
+    below = { first = 38, last = 38 },
+  },
+  {
+    name = "a box cut off at the bottom under a top rule with a text label",
+    slug = "a-box-under-a-history-label-cut-off-at-the-bottom",
+    box = { top = 2, first = 3, scrolled = false, cut = true },
+  },
   { name = "no box", slug = "empty-screen" },
   { name = "a dialog", slug = "a-permission-dialog" },
 }
@@ -373,6 +450,18 @@ end
 -- their length in characters, not their display width.
 T["is_ready()"]["a scrolled input with 'ambiwidth' double"] = function()
   local capture = captures.get("claude", "a-scrolled-input-captured-the-top-rule-labelled")
+  local saved = vim.o.ambiwidth
+  vim.o.ambiwidth = "double"
+  local ok, ready = pcall(claude().is_ready, claude(), capture.lines)
+  vim.o.ambiwidth = saved
+  eq(ok, true)
+  eq(ready, true)
+end
+
+-- The same with a name after the scroll label: the name counts in display columns, the
+-- dashes and the scroll label in characters.
+T["is_ready()"]["a scrolled input under a name with 'ambiwidth' double"] = function()
+  local capture = captures.get("claude", "real-2.1.332-name-label-scrolled")
   local saved = vim.o.ambiwidth
   vim.o.ambiwidth = "double"
   local ok, ready = pcall(claude().is_ready, claude(), capture.lines)

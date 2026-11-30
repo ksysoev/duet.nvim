@@ -19,7 +19,7 @@ local NO_BOX = "no input box on screen: "
 ---@field kind duet.claude.Kind
 ---@field indent integer leading spaces (ASCII " ") count
 ---@field width? integer rule: its width in characters (see parse_rule)
----@field label? "up"|"down" rule: its scroll label
+---@field label? "up"|"down"|"text" rule: its scroll label, else "text" for a text label (see parse_rule)
 ---@field command? boolean prompt: it holds a slash command
 ---@field menu? boolean choice: the slash-command menu's selected entry
 
@@ -47,32 +47,70 @@ local function only_dashes(s)
   return rest == "" and n > 0
 end
 
----Parse a horizontal rule: a line made only of "─" (then optional spaces), or one with a
----scroll label in it, `─── ↑ 38 more ───…` or `─── ↓ 38 more ───…`, which Claude Code
----draws when the input has more lines than its box shows. Returns the rule's width in
----characters (the number of "─" for a plain rule) and its label: nil for a plain rule, "up"
----for `↑` (lines hidden above) or "down" for `↓` (lines hidden below). The width is 0
----if `line` is not a rule, which includes a malformed label. Characters, not display
----columns: with 'ambiwidth' "double", "─", "↑" and "↓" take two columns each, so the
----display width of a labelled rule would not match that of a plain rule as wide.
+-- Stands for a "─" while a rule is split into its runs of dashes and the labels between them.
+local DASH = "\1"
+
+---Parse a horizontal rule: a line made only of "─" (then optional spaces), or one with
+---labels between runs of "─", each label with one space on either side:
+--- - a scroll label, `─── ↑ 38 more ───…` or `─── ↓ 38 more ───…`, which Claude Code draws
+---   when the input has more lines than its box shows;
+--- - a text label on the top rule: `─── History 1/1 ───…` while Up recalls a prompt, or the
+---   session's name at the right end, `…─── demo-session ─` (`--name`, or the outer
+---   session's name when Claude Code runs inside another one), after a scroll label if
+---   there is one (`─── ↑ 26 more ───…─── demo-session ─`).
+---Returns the rule's width and its label: nil for a plain rule, "up" for `↑` (lines hidden
+---above), "down" for `↓` (lines hidden below), else "text". The width is 0 if `line` is
+---not a rule: a label that starts with `↑` or `↓` but is not `↑ N more` / `↓ N more`, more
+---than one label of a kind, or a text label with `↓` (only a top rule has text). The
+---width counts "─", the arrows and the scroll labels in characters, not display columns
+---(with 'ambiwidth' "double", "─", "↑" and "↓" take two columns each, so a labelled rule
+---would not match a plain rule as wide), and a text label in display columns, as Claude
+---Code pads the rule by them (a name of wide characters leaves fewer "─").
 ---@param line string
 ---@return integer width
----@return "up"|"down"|nil label
+---@return "up"|"down"|"text"|nil label
 local function parse_rule(line)
   local body = line:gsub("%s+$", "")
   if only_dashes(body) then
     local _, width = body:gsub("─", "")
     return width, nil
   end
-  local left, arrow, right = body:match("^(%S+) (%S+) %d+ more (%S+)$")
-  if not left or not only_dashes(left) or not only_dashes(right) then
+  if body:find(DASH, 1, true) then
     return 0, nil
   end
-  local label = ({ ["↑"] = "up", ["↓"] = "down" })[arrow]
-  if not label then
+  local runs = body:gsub("─", DASH)
+  if not runs:match("^" .. DASH) or not runs:match(DASH .. "$") then
     return 0, nil
   end
-  return vim.fn.strchars(body), label
+  local _, width = runs:gsub(DASH, "")
+  local scroll, text
+  for gap in runs:gmatch("[^" .. DASH .. "]+") do
+    local label = gap:match("^ (%S.*) $")
+    if not label or label:match("%s$") then
+      return 0, nil
+    end
+    if vim.startswith(label, "↑") or vim.startswith(label, "↓") then
+      local arrow = label:match("^(%S+) %d+ more$")
+      if scroll or not arrow then
+        return 0, nil
+      end
+      scroll = ({ ["↑"] = "up", ["↓"] = "down" })[arrow]
+      if not scroll then
+        return 0, nil
+      end
+      width = width + vim.fn.strchars(gap)
+    else
+      if text then
+        return 0, nil
+      end
+      text = true
+      width = width + 2 + vim.fn.strdisplaywidth(label)
+    end
+  end
+  if text and scroll == "down" then
+    return 0, nil
+  end
+  return width, scroll or "text"
 end
 
 ---Whether `line` is the first line of the input box: `❯` (or `!` in shell mode) in the
@@ -218,6 +256,11 @@ end
 ---closing rule, so a box with them the other way round is not live. A scrolled box cut off
 ---at the bottom follows the rules above, with no row (the first included) starting with a
 ---`❯`.
+---
+---The top rule may also have a text label (`History 1/1`, the session's name; see
+---parse_rule). It acts as a plain top rule (the prompt line right below it), or as an `↑`
+---rule when it has both. A closing rule never has one, so a box whose last rule has a text
+---label and no prompt line below it is not live.
 ---@param raw string[] the screen's lines
 ---@return duet.claude.Screen
 function M.parse(raw)
@@ -239,11 +282,15 @@ function M.parse(raw)
   end
 
   -- 2. A top rule of a box cut off at the bottom, or a closing rule. Only a top rule is
-  -- labelled ↑, so a last rule labelled ↑ tops a scrolled box cut off at the bottom.
+  -- labelled ↑, so a last rule labelled ↑ tops a scrolled box cut off at the bottom; only a
+  -- top rule has a text label, so a last one that is not over a prompt row closes nothing.
   local top, close
+  local label = lines[last].label
   local next_row = lines[last + 1]
-  if lines[last].label == "up" or (lines[last].label == nil and next_row and next_row.kind == "prompt") then
+  if label == "up" or (label ~= "down" and next_row and next_row.kind == "prompt") then
     top = last
+  elseif label == "text" then
+    return fail(no_box("the closing rule at line %d is labelled", last))
   else
     close = last
     for i = close - 1, 1, -1 do

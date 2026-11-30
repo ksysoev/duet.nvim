@@ -1,0 +1,47 @@
+name: real 2.1.332 name label scrolled
+version: 2.1.332
+source: capture
+size: 80x38
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo
+note: Started with --name demo-session, a 40-line paste expanded: the top rule holds both the scroll label and the name.
+ready: true
+input: 23-36
+screen:
+|
+| ▐▛███▛█   Claude Code v2.1.332
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-projects/repo
+|
+|
+|! echo hi                                                                       
+|  ⎿  hi
+|
+|⏺ The echo hi you ran printed hi, so the shell works. What do you want to do
+|  next?
+|
+|✻ Churned for 1s · done 10:53 PM
+|
+|
+|
+|
+|
+|
+|
+|
+|─── ↑ 26 more ─────────────────────────────────────────────────── demo-session ─
+|  line 27
+|  line 28
+|  line 29
+|  line 30
+|  line 31
+|  line 32
+|  line 33
+|  line 34
+|  line 35
+|  line 36
+|  line 37
+|  line 38
+|  line 39
+|  line 40
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

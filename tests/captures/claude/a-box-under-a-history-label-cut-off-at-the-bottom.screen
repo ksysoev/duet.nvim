@@ -1,0 +1,10 @@
+name: a box under a History label cut off at the bottom
+version: 2.1.332
+source: variant
+ready: true
+input: 3-4
+screen:
+|⏺ an earlier answer
+|─── History 1/1 ────────────────────────────────────────────────────────────────
+|❯ line one
+|  line two

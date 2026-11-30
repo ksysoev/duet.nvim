@@ -1,0 +1,11 @@
+name: a closing rule with a text label
+version: 2.1.332
+source: variant
+note: Only a top rule has a text label.
+ready: false
+reason: no input box on screen: the closing rule at line 3 is labelled
+screen:
+|────────────────────────────────────────────────────────────────────────────────
+|❯ hello
+|───────────────────────────────────────────────────────────────── demo-session ─
+|  ⏵⏵ auto mode on (shift+tab to cycle)

@@ -299,6 +299,19 @@ function M.scroll_rule(arrow, n, width)
   return head .. string.rep("─", math.max(3, width - M.cells(head)))
 end
 
+---A top rule ending with the session's name, `…─── demo-session ─`, as Claude Code draws
+---it with `--name` (tests/captures/claude/real-2.1.332-name-label*.screen), after the scroll
+---label `head` (`─── ↑ 12 more `) if one is given; as many cells as a plain rule.
+---@param name string
+---@param width integer
+---@param head? string
+---@return string
+function M.named_rule(name, width, head)
+  head = head or ""
+  local tail = " " .. name .. " ─"
+  return head .. string.rep("─", math.max(3, width - M.cells(head) - M.cells(tail))) .. tail
+end
+
 ---The commands the menu lists for `input` (see M.COMMANDS). Empty if the menu is closed.
 ---@param input string
 ---@return { name: string, desc: string, also?: string[] }[]
@@ -393,6 +406,7 @@ end
 ---@field dialog? { kind: "trust"|"permission", selected: integer } replaces the box
 ---@field status_line? string shown below the box, indented by two
 ---@field menu_below? boolean draw the menu below the box, as Claude Code 2.1.330 did
+---@field name? string the session's name (`--name`), at the right end of the box's top rule
 
 ---The input box and the rows around it: the menu (or the edit hint), the rules and the
 ---input's rows (the last ones if it has too many), the status line and the footer.
@@ -409,9 +423,13 @@ local function box_rows(state, width, height)
   end
   local top = M.rule(width)
   local max = M.box_max(height)
-  if #rows > max then
-    top = M.scroll_rule("↑", #rows - max, width)
-    rows = vim.list_slice(rows, #rows - max + 1)
+  local hidden = #rows - max
+  if hidden > 0 then
+    top = M.scroll_rule("↑", hidden, width)
+    rows = vim.list_slice(rows, hidden + 1)
+  end
+  if state.name then
+    top = M.named_rule(state.name, width, hidden > 0 and ("─── ↑ %d more "):format(hidden) or nil)
   end
   local commands = M.menu(state.input)
   local out = {}
