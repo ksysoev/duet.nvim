@@ -258,9 +258,10 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
     vim.tbl_map(function(spec)
       return spec.name
     end, tools),
-    { "a_tool", "b_tool", "duet_ping", "get_context", "open_file" }
+    { "a_tool", "b_tool", "duet_ping", "get_context", "open_file", "show" }
   )
-  -- duet's own after them, built in (open_file and get_context: tests/e2e/test_tools.lua).
+  -- duet's own after them, built in (open_file and get_context: tests/e2e/test_tools.lua; show:
+  -- tests/e2e/test_show.lua).
   eq({ tools[1], tools[2], tools[3] }, {
     vim.tbl_extend("force", tool, { name = "a_tool" }),
     vim.tbl_extend("force", tool, { name = "b_tool" }),

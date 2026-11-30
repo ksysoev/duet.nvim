@@ -99,13 +99,13 @@ lua/duet/
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction
   broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
-                           --   built-in tools at the bottom (duet_ping, open_file, get_context)
+                           --   built-in tools at the bottom (duet_ping, open_file, get_context, show)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
   tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
-  tools/show.lua           -- planned (M2, #15): MCP tool show
+  tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
   tools/request_review.lua -- planned (M3, #21): MCP tool request_review
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
-  show.lua                 -- planned (M2, #15): scratch document buffers
+  show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
   review/source.lua        -- planned (M3, #16): git ranges → files and old/new contents (pure plumbing)
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review
@@ -287,7 +287,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
   terminal and its session, `terminal.layout_of(win)` the layout of its window (only `duet.terminal` reads
   `b:duet_session`; only `duet.terminal.layout` reads `w:duet_layout` and the other `w:duet_*` variables, and
-  `b:duet_hand`, the last hand size, kept on the terminal buffer), `util.is_float(win)` a floating window, and
+  `b:duet_hand`, the last hand size, kept on the terminal buffer), `util.is_float(win)` a floating window,
+  `util.is_code_window(win)` a window that shows code (not a terminal, list or document of `duet.show`), and
   `util.file_path(buf)` / `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
   their checks.
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;

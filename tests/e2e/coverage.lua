@@ -29,6 +29,7 @@ return {
     send = { case = "tests/e2e/test_send.lua: sends the text as one paste, then Enter" },
     ask = { case = "tests/e2e/test_context.lua: shows a picker with the templates and sends the chosen one" },
     prompt = { case = "tests/e2e/test_context.lua: sends the text typed into the input" },
+    shown = { case = "tests/e2e/test_show.lua: :Duet shown picks one of the recent documents, most recent first" },
   },
 
   -- require("duet.config").schema
@@ -92,6 +93,20 @@ return {
     },
     prompts = { case = "tests/e2e/test_context.lua: adds a template that :Duet ask <name> sends" },
     ["prompts.*"] = { case = "tests/e2e/test_context.lua: false removes a default from the picker and the completion" },
+    show = { reason = "a table of the show.* options, each listed here" },
+    ["show.layout"] = {
+      case = "tests/e2e/test_show.lua: show.layout = 'float': the document floats with its title and takes the focus",
+    },
+    ["show.float"] = { reason = "a table of the show.float.* options, each listed here" },
+    ["show.float.width"] = {
+      case = "tests/e2e/test_show.lua: show.layout = 'float': the document floats with its title and takes the focus",
+    },
+    ["show.float.height"] = {
+      case = "tests/e2e/test_show.lua: show.layout = 'float': the document floats with its title and takes the focus",
+    },
+    ["show.float.border"] = {
+      case = "tests/e2e/test_show.lua: show.layout = 'float': the document floats with its title and takes the focus",
+    },
     review = { reason = "no review option exists yet: the table is reserved for upcoming features" },
   },
 

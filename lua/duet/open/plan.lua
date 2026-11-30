@@ -10,7 +10,7 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 
 ---@class duet.open.WinFacts what the planner knows of a window in the current tab
 ---@field win integer
----@field code boolean it shows code (util.is_code())
+---@field code boolean it shows code (util.is_code_window())
 ---@field float boolean
 ---@field winfixbuf boolean
 ---@field terminal boolean it shows a duet session or a buffer with 'buftype' "terminal"

@@ -96,6 +96,19 @@ function M.is_code(buf)
   return terminal == nil or terminal.session_of(buf) == nil
 end
 
+---Whether `win` shows code (see is_code()) and is not the window of a document the agent
+---showed (duet.show), which may show a file read-only.
+---@param win integer
+---@return boolean
+function M.is_code_window(win)
+  if not M.is_code(vim.api.nvim_win_get_buf(win)) then
+    return false
+  end
+  -- Before duet.show loads there are no documents.
+  local show = package.loaded["duet.show"]
+  return show == nil or not show.is_document_window(win)
+end
+
 -- The last window that showed code in each tab, by tabpage handle: see track_code_windows().
 ---@type table<integer, integer>
 local last_code = {}
@@ -104,7 +117,7 @@ local last_code = {}
 ---not float.
 local function record_code_window()
   local win = vim.api.nvim_get_current_win()
-  if not M.is_float(win) and M.is_code(vim.api.nvim_win_get_buf(win)) then
+  if not M.is_float(win) and M.is_code_window(win) then
     last_code[vim.api.nvim_get_current_tabpage()] = win
   end
 end
@@ -159,7 +172,7 @@ end
 ---@return boolean found whether `win` shows code (and passes `accept`)
 function M.code_window(accept)
   local function usable(id)
-    return M.is_code(vim.api.nvim_win_get_buf(id)) and (accept == nil or accept(id))
+    return M.is_code_window(id) and (accept == nil or accept(id))
   end
   local win = vim.api.nvim_get_current_win()
   if usable(win) then

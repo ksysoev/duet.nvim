@@ -1,0 +1,244 @@
+-- Acceptance tests of the tool show and `:Duet shown` (issue #15), through the real bridge
+-- (`nvim -l bridge/mcp.lua`) started for the session, as the agent does: the case is the
+-- agent and writes MCP requests to the bridge. The user edits a file and runs `:Duet`; the
+-- agent shows a document next to the code while the focus stays in the agent's terminal;
+-- the user reopens it with `:Duet shown` and closes it with `q`.
+--
+-- Criterion 4 (Claude Code calls show when asked for "a summary table of the changes in a
+-- buffer") needs the real CLI: see "Manual E2E" in the PR.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local eq = MiniTest.expect.equality
+
+---@type duet.e2e.Bridge|nil
+local current
+
+local T, child = e.new_set({
+  hooks = {
+    post_case = function()
+      if current then
+        local bridge = current
+        current = nil
+        bridge:assert_clean()
+      end
+    end,
+  },
+})
+
+---Run `:Duet` and wait for the agent, in Terminal mode; then start the bridge for its
+---session and initialize it.
+---@return duet.e2e.Bridge
+local function open_and_connect()
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  e.wait_for_mode(child, "t")
+  current = e.start_bridge(child, { session = e.session(child).id })
+  current:initialize()
+  return current
+end
+
+local next_id = 10
+
+---Call `show` through the bridge and return `{ text, is_error }`.
+---@param bridge duet.e2e.Bridge
+---@param args table
+---@return table
+local function show(bridge, args)
+  next_id = next_id + 1
+  bridge:request(next_id, "tools/call", { name = "show", arguments = args })
+  local response = bridge:wait_response(next_id)
+  assert(response.result, "not a result: " .. vim.inspect(response))
+  return { response.result.content[1].text, response.result.isError }
+end
+
+---The windows of the current tab with what they show, left to right.
+---@return { name: string, float: boolean, buftype: string, readonly: boolean, lines: string[] }[]
+local function windows()
+  return child.lua([[
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local buf = vim.api.nvim_win_get_buf(win)
+      out[#out + 1] = {
+        name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t"),
+        float = vim.api.nvim_win_get_config(win).relative ~= "",
+        buftype = vim.bo[buf].buftype,
+        readonly = vim.bo[buf].readonly,
+        lines = vim.bo[buf].buftype == "terminal" and {} or vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      }
+    end
+    return out
+  ]])
+end
+
+---What the document `duet://show/<title>` is.
+---@param title string
+---@return table
+local function document(title)
+  return child.lua(
+    [[
+    local name = "duet://show/" .. ...
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_get_name(buf) == name then
+        return {
+          lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+          filetype = vim.bo[buf].filetype,
+          buftype = vim.bo[buf].buftype,
+          bufhidden = vim.bo[buf].bufhidden,
+          shown = #vim.fn.win_findbuf(buf),
+        }
+      end
+    end
+  ]],
+    { title }
+  )
+end
+
+-- Criteria 1, 5 and 6
+T["the agent shows a markdown document next to the code; the focus stays in the terminal"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "Summary", content = "# Changes\n\n| file | change |\n| a | b |\n" }), { "shown", false })
+  eq(document("Summary"), {
+    lines = { "# Changes", "", "| file | change |", "| a | b |" },
+    filetype = "markdown",
+    buftype = "nofile",
+    bufhidden = "hide",
+    shown = 1,
+  })
+  -- Code, then the document, then the agent's terminal on the right.
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].name, wins[3].buftype }, { 3, "main.lua", "Summary", "terminal" })
+  eq(e.where(child).terminal, true)
+  e.wait_for_mode(child, "t")
+end
+
+-- Criterion 2
+T["the same title again replaces the document in the same window"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "Report", content = "first" }), { "shown", false })
+  local before = #windows()
+  eq(show(bridge, { title = "Report", content = "second\nversion" }), { "shown", false })
+  eq(document("Report").lines, { "second", "version" })
+  eq(document("Report").shown, 1)
+  eq(#windows(), before)
+  eq(
+    child.lua_get([[#vim.tbl_filter(function(b)
+      return vim.api.nvim_buf_get_name(b):find("^duet://show/") ~= nil
+    end, vim.api.nvim_list_bufs())]]),
+    1
+  )
+  eq(e.where(child).terminal, true)
+end
+
+-- Criterion 3
+T["path shows the real file read-only in the document window"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  e.write_file(child, "docs/design.md", { "# Design", "", "text" })
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "Design", content = "draft" }), { "shown", false })
+  eq(show(bridge, { title = "Design doc", path = "docs/design.md" }), { "shown", false })
+  local wins = windows()
+  eq(#wins, 3)
+  eq(
+    { wins[2].name, wins[2].buftype, wins[2].readonly, wins[2].lines },
+    { "design.md", "", true, { "# Design", "", "text" } }
+  )
+  eq(e.where(child).terminal, true)
+end
+
+-- Criteria 7 and 8
+T[":Duet shown <title> reopens the document focused, q closes it"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "Notes", content = "a note" }), { "shown", false })
+  e.normal_mode(child)
+  e.type(child, "<C-w>h")
+  e.type(child, "q")
+  -- q in the document window closes it.
+  eq(document("Notes").shown, 0)
+  eq(#windows(), 2)
+
+  e.cmd(child, "Duet shown Notes")
+  eq(e.where(child).name, "duet://show/Notes")
+  eq(#windows(), 3)
+  e.type(child, "q")
+  eq(document("Notes").shown, 0)
+  eq(#windows(), 2)
+  -- The completion has the titles.
+  eq(child.lua_get([[vim.fn.getcompletion("Duet shown N", "cmdline")]]), { "Notes" })
+end
+
+-- Criterion 8
+T[":Duet shown picks one of the recent documents, most recent first"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "First", content = "one" }), { "shown", false })
+  eq(show(bridge, { title = "Second", content = "two" }), { "shown", false })
+  e.normal_mode(child)
+  e.type(child, ":Duet shown<CR>")
+  e.wait_for_screen(child, "Type number and <Enter>")
+  local items = {}
+  for _, row in ipairs(e.screen_lines(child)) do
+    if row:match("^%d+: ") then
+      items[#items + 1] = vim.trim(row)
+    end
+  end
+  eq(items, { "1: Second", "2: First" })
+  e.type(child, "2<CR>")
+  eq(e.where(child).name, "duet://show/First")
+  eq(e.notes(child), {})
+end
+
+-- Criterion 6
+T["show.layout = 'float': the document floats with its title and takes the focus"] = function()
+  e.setup(child, { show = { layout = "float", float = { width = 50, height = 12, border = "single" } } })
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "Plan", content = "step 1" }), { "shown", false })
+  local got = child.lua([[
+    local cfg = vim.api.nvim_win_get_config(0)
+    return {
+      name = vim.api.nvim_buf_get_name(0),
+      relative = cfg.relative,
+      size = { cfg.width, cfg.height },
+      border = cfg.border,
+      title = cfg.title,
+    }
+  ]])
+  eq(got, {
+    name = "duet://show/Plan",
+    relative = "editor",
+    size = { 50, 12 },
+    border = { "┌", "─", "┐", "│", "┘", "─", "└", "│" },
+    title = { { " Plan " } },
+  })
+  e.type(child, "q")
+  eq(e.where(child).terminal, true)
+end
+
+-- Criterion 5
+T["bad arguments are an error result and nothing is shown"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "x" }), { "show: give exactly one of content and path", true })
+  eq(show(bridge, { title = "", content = "x" }), { "show: title must be a non-empty string", true })
+  eq(show(bridge, { title = "x", content = "a", path = "b" }), { "show: give exactly one of content and path", true })
+  eq(
+    show(bridge, { title = "x", path = "nope.md" }),
+    { "show: no such file: " .. vim.fs.joinpath(child.project, "nope.md"), true }
+  )
+  eq(show(bridge, { title = "x", content = 3 }), { "show: content must be a string", true })
+  eq(#windows(), 2)
+  eq(e.where(child).terminal, true)
+end
+
+return T
