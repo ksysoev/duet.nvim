@@ -103,27 +103,34 @@ end
 ---@param rows? integer 0 or nil if unknown
 ---@return string[]
 function M.lines(buf, rows)
-  local count = vim.api.nvim_buf_line_count(buf)
   if rows and rows > 0 then
+    local count = vim.api.nvim_buf_line_count(buf)
     return trim_blank(vim.api.nvim_buf_get_lines(buf, math.max(0, count - rows), count, false))
   end
-  -- Find the last non-blank line, reading back a block at a time: a tall terminal can
-  -- have many blank rows below the output.
-  local last = count
+  local last = M.last_line(buf)
+  if last == 0 then
+    return {}
+  end
+  return vim.api.nvim_buf_get_lines(buf, math.max(0, last - M.FALLBACK_LINES), last, false)
+end
+
+---The number of the last non-blank line in the terminal buffer `buf` (1-based), the bottom
+---of the output: 0 if the buffer is blank.
+---@param buf integer
+---@return integer
+function M.last_line(buf)
+  -- Read back a block at a time: a tall terminal can have many blank rows below the output.
+  local last = vim.api.nvim_buf_line_count(buf)
   local block = 100
   while last > 0 do
     local first = math.max(0, last - block)
     local lines = trim_blank(vim.api.nvim_buf_get_lines(buf, first, last, false))
     if #lines > 0 then
-      last = first + #lines
-      break
+      return first + #lines
     end
     last = first
   end
-  if last == 0 then
-    return {}
-  end
-  return vim.api.nvim_buf_get_lines(buf, math.max(0, last - M.FALLBACK_LINES), last, false)
+  return 0
 end
 
 ---Take the session's screen: its height read once (see M.rows), then its lines (see M.lines).

@@ -374,4 +374,55 @@ unseen["the terminal is shown first, the next open restarts the agent"] = functi
   eq(#e.notes(unseen_child), 1)
 end
 
+-- #193: the window opened on the exited terminal showed the top of the buffer.
+unseen["the terminal opens at the end of the output"] = function(open)
+  -- An agent that waits, hidden, for a file the case writes, then prints more than its
+  -- screen (40 rows) and exits.
+  e.setup(unseen_child, {
+    agents = {
+      fake = {
+        cmd = { "sh", "-c", "printf 'fake> '; while [ ! -e go ]; do sleep 0.05; done; seq 1 300; exit 3" },
+      },
+    },
+  })
+  e.cmd(unseen_child, "Duet")
+  e.wait_for_terminal(unseen_child, "fake>")
+  e.cmd(unseen_child, "Duet")
+  eq(e.session(unseen_child).visible, false)
+  e.write_file(unseen_child, "go", {})
+  e.wait_for_agent_exit(unseen_child)
+
+  e.cmd(unseen_child, open)
+  local shown = e.session(unseen_child)
+  eq({ shown.visible, shown.exit_code }, { true, 3 })
+  local view = unseen_child.lua_get(
+    [[(function(win)
+      local info = vim.fn.getwininfo(win)[1]
+      local buf = vim.api.nvim_win_get_buf(win)
+      local last = vim.api.nvim_buf_line_count(buf)
+      while last > 1 and vim.trim(vim.fn.getbufline(buf, last)[1]) == "" do
+        last = last - 1
+      end
+      local text = vim.fn.getbufline(buf, last)[1]
+      local has_300 = false
+      for l = info.topline, info.botline do
+        has_300 = has_300 or vim.fn.getbufline(buf, l)[1] == "300"
+      end
+      return {
+        cursor = vim.api.nvim_win_get_cursor(win)[1],
+        last = last,
+        visible = last >= info.topline and last <= info.botline,
+        text = text,
+        has_300 = has_300,
+      }
+    end)(...)]],
+    { shown.window }
+  )
+  eq(view.cursor, view.last)
+  eq(view.visible, true)
+  eq(view.has_300, true)
+  -- Neovim 0.11 writes its exit line into the terminal; later versions do not.
+  eq(vim.tbl_contains({ "300", "[Process exited 3]" }, view.text), true)
+end
+
 return T

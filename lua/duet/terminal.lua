@@ -838,7 +838,7 @@ local function spawn(self, plan, win)
     close_start_float(self)
   end
   if not ok then
-    return nil, ("terminal: cannot start %s: %s"):format(self.agent.name, (tostring(job):gsub("^Vim:", "")))
+    return nil, require("duet.util").error_line(("terminal: cannot start %s"):format(self.agent.name), job)
   end
   if type(job) ~= "number" or job <= 0 then
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
@@ -957,6 +957,22 @@ local function take_screen(self, win)
   layout.fit(win)
 end
 
+---Put the cursor of `win` on the last line of the session's output, at the bottom of the
+---window: an agent that exited while hidden left its output there, and a new window would
+---show the top of the buffer (#193).
+---@param self duet.Session
+---@param win integer
+local function show_output_end(self, win)
+  local last = require("duet.terminal.screen").last_line(self.buf)
+  if last == 0 then
+    return
+  end
+  local height = vim.fn.getwininfo(win)[1].height
+  vim.api.nvim_win_call(win, function()
+    vim.fn.winrestview({ lnum = last, col = 0, topline = math.max(1, last - height + 1) })
+  end)
+end
+
 ---@class duet.SessionOpts
 ---@field root? string project root (default: M.root())
 ---@field win? integer start the agent in this window instead of opening one
@@ -1025,7 +1041,7 @@ function Session.new(agent, opts)
     if not set_ok then
       discard(self, opts.replaces)
       return nil,
-        ("terminal: cannot start %s in window %d: %s"):format(agent.name, win, (tostring(set_err):gsub("^Vim:", "")))
+        require("duet.util").error_line(("terminal: cannot start %s in window %d"):format(agent.name, win), set_err)
     end
     -- A window duet opened keeps its layout. Any other window, e.g. one of the user's that
     -- showed the terminal, is not made a split: duet would size it as one.
@@ -1302,6 +1318,8 @@ end
 ---@return string|nil err
 function Session:show()
   self.last_used = next_use()
+  -- Read before the window opens: its BufWinEnter marks the exit seen.
+  local unseen_exit = self:state() == "exited"
   local win = self:window()
   if not win then
     local err
@@ -1310,6 +1328,9 @@ function Session:show()
       return nil, err
     end
     take_screen(self, win)
+    if unseen_exit then
+      show_output_end(self, win)
+    end
   end
   if self:state() == "exited" then
     self.exit_seen = true
@@ -1350,7 +1371,7 @@ function Session:hide(win)
   end
   local ok, err = close_window(win, self.buf)
   if not ok then
-    return nil, ("terminal: cannot hide %s: %s"):format(self.agent.name, err)
+    return nil, require("duet.util").error_line(("terminal: cannot hide %s"):format(self.agent.name), err)
   end
   return true
 end
@@ -1410,7 +1431,7 @@ end
 function Session:stop()
   local ok, err = stop(self)
   if not ok then
-    return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
+    return nil, require("duet.util").error_line(("terminal: cannot close %s's buffer"):format(self.agent.name), err)
   end
   return true
 end

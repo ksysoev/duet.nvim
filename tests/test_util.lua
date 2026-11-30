@@ -204,6 +204,108 @@ T["is_float()"]["tells a floating window from a split"] = function()
   vim.api.nvim_win_close(float, true)
 end
 
+-- Errors as pcall() gives them in Neovim 0.12 (probed), tracebacks shortened.
+local TRACE =
+  "\nstack traceback:\n\t[C]: in function 'error'\n\t/p/x.lua:7: in function </p/x.lua:6>\n\t[C]: in function 'pcall'"
+
+T["error_message()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a Lua callback of an autocommand, with a traceback",
+      'BufReadPre Autocommands for "*.lua": Vim(append):Lua callback: /p/x.lua:7: boom' .. TRACE,
+      "/p/x.lua:7: boom",
+    },
+    {
+      "a Lua callback nested in a Lua chunk",
+      'E5113: Lua chunk: nvim_exec2()[1]..WinLeave Autocommands for "*": Vim(append):Lua callback: /p/x.lua:3: no'
+        .. TRACE,
+      "/p/x.lua:3: no",
+    },
+    {
+      "a Vim error of a Lua chunk",
+      "E5108: Error executing lua: /p/x.lua:1: bad" .. TRACE,
+      "E5108: Error executing lua: /p/x.lua:1: bad",
+    },
+    {
+      "a Vim error in a Lua callback",
+      'BufEnter Autocommands for "*": Vim(append):Lua callback: /p/x.lua:2: Vim:E492: Not an editor command: x'
+        .. TRACE,
+      "E492: Not an editor command: x",
+    },
+    {
+      "a Vim throw in an autocommand",
+      'BufReadPre Autocommands for "*.lua": oops',
+      'BufReadPre Autocommands for "*.lua": oops',
+    },
+    {
+      "a Vim error",
+      "Vim:E11: Invalid in command-line window; <CR> executes, CTRL-C quits",
+      "E11: Invalid in command-line window; <CR> executes, CTRL-C quits",
+    },
+    {
+      "a Vim error of nvim_win_call(), with a traceback",
+      'Lua: [string "vim/_core/editor"]:353: nvim_exec2(), line 1: Vim:E11: Invalid in command-line window' .. TRACE,
+      "E11: Invalid in command-line window",
+    },
+    { "a Vim error with its command", "Vim(edit):E37: No write since last change", "E37: No write since last change" },
+    { "a Lua error of nvim_win_call()", "Lua: /p/x.lua:26: lua err" .. TRACE, "/p/x.lua:26: lua err" },
+    {
+      "nested autocommands: the last callback's message",
+      'WinLeave Autocommands for "*": Vim(append):Lua callback: /p/a.lua:2: BufReadPre Autocommands for "*": '
+        .. "Vim(append):Lua callback: /p/x.lua:3: no"
+        .. TRACE,
+      "/p/x.lua:3: no",
+    },
+    {
+      "an E<n>: in a plugin's message is not Vim's",
+      'BufReadPre Autocommands for "*": Vim(append):Lua callback: /p/x.lua:7: config: E42: bad' .. TRACE,
+      "/p/x.lua:7: config: E42: bad",
+    },
+    {
+      "duet's context before a Vim error it already shortened",
+      "terminal: cannot hide fake: E11: Invalid in command-line window",
+      "terminal: cannot hide fake: E11: Invalid in command-line window",
+    },
+    { "a plain message", "Invalid window id: 99999", "Invalid window id: 99999" },
+    { "a table with a message", { message = "E5555: from a table\nmore" }, "E5555: from a table" },
+    { "not a string", 42, "42" },
+    {
+      "a Lua callback in Neovim 0.11's wording",
+      'BufReadPre Autocommands for "*": Vim(append):Error executing lua callback: /p/x.lua:7: boom' .. TRACE,
+      "/p/x.lua:7: boom",
+    },
+    { "an empty message", "", "unknown error" },
+    { "only blanks", "  \n\t", "unknown error" },
+  },
+})
+
+T["error_message()"]["%s"] = function(_, err, want)
+  eq(require("duet.util").error_message(err), want)
+end
+
+T["error_line()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a shortened error is logged in full",
+      "Vim:E11: no" .. TRACE,
+      "show: x: E11: no",
+      { "show: x: Vim:E11: no" .. TRACE },
+    },
+    { "a one-line error is not logged", "Invalid window id: 9", "show: x: Invalid window id: 9", {} },
+  },
+})
+
+T["error_line()"]["%s"] = function(_, err, want, want_logged)
+  local logged = {}
+  package.loaded["duet.log"] = {
+    warn = function(fmt, ...)
+      logged[#logged + 1] = fmt:format(...)
+    end,
+  }
+  eq(require("duet.util").error_line("show: x", err), want)
+  eq(logged, want_logged)
+end
+
 T["notify()"] = MiniTest.new_set()
 
 T["notify()"]["prefixes the message and defaults to INFO"] = function()

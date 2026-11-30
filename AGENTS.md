@@ -67,12 +67,13 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, paths, git root, poll (cancellable timer check), recent code windows per tab; file logger
+  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab; file logger
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
-  terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
+  terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
+                           --   (the end of the output, where an unseen exited terminal opens)
   terminal/exec.lua        -- whether a just-started job's process has run exec (watch; wait before a wipe); a stop before that SIGKILLs
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
@@ -300,7 +301,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   launch planning) and keep UI code thin around them.
 - **Errors**: functions that can fail return `nil, err` (a string with context, e.g. `"source: invalid ref 'foo': …"`).
   Throw only on programmer errors. User-facing messages go through `duet.util.notify`. Debug detail goes through
-  `duet.log` to `stdpath("log")/duet.log`. Never `print` in the bridge: **stdout belongs to the MCP protocol**, so
+  `duet.log` to `stdpath("log")/duet.log`. A caught error (pcall) shown to the user or returned to the agent goes
+  through `util.error_line(context, err)`: `context: <one line>` (`util.error_message()`, no stack traceback), with
+  the full error logged. Never `print` in the bridge: **stdout belongs to the MCP protocol**, so
   diagnostics go to stderr or the log.
 - **Don't block the editor.** Run git and other subprocesses through `vim.system` with callbacks. Schedule UI work
   with `vim.schedule`. Sync wrappers are for tests only. The exceptions: health checks, which may run short

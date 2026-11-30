@@ -245,6 +245,40 @@ resolve["to a missing file gives a message"] = function()
   eq(e.notes(child), { { msg = "[duet] links: no such file 'missing/nope.lua'", level = WARN } })
 end
 
+resolve["to a file whose BufReadPre errors gives one line, the error in duet.log (#191)"] = function()
+  local child = resolve_child
+  e.write_file(child, "bad.lua", e.numbered(3))
+  child.lua([[
+    vim.api.nvim_create_autocmd("BufReadPre", {
+      pattern = "*/bad.lua",
+      callback = function()
+        error("bad file")
+      end,
+    })
+  ]])
+  e.open_agent(child, "see bad.lua:2 now")
+  e.normal_mode(child)
+  e.search(child, "bad.lua")
+  -- Typed without e.type, which fails on any error message.
+  child.api.nvim_input("gf")
+  eq(
+    h.wait(function()
+      return #e.notes(child) > 0
+    end),
+    true
+  )
+  local notes = e.notes(child)
+  eq(#notes, 1)
+  eq(notes[1].level, WARN)
+  eq(notes[1].msg:find("\n", 1, true), nil)
+  eq(notes[1].msg:match("^%[duet%] links: cannot open 'bad%.lua': .*: bad file$") ~= nil, true)
+  local file = assert(io.open(vim.fs.joinpath(child.log_dir, "duet.log"), "rb"))
+  local log = file:read("*a")
+  file:close()
+  eq(log:find("BufReadPre Autocommands", 1, true) ~= nil, true)
+  eq(log:find("stack traceback:", 1, true) ~= nil, true)
+end
+
 resolve["to a directory opens it"] = function()
   local child = resolve_child
   e.write_file(child, "lua/dir/x.lua", { "x" })

@@ -284,8 +284,10 @@ function M.open(loc)
     vim.cmd.stopinsert()
   end
   if not win then
-    local reason = tostring(open_err)
-    return nil, ("open: cannot open '%s': %s"):format(path, reason), reason
+    -- One line for the user and the agent: an error an autocommand raised carries a stack
+    -- traceback, kept in the log.
+    local util = require("duet.util")
+    return nil, util.error_line(("open: cannot open '%s'"):format(path), open_err), util.error_message(open_err)
   end
   local buf = vim.api.nvim_win_get_buf(win)
   if not loc.line or vim.fn.isdirectory(abs) == 1 then
