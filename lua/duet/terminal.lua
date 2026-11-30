@@ -838,7 +838,7 @@ local function spawn(self, plan, win)
     close_start_float(self)
   end
   if not ok then
-    return nil, ("terminal: cannot start %s: %s"):format(self.agent.name, (tostring(job):gsub("^Vim:", "")))
+    return nil, require("duet.util").error_line(("terminal: cannot start %s"):format(self.agent.name), job)
   end
   if type(job) ~= "number" or job <= 0 then
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
@@ -1025,7 +1025,7 @@ function Session.new(agent, opts)
     if not set_ok then
       discard(self, opts.replaces)
       return nil,
-        ("terminal: cannot start %s in window %d: %s"):format(agent.name, win, (tostring(set_err):gsub("^Vim:", "")))
+        require("duet.util").error_line(("terminal: cannot start %s in window %d"):format(agent.name, win), set_err)
     end
     -- A window duet opened keeps its layout. Any other window, e.g. one of the user's that
     -- showed the terminal, is not made a split: duet would size it as one.
@@ -1350,7 +1350,7 @@ function Session:hide(win)
   end
   local ok, err = close_window(win, self.buf)
   if not ok then
-    return nil, ("terminal: cannot hide %s: %s"):format(self.agent.name, err)
+    return nil, require("duet.util").error_line(("terminal: cannot hide %s"):format(self.agent.name), err)
   end
   return true
 end
@@ -1410,7 +1410,7 @@ end
 function Session:stop()
   local ok, err = stop(self)
   if not ok then
-    return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
+    return nil, require("duet.util").error_line(("terminal: cannot close %s's buffer"):format(self.agent.name), err)
   end
   return true
 end

@@ -20,6 +20,47 @@ function M.notify(msg, level)
   end
 end
 
+---The first meaningful line of a caught error, for a notification or a tool's error. Of
+---the first line, the message of a `Lua callback: ` (an autocommand's) when there is one,
+---and of that a Vim error from `E<n>: ` on (e.g. of a `:cmd` the callback ran), else that
+---without the `Lua: ` and `Vim:` prefixes pcall() of an API call adds. The stack traceback
+---a Lua error carries is dropped: log the full error with duet.log where it matters.
+---@param err any a caught error: a string, a table with a `message`, or anything else
+---@return string
+function M.error_message(err)
+  if type(err) == "table" and type(err.message) == "string" then
+    err = err.message
+  end
+  local line = tostring(err):match("^%s*([^\n]*)")
+  -- The innermost: the last callback's message (autocommands may nest), then a Vim error
+  -- in it. Only Vim's own: one at the start, or after `Vim:` or `Vim(cmd):`, not an `E1: `
+  -- in a message of a plugin's or of duet's.
+  -- Neovim 0.11 words it `Error executing lua callback: `.
+  line = line:match(".*Lua callback: (.+)$") or line:match(".*lua callback: (.+)$") or line
+  local vim_err = line:match("^(E%d+: .*)$") or line:match("Vim:(E%d+: .*)$") or line:match("Vim%([^)]*%):(E%d+: .*)$")
+  if vim_err then
+    return vim_err
+  end
+  line = line:gsub("^Lua: ", ""):gsub("^Vim:", "")
+  -- Not an empty line after `context: `.
+  return line ~= "" and line or "unknown error"
+end
+
+---`context: <error>` with the caught error `err` as one line (see error_message()), for a
+---notification or a tool's error; the full error (e.g. with its stack traceback) is logged
+---(warn) when the line leaves something out.
+---@param context string what failed, e.g. "show: cannot show notes"
+---@param err any a caught error
+---@return string
+function M.error_line(context, err)
+  local full = tostring(err)
+  local line = M.error_message(err)
+  if line ~= full then
+    require("duet.log").warn("%s: %s", context, full)
+  end
+  return ("%s: %s"):format(context, line)
+end
+
 ---Find the git root that contains `path`.
 ---Uses only the filesystem (no git subprocess), so it handles worktrees and
 ---submodules, where `.git` is a file. With a string path it is safe in fast events;

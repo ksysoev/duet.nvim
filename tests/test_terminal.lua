@@ -1278,7 +1278,11 @@ T["session"]["a failed start in the command-line window leaves nothing behind on
       new, err = s:restart()
     end
     _G.new = new
-    return { new = new == nil, err = type(err) == "string" and err:match("E11") ~= nil }
+    -- One line from the E11 on (#191): no "Lua: " prefix, no stack traceback.
+    return {
+      new = new == nil,
+      err = type(err) == "string" and err:match(": E11: [^\n]*$") ~= nil and not err:find("Lua: ", 1, true),
+    }
   ]],
     { how, e11 }
   )

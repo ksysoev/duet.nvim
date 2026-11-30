@@ -41,7 +41,7 @@ end
 local function server()
   local ok, result = pcall(M.servername)
   if not ok then
-    return nil, ("launch: cannot start the RPC server: %s"):format((tostring(result):gsub("^Vim:", "")))
+    return nil, require("duet.util").error_line("launch: cannot start the RPC server", result)
   end
   return result
 end
