@@ -290,6 +290,19 @@ T["a failed open leaves the editor as it was"]["but a window left with the file 
   eq(got, { win = vim.NIL, name = "a.lua", last = true, top = true })
 end
 
+T["a failed open leaves the editor as it was"]["and records no code window before tracking starts"] = function()
+  local got = child.lua([[
+    vim.cmd.edit("c.lua")
+    vim.cmd("belowright new")
+    _G.scratch()
+    _G.unreadable()
+    -- `:edit` leaves c.lua's window, then fails: no session, so nothing is tracked.
+    local win = _G.open()
+    return { win = win, last = require("duet.util").last_code_window() or vim.NIL }
+  ]])
+  eq(got, { win = vim.NIL, last = vim.NIL })
+end
+
 T["a floating terminal"] = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
 
 T["a floating terminal"]["is hidden once and shown again once across the attempts"] = function()

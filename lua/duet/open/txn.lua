@@ -267,11 +267,7 @@ function Txn:rollback(opts)
   -- The window the attempt entered is not where the user was: get_context and the next
   -- open go on with the last code window from before, unless the window keeps the
   -- buffer `:edit` left it with (`opts.left`).
-  local saved = self.code_windows
-  if opts.left then
-    saved = { tab = saved.tab, wins = { opts.left, unpack(saved.wins or {}) } }
-  end
-  util.restore_code_windows(saved)
+  util.restore_code_windows(self.code_windows, opts.left)
   -- After entering `cur`, which Neovim may enlarge ('winwidth'), and only after a split:
   -- an attempt in a code window makes or closes no window, and a resize an autocommand
   -- made then (a focus plugin's) is kept.
