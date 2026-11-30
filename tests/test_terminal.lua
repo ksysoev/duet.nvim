@@ -3381,6 +3381,90 @@ T["layout"]["hides a split that is the last window"] = function()
   eq(info, { visible = false, running = true, wins = 1 })
 end
 
+-- Issue #194: a split opened at the edge takes its room from all the windows beside it, in
+-- proportion, not only from the one next to it. `setup` runs before the session opens, with
+-- `_G.code` the first window; the case returns the widths (or heights) of `_G.sized`.
+T["layout"]["a split opened again shares its room"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "with a window right of the code",
+      { layout = "right", split = { width = 80 } },
+      120,
+      "vim.cmd('rightbelow vnew'); _G.sized = { code, vim.api.nvim_get_current_win() }",
+      "width",
+      -- 38 columns left (120, 80 and two separators), shared evenly as before: not 37 and 1.
+      { 19, 19 },
+    },
+    {
+      "with a window right of the code, on a wide editor",
+      { layout = "right", split = { width = 80 } },
+      200,
+      "vim.cmd('rightbelow vnew'); _G.sized = { code, vim.api.nvim_get_current_win() }",
+      "width",
+      { 59, 59 },
+    },
+    {
+      "on the left",
+      { layout = "left", split = { width = 80 } },
+      120,
+      "vim.cmd('rightbelow vnew'); _G.sized = { code, vim.api.nvim_get_current_win() }",
+      "width",
+      { 19, 19 },
+    },
+    {
+      "beside a column of two windows",
+      { layout = "right", split = { width = 80 } },
+      200,
+      "vim.cmd('rightbelow vnew | split'); _G.sized = { code, vim.api.nvim_get_current_win() }",
+      "width",
+      { 59, 59 },
+    },
+    {
+      "and leaves a window that fixes its width",
+      { layout = "right", split = { width = 80 } },
+      200,
+      [[vim.cmd('topleft vnew'); vim.wo.winfixwidth = true; vim.api.nvim_win_set_width(0, 20)
+        local side = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd p | rightbelow vnew')
+        _G.sized = { side, code, vim.api.nvim_get_current_win() }]],
+      "width",
+      { 20, 49, 48 },
+    },
+    {
+      "below",
+      { layout = "bottom", split = { height = 20 } },
+      120,
+      "vim.cmd('rightbelow new'); _G.sized = { code, vim.api.nvim_get_current_win() }",
+      "height",
+      { 8, 8 },
+    },
+  },
+})
+
+T["layout"]["a split opened again shares its room"]["%s"] = function(_, terminal, columns, setup, axis, want)
+  fake("fake", CAT, {}, { terminal = terminal })
+  child.o.columns = columns
+  child.o.lines = 40
+  child.lua("_G.code = vim.api.nvim_get_current_win()")
+  child.lua(setup)
+  local get = axis == "width" and "nvim_win_get_width" or "nvim_win_get_height"
+  local sizes = child.lua(
+    [[
+    local get = vim.api[...]
+    local function sizes()
+      return vim.tbl_map(get, sized)
+    end
+    local s = T.open()
+    s:hide()
+    assert(s:show())
+    return { shown = sizes(), terminal = get(s:window()) }
+  ]],
+    { get }
+  )
+  eq(sizes.shown, want)
+  eq(sizes.terminal, axis == "width" and 80 or 20)
+end
+
 local OPTS = {
   float = { width = 0.5, height = 0.5, border = "rounded" },
   split = { width = 0.4, height = 10, min_code_width = 20, min_code_height = 5 },
@@ -3724,6 +3808,26 @@ for _, case in ipairs(split_target_cases) do
   T["split_target()"][case.name] = function()
     h.reset_modules()
     eq(require("duet.terminal").split_target(unpack(case.args, 1, 4)), case.expected)
+  end
+end
+
+-- args: sizes, total
+local shares_cases = {
+  { name = "even sizes, even total", args = { { 59, 60 }, 38 }, expected = { 19, 19 } },
+  { name = "in proportion", args = { { 30, 90 }, 40 }, expected = { 10, 30 } },
+  { name = "remainder to the largest fraction", args = { { 10, 20 }, 20 }, expected = { 7, 13 } },
+  { name = "remainder on a tie to the leftmost", args = { { 10, 10, 10 }, 20 }, expected = { 7, 7, 6 } },
+  { name = "each keeps a cell", args = { { 1, 99 }, 20 }, expected = { 1, 19 } },
+  { name = "grows too", args = { { 10, 30 }, 80 }, expected = { 20, 60 } },
+  { name = "one frame takes all", args = { { 7 }, 30 }, expected = { 30 } },
+  { name = "no room for a cell each", args = { { 5, 5, 5 }, 2 }, expected = { 1, 1, 1 } },
+}
+
+T["shares()"] = MiniTest.new_set()
+for _, case in ipairs(shares_cases) do
+  T["shares()"][case.name] = function()
+    h.reset_modules()
+    eq(require("duet.terminal.size").shares(unpack(case.args)), case.expected)
   end
 end
 

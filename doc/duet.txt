@@ -252,6 +252,11 @@ terminal ~
         'winminheight' require, which Neovim always keeps. Only the editor's
         size is counted: other windows beside the code, such as a file tree
         with 'winfixwidth', are not taken off the room the code keeps.
+
+        When the split opens, it takes its room from all the windows beside
+        it, which keep their proportions: a document of |duet-tools-show| next to
+        the code is not squeezed to a column. Windows that fix their size
+        ('winfixwidth', 'winfixheight' for `"bottom"`) keep it.
                                           *duet-config-terminal-close_on_exit*
     close_on_exit ~
         `string` (default: `"success"`)

@@ -38,6 +38,58 @@ function M.split_target(value, total, keep, hand)
   return math.max(1, math.min(hand or math.floor(value), M.split_cap(total, keep)))
 end
 
+---Split `total` cells over windows in proportion to the sizes they had, each at least 1 when
+---there is room for that. Floors first, then one more cell each to the largest remainders,
+---the leftmost first on a tie. Pure.
+---@param sizes integer[] the sizes before, each at least 1
+---@param total integer the cells to share now
+---@return integer[]
+function M.shares(sizes, total)
+  local sum = 0
+  for _, s in ipairs(sizes) do
+    sum = sum + s
+  end
+  local out, rest, given = {}, {}, 0
+  for i, s in ipairs(sizes) do
+    local exact = sum > 0 and s * total / sum or 0
+    out[i] = math.max(1, math.floor(exact))
+    rest[i] = exact - math.floor(exact)
+    given = given + out[i]
+  end
+  local order = {}
+  for i = 1, #sizes do
+    order[i] = i
+  end
+  table.sort(order, function(a, b)
+    if rest[a] ~= rest[b] then
+      return rest[a] > rest[b]
+    end
+    return a < b
+  end)
+  -- Too few given: the largest remainders get one more. Too many (the minimum of 1): the
+  -- largest windows give one back.
+  local k = 1
+  while given < total and #order > 0 do
+    local i = order[(k - 1) % #order + 1]
+    out[i] = out[i] + 1
+    given, k = given + 1, k + 1
+  end
+  while given > total do
+    local largest
+    for i = 1, #out do
+      if out[i] > 1 and (not largest or out[i] > out[largest]) then
+        largest = i
+      end
+    end
+    if not largest then
+      break
+    end
+    out[largest] = out[largest] - 1
+    given = given - 1
+  end
+  return out
+end
+
 ---Cells a border takes on each side. Pure. A list repeats to 8 parts (corners and edges,
 ---clockwise from the top-left), as in |nvim_open_win()|; an empty edge takes no space.
 ---@param border? string|(string|string[])[]

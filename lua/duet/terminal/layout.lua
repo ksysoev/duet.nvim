@@ -132,6 +132,95 @@ local function record_size(win, editor)
   end
 end
 
+---A frame of the current tab's layout that a split opened at its edge sits beside: one child of
+---the top frame, which is a row for a side split and a column for a bottom one.
+---@class duet.Frame
+---@field win integer its first window, which names the frame
+---@field size integer its size on the split's axis
+---@field fixed boolean Neovim keeps its size ('winfixwidth' or 'winfixheight')
+
+---Whether Neovim keeps a frame's size on `axis` when it shares room, as its frame_fixed_width()
+---and frame_fixed_height() say: a window that fixes it; a frame across the axis (a column, for
+---the width) when one of its frames does; a frame along it when all of them do.
+---@param node table a node of winlayout()
+---@param axis "width"|"height"
+---@return boolean
+local function frame_fixed(node, axis)
+  if node[1] == "leaf" then
+    return vim.wo[node[2]][axis == "width" and "winfixwidth" or "winfixheight"]
+  end
+  local along = (axis == "width") == (node[1] == "row")
+  for _, child in ipairs(node[2]) do
+    local fixed = frame_fixed(child, axis)
+    if along and not fixed then
+      return false
+    elseif not along and fixed then
+      return true
+    end
+  end
+  return along
+end
+
+---@param node table a node of winlayout()
+---@return integer
+local function first_window(node)
+  while node[1] ~= "leaf" do
+    node = node[2][1]
+  end
+  return node[2]
+end
+
+---The frames of the current tab that a split on `axis` opened at the edge sits beside, or nil
+---when the tab is a single frame on that axis (the split then takes its room from all of it).
+---@param axis "width"|"height"
+---@return duet.Frame[]|nil
+local function edge_frames(axis)
+  local root = vim.fn.winlayout()
+  if root[1] ~= (axis == "width" and "row" or "col") then
+    return nil
+  end
+  local frames = {}
+  for _, child in ipairs(root[2]) do
+    local win = first_window(child)
+    frames[#frames + 1] = { win = win, size = get_size(win, axis), fixed = frame_fixed(child, axis) }
+  end
+  return frames
+end
+
+---Share the room split `win` took among the frames it sits beside, in proportion to their
+---sizes before it opened (`before`, from edge_frames()). Opened at the edge (`win = -1`),
+---Neovim takes all its room from the frame next to it, which can leave that one a single
+---column. Frames that keep their size ('winfixwidth', another terminal) are left alone.
+---@param win integer
+---@param axis "width"|"height"
+---@param before duet.Frame[]|nil
+local function share_room(win, axis, before)
+  if not before then
+    return
+  end
+  local frames, sizes, total = {}, {}, 0
+  for _, frame in ipairs(before) do
+    if not frame.fixed and frame.win ~= win and vim.api.nvim_win_is_valid(frame.win) then
+      frames[#frames + 1] = frame
+      sizes[#sizes + 1] = math.max(1, frame.size)
+      total = total + get_size(frame.win, axis)
+    end
+  end
+  if #frames < 2 then
+    return
+  end
+  local shares = size.shares(sizes, total)
+  -- Each size set takes its cells from the frames after it, so the last gets what is left.
+  for i = 1, #frames - 1 do
+    local set = axis == "width" and vim.api.nvim_win_set_width or vim.api.nvim_win_set_height
+    local ok, err = pcall(set, frames[i].win, shares[i])
+    if not ok then
+      require("duet.log").debug("terminal: cannot share the split's room: %s", err)
+      return
+    end
+  end
+end
+
 ---Open a window for `buf` with the configured layout. Focus does not move.
 ---@param buf integer
 ---@param title string
@@ -140,11 +229,17 @@ end
 local function open_window(buf, title)
   local opts = config()
   local cfg = size.win_config(opts.layout, opts, editor_size(), title)
+  local axis = (opts.layout == "bottom" and "height") or (opts.layout ~= "float" and "width") or nil
+  local before = axis and edge_frames(axis)
   local ok, win = pcall(vim.api.nvim_open_win, buf, false, cfg)
   if not ok then
     return nil, ("terminal: cannot open window: %s"):format(win)
   end
   apply_window_options(win, opts.layout)
+  -- After the options: the terminal fixes its size, so the sharing does not take from it.
+  if axis then
+    share_room(win, axis, before)
+  end
   -- A split opened again for the terminal starts from the size the user last gave one.
   vim.w[win].duet_hand = vim.b[buf].duet_hand
   record_size(win)
