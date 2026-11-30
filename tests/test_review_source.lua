@@ -73,8 +73,13 @@ local function fixture()
   return root
 end
 
+---`source.wait()` with a timeout that scales with `$DUET_TEST_TIMEOUT_SCALE`.
+local function wait(start)
+  return source().wait(start, h.timeout(10000))
+end
+
 local function resolve(spec)
-  return source().wait(function(cb)
+  return wait(function(cb)
     source().resolve(spec, cb)
   end)
 end
@@ -86,7 +91,7 @@ local function must_resolve(spec)
 end
 
 local function files_of(src)
-  local files, err = source().wait(function(cb)
+  local files, err = wait(function(cb)
     src:files(cb)
   end)
   eq(err, nil)
@@ -109,10 +114,10 @@ local function find(files, path)
 end
 
 local function contents(src, file)
-  local old, old_err = source().wait(function(cb)
+  local old, old_err = wait(function(cb)
     src:old_lines(file, cb)
   end)
-  local new, new_err = source().wait(function(cb)
+  local new, new_err = wait(function(cb)
     src:new_lines(file, cb)
   end)
   eq({ old_err, new_err }, { nil, nil })
@@ -120,7 +125,7 @@ local function contents(src, file)
 end
 
 local function describe(src)
-  local d, err = source().wait(function(cb)
+  local d, err = wait(function(cb)
     src:describe(cb)
   end)
   eq(err, nil)
@@ -272,6 +277,11 @@ T["filters"] = MiniTest.new_set({
     },
     { "exclude after include", { include = { "dir", "dirx" }, exclude = { "dirx" } }, { "dir/a.txt" } },
     { "files and exclude", { files = { "a.txt", "b.txt" }, exclude = { "dirx" } }, { "dir/a.txt" } },
+    { "files: an empty list is no filter", { files = {} }, paths(RANGE_FILES) },
+    { "include: an empty list is no filter", { include = {} }, paths(RANGE_FILES) },
+    { "include: . is the whole repository", { include = { "." } }, paths(RANGE_FILES) },
+    { "include: ./ is the whole repository", { include = { "./" } }, paths(RANGE_FILES) },
+    { "include with an empty files list", { files = {}, include = { "dir" } }, { "dir/a.txt" } },
   },
 })
 
@@ -319,7 +329,95 @@ T["contents"]["CRLF kept, no final newline, symlinks as their target"] = functio
   eq(contents(src, files[3]), { old = { "nonl" }, new = { "x", "y" } })
 end
 
+T["contents"]["against the worktree, the old side is in worktree form (eol attributes)"] = function()
+  local root = new_repo({ [".gitattributes"] = "*.txt text eol=crlf\n", ["f.txt"] = "a\r\nb\r\n" }, "initial")
+  write(root, "f.txt", "a\r\nB\r\n")
+  local src = must_resolve({ cwd = root })
+  local files = files_of(src)
+  eq(files, { { path = "f.txt", status = "M", added = 1, removed = 1 } })
+  eq(contents(src, files[1]), { old = { "a\r", "b\r" }, new = { "a\r", "B\r" } })
+  -- Between two commits both sides are the stored blobs.
+  commit(root, "edit")
+  local range = must_resolve({ cwd = root, base = "HEAD~1..HEAD" })
+  eq(contents(range, files_of(range)[1]), { old = { "a", "b" }, new = { "a", "B" } })
+end
+
+---A git repository at `dir` with one commit of `file.txt`.
+local function nested_repo(dir, content)
+  vim.fn.mkdir(dir, "p")
+  git(dir, "init", "-q")
+  git(dir, "config", "user.name", "duet-test")
+  git(dir, "config", "user.email", "duet-test@example.invalid")
+  write(dir, "file.txt", content)
+  commit(dir, "nested")
+end
+
+T["contents"]["submodules have no contents; an untracked nested repository is left out"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  nested_repo(root .. "/sub", "one\n")
+  git(root, "add", "sub")
+  commit(root, "add sub")
+  write(root .. "/sub", "file.txt", "two\n")
+  commit(root .. "/sub", "bump")
+  nested_repo(root .. "/other", "x\n")
+  write(root, "u.txt", "u\n")
+
+  local src = must_resolve({ cwd = root, untracked = true })
+  local files = files_of(src)
+  eq(paths(files), { "sub", "u.txt" })
+  eq({ files[1].status, files[1].submodule }, { "M", true })
+  eq(files[2].untracked, true)
+  eq(contents(src, files[1]), { old = {}, new = {} })
+
+  commit(root, "bump sub")
+  local range = must_resolve({ cwd = root, base = "HEAD~1..HEAD" })
+  local sub = find(files_of(range), "sub")
+  eq(sub.submodule, true)
+  eq(contents(range, sub), { old = {}, new = {} })
+end
+
+T["contents"]["an unmerged file in a staged review reads as empty on the index side"] = function()
+  local root = new_repo({ ["x.txt"] = "a\n" }, "initial")
+  git(root, "checkout", "-q", "-b", "other")
+  write(root, "x.txt", "b\n")
+  commit(root, "other")
+  git(root, "checkout", "-q", "main")
+  write(root, "x.txt", "c\n")
+  commit(root, "main")
+  local merge = vim.system({ "git", "merge", "-q", "other" }, { cwd = root }):wait()
+  eq(merge.code ~= 0, true)
+
+  local src = must_resolve({ cwd = root, staged = true })
+  local file = find(files_of(src), "x.txt")
+  eq({ file.status, file.unmerged }, { "M", true })
+  eq(contents(src, file), { old = { "c" }, new = {} })
+end
+
 T["errors"] = MiniTest.new_set()
+
+T["errors"]["a throw calls back with an internal error"] = function()
+  local src = must_resolve({ cwd = fixture() })
+  local lines, err = wait(function(cb)
+    src:old_lines(nil, cb)
+  end)
+  eq(lines, nil)
+  eq(vim.startswith(err, "source: internal error: "), true)
+end
+
+T["errors"]["the editor's GIT_DIR and GIT_INDEX_FILE do not leak into git"] = function()
+  local root = fixture()
+  write(root, "keep.txt", "keep\nstaged\n")
+  git(root, "add", "keep.txt")
+  local saved = { GIT_DIR = vim.env.GIT_DIR, GIT_INDEX_FILE = vim.env.GIT_INDEX_FILE }
+  vim.env.GIT_DIR, vim.env.GIT_INDEX_FILE = root .. "/missing", root .. "/missing-index"
+  local ok, result = pcall(function()
+    local src, err = resolve({ cwd = root, staged = true })
+    return { err, src and paths(files_of(src)) }
+  end)
+  vim.env.GIT_DIR, vim.env.GIT_INDEX_FILE = saved.GIT_DIR, saved.GIT_INDEX_FILE
+  eq(ok, true)
+  eq(result, { nil, { "keep.txt" } })
+end
 
 T["errors"]["return a readable error, never throw"] = function()
   local root = fixture()
@@ -367,7 +465,39 @@ T["default base"]["origin/HEAD, then main, then master; an error without them"] 
   eq({ resolve({ cwd = neither, base = "default" }) }, { nil, "source: no default branch (origin/HEAD, main, master)" })
 end
 
+T["default base"]["either side of a range, and as against"] = function()
+  local root = fixture()
+  local v1 = vim.trim(git(root, "rev-parse", "v1"))
+  local symmetric = must_resolve({ cwd = root, base = "default...HEAD" })
+  eq({ symmetric.base, symmetric.against, symmetric.old.rev }, { "main", "HEAD", v1 })
+  eq(files_of(symmetric), RANGE_FILES)
+  eq(describe(symmetric).label, "main...HEAD (2 commits)")
+  eq(must_resolve({ cwd = root, base = "feature..default" }).against, "main")
+  local against = must_resolve({ cwd = root, base = "v1", against = "default" })
+  eq({ against.base, against.against, against.new.rev }, { "v1", "main", vim.trim(git(root, "rev-parse", "main")) })
+end
+
 T["describe()"] = MiniTest.new_set()
+
+T["describe()"]["parses the commits with log.showSignature set"] = function()
+  if vim.fn.executable("ssh-keygen") ~= 1 then
+    MiniTest.skip("needs ssh-keygen")
+  end
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  local key = h.tmp_dir() .. "/key"
+  h.run({ "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key })
+  git(root, "config", "gpg.format", "ssh")
+  git(root, "config", "user.signingkey", key)
+  write(root, "a.txt", "b\n")
+  git(root, "add", "a.txt")
+  git(root, "commit", "-q", "-S", "-m", "signed")
+  git(root, "config", "log.showSignature", "true")
+  local d = describe(must_resolve({ cwd = root, base = "HEAD~1..HEAD" }))
+  eq(d, {
+    label = "HEAD~1..HEAD (1 commit)",
+    commits = { { hash = vim.trim(git(root, "rev-parse", "--short", "HEAD")), subject = "signed" } },
+  })
+end
 
 T["describe()"]["labels each mode and lists the commits in range"] = function()
   local root = fixture()
@@ -409,7 +539,7 @@ T["async"]["callbacks run on a later turn, never inside the call"] = function()
   eq(s.resolve({ cwd = root }, record("resolve")), nil)
   s.resolve({ files = "bad" }, record("invalid"))
   eq(calls, {})
-  vim.wait(5000, function()
+  h.wait(function()
     return #calls == 2
   end)
   eq(#calls, 2)
@@ -421,7 +551,7 @@ T["async"]["callbacks run on a later turn, never inside the call"] = function()
   src:new_lines(file, record("new"))
   src:describe(record("describe"))
   eq(#calls, 2)
-  vim.wait(5000, function()
+  h.wait(function()
     return #calls == 6
   end)
   eq(#calls, 6)
