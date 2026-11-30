@@ -72,7 +72,8 @@ lua/duet/
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
-  terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen
+  terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
+                           --   (the end of the output, where an unseen exited terminal opens)
   terminal/exec.lua        -- whether a just-started job's process has run exec (watch; wait before a wipe); a stop before that SIGKILLs
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize

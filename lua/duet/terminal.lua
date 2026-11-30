@@ -957,6 +957,22 @@ local function take_screen(self, win)
   layout.fit(win)
 end
 
+---Put the cursor of `win` on the last line of the session's output, at the bottom of the
+---window: an agent that exited while hidden left its output there, and a new window would
+---show the top of the buffer (#193).
+---@param self duet.Session
+---@param win integer
+local function show_output_end(self, win)
+  local last = require("duet.terminal.screen").last_line(self.buf)
+  if last == 0 then
+    return
+  end
+  local height = vim.fn.getwininfo(win)[1].height
+  vim.api.nvim_win_call(win, function()
+    vim.fn.winrestview({ lnum = last, col = 0, topline = math.max(1, last - height + 1) })
+  end)
+end
+
 ---@class duet.SessionOpts
 ---@field root? string project root (default: M.root())
 ---@field win? integer start the agent in this window instead of opening one
@@ -1302,6 +1318,8 @@ end
 ---@return string|nil err
 function Session:show()
   self.last_used = next_use()
+  -- Read before the window opens: its BufWinEnter marks the exit seen.
+  local unseen_exit = self:state() == "exited"
   local win = self:window()
   if not win then
     local err
@@ -1310,6 +1328,9 @@ function Session:show()
       return nil, err
     end
     take_screen(self, win)
+    if unseen_exit then
+      show_output_end(self, win)
+    end
   end
   if self:state() == "exited" then
     self.exit_seen = true
