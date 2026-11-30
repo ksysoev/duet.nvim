@@ -32,19 +32,30 @@ local CLOSE_CHECK_MS = 200
 -- How often a wait for an answer checks whether the channel closed.
 local WAIT_CHECK_MS = 20
 
+-- After a call timed out, how long a later call waits for the editor to answer the ping before
+-- it fails at once, rather than waiting out its own deadline.
+local PING_GRACE_MS = 200
+
 -- The answers waited for, by token, in `package.loaded`: the editor's answer is a chunk of Lua
 -- run in this process (`nvim_exec_lua`), and the module may be loaded more than once
--- (`dofile`), so every copy shares one table. An answer whose token is not waited for (it came after its
--- deadline) is dropped.
+-- (`dofile`), so every copy shares one table. An answer whose token is no longer waited for (it
+-- came after its deadline) goes to its `late` function if it has one (a ping, a submit to
+-- withdraw), else it is dropped.
 local STATE = "__duet_bridge_rpc"
----@type { next: integer, waiting: table<string, { done: boolean, ok?: boolean, value?: any }>, reply: fun(token: string, ok: boolean, value: any) }
+---@type { next: integer, waiting: table<string, { done: boolean, ok?: boolean, value?: any }>, late: table<string, fun(ok: boolean, value: any)>, reply: fun(token: string, ok: boolean, value: any) }
 local state = package.loaded[STATE]
 if state == nil then
-  local new = { next = 0, waiting = {} }
+  local new = { next = 0, waiting = {}, late = {} }
   function new.reply(token, ok, value)
     local slot = new.waiting[token]
     if slot then
       slot.done, slot.ok, slot.value = true, ok, value
+      return
+    end
+    local late = new.late[token]
+    if late then
+      new.late[token] = nil
+      late(ok, value)
     end
   end
   package.loaded[STATE] = new
@@ -76,6 +87,8 @@ end
 ---@field private waiting integer    -- calls waiting for their answer (nested ones count too)
 ---@field private queue fun()[]      -- work of when_idle() waiting for the calls to end
 ---@field private drain_scheduled boolean
+---@field private unresponsive boolean  -- a call timed out, and the editor has not answered since
+---@field private pinging boolean    -- a ping is out, its answer not in yet
 local Client = {}
 Client.__index = Client
 M.Client = Client
@@ -152,6 +165,13 @@ local HELLO = ANSWER
       return
     end
   end
+]]
+
+-- Runs in the parent: answers at once, whatever the deadline. Sent after a call timed out; its
+-- answer says the editor answers again.
+local PING = ANSWER .. [[
+  local reply_chan, token = ...
+  answer(reply_chan, token, true, true)
 ]]
 
 ---The socket mode of an address: "tcp" for `host:port`, else "pipe" (a Unix socket or a
@@ -286,6 +306,8 @@ function M.connect(address, opts)
     waiting = 0,
     queue = {},
     drain_scheduled = false,
+    unresponsive = false,
+    pinging = false,
   }, Client)
 end
 
@@ -374,6 +396,21 @@ function Client:call(fn, ...)
     fire_close(self)
     return nil, ("rpc: %s: the editor is gone"):format(fn), "gone"
   end
+  if self.unresponsive then
+    -- A call timed out and the editor has not answered since: give it a moment to answer the
+    -- ping, else fail at once, so calls queued behind one that timed out do not each wait out
+    -- a deadline of their own.
+    vim.wait(PING_GRACE_MS, function()
+      return not self.unresponsive or self:closed()
+    end, WAIT_CHECK_MS)
+    if self:closed() then
+      fire_close(self)
+      return nil, ("rpc: %s: the editor is gone"):format(fn), "gone"
+    end
+    if self.unresponsive then
+      return nil, ("rpc: %s: the editor is not responding"):format(fn), "timeout"
+    end
+  end
   local args, n = pack_args(...)
   local token, slot = new_slot()
   local deadline = vim.uv.hrtime() + self.timeout_ms * 1e6
@@ -409,6 +446,16 @@ function Client:call(fn, ...)
     return nil, ("rpc: %s: %s"):format(fn, err), "error"
   end
   if outcome == "timeout" then
+    if fn == "submit" then
+      -- Answered on time but received late, the request would stay pending: withdraw it.
+      state.late[token] = function(ok, list)
+        if ok and type(list) == "table" and type(list[2]) == "number" then
+          self:notify("cancel", list[2], "bridge: timed out")
+        end
+      end
+    end
+    self.unresponsive = true
+    self:ping()
     return nil, ("rpc: %s: the editor is not responding"):format(fn), "timeout"
   end
   if not slot.ok then
@@ -426,6 +473,35 @@ function Client:call(fn, ...)
     end
   end
   return results
+end
+
+---Ask the editor to answer at once, unless a ping is out already; its answer clears the state
+---a timeout left (see `responding`).
+---@private
+function Client:ping()
+  if self.pinging or self.owner_closed then
+    return
+  end
+  state.next = state.next + 1
+  local token = ("%d:%d"):format(vim.fn.getpid(), state.next)
+  state.late[token] = function()
+    self.pinging = false
+    self.unresponsive = false
+  end
+  local sent = pcall(vim.rpcnotify, self.chan, "nvim_exec_lua", PING, { self.remote_chan, token })
+  if sent then
+    self.pinging = true
+  else
+    state.late[token] = nil
+  end
+end
+
+---Whether the editor answers: false from a call that timed out until the editor answers again
+---(a ping, sent then). Meanwhile a call waits briefly for that answer, then fails at once with
+---kind `"timeout"`.
+---@return boolean
+function Client:responding()
+  return not self.unresponsive
 end
 
 ---Call `require("duet.broker")[fn](...)` in the parent without waiting for it: its values and

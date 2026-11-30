@@ -257,13 +257,51 @@ T["the editor stops answering: a tool call gets an error result within the deadl
   eq(tool_result(submitted), { "duet: the editor is not responding", true })
   -- Within the deadline: the poll after at most 200 ms, plus the deadline.
   eq({ "poll", polled_ms < DEADLINE_MS + 200 + h.timeout(1000) }, { "poll", true })
-  eq({ "submit", submitted_ms >= DEADLINE_MS, submitted_ms < DEADLINE_MS + h.timeout(1000) }, { "submit", true, true })
+  -- After a timeout, a call fails at once while the editor has not answered since.
+  eq({ "submit", submitted_ms < DEADLINE_MS }, { "submit", true })
   -- The editor answers again: the polled request is withdrawn, and the submit that reached it
   -- past its deadline never ran.
   eq(wait_cancelled("ask"), { "bridge: poll failed" })
   eq(child.lua_get("_G.reqs.ask.id"), 1)
   bridge:request(3, "tools/list")
   eq(bridge:wait_response(3).result ~= nil, true)
+end
+
+T["the editor dies during a call with a line queued behind it: the queued call gets an error result too"] = function()
+  register_tool("ask")
+  local bridge = start()
+  bridge:initialize()
+  bridge:request(1, "tools/call", call("ask"))
+  wait_handler("ask")
+  local pid = child.lua_get("vim.fn.getpid()") -- not asked while the child is busy
+  -- The next poll keeps the editor busy, and says so with a file.
+  local busy = child.home .. "/busy"
+  child.lua(
+    [[
+    local busy = ...
+    require("duet.broker").poll = function()
+      io.open(busy, "w"):close()
+      vim.uv.sleep(10000)
+    end
+  ]],
+    { busy }
+  )
+  eq(
+    h.wait(function()
+      return vim.uv.fs_stat(busy) ~= nil
+    end),
+    true
+  )
+  -- Read while the poll waits for its answer: queued behind it.
+  bridge:request(2, "tools/call", call("ask"))
+  bridge:request(3, "tools/list")
+  -- Time for the bridge to read the lines: nothing outside it shows that it has.
+  vim.wait(h.timeout(200))
+  vim.uv.kill(pid, "sigkill")
+  eq(bridge:wait_exit(), 1)
+  eq(tool_result(bridge:response(1)), { "duet: the editor is gone", true })
+  eq(tool_result(bridge:response(2)), { "duet: the editor is gone", true })
+  eq(bridge:response(3).error ~= nil, true)
 end
 
 ---The server socket of the bridge (its `v:servername`), from its start line in the child's

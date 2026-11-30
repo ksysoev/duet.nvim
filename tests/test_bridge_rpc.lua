@@ -202,12 +202,28 @@ T["an editor that stops answering: call() fails within the deadline, and the cal
   eq(c.timeout_ms, DEADLINE_MS)
   child.lua("_G.ran = 0; require('duet.broker').count = function() _G.ran = _G.ran + 1; return _G.ran end")
   eq(c:call("count"), { n = 1, [1] = 1 })
-  local ms, res, err, kind = while_stopped(function()
-    return c:call("count")
+  local _, first, second = while_stopped(function()
+    local t0 = vim.uv.hrtime()
+    local a = vim.F.pack_len(c:call("count"))
+    a.ms = (vim.uv.hrtime() - t0) / 1e6
+    -- A call after it, the editor still stopped, fails at once: it does not wait out a deadline.
+    t0 = vim.uv.hrtime()
+    local b = vim.F.pack_len(c:call("count"))
+    b.ms = (vim.uv.hrtime() - t0) / 1e6
+    return a, b
   end)
-  eq({ res, err, kind }, { nil, "rpc: count: the editor is not responding", "timeout" })
-  eq({ "within the deadline", within_deadline(ms) }, { "within the deadline", true })
-  -- The editor got the call past its deadline and dropped it; the client works on.
+  eq({ first[1], first[2], first[3] }, { nil, "rpc: count: the editor is not responding", "timeout" })
+  eq({ "within the deadline", within_deadline(first.ms) }, { "within the deadline", true })
+  eq({ second[1], second[2], second[3] }, { nil, "rpc: count: the editor is not responding", "timeout" })
+  eq({ "at once", second.ms < DEADLINE_MS }, { "at once", true })
+  eq(c:responding(), false)
+  -- The editor answers again: the ping says so; the call past its deadline was dropped there.
+  eq(
+    h.wait(function()
+      return c:responding()
+    end),
+    true
+  )
   eq(c:closed(), false)
   eq(c:call("count"), { n = 1, [1] = 2 })
   eq(child.lua_get("_G.ran"), 2)
@@ -219,7 +235,13 @@ T["a busy editor answers after the deadline: the call fails, the late answer is 
   local start = vim.uv.hrtime()
   eq({ c:call("slow") }, { nil, "rpc: slow: the editor is not responding", "timeout" })
   eq({ "within the deadline", within_deadline((vim.uv.hrtime() - start) / 1e6) }, { "within the deadline", true })
-  -- The next call gets its own answer, not the late one.
+  -- Once the editor answers again, the next call gets its own answer, not the late one.
+  eq(
+    h.wait(function()
+      return c:responding()
+    end),
+    true
+  )
   eq(c:call("list_prompts"), { n = 1, [1] = {} })
 end
 
@@ -243,6 +265,12 @@ T["a submit that ends past its deadline is not answered, and its request is with
   )
   eq(child.lua_get("type(_G.sid)"), "number")
   eq(child.lua_get("require('duet.broker').poll(_G.sid).state"), "error") -- unknown: withdrawn
+  eq(
+    h.wait(function()
+      return c:responding()
+    end),
+    true
+  )
   eq(c:call("list_prompts"), { n = 1, [1] = {} })
 end
 

@@ -229,8 +229,8 @@ request, then raises. A second resolve, reject or cancel is ignored with a log w
 `done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
 `cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll`) makes
 a request an error `"<tool>: timed out after N ms"` (`on_cancel("timeout")`), kept until polled. `chan` is the
-bridge's RPC channel, a positive integer (it reads its own with a remote `nvim_get_api_info()`, which Lua in the
-editor cannot see): while requests have one, a watch on `util.poll` checks the channels every second and
+bridge's RPC channel, a positive integer (Lua in the editor cannot see which channel called it, so the bridge
+learns its own when it connects: see Bridge): while requests have one, a watch on `util.poll` checks the channels every second and
 `cancel_channel(chan, "bridge gone")` the closed ones; a check that fails is logged and the watch goes on. A request
 without `chan` stays until polled or cancelled, so a bridge always passes it. Handlers must never wait synchronously
 for the user.
@@ -251,7 +251,9 @@ gives a client or `nil, err`; `client:call(fn, ...)` runs `require("duet.broker"
 `timeout_ms`, because `vim.rpcrequest` cannot be bounded: a call is an `rpcnotify` that the parent answers with an
 `rpcnotify` back (connect learns its channel id the same way, through `nvim_set_client_info`), waited for with
 `vim.wait()`; the parent skips a call past its deadline (an hrtime: bridge and editor on one machine), does not answer
-one that ends past it (and cancels a `submit`'s request), and a late answer is dropped. That wait runs the main loop,
+one that ends past it (and cancels a `submit`'s request), and a late answer is dropped (a `submit`'s withdraws its
+request). After a timeout the client pings the editor; until it answers (`client:responding()`), a call waits
+200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
 so work that must keep its order or not nest goes through `client:when_idle(fn)`; `client:notify(fn, ...)` does
 not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
 `client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the

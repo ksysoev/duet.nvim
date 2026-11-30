@@ -343,8 +343,12 @@ client:on_close(function()
   for _, key in ipairs(keys) do
     settle(key, nil, "duet: the editor is gone")
   end
+  -- After the lines read already (queued behind a call in progress, if any), whose calls fail
+  -- at once.
   vim.schedule(function()
-    shutdown(1, "the editor is gone")
+    client:when_idle(function()
+      shutdown(1, "the editor is gone")
+    end)
   end)
 end)
 
