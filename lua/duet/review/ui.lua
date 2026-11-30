@@ -2,7 +2,8 @@
 --- filetype `duet_review_files`) and a renderer (|duet.Renderer|) on the right, which shows
 --- the diff of the file chosen. Opened by |:Duet-diff|. The panel lists the changed files
 --- with their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first
---- line is the source's label (`source:describe()`). Reviewed marks live in the view.
+--- line is the source's label (`source:describe()`), then the view's description, if any (e.g.
+--- what the agent changed, for a review it asked for). Reviewed marks live in the view.
 
 local M = {}
 
@@ -21,6 +22,7 @@ local M = {}
 ---@class duet.review.ViewOpts
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
+---@field description? string shown in the panel under the label, one row per line
 ---@field keys? duet.review.ExtraKey[] more Normal-mode keys on the panel and the diff's scratch
 ---buffers, mapped after the view's own ones, so they replace them (e.g. `q`); `?` lists them
 ---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
@@ -227,6 +229,7 @@ local function define_highlights()
     DuetReviewDeleted = "Removed",
     DuetReviewRenamed = "Changed",
     DuetReviewReviewed = "Comment",
+    DuetReviewDescription = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -327,9 +330,10 @@ end
 ---@field filter boolean list only the files not reviewed
 ---@field store? duet.Store the review's annotations, nil when its file cannot be read
 ---@field annotator? duet.review.Annotator nil without a store
----@field private store_error? string why there is no store
+---@field store_error? string why there is no store
 ---@field closed boolean
 ---@field private label? string
+---@field private description? string
 ---@field private error? string
 ---@field private panel_buf integer
 ---@field private panel_win? integer
@@ -457,6 +461,10 @@ function View:layout()
     require("duet.log").debug("review: layout: %s", err)
   end
   self.laid_size = { vim.o.columns, vim.o.lines }
+  if self.description then
+    -- Wrapped to the panel's width.
+    self:render()
+  end
 end
 
 ---Whether `win` is a valid window of the view's tab.
@@ -600,6 +608,43 @@ function View:annotate_target()
   }
 end
 
+---`line` broken at spaces into rows of at most `width` display cells; a word longer than
+---that is cut.
+---@param line string
+---@param width integer
+---@return string[]
+local function wrap(line, width)
+  width = math.max(width, 1)
+  local rows, row = {}, ""
+  local function cut(word)
+    while vim.fn.strdisplaywidth(word) > width do
+      local chars = vim.fn.strchars(word)
+      local n = chars
+      while n > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(word, 0, n)) > width do
+        n = n - 1
+      end
+      rows[#rows + 1] = vim.fn.strcharpart(word, 0, n)
+      word = vim.fn.strcharpart(word, n)
+    end
+    return word
+  end
+  for word in line:gmatch("%S+") do
+    local joined = row == "" and word or (row .. " " .. word)
+    if vim.fn.strdisplaywidth(joined) <= width then
+      row = joined
+    else
+      if row ~= "" then
+        rows[#rows + 1] = row
+      end
+      row = cut(word)
+    end
+  end
+  if row ~= "" or #rows == 0 then
+    rows[#rows + 1] = row
+  end
+  return rows
+end
+
 ---Draw the panel. With `follow`, its cursor goes to the current file.
 ---@param follow? boolean
 function View:render(follow)
@@ -607,8 +652,20 @@ function View:render(follow)
   if not buf or not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  local lines = { self.label or "loading…", "? help" .. (self.filter and "  [unreviewed]" or "") }
+  local lines = { self.label or "loading…" }
   local marks = { { 0, 0, -1, "DuetReviewHeader" } }
+  local description = vim.trim(self.description or "")
+  if description ~= "" then
+    -- The panel does not wrap: the description is wrapped to its width, again on a resize.
+    local width = self:panel_shown() and vim.api.nvim_win_get_width(self.panel_win) or panel_width()
+    for _, line in ipairs(vim.split(description, "\n", { plain = true })) do
+      for _, row in ipairs(wrap(line, width)) do
+        lines[#lines + 1] = row
+        marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
+      end
+    end
+  end
+  lines[#lines + 1] = "? help" .. (self.filter and "  [unreviewed]" or "")
   self.rows = {}
   local current_row
   if self.error then
@@ -1294,6 +1351,7 @@ function M.open(source, opts)
     tab = tab,
     source = source,
     spec = opts.spec,
+    description = opts.description,
     reviewed = {},
     filter = false,
     closed = false,

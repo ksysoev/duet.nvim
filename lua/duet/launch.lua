@@ -450,4 +450,17 @@ M.register_system_prompt(
     .. "the same title replaces it."
 )
 
+M.register_system_prompt(
+  "review",
+  "When the user asks you to request their review of your changes (or to make a change and then have "
+    .. "it reviewed), call `request_review`, with a short `description` of what you changed and why. "
+    .. "It opens the review in the editor and returns only once the user has finished it. The result "
+    .. "is their annotations in the revdiff format: a header line per annotation, `## path:43 (+)` "
+    .. "(a line of the new file), `## path:43-67 (+)` (a range), `## path:18 (-)` (a removed line, "
+    .. "old-file numbering) or `## path` (the whole file), then the comment. Apply every annotation, "
+    .. 'then call `request_review` again, until it returns "No annotations. The user approved the '
+    .. 'changes." When it returns "The user closed the review without comments.", stop and ask the '
+    .. "user how to go on."
+)
+
 return M

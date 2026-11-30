@@ -2,8 +2,9 @@
 --- The session maps `q` (submit: hand the annotations to `on_submit` and close), `Q` (discard
 --- them and close, after asking when there are some) and `O` (hand them over now and keep
 --- reviewing) on the view's panel and diff buffers. What submitting does is the owner's:
---- |:Duet-review| sends them to the agent as a prompt; the agent-initiated review (#21) will
---- answer its tool call. The annotations go out in the revdiff format (duet.review.format).
+--- |:Duet-review| sends them to the agent as a prompt (send_review()); the agent's review
+--- (duet.tools.request_review) answers its tool call. The annotations go out in the revdiff
+--- format (duet.review.format).
 
 local M = {}
 
@@ -20,6 +21,9 @@ local M = {}
 ---takes the annotations (`text` is their revdiff format, "" for none); returns true, or nil and
 ---an error: then the view and the annotations are kept
 ---@field on_discard? fun() called once the annotations are discarded and the view is closed
+---@field on_close? fun() called once when the view goes away without `q` or `Q`, e.g. its tab
+---closed with `:tabclose` (not after a `q` whose `on_submit` failed, nor when new() fails)
+---@field description? string shown in the view's panel, under the label (see duet.review.ViewOpts)
 ---@field reopen? string how to open the review again, for messages (default "open the review again")
 
 ---@class duet.review.ReviewSession
@@ -27,6 +31,9 @@ local M = {}
 ---@field closed boolean the view is closed: the session ignores further calls
 ---@field private on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---@field private on_discard? fun()
+---@field private on_close? fun()
+---@field private end_fns fun()[]
+---@field private ended? boolean `q` or `Q` closes the view: on_close is not called
 ---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession
@@ -57,11 +64,14 @@ function ReviewSession.new(opts)
     closed = false,
     on_submit = opts.on_submit,
     on_discard = opts.on_discard,
+    on_close = opts.on_close,
+    end_fns = {},
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
   local view, err = require("duet.review.ui").open(opts.source, {
     spec = opts.spec,
     renderer = opts.renderer,
+    description = opts.description,
     keys = {
       {
         lhs = "q",
@@ -88,6 +98,19 @@ function ReviewSession.new(opts)
     on_teardown = function(v)
       self.closed = true
       by_view[v] = nil
+      -- A view that fails to open lets go before new() returns: new() reports that, not on_close.
+      if self.view and not self.ended and self.on_close then
+        local ok, close_err = pcall(self.on_close)
+        if not ok then
+          require("duet.log").error("review: on_close failed: %s", close_err)
+        end
+      end
+      for _, fn in ipairs(self.end_fns) do
+        local ok, end_err = pcall(fn)
+        if not ok then
+          require("duet.log").error("review: on_end failed: %s", end_err)
+        end
+      end
     end,
   })
   if not view then
@@ -96,6 +119,26 @@ function ReviewSession.new(opts)
   self.view = view
   by_view[view] = self
   return self
+end
+
+---Replace what `q` and `O` do with the annotations from now on, e.g. send them as a prompt
+---once the agent that asked for the review stops waiting.
+---@param fn fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
+function ReviewSession:set_on_submit(fn)
+  vim.validate("fn", fn, "function")
+  self.on_submit = fn
+end
+
+---Call `fn` once the view goes away, however it does (`q`, `Q`, its tab closed).
+---@param fn fun()
+function ReviewSession:on_end(fn)
+  vim.validate("fn", fn, "function")
+  table.insert(self.end_fns, fn)
+end
+
+---Stop calling `on_close`: the owner no longer needs to hear that the view went away.
+function ReviewSession:clear_on_close()
+  self.on_close = nil
 end
 
 ---Clear `store` and draw every view of it again.
@@ -123,9 +166,13 @@ function ReviewSession:hand_over(final)
   end
   local annotations = store and store:list() or {}
   local text = require("duet.review.format").format(annotations)
-  -- close() says why it cannot close.
-  if final and not self.view:close() then
-    return false
+  -- close() says why it cannot close. `ended` first: closing calls on_teardown.
+  if final then
+    self.ended = true
+    if not self.view:close() then
+      self.ended = false
+      return false
+    end
   end
   local called, ok, err = pcall(self.on_submit, text, annotations, { final = final, session = self })
   if not called then
@@ -183,7 +230,9 @@ function ReviewSession:discard()
       return
     end
     -- Closed first: a review that cannot close (close() says why) keeps its annotations.
+    self.ended = true
     if not self.view:close() then
+      self.ended = false
       return
     end
     if store then
@@ -313,16 +362,26 @@ end
 ---Send the annotations to the agent as a prompt: the `review.header` option, a blank line
 ---and their revdiff format. Without annotations nothing is sent. For `O` (not final), the
 ---agent starts hidden when it does not run, so the review's tab is not split. When the send
----fails later, the annotations are put back into the review's store.
+---fails later, the annotations are put back into the review's store. With `agent_of`, they
+---go to the session it gives (nil and an error: the send fails), which must be running.
 ---@param text string
 ---@param annotations duet.Annotation[]
 ---@param info duet.review.SubmitInfo
+---@param agent_of? fun(): duet.Session|nil, string|nil
 ---@return boolean|nil ok
 ---@return string|nil err
-local function send_review(text, annotations, info)
+local function send_annotations(text, annotations, info, agent_of)
   if #annotations == 0 then
     notify("review: no annotations, nothing sent")
     return true
+  end
+  local bound
+  if agent_of then
+    local agent_err
+    bound, agent_err = agent_of()
+    if not bound then
+      return nil, agent_err or "review: no agent to send the annotations to"
+    end
   end
   local header = require("duet.config").get().review.header
   local prompt = (header and header ~= "") and (header .. "\n\n" .. text) or text
@@ -346,6 +405,7 @@ local function send_review(text, annotations, info)
     notify(("review: sending the annotations failed: %s; %s"):format(err, where), vim.log.levels.ERROR)
   end
   local opts = {
+    session = bound,
     -- Never throws: a send waiting in in_order() runs it.
     on_done = function(err)
       local ok, report_err = pcall(report, err)
@@ -374,15 +434,19 @@ local function send_review(text, annotations, info)
     in_order(send)
     return true
   end
-  local terminal = require("duet.terminal")
-  local found = terminal.target()
-  if found and found:state() == "exited" then
-    -- ensure() would show its terminal, in the review's tab, with the agent's last output.
-    return nil, ("review: %s has exited: :Duet open shows its output"):format(found.agent.name)
-  end
-  local agent, err = terminal.ensure(nil, { show = false })
+  local agent = bound
   if not agent then
-    return nil, err
+    local terminal = require("duet.terminal")
+    local found = terminal.target()
+    if found and found:state() == "exited" then
+      -- ensure() would show its terminal, in the review's tab, with the agent's last output.
+      return nil, ("review: %s has exited: :Duet open shows its output"):format(found.agent.name)
+    end
+    local err
+    agent, err = terminal.ensure(nil, { show = false })
+    if not agent then
+      return nil, err
+    end
   end
   opts.session = agent
   -- A send to an agent that is not ready yet shows it (it may be asking something): one
@@ -399,6 +463,32 @@ local function send_review(text, annotations, info)
   return true
 end
 
+---Send the annotations to the agent as a prompt (`q` and `O` of |:Duet-review|): the
+---`review.header` option, a blank line and their revdiff format, to the agent of the current
+---tab's project, started when it does not run. Without annotations nothing is sent. For `O`
+---(not final), the agent starts hidden, so the review's tab is not split. When the send fails
+---later, the annotations are put back into the review's store.
+---@param text string
+---@param annotations duet.Annotation[]
+---@param info duet.review.SubmitInfo
+---@return boolean|nil ok
+---@return string|nil err
+function M.send_review(text, annotations, info)
+  return send_annotations(text, annotations, info)
+end
+
+---An `on_submit` that sends the annotations as send_review() does, but to the session
+---`agent_of` gives, never another one: when it gives nil and an error (e.g. the agent is gone
+---or exited), the send fails and the annotations are kept.
+---@param agent_of fun(): duet.Session|nil, string|nil
+---@return fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
+function M.send_review_to(agent_of)
+  vim.validate("agent_of", agent_of, "function")
+  return function(text, annotations, info)
+    return send_annotations(text, annotations, info, agent_of)
+  end
+end
+
 ---Resolve `spec` and open its review session, which sends the annotations to the agent.
 ---@param spec duet.review.Spec
 local function start(spec)
@@ -409,7 +499,7 @@ local function start(spec)
     local _, open_err = ReviewSession.new({
       source = source,
       spec = spec,
-      on_submit = send_review,
+      on_submit = M.send_review,
       reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
     })
     if open_err then

@@ -277,6 +277,27 @@ T["untracked"]["listed as added only when asked, the real index untouched"] = fu
   eq(files_of(must_resolve({ cwd = root, staged = true, untracked = true })), {})
 end
 
+T["untracked"]["a change of the same size in the second of the index's last write is listed"] = function()
+  -- The index, then the file, written in the same second, the file keeping its size: git
+  -- sees the entry as racily clean and compares contents, which the copy of the index made
+  -- for the untracked files must let it do too.
+  -- Here that second is in the past, so the copy, made now, is written in a later one.
+  local past = os.time() - 10
+  local root = new_repo({ ["mod.txt"] = "a\nb\n" })
+  local function at_past(rel)
+    assert(vim.uv.fs_utime(vim.fs.joinpath(root, rel), past, past))
+  end
+  at_past("mod.txt")
+  commit(root, "initial")
+  at_past(".git/index")
+  write(root, "mod.txt", "a\nB\n")
+  at_past("mod.txt")
+  write(root, "new_u.txt", "u\n")
+
+  eq(paths(files_of(must_resolve({ cwd = root }))), { "mod.txt" })
+  eq(paths(files_of(must_resolve({ cwd = root, untracked = true }))), { "mod.txt", "new_u.txt" })
+end
+
 T["filters"] = MiniTest.new_set({
   parametrize = {
     { "files: suffix after a slash", { files = { "a.txt" } }, { "dir/a.txt" } },

@@ -1,0 +1,412 @@
+-- Acceptance tests of the agent's review (issue #21): the agent calls the MCP tool
+-- `request_review` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the
+-- agent; the review opens in the editor and the call waits until the user ends it with the
+-- review's keys (`a` and the annotation's input, then `q`, `Q`, `O`, or `:tabclose`). The
+-- agent's terminal runs the Claude-like fake, which records each prompt it takes in
+-- (`e.prompts`), for the reviews the agent stopped waiting for.
+--
+-- Criterion 3 (Claude Code asks for a review, fixes the annotations and asks again until an
+-- empty submit) needs the real CLI: see "Manual E2E" in the PR.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
+local APPROVED = "No annotations. The user approved the changes."
+local CLOSED = "The user closed the review without comments."
+
+local function git(child, ...)
+  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, child.project)
+end
+
+-- The project, on main: mod.lua (a b c d) is committed; the worktree changes b to B and adds
+-- the untracked file new.txt, as an agent does.
+local function project(child)
+  git(child, "init", "-q")
+  git(child, "symbolic-ref", "HEAD", "refs/heads/main")
+  git(child, "config", "user.name", "duet-test")
+  git(child, "config", "user.email", "duet-test@example.invalid")
+  e.write_file(child, "mod.lua", { "a", "b", "c", "d" })
+  git(child, "add", "-A")
+  git(child, "commit", "-q", "-m", "initial")
+  e.write_file(child, "mod.lua", { "a", "B", "c", "d" })
+  e.write_file(child, "new.txt", { "new" })
+end
+
+-- The child of the case running: each set's hook sets it.
+local child
+---@type duet.e2e.Bridge|nil
+local bridge
+
+---Make a set whose cases start in the project, with `config` given to setup().
+---@param config? table
+local function new_set(config)
+  local set, own
+  set, own = e.new_set({
+    claude = true,
+    config = config,
+    hooks = {
+      pre_case = function()
+        child = own
+        project(own)
+      end,
+      post_case = function()
+        if bridge then
+          local b = bridge
+          bridge = nil
+          b:assert_clean()
+        end
+      end,
+    },
+  })
+  return set
+end
+
+local T = MiniTest.new_set()
+
+---Run `:Duet`, wait for the agent's input box, then start the bridge for its session. The new
+---side of the uncommitted changes is the file's own buffer, where the review's keys follow
+---<LocalLeader>, here `,`.
+local function connect()
+  e.cmd(child, "let maplocalleader = ','")
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+end
+
+---Call request_review with `args` (no wait for the answer).
+---@param id integer
+---@param args? table
+local function request(id, args)
+  bridge:request(id, "tools/call", { name = "request_review", arguments = args or vim.empty_dict() })
+end
+
+---The answer of call `id`: `{ text, is_error }`.
+---@param id integer
+---@return table
+local function answer(id)
+  local response = bridge:wait_response(id)
+  assert(response.result, "not a result: " .. vim.inspect(response))
+  return { response.result.content[1].text, response.result.isError == true }
+end
+
+---What the current review shows: `{ file, window }`, nil without a review.
+---@return table|nil
+local function where()
+  local w = child.lua([[
+    local view = require("duet.review.ui").current()
+    if not view then
+      return vim.NIL
+    end
+    local win = vim.api.nvim_get_current_win()
+    local wins = view.renderer:windows()
+    local kind = win == wins.old and "old" or win == wins.new and "new" or win == view:panel_window() and "panel"
+      or "?"
+    return { view.shown or vim.NIL, kind }
+  ]])
+  return w ~= vim.NIL and w or nil
+end
+
+---Wait until a review shows a file.
+local function wait_review()
+  if not h.wait(function()
+    local w = where()
+    return w ~= nil and w[1] ~= vim.NIL
+  end, e.TIMEOUT) then
+    error("no review shows a file", 2)
+  end
+end
+
+---Wait until the review of the current tab is gone.
+local function wait_closed()
+  if not h.wait(function()
+    return where() == nil
+  end, e.TIMEOUT) then
+    error("the review is still open", 2)
+  end
+end
+
+---Show `path` of the review in the new window, from the panel.
+---@param path string
+local function show(path)
+  e.search(child, path)
+  e.type(child, "<CR>")
+  if
+    not h.wait(function()
+      local w = where()
+      return w ~= nil and w[1] == path and w[2] == "new"
+    end, e.TIMEOUT)
+  then
+    error(("the review does not show %s: %s"):format(path, vim.inspect(where())), 2)
+  end
+end
+
+---Annotate line `line` of the file's own buffer: `<LocalLeader>a`, the text, <C-s>.
+---@param line integer
+---@param text string
+local function annotate(line, text)
+  e.type(child, line .. "G", ",a", text, "<C-s>")
+end
+
+---The panel's lines.
+---@return string[]
+local function panel()
+  return child.lua([[
+    local win = require("duet.review.ui").current():panel_window()
+    return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+  ]])
+end
+
+---Wait until a notification has `msg` in it; return its level.
+---@param msg string
+---@return integer level
+local function wait_note(msg)
+  local level
+  if
+    not h.wait(function()
+      for _, note in ipairs(e.notes(child)) do
+        if note.msg:find(msg, 1, true) then
+          level = note.level
+          return true
+        end
+      end
+      return false
+    end, e.TIMEOUT)
+  then
+    error(("no notification has %q: %s"):format(msg, vim.inspect(e.notes(child))), 2)
+  end
+  return level
+end
+
+local main = new_set()
+T["request_review"] = main
+
+-- Criteria 1, 6 and 7 --------------------------------------------------------------------------
+
+main["q answers the waiting call with the annotations in revdiff format"] = function()
+  connect()
+  request(1, { description = "Renamed b to B.\nAdded new.txt." })
+  wait_review()
+  -- The review is in front, in Normal mode, though the user was typing in the agent's terminal.
+  eq(e.mode(child), "n")
+  eq(where()[2], "panel")
+  wait_note("the agent asked for a review")
+  -- The description under the label; the untracked file is in the review.
+  local lines = panel()
+  eq(vim.list_slice(lines, 1, 4), { "uncommitted changes", "Renamed b to B.", "Added new.txt.", "? help" })
+  eq(#vim.tbl_filter(function(line)
+    return line:find("A +1 -0 new.txt", 1, true) ~= nil
+  end, lines), 1)
+  -- Still waiting for the user.
+  eq(bridge:response(1), nil)
+
+  show("mod.lua")
+  annotate(2, "why B?")
+  e.type(child, ",q")
+  eq(answer(1), { "## mod.lua:2 (+)\nwhy B?\n", false })
+  wait_closed()
+  -- The answer went to the call, not to the agent's input.
+  eq(e.prompts(child), {})
+end
+
+-- Criterion 4 --------------------------------------------------------------------------------
+
+main["an empty q approves; Q and :tabclose answer that the user closed the review"] = function()
+  connect()
+  request(1)
+  wait_review()
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+  wait_closed()
+
+  request(2)
+  wait_review()
+  e.type(child, "Q")
+  eq(answer(2), { CLOSED, false })
+  wait_closed()
+
+  request(3)
+  wait_review()
+  e.cmd(child, "tabclose")
+  eq(answer(3), { CLOSED, false })
+  eq(e.prompts(child), {})
+end
+
+-- Criterion 5 --------------------------------------------------------------------------------
+
+main["a second call while the agent waits is an error; the first one still waits"] = function()
+  connect()
+  request(1)
+  wait_review()
+  request(2)
+  local second = answer(2)
+  eq(second[2], true)
+  eq(second[1]:find("a review is already open for this session", 1, true) ~= nil, true)
+  eq(#child.api.nvim_list_tabpages(), 2)
+  eq(bridge:response(1), nil)
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criterion 2 --------------------------------------------------------------------------------
+
+main["a cancelled call leaves the review open, and q sends the annotations as a prompt"] = function()
+  connect()
+  request(1)
+  wait_review()
+  show("mod.lua")
+  bridge:notify("notifications/cancelled", { requestId = 1, reason = "user interrupted" })
+  eq(wait_note("the agent stopped waiting"), vim.log.levels.WARN)
+  eq(where() ~= nil, true)
+  annotate(2, "why B?")
+  e.type(child, ",q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## mod.lua:2 (+)\nwhy B?\n" })
+  wait_closed()
+  -- A cancelled call gets no response.
+  eq(bridge:response(1), nil)
+  -- The agent may ask again.
+  request(2)
+  wait_review()
+  e.type(child, "q")
+  eq(answer(2), { APPROVED, false })
+end
+
+main["a new call closes the review answered by O; its annotations show in the new one"] = function()
+  connect()
+  request(1)
+  wait_review()
+  show("mod.lua")
+  annotate(2, "why B?")
+  e.type(child, ",O")
+  eq(answer(1), { "## mod.lua:2 (+)\nwhy B?\n", false })
+  -- The user goes on annotating; the agent, fixing the first one, asks again.
+  annotate(4, "and d?")
+  child.lua("_G.earlier = require('duet.review.ui').current()")
+  request(2)
+  if
+    not h.wait(function()
+      return child.lua_get("_G.earlier.closed and require('duet.review.ui').current() ~= nil")
+    end, e.TIMEOUT)
+  then
+    error(("the earlier review is still open: %d tabs"):format(#child.api.nvim_list_tabpages()))
+  end
+  wait_review()
+  eq(#child.api.nvim_list_tabpages(), 2)
+  eq(child.lua_get("require('duet.review.ui').current().store:count()"), 1)
+  eq(where()[2], "panel")
+  e.type(child, "q")
+  eq(answer(2), { "## mod.lua:4 ( )\nand d?\n", false })
+  eq(e.prompts(child), {})
+end
+
+main["a call from a session duet does not know is an error, nothing opens"] = function()
+  e.open_claude(child)
+  bridge = e.start_bridge(child, { session = "not-a-session" })
+  bridge:initialize()
+  request(1)
+  eq(answer(1), { "request_review: the agent's session is unknown to duet", true })
+  eq(#child.api.nvim_list_tabpages(), 1)
+end
+
+main["O without annotations sends nothing and the agent keeps waiting"] = function()
+  connect()
+  request(1)
+  wait_review()
+  e.type(child, "O")
+  wait_note("no annotations, nothing sent")
+  eq(bridge:response(1), nil)
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["after a cancel, q sends only to the agent that asked: a restarted one gets nothing"] = function()
+  connect()
+  local asked = e.session(child).id
+  request(1)
+  wait_review()
+  bridge:notify("notifications/cancelled", { requestId = 1 })
+  wait_note("the agent stopped waiting")
+  -- The user restarts the agent from the project's first tab; the new one never saw the call.
+  e.cmd(child, "tabfirst")
+  e.cmd(child, "Duet restart")
+  e.wait_for_event(child, "ready", 2)
+  eq(e.session(child).id ~= asked, true)
+  e.normal_mode(child)
+  e.cmd(child, "tablast")
+  wait_review()
+  show("mod.lua")
+  annotate(2, "why B?")
+  e.type(child, ",q")
+  wait_note("the agent that asked for this review is gone; the annotations are kept")
+  eq(e.prompts(child), {})
+end
+
+main["O answers the call with the annotations so far; q then sends the rest as a prompt"] = function()
+  connect()
+  request(1)
+  wait_review()
+  show("mod.lua")
+  annotate(2, "why B?")
+  e.type(child, ",O")
+  eq(answer(1), { "## mod.lua:2 (+)\nwhy B?\n", false })
+  wait_note("q now sends further annotations as a prompt")
+  eq(where() ~= nil, true)
+  annotate(4, "and d?")
+  e.type(child, ",q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## mod.lua:4 ( )\nand d?\n" })
+  wait_closed()
+end
+
+-- Criteria 8 and 9 ---------------------------------------------------------------------------
+
+main["the review prompt and the system prompt describe the loop"] = function()
+  connect()
+  local info = e.wait_for_info(child)
+  local at = vim.fn.index(info.args, "--append-system-prompt") + 1
+  local prompt = info.args[at + 1]
+  eq(prompt:find("call `request_review`", 1, true) ~= nil, true)
+  eq(prompt:find("## path:43 (+)", 1, true) ~= nil, true)
+  eq(prompt:find(APPROVED, 1, true) ~= nil, true)
+
+  bridge:request(1, "prompts/list")
+  eq(
+    vim.tbl_map(function(p)
+      return p.name
+    end, bridge:wait_response(1).result.prompts),
+    { "review" }
+  )
+  bridge:request(2, "prompts/get", { name = "review" })
+  eq(bridge:wait_response(2).result.messages, {
+    {
+      role = "user",
+      content = {
+        type = "text",
+        text = "Call request_review for the current changes, apply every annotation, then call it again until "
+          .. "there are none. If the user closes the review without comments, stop and ask them how to go on.",
+      },
+    },
+  })
+end
+
+-- Criterion 6, from a floating terminal ------------------------------------------------------
+
+local float = new_set({ terminal = { layout = "float" } })
+T["float layout"] = float
+
+float["the review opens in its own tab from the floating terminal, in Normal mode"] = function()
+  connect()
+  eq(#e.layout(child).floats, 1)
+  request(1, { description = "Renamed b." })
+  wait_review()
+  eq(e.mode(child), "n")
+  eq(#child.api.nvim_list_tabpages(), 2)
+  eq(e.layout(child).floats, {})
+  eq(panel()[2], "Renamed b.")
+  e.type(child, "Q")
+  eq(answer(1), { CLOSED, false })
+end
+
+return T

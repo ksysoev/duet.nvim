@@ -100,11 +100,12 @@ lua/duet/
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction
   broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
-                           --   built-in tools at the bottom (duet_ping, open_file, get_context, show)
+                           --   built-in tools and prompts at the bottom (duet_ping, open_file, get_context, show,
+                           --   request_review; the prompt review)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
   tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
   tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
-  tools/request_review.lua -- planned (M3, #21): MCP tool request_review
+  tools/request_review.lua -- MCP tool request_review: a review session the call waits for, one per agent session
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
   show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (pure plumbing); repo_state() for the default
@@ -282,15 +283,20 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 "-" is drawn in old, "+" and " " in new), `files()` (review order, for `]a`/`[a`), `show(file, side?, line?, done?)`,
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
-**Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, on_submit,
-on_discard? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
+**Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, description?,
+on_submit, on_discard?, on_close? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls
 `on_submit(text, annotations, { final, session })`, which gets the revdiff text and returns true or `nil, err` (then
 the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and
 `ui.redraw_store(store)` redraws every view of it. `:Duet review` and the agent's review
-(#21) differ only in their `on_submit`. `document` is #22's.
+(`tools/request_review.lua`) differ only in their `on_submit`: `:Duet review`'s is `M.send_review` (a prompt to the
+current project's agent); the agent's review switches (`session:set_on_submit()`), once the agent stops waiting or
+after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
+exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
+(e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
+however the view goes; `description` is shown in the panel under the label. `document` is #22's.
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 

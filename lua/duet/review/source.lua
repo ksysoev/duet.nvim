@@ -677,10 +677,20 @@ local function untracked_index(root, paths)
     real = vim.fs.joinpath(root, real)
   end
   local tmp = vim.fn.tempname()
-  if fs("fs_stat", real) then
+  local stat = fs("fs_stat", real)
+  if stat then
     local ok
     ok, err = fs("fs_copyfile", real, tmp, 0)
     if not ok then
+      return nil, ("source: copy the index: %s"):format(err)
+    end
+    -- The copy keeps the index's time: git takes an entry written in the same second as the
+    -- index for racily clean and compares its contents (a file changed then, to the same
+    -- size, would look unchanged against a copy written later).
+    -- Whole seconds: a float of the nanoseconds may round up to the next second.
+    ok, err = fs("fs_utime", tmp, stat.atime.sec, stat.mtime.sec)
+    if not ok then
+      fs("fs_unlink", tmp)
       return nil, ("source: copy the index: %s"):format(err)
     end
   end

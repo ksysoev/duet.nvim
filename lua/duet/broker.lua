@@ -593,7 +593,8 @@ function M.cancel_channel(chan, reason)
 end
 
 -- Built-in tools and prompts. Each is registered here with a handler that `require`s its
--- feature module only when it runs (open_file #14, get_context #14, show #15, …).
+-- feature module only when it runs (open_file #14, get_context #14, show #15,
+-- request_review #21, …).
 
 M.register_tool({
   name = "duet_ping",
@@ -701,6 +702,62 @@ M.register_tool({
   },
   handler = function(args, req)
     return require("duet.tools.show").call(args, req)
+  end,
+})
+
+M.register_tool({
+  name = "request_review",
+  title = "Ask the user to review changes",
+  description = "Ask the user to review your changes in their Neovim editor, and wait for their "
+    .. "review. Call it when the user asks you to request their review (or to make a change and "
+    .. "then have it reviewed). A review of the changes opens in a new tab and the call blocks "
+    .. "until the user submits it, which may take many minutes. By default the review shows the "
+    .. "uncommitted changes, untracked files included; `base` (and `against`) or `staged` choose "
+    .. "other changes, as git diff does. Returns the user's annotations in the revdiff format: "
+    .. "each starts with a header line, `## path:43 (+)` for a line of the new file, `## path:43-67 "
+    .. "(+)` for a range, `## path:18 (-)` for a removed line (old-file numbering) or `## path` for "
+    .. "the whole file, followed by the comment. Apply every annotation, then call request_review "
+    .. 'again, until it returns "No annotations. The user approved the changes." A result of '
+    .. '"The user closed the review without comments." means they ended the review: stop and '
+    .. "ask them how to go on. Only one review per session at a time: a second call while "
+    .. "one is open is an error.",
+  input_schema = {
+    type = "object",
+    properties = {
+      description = {
+        type = "string",
+        description = "What you changed and why, in a line or a few: shown at the top of the review.",
+      },
+      base = {
+        type = "string",
+        description = 'Review against this ref instead of the uncommitted changes: a ref, "A..B" or '
+          .. '"A...B"; "default" is the default branch.',
+      },
+      against = { type = "string", description = "The second ref, with `base` (default: the worktree)." },
+      staged = { type = "boolean", description = "Review the staged changes (the index) instead." },
+      untracked = {
+        type = "boolean",
+        description = "Include untracked files when the worktree is reviewed (default true).",
+      },
+      files = {
+        type = "array",
+        items = { type = "string" },
+        description = "Only these paths, relative to the project root.",
+      },
+    },
+  },
+  handler = function(args, req)
+    return require("duet.tools.request_review").call(args, req)
+  end,
+})
+
+M.register_prompt({
+  name = "review",
+  title = "Review loop",
+  description = "Ask for the user's review of the current changes and apply it until they approve.",
+  handler = function()
+    return "Call request_review for the current changes, apply every annotation, then call it again until "
+      .. "there are none. If the user closes the review without comments, stop and ask them how to go on."
   end,
 })
 
