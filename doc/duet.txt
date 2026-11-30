@@ -391,11 +391,17 @@ send ~
                   session has read as ready, the adapter works, and a
                   send that times out fails as with `"fail"`: the agent
                   is asking something. Before that, duet can't tell a
-                  dialog from the input: a dialog shown at start (such
-                  as Claude Code's folder trust) gets the text, and
-                  <Enter> answers it (Claude Code's trust dialog then
-                  picks "No, exit", and the agent exits). Every send
-                  still waits the whole `ready_timeout_ms` first.
+                  dialog from the input: a dialog the agent shows when
+                  the send goes in gets the text, and <Enter> answers
+                  it. That may be a permission question (<Enter> picks
+                  its selected answer, often "Yes") or Claude Code's
+                  folder trust at start (it picks "No, exit", and the
+                  agent exits). Watch the agent's terminal while you
+                  use it. Every send still waits the whole
+                  `ready_timeout_ms` first, and the first one that goes
+                  on this way shows a warning. It covers an adapter
+                  that reads the agent as not ready, not one whose
+                  `read_screen` fails: such a send fails at once.
 
                                                          *duet-config-prompts*
 prompts ~

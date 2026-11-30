@@ -35,6 +35,10 @@ local DEFAULTS = {
 ---@class duet.DeliveryOpts
 ---@field timings? duet.SendTimings over the defaults (see M.timings)
 
+---Sessions told once that their sends go on without reading the screen (see Delivery:ready).
+---@type table<duet.Session, true>
+local warned = setmetatable({}, { __mode = "k" })
+
 ---The default timings, as a copy.
 ---@return { grace_ms: integer, settle_ms: integer }
 function M.timings()
@@ -204,15 +208,26 @@ function Delivery:ready()
     return
   end
   self:reveal()
-  local opts = require("duet.config").get().send
-  session:when_ready(opts.ready_timeout_ms, function(ready_err, timed_out, ready_state)
-    if ready_err and timed_out and opts.on_ready_timeout == "send" and not select(2, session:state()).was_ready then
+  local timeout_ms = require("duet.config").get().send.ready_timeout_ms
+  session:when_ready(timeout_ms, function(ready_err, timed_out, ready_state)
+    local blind = ready_err
+      and timed_out
+      and require("duet.config").get().send.on_ready_timeout == "send"
+      and not select(2, session:state()).was_ready
+    if blind then
       require("duet.log").warn(
         "session %s: never ready for input after %d ms (%s): sending anyway (send.on_ready_timeout)",
         session.id,
-        opts.ready_timeout_ms,
+        timeout_ms,
         session.last_reason or "no reason given"
       )
+      if not warned[session] then
+        warned[session] = true
+        require("duet.util").notify(
+          ("send: %s never read as ready: sending without waiting (send.on_ready_timeout)"):format(session.agent.name),
+          vim.log.levels.WARN
+        )
+      end
       self.blind = true
       self:go("paste", { ready = true })
       return

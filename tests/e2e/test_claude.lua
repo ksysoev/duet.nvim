@@ -502,7 +502,12 @@ blind["delivers the sends to an agent whose screen never reads ready"] = functio
   -- Each one waited for the agent to read as ready first.
   eq((vim.uv.hrtime() - t0) / 1e6 >= 2 * BLIND_TIMEOUT_MS, true)
   eq(e.record(child), sent("one") .. sent("two"))
-  eq(e.notes(child), {})
+  eq(e.notes(child), {
+    {
+      msg = "[duet] send: claude never read as ready: sending without waiting (send.on_ready_timeout)",
+      level = vim.log.levels.WARN,
+    },
+  })
 end
 
 -- Long enough for the fake to show its box, which takes it well under a second.
@@ -521,7 +526,12 @@ starts_blind["a send that starts the agent waits ready_timeout_ms, then is deliv
   eq(e.wait_for_prompts(child, 1, e.TIMEOUT + START_TIMEOUT_MS), { "hello" })
   eq(count(child, "input before ready"), 0)
   eq(e.record(child), sent("hello"))
-  eq(e.notes(child), {})
+  eq(e.notes(child), {
+    {
+      msg = "[duet] send: claude never read as ready: sending without waiting (send.on_ready_timeout)",
+      level = vim.log.levels.WARN,
+    },
+  })
 end
 
 local asks_blind, asks_blind_child = e.new_set({
