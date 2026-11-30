@@ -122,9 +122,11 @@ for _, case in ipairs(override_cases) do
 end
 
 T["overrides"]["user env wins over the adapter's env"] = function()
-  require("duet.config").setup({ agents = { claude = { env = { MCP_TOOL_TIMEOUT = "5" } } } })
+  require("duet.config").setup({
+    agents = { claude = { env = { MCP_TOOL_TIMEOUT = "5", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6" } } },
+  })
   local plan = agents().get("claude"):launch(vim.tbl_extend("force", SPEC, { tool_timeout_ms = 1000 }))
-  eq(set_env(plan.env), { MCP_TOOL_TIMEOUT = "5" })
+  eq(set_env(plan.env), { MCP_TOOL_TIMEOUT = "5", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6" })
 end
 
 T["overrides"]["are read when get() is called"] = function()

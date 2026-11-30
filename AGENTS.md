@@ -101,25 +101,27 @@ lua/duet/
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction,
                            --   the job's env (job_env: clear_env when the plan unsets a variable)
   broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
-                           --   built-in tools at the bottom (duet_ping, open_file, get_context, show)
+                           --   built-in tools and prompts at the bottom (duet_ping, open_file, get_context, show,
+                           --   request_review; the prompt review)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
   tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
   tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
-  tools/request_review.lua -- planned (M3, #21): MCP tool request_review
+  tools/request_review.lua -- MCP tool request_review: a review session the call waits for, one per agent session
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
   show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
-  review/source.lua        -- git ranges → files and old/new contents (pure plumbing)
+  review/source.lua        -- git ranges → files and old/new contents (pure plumbing); repo_state() for the default
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
-  review/args.lua          -- :Duet diff arguments → a source spec (pure)
+  review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
   review/ui.lua            -- review tab: file panel, keys, reviewed marks, reload; :Duet diff
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer
   review/render/codediff.lua -- planned (M5, #27): codediff.nvim renderer
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
-  review/session.lua       -- planned (M3, #20): review lifecycle: submit / discard / flush
+  review/session.lua       -- review session: q submit / Q discard / O flush over a view, on_submit; :Duet review
+                           --   (smart default, sends to the agent); statusline()
   plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
   history.lua              -- planned (M5, #26): review history and resume
 bridge/                    -- the bridge processes, run with `nvim -l`
@@ -247,7 +249,8 @@ for the user.
 answers through `respond`, now or later. A tool provider has `list()`, `call(name, args, ctx, done)` and optional
 `cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
 (a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
-no response.
+no response. `encode(msg)` writes every line as valid UTF-8: `to_utf8(s)` turns each invalid sequence in a string (keys
+included) into U+FFFD, since `vim.json.encode` passes invalid bytes through.
 
 **Bridge** (`bridge/rpc.lua`, `bridge/mcp.lua`): `rpc.connect(address?, { timeout_ms?, connect_timeout_ms? })`
 (default `$NVIM`, 5000 ms per call, 4 times that to connect)
@@ -284,6 +287,21 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 `location(row?)` (`{side, line}` of a row of the current window, the cursor's by default), `windows()` (`{ old?, new? }`:
 "-" is drawn in old, "+" and " " in new), `files()` (review order, for `]a`/`[a`), `show(file, side?, line?, done?)`,
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
+
+**Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, description?,
+on_submit, on_discard?, on_close? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
+(submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
+and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
+view without such a key leaves them to what they were). `q` closes the view first, then calls
+`on_submit(text, annotations, { final, session })`, which gets the revdiff text and returns true or `nil, err` (then
+the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and
+`ui.redraw_store(store)` redraws every view of it. `:Duet review` and the agent's review
+(`tools/request_review.lua`) differ only in their `on_submit`: `:Duet review`'s is `M.send_review` (a prompt to the
+current project's agent); the agent's review switches (`session:set_on_submit()`), once the agent stops waiting or
+after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
+exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
+(e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
+however the view goes; `description` is shown in the panel under the label. `document` is #22's.
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 

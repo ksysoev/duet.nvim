@@ -114,6 +114,32 @@ T["the agent shows a markdown document next to the code; the focus stays in the 
   e.wait_for_mode(child, "t")
 end
 
+-- Issue #194: the terminal split opened again takes its columns from the code and the
+-- document alike, not all from the document next to it (which was left 1 column wide).
+T["hiding and showing the terminal keeps the document's share of the columns"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+
+  e.cmd(child, "Duet toggle")
+  eq(e.session(child).visible, false)
+  e.cmd(child, "Duet toggle")
+  eq(e.session(child).visible, true)
+
+  local widths = child.lua([[
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      out[#out + 1] = vim.api.nvim_win_get_width(win)
+    end
+    return out
+  ]])
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].name, wins[3].buftype }, { 3, "main.lua", "Summary", "terminal" })
+  -- 120 columns: the terminal's 80, two separators, and 38 shared by the code and the document.
+  eq(widths[3], 80)
+  eq(widths, { 19, 19, 80 })
+end
+
 -- Criterion 2
 T["the same title again replaces the document in the same window"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))

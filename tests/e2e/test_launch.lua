@@ -72,6 +72,8 @@ T[":Duet gives the agent the bridge, the prompt and the tool timeout; duet_ping 
   eq(info.args[6]:find("`duet_ping` checks the connection", 1, true) ~= nil, true)
   eq(#info.args, 6)
   eq({ info.env.MCP_TOOL_TIMEOUT, info.env.NVIM }, { "3600000", server })
+  -- Claude Code's idle limit of a stdio call follows: a review the agent waits for is not dropped.
+  eq(info.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "3600000")
 
   -- The run dir, under stdpath("run"), and its file are the user's alone.
   eq(session.run_dir, vim.fs.joinpath(child.lua_get("vim.fn.stdpath('run')"), "duet", session.id))
@@ -131,6 +133,7 @@ T["tool_timeout_ms and system_prompt from setup()"]["%s"] = function(_, opts, ti
   setup_with(opts)
   local _, info = open()
   eq(info.env.MCP_TOOL_TIMEOUT, timeout)
+  eq(info.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, timeout)
   local at = vim.fn.index(info.args, "--append-system-prompt") + 1
   if prompt then
     eq({ at > 0, info.args[at + 1] }, { true, prompt })

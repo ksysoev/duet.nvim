@@ -2,7 +2,8 @@
 --- filetype `duet_review_files`) and a renderer (|duet.Renderer|) on the right, which shows
 --- the diff of the file chosen. Opened by |:Duet-diff|. The panel lists the changed files
 --- with their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first
---- line is the source's label (`source:describe()`). Reviewed marks live in the view.
+--- line is the source's label (`source:describe()`), then the view's description, if any (e.g.
+--- what the agent changed, for a review it asked for). Reviewed marks live in the view.
 
 local M = {}
 
@@ -21,6 +22,23 @@ local M = {}
 ---@class duet.review.ViewOpts
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
+---@field description? string shown in the panel under the label, one row per line
+---@field keys? duet.review.ExtraKey[] more Normal-mode keys on the panel and the diff's scratch
+---buffers, mapped after the view's own ones, so they replace them (e.g. `q`); `?` lists them
+---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
+
+---A key a view's owner adds (see duet.review.ViewOpts).
+---@class duet.review.ExtraKey
+---@field lhs string
+---@field desc string
+---@field run fun(view: duet.review.View)
+
+---What a view shows, for a status line (see View:status()).
+---@class duet.review.Status
+---@field label string the source's label, or "loading…"
+---@field index? integer the current file, nil before one is chosen
+---@field total? integer how many files are listed, nil until listed
+---@field annotations integer how many annotations the review has (0 without a store)
 
 -- The panel's width: a quarter of the editor, at most PANEL_WIDTH and at least PANEL_MIN.
 local PANEL_WIDTH = 40
@@ -40,6 +58,7 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---@field desc string
 ---@field run fun(view: duet.review.View)
 ---@field plain? boolean an annotation key without <LocalLeader> on the file's own buffer
+---@field extra? string the lhs of a key of the view's owner it runs (REAL_EXTRA)
 
 ---@param fn fun(a: duet.review.Annotator)
 ---@return fun(view: duet.review.View)
@@ -150,6 +169,25 @@ for _, key in ipairs(ANNOTATE_KEYS) do
   }
 end
 
+-- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
+-- after <LocalLeader>: there they run the view's key of that lhs; a view without one leaves
+-- them to what they were (see map_real()).
+local REAL_EXTRA = { "q", "Q", "O" }
+for _, lhs in ipairs(REAL_EXTRA) do
+  REAL_KEYS[#REAL_KEYS + 1] = {
+    mode = "n",
+    lhs = "<LocalLeader>" .. lhs,
+    desc = "the review's " .. lhs,
+    extra = lhs,
+    run = function(view)
+      local key = view:extra_key(lhs)
+      if key then
+        key.run(view)
+      end
+    end,
+  }
+end
+
 -- The file's own buffers the reviews show, by buffer: the views that show it, and the
 -- buffer's own mappings of REAL_KEYS (by mode and lhs), put back once none does (see
 -- map_real()).
@@ -191,6 +229,7 @@ local function define_highlights()
     DuetReviewDeleted = "Removed",
     DuetReviewRenamed = "Changed",
     DuetReviewReviewed = "Comment",
+    DuetReviewDescription = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -291,9 +330,10 @@ end
 ---@field filter boolean list only the files not reviewed
 ---@field store? duet.Store the review's annotations, nil when its file cannot be read
 ---@field annotator? duet.review.Annotator nil without a store
----@field private store_error? string why there is no store
+---@field store_error? string why there is no store
 ---@field closed boolean
 ---@field private label? string
+---@field private description? string
 ---@field private error? string
 ---@field private panel_buf integer
 ---@field private panel_win? integer
@@ -303,6 +343,8 @@ end
 ---@field private reload_gen integer
 ---@field private mapped table<integer, true> real buffers with the view's keys
 ---@field private laid_size? integer[] the editor's `{ columns, lines }` at the last layout()
+---@field private keys duet.review.ExtraKey[]
+---@field private on_teardown? fun(view: duet.review.View)
 local View = {}
 View.__index = View
 
@@ -419,6 +461,10 @@ function View:layout()
     require("duet.log").debug("review: layout: %s", err)
   end
   self.laid_size = { vim.o.columns, vim.o.lines }
+  if self.description then
+    -- Wrapped to the panel's width.
+    self:render()
+  end
 end
 
 ---Whether `win` is a valid window of the view's tab.
@@ -562,6 +608,43 @@ function View:annotate_target()
   }
 end
 
+---`line` broken at spaces into rows of at most `width` display cells; a word longer than
+---that is cut.
+---@param line string
+---@param width integer
+---@return string[]
+local function wrap(line, width)
+  width = math.max(width, 1)
+  local rows, row = {}, ""
+  local function cut(word)
+    while vim.fn.strdisplaywidth(word) > width do
+      local chars = vim.fn.strchars(word)
+      local n = chars
+      while n > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(word, 0, n)) > width do
+        n = n - 1
+      end
+      rows[#rows + 1] = vim.fn.strcharpart(word, 0, n)
+      word = vim.fn.strcharpart(word, n)
+    end
+    return word
+  end
+  for word in line:gmatch("%S+") do
+    local joined = row == "" and word or (row .. " " .. word)
+    if vim.fn.strdisplaywidth(joined) <= width then
+      row = joined
+    else
+      if row ~= "" then
+        rows[#rows + 1] = row
+      end
+      row = cut(word)
+    end
+  end
+  if row ~= "" or #rows == 0 then
+    rows[#rows + 1] = row
+  end
+  return rows
+end
+
 ---Draw the panel. With `follow`, its cursor goes to the current file.
 ---@param follow? boolean
 function View:render(follow)
@@ -569,8 +652,20 @@ function View:render(follow)
   if not buf or not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  local lines = { self.label or "loading…", "? help" .. (self.filter and "  [unreviewed]" or "") }
+  local lines = { self.label or "loading…" }
   local marks = { { 0, 0, -1, "DuetReviewHeader" } }
+  local description = vim.trim(self.description or "")
+  if description ~= "" then
+    -- The panel does not wrap: the description is wrapped to its width, again on a resize.
+    local width = self:panel_shown() and vim.api.nvim_win_get_width(self.panel_win) or panel_width()
+    for _, line in ipairs(vim.split(description, "\n", { plain = true })) do
+      for _, row in ipairs(wrap(line, width)) do
+        lines[#lines + 1] = row
+        marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
+      end
+    end
+  end
+  lines[#lines + 1] = "? help" .. (self.filter and "  [unreviewed]" or "")
   self.rows = {}
   local current_row
   if self.error then
@@ -936,7 +1031,7 @@ function View:map_keys(buf, panel)
     self:reload()
   end, "reload the review")
   map("?", function()
-    require("duet.util").notify(table.concat(HELP, "\n"))
+    require("duet.util").notify(table.concat(self:help(), "\n"))
   end, "review keys")
   for _, key in ipairs(ANNOTATE_KEYS) do
     vim.keymap.set(key.mode, key.lhs, function()
@@ -946,6 +1041,63 @@ function View:map_keys(buf, panel)
   map("q", function()
     self:close()
   end, "close the review")
+  for _, key in ipairs(self.keys) do
+    map(key.lhs, function()
+      key.run(self)
+    end, key.desc)
+  end
+end
+
+---The lines of the help (`?`): HELP with the keys of the view's owner in place of `q` (the
+---default `q` goes when they replace it).
+---@return string[]
+function View:help()
+  local lines, extra, replaced, real = {}, {}, false, {}
+  for _, key in ipairs(self.keys) do
+    extra[#extra + 1] = ("  %-15s%s"):format(key.lhs, key.desc)
+    replaced = replaced or key.lhs == "q"
+    if vim.tbl_contains(REAL_EXTRA, key.lhs) then
+      real[#real + 1] = key.lhs
+    end
+  end
+  for _, line in ipairs(HELP) do
+    if line:match("^  q ") then
+      if not replaced then
+        lines[#lines + 1] = line
+      end
+      vim.list_extend(lines, extra)
+    else
+      lines[#lines + 1] = line
+      if #real > 0 and vim.startswith(line, "on the file's own buffer:") then
+        lines[#lines + 1] = "  and <LocalLeader> before " .. table.concat(real, " ")
+      end
+    end
+  end
+  return lines
+end
+
+---The key of the view's owner (duet.review.ViewOpts.keys) mapped to `lhs`, if any.
+---@param lhs string
+---@return duet.review.ExtraKey|nil
+function View:extra_key(lhs)
+  for _, key in ipairs(self.keys) do
+    if key.lhs == lhs then
+      return key
+    end
+  end
+  return nil
+end
+
+---What the view shows, for a status line: the source's label, the current file of how many,
+---and the number of annotations.
+---@return duet.review.Status
+function View:status()
+  return {
+    label = self.label or "loading…",
+    index = self.index,
+    total = self.files and #self.files or nil,
+    annotations = self.store and self.store:count() or 0,
+  }
 end
 
 ---Run the mapping `map` of `lhs` (a maparg() dict), or the key itself without one. The keys
@@ -1024,7 +1176,7 @@ local function map_real(buf, holders)
   for _, k in ipairs(keys) do
     vim.keymap.set(k.mode, k.lhs, function()
       local view = M.current()
-      if view and holders[view] then
+      if view and holders[view] and (not k.key.extra or view:extra_key(k.key.extra)) then
         return k.key.run(view)
       end
       run_mapping(k.lhs, saved[k.mode .. k.lhs] or global_mapping(k.mode, k.lhs))
@@ -1111,6 +1263,12 @@ function View:teardown()
   if views[self.tab] == self then
     views[self.tab] = nil
   end
+  if self.on_teardown then
+    local ok, err = pcall(self.on_teardown, self)
+    if not ok then
+      require("duet.log").warn("review: on_teardown: %s", err)
+    end
+  end
   if self.annotator then
     self.annotator:detach()
   end
@@ -1193,6 +1351,7 @@ function M.open(source, opts)
     tab = tab,
     source = source,
     spec = opts.spec,
+    description = opts.description,
     reviewed = {},
     filter = false,
     closed = false,
@@ -1201,6 +1360,8 @@ function M.open(source, opts)
     file_gen = 0,
     reload_gen = 0,
     mapped = {},
+    keys = opts.keys or {},
+    on_teardown = opts.on_teardown,
   }, View)
   local ok, err = pcall(function()
     -- The diff windows show an empty scratch buffer until the first file opens.
@@ -1253,6 +1414,20 @@ end
 function M.current(tab)
   local view = views[tab or vim.api.nvim_get_current_tabpage()]
   return view and not view.closed and view or nil
+end
+
+---Draw the annotations and the panel's counts again in every open view whose annotations are
+---`store`, e.g. once its owner cleared it or put annotations back.
+---@param store duet.Store
+function M.redraw_store(store)
+  for _, view in pairs(views) do
+    if not view.closed and view.store == store then
+      if view.annotator then
+        view.annotator:render()
+      end
+      view:render()
+    end
+  end
 end
 
 ---Whether `win` is a diff window of a review. duet.open never opens a file in one (see

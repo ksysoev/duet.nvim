@@ -467,9 +467,11 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  eq(#parts, 3)
+  -- The built-in parts (duet's, then the review loop's), then the registered ones.
+  eq(#parts, 4)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
-  eq({ parts[2], parts[3] }, { "first part, replaced", "second part" })
+  eq(parts[2]:find("request_review", 1, true) ~= nil, true)
+  eq({ parts[3], parts[4] }, { "first part, replaced", "second part" })
   -- A string option replaces them all.
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
 end
@@ -493,6 +495,7 @@ T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool
   local config = spec.run_dir .. "/mcp.json"
   eq(plan.argv, { "claude", "--mcp-config", config, "--append-system-prompt", opts.system_prompt })
   eq(plan.env.MCP_TOOL_TIMEOUT, "7000")
+  eq(plan.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "7000")
   eq(plan.env.CLAUDECODE, vim.NIL)
   eq(#plan.files, 1)
   eq(plan.files[1].path, config)

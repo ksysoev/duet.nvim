@@ -1,10 +1,10 @@
----@brief The arguments of `:Duet diff` (pure), as revdiff takes them, turned into a review spec
---- (|duet.review.Spec|): >
+---@brief The arguments of `:Duet diff` and `:Duet review` (pure), as revdiff takes them, turned
+--- into a review spec (|duet.review.Spec|): >
 ---   [base] [against] [--staged] [--untracked] [--only=P]... [--include=P]... [--exclude=P]...
 --- <
 --- A path flag takes its value after `=` or as the next word (a word that starts with `-` is
 --- not taken: give such a path after `=`); `-I` is `--include` and `-X` is `--exclude`.
---- See |:Duet-diff|.
+--- See |:Duet-diff| and |:Duet-review|, whose smart default (smart_default()) is here too.
 
 local M = {}
 
@@ -20,23 +20,25 @@ local LISTS = {
   ["-X"] = "exclude",
 }
 
----Parse the words after `:Duet diff`.
+---Parse the words after `:Duet diff` (or `:Duet review`).
 ---@param words string[]
+---@param name? string the command, the prefix of the errors (default "diff")
 ---@return duet.review.Spec|nil spec
 ---@return string|nil err e.g. `"diff: unknown flag '--foo'"`
-function M.parse(words)
+function M.parse(words, name)
+  local cmd = name or "diff"
   local spec, refs = {}, {}
   local i = 1
   while i <= #words do
     local word = words[i]
-    local name, value = word:match("^(%-%-?[^=]+)=(.*)$")
-    name = name or word
-    if SWITCHES[name] then
+    local flag, value = word:match("^(%-%-?[^=]+)=(.*)$")
+    flag = flag or word
+    if SWITCHES[flag] then
       if value then
-        return nil, ("diff: %s takes no value"):format(name)
+        return nil, ("%s: %s takes no value"):format(cmd, flag)
       end
-      spec[SWITCHES[name]] = true
-    elseif LISTS[name] then
+      spec[SWITCHES[flag]] = true
+    elseif LISTS[flag] then
       if not value then
         local next_word = words[i + 1]
         if next_word and next_word:sub(1, 1) ~= "-" then
@@ -45,23 +47,104 @@ function M.parse(words)
         end
       end
       if not value or value == "" then
-        return nil, ("diff: %s needs a path"):format(name)
+        return nil, ("%s: %s needs a path"):format(cmd, flag)
       end
-      local key = LISTS[name]
+      local key = LISTS[flag]
       spec[key] = spec[key] or {}
       table.insert(spec[key], value)
     elseif word:sub(1, 1) == "-" then
-      return nil, ("diff: unknown flag '%s'"):format(word)
+      return nil, ("%s: unknown flag '%s'"):format(cmd, word)
     else
       refs[#refs + 1] = word
     end
     i = i + 1
   end
   if #refs > 2 then
-    return nil, ("diff: at most two refs, got %d: %s"):format(#refs, table.concat(refs, " "))
+    return nil, ("%s: at most two refs, got %d: %s"):format(cmd, #refs, table.concat(refs, " "))
   end
   spec.base, spec.against = refs[1], refs[2]
   return spec
+end
+
+---The command line that gives `spec` again (pure): `cmd`, then the refs and flags parse()
+---takes. A path is quoted after `=` only as Vim's command line needs (spaces escaped).
+---@param cmd string e.g. "Duet review"
+---@param spec duet.review.Spec
+---@return string
+function M.command(cmd, spec)
+  local words = { cmd }
+  local function add(word)
+    words[#words + 1] = (word:gsub("([%s\\])", "\\%1"))
+  end
+  if spec.base then
+    add(spec.base)
+  end
+  if spec.against then
+    add(spec.against)
+  end
+  if spec.staged then
+    add("--staged")
+  end
+  if spec.untracked then
+    add("--untracked")
+  end
+  for _, pair in ipairs({ { "files", "--only=" }, { "include", "--include=" }, { "exclude", "--exclude=" } }) do
+    for _, path in ipairs(spec[pair[1]] or {}) do
+      add(pair[2] .. path)
+    end
+  end
+  return table.concat(words, " ")
+end
+
+---A choice of the smart default: its label and the spec fields it sets.
+---@class duet.review.Choice
+---@field label string
+---@field fields duet.review.Spec
+
+---What the smart default of `:Duet review` picks: the spec fields, or choices to ask about.
+---@class duet.review.SmartDefault
+---@field fields? duet.review.Spec
+---@field ask? duet.review.Choice[]
+
+---The scope of `:Duet review` without refs or `--staged`, from the repository's state (pure):
+---on the default branch (or main, master), the uncommitted changes when there are some, else
+---the last commit; on another branch or a detached HEAD, the branch against the default one
+---(`<default>...HEAD`), and with uncommitted changes, a choice between the two (without a
+---default branch, the uncommitted changes).
+---@param state duet.review.RepoState
+---@return duet.review.SmartDefault|nil
+---@return string|nil err the last commit has no parent
+function M.smart_default(state)
+  local default = state.default or "default"
+  local branch = { base = default .. "...HEAD" }
+  -- origin/HEAD's target is named `origin/<branch>`: the local branch has its short name.
+  local default_name = state.default and state.default:gsub("^origin/", "")
+  -- At the default branch's commit (detached there, or a branch not moved on yet), the
+  -- branch against the default one is empty: as on the default branch.
+  local on_default = state.at_default
+    or state.branch ~= nil and (state.branch == default_name or state.branch == "main" or state.branch == "master")
+  if on_default then
+    if state.dirty then
+      return { fields = {} }
+    end
+    if not state.has_parent then
+      return nil, "review: HEAD has no parent commit: give a base"
+    end
+    return { fields = { base = "HEAD~1", against = "HEAD" } }
+  end
+  if state.dirty then
+    if not state.default then
+      -- No branch to compare with: the uncommitted changes are the only scope that works.
+      return { fields = {} }
+    end
+    return {
+      ask = {
+        { label = "Uncommitted changes", fields = {} },
+        { label = "Branch vs " .. default, fields = branch },
+      },
+    }
+  end
+  return { fields = branch }
 end
 
 ---Complete the word being typed: the flags that start with it.

@@ -6,7 +6,10 @@
 --- - Hooks: `--settings <file>`. Its hooks merge with the user's own hooks.
 ---   A hook `timeout` is in seconds.
 --- - System prompt: `--append-system-prompt <text>`.
---- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds.
+--- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds. A stdio server's call is also dropped
+---   after `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` ms without progress (30 min by default, capped at
+---   `MCP_TOOL_TIMEOUT`; Claude Code >= 2.1.187): duet sets it to the same value, so a review
+---   the agent waits for (request_review) is not dropped before duet's timeout.
 --- - Session variables: Claude Code sets `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`
 ---   and others in the processes it starts (https://code.claude.com/docs/en/env-vars). A
 ---   `claude` that inherits them runs as part of the outer session (see M.SESSION_ENV).
@@ -149,6 +152,7 @@ function M:launch(spec)
   if spec.tool_timeout_ms then
     -- "%d": tostring() writes a large number as e.g. "1e+15".
     env.MCP_TOOL_TIMEOUT = ("%d"):format(spec.tool_timeout_ms)
+    env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = env.MCP_TOOL_TIMEOUT
   end
 
   return {

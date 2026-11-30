@@ -1,6 +1,6 @@
 -- Unit tests of duet.broker: the tool and prompt registry, and the lifecycle of a request
 -- (submit, pending, settled, polled, cancelled, timed out, its bridge gone). Each case runs
--- in a fresh child Neovim, so its log is the case's own. The built-in tools are taken out
+-- in a fresh child Neovim, so its log is the case's own. The built-in tools and prompts are taken out
 -- first, so the broker starts empty; tests/test_broker_builtin.lua checks them.
 
 local MiniTest = require("mini.test")
@@ -17,6 +17,9 @@ local T = MiniTest.new_set({
         _G.broker = require("duet.broker")
         for _, tool in ipairs(broker.list_tools()) do
           broker.unregister_tool(tool.name)
+        end
+        for _, prompt in ipairs(broker.list_prompts()) do
+          broker.unregister_prompt(prompt.name)
         end
         _G.ran, _G.cancelled = {}, {}
         -- A tool whose handler runs `body` (code with `args` and `req`) for its return values,

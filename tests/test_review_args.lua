@@ -48,6 +48,108 @@ T["parse errors"]["%s"] = function(_, words, want)
   eq({ args.parse(words) }, { nil, want })
 end
 
+T["parse errors"]["name :Duet review's errors"] = function()
+  eq({ args.parse({ "--foo" }, "review") }, { nil, "review: unknown flag '--foo'" })
+end
+
+local BRANCH = { base = "main...HEAD" }
+local ASK = {
+  ask = {
+    { label = "Uncommitted changes", fields = {} },
+    { label = "Branch vs main", fields = BRANCH },
+  },
+}
+
+T["smart_default"] = MiniTest.new_set({
+  parametrize = {
+    { "main, dirty: the uncommitted changes", { branch = "main", default = "main", dirty = true }, { fields = {} } },
+    {
+      "main, clean: the last commit",
+      { branch = "main", default = "main", dirty = false, has_parent = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
+    {
+      "master without a default branch, clean",
+      { branch = "master", dirty = false, has_parent = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
+    {
+      "origin/HEAD's branch is the default one",
+      { branch = "trunk", default = "origin/trunk", dirty = true },
+      { fields = {} },
+    },
+    {
+      "origin/HEAD's branch, clean: the last commit",
+      { branch = "trunk", default = "origin/trunk", dirty = false, has_parent = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
+    {
+      "another branch vs origin/HEAD's",
+      { branch = "feature", default = "origin/trunk", dirty = false },
+      { fields = { base = "origin/trunk...HEAD" } },
+    },
+    { "feature, clean: the branch", { branch = "feature", default = "main", dirty = false }, { fields = BRANCH } },
+    {
+      "detached at the default branch's commit: as on it",
+      { default = "main", dirty = false, has_parent = true, at_default = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
+    { "detached, clean: the branch", { default = "main", dirty = false }, { fields = BRANCH } },
+    { "feature, dirty: ask", { branch = "feature", default = "main", dirty = true }, ASK },
+    {
+      "feature without a default branch: resolve() says why",
+      { branch = "feature", dirty = false },
+      { fields = { base = "default...HEAD" } },
+    },
+    {
+      "feature, dirty, without a default branch: the uncommitted changes, no question",
+      { branch = "feature", dirty = true },
+      { fields = {} },
+    },
+  },
+})
+
+T["smart_default"]["%s"] = function(_, state, want)
+  eq({ args.smart_default(state) }, { want })
+end
+
+T["smart_default error"] = MiniTest.new_set()
+
+T["smart_default error"]["main, clean, a root commit"] = function()
+  eq(
+    { args.smart_default({ branch = "main", default = "main", dirty = false, has_parent = false }) },
+    { nil, "review: HEAD has no parent commit: give a base" }
+  )
+end
+
+T["command"] = MiniTest.new_set({
+  parametrize = {
+    { "no refs", {}, "Duet review" },
+    { "two refs", { base = "HEAD~1", against = "HEAD" }, "Duet review HEAD~1 HEAD" },
+    {
+      "a range and switches",
+      { base = "main...HEAD", staged = true, untracked = true },
+      "Duet review main...HEAD --staged --untracked",
+    },
+    {
+      "paths, a space escaped",
+      { files = { "a b.lua" }, include = { "lua" }, exclude = { "x\\y" } },
+      "Duet review --only=a\\ b.lua --include=lua --exclude=x\\\\y",
+    },
+  },
+})
+
+T["command"]["%s"] = function(_, spec, want)
+  eq(args.command("Duet review", spec), want)
+end
+
+T["command"]["parse() of its words gives the spec back"] = function()
+  local spec = { base = "main", against = "HEAD", untracked = true, files = { "a.lua" }, exclude = { "doc" } }
+  local words = vim.split(args.command("x", spec), " ", { plain = true })
+  table.remove(words, 1)
+  eq(args.parse(words), spec)
+end
+
 T["complete"] = MiniTest.new_set({
   parametrize = {
     { "every flag", "", { "--staged", "--untracked", "--only=", "--include=", "--exclude=" } },

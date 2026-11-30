@@ -101,14 +101,17 @@ local launch_cases = {
     name = "tool timeout",
     spec = { tool_timeout_ms = 3600000 },
     argv = { "claude" },
-    env = { MCP_TOOL_TIMEOUT = "3600000" },
+    env = { MCP_TOOL_TIMEOUT = "3600000", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "3600000" },
     files = {},
   },
   {
     name = "a large tool timeout, in digits",
     spec = { tool_timeout_ms = 1e15 },
     argv = { "claude" },
-    env = { MCP_TOOL_TIMEOUT = "1000000000000000" },
+    env = {
+      MCP_TOOL_TIMEOUT = "1000000000000000",
+      CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "1000000000000000",
+    },
     files = {},
   },
   {
@@ -126,7 +129,7 @@ local launch_cases = {
       "--append-system-prompt",
       "hi",
     },
-    env = { MCP_TOOL_TIMEOUT = "1000", EXTRA = "1" },
+    env = { MCP_TOOL_TIMEOUT = "1000", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "1000", EXTRA = "1" },
     files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }), [SETTINGS_PATH] = settings_json(HOOK_CMD, 3600) },
   },
 }
@@ -174,19 +177,24 @@ T["launch()"]["session variables"] = MiniTest.new_set()
 local session_env_cases = {
   {
     name = "are all unset",
-    set = { MCP_TOOL_TIMEOUT = "1000" },
+    set = { MCP_TOOL_TIMEOUT = "1000", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "1000" },
     kept = {},
   },
   {
     name = "are kept where the user sets them in agents.claude.env",
     opts = { env = { CLAUDECODE = "1", CLAUDE_PID = "42" } },
-    set = { MCP_TOOL_TIMEOUT = "1000", CLAUDECODE = "1", CLAUDE_PID = "42" },
+    set = { MCP_TOOL_TIMEOUT = "1000", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "1000", CLAUDECODE = "1", CLAUDE_PID = "42" },
     kept = { CLAUDECODE = true, CLAUDE_PID = true },
   },
   {
     name = "leave the user's configuration variables",
     opts = { env = { CLAUDE_CONFIG_DIR = "/cfg", CLAUDE_CODE_USE_BEDROCK = "1" } },
-    set = { MCP_TOOL_TIMEOUT = "1000", CLAUDE_CONFIG_DIR = "/cfg", CLAUDE_CODE_USE_BEDROCK = "1" },
+    set = {
+      MCP_TOOL_TIMEOUT = "1000",
+      CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "1000",
+      CLAUDE_CONFIG_DIR = "/cfg",
+      CLAUDE_CODE_USE_BEDROCK = "1",
+    },
     kept = {},
   },
 }

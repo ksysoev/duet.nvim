@@ -122,7 +122,7 @@ T["call() of a function that throws fails with its error; the client stays open"
   eq(vim.startswith(err, "rpc: submit: "), true)
   eq(err:find("session_id", 1, true) ~= nil, true)
   eq(c:closed(), false)
-  eq(c:call("list_prompts"), { n = 1, [1] = {} })
+  eq(c:call("list_prompts"), { n = 1, [1] = child.lua("return require('duet.broker').list_prompts()") })
 end
 
 T["the editor exits: closed() turns true, on_close runs once, call() fails"] = function()
@@ -242,7 +242,7 @@ T["a busy editor answers after the deadline: the call fails, the late answer is 
     end),
     true
   )
-  eq(c:call("list_prompts"), { n = 1, [1] = {} })
+  eq(c:call("list_prompts"), { n = 1, [1] = child.lua("return require('duet.broker').list_prompts()") })
 end
 
 T["a submit that ends past its deadline is not answered, and its request is withdrawn"] = function()
@@ -271,7 +271,7 @@ T["a submit that ends past its deadline is not answered, and its request is with
     end),
     true
   )
-  eq(c:call("list_prompts"), { n = 1, [1] = {} })
+  eq(c:call("list_prompts"), { n = 1, [1] = child.lua("return require('duet.broker').list_prompts()") })
 end
 
 T["a value the editor cannot send back fails the call at once, not at the deadline"] = function()

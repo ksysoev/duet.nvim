@@ -33,6 +33,9 @@ return {
     diff = {
       case = "tests/e2e/test_review.lua: :Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the first file",
     },
+    review = {
+      case = "tests/e2e/test_review_session.lua: q sends the header and the annotations in revdiff format, starting the agent, and closes",
+    },
   },
 
   -- require("duet.config").schema
@@ -119,6 +122,9 @@ return {
     },
     ["review.annotation_sign"] = {
       case = "tests/e2e/test_review_annotate.lua: review.annotation_sign sets the sign",
+    },
+    ["review.header"] = {
+      case = "tests/e2e/test_review_session.lua: review.header = '' sends the annotations only",
     },
   },
 
