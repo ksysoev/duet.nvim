@@ -384,9 +384,9 @@ end
 ---@return string|nil path
 ---@return string|nil err
 local function resolve(path, root)
-  path = vim.fs.normalize(path)
+  path = vim.fs.normalize(path, { expand_env = false })
   if vim.fn.isabsolutepath(path) == 0 then
-    path = vim.fs.normalize(vim.fs.joinpath(root or require("duet.terminal").root(), path))
+    path = vim.fs.normalize(vim.fs.joinpath(root or require("duet.terminal").root(), path), { expand_env = false })
   end
   local stat = vim.uv.fs_stat(path)
   if not stat then

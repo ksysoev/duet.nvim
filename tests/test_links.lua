@@ -413,6 +413,18 @@ T["resolve()"]["reports a missing file"] = function()
   eq(err, "links: no such file 'nope.lua'")
 end
 
+T["resolve()"]["keeps $NAME as it is while NAME is set (#189)"] = function()
+  local root = h.tmp_git_repo({ ["$DUET_T189.lua"] = "literal\n", ["top.lua"] = "top\n" })
+  local saved = vim.env.DUET_T189
+  vim.env.DUET_T189 = "top"
+  local got = {
+    require("duet.links").resolve("$DUET_T189.lua", root),
+    require("duet.links").resolve(root .. "/$DUET_T189.lua", "/"),
+  }
+  vim.env.DUET_T189 = saved
+  eq(got, { root .. "/$DUET_T189.lua", root .. "/$DUET_T189.lua" })
+end
+
 -- In a terminal ------------------------------------------------------------------
 
 local child = h.new_child()

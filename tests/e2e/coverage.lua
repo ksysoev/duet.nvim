@@ -97,6 +97,9 @@ return {
     ["send.ready_timeout_ms"] = {
       case = "tests/e2e/test_send.lua: the send fails after ready_timeout_ms; the queued sends are dropped with one message",
     },
+    ["send.on_ready_timeout"] = {
+      case = "tests/e2e/test_claude.lua: delivers the sends to an agent whose screen never reads ready",
+    },
     prompts = { case = "tests/e2e/test_context.lua: adds a template that :Duet ask <name> sends" },
     ["prompts.*"] = { case = "tests/e2e/test_context.lua: false removes a default from the picker and the completion" },
     show = { reason = "a table of the show.* options, each listed here" },

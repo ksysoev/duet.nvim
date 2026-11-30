@@ -38,6 +38,7 @@ M.defaults = {
   send = {
     submit_delay_ms = 100,
     ready_timeout_ms = 10000,
+    on_ready_timeout = "fail",
   },
   links = {
     highlight = false,
@@ -198,6 +199,7 @@ M.schema = {
   send = { type = "table" },
   ["send.submit_delay_ms"] = { type = validate_count, desc = "non-negative integer" },
   ["send.ready_timeout_ms"] = { type = validate_count, desc = "non-negative integer" },
+  ["send.on_ready_timeout"] = { type = one_of({ "fail", "send" }), desc = '"fail" or "send"' },
   prompts = {
     -- `:Duet ask` takes the name as one word.
     type = function(v)
