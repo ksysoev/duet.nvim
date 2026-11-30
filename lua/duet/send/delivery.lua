@@ -53,8 +53,8 @@ end
 ---@field before? string the input box before the paste
 ---@field shown? string the input box when Enter went in
 ---@field seen boolean the paste showed in the box before Enter
----@field blind boolean the agent never read as ready, and `send.on_ready_timeout` is "send": the
----  delivery goes on without reading the screen (no waits on the box or for a dialog)
+---@field blind boolean the agent has never read as ready, and `send.on_ready_timeout` is "send":
+---  the delivery goes on without reading the screen (no waits on the box or for a dialog)
 ---@field last? duet.ScreenState the grace poll's last read
 ---@field delivered boolean the item is delivered: Enter has been written, or without submit the
 ---  whole paste
@@ -190,7 +190,9 @@ end
 ---Step: one read: ready now, or the agent is starting up or asking something (a dialog): let
 ---the user see it, and wait. After `send.ready_timeout_ms` the send fails, or with
 ---`send.on_ready_timeout = "send"` goes on blind (see Delivery.blind): for an adapter that can
----no longer read its agent's screen (e.g. after an update of the agent).
+---no longer read its agent's screen (e.g. after an update of the agent). Only while the session
+---has never read as ready: once it has, the adapter reads the screen, and an agent that is not
+---ready is asking something (a permission dialog), which Enter would answer.
 function Delivery:ready()
   local session = self.session
   local state, read_err = session:read()
@@ -204,8 +206,13 @@ function Delivery:ready()
   self:reveal()
   local opts = require("duet.config").get().send
   session:when_ready(opts.ready_timeout_ms, function(ready_err, timed_out, ready_state)
-    if ready_err and timed_out and opts.on_ready_timeout == "send" then
-      require("duet.log").warn("session %s: %s: sending anyway (send.on_ready_timeout)", session.id, ready_err)
+    if ready_err and timed_out and opts.on_ready_timeout == "send" and not select(2, session:state()).was_ready then
+      require("duet.log").warn(
+        "session %s: never ready for input after %d ms (%s): sending anyway (send.on_ready_timeout)",
+        session.id,
+        opts.ready_timeout_ms,
+        session.last_reason or "no reason given"
+      )
       self.blind = true
       self:go("paste", { ready = true })
       return

@@ -505,14 +505,49 @@ blind["delivers the sends to an agent whose screen never reads ready"] = functio
   eq(e.notes(child), {})
 end
 
-blind["a send that starts the agent waits for it, then is delivered"] = function()
-  local child = blind_child
+-- Long enough for the fake to show its box, which takes it well under a second.
+local START_TIMEOUT_MS = h.timeout(4000)
+local starts_blind, starts_blind_child = e.new_set({
+  claude = true,
+  config = { send = { on_ready_timeout = "send", ready_timeout_ms = START_TIMEOUT_MS } },
+})
+T["send.on_ready_timeout send, agent not running"] = starts_blind
+
+starts_blind["a send that starts the agent waits ready_timeout_ms, then is delivered"] = function()
+  local child = starts_blind_child
   break_screen_reading(child)
   e.cmd(child, "Duet send hello")
-  eq(e.wait_for_prompts(child, 1, e.TIMEOUT + BLIND_TIMEOUT_MS), { "hello" })
+  e.wait_for_event(child, "ready")
+  eq(e.wait_for_prompts(child, 1, e.TIMEOUT + START_TIMEOUT_MS), { "hello" })
   eq(count(child, "input before ready"), 0)
   eq(e.record(child), sent("hello"))
   eq(e.notes(child), {})
+end
+
+local asks_blind, asks_blind_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_ASK = "run it" },
+  config = { send = { on_ready_timeout = "send", ready_timeout_ms = BLIND_TIMEOUT_MS } },
+})
+T["send.on_ready_timeout send, a question"] = asks_blind
+
+asks_blind["once the agent has read as ready, a send held by a dialog fails"] = function()
+  local child = asks_blind_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send run it")
+  eq(e.wait_for_prompts(child, 1), { "run it" })
+  e.wait_for_terminal(child, " ❯ 1. Yes")
+  e.cmd(child, "Duet send next")
+  eq(
+    h.wait(function()
+      return #errors(child) > 0
+    end, e.TIMEOUT + BLIND_TIMEOUT_MS),
+    true
+  )
+  eq(errors(child)[1].msg:find("claude is not ready for input", 1, true) ~= nil, true)
+  -- The dialog got nothing: Enter would have answered it.
+  eq(e.record(child), sent("run it"))
+  eq(count(child, "dialog closed"), 0)
 end
 
 local strict, strict_child = e.new_set({ claude = true, config = { send = { ready_timeout_ms = BLIND_TIMEOUT_MS } } })

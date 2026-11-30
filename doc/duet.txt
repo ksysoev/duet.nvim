@@ -381,16 +381,21 @@ send ~
         |duet-config-send-ready_timeout_ms|:
         `"fail"`  The send fails, and the sends queued after it are
                   dropped.
-        `"send"`  The text is pasted and submitted anyway, as for an agent
+        `"send"`  While the agent's session has never read as ready, the
+                  text is pasted and submitted anyway, as for an agent
                   whose screen duet can't read: duet doesn't wait for the
                   paste to show in the input box, or for <Enter> to be
-                  taken in, and can't tell a dialog from the input. A way
-                  out when an update of the agent breaks its adapter's
-                  reading of the screen, so the agent never seems ready
-                  (see |duet-send-troubleshooting|). If the agent really
-                  is asking something, the text goes into the dialog and
-                  <Enter> answers it. Every send still waits the whole
-                  `ready_timeout_ms` first: lower it with this.
+                  taken in. A way out when an update of the agent breaks
+                  its adapter's reading of the screen, so the agent never
+                  seems ready (see |duet-send-troubleshooting|). Once the
+                  session has read as ready, the adapter works, and a
+                  send that times out fails as with `"fail"`: the agent
+                  is asking something. Before that, duet can't tell a
+                  dialog from the input: a dialog shown at start (such
+                  as Claude Code's folder trust) gets the text, and
+                  <Enter> answers it (Claude Code's trust dialog then
+                  picks "No, exit", and the agent exits). Every send
+                  still waits the whole `ready_timeout_ms` first.
 
                                                          *duet-config-prompts*
 prompts ~
@@ -1297,11 +1302,12 @@ it, with the agent's version. Until the adapter is fixed, either:
 
 - Send without waiting for the agent to read as ready: >lua
     require("duet").setup({
-      send = { on_ready_timeout = "send", ready_timeout_ms = 2000 },
+      send = { on_ready_timeout = "send", ready_timeout_ms = 5000 },
     })
 <  Each send waits `ready_timeout_ms`, then pastes and submits the text
   (see |duet-config-send-on_ready_timeout|). Keep the timeout long enough
-  for the agent to start, or open it with |:Duet| before you send.
+  for the agent to start, or open it with |:Duet| and answer what it asks
+  at start before you send.
 
 - Or replace the adapter's `read_screen` (|duet-agents-adapter|) with one
   that fits the new screen: register the adapter again, over the
