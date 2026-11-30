@@ -232,6 +232,8 @@ T["input"]["saves with"] = MiniTest.new_set({
     { "<C-s> in Insert mode", { "two", "<CR>", "lines", "<C-s>" } },
     { "<C-s> in Normal mode", { "two", "<CR>", "lines", "<Esc>", "<C-s>" } },
     { ":w", { "two", "<CR>", "lines", "<Esc>", ":w<CR>" } },
+    { ":wq", { "two", "<CR>", "lines", "<Esc>", ":wq<CR>" } },
+    { ":x", { "two", "<CR>", "lines", "<Esc>", ":x<CR>" } },
     { "trailing blank lines dropped", { "two", "<CR>", "lines", "<CR>", "<CR>", "<C-s>" } },
   },
 })
@@ -487,7 +489,7 @@ local function marks(window)
   return child.lua(
     [[
     local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows()[...])
-    local ns = vim.api.nvim_get_namespaces()["duet.review.annotate"]
+    local ns = _G.v.annotator.ns
     local out = {}
     for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
       local d = m[4]
@@ -518,12 +520,12 @@ T["render"]["a sign and the text below, '-' in the old window only, the others i
   annotate("new", 3, { "A" }, "whole")
   eq(marks("old"), {
     { row = 1, sign = "AN", text = vim.NIL, above = false },
-    { row = 1, sign = vim.NIL, text = { "  » old b" }, above = false },
+    { row = 1, sign = vim.NIL, text = { "  AN old b" }, above = false },
   })
   eq(marks("new"), {
-    { row = 0, sign = "AN", text = { "  » whole" }, above = true },
+    { row = 0, sign = "AN", text = { "  AN whole" }, above = true },
     { row = 5, sign = "AN", text = vim.NIL, above = false },
-    { row = 5, sign = vim.NIL, text = { "  » new f", "    second line" }, above = false },
+    { row = 5, sign = vim.NIL, text = { "  AN new f", "     second line" }, above = false },
   })
   eq(child.lua("return vim.api.nvim_get_hl(0, { name = 'DuetAnnotation' }).link"), "DiagnosticInfo")
 end
@@ -625,6 +627,87 @@ T["real buffer"]["edits move the annotations, and the store gets their new lines
   child.type_keys("o", "inside", "<Esc>")
   eq(child.lua("return _G.list()[2]"), { "work.lua", "+", 5, 7, "z and w" })
   eq(marks("new")[1].row, 3)
+end
+
+T["real buffer"]["an annotation past the end of the file is drawn on the last line and keeps its place"] = function()
+  open({}, "work.lua")
+  child.lua([[
+    _G.v.store:add({ file = "work.lua", side = "+", start_line = 10, text = "far" })
+    _G.v.annotator:render()
+  ]])
+  eq(marks("new")[1].row, 3)
+  child.lua("_G.at('new', 1)")
+  child.type_keys("O", "top", "<Esc>")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 10, false, "far" } })
+end
+
+T["real buffer"]["deleting the lines of an annotation keeps its place; undo brings them back"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 2, { ",a" }, "on Y")
+  annotate("new", 4, { ",a" }, "on w")
+  child.lua("_G.at('new', 2)")
+  child.type_keys("dd")
+  -- The one below moved up; the one deleted did not move onto the next line.
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 3, false, "on w" } })
+  child.type_keys("u")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 4, false, "on w" } })
+end
+
+T["real buffer"]["reloading the file from disk does not move the annotations"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 3, { ",a" }, "on z")
+  child.lua([[
+    vim.fn.writefile({ "x" }, "work.lua")
+    vim.cmd("checktime")
+    vim.cmd("edit!")
+    vim.cmd.doautocmd("TextChanged")
+  ]])
+  eq(child.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "x" })
+  eq(child.lua("return _G.list()"), { { "work.lua", " ", 3, false, "on z" } })
+end
+
+T["real buffer"]["two reviews of one buffer keep each other's marks"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 2, { ",a" }, "first review")
+  child.lua("_G.first = _G.v")
+  -- Another review (another store) of the same worktree file, in another tab.
+  open({ untracked = true }, "work.lua")
+  child.lua("_G.v.annotator:render()")
+  eq(
+    child.lua([[
+      local buf = vim.api.nvim_win_get_buf(_G.first.renderer:windows().new)
+      return #vim.api.nvim_buf_get_extmarks(buf, _G.first.annotator.ns, 0, -1, {})
+    ]]),
+    2
+  )
+end
+
+T["real buffer"]["leaving the input for another window cancels it, and keeps Insert mode there"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  child.lua("_G.at('new', 2)")
+  child.type_keys(",a", "draft", "<C-o>", "<C-w>p")
+  child.lua(
+    "_G.wait(function() return #vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative ~= '' end, vim.api.nvim_list_wins()) == 0 end)"
+  )
+  eq(child.lua("return { _G.focus(), vim.api.nvim_get_mode().mode }"), { "new", "i" })
+  eq(child.lua("return _G.list()"), {})
+end
+
+T["render"]["the text wraps again when the window is resized"] = function()
+  open(RANGE, "mod.lua")
+  annotate("new", 2, { "a" }, ("word "):rep(30))
+  -- 80 columns: the new window is 29 wide, the text 23.
+  eq(#marks("new")[2].text, 8)
+  child.o.columns = 200
+  h.wait(function()
+    return #marks("new")[2].text < 8
+  end)
+  -- 200 columns: 79 wide, the text 73.
+  eq(#marks("new")[2].text, 3)
 end
 
 T["real buffer"]["outside the review's tab, <LocalLeader>a is what it was"] = function()

@@ -280,7 +280,7 @@ T["the text of an annotation shows below its line in its side's window only"] = 
       local out = {}
       for _, kind in ipairs({ "old", "new" }) do
         local buf = vim.api.nvim_win_get_buf(wins[kind])
-        local ns = vim.api.nvim_get_namespaces()["duet.review.annotate"]
+        local ns = require("duet.review.ui").current().annotator.ns
         out[kind] = {}
         for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           if m[4].sign_text then
@@ -299,10 +299,12 @@ T["review.annotation_sign sets the sign"] = function()
   open("HEAD~1 HEAD", "mod.lua")
   e.type(child, "2G", "a")
   save("x")
-  -- The sign column of the new window, on line 2.
-  local cell = on_screen("!!")
-  eq(#cell, 1)
-  eq(window_at(cell[1]), "new")
+  -- In the sign column of the new window, on line 2, and before the text below it.
+  local cells = on_screen("!!")
+  eq(#cells, 2)
+  eq({ window_at(cells[1]), window_at(cells[2]) }, { "new", "new" })
+  eq(cells[2][1], cells[1][1] + 1)
+  eq(#on_screen("!! x"), 1)
 end
 
 -- Criterion 3 ------------------------------------------------------------------------

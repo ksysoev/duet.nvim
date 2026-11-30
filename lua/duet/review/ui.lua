@@ -1095,7 +1095,8 @@ function View:teardown()
     self.annotator:detach()
   end
   if self.store then
-    -- So a review opened again reads them from the file.
+    -- Saved now, not after the debounce: the store stays open (another view may hold it,
+    -- and a review opened again gets it), but its file is up to date once the review closes.
     local flushed, flush_err = self.store:flush()
     if not flushed then
       require("duet.log").warn("%s", flush_err)

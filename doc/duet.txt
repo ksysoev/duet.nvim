@@ -1973,11 +1973,16 @@ cursor's window; on the first line, without one there, on the file's. `d`
 asks first when the text has more than one line.
 
 Each annotation of the file shown has a sign on its lines
-(|duet-config-review-annotation_sign|) and its text in virtual lines below
-its last line: `-` in the old window, the others in the new one. A file's
-annotation shows above the first line of the new window. When you edit the
-file's own buffer, the annotations move with their lines, and their new lines
-are saved. The panel counts each file's annotations.
+(|duet-config-review-annotation_sign|) and its text, after the sign, in
+virtual lines below its last line: `-` in the old window, the others in the
+new one. A file's annotation shows above the first line of the new window.
+When you edit the file's own buffer, the annotations move with their lines,
+and their new lines are saved; an annotation whose lines you delete keeps its
+place (undo brings its lines back), and one past the end of the file is shown
+on the last line and keeps its place. Annotations follow edits of a file only
+while the review shows that file: edits made while another file is shown, or
+the review is closed, do not move them. The panel counts each file's
+annotations.
 
 `]a` and `[a` go through the annotations in the order of the files in the
 panel (in a file: the file's first, then by line), opening another file when

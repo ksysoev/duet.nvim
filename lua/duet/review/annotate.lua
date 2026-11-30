@@ -22,7 +22,6 @@ local M = {}
 ---@field hunk_end? fun(side: duet.Side, line: integer): integer|nil the last line of the change hunk `line` of `side` is in
 ---@field changed? fun() called after each change of the annotations, e.g. to draw the counts
 
-local ns = vim.api.nvim_create_namespace("duet.review.annotate")
 local INPUT_NAME = "duet://review/annotation"
 local HL = "DuetAnnotation"
 -- revdiff's `(?i)\bhunk\b`, on the lowered text.
@@ -113,8 +112,9 @@ end
 ---@class duet.review.Annotator
 ---@field store duet.Store
 ---@field target duet.review.AnnotateTarget
+---@field ns integer the extmark namespace of its marks, its own: two reviews may show one buffer
 ---@field private group integer
----@field private marks table<integer, table<integer, integer>> by buffer: anchor extmark -> annotation id
+---@field private marks table<integer, table<integer, { id: integer, clamped: boolean }>> by buffer: anchor extmark -> its annotation
 ---@field private input? { win: integer, buf: integer, finish: fun(save: boolean, focus: boolean) }
 ---@field private last? { id: integer, file: string, win: integer, row: integer } where show() went last
 local Annotator = {}
@@ -130,6 +130,7 @@ function Annotator.new(store, target)
   return setmetatable({
     store = store,
     target = target,
+    ns = vim.api.nvim_create_namespace("duet.review.annotate." .. count),
     group = vim.api.nvim_create_augroup("duet.review.annotate." .. count, { clear = true }),
     marks = {},
   }, Annotator)
@@ -241,21 +242,29 @@ function Annotator:open_input(text, title, on_save)
   vim.wo[win][0].wrap = true
 
   local done = false
-  local function finish(save, focus)
+  ---@param save boolean
+  ---@param focus boolean go back to the window the input came from
+  ---@param got? string[] the text, when the buffer may be gone (`:wq`)
+  local function finish(save, focus, got)
     if done then
       return
     end
     done = true
     self.input = nil
-    local got = vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_lines(buf, 0, -1, false) or {}
+    got = got or (vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_get_lines(buf, 0, -1, false)) or {}
     pcall(vim.api.nvim_clear_autocmds, { group = self.group, buffer = buf })
+    -- Insert mode ends only when the float has it: leaving the float for another window
+    -- (which cancels) keeps the mode the user has there.
+    local current = vim.api.nvim_get_current_win() == win
     if vim.api.nvim_win_is_valid(win) then
       pcall(vim.api.nvim_win_close, win, true)
     end
     if focus and vim.api.nvim_win_is_valid(from) then
       vim.api.nvim_set_current_win(from)
     end
-    vim.cmd.stopinsert()
+    if current then
+      vim.cmd.stopinsert()
+    end
     if not save then
       return
     end
@@ -283,9 +292,11 @@ function Annotator:open_input(text, title, on_save)
     desc = "duet: save the annotation",
     callback = function()
       vim.bo[buf].modified = false
-      -- Closing the window from the autocommand of :w fails: on the next turn.
+      -- Closing the window from the autocommand of :w fails: on the next turn, with the text
+      -- read now, as `:wq` wipes the buffer before then.
+      local got = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
       vim.schedule(function()
-        finish(true, true)
+        finish(true, true, got)
       end)
     end,
   })
@@ -526,10 +537,13 @@ end
 ---@param buf integer
 function Annotator:sync(buf)
   local pending = {}
-  for mark, id in pairs(self.marks[buf] or {}) do
-    local pos = vim.api.nvim_buf_get_extmark_by_id(buf, ns, mark, { details = true })
+  for mark, anchor in pairs(self.marks[buf] or {}) do
+    local id = anchor.id
+    local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, mark, { details = true })
     local a = self.store:get(id)
-    if a and pos[1] then
+    -- A clamped one was drawn on another line than its own, and the lines of a deleted one
+    -- are gone (undo brings them back): both keep their place.
+    if a and pos[1] and not anchor.clamped and not pos[3].invalid then
       local start = pos[1] + 1
       local stop = math.max(start, (pos[3].end_row or pos[1]) + 1)
       if start ~= a.start_line or stop ~= (a.end_line or a.start_line) then
@@ -567,7 +581,7 @@ end
 function Annotator:clear()
   for buf in pairs(self.marks) do
     if vim.api.nvim_buf_is_valid(buf) then
-      vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+      vim.api.nvim_buf_clear_namespace(buf, self.ns, 0, -1)
     end
   end
   self.marks = {}
@@ -595,6 +609,9 @@ function Annotator:render()
   end
   local old, new = valid(wins.old), valid(wins.new)
   local sign = require("duet.config").get().review.annotation_sign
+  -- The text starts with the sign, under the line's text; the lines after it, under that.
+  local first = "  " .. sign .. " "
+  local indent = (" "):rep(vim.fn.strdisplaywidth(first))
   for _, a in ipairs(self.store:list(file)) do
     local win
     if a.file_level then
@@ -607,13 +624,14 @@ function Annotator:render()
       local last = vim.api.nvim_buf_line_count(buf) - 1
       local virt = {}
       local text = vim.split(a.text, "\n", { plain = true })
-      local wrapped = M.wrap(table.concat(text, "\n"), math.max(20, vim.api.nvim_win_get_width(win) - 6))
+      local width = vim.api.nvim_win_get_width(win) - 2 - #indent
+      local wrapped = M.wrap(table.concat(text, "\n"), math.max(20, width))
       for i, piece in ipairs(wrapped) do
-        virt[i] = { { (i == 1 and "  » " or "    ") .. piece, HL } }
+        virt[i] = { { (i == 1 and first or indent) .. piece, HL } }
       end
       self.marks[buf] = self.marks[buf] or {}
       if a.file_level then
-        vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, {
+        vim.api.nvim_buf_set_extmark(buf, self.ns, 0, 0, {
           sign_text = sign,
           sign_hl_group = HL,
           virt_lines = virt,
@@ -628,17 +646,22 @@ function Annotator:render()
           end
         end)
       else
+        local stop = (a.end_line or a.start_line) - 1
         local row = math.min(a.start_line - 1, last)
-        local end_row = math.max(row, math.min((a.end_line or a.start_line) - 1, last))
-        local anchor = vim.api.nvim_buf_set_extmark(buf, ns, row, 0, {
+        local end_row = math.max(row, math.min(stop, last))
+        -- The anchor spans its lines, to the end of the last one: deleting them all
+        -- invalidates it (hidden until undo, see sync()).
+        local end_line = vim.api.nvim_buf_get_lines(buf, end_row, end_row + 1, false)[1] or ""
+        local anchor = vim.api.nvim_buf_set_extmark(buf, self.ns, row, 0, {
           end_row = end_row,
-          end_col = 0,
-          end_right_gravity = true,
+          end_col = #end_line,
+          end_right_gravity = false,
+          invalidate = true,
           sign_text = sign,
           sign_hl_group = HL,
         })
-        vim.api.nvim_buf_set_extmark(buf, ns, end_row, 0, { virt_lines = virt })
-        self.marks[buf][anchor] = a.id
+        vim.api.nvim_buf_set_extmark(buf, self.ns, end_row, 0, { virt_lines = virt, invalidate = true })
+        self.marks[buf][anchor] = { id = a.id, clamped = row ~= a.start_line - 1 or end_row ~= stop }
       end
     end
   end
@@ -654,6 +677,17 @@ function Annotator:render()
       })
     end
   end
+  vim.api.nvim_create_autocmd("WinResized", {
+    group = self.group,
+    desc = "duet: wrap the annotations again for the windows' new width",
+    callback = function()
+      for _, win in ipairs(vim.v.event.windows or {}) do
+        if win == old or win == new then
+          return self:render()
+        end
+      end
+    end,
+  })
 end
 
 ---Clear the annotations drawn, close the input and drop the autocommands.
