@@ -89,7 +89,11 @@ Defaults: >lua
         },
       },
       watch = { enabled = true, debounce_ms = 100, autoread = true },
-      send = { submit_delay_ms = 100, ready_timeout_ms = 10000 },
+      send = {
+        submit_delay_ms = 100,
+        ready_timeout_ms = 10000,
+        on_ready_timeout = "fail",
+      },
       prompts = {
         explain = "Explain {this}",
         fix = "Fix {diagnostics}",
@@ -368,7 +372,36 @@ send ~
         `integer` (default: `10000`)
         How long, in milliseconds, a send waits for the agent to be ready
         for input: started, with its input prompt on screen rather than a
-        dialog. After that the send fails. See |duet-send|.
+        dialog. After that the send fails, or goes on (see
+        |duet-config-send-on_ready_timeout|). See |duet-send|.
+                                           *duet-config-send-on_ready_timeout*
+    on_ready_timeout ~
+        `"fail"|"send"` (default: `"fail"`)
+        What a send does when the agent is still not ready after
+        |duet-config-send-ready_timeout_ms|:
+        `"fail"`  The send fails, and the sends queued after it are
+                  dropped.
+        `"send"`  While the agent's session has never read as ready, the
+                  text is pasted and submitted anyway, as for an agent
+                  whose screen duet can't read: duet doesn't wait for the
+                  paste to show in the input box, or for <Enter> to be
+                  taken in. A way out when an update of the agent breaks
+                  its adapter's reading of the screen, so the agent never
+                  seems ready (see |duet-send-troubleshooting|). Once the
+                  session has read as ready, the adapter works, and a
+                  send that times out fails as with `"fail"`: the agent
+                  is asking something. Before that, duet can't tell a
+                  dialog from the input: a dialog the agent shows when
+                  the send goes in gets the text, and <Enter> answers
+                  it. That may be a permission question (<Enter> picks
+                  its selected answer, often "Yes") or Claude Code's
+                  folder trust at start (it picks "No, exit", and the
+                  agent exits). Watch the agent's terminal while you
+                  use it. Every send still waits the whole
+                  `ready_timeout_ms` first, and the first one that goes
+                  on this way shows a warning. It covers an adapter
+                  that reads the agent as not ready, not one whose
+                  `read_screen` fails: such a send fails at once.
 
                                                          *duet-config-prompts*
 prompts ~
@@ -1265,6 +1298,38 @@ then send again if the send timed out. If the agent exited while its
 terminal was hidden, duet shows that terminal instead of restarting the
 agent, so its last output isn't lost; send again to restart it.
 
+Troubleshooting                                    *duet-send-troubleshooting*
+
+If every send fails with "not ready for input after N ms" while the agent
+shows its input prompt, the adapter can't read the agent's screen: an
+update of the agent may have changed how it draws it. The log
+(|duet-log|, at `"debug"` level) has the reason the adapter gave. Report
+it, with the agent's version. Until the adapter is fixed, either:
+
+- Send without waiting for the agent to read as ready: >lua
+    require("duet").setup({
+      send = { on_ready_timeout = "send", ready_timeout_ms = 5000 },
+    })
+<  Each send waits `ready_timeout_ms`, then pastes and submits the text
+  (see |duet-config-send-on_ready_timeout|). Keep the timeout long enough
+  for the agent to start, or open it with |:Duet| and answer what it asks
+  at start before you send.
+
+- Or replace the adapter's `read_screen` (|duet-agents-adapter|) with one
+  that fits the new screen: register the adapter again, over the
+  built-in one, before you start the agent: >lua
+    local claude = require("duet.agents.claude")
+    require("duet.agents").register(vim.tbl_extend("force", claude, {
+      read_screen = function(self, lines)
+        local state = claude.read_screen(self, lines)
+        -- Fix up `state` here, e.g. take the agent as ready when its
+        -- input box is on screen.
+        return state
+      end,
+    }))
+<  Sessions started after it use it; restart running ones with
+  |:Duet-restart|.
+
 ==============================================================================
 11. CONTEXT AND PROMPTS                                         *duet-context*
 
@@ -1827,8 +1892,13 @@ the broker's tools and prompts over the editor's socket. Its environment:
                     request's `session_id`).
   `DUET_LOG_LEVEL`  the log level (|duet-log|); the bridge logs to the same
                     file as the editor, tagged `bridge:<pid>`.
-Without `NVIM` or `DUET_SESSION`, or when it cannot connect, it says why on
-stderr and exits 1. Its stdout carries the protocol only.
+  `DUET_RPC_TIMEOUT_MS`  how long the editor gets to answer each call of the
+                    bridge, in ms (default 5000; 4 times as long to
+                    connect). duet does not set it: it is for tests and
+                    debugging.
+Without `NVIM` or `DUET_SESSION`, or when it cannot connect (or the editor
+does not answer in time), it says why on stderr and exits 1. Its stdout
+carries the protocol only.
 
 A tool call is submitted to the broker (|duet.broker.submit()|) and polled
 until it is settled, first after 25 ms and then less often, up to every
@@ -1841,8 +1911,12 @@ message; an unknown tool as a JSON-RPC error.
 When the agent closes the bridge's stdin, the bridge exits 0, and the broker
 cancels its pending requests ("bridge gone"). When the editor goes away
 (checked every 200 ms), each call in flight gets the error result "duet: the
-editor is gone", and the bridge exits 1. While the editor is busy, e.g. at a
-prompt, the bridge waits for it.
+editor is gone", and the bridge exits 1. When the editor does not answer a
+call of the bridge in time (`DUET_RPC_TIMEOUT_MS`), e.g. it is stopped or
+stuck in a long blocking command, the tool call gets the error result "duet:
+the editor is not responding" instead of hanging; a pending request whose
+poll timed out is withdrawn once the editor answers again. The bridge goes on
+serving later calls.
 
 ==============================================================================
 15. REVIEW                                                       *duet-review*
