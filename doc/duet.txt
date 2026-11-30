@@ -1369,7 +1369,8 @@ References duet recognizes ~
     `a.lua-12-text`                 their context lines (`-C`)
     `File "a.py", line 10`          Python tracebacks
     `file:///abs/a.lua#L3`          file URIs
-Paths may be relative, absolute or start with `~`. They can be surrounded
+Paths may be relative, absolute or start with `~`. A `$NAME` in a path is
+part of the name, not expanded from the environment. They can be surrounded
 by brackets, quotes or punctuation, as in `Read(a.lua)`, `(see a.lua:3).`
 or compiler output (`./a.go:12:3: …`). Without a line number, a word
 counts only if it has a `/` or an extension, starts with `@`, or is in

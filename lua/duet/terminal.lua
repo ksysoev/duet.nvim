@@ -98,7 +98,7 @@ end
 ---@return string
 function M.root(cwd)
   cwd = cwd or vim.fn.getcwd()
-  return require("duet.util").git_root(cwd) or vim.fs.normalize(vim.fs.abspath(cwd))
+  return require("duet.util").git_root(cwd) or vim.fs.normalize(vim.fs.abspath(cwd), { expand_env = false })
 end
 
 -- Sizes of the terminal's windows live in duet.terminal.size, and their layout state in

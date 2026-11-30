@@ -33,8 +33,18 @@ function M.git_root(path)
       path = vim.uv.cwd() or "."
     end
   end
-  path = vim.fs.normalize(vim.fs.abspath(path), { expand_env = false })
-  return vim.fs.root(path, ".git")
+  -- Not vim.fs.root(), whose result expands $NAME in the path (#189).
+  local dir = vim.fs.normalize(vim.fs.abspath(path), { expand_env = false })
+  while true do
+    if vim.uv.fs_stat(dir .. (dir:sub(-1) == "/" and "" or "/") .. ".git") then
+      return dir
+    end
+    local parent = vim.fs.dirname(dir)
+    if parent == nil or parent == dir then
+      return nil
+    end
+    dir = parent
+  end
 end
 
 ---Make `path` relative to `root`.
@@ -49,7 +59,7 @@ function M.relpath(path, root)
   if abs == base then
     return ".", true
   end
-  local prefix = base == "/" and base or base .. "/"
+  local prefix = base:sub(-1) == "/" and base or base .. "/"
   if not vim.startswith(abs, prefix) then
     return abs, false
   end
