@@ -205,9 +205,9 @@ function M.call(args, req)
     return nil, err
   end
   local session, root = session_root(req)
-  local path = vim.fs.normalize(opts.path)
+  local path = vim.fs.normalize(opts.path, { expand_env = false })
   if vim.fn.isabsolutepath(path) == 0 then
-    path = vim.fs.normalize(vim.fs.joinpath(root, path))
+    path = vim.fs.normalize(vim.fs.joinpath(root, path), { expand_env = false })
   end
   local stat = vim.uv.fs_stat(path)
   if not stat then

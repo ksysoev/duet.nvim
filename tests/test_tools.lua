@@ -142,6 +142,23 @@ T["open_file"]["an absolute path, in the project or outside it"] = function()
   eq(got.outside, { state = "done", result = "opened " .. got.path .. ":2 (outside the project)" })
 end
 
+T["open_file"]["a file named $NAME while NAME is set, relative or absolute (#189)"] = function()
+  edit_then_open()
+  local got = child.lua([[
+    -- Expanded, the name would be a.lua, which exists.
+    vim.fn.writefile({ "literal" }, _G.project .. "/$DUET_T189.lua")
+    vim.env.DUET_T189 = "a"
+    local function opened(path)
+      local poll = _G.call("open_file", { path = path, line = 1 })
+      local win = _G.win_of("$DUET_T189.lua")
+      return { poll = poll, lines = win and vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false) }
+    end
+    return { relative = opened("$DUET_T189.lua"), absolute = opened(_G.project .. "/$DUET_T189.lua") }
+  ]])
+  local want = { poll = { state = "done", result = "opened $DUET_T189.lua:1" }, lines = { "literal" } }
+  eq(got, { relative = want, absolute = want })
+end
+
 T["open_file"]["errors"] = MiniTest.new_set({
   parametrize = {
     { "no path", {}, "open_file: path must be a non-empty string" },
