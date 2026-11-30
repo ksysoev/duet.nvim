@@ -98,7 +98,8 @@
 --   FAKE_AGENT_PASTE_DELAY_MS=<n>     see above (default 0)
 --   FAKE_AGENT_COMMAND_DELAY_MS=<n>   see above (default 0)
 -- In this mode the arguments `--name <name>` (as Claude Code's) label the box's top rule with
--- the name at its right end, `…─── <name> ─`.
+-- the name at its right end, `…─── <name> ─` (cut with `…` when too long; see
+-- claude_screen.lua's named_rule).
 --
 -- stdout belongs to the terminal: diagnostics go to stderr.
 

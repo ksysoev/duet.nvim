@@ -18,7 +18,8 @@ local NO_BOX = "no input box on screen: "
 ---@class duet.claude.Line
 ---@field kind duet.claude.Kind
 ---@field indent integer leading spaces (ASCII " ") count
----@field width? integer rule: its width in characters (see parse_rule)
+---@field width? integer rule: its width in characters, the lower end with a text label (see parse_rule)
+---@field max_width? integer rule with a text label: the upper end of its width (see parse_rule)
 ---@field label? "up"|"down"|"text" rule: its scroll label, else "text" for a text label (see parse_rule)
 ---@field command? boolean prompt: it holds a slash command
 ---@field menu? boolean choice: the slash-command menu's selected entry
@@ -50,67 +51,98 @@ end
 -- Stands for a "─" while a rule is split into its runs of dashes and the labels between them.
 local DASH = "\1"
 
+local ARROWS = { ["↑"] = "up", ["↓"] = "down" }
+
+---The scroll label `↑ N more` or `↓ N more`: "up" or "down", else nil.
+---@param label string
+---@return "up"|"down"|nil
+local function scroll_of(label)
+  local arrow = label:match("^(%S+) %d+ more$")
+  return arrow and ARROWS[arrow]
+end
+
 ---Parse a horizontal rule: a line made only of "─" (then optional spaces), or one with
----labels between runs of "─", each label with one space on either side:
---- - a scroll label, `─── ↑ 38 more ───…` or `─── ↓ 38 more ───…`, which Claude Code draws
----   when the input has more lines than its box shows;
---- - a text label on the top rule: `─── History 1/1 ───…` while Up recalls a prompt, or the
----   session's name at the right end, `…─── demo-session ─` (`--name`, or the outer
----   session's name when Claude Code runs inside another one), after a scroll label if
----   there is one (`─── ↑ 26 more ───…─── demo-session ─`).
----Returns the rule's width and its label: nil for a plain rule, "up" for `↑` (lines hidden
----above), "down" for `↓` (lines hidden below), else "text". The width is 0 if `line` is
----not a rule: a label that starts with `↑` or `↓` but is not `↑ N more` / `↓ N more`, more
----than one label of a kind, or a text label with `↓` (only a top rule has text). The
----width counts "─", the arrows and the scroll labels in characters, not display columns
----(with 'ambiwidth' "double", "─", "↑" and "↓" take two columns each, so a labelled rule
----would not match a plain rule as wide), and a text label in display columns, as Claude
----Code pads the rule by them (a name of wide characters leaves fewer "─").
+---one or two labels between runs of "─", each with one space on either side. Claude Code
+---draws these labels (tests/captures/claude/real-2.1.332-*label*.screen):
+--- - a scroll label in the first place, `─── ↑ 38 more ───…` or `─── ↓ 38 more ───…`, when
+---   the input has more lines than its box shows;
+--- - a text label on the top rule: `History 1/1` after exactly three "─" while Up recalls
+---   a prompt (`─── History 1/1 ───…`), or the session's name (`--name`, or the outer
+---   session's name when Claude Code runs inside another one) last, before exactly one
+---   "─": `…─── demo-session ─`, after a scroll label if there is one
+---   (`─── ↑ 26 more ───…─── demo-session ─`). A name too long for the rule is cut with
+---   `…` and loses the "─" before it: the line then starts with its space
+---   (` a-very-long-n… ─`), or the name follows the scroll label after two spaces
+---   (`─── ↑ 26 more  a-very-long-n… ─`).
+---A label that starts with `↑` or `↓` but is not `↑ N more` / `↓ N more` is a text label.
+---Anything else (a label elsewhere, such as a dialog's title `──── Title ────…`, two text
+---labels, a text label with `↓`, which only a closing rule has) is not a rule.
+---
+---Returns the rule's width, as a range, and its label: nil for a plain rule, "up" for `↑`
+---(lines hidden above), "down" for `↓` (lines hidden below), else "text". The width is 0
+---if `line` is not a rule. "─", the arrows and the scroll labels count in characters, not
+---display columns: with 'ambiwidth' "double", "─", "↑" and "↓" take two columns each, so
+---a labelled rule would not match a plain rule as wide. Claude Code pads a rule with a
+---text label by its own count of the label's cells, which takes a wide character (CJK) as
+---two and an ambiguous one (`…`, Cyrillic) as one: the label counts in characters for the
+---lower end and in display columns for the upper end, so Claude Code's count lies in the
+---range with either 'ambiwidth'.
 ---@param line string
----@return integer width
+---@return integer width the lower end
+---@return integer|nil max_width the upper end, for a rule with a text label
 ---@return "up"|"down"|"text"|nil label
 local function parse_rule(line)
   local body = line:gsub("%s+$", "")
   if only_dashes(body) then
     local _, width = body:gsub("─", "")
-    return width, nil
+    return width, nil, nil
   end
   if body:find(DASH, 1, true) then
-    return 0, nil
+    return 0, nil, nil
   end
   local runs = body:gsub("─", DASH)
-  if not runs:match("^" .. DASH) or not runs:match(DASH .. "$") then
-    return 0, nil
+  local lead = #runs:match("^" .. DASH .. "*")
+  local gaps = {}
+  local rebuilt = runs:sub(1, lead)
+  for gap, dashes in runs:sub(lead + 1):gmatch("([^" .. DASH .. "]+)(" .. DASH .. "+)") do
+    gaps[#gaps + 1] = { gap = gap, after = #dashes }
+    rebuilt = rebuilt .. gap .. dashes
+  end
+  if rebuilt ~= runs or #gaps == 0 or #gaps > 2 then
+    return 0, nil, nil
   end
   local _, width = runs:gsub(DASH, "")
+  local max_width = width
   local scroll, text
-  for gap in runs:gmatch("[^" .. DASH .. "]+") do
-    local label = gap:match("^ (%S.*) $")
+  for i, g in ipairs(gaps) do
+    local label = g.gap:match("^ (%S.*) $")
     if not label or label:match("%s$") then
-      return 0, nil
+      return 0, nil, nil
     end
-    if vim.startswith(label, "↑") or vim.startswith(label, "↓") then
-      local arrow = label:match("^(%S+) %d+ more$")
-      if scroll or not arrow then
-        return 0, nil
-      end
-      scroll = ({ ["↑"] = "up", ["↓"] = "down" })[arrow]
-      if not scroll then
-        return 0, nil
-      end
-      width = width + vim.fn.strchars(gap)
+    local last = i == #gaps and g.after == 1
+    local name -- the text label's text
+    local arrow, rest = label:match("^(%S+ %d+ more)  (%S.*)$")
+    if i == 1 and lead > 0 and scroll_of(label) then
+      scroll = scroll_of(label)
+    elseif i == 1 and lead > 0 and last and arrow and scroll_of(arrow) then
+      scroll, name = scroll_of(arrow), rest
+    elseif (i == 1 and lead == 3) or last then
+      name = label
     else
-      if text then
-        return 0, nil
-      end
-      text = true
-      width = width + 2 + vim.fn.strdisplaywidth(label)
+      return 0, nil, nil
     end
+    if name and text then
+      return 0, nil, nil
+    end
+    text = text or name ~= nil
+    local chars = vim.fn.strchars(g.gap)
+    width = width + chars
+    max_width = max_width + chars + (name and vim.fn.strdisplaywidth(name) - vim.fn.strchars(name) or 0)
   end
   if text and scroll == "down" then
-    return 0, nil
+    return 0, nil, nil
   end
-  return width, scroll or "text"
+  return width, text and max_width or nil, scroll or "text"
 end
 
 ---Whether `line` is the first line of the input box: `❯` (or `!` in shell mode) in the
@@ -171,9 +203,9 @@ function M.classify(line)
   if line:match("^%s*$") then
     return { kind = "blank", indent = indent }
   end
-  local width, label = parse_rule(line)
+  local width, max_width, label = parse_rule(line)
   if width > 0 then
-    return { kind = "rule", indent = indent, width = width, label = label }
+    return { kind = "rule", indent = indent, width = width, max_width = max_width, label = label }
   end
   if is_prompt(line) then
     return { kind = "prompt", indent = indent, command = holds_command(line) }
@@ -233,10 +265,20 @@ local function not_footer(line, k, prompt)
   return no_box("line %d below the box is not a footer row", k)
 end
 
+---Whether a closing rule `width` wide can close a box under the top rule `rule`: the width
+---lies in the top rule's range (see parse_rule; a closing rule has no text label, so its
+---width is exact).
+---@param rule duet.claude.Line
+---@param width integer
+---@return boolean
+local function fits(rule, width)
+  return rule.width <= width and width <= (rule.max_width or rule.width)
+end
+
 ---Find the live input box at the bottom of the screen, from the classified lines, read
 ---from the bottom up: its closing rule is the last rule on screen,
 ---with only footer rows below it (see not_footer), and its top rule is the nearest rule
----above with the same width, with the prompt line right below it. The lines between are
+---above with the same width (see fits), with the prompt line right below it. The lines between are
 ---the user's input, so a `❯` there (a pasted shell prompt) or a narrower rule (pasted
 ---box-drawing text or Claude Code output) is just text.
 ---An older box left above a dialog or newer output doesn't count: the dialog's rule or the
@@ -260,7 +302,8 @@ end
 ---The top rule may also have a text label (`History 1/1`, the session's name; see
 ---parse_rule). It acts as a plain top rule (the prompt line right below it), or as an `↑`
 ---rule when it has both. A closing rule never has one, so a box whose last rule has a text
----label and no prompt line below it is not live.
+---label and no prompt line below it is not live (a dialog's choice there gives the choice
+---row as the reason).
 ---@param raw string[] the screen's lines
 ---@return duet.claude.Screen
 function M.parse(raw)
@@ -289,12 +332,14 @@ function M.parse(raw)
   local next_row = lines[last + 1]
   if label == "up" or (label ~= "down" and next_row and next_row.kind == "prompt") then
     top = last
+  elseif label == "text" and next_row and next_row.kind == "choice" then
+    return fail(no_box("choice row at line %d", last + 1))
   elseif label == "text" then
-    return fail(no_box("the closing rule at line %d is labelled", last))
+    return fail(no_box("the labelled rule at line %d has no prompt row under it", last))
   else
     close = last
     for i = close - 1, 1, -1 do
-      if lines[i].kind == "rule" and lines[i].width == lines[close].width then
+      if lines[i].kind == "rule" and fits(lines[i], lines[close].width) then
         top = i
         break
       end

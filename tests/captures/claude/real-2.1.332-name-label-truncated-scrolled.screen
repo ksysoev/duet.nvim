@@ -1,0 +1,47 @@
+name: real 2.1.332 name label truncated scrolled
+version: 2.1.332
+source: capture
+size: 66x38
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo
+note: A 65-character --name in a 66-column terminal, a 40-line paste expanded: the cut name follows the scroll label after two spaces, with no dash between.
+ready: true
+input: 23-36
+screen:
+|
+| ▐▛███▛█   Claude Code v2.1.332
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-projects/repo
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|─── ↑ 26 more  a-very-long-session-name-for-testing-how-claude-… ─
+|  line 27
+|  line 28
+|  line 29
+|  line 30
+|  line 31
+|  line 32
+|  line 33
+|  line 34
+|  line 35
+|  line 36
+|  line 37
+|  line 38
+|  line 39
+|  line 40 
+|──────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

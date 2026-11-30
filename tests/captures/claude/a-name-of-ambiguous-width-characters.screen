@@ -1,0 +1,12 @@
+name: a name of ambiguous-width characters
+version: 2.1.332
+source: variant
+note: Modelled on real-2.1.332-name-label: Claude Code counts a Cyrillic letter as one cell, which is two with ambiwidth double.
+ready: true
+input: 3
+screen:
+|⏺ an earlier answer
+|────────────────────────────────────────────────────────────────── демо-сессия ─
+|❯ hello
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

@@ -301,7 +301,10 @@ end
 
 ---A top rule ending with the session's name, `…─── demo-session ─`, as Claude Code draws
 ---it with `--name` (tests/captures/claude/real-2.1.332-name-label*.screen), after the scroll
----label `head` (`─── ↑ 12 more `) if one is given; as many cells as a plain rule.
+---label `head` (`─── ↑ 12 more `) if one is given; as many cells as a plain rule. A name
+---that leaves no room for a "─" before it is cut with `…` to fit, with no "─" before it:
+---` a-very-long-n… ─`, or `─── ↑ 12 more  a-very-long-n… ─`
+---(real-2.1.332-name-label-truncated*.screen).
 ---@param name string
 ---@param width integer
 ---@param head? string
@@ -309,7 +312,15 @@ end
 function M.named_rule(name, width, head)
   head = head or ""
   local tail = " " .. name .. " ─"
-  return head .. string.rep("─", math.max(3, width - M.cells(head) - M.cells(tail))) .. tail
+  local dashes = width - M.cells(head) - M.cells(tail)
+  if dashes >= 1 then
+    return head .. string.rep("─", dashes) .. tail
+  end
+  local room = math.max(1, width - M.cells(head) - 3)
+  if M.cells(name) > room then
+    name = cut(name, room - 1) .. "…"
+  end
+  return head .. " " .. name .. " ─"
 end
 
 ---The commands the menu lists for `input` (see M.COMMANDS). Empty if the menu is closed.

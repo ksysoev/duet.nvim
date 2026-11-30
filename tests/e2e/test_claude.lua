@@ -426,6 +426,25 @@ named["takes a send at the end of an input taller than the box"] = function()
   eq(e.notes(child), {})
 end
 
+-- A name longer than the terminal is wide: Claude Code cuts it with `…` and draws no "─"
+-- before it, so the top rule starts with a space (` a-…… ─`).
+local LONG_NAME = string.rep("long-name-", 20)
+local long, long_child = e.new_set({
+  claude = true,
+  config = { agents = { claude = { args = { "--name", LONG_NAME } } } },
+})
+T["a session started with a --name longer than the terminal"] = long
+
+long["takes a send"] = function()
+  local child = long_child
+  e.open_claude(child)
+  e.wait_for_terminal(child, "… ─")
+  e.cmd(child, "Duet send hello")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(e.record(child), sent("hello"))
+  eq(e.notes(child), {})
+end
+
 -- #114: the adapter sees exactly the terminal's screen, read once per check. On a short
 -- split the box is on the last rows, with older output above them: two sends back to back,
 -- taken in late, still arrive as two prompts.

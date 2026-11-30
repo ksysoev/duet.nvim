@@ -229,44 +229,54 @@ local classify_cases = {
     want = { kind = "rule", indent = 0, width = 100, label = "down" },
   },
   {
-    name = "a malformed label with no count",
+    name = "a malformed scroll label with no count is text",
     line = "─── ↑ more ───",
-    want = { kind = "other", indent = 0 },
+    want = { kind = "rule", indent = 0, width = 14, max_width = 14, label = "text" },
   },
   {
-    name = "a malformed label with another word",
+    name = "a malformed scroll label with another word is text",
     line = "─── ↑ 3 lines ───",
-    want = { kind = "other", indent = 0 },
+    want = { kind = "rule", indent = 0, width = 17, max_width = 17, label = "text" },
   },
   {
-    name = "a malformed label after a text label",
+    name = "a malformed scroll label in the middle",
     line = "─── x ─── ↓ more ───",
     want = { kind = "other", indent = 0 },
   },
   {
     name = "a label with another arrow is text",
     line = "─── x 3 more ───",
-    want = { kind = "rule", indent = 0, width = 16, label = "text" },
+    want = { kind = "rule", indent = 0, width = 16, max_width = 16, label = "text" },
   },
   {
     name = "a History label",
     line = "─── History 1/1 " .. string.rep("─", 64),
-    want = { kind = "rule", indent = 0, width = 80, label = "text" },
+    want = { kind = "rule", indent = 0, width = 80, max_width = 80, label = "text" },
   },
   {
     name = "a name at the right end",
     line = string.rep("─", 65) .. " demo-session ─",
-    want = { kind = "rule", indent = 0, width = 80, label = "text" },
+    want = { kind = "rule", indent = 0, width = 80, max_width = 80, label = "text" },
   },
   {
-    name = "a name of wide characters, padded by display cells",
+    name = "a name of wide characters: characters to display cells",
     line = string.rep("─", 69) .. " 日本語ab ─",
-    want = { kind = "rule", indent = 0, width = 80, label = "text" },
+    want = { kind = "rule", indent = 0, width = 77, max_width = 80, label = "text" },
+  },
+  {
+    name = "a name cut off, with no dash before it",
+    line = " a-very-long-name… ─",
+    want = { kind = "rule", indent = 1, width = 20, max_width = 20, label = "text" },
   },
   {
     name = "a ↑ label and a name",
     line = "─── ↑ 26 more " .. string.rep("─", 51) .. " demo-session ─",
-    want = { kind = "rule", indent = 0, width = 80, label = "up" },
+    want = { kind = "rule", indent = 0, width = 80, max_width = 80, label = "up" },
+  },
+  {
+    name = "a ↑ label and a name cut off after two spaces",
+    line = "─── ↑ 26 more  a-very-long-name… ─",
+    want = { kind = "rule", indent = 0, width = 34, max_width = 34, label = "up" },
   },
   {
     name = "a ↓ label and a name",
@@ -275,8 +285,33 @@ local classify_cases = {
   },
   {
     name = "two text labels",
-    line = "─── a ─── b ───",
+    line = "─── a ─── b ─",
     want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a title after four dashes",
+    line = "──── Title " .. string.rep("─", 69),
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a title after two dashes",
+    line = "── Title ──",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a label before two dashes",
+    line = "──── Title ──",
+    want = { kind = "other", indent = 0 },
+  },
+  {
+    name = "a label with no dash before it and two after it",
+    line = " Title ──",
+    want = { kind = "other", indent = 1 },
+  },
+  {
+    name = "a ↑ label with no dash before it",
+    line = " ↑ 3 more ──",
+    want = { kind = "other", indent = 1 },
   },
   {
     name = "a label with two spaces before it",
@@ -458,16 +493,24 @@ T["is_ready()"]["a scrolled input with 'ambiwidth' double"] = function()
   eq(ready, true)
 end
 
--- The same with a name after the scroll label: the name counts in display columns, the
--- dashes and the scroll label in characters.
-T["is_ready()"]["a scrolled input under a name with 'ambiwidth' double"] = function()
-  local capture = captures.get("claude", "real-2.1.332-name-label-scrolled")
-  local saved = vim.o.ambiwidth
-  vim.o.ambiwidth = "double"
-  local ok, ready = pcall(claude().is_ready, claude(), capture.lines)
-  vim.o.ambiwidth = saved
-  eq(ok, true)
-  eq(ready, true)
+-- The same with a name in the top rule: Claude Code counts an ambiguous-width character
+-- (Cyrillic, `…`) as one cell, a wide one (CJK) as two, whatever 'ambiwidth' says.
+for _, slug in ipairs({
+  "real-2.1.332-name-label-scrolled",
+  "real-2.1.332-name-label-wide",
+  "real-2.1.332-name-label-truncated",
+  "real-2.1.332-name-label-truncated-scrolled",
+  "a-name-of-ambiguous-width-characters",
+}) do
+  T["is_ready()"][slug .. " with 'ambiwidth' double"] = function()
+    local capture = captures.get("claude", slug)
+    local saved = vim.o.ambiwidth
+    vim.o.ambiwidth = "double"
+    local ok, ready = pcall(claude().is_ready, claude(), capture.lines)
+    vim.o.ambiwidth = saved
+    eq(ok, true)
+    eq(ready, true)
+  end
 end
 
 return T
