@@ -286,12 +286,8 @@ function M.open(loc)
   if not win then
     -- One line for the user and the agent: an error an autocommand raised carries a stack
     -- traceback, kept in the log.
-    local full = tostring(open_err)
-    local reason = require("duet.util").error_message(open_err)
-    if reason ~= full then
-      require("duet.log").warn("open: cannot open '%s': %s", path, full)
-    end
-    return nil, ("open: cannot open '%s': %s"):format(path, reason), reason
+    local util = require("duet.util")
+    return nil, util.error_line(("open: cannot open '%s'"):format(path), open_err), util.error_message(open_err)
   end
   local buf = vim.api.nvim_win_get_buf(win)
   if not loc.line or vim.fn.isdirectory(abs) == 1 then

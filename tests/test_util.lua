@@ -269,7 +269,13 @@ T["error_message()"] = MiniTest.new_set({
     { "a plain message", "Invalid window id: 99999", "Invalid window id: 99999" },
     { "a table with a message", { message = "E5555: from a table\nmore" }, "E5555: from a table" },
     { "not a string", 42, "42" },
-    { "an empty message", "", "" },
+    {
+      "a Lua callback in Neovim 0.11's wording",
+      'BufReadPre Autocommands for "*": Vim(append):Error executing lua callback: /p/x.lua:7: boom' .. TRACE,
+      "/p/x.lua:7: boom",
+    },
+    { "an empty message", "", "unknown error" },
+    { "only blanks", "  \n\t", "unknown error" },
   },
 })
 

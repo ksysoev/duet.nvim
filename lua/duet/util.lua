@@ -35,12 +35,15 @@ function M.error_message(err)
   -- The innermost: the last callback's message (autocommands may nest), then a Vim error
   -- in it. Only Vim's own: one at the start, or after `Vim:` or `Vim(cmd):`, not an `E1: `
   -- in a message of a plugin's or of duet's.
-  line = line:match(".*Lua callback: (.+)$") or line
+  -- Neovim 0.11 words it `Error executing lua callback: `.
+  line = line:match(".*Lua callback: (.+)$") or line:match(".*lua callback: (.+)$") or line
   local vim_err = line:match("^(E%d+: .*)$") or line:match("Vim:(E%d+: .*)$") or line:match("Vim%([^)]*%):(E%d+: .*)$")
   if vim_err then
     return vim_err
   end
-  return (line:gsub("^Lua: ", ""):gsub("^Vim:", ""))
+  line = line:gsub("^Lua: ", ""):gsub("^Vim:", "")
+  -- Not an empty line after `context: `.
+  return line ~= "" and line or "unknown error"
 end
 
 ---`context: <error>` with the caught error `err` as one line (see error_message()), for a

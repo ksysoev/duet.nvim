@@ -96,7 +96,7 @@ local function real_buffer(path)
   if not vim.api.nvim_buf_is_loaded(buf) then
     local ok, err = pcall(vim.fn.bufload, buf)
     if not ok then
-      return nil, ("review: cannot load %s: %s"):format(path, err)
+      return nil, require("duet.util").error_line(("review: cannot load %s"):format(path), err)
     end
   end
   return buf
@@ -332,7 +332,7 @@ function Native:open(file, old_lines, new_lines, ctx)
       pcall(win_cmd, self.old_win, "diffthis")
       pcall(win_cmd, self.new_win, "diffthis")
     end
-    return nil, ("review: cannot show %s: %s"):format(file.path, err)
+    return nil, require("duet.util").error_line(("review: cannot show %s"):format(file.path), err)
   end
   if real then
     vim.bo[new_buf].buflisted = true

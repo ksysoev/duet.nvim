@@ -705,7 +705,7 @@ function View:open_file(index, done)
         real_path = real,
       })
       if not called then
-        ok, open_err = nil, "review: cannot show the file: " .. tostring(ok)
+        ok, open_err = nil, require("duet.util").error_line("review: cannot show the file", ok)
       end
       if ok then
         self.shown, self.stale = file.path, false

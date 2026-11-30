@@ -1410,7 +1410,7 @@ end
 function Session:stop()
   local ok, err = stop(self)
   if not ok then
-    return nil, ("terminal: cannot close %s's buffer: %s"):format(self.agent.name, err)
+    return nil, require("duet.util").error_line(("terminal: cannot close %s's buffer"):format(self.agent.name), err)
   end
   return true
 end
