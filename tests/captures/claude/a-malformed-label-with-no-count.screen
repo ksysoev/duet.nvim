@@ -1,8 +1,9 @@
 name: a malformed label with no count
 version: 2.1.332
 source: variant
+note: Not a scroll label, so a text label, which acts as a plain top rule: it needs a prompt row under it.
 ready: false
-reason: no input box on screen: no rule as wide as the one at line 3 above it
+reason: no input box on screen: no rule above the one at line 3 opens an input box (line 2 under the rule at line 1 is not a prompt row)
 screen:
 |─── ↑ more ─────────────────────────────────────────────────────────────────────
 |  line 39

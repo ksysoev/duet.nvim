@@ -114,6 +114,32 @@ T["the agent shows a markdown document next to the code; the focus stays in the 
   e.wait_for_mode(child, "t")
 end
 
+-- Issue #194: the terminal split opened again takes its columns from the code and the
+-- document alike, not all from the document next to it (which was left 1 column wide).
+T["hiding and showing the terminal keeps the document's share of the columns"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  local bridge = open_and_connect()
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+
+  e.cmd(child, "Duet toggle")
+  eq(e.session(child).visible, false)
+  e.cmd(child, "Duet toggle")
+  eq(e.session(child).visible, true)
+
+  local widths = child.lua([[
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      out[#out + 1] = vim.api.nvim_win_get_width(win)
+    end
+    return out
+  ]])
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].name, wins[3].buftype }, { 3, "main.lua", "Summary", "terminal" })
+  -- 120 columns: the terminal's 80, two separators, and 38 shared by the code and the document.
+  eq(widths[3], 80)
+  eq(widths, { 19, 19, 80 })
+end
+
 -- Criterion 2
 T["the same title again replaces the document in the same window"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
@@ -149,6 +175,54 @@ T["path shows the real file read-only in the document window"] = function()
     { "design.md", "", true, { "# Design", "", "text" } }
   )
   eq(e.where(child).terminal, true)
+end
+
+-- Issue #196
+T["a file document closed with :q is read-only with q again when shown again"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  e.write_file(child, "docs/design.md", { "# Design", "", "text" })
+  local bridge = open_and_connect()
+
+  ---The file's buffer, and whether the current window shows it read-only with `q`.
+  local function design()
+    return child.lua([[
+      local buf = vim.api.nvim_get_current_buf()
+      local q = vim.fn.maparg("q", "n", false, true)
+      return {
+        name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t"),
+        readonly = vim.bo[buf].readonly,
+        q = q.buffer == 1 and q.desc or nil,
+      }
+    ]])
+  end
+  local want = {
+    name = "design.md",
+    readonly = true,
+    q = "duet: close the document, in the document window",
+  }
+
+  eq(show(bridge, { title = "Design", path = "docs/design.md" }), { "shown", false })
+  e.normal_mode(child)
+  e.type(child, "<C-w>h")
+  eq(design(), want)
+  e.type(child, ":q<CR>")
+  eq(#windows(), 2)
+  -- The buffer duet loaded goes with the window, as with q: not left loaded, read-only.
+  eq(
+    child.lua_get([[#vim.tbl_filter(function(b)
+      return vim.endswith(vim.api.nvim_buf_get_name(b), "/docs/design.md")
+    end, vim.api.nvim_list_bufs())]]),
+    0
+  )
+
+  eq(show(bridge, { title = "Design", path = "docs/design.md" }), { "shown", false })
+  -- `:q` left the focus in the code window, and the document opens right of it.
+  eq(vim.fn.fnamemodify(e.where(child).name, ":t"), "main.lua")
+  e.type(child, "<C-w>l")
+  eq(design(), want)
+  -- And q closes it, as the first time.
+  e.type(child, "q")
+  eq(#windows(), 2)
 end
 
 -- Criteria 7 and 8

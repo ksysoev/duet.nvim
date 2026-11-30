@@ -4,6 +4,9 @@ local eq = MiniTest.expect.equality
 
 local capture
 
+-- The default of review.header, as config.defaults has it.
+local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
+
 local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
@@ -41,7 +44,7 @@ local merge_cases = {
         ["[l"] = "prev_link",
         ["<C-LeftMouse>"] = "open_link_mouse",
       })
-      eq(c.review, { a = { b = 1 }, worktree_buffer = true, annotation_sign = "»" })
+      eq(c.review, { a = { b = 1 }, worktree_buffer = true, annotation_sign = "»", header = HEADER })
       eq(c.agent, "claude")
     end,
   },
@@ -111,7 +114,7 @@ local merge_cases = {
     setup_first = { review = { a = 1 } },
     opts = { review = { b = 2 } },
     check = function(c)
-      eq(c.review, { b = 2, worktree_buffer = true, annotation_sign = "»" })
+      eq(c.review, { b = 2, worktree_buffer = true, annotation_sign = "»", header = HEADER })
     end,
   },
   {

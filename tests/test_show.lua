@@ -933,6 +933,92 @@ T["regressions 3"]["a document float is laid out again when the editor is resize
   eq(got.title, { { " Doc " } })
 end
 
+-- Issue #196 -----------------------------------------------------------------
+
+-- A document window closed another way than `q` lets go of the file as `q` does.
+T["closed without q"] = MiniTest.new_set({
+  parametrize = {
+    { ":q in the document window", "split", "lua vim.api.nvim_set_current_win(_G.doc_win); vim.cmd('quit')" },
+    { "<C-w>c in the document window", "split", "lua vim.api.nvim_set_current_win(_G.doc_win); vim.cmd('close')" },
+    { ":only in the code window", "split", "lua vim.api.nvim_set_current_win(_G.code); vim.cmd('only')" },
+    { ":q in a document float", "float", "lua vim.api.nvim_set_current_win(_G.doc_win); vim.cmd('quit')" },
+    { ":tabclose of the document tab", "tab", "lua vim.api.nvim_set_current_win(_G.doc_win); vim.cmd('tabclose')" },
+  },
+})
+
+T["closed without q"]["the file duet loaded goes; shown again it is read-only with q"] = function(_, layout, close)
+  child.lua(([[require("duet").setup({ show = { layout = %q } })]]):format(layout))
+  child.lua([[
+    _G.doc = assert(_G.show({ title = "notes", path = "lua/notes.md" }))
+    _G.doc_win = vim.fn.win_findbuf(_G.doc)[1]
+  ]])
+  child.cmd(close)
+  local got = child.lua([[
+    _G.flush()
+    local gone = not vim.api.nvim_buf_is_valid(_G.doc)
+    local buf = assert(_G.show({ title = "notes", path = "lua/notes.md" }))
+    local win = vim.fn.win_findbuf(buf)[1]
+    return {
+      gone = gone,
+      readonly = vim.bo[buf].readonly,
+      q = _G.has_q(buf),
+      doc = _G.S.is_document_window(win),
+    }
+  ]])
+  eq(got, { gone = true, readonly = true, q = true, doc = true })
+end
+
+T["closed without q 2"] = MiniTest.new_set()
+
+T["closed without q 2"]["the file stays while another tab's document window shows it"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "notes", path = "lua/notes.md" }))
+    local first = vim.fn.win_findbuf(buf)[1]
+    vim.cmd.tabnew()
+    assert(_G.show({ title = "notes", path = "lua/notes.md" }))
+    local second = vim.api.nvim_get_current_tabpage()
+    vim.api.nvim_set_current_win(first)
+    vim.cmd.quit()
+    _G.flush()
+    vim.api.nvim_set_current_tabpage(second)
+    local win = vim.fn.win_findbuf(buf)[1]
+    return {
+      valid = vim.api.nvim_buf_is_valid(buf),
+      readonly = vim.bo[buf].readonly,
+      q = _G.has_q(buf),
+      doc = _G.S.is_document_window(win),
+    }
+  ]])
+  eq(got, { valid = true, readonly = true, q = true, doc = true })
+end
+
+T["closed without q 2"]["a file shown in another window too is given back, not deleted"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "notes", path = "lua/notes.md" }))
+    local doc_win = vim.fn.win_findbuf(buf)[1]
+    -- The document window shows the file and the code window too: both close as the user's.
+    vim.api.nvim_win_set_buf(_G.code, buf)
+    _G.flush()
+    vim.api.nvim_set_current_win(doc_win)
+    vim.cmd.quit()
+    _G.flush()
+    return { valid = vim.api.nvim_buf_is_valid(buf), readonly = vim.bo[buf].readonly, q = _G.has_q(buf) }
+  ]])
+  eq(got, { valid = true, readonly = false, q = false })
+end
+
+T["closed without q 2"]["a content document closed with :q stays listed and reopens"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "Summary", content = "text" }))
+    vim.api.nvim_set_current_win(vim.fn.win_findbuf(buf)[1])
+    vim.cmd.quit()
+    _G.flush()
+    local again = assert(_G.S.reopen("Summary"))
+    return { same = again == buf, lines = vim.api.nvim_buf_get_lines(again, 0, -1, false) }
+  ]])
+  eq(got, { same = true, lines = { "text" } })
+end
+
 -- The tool ---------------------------------------------------------------------
 
 T["tool"] = MiniTest.new_set()
