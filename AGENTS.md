@@ -184,8 +184,9 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
 0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan. `jobstart()` passes `vim.NIL` on as
-"v:null", so a plan that unsets a variable is spawned with `clear_env` and the whole environment
-(`launch.job_env(env, vim.fn.environ())`). The Claude adapter unsets the variables an outer Claude Code session sets
+"v:null", so a plan that unsets a variable the editor has is spawned with `clear_env` and the environment the job
+would inherit (`launch.job_env(env, vim.fn.environ())`: without `TERM`, `NVIM`, `COLUMNS` and the others Neovim sets
+or drops for a terminal job). The Claude adapter unsets the variables an outer Claude Code session sets
 (`CLAUDECODE`, `CLAUDE_PID`, …: its `SESSION_ENV`) unless the user sets them in `agents.claude.env`. What a session
 offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
 env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `tool_timeout_ms`

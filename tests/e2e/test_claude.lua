@@ -642,6 +642,7 @@ local nested, nested_child = e.new_set({
     CLAUDE_CODE_SESSION_ID = "outer",
     CLAUDE_PID = "1",
     CLAUDE_CONFIG_DIR = "/claude-config",
+    TERM = "tmux-256color",
   },
   agent_env = { CLAUDE_PID = "42" },
 })
@@ -656,6 +657,8 @@ nested["starts claude without the session's variables, with the user's and the c
   eq({ env.CLAUDE_PID, env.CLAUDE_CONFIG_DIR }, { "42", "/claude-config" })
   -- The rest of the editor's env is still there.
   eq({ env.HOME, env.NVIM }, { child.lua_get("vim.env.HOME"), child.v.servername })
+  -- Neovim's terminal sets TERM, not the editor's.
+  eq(env.TERM, "xterm-256color")
   eq(e.notes(child), {})
 end
 

@@ -367,10 +367,24 @@ function M.check(plan, run_dir)
   }
 end
 
+-- The editor's variables that a terminal job does not inherit: Neovim drops them, or sets its
+-- own (TERM for the pty, NVIM), unless the job's `env` gives them.
+local NOT_INHERITED = {
+  "COLORFGBG",
+  "COLORTERM",
+  "COLUMNS",
+  "LINES",
+  "NVIM",
+  "TERM",
+  "TERMCAP",
+  "VIM",
+  "VIMRUNTIME",
+}
+
 ---The `env` and `clear_env` options of `jobstart()` for a plan's `env`. `jobstart()` passes
----`vim.NIL` on as the text "v:null", so a plan that unsets a variable gets the whole
----environment, `environ` without the unset variables and with the others set, and
----`clear_env`. Pure.
+---`vim.NIL` on as the text "v:null", so a plan that unsets a variable the editor has gets the
+---environment the job would inherit (`environ` without NOT_INHERITED, which Neovim sets or
+---drops itself) without the unset variables and with the others set, and `clear_env`. Pure.
 ---@param env table<string, string|vim.NIL> a checked plan's env
 ---@param environ table<string, string> the editor's environment (`vim.fn.environ()`)
 ---@return table<string, string> env
@@ -378,20 +392,21 @@ end
 function M.job_env(env, environ)
   local set, unset = {}, false
   for name, value in pairs(env) do
-    if value == vim.NIL then
-      unset = true
-    else
+    if value ~= vim.NIL then
       set[name] = value
+    elseif environ[name] ~= nil then
+      unset = true
     end
   end
   if not unset then
     return set, false
   end
-  local full = vim.tbl_extend("force", {}, environ, set)
+  local full = vim.tbl_extend("force", {}, environ)
+  for _, name in ipairs(NOT_INHERITED) do
+    full[name] = nil
+  end
   for name, value in pairs(env) do
-    if value == vim.NIL then
-      full[name] = nil
-    end
+    full[name] = value ~= vim.NIL and value or nil
   end
   return full, true
 end

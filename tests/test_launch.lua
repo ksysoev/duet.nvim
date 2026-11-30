@@ -182,21 +182,41 @@ end
 
 T["job_env()"] = MiniTest.new_set()
 
-local ENVIRON = { HOME = "/home/u", A = "outer", B = "outer" }
+local ENVIRON = {
+  HOME = "/home/u",
+  A = "outer",
+  B = "outer",
+  -- Neovim sets or drops these for a terminal job.
+  TERM = "tmux-256color",
+  COLORTERM = "truecolor",
+  COLORFGBG = "15;0",
+  COLUMNS = "80",
+  LINES = "24",
+  TERMCAP = "x",
+  VIM = "/vim",
+  VIMRUNTIME = "/vim/runtime",
+  NVIM = "/outer.sock",
+}
 
 local job_env_cases = {
   { name = "empty env", env = {}, want = {}, clear = false },
   { name = "only set variables", env = { A = "1", C = "2" }, want = { A = "1", C = "2" }, clear = false },
   {
-    name = "an unset variable gives the whole environment",
-    env = { A = "1", B = vim.NIL },
-    want = { HOME = "/home/u", A = "1" },
+    name = "unsetting a variable the editor has gives the inherited environment without it",
+    env = { A = "1", B = vim.NIL, NVIM = "/s.sock" },
+    want = { HOME = "/home/u", A = "1", NVIM = "/s.sock" },
     clear = true,
   },
   {
-    name = "unsetting a variable the editor does not have",
-    env = { MISSING = vim.NIL },
-    want = ENVIRON,
+    name = "unsetting only variables the editor does not have changes nothing",
+    env = { A = "1", MISSING = vim.NIL },
+    want = { A = "1" },
+    clear = false,
+  },
+  {
+    name = "the plan may set a variable Neovim would set",
+    env = { B = vim.NIL, TERM = "dumb" },
+    want = { HOME = "/home/u", A = "outer", TERM = "dumb" },
     clear = true,
   },
 }
