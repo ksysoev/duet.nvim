@@ -1112,9 +1112,10 @@ A key you map in Normal mode in |duet-config-terminal-keys| (any action but
 that are left.
 
 If the agent exits while its terminal is hidden and the terminal is kept,
-|:Duet-open| (or |:Duet|) first shows it, so you can read the output; opening
-it again starts a new session. Exits caused by duet (|:Duet-close| with `!`,
-|:Duet-restart|, wiping the buffer, quitting Neovim) are not reported.
+|:Duet-open| (or |:Duet|) first shows it, with the cursor on the last line of
+the output, so you can read it; opening it again starts a new session. Exits
+caused by duet (|:Duet-close| with `!`, |:Duet-restart|, wiping the buffer,
+quitting Neovim) are not reported.
 
 Terminal buffers have the filetype `duet_terminal`, a name of the form
 `duet://<agent>/<id>`, and `b:duet_session` set to the session id. Only one
