@@ -93,7 +93,19 @@ function ReviewSession.new(opts)
   return self
 end
 
----Hand the annotations to `on_submit`; once it takes them, the store is cleared.
+---Clear `store` and draw every view of it again.
+---@param store duet.Store
+local function clear(store)
+  local cleared, clear_err = store:clear()
+  if not cleared then
+    notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
+  end
+  require("duet.review.ui").redraw_store(store)
+end
+
+---Hand the annotations to `on_submit`; once it takes them, the store is cleared. With
+---`final`, the view closes first, so what `on_submit` shows (e.g. the agent's terminal, when
+---it starts) is in the tab the user goes back to.
 ---@private
 ---@param final boolean
 ---@return boolean ok
@@ -101,53 +113,41 @@ function ReviewSession:hand_over(final)
   local store = self.view.store
   local annotations = store and store:list() or {}
   local text = format.format(annotations)
+  -- close() says why it cannot close.
+  if final and not self.view:close() then
+    return false
+  end
   local called, ok, err = pcall(self.on_submit, text, annotations, { final = final, session = self })
   if not called then
     ok, err = nil, "review: submitting failed: " .. tostring(ok)
   end
   if not ok then
-    notify(err or "review: submitting failed", vim.log.levels.ERROR)
+    local kept = final and #annotations > 0 and "; the annotations are kept: open the review again" or ""
+    notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
     return false
   end
   if store and #annotations > 0 then
-    local cleared, clear_err = store:clear()
-    if not cleared then
-      notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
-    end
+    clear(store)
   end
   return true
 end
 
----Submit the annotations and close the view (`q`). When `on_submit` fails, the view and the
----annotations are kept.
+---Close the view and submit the annotations (`q`). When `on_submit` fails, the annotations
+---are kept: the review of the same scope shows them again.
 function ReviewSession:submit()
   if self.closed then
     return
   end
-  if self:hand_over(true) then
-    self.view:close()
-  end
+  self:hand_over(true)
 end
 
----Submit the annotations and keep the view open (`O`): its annotations are cleared.
+---Submit the annotations and keep the view open (`O`): its annotations are cleared. When
+---`on_submit` fails, they are kept.
 function ReviewSession:flush()
   if self.closed then
     return
   end
-  if self:hand_over(false) then
-    self:redraw()
-  end
-end
-
----Draw the annotations and the panel's counts again, e.g. once the store changed.
-function ReviewSession:redraw()
-  if self.closed then
-    return
-  end
-  if self.view.annotator then
-    self.view.annotator:render()
-  end
-  self.view:render()
+  self:hand_over(false)
 end
 
 ---Throw the annotations away and close the view (`Q`); with annotations, ask first.
@@ -161,13 +161,14 @@ function ReviewSession:discard()
     if self.closed then
       return
     end
-    if store then
-      local cleared, clear_err = store:clear()
-      if not cleared then
-        notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
-      end
+    -- Closed first: a review that cannot close (close() says why) keeps its annotations.
+    if not self.view:close() then
+      return
     end
-    if self.view:close() and self.on_discard then
+    if store then
+      clear(store)
+    end
+    if self.on_discard then
       self.on_discard()
     end
   end
@@ -214,28 +215,49 @@ function M.statusline()
   return (table.concat(parts, "  "):gsub("%%", "%%%%"))
 end
 
----Put `annotations` back into `store`, e.g. after sending them failed.
+---The place of an annotation: a new one there replaces it (see duet.Store.add()).
+---@param a duet.Annotation
+---@return string
+local function place(a)
+  return table.concat({ a.file, tostring(a.file_level), a.side or "", tostring(a.start_line or "") }, "\0")
+end
+
+---Put `annotations` back into `store`, e.g. after sending them failed, but not at a place
+---annotated again since: the newer one stays. Every view of the store is drawn again.
 ---@param store duet.Store
 ---@param annotations duet.Annotation[]
+---@return integer skipped how many were left out
 local function restore(store, annotations)
+  local taken, skipped = {}, 0
+  for _, a in ipairs(store:list()) do
+    taken[place(a)] = true
+  end
   for _, a in ipairs(annotations) do
-    local _, err = store:add({
-      file = a.file,
-      file_level = a.file_level,
-      side = a.side,
-      start_line = a.start_line,
-      end_line = a.end_line,
-      text = a.text,
-    })
+    local _, err
+    if taken[place(a)] then
+      skipped = skipped + 1
+    else
+      _, err = store:add({
+        file = a.file,
+        file_level = a.file_level,
+        side = a.side,
+        start_line = a.start_line,
+        end_line = a.end_line,
+        text = a.text,
+      })
+    end
     if err then
       require("duet.log").warn("review: cannot put back an annotation: %s", err)
     end
   end
+  require("duet.review.ui").redraw_store(store)
+  return skipped
 end
 
 ---Send the annotations to the agent as a prompt: the `review.header` option, a blank line
----and their revdiff format. Without annotations nothing is sent. When the send fails later,
----the annotations are put back into the review's store.
+---and their revdiff format. Without annotations nothing is sent. For `O` (not final), the
+---agent starts hidden when it does not run, so the review's tab is not split. When the send
+---fails later, the annotations are put back into the review's store.
 ---@param text string
 ---@param annotations duet.Annotation[]
 ---@param info duet.review.SubmitInfo
@@ -250,24 +272,42 @@ local function send_review(text, annotations, info)
   local prompt = (header and header ~= "") and (header .. "\n\n" .. text) or text
   local session = info.session
   local store = session.view.store
-  return require("duet").send(prompt, {
+  local n = #annotations
+  local opts = {
     on_done = function(err)
       if not err then
+        if not info.final then
+          notify(("review: sent %d annotation%s to the agent"):format(n, n == 1 and "" or "s"))
+        end
         return
       end
-      if store then
-        restore(store, annotations)
-        session:redraw()
+      local skipped = store and restore(store, annotations) or n
+      local where = session.closed and "open the review again to see them" or "they are back in the review"
+      if not store then
+        where = "they are lost"
+      elseif skipped > 0 then
+        where = ("%s (%d not put back: their places have newer annotations)"):format(where, skipped)
       end
-      notify(
-        ("review: sending the annotations failed: %s; they are back in the review%s"):format(
-          err,
-          session.closed and " (:Duet review opens it again)" or ""
-        ),
-        vim.log.levels.ERROR
-      )
+      notify(("review: sending the annotations failed: %s; %s"):format(err, where), vim.log.levels.ERROR)
     end,
-  })
+  }
+  if info.final then
+    return require("duet").send(prompt, opts)
+  end
+  local agent, err = require("duet.terminal").ensure(nil, { show = false })
+  if not agent then
+    return nil, err
+  end
+  opts.session = agent
+  -- A send to an agent that is not ready yet shows it (it may be asking something): one
+  -- just started hidden is waited for first. Errors from now on go to on_done.
+  agent:when_ready(require("duet.config").get().send.ready_timeout_ms, function()
+    local ok, send_err = require("duet").send(prompt, opts)
+    if not ok then
+      opts.on_done(send_err)
+    end
+  end)
+  return true
 end
 
 ---Resolve `spec` and open its review session, which sends the annotations to the agent.
@@ -302,7 +342,7 @@ function M.cmd_review(args)
     start(spec)
     return true
   end
-  require("duet.review.source").repo_state(spec.cwd, function(state, state_err)
+  require("duet.review.source").repo_state(spec.cwd, { untracked = spec.untracked }, function(state, state_err)
     if not state then
       return notify(state_err or "review: cannot read the repository", vim.log.levels.ERROR)
     end

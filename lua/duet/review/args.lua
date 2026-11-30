@@ -79,15 +79,18 @@ end
 ---The scope of `:Duet review` without refs or `--staged`, from the repository's state (pure):
 ---on the default branch (or main, master), the uncommitted changes when there are some, else
 ---the last commit; on another branch or a detached HEAD, the branch against the default one
----(`<default>...HEAD`), and with uncommitted changes, a choice between the two.
+---(`<default>...HEAD`), and with uncommitted changes, a choice between the two (without a
+---default branch, the uncommitted changes).
 ---@param state duet.review.RepoState
 ---@return duet.review.SmartDefault|nil
 ---@return string|nil err the last commit has no parent
 function M.smart_default(state)
   local default = state.default or "default"
   local branch = { base = default .. "...HEAD" }
+  -- origin/HEAD's target is named `origin/<branch>`: the local branch has its short name.
+  local default_name = state.default and state.default:gsub("^origin/", "")
   local on_default = state.branch ~= nil
-    and (state.branch == state.default or state.branch == "main" or state.branch == "master")
+    and (state.branch == default_name or state.branch == "main" or state.branch == "master")
   if on_default then
     if state.dirty then
       return { fields = {} }
@@ -98,6 +101,10 @@ function M.smart_default(state)
     return { fields = { base = "HEAD~1", against = "HEAD" } }
   end
   if state.dirty then
+    if not state.default then
+      -- No branch to compare with: the uncommitted changes are the only scope that works.
+      return { fields = {} }
+    end
     return {
       ask = {
         { label = "Uncommitted changes", fields = {} },

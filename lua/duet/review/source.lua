@@ -927,14 +927,16 @@ end
 ---@field root string repository root
 ---@field branch? string the current branch, nil when HEAD is detached
 ---@field default? string the default branch (see `"default"`), nil when there is none
----@field dirty boolean tracked files have changes, staged or not (untracked files do not count)
+---@field dirty boolean tracked files have changes, staged or not (untracked files count only when asked)
 ---@field has_parent boolean HEAD has a parent commit
 
 ---The state of the repository at `cwd` that the smart default of |:Duet-review| reads (see
 ---duet.review.args.smart_default()); `cb(state)` or `cb(nil, err)`, on the main loop.
 ---@param cwd string
+---@param opts? { untracked?: boolean } untracked files count as changes (a review with `--untracked`)
 ---@param cb fun(state: duet.review.RepoState|nil, err: string|nil)
-function M.repo_state(cwd, cb)
+function M.repo_state(cwd, opts, cb)
+  opts = opts or {}
   async(function()
     local not_repo = "source: not a git repository: " .. cwd
     if vim.fn.isdirectory(cwd) ~= 1 then
@@ -952,7 +954,10 @@ function M.repo_state(cwd, cb)
     if not branch and code ~= 1 then
       return nil, branch_err
     end
-    local status, status_err = run_git(root, { "status", "--porcelain", "--untracked-files=no" })
+    local status, status_err = run_git(
+      root,
+      { "status", "--porcelain", opts.untracked and "--untracked-files=normal" or "--untracked-files=no" }
+    )
     if not status then
       return nil, status_err
     end

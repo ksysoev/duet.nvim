@@ -75,8 +75,18 @@ T["smart_default"] = MiniTest.new_set({
     },
     {
       "origin/HEAD's branch is the default one",
-      { branch = "trunk", default = "trunk", dirty = true },
+      { branch = "trunk", default = "origin/trunk", dirty = true },
       { fields = {} },
+    },
+    {
+      "origin/HEAD's branch, clean: the last commit",
+      { branch = "trunk", default = "origin/trunk", dirty = false, has_parent = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
+    {
+      "another branch vs origin/HEAD's",
+      { branch = "feature", default = "origin/trunk", dirty = false },
+      { fields = { base = "origin/trunk...HEAD" } },
     },
     { "feature, clean: the branch", { branch = "feature", default = "main", dirty = false }, { fields = BRANCH } },
     { "detached, clean: the branch", { default = "main", dirty = false }, { fields = BRANCH } },
@@ -85,6 +95,11 @@ T["smart_default"] = MiniTest.new_set({
       "feature without a default branch: resolve() says why",
       { branch = "feature", dirty = false },
       { fields = { base = "default...HEAD" } },
+    },
+    {
+      "feature, dirty, without a default branch: the uncommitted changes, no question",
+      { branch = "feature", dirty = true },
+      { fields = {} },
     },
   },
 })

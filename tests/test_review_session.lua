@@ -102,13 +102,29 @@ T["submit"]["hands the revdiff text over, clears the store and closes"] = functi
   eq(#child.lua_get("_G.calls"), 1)
 end
 
-T["submit"]["an on_submit that fails keeps the view and the annotations"] = function()
+T["submit"]["closes the view before on_submit runs, so it runs in the tab the user goes back to"] = function()
+  child.lua("_G.open({ on_submit = function() _G.tabs_then = #vim.api.nvim_list_tabpages(); return true end })")
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.tabs_then"), 1)
+end
+
+T["submit"]["an on_submit that fails keeps the annotations"] = function()
   child.lua("_G.open()")
   child.lua([[_G.answer = { nil, "review: the agent is gone" }]])
   child.lua("_G.s:submit()")
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 1, tabs = 1 })
+  eq(child.lua_get("_G.notes[#_G.notes]"), {
+    msg = "[duet] review: the agent is gone; the annotations are kept: open the review again",
+    level = vim.log.levels.ERROR,
+  })
+end
+
+T["submit"]["an on_submit of O that fails or throws keeps the view and the annotations"] = function()
+  child.lua("_G.open()")
+  child.lua([[_G.answer = { nil, "review: the agent is gone" }]])
+  child.lua("_G.s:flush()")
   eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
-  eq(child.lua_get("_G.notes[#_G.notes]"), { msg = "[duet] review: the agent is gone", level = vim.log.levels.ERROR })
-  -- One that throws, too.
+  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] review: the agent is gone")
   child.lua([[_G.answer = nil]])
   child.lua("_G.s:flush()")
   eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
@@ -124,6 +140,15 @@ T["flush"]["hands them over, clears them and keeps the view open"] = function()
   eq(child.lua_get("_G.calls"), { { text = "## mod.lua:2 (+)\nrename\n", n = 1, final = false } })
   eq(child.lua("return _G.state()"), { open = true, closed = false, count = 0, tabs = 2 })
   eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.s.view.panel_buf, 3, 4, false)[1]"), "   M +1 -1 mod.lua")
+end
+
+T["flush"]["another view of the same annotations drops their counts too"] = function()
+  child.lua("_G.open(); _G.first = _G.s; _G.open()")
+  local row = "vim.api.nvim_buf_get_lines(_G.first.view.panel_buf, 3, 4, false)[1]"
+  child.lua("_G.first.view:render()")
+  eq(child.lua_get(row), "   M +1 -1 mod.lua  [1]")
+  child.lua("_G.s:flush()")
+  eq(child.lua_get(row), "   M +1 -1 mod.lua")
 end
 
 T["discard"] = MiniTest.new_set()
@@ -155,6 +180,15 @@ T["discard"]["with annotations asks; keep reviewing keeps them, Discard clears t
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
   eq(child.lua_get("_G.discarded"), true)
   eq(child.lua_get("_G.calls"), {})
+end
+
+T["discard"]["a view that cannot close keeps its annotations"] = function()
+  child.lua("_G.open({ on_discard = function() _G.discarded = true end })")
+  child.lua("vim.ui.select = function(_, _, cb) cb('Discard') end")
+  child.lua("_G.s.view.close = function() return nil, 'E37' end")
+  child.lua("_G.s:discard()")
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+  eq(child.lua_get("_G.discarded"), vim.NIL)
 end
 
 T["new()"] = MiniTest.new_set()
@@ -207,11 +241,11 @@ local function review_with(send)
   ]]):format(send))
 end
 
-T[":Duet review"]["a send that fails at once keeps the view and the annotations"] = function()
+T[":Duet review"]["a send that fails at once keeps the annotations"] = function()
   review_with([[function() return nil, "send: no agent" end]])
   child.lua("_G.s:submit()")
-  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
-  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] send: no agent")
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 1, tabs = 1 })
+  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] send: no agent; the annotations are kept: open the review again")
 end
 
 T[":Duet review"]["a send that fails later puts the annotations back"] = function()
@@ -230,8 +264,25 @@ T[":Duet review"]["a send that fails later puts the annotations back"] = functio
   eq(vim.startswith(child.lua_get("_G.sent"), "Please address these review comments."), true)
   eq(
     child.lua_get("_G.notes[#_G.notes].msg"),
-    "[duet] review: sending the annotations failed: send: the agent exited; they are back in the review"
-      .. " (:Duet review opens it again)"
+    "[duet] review: sending the annotations failed: send: the agent exited; open the review again to see them"
+  )
+end
+
+T[":Duet review"]["a send that fails later leaves a place annotated again since alone"] = function()
+  review_with([[function(_, opts)
+    vim.schedule(function()
+      _G.store:add({ file = "mod.lua", side = "+", start_line = 2, text = "newer" })
+      opts.on_done("send: the agent exited")
+    end)
+    return true
+  end]])
+  child.lua("_G.s:submit()")
+  child.lua("_G.wait(function() return #_G.notes > 0 and _G.notes[#_G.notes].level == vim.log.levels.ERROR end)")
+  eq(child.lua_get("vim.tbl_map(function(a) return a.text end, _G.store:list())"), { "newer" })
+  eq(
+    child.lua_get("_G.notes[#_G.notes].msg"),
+    "[duet] review: sending the annotations failed: send: the agent exited; open the review again to see them"
+      .. " (1 not put back: their places have newer annotations)"
   )
 end
 

@@ -271,9 +271,12 @@ optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, on_submit,
 on_discard? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
-(submit and close), `Q` (discard, confirmed when there are annotations) and `O` (submit, keep open).
-`on_submit(text, annotations, { final, session })` gets the revdiff text and returns true or `nil, err` (then the
-view and the annotations stay); once it takes them the store is cleared. `:Duet review` and the agent's review
+(submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
+and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
+view without such a key leaves them to what they were). `q` closes the view first, then calls
+`on_submit(text, annotations, { final, session })`, which gets the revdiff text and returns true or `nil, err` (then
+the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and
+`ui.redraw_store(store)` redraws every view of it. `:Duet review` and the agent's review
 (#21) differ only in their `on_submit`. `document` is #22's.
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):

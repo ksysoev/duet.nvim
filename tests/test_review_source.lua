@@ -687,9 +687,9 @@ end
 T["repo_state()"] = MiniTest.new_set()
 
 ---The state of the repository at `cwd`, and the smart default of :Duet review for it.
-local function state_of(cwd)
+local function state_of(cwd, opts)
   local state, err = wait(function(cb)
-    source().repo_state(cwd, cb)
+    source().repo_state(cwd, opts, cb)
   end)
   eq(err, nil)
   return state, { require("duet.review.args").smart_default(state) }
@@ -707,6 +707,8 @@ T["repo_state()"]["each state of a fixture repository and the smart default for 
   -- main, dirty: a staged change counts, as an unstaged one does; an untracked file does not.
   write(root, "new.txt", "untracked\n")
   eq(state_of(root).dirty, false)
+  -- '--untracked': an untracked file counts.
+  eq(state_of(root, { untracked = true }).dirty, true)
   write(root, "a.txt", "AA\n")
   state, pick = state_of(root)
   eq({ state.dirty, pick }, { true, { { fields = {} } } })
@@ -740,6 +742,19 @@ T["repo_state()"]["each state of a fixture repository and the smart default for 
   eq(state_of(root).branch, nil)
 end
 
+T["repo_state()"]["on origin/HEAD's branch, neither main nor master: the default branch"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial", "trunk")
+  write(root, "a.txt", "A\n")
+  commit(root, "change")
+  git(root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+  local state, pick = state_of(root)
+  eq({ state.branch, state.default }, { "trunk", "origin/trunk" })
+  eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
+  write(root, "a.txt", "dirty\n")
+  eq(select(2, state_of(root)), { { fields = {} } })
+end
+
 T["repo_state()"]["a root commit has no parent; no repository is an error"] = function()
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
   local state, pick = state_of(root)
@@ -750,7 +765,7 @@ T["repo_state()"]["a root commit has no parent; no repository is an error"] = fu
   vim.fn.mkdir(plain, "p")
   eq(
     { wait(function(cb)
-      source().repo_state(plain, cb)
+      source().repo_state(plain, nil, cb)
     end) },
     { nil, "source: not a git repository: " .. plain }
   )

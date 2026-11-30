@@ -588,9 +588,10 @@ review ~
       on another branch, or a detached HEAD:
         the branch against the default one (`<default>...HEAD`);
         with uncommitted changes, you choose one of the two with
-        |vim.ui.select()| (cancel: nothing opens).
-    Uncommitted means changes to tracked files, staged or not. <Tab>
-    completes the flags. >vim
+        |vim.ui.select()| (cancel: nothing opens); without a default
+        branch, the uncommitted changes, without asking.
+    Uncommitted means changes to tracked files, staged or not, and with
+    `--untracked` also untracked files. <Tab> completes the flags. >vim
         :Duet review
         :Duet review main...HEAD --exclude=vendor
 <
@@ -1944,7 +1945,8 @@ In the panel and the scratch diff buffers:
                   buffer is left). In a |:Duet-review|: submit (see
                   |duet-review-session|).
   Q O             in a |:Duet-review| only: discard, send now (see
-                  |duet-review-session|).
+                  |duet-review-session|). On the file's own buffer, `q`,
+                  `Q` and `O` of a |:Duet-review| follow <LocalLeader>.
 In the scratch diff buffers, `a`, `d` and `e` are the review's keys, not
 Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
 |:diffget| instead. In Visual mode in the scratch diff buffers and the panel,
@@ -2041,8 +2043,9 @@ Sending a review ~
                                                          *duet-review-session*
 In a review opened with |:Duet-review|, three keys of the panel and the
 scratch diff buffers end it (`?` lists them):
-  q               submit: send the annotations to the agent (starting it
-                  when none runs) and close the review. The prompt is
+  q               submit: close the review, then send the annotations to
+                  the agent (starting it when none runs, in the tab you are
+                  back in). The prompt is
                   |duet-config-review-header|, a blank line, then the
                   annotations in revdiff's format, e.g. >
                       Please address these review comments. ...
@@ -2050,17 +2053,22 @@ scratch diff buffers end it (`?` lists them):
                       ## lua/a.lua:12 (+)
                       rename this
 <                 Without annotations, nothing is sent and the review
-                  closes. When the send fails at once, the review stays
-                  open with its annotations; when it fails later, the
-                  annotations are put back into the review's store, so
-                  |:Duet-review| of the same diff shows them again.
+                  closes. When the send fails, the annotations are kept
+                  in the review's store (when it fails later, they are put
+                  back, except where you annotated the same place since),
+                  so opening the review of the same diff again shows them.
   Q               discard: throw the annotations away and close the review;
                   with annotations, you confirm with |vim.ui.select()|
                   first ("Keep reviewing" keeps everything).
   O               send the annotations now and keep reviewing: they are
                   cleared from the review, so the next `O` or `q` sends
-                  only the new ones.
-Once sent or discarded, the annotations are removed from the store.
+                  only the new ones. An agent that does not run starts
+                  hidden, so the review's tab is not split; a message
+                  says once they are sent.
+On the file's own buffer, these are <LocalLeader>q, <LocalLeader>Q and
+<LocalLeader>O (`q` there is Neovim's). Once sent or discarded, the
+annotations are removed from the store, and every review that shows them
+is drawn again.
 
 Status line ~
                                                       *duet-review-statusline*

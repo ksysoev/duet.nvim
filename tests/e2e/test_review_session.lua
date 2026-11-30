@@ -165,7 +165,8 @@ main["q sends the header and the annotations in revdiff format, starting the age
   eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
   wait_closed()
   eq(#child.api.nvim_list_tabpages(), 1)
-  eq(e.session(child) ~= nil, true)
+  -- The agent started after the review closed: its terminal is in the tab the user is back in.
+  eq(e.session(child).visible, true)
   -- Sent: the next review of the same diff starts without them.
   open("HEAD~1 HEAD", "mod.lua")
   eq(annotations(), {})
@@ -195,10 +196,28 @@ main["O sends the annotations now, keeps the review open and clears them"] = fun
   open("HEAD~1 HEAD", "mod.lua")
   annotate(2, "rename B")
   annotate(6, "why f?")
+  -- The tab's windows that are not floats (a hidden start keeps the terminal in a hidden float).
+  local function splits()
+    return child.lua([[
+      return #vim.tbl_filter(function(w)
+        return vim.api.nvim_win_get_config(w).relative == ""
+      end, vim.api.nvim_tabpage_list_wins(0))
+    ]])
+  end
+  local wins = splits()
   eq(panel()[4], ">  M +2 -1 mod.lua  [2]")
   e.type(child, "O")
   eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
   eq(where(), { "mod.lua", "new" })
+  -- The agent started hidden: the review's tab is not split.
+  eq(splits(), wins)
+  eq(e.session(child).visible, false)
+  eq(
+    h.wait(function()
+      return notified("review: sent 2 annotations to the agent")
+    end),
+    true
+  )
   eq(annotations(), {})
   eq(panel()[4], ">  M +2 -1 mod.lua")
   -- Only what is new goes next time; with nothing new, nothing is sent.
@@ -242,6 +261,21 @@ main[":Duet diff keeps q as close: nothing is sent and the annotations stay"] = 
   eq(e.session(child), nil)
   open("HEAD~1 HEAD", "mod.lua")
   eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
+end
+
+main["on the file's own buffer, <LocalLeader>q submits and q stays Vim's"] = function()
+  e.cmd(child, "let maplocalleader = ','")
+  e.write_file(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g", "h" })
+  open("", "mod.lua")
+  eq(child.lua("return vim.api.nvim_buf_get_name(0)"), child.project .. "/mod.lua")
+  e.type(child, "8G", ",a", "why h?", "<C-s>")
+  -- <LocalLeader>O sends and keeps the review open, as O does.
+  e.type(child, ",O")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## mod.lua:8 (+)\nwhy h?\n" })
+  eq(where(), { "mod.lua", "new" })
+  e.type(child, "8G", ",a", "again", "<C-s>", ",q")
+  eq(e.wait_for_prompts(child, 2)[2], HEADER .. "\n\n## mod.lua:8 (+)\nagain\n")
+  wait_closed()
 end
 
 main["? lists q, Q and O in a review"] = function()
