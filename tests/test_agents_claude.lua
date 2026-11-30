@@ -264,6 +264,16 @@ local classify_cases = {
     want = { kind = "rule", indent = 0, width = 77, max_width = 80, label = "text" },
   },
   {
+    name = "a name with a combining mark: display cells to characters",
+    line = string.rep("─", 73) .. " cafe\204\129 ─",
+    want = { kind = "rule", indent = 0, width = 80, max_width = 81, label = "text" },
+  },
+  {
+    name = "dashes then text with no dash at the end",
+    line = "─── " .. string.rep("text ", 400),
+    want = { kind = "other", indent = 0 },
+  },
+  {
     name = "a name cut off, with no dash before it",
     line = " a-very-long-name… ─",
     want = { kind = "rule", indent = 1, width = 20, max_width = 20, label = "text" },

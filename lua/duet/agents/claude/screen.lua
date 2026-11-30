@@ -97,7 +97,8 @@ local function parse_rule(line)
     local _, width = body:gsub("─", "")
     return width, nil, nil
   end
-  if body:find(DASH, 1, true) then
+  -- A rule ends in a "─"; checking first keeps the split below linear on other lines.
+  if body:find(DASH, 1, true) or not vim.endswith(body, "─") then
     return 0, nil, nil
   end
   local runs = body:gsub("─", DASH)
@@ -136,8 +137,16 @@ local function parse_rule(line)
     end
     text = text or name ~= nil
     local chars = vim.fn.strchars(g.gap)
-    width = width + chars
-    max_width = max_width + chars + (name and vim.fn.strdisplaywidth(name) - vim.fn.strchars(name) or 0)
+    if name then
+      -- Characters and display columns either way round: a combining mark is a character
+      -- but takes no column.
+      local n_chars, n_cells = vim.fn.strchars(name), vim.fn.strdisplaywidth(name)
+      width = width + chars - n_chars + math.min(n_chars, n_cells)
+      max_width = max_width + chars - n_chars + math.max(n_chars, n_cells)
+    else
+      width = width + chars
+      max_width = max_width + chars
+    end
   end
   if text and scroll == "down" then
     return 0, nil, nil
