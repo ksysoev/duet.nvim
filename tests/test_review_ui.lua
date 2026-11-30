@@ -1,0 +1,558 @@
+-- Integration tests of the review view (issue #18), duet.review.ui and the native renderer, in
+-- a child Neovim on a fixture repository: the tab and its windows, the file panel, moving
+-- through the files, where the cursor is in the diff (cursor_location), goto, reviewed marks
+-- and the filter, reload, the file's own buffer on the worktree side, and closing.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+---@param root string
+---@param path string
+---@param content string
+local function write(root, path, content)
+  local full = vim.fs.joinpath(root, path)
+  vim.fn.mkdir(vim.fs.dirname(full), "p")
+  local f = assert(io.open(full, "wb"))
+  f:write(content)
+  f:close()
+end
+
+local function git(root, ...)
+  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, root)
+end
+
+local function commit(root, message)
+  git(root, "add", "-A")
+  git(root, "commit", "-q", "-m", message)
+end
+
+local RENAMED = "r1\nr2\nr3\nr4\nr5\nr6\nr7\nr8\nr9\nr10\n"
+
+-- Commit 1: mod.lua (a b c d e g), del.txt, ren_old.txt, work.lua (x y z).
+-- Commit 2 (HEAD): mod.lua changes b to B and adds f after e; del.txt goes; ren_old.txt is
+-- renamed to ren_new.txt (r10 to R10); add.txt comes.
+-- Worktree: work.lua changes y to Y and adds w (uncommitted).
+-- So `HEAD~1 HEAD` lists add.txt, del.txt, mod.lua, ren_new.txt and `{}` lists work.lua.
+local function fixture()
+  local root = h.tmp_git_repo()
+  git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+  git(root, "config", "core.autocrlf", "false")
+  write(root, "mod.lua", "a\nb\nc\nd\ne\ng\n")
+  write(root, "del.txt", "gone\n")
+  write(root, "ren_old.txt", RENAMED)
+  write(root, "work.lua", "x\ny\nz\n")
+  commit(root, "initial")
+  write(root, "mod.lua", "a\nB\nc\nd\ne\nf\ng\n")
+  vim.fn.delete(root .. "/del.txt")
+  vim.fn.delete(root .. "/ren_old.txt")
+  write(root, "ren_new.txt", (RENAMED:gsub("r10", "R10")))
+  write(root, "add.txt", "new\n")
+  commit(root, "change")
+  write(root, "work.lua", "x\nY\nz\nw\n")
+  return root
+end
+
+-- In the child: `_G.open(spec)` resolves `spec` and opens its review in `_G.v`, then waits
+-- for its first file; `_G.shown(path)` waits until the diff shows `path`.
+local PRELUDE = [[
+  local root = ...
+  vim.cmd.cd(root)
+  _G.root = root
+  _G.ui = require("duet.review.ui")
+  local source = require("duet.review.source")
+  _G.open = function(spec)
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    _G.v = assert(_G.ui.open(src, { spec = spec }))
+    assert(_G.wait(function()
+      return _G.v.shown ~= nil
+    end), "no file shown")
+    return _G.v.shown
+  end
+  _G.shown = function(path)
+    _G.wait(function()
+      return _G.v.shown == path
+    end)
+    return _G.v.shown
+  end
+  _G.panel_lines = function()
+    return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 0, -1, false)
+  end
+  -- The windows of the current tab, left to right, with what they show.
+  _G.wins = function()
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local buf = vim.api.nvim_win_get_buf(win)
+      out[#out + 1] = {
+        name = vim.api.nvim_buf_get_name(buf):gsub("^" .. vim.pesc(_G.root) .. "/", ""),
+        filetype = vim.bo[buf].filetype,
+        diff = vim.wo[win].diff,
+        modifiable = vim.bo[buf].modifiable,
+      }
+    end
+    return out
+  end
+  _G.names = function()
+    return vim.tbl_map(function(buf)
+      return (vim.api.nvim_buf_get_name(buf):gsub("^" .. vim.pesc(_G.root) .. "/", ""))
+    end, vim.api.nvim_list_bufs())
+  end
+  -- The cursor's place after moving to `line` of the `window` ("old" or "new").
+  _G.location = function(window, line)
+    local win = _G.v.renderer:windows()[window]
+    vim.api.nvim_set_current_win(win)
+    vim.api.nvim_win_set_cursor(win, { line, 0 })
+    return _G.v:cursor_location()
+  end
+]]
+
+local root
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      root = fixture()
+      child.lua(PRELUDE, { root })
+    end,
+    post_case = function()
+      child.stop()
+      if root then
+        vim.fn.delete(root, "rf")
+      end
+    end,
+  },
+})
+
+---The short hash of `rev` in the fixture.
+local function short(rev)
+  return vim.trim(git(root, "rev-parse", "--short=7", rev))
+end
+
+local RANGE = { base = "HEAD~1", against = "HEAD" }
+
+-- Criterion 1 ------------------------------------------------------------------
+
+T["open"] = MiniTest.new_set()
+
+T["open"]["a new tab: the file panel, then the old and new versions of the first file in diff mode"] = function()
+  local tabs = child.lua("return #vim.api.nvim_list_tabpages()")
+  eq(child.lua("return _G.open(...)", { RANGE }), "add.txt")
+  eq(child.lua("return #vim.api.nvim_list_tabpages()"), tabs + 1)
+  local old, new = short("HEAD~1"), short("HEAD")
+  eq(child.lua("return _G.wins()"), {
+    { name = "duet://review/files", filetype = "duet_review_files", diff = false, modifiable = false },
+    { name = ("duet://review/%s/add.txt"):format(old), filetype = "text", diff = true, modifiable = false },
+    { name = ("duet://review/%s/add.txt"):format(new), filetype = "text", diff = true, modifiable = false },
+  })
+  -- The focus is on the panel; it is 40 columns wide and keeps its width.
+  eq(
+    child.lua([[
+    local win = _G.v:panel_window()
+    return { vim.api.nvim_get_current_win() == win, vim.api.nvim_win_get_width(win), vim.wo[win].winfixwidth }
+  ]]),
+    { true, 40, true }
+  )
+  child.lua([[_G.wait(function() return not _G.panel_lines()[1]:find("loading") end)]])
+  eq(child.lua("return _G.panel_lines()"), {
+    "HEAD~1..HEAD (1 commit)",
+    "? help",
+    ">  A +1 -0 add.txt",
+    "   D +0 -1 del.txt",
+    "   M +2 -1 mod.lua",
+    "   R +1 -1 ren_old.txt → ren_new.txt",
+  })
+end
+
+T["open"]["the filetype comes from the path, and the scratch buffers are read-only"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  local got = child.lua([[
+    local out = {}
+    for _, side in ipairs({ "old", "new" }) do
+      local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows()[side])
+      out[side] = {
+        filetype = vim.bo[buf].filetype,
+        readonly = vim.bo[buf].readonly,
+        modifiable = vim.bo[buf].modifiable,
+        buftype = vim.bo[buf].buftype,
+        bufhidden = vim.bo[buf].bufhidden,
+        lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      }
+    end
+    return out
+  ]])
+  local function want(lines)
+    return {
+      filetype = "lua",
+      readonly = true,
+      modifiable = false,
+      buftype = "nofile",
+      bufhidden = "wipe",
+      lines = lines,
+    }
+  end
+  eq(got, {
+    old = want({ "a", "b", "c", "d", "e", "g" }),
+    new = want({ "a", "B", "c", "d", "e", "f", "g" }),
+  })
+end
+
+T["open"]["a renamed file: the old side is named by its old path"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(4)")
+  eq(child.lua("return _G.shown('ren_new.txt')"), "ren_new.txt")
+  eq(
+    vim.tbl_map(function(w)
+      return w.name
+    end, child.lua("return _G.wins()")),
+    {
+      "duet://review/files",
+      ("duet://review/%s/ren_old.txt"):format(short("HEAD~1")),
+      ("duet://review/%s/ren_new.txt"):format(short("HEAD")),
+    }
+  )
+end
+
+T["open"]["no changes: the panel says so"] = function()
+  child.lua("vim.fn.writefile({ 'x', 'y', 'z' }, 'work.lua')")
+  child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb) source.resolve({}, cb) end))
+    _G.v = assert(_G.ui.open(src))
+    _G.wait(function() return _G.panel_lines()[3] == "no changes" end)
+  ]])
+  eq(child.lua("return _G.panel_lines()"), { "uncommitted changes", "? help", "no changes" })
+end
+
+T["open"]["the annotation count of each file comes from the review's store"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    _G.v.store:add({ file = "mod.lua", side = "+", start_line = 2, text = "why B?" })
+    _G.v.store:add({ file = "mod.lua", file_level = true, text = "ok" })
+    _G.v:render()
+  ]])
+  eq(child.lua("return _G.panel_lines()[5]"), "   M +2 -1 mod.lua  [2]")
+end
+
+T["navigation"] = MiniTest.new_set()
+
+T["navigation"]["<Tab> and <S-Tab> move through the files, wrapping around"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  local seen = {}
+  for _ = 1, 4 do
+    child.type_keys("<Tab>")
+    seen[#seen + 1] = child.lua("return _G.shown(_G.v.files[_G.v.index].path)")
+  end
+  eq(seen, { "del.txt", "mod.lua", "ren_new.txt", "add.txt" })
+  child.type_keys("<S-Tab>")
+  eq(child.lua("return _G.shown('ren_new.txt')"), "ren_new.txt")
+  -- The panel marks the current file and keeps its cursor on it.
+  eq(child.lua("return { _G.panel_lines()[6], vim.api.nvim_win_get_cursor(_G.v:panel_window())[1] }"), {
+    ">  R +1 -1 ren_old.txt → ren_new.txt",
+    6,
+  })
+end
+
+T["navigation"]["<Tab> works in the diff windows too"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('del.txt')"), "del.txt")
+  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().old)")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+end
+
+T["navigation"]["<CR> in the panel opens the file under the cursor and focuses its diff"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("vim.api.nvim_win_set_cursor(0, { 5, 0 })")
+  child.type_keys("<CR>")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.v.renderer:windows().new"), true)
+end
+
+T["navigation"]["a file asked for while another is read wins"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  -- Both reads are started on this turn; the first one's result comes back too late.
+  child.lua("_G.v:open_file(2); _G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  child.lua("vim.wait(100)")
+  eq(child.lua("return { _G.v.shown, _G.v.index }"), { "mod.lua", 3 })
+end
+
+T["navigation"]["f hides and shows the file panel"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.type_keys("f")
+  eq(child.lua("return { _G.v:panel_window(), #vim.api.nvim_tabpage_list_wins(0) }"), { vim.NIL, 2 })
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.v.renderer:windows().new"), true)
+  child.type_keys("f")
+  eq(child.lua("return { _G.v:panel_window() ~= nil, #vim.api.nvim_tabpage_list_wins(0) }"), { true, 3 })
+  eq(child.lua("return vim.fn.winlayout()[2][1][2] == _G.v:panel_window()"), true)
+end
+
+T["navigation"]["? lists the keys"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.type_keys("?")
+  local msg = child.lua("return _G.notes[#_G.notes].msg")
+  for _, key in ipairs({ "<Tab>", "<S-Tab>", "]c", "<CR>", "f", "r", "F", "R", "q" }) do
+    eq({ key, msg:find(" " .. key .. " ", 1, true) ~= nil }, { key, true })
+  end
+end
+
+-- cursor_location: table-driven over added, removed, changed and context lines -----------
+
+-- mod.lua: old a b c d e g, new a B c d e f g (HEAD~1 HEAD, both sides scratch buffers).
+-- work.lua: old x y z, new x Y z w (the worktree: the new side is the file's own buffer).
+T["cursor_location"] = MiniTest.new_set()
+
+T["cursor_location"]["lines"] = MiniTest.new_set({
+  parametrize = {
+    { "scratch: new, context", "mod.lua", "new", 1, { side = " ", line = 1 } },
+    { "scratch: new, changed", "mod.lua", "new", 2, { side = "+", line = 2 } },
+    { "scratch: new, added", "mod.lua", "new", 6, { side = "+", line = 6 } },
+    { "scratch: new, context after the added line", "mod.lua", "new", 7, { side = " ", line = 7 } },
+    { "scratch: old, changed", "mod.lua", "old", 2, { side = "-", line = 2 } },
+    { "scratch: old, context", "mod.lua", "old", 3, { side = " ", line = 3 } },
+    { "scratch: old, context in new numbering", "mod.lua", "old", 6, { side = " ", line = 7 } },
+    { "scratch: removed file, old", "del.txt", "old", 1, { side = "-", line = 1 } },
+    { "scratch: added file, new", "add.txt", "new", 1, { side = "+", line = 1 } },
+    { "real buffer: new, changed", "work.lua", "new", 2, { side = "+", line = 2 } },
+    { "real buffer: new, added", "work.lua", "new", 4, { side = "+", line = 4 } },
+    { "real buffer: new, context", "work.lua", "new", 3, { side = " ", line = 3 } },
+    { "real buffer: old, removed", "work.lua", "old", 2, { side = "-", line = 2 } },
+    { "real buffer: old, context", "work.lua", "old", 1, { side = " ", line = 1 } },
+  },
+})
+
+T["cursor_location"]["lines"]["%s"] = function(_, path, window, line, want)
+  local spec = path == "work.lua" and {} or RANGE
+  child.lua("_G.open(...)", { spec })
+  child.lua(
+    [[
+    local path = ...
+    for i, file in ipairs(_G.v.files) do
+      if file.path == path then
+        _G.v:open_file(i)
+      end
+    end
+  ]],
+    { path }
+  )
+  eq(child.lua("return _G.shown(...)", { path }), path)
+  eq(child.lua("return _G.location(...)", { window, line }), want)
+end
+
+T["cursor_location"]["nil in the file panel"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  eq(child.lua("return _G.v:cursor_location()"), vim.NIL)
+end
+
+T["cursor_location"]["follows edits of the file's own buffer"] = function()
+  child.lua("_G.open({})")
+  -- A line inserted at the top: the changed line Y is line 3 now.
+  child.lua("vim.api.nvim_buf_set_lines(vim.api.nvim_win_get_buf(_G.v.renderer:windows().new), 0, 0, false, { 'top' })")
+  eq(child.lua("return _G.location('new', 3)"), { side = "+", line = 3 })
+  eq(child.lua("return _G.location('new', 2)"), { side = " ", line = 2 })
+  eq(child.lua("return _G.location('old', 3)"), { side = " ", line = 4 })
+end
+
+T["goto"] = MiniTest.new_set({
+  parametrize = {
+    { "- goes to the old window", "-", 2, "old", 2 },
+    { "+ goes to the new window", "+", 6, "new", 6 },
+    { "context goes to the new window", " ", 7, "new", 7 },
+    { "a line past the end is clamped", "+", 99, "new", 7 },
+  },
+})
+
+T["goto"]["%s"] = function(_, side, line, window, want_line)
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua(
+      [[
+      local side, line = ...
+      local r = _G.v.renderer
+      assert(r["goto"](r, side, line))
+      local wins = r:windows()
+      local cur = vim.api.nvim_get_current_win()
+      return { cur == wins.old and "old" or cur == wins.new and "new" or "?", vim.api.nvim_win_get_cursor(cur)[1] }
+    ]],
+      { side, line }
+    ),
+    { window, want_line }
+  )
+end
+
+T["reviewed"] = MiniTest.new_set()
+
+T["reviewed"]["r marks the file reviewed and goes to the next one; again unmarks it"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.type_keys("r")
+  eq(child.lua("return _G.shown('del.txt')"), "del.txt")
+  eq(child.lua("return _G.panel_lines()[3]"), " ✓ A +1 -0 add.txt")
+  eq(child.lua("return _G.v.reviewed"), { ["add.txt"] = true })
+  -- In the panel, r acts on the file under the cursor.
+  child.lua("vim.api.nvim_win_set_cursor(0, { 3, 0 })")
+  child.type_keys("r")
+  eq(child.lua("return { _G.v.reviewed, _G.v.shown }"), { {}, "del.txt" })
+  eq(child.lua("return _G.panel_lines()[3]"), "   A +1 -0 add.txt")
+end
+
+T["reviewed"]["F lists only the files not reviewed, and <Tab> skips the reviewed ones"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.type_keys("r") -- add.txt reviewed, on to del.txt
+  child.lua("_G.shown('del.txt')")
+  child.type_keys("r") -- del.txt reviewed, on to mod.lua
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  child.type_keys("F")
+  eq(child.lua("return _G.panel_lines()"), {
+    "HEAD~1..HEAD (1 commit)",
+    "? help  [unreviewed]",
+    ">  M +2 -1 mod.lua",
+    "   R +1 -1 ren_old.txt → ren_new.txt",
+  })
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('ren_new.txt')"), "ren_new.txt")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  child.type_keys("F")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('ren_new.txt')"), "ren_new.txt")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('add.txt')"), "add.txt")
+end
+
+T["reviewed"]["with the filter on and every file reviewed, <Tab> says so"] = function()
+  child.lua("_G.open({})")
+  child.type_keys("F", "r")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.notes[#_G.notes].msg"), "[duet] review: every file is reviewed")
+end
+
+T["reload"] = MiniTest.new_set()
+
+T["reload"]["R lists the changes again, keeps the reviewed marks and the current file"] = function()
+  child.lua("_G.open({ untracked = true })")
+  eq(child.lua("return vim.tbl_map(function(f) return f.path end, _G.v.files)"), { "work.lua" })
+  child.lua("vim.api.nvim_win_set_cursor(0, { 3, 0 })")
+  child.type_keys("r")
+  write(root, "a_new.txt", "fresh\n")
+  child.type_keys("R")
+  child.lua("_G.wait(function() return #_G.v.files == 2 end)")
+  eq(child.lua("return vim.tbl_map(function(f) return f.path end, _G.v.files)"), { "a_new.txt", "work.lua" })
+  eq(child.lua("return { _G.v.reviewed, _G.v.files[_G.v.index].path }"), { { ["work.lua"] = true }, "work.lua" })
+  eq(child.lua("return _G.panel_lines()"), {
+    "uncommitted changes",
+    "? help",
+    "   A +1 -0 a_new.txt",
+    ">✓ M +2 -1 work.lua",
+  })
+end
+
+T["worktree buffer"] = MiniTest.new_set()
+
+T["worktree buffer"]["on (default): the new side is the file's own buffer, editable, with <Tab> mapped"] = function()
+  child.lua("_G.open({})")
+  local got = child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
+    local function mapped()
+      return vim.fn.maparg("<Tab>", "n", false, true).buffer == 1
+    end
+    return {
+      name = vim.api.nvim_buf_get_name(buf),
+      modifiable = vim.bo[buf].modifiable,
+      buftype = vim.bo[buf].buftype,
+      listed = vim.bo[buf].buflisted,
+      tab = vim.api.nvim_buf_call(buf, mapped),
+    }
+  ]])
+  eq(got, { name = root .. "/work.lua", modifiable = true, buftype = "", listed = true, tab = true })
+end
+
+T["worktree buffer"]["off: the new side is a scratch buffer"] = function()
+  child.lua("require('duet').setup({ review = { worktree_buffer = false } })")
+  child.lua("_G.open({})")
+  eq(child.lua("return _G.wins()[3]"), {
+    name = "duet://review/worktree/work.lua",
+    filetype = "lua",
+    diff = true,
+    modifiable = false,
+  })
+end
+
+T["worktree buffer"]["<Tab> on the file's buffer outside the review's tab is the usual <Tab>"] = function()
+  child.lua("_G.open({})")
+  child.lua("vim.cmd('tabprevious'); vim.cmd.edit('work.lua')")
+  child.type_keys("<Tab>")
+  child.lua("vim.wait(50)")
+  eq(child.lua("return { _G.v.index, _G.v.shown }"), { 1, "work.lua" })
+  eq(child.lua("return #_G.notes"), 0)
+end
+
+T["close"] = MiniTest.new_set()
+
+T["close"]["q closes the tab, wipes the review's buffers and keeps the file's own buffer"] = function()
+  child.lua("_G.open({})")
+  child.type_keys("q")
+  eq(child.lua("return #vim.api.nvim_list_tabpages()"), 1)
+  eq(child.lua("return _G.ui.current()"), vim.NIL)
+  local names = child.lua("return _G.names()")
+  eq(
+    vim.tbl_filter(function(name)
+      return vim.startswith(name, "duet://")
+    end, names),
+    {}
+  )
+  eq(vim.tbl_contains(names, "work.lua"), true)
+  -- Its keys are gone from the file's buffer.
+  eq(child.lua("vim.cmd.edit('work.lua'); return vim.fn.maparg('<Tab>', 'n', false, true).buffer"), vim.NIL)
+end
+
+T["close"]["the last tab: an empty buffer is left"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("vim.cmd('tabonly')")
+  child.type_keys("q")
+  eq(
+    child.lua(
+      "return { #vim.api.nvim_list_tabpages(), #vim.api.nvim_tabpage_list_wins(0), vim.api.nvim_buf_get_name(0) }"
+    ),
+    { 1, 1, "" }
+  )
+  eq(
+    vim.tbl_filter(function(name)
+      return vim.startswith(name, "duet://")
+    end, child.lua("return _G.names()")),
+    {}
+  )
+end
+
+T["close"]["closing the tab another way lets go of the review"] = function()
+  child.lua("_G.open({})")
+  child.lua("vim.cmd('tabclose')")
+  eq(child.lua("return { _G.ui.current(), _G.v.closed }"), { vim.NIL, true })
+  eq(
+    vim.tbl_filter(function(name)
+      return vim.startswith(name, "duet://")
+    end, child.lua("return _G.names()")),
+    {}
+  )
+end
+
+T["close"]["a second review of the same diff gets its own buffer names"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.first = _G.v; _G.open(...)", { RANGE })
+  eq(child.lua("return _G.wins()[1].name"), "duet://review/files (2)")
+  eq(child.lua("return _G.wins()[2].name"), ("duet://review/%s/add.txt (2)"):format(short("HEAD~1")))
+  child.type_keys("q")
+  eq(child.lua("return { #vim.api.nvim_list_tabpages(), _G.ui.current() == _G.first }"), { 2, true })
+end
+
+return T

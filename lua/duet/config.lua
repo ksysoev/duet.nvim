@@ -58,7 +58,9 @@ M.defaults = {
     layout = "split",
     float = { width = 0.8, height = 0.8, border = "rounded" },
   },
-  review = {},
+  review = {
+    worktree_buffer = true,
+  },
 }
 
 ---@alias duet.config.Validator string|string[]|fun(v: any): boolean, string?
@@ -223,6 +225,7 @@ M.schema = {
   ["show.float.height"] = { type = validate_size, desc = "positive number" },
   ["show.float.border"] = { type = validate_border, desc = "border name or list of 1, 2, 4 or 8 strings" },
   review = { type = "table" },
+  ["review.worktree_buffer"] = { type = "boolean" },
 }
 
 ---@type duet.Config|nil

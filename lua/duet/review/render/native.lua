@@ -1,0 +1,272 @@
+---@brief The native renderer of the review view (|duet.Renderer|): two windows side by side in
+--- Neovim's diff mode, the old version on the left and the new one on the right. Each side is
+--- a read-only scratch buffer named `duet://review/<rev>/<path>`, with the filetype of its
+--- path; the new side of a worktree file may be the file's own buffer instead, which you can
+--- edit. Where the cursor is in the review comes from the hunks of |vim.diff()|
+--- (duet.review.diff), not from the highlighting.
+
+local diff = require("duet.review.diff")
+
+local M = {}
+
+---@class duet.review.NativeOpts
+---@field win integer the window to take over: it becomes the old side, and the new side is split right of it
+---@field on_buffer? fun(buf: integer, real: boolean) called for each buffer shown, e.g. to map keys
+---@field on_release? fun(buf: integer) called when a real buffer leaves the review
+
+---@class duet.review.OpenCtx
+---@field old_label string names the old side's buffer, e.g. a short commit hash
+---@field new_label string names the new side's buffer: a short hash, `index` or `worktree`
+---@field real_path? string show this file's own buffer on the new side
+
+---@class duet.review.Native: duet.Renderer
+---@field private opts duet.review.NativeOpts
+---@field private old_win integer
+---@field private new_win integer
+---@field private old_buf? integer
+---@field private new_buf? integer
+---@field private real? boolean the new side is a real buffer
+---@field private old_lines string[]
+---@field private new_lines string[] the new side's lines, when it is a scratch buffer
+---@field private cache? { old: integer, new: integer, hunks: duet.review.Hunk[] }
+local Native = {}
+Native.__index = Native
+
+---The buffer named `name`, if any (bufnr() would take it as a pattern).
+---@param name string
+---@return integer|nil
+local function buf_named(name)
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_get_name(buf) == name then
+      return buf
+    end
+  end
+  return nil
+end
+
+---A read-only scratch buffer with `lines` and the filetype of `path`, wiped once hidden. It
+---gets its name once it is shown (see name()), when the buffers it replaces are gone.
+---@param path string
+---@param lines string[]
+---@return integer buf
+local function scratch(path, lines)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].buftype = "nofile"
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].swapfile = false
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].readonly = true
+  vim.bo[buf].modified = false
+  local ok, ft = pcall(vim.filetype.match, { buf = buf, filename = path })
+  if ok and ft then
+    -- A filetype plugin that fails is no reason not to show the diff.
+    local set_ok, err = pcall(function()
+      vim.bo[buf].filetype = ft
+    end)
+    if not set_ok then
+      require("duet.log").debug("review: filetype %s of %s: %s", ft, path, err)
+    end
+  end
+  return buf
+end
+
+---Name the scratch buffer `buf` `duet://review/<label>/<path>`, or with ` (2)`, … when the
+---name is taken, e.g. by another review of the same diff.
+---@param buf integer
+---@param label string
+---@param path string
+local function name(buf, label, path)
+  local base = ("duet://review/%s/%s"):format(label, path)
+  local candidate, n = base, 1
+  while buf_named(candidate) do
+    n = n + 1
+    candidate = ("%s (%d)"):format(base, n)
+  end
+  vim.api.nvim_buf_set_name(buf, candidate)
+end
+
+---The buffer of the file at `path`, loaded.
+---@param path string
+---@return integer|nil buf
+---@return string|nil err
+local function real_buffer(path)
+  local buf = vim.fn.bufadd(path)
+  if not vim.api.nvim_buf_is_loaded(buf) then
+    local ok, err = pcall(vim.fn.bufload, buf)
+    if not ok then
+      return nil, ("review: cannot load %s: %s"):format(path, err)
+    end
+  end
+  vim.bo[buf].buflisted = true
+  return buf
+end
+
+---@param win integer
+---@param cmd string
+local function win_cmd(win, cmd)
+  if vim.api.nvim_win_is_valid(win) then
+    vim.api.nvim_win_call(win, function()
+      vim.cmd(cmd)
+    end)
+  end
+end
+
+---A native renderer in `opts.win`, split into the old window (left) and the new one (right),
+---both showing what `opts.win` shows until a file is opened.
+---@param opts duet.review.NativeOpts
+---@return duet.review.Native
+function M.new(opts)
+  local old_win = opts.win
+  local new_win = vim.api.nvim_open_win(vim.api.nvim_win_get_buf(old_win), false, { split = "right", win = old_win })
+  return setmetatable({ opts = opts, old_win = old_win, new_win = new_win, old_lines = {}, new_lines = {} }, Native)
+end
+
+---Let go of buffers no longer shown: the scratch ones are wiped (if hiding them has not
+---already), a real one is given to `on_release` and kept.
+---@private
+---@param old? integer
+---@param new? integer
+---@param real? boolean
+function Native:drop(old, new, real)
+  for _, buf in ipairs({ old, not real and new or nil }) do
+    if buf and vim.api.nvim_buf_is_valid(buf) then
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    end
+  end
+  if real and new and self.opts.on_release then
+    self.opts.on_release(new)
+  end
+end
+
+---Show `file`: `old_lines` on the left, and on the right `new_lines`, or the buffer of
+---`ctx.real_path`, in diff mode; the cursor goes to the first change of the new side.
+---@param file duet.review.File
+---@param old_lines string[]
+---@param new_lines string[]
+---@param ctx duet.review.OpenCtx
+---@return boolean|nil ok
+---@return string|nil err
+function Native:open(file, old_lines, new_lines, ctx)
+  if not (vim.api.nvim_win_is_valid(self.old_win) and vim.api.nvim_win_is_valid(self.new_win)) then
+    return nil, "review: the diff windows are gone"
+  end
+  local new_buf, real = nil, false
+  if ctx.real_path then
+    local err
+    new_buf, err = real_buffer(ctx.real_path)
+    if not new_buf then
+      return nil, err
+    end
+    real = true
+  end
+  local old_buf = scratch(file.old_path or file.path, old_lines)
+  new_buf = new_buf or scratch(file.path, new_lines)
+
+  local prev_old, prev_new, prev_real = self.old_buf, self.new_buf, self.real
+  win_cmd(self.old_win, "diffoff")
+  win_cmd(self.new_win, "diffoff")
+  vim.api.nvim_win_set_buf(self.old_win, old_buf)
+  vim.api.nvim_win_set_buf(self.new_win, new_buf)
+  self.old_buf, self.new_buf, self.real = old_buf, new_buf, real
+  self.old_lines, self.new_lines, self.cache = old_lines, real and {} or new_lines, nil
+  -- The buffers shown before, unless the same real buffer is shown again.
+  if prev_real and prev_new == new_buf then
+    self:drop(prev_old, nil, false)
+  else
+    self:drop(prev_old, prev_new, prev_real)
+  end
+  name(old_buf, ctx.old_label, file.old_path or file.path)
+  if not real then
+    name(new_buf, ctx.new_label, file.path)
+  end
+  if self.opts.on_buffer then
+    self.opts.on_buffer(old_buf, false)
+    self.opts.on_buffer(new_buf, real)
+  end
+  win_cmd(self.old_win, "diffthis")
+  win_cmd(self.new_win, "diffthis")
+
+  local first = self:hunks()[1]
+  local line = first and math.max(first[3], 1) or 1
+  line = math.min(line, vim.api.nvim_buf_line_count(new_buf))
+  vim.api.nvim_win_set_cursor(self.new_win, { line, 0 })
+  win_cmd(self.new_win, "normal! zv")
+  return true
+end
+
+---The hunks between the two sides as they are now (a real buffer may have been edited).
+---@private
+---@return duet.review.Hunk[]
+function Native:hunks()
+  if not self.new_buf or not vim.api.nvim_buf_is_valid(self.new_buf) then
+    return {}
+  end
+  local tick = vim.api.nvim_buf_get_changedtick(self.new_buf)
+  if self.cache and self.cache.new == tick then
+    return self.cache.hunks
+  end
+  local new = self.real and vim.api.nvim_buf_get_lines(self.new_buf, 0, -1, false) or self.new_lines
+  -- An empty buffer has one empty line.
+  if self.real and #new == 1 and new[1] == "" then
+    new = {}
+  end
+  local hunks = diff.hunks(self.old_lines, new)
+  self.cache = { new = tick, hunks = hunks }
+  return hunks
+end
+
+---Where the cursor is in the review: its side and line (see duet.review.diff), or nil when
+---the current window is neither diff window.
+---@return { side: duet.Side, line: integer }|nil
+function Native:cursor_location()
+  local win = vim.api.nvim_get_current_win()
+  local window = (win == self.old_win and "old") or (win == self.new_win and "new") or nil
+  if not window or not self.new_buf then
+    return nil
+  end
+  return diff.locate(self:hunks(), window, vim.api.nvim_win_get_cursor(win)[1])
+end
+
+---Move the cursor to `line` of `side`: the old window for `"-"`, the new one otherwise.
+---(`goto` is a keyword: call it as `renderer["goto"](renderer, side, line)`.)
+---@param side duet.Side
+---@param line integer
+---@return boolean|nil ok
+---@return string|nil err
+Native["goto"] = function(self, side, line)
+  local window = diff.position(side, line)
+  local win = window == "old" and self.old_win or self.new_win
+  if not vim.api.nvim_win_is_valid(win) then
+    return nil, "review: the diff window is gone"
+  end
+  vim.api.nvim_set_current_win(win)
+  local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(line, count)), 0 })
+  vim.cmd("normal! zv")
+  return true
+end
+
+---@return { old: integer, new: integer }
+function Native:windows()
+  return { old = self.old_win, new = self.new_win }
+end
+
+---Leave diff mode and wipe the scratch buffers; a real buffer stays loaded. The windows stay.
+function Native:close()
+  win_cmd(self.old_win, "diffoff")
+  win_cmd(self.new_win, "diffoff")
+  -- Wiping a buffer a window shows would close the window: an empty one takes its place.
+  for _, win in ipairs({ self.old_win, self.new_win }) do
+    if vim.api.nvim_win_is_valid(win) then
+      local empty = vim.api.nvim_create_buf(false, true)
+      vim.bo[empty].bufhidden = "wipe"
+      vim.api.nvim_win_set_buf(win, empty)
+    end
+  end
+  local old, new, real = self.old_buf, self.new_buf, self.real
+  self.old_buf, self.new_buf, self.real, self.cache = nil, nil, nil, nil
+  self:drop(old, new, real)
+end
+
+return M

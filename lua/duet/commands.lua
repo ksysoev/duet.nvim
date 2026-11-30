@@ -233,4 +233,14 @@ M.register("shown", {
   end,
 })
 
+M.register("diff", {
+  desc = "Review a diff: the changed files and a side-by-side diff, in a new tab",
+  impl = function(args, opts)
+    return require("duet.review.ui").cmd_diff(args, opts)
+  end,
+  complete = function(arglead, args)
+    return require("duet.review.args").complete(arglead, args)
+  end,
+})
+
 return M
