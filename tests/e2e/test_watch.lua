@@ -5,11 +5,12 @@
 -- once; nothing is reloaded without an agent, after the last one ends, or with
 -- `watch.enabled = false`; 'autoread' is turned on while watching and put back.
 -- `:checkhealth duet` shows the mode and how many directories are watched, or that watching
--- is disabled (issue #120).
+-- is disabled (issue #120). With Neovim's own watching (0.13+), the question still waits
+-- while the user types, in the agent's terminal too (issue #197).
 --
 -- The fake agent changes the files itself, with its file commands (see its header), sent
 -- with `:Duet send`. On Neovim 0.13 and later, Neovim watches 'autoread' files itself and
--- duet only turns 'autoread' on (see |duet-watch|): the same cases run against that, and the
+-- duet only manages 'autoread' (see |duet-watch|): the same cases run against that, and the
 -- few assertions about what only duet's own watching does say so where they branch.
 
 local MiniTest = require("mini.test")
@@ -268,13 +269,6 @@ end
 
 -- Criterion 6 ------------------------------------------------------------------------
 
--- On 0.13+ Neovim's own watching checks at once, whatever the mode (see |duet-watch|).
-local function skip_native(child)
-  if native(child) then
-    MiniTest.skip("Neovim watches 'autoread' files itself here, and does not wait while the user types")
-  end
-end
-
 local typing, typing_child = e.new_set()
 T["while the user types"] = typing
 
@@ -282,7 +276,6 @@ T["while the user types"] = typing
 -- has run.
 typing["in Insert mode, the question waits until they stop"] = function()
   local child = typing_child
-  skip_native(child)
   e.edit(child, "b.txt", { "b1" })
   e.edit(child, "a.txt", { "v1" })
   start_agent(child)
@@ -305,7 +298,6 @@ end
 
 typing["on the command line, the question waits until it is closed"] = function()
   local child = typing_child
-  skip_native(child)
   e.edit(child, "a.txt", { "v1" })
   start_agent(child)
   e.wait_watching(child, ".")
@@ -327,6 +319,42 @@ typing["on the command line, the question waits until it is closed"] = function(
   wait_for_warning(child, "W12", "a.txt")
   eq(child.lua_get("vim.g.typed"), 1)
   eq(e.buffer_lines(child, "a.txt"), { "mine" })
+end
+
+-- Issue #197: with Neovim's own watching (0.13+) too, where it was asked at once and took
+-- the next key typed into the terminal.
+typing["in the agent's terminal, the question waits until they leave it"] = function()
+  local child = typing_child
+  e.edit(child, "a.txt", { "v1" })
+  start_agent(child)
+  e.wait_watching(child, ".")
+  e.type(child, "ccmine<Esc>")
+  e.wait_for_mode(child, "n")
+  local done, landed = agent_does_later(child, 1000, "/write a.txt theirs")
+  -- Entering the agent's window starts Terminal mode.
+  e.type(child, "<C-w>p")
+  e.wait_for_mode(child, "t")
+  -- The change must land while the user is in the terminal, not before.
+  eq(landed(), false)
+  done()
+  eq(
+    stays(function()
+      return child.api.nvim_get_mode().mode == "t" and warning(child) == ""
+    end, QUIET_MS),
+    true
+  )
+  -- What the user types goes to the agent.
+  e.type(child, "typed")
+  e.wait_for_terminal(child, "fake> typed")
+  eq(warning(child), "")
+  eq(e.buffer_lines(child, "a.txt"), { "mine" })
+
+  e.type(child, "<C-\\><C-n>")
+  wait_for_warning(child, "W12", "a.txt")
+  eq(e.buffer_lines(child, "a.txt"), { "mine" })
+  eq(child.lua_get("vim.bo[vim.fn.bufnr('a.txt')].modified"), true)
+  -- 'autoread' is the global one again, so Neovim watches the file as before.
+  eq(child.lua_get("vim.bo[vim.fn.bufnr('a.txt')].autoread"), vim.NIL)
 end
 
 -- Criterion 7 ------------------------------------------------------------------------

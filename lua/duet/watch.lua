@@ -5,7 +5,9 @@
 --- buffers with unsaved changes get the usual W12 prompt. Directories are watched rather
 --- than files, because a write to a temporary file renamed over the original leaves a
 --- file watch on the old inode. Neovim 0.13 and later watch the files of 'autoread'
---- buffers themselves: there duet only turns 'autoread' on. See |duet-watch|.
+--- buffers themselves: there duet only turns 'autoread' on, and turns it off locally for
+--- buffers with unsaved changes while the user types, so Neovim's W12 question waits. See
+--- |duet-watch|.
 
 local M = {}
 
@@ -30,6 +32,10 @@ local M = {}
 ---@field saved_autoread boolean|nil global 'autoread' before duet turned it on, nil if untouched
 ---@field sync_scheduled boolean a sync() is scheduled
 ---@field native boolean Neovim watches 'autoread' files itself, duet only manages 'autoread'
+---@field held table<integer, { autoread: boolean|nil }> native: buffers whose local 'autoread' duet turned
+---  off while the user types, with the local value before (nil: unset)
+---@field unchecked table<integer, true> native: buffers let go of, still to check with :checktime
+---@field restoring boolean native: duet is putting a held buffer's 'autoread' back
 local state = {
   active = false,
   dirs = {},
@@ -44,6 +50,9 @@ local state = {
   saved_autoread = nil,
   sync_scheduled = false,
   native = false,
+  held = {},
+  unchecked = {},
+  restoring = false,
 }
 
 -- Errors after which :checktime can run later: not allowed here (E523), textlock (E565),
@@ -114,6 +123,18 @@ local function buffer_dir(buf)
   return M.dir_of(vim.api.nvim_buf_get_name(buf), vim.bo[buf].buftype, vim.bo[buf].buflisted)
 end
 
+---Whether 'autoread' is on for `buf`. It is global-local: the buffer's value is nil unless
+---set with :setlocal.
+---@param buf integer
+---@return boolean
+local function autoread_of(buf)
+  local autoread = vim.bo[buf].autoread
+  if autoread == nil then
+    return vim.go.autoread
+  end
+  return autoread
+end
+
 ---@param buf integer
 ---@return boolean
 local function file_exists(buf)
@@ -134,12 +155,7 @@ local function would_prompt(buf)
   if existed ~= nil and existed ~= file_exists(buf) then
     return true
   end
-  -- 'autoread' is global-local: the buffer's value is nil unless set with :setlocal.
-  local autoread = vim.bo[buf].autoread
-  if autoread == nil then
-    autoread = vim.go.autoread
-  end
-  return not autoread
+  return not autoread_of(buf)
 end
 
 ---@param err string
@@ -354,6 +370,26 @@ local function schedule_sync()
   vim.schedule(M.sync)
 end
 
+---Run :checktime for `buf`. A failure that can be tried again later (textlock) is logged and
+---returns false; any other failure is reported.
+---@param buf integer
+---@return boolean done
+local function checktime(buf)
+  -- Read before the check: an autocmd it runs may wipe the buffer.
+  local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":~:.")
+  local ok, err = pcall(vim.cmd.checktime, buf)
+  if ok then
+    return true
+  end
+  err = tostring(err)
+  if is_transient(err) then
+    require("duet.log").debug("watch: checktime %d failed, retrying: %s", buf, err)
+    return false
+  end
+  require("duet.util").notify(("watch: cannot check %s: %s"):format(name, err), vim.log.levels.WARN)
+  return true
+end
+
 ---Run :checktime for the watched buffers in `dirs`. While the user is typing, buffers
 ---that would prompt stay pending until the mode changes. Buffers that can't be checked
 ---now (textlock) stay pending and are retried after another debounce; other errors are
@@ -368,21 +404,13 @@ local function check(dirs)
       if typing and would_prompt(buf) then
         state.pending[dir] = true
       else
-        -- Read before the check: an autocmd it runs may wipe the buffer.
-        local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":~:.")
-        local ok, err = pcall(vim.cmd.checktime, buf)
+        local done = checktime(buf)
         if vim.api.nvim_buf_is_valid(buf) then
           state.existed[buf] = file_exists(buf)
         end
-        if not ok then
-          err = tostring(err)
-          if is_transient(err) then
-            require("duet.log").debug("watch: checktime %d failed, retrying: %s", buf, err)
-            state.pending[dir] = true
-            again = true
-          else
-            require("duet.util").notify(("watch: cannot check %s: %s"):format(name, err), vim.log.levels.WARN)
-          end
+        if not done then
+          state.pending[dir] = true
+          again = true
         end
       end
     end
@@ -425,6 +453,107 @@ function M.checktime()
   M.flush()
 end
 
+-- Neovim's own watching (0.13 and later) runs :checktime for a changed 'autoread' file
+-- at once, whatever the mode. A buffer with unsaved changes then asks (W12) while the user
+-- types, and the question takes the next key typed, e.g. into the agent's terminal. Neovim
+-- skips the check of a buffer whose 'autoread' is off when it runs, so while the user types
+-- duet turns it off locally for the buffers with unsaved changes ("holds" them), and once
+-- the user stops puts it back and checks them: the question comes then, as with duet's own
+-- watching.
+
+---Whether a check now could ask while the user types, or get in the way of the command
+---line or a prompt.
+---@return boolean
+local function holding()
+  local mode = vim.api.nvim_get_mode()
+  return M.typing(mode.mode) or M.busy(mode, vim.fn.getcmdwintype() ~= "")
+end
+
+---Hold `buf` if Neovim's check of it would ask: turn its 'autoread' off locally, without
+---autocmds (Neovim reads the option when its check runs, and keeps watching the file).
+---@param buf integer
+local function hold(buf)
+  if
+    state.held[buf]
+    or not vim.api.nvim_buf_is_loaded(buf)
+    or vim.bo[buf].buftype ~= ""
+    or not vim.bo[buf].modified
+    or not autoread_of(buf)
+  then
+    return
+  end
+  local saved = vim.bo[buf].autoread
+  local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+    vim.cmd("noautocmd setlocal noautoread")
+  end)
+  if not ok then
+    require("duet.log").warn("watch: cannot hold buffer %d: %s", buf, err)
+    return
+  end
+  state.held[buf] = { autoread = saved }
+  require("duet.log").trace("watch: holding buffer %d while the user types", buf)
+end
+
+---Put back the 'autoread' of the held buffers, with autocmds, so Neovim watches their files
+---again, and mark them to be checked.
+local function release()
+  local held = state.held
+  state.held = {}
+  state.restoring = true
+  for buf, saved in pairs(held) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+        if saved.autoread == nil then
+          -- Removes the local value of a global-local option.
+          vim.cmd("set autoread<")
+        else
+          vim.bo[buf].autoread = saved.autoread
+        end
+      end)
+      if not ok then
+        require("duet.log").warn("watch: cannot put 'autoread' back for buffer %d: %s", buf, err)
+      end
+      state.unchecked[buf] = true
+    end
+  end
+  state.restoring = false
+end
+
+---Check the buffers let go of, in buffer order. Those that can't be checked now (textlock)
+---are tried again later.
+---@return boolean again some could not be checked now
+local function check_unchecked()
+  local bufs = vim.tbl_keys(state.unchecked)
+  table.sort(bufs)
+  state.unchecked = {}
+  local again = false
+  for _, buf in ipairs(bufs) do
+    if vim.api.nvim_buf_is_loaded(buf) and not checktime(buf) then
+      state.unchecked[buf] = true
+      again = true
+    end
+  end
+  return again
+end
+
+---With Neovim's own watching: hold the buffers that would ask while the user types or the
+---command line or a prompt is open, else let them go and check them.
+local function update_held()
+  if not state.active or not state.native then
+    return
+  end
+  if holding() then
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      hold(buf)
+    end
+    return
+  end
+  release()
+  if check_unchecked() then
+    vim.defer_fn(update_held, RETRY_MS)
+  end
+end
+
 ---Whether Neovim watches the files of 'autoread' buffers itself (0.13 and later, unless
 ---its `nvim.autoread` autocmds were removed). duet's own watchers would check each change
 ---twice, and Neovim's check would come first anyway.
@@ -443,12 +572,37 @@ local function set_autocmds(native)
     pattern = "autoread",
     desc = "duet: keep the 'autoread' the user sets",
     callback = function()
-      if vim.v.option_type ~= "local" then
+      if vim.v.option_type ~= "local" and not state.restoring then
         state.saved_autoread = nil
       end
     end,
   })
   if native then
+    -- Held at once, before a check Neovim has scheduled can run; let go of on a later turn,
+    -- once the mode has settled.
+    vim.api.nvim_create_autocmd({ "ModeChanged", "CmdwinEnter", "CmdwinLeave" }, {
+      group = group,
+      desc = "duet: hold buffers with unsaved changes while the user types",
+      callback = function()
+        if holding() then
+          update_held()
+        else
+          vim.schedule(update_held)
+        end
+      end,
+    })
+    -- 0.13 has no BufModifiedSet any more: 'modified' is an OptionSet.
+    vim.api.nvim_create_autocmd("OptionSet", {
+      group = group,
+      pattern = "modified",
+      desc = "duet: hold a buffer that gets unsaved changes while the user types",
+      callback = function()
+        -- The buffer whose option was set is the current one (<abuf> is not set for OptionSet).
+        if holding() then
+          hold(vim.api.nvim_get_current_buf())
+        end
+      end,
+    })
     return
   end
   vim.api.nvim_create_autocmd({ "BufAdd", "BufDelete", "BufWipeout", "BufFilePost", "BufWritePost" }, {
@@ -521,6 +675,7 @@ local function start()
   set_autocmds(native)
   if native then
     require("duet.log").debug("watch: started, Neovim watches 'autoread' files itself")
+    update_held()
     return
   end
   require("duet.log").debug("watch: started")
@@ -533,6 +688,13 @@ function M.stop()
   if not state.active then
     return
   end
+  -- Let go of the held buffers: they are checked now unless the user is typing (then
+  -- Neovim's next check of their files, or a FocusGained, asks).
+  release()
+  if not holding() then
+    check_unchecked()
+  end
+  state.unchecked = {}
   state.active = false
   state.native = false
   for dir in pairs(state.dirs) do
@@ -654,7 +816,7 @@ function M.health()
 end
 
 ---Internal state, for tests.
----@return { active: boolean, dirs: string[], failed: string[], missing: string[], poll: boolean, pending: string[], augroup: integer|nil, timer: boolean, saved_autoread: boolean|nil }
+---@return { active: boolean, dirs: string[], failed: string[], missing: string[], poll: boolean, pending: string[], augroup: integer|nil, timer: boolean, saved_autoread: boolean|nil, native: boolean }
 function M._state()
   local function keys(t)
     local list = vim.tbl_keys(t)
