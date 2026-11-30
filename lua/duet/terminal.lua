@@ -816,7 +816,7 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 local function spawn(self, plan, win)
-  local env, clear_env = require("duet.launch").job_env(plan.env or {}, vim.fn.environ())
+  local env, clear_env = require("duet.launch").job_env(plan.env or {}, vim.fn.environ(), vim.o.termguicolors)
   local job_opts = {
     term = true,
     cwd = self.root,

@@ -384,12 +384,15 @@ local NOT_INHERITED = {
 ---The `env` and `clear_env` options of `jobstart()` for a plan's `env`. `jobstart()` passes
 ---`vim.NIL` on as the text "v:null", so a plan that unsets a variable the editor has gets the
 ---environment the job would inherit (`environ` without NOT_INHERITED, which Neovim sets or
----drops itself) without the unset variables and with the others set, and `clear_env`. Pure.
+---drops itself, and `COLORTERM=truecolor` with `truecolor`, as Neovim sets it with
+---'termguicolors' only when it does not clear the env) without the unset variables and with
+---the others set, and `clear_env`. Pure.
 ---@param env table<string, string|vim.NIL> a checked plan's env
 ---@param environ table<string, string> the editor's environment (`vim.fn.environ()`)
+---@param truecolor? boolean the editor's 'termguicolors'
 ---@return table<string, string> env
 ---@return boolean clear_env
-function M.job_env(env, environ)
+function M.job_env(env, environ, truecolor)
   local set, unset = {}, false
   for name, value in pairs(env) do
     if value ~= vim.NIL then
@@ -404,6 +407,9 @@ function M.job_env(env, environ)
   local full = vim.tbl_extend("force", {}, environ)
   for _, name in ipairs(NOT_INHERITED) do
     full[name] = nil
+  end
+  if truecolor then
+    full.COLORTERM = "truecolor"
   end
   for name, value in pairs(env) do
     full[name] = value ~= vim.NIL and value or nil

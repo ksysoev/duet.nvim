@@ -31,7 +31,9 @@ M.capabilities = { mcp = true, plan_hook = true, system_prompt = true }
 -- labels its input box with the session's name. Each is unset in the agent's env, unless the
 -- user sets it in `agents.claude.env`. Only names Claude Code sets itself are listed; its
 -- configuration variables (`CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_USE_BEDROCK`, …) stay. The ones
--- the env-vars docs don't name are from Claude Code 2.1.
+-- the env-vars docs don't name are from Claude Code 2.1. CLAUDE_CODE_SSE_PORT is the IDE
+-- extensions' (in their terminals, with CLAUDECODE): duet is the editor here. Cloud sessions'
+-- CLAUDE_CODE_REMOTE* describe the host, not a parent session, and stay.
 M.SESSION_ENV = {
   "CLAUDECODE",
   "CLAUDE_CODE_BRIDGE_SESSION_ID",

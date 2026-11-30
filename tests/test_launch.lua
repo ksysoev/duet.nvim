@@ -214,6 +214,20 @@ local job_env_cases = {
     clear = false,
   },
   {
+    name = "COLORTERM is truecolor with 'termguicolors', as Neovim sets it",
+    env = { B = vim.NIL },
+    truecolor = true,
+    want = { HOME = "/home/u", A = "outer", COLORTERM = "truecolor" },
+    clear = true,
+  },
+  {
+    name = "the plan's COLORTERM wins over 'termguicolors'",
+    env = { B = vim.NIL, COLORTERM = "24bit" },
+    truecolor = true,
+    want = { HOME = "/home/u", A = "outer", COLORTERM = "24bit" },
+    clear = true,
+  },
+  {
     name = "the plan may set a variable Neovim would set",
     env = { B = vim.NIL, TERM = "dumb" },
     want = { HOME = "/home/u", A = "outer", TERM = "dumb" },
@@ -224,7 +238,7 @@ local job_env_cases = {
 for _, case in ipairs(job_env_cases) do
   T["job_env()"][case.name] = function()
     local environ = vim.deepcopy(ENVIRON)
-    eq({ launch().job_env(case.env, environ) }, { case.want, case.clear })
+    eq({ launch().job_env(case.env, environ, case.truecolor) }, { case.want, case.clear })
     eq(environ, ENVIRON)
   end
 end

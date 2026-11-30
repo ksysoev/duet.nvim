@@ -1008,8 +1008,10 @@ A Neovim started from a Claude Code session (in its shell, or one of its
 commands) has that session's variables in its environment: `CLAUDECODE`,
 `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID` and others. The Claude adapter starts
 `claude` without them, so it runs as a session of its own, unless you set
-one in |duet-config-agents-env|. Claude Code's configuration variables, such
-as `CLAUDE_CONFIG_DIR` or `CLAUDE_CODE_USE_BEDROCK`, are passed on.
+one in |duet-config-agents-env|. That includes `CLAUDE_CODE_SSE_PORT`, which an
+IDE's terminal sets: `claude` then does not connect to that IDE. Claude Code's
+configuration variables, such as `CLAUDE_CONFIG_DIR` or
+`CLAUDE_CODE_USE_BEDROCK`, are passed on.
 
 The tools ~
                                                               *duet-tools*

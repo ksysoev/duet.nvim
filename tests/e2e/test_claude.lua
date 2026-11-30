@@ -651,14 +651,15 @@ T["an editor started from a Claude Code session"] = nested
 nested["starts claude without the session's variables, with the user's and the config's"] = function()
   local child = nested_child
   eq(child.lua_get("vim.env.CLAUDECODE"), "1")
+  child.o.termguicolors = true
   e.open_claude(child)
   local env = e.wait_for_info(child).env
   eq({ env.CLAUDECODE, env.CLAUDE_CODE_SESSION_ID }, { nil, nil })
   eq({ env.CLAUDE_PID, env.CLAUDE_CONFIG_DIR }, { "42", "/claude-config" })
   -- The rest of the editor's env is still there.
   eq({ env.HOME, env.NVIM }, { child.lua_get("vim.env.HOME"), child.v.servername })
-  -- Neovim's terminal sets TERM, not the editor's.
-  eq(env.TERM, "xterm-256color")
+  -- Neovim's terminal sets TERM and COLORTERM (for 'termguicolors'), not the editor's.
+  eq({ env.TERM, env.COLORTERM }, { "xterm-256color", "truecolor" })
   eq(e.notes(child), {})
 end
 
