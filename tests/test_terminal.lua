@@ -3420,6 +3420,22 @@ T["layout"]["a split opened again shares its room"] = MiniTest.new_set({
       { 59, 59 },
     },
     {
+      -- The column's top is a row. The code and the column keep their proportions (66 and 133
+      -- before), the column resized through the window below the row; the row's windows keep
+      -- theirs too (halves of its 79), not 50 and 28 as Neovim leaves them.
+      "beside a column whose top is split again",
+      { layout = "right", split = { width = 80 } },
+      200,
+      [[vim.cmd('rightbelow vnew | split | vsplit')
+        local top = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd l')
+        local right = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd j')
+        _G.sized = { code, vim.api.nvim_get_current_win(), top, right }]],
+      "width",
+      { 39, 79, 39, 39 },
+    },
+    {
       "and leaves a window that fixes its width",
       { layout = "right", split = { width = 80 } },
       200,
@@ -3463,6 +3479,24 @@ T["layout"]["a split opened again shares its room"]["%s"] = function(_, terminal
   )
   eq(sizes.shown, want)
   eq(sizes.terminal, axis == "width" and 80 or 20)
+end
+
+T["layout"]["a split opened again at its hand size shares the room of that size"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua(
+    "_G.code = vim.api.nvim_get_current_win(); vim.cmd('rightbelow vnew'); _G.doc = vim.api.nvim_get_current_win()"
+  )
+  child.lua("_G.s = T.open()")
+  -- A separate call, so WinResized sees the resize by hand.
+  child.lua("vim.api.nvim_win_set_width(s:window(), 120)")
+  local sizes = child.lua([[
+    s:hide()
+    assert(s:show())
+    return vim.tbl_map(vim.api.nvim_win_get_width, { code, doc, s:window() })
+  ]])
+  -- 200 columns: 120 for the terminal, two separators, 78 shared evenly.
+  eq(sizes, { 39, 39, 120 })
 end
 
 local OPTS = {

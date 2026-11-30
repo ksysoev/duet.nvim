@@ -137,7 +137,7 @@ T["hiding and showing the terminal keeps the document's share of the columns"] =
   eq({ #wins, wins[1].name, wins[2].name, wins[3].buftype }, { 3, "main.lua", "Summary", "terminal" })
   -- 120 columns: the terminal's 80, two separators, and 38 shared by the code and the document.
   eq(widths[3], 80)
-  assert(widths[2] >= math.floor((widths[1] + widths[2]) / 2), "document squeezed: " .. vim.inspect(widths))
+  eq(widths, { 19, 19, 80 })
 end
 
 -- Criterion 2
