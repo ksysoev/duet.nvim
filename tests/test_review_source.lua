@@ -132,6 +132,20 @@ local function describe(src)
   return d
 end
 
+---Run `fn` with `tbl[name]` replaced by `stub(real, ...)`; the real one is put back after.
+local function with_stub(tbl, name, stub, fn)
+  local real = tbl[name]
+  tbl[name] = function(...)
+    return stub(real, ...)
+  end
+  local ok, result = pcall(fn)
+  tbl[name] = real
+  if not ok then
+    error(result, 0)
+  end
+  return result
+end
+
 local RANGE_FILES = {
   { path = "add.txt", status = "A", added = 1, removed = 0 },
   { path = "bin.dat", status = "M", added = 0, removed = 0, binary = true },
@@ -406,6 +420,11 @@ T["absolute filter paths"]["relative to the root, also through a symlink; outsid
     { { include = { root .. "/dir/" } }, { "dir/a.txt" } },
     { { include = { link .. "/dir" } }, { "dir/a.txt" } },
     { { include = { root } }, paths(RANGE_FILES) },
+    { { files = { link .. "/del.txt" } }, { "del.txt" } },
+    { { files = { root .. "/dir/../mod.txt" } }, { "mod.txt" } },
+    { { include = { root .. "/./dir" } }, { "dir/a.txt" } },
+    { { files = { root } }, paths(RANGE_FILES) },
+    { { files = { "." } }, paths(RANGE_FILES) },
     {
       { exclude = { root .. "/dir", root .. "/dirx" } },
       { "add.txt", "bin.dat", "del.txt", "mod.txt", "ren_new.txt" },
@@ -417,6 +436,51 @@ T["absolute filter paths"]["relative to the root, also through a symlink; outsid
   end
   local outside = h.tmp_dir() .. "/x.txt"
   eq({ resolve({ cwd = root, files = { outside } }) }, { nil, "source: path outside the repository: " .. outside })
+end
+
+T["contents"]["an unmerged file deleted on the old side reads as empty there"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  git(root, "checkout", "-q", "-b", "other")
+  write(root, "f.txt", "b\n")
+  commit(root, "other")
+  git(root, "checkout", "-q", "main")
+  vim.fn.delete(root .. "/f.txt")
+  commit(root, "delete")
+  eq(vim.system({ "git", "merge", "-q", "other" }, { cwd = root }):wait().code ~= 0, true)
+
+  local src = must_resolve({ cwd = root, staged = true })
+  local file = find(files_of(src), "f.txt")
+  eq({ file.status, file.unmerged }, { "A", true })
+  eq(contents(src, file), { old = {}, new = {} })
+end
+
+T["contents"]["a repository whose path ends in a space"] = function()
+  local root = h.tmp_dir() .. "/repo "
+  nested_repo(root, "one\n")
+  write(root, "file.txt", "two\n")
+  local src = must_resolve({ cwd = root })
+  eq(src.root, root)
+  local files = files_of(src)
+  eq(paths(files), { "file.txt" })
+  eq(contents(src, files[1]), { old = { "one" }, new = { "two" } })
+end
+
+T["contents"]["each read asks for the rest of the file"] = function()
+  local root = new_repo({ ["big.txt"] = "a\n" }, "initial")
+  write(root, "big.txt", string.rep("x", 99999) .. "\n")
+  local src = must_resolve({ cwd = root })
+  local file = find(files_of(src), "big.txt")
+  local sizes = {}
+  local lines = with_stub(vim.uv, "fs_read", function(real, fd, size, offset, cb)
+    sizes[#sizes + 1] = size
+    return real(fd, math.min(size, 60000), offset, cb)
+  end, function()
+    return wait(function(cb)
+      src:new_lines(file, cb)
+    end)
+  end)
+  eq(sizes, { 100000, 65536, 65536 })
+  eq(lines, { string.rep("x", 99999) })
 end
 
 T["contents"]["an index path that looks like a stage number"] = function()
@@ -445,26 +509,12 @@ T["contents"]["each side is read on its own, in any order"] = function()
   eq({ old = old, new = new }, { old = { "a" }, new = {} })
 end
 
----Run `fn` with `vim.uv[name]` replaced by `stub(real, ...)`; the real one is put back after.
-local function with_uv_stub(name, stub, fn)
-  local real = vim.uv[name]
-  vim.uv[name] = function(...)
-    return stub(real, ...)
-  end
-  local ok, result = pcall(fn)
-  vim.uv[name] = real
-  if not ok then
-    error(result, 0)
-  end
-  return result
-end
-
 T["contents"]["a worktree file is read to its end, whatever the size of each read"] = function()
   local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
   write(root, "f.txt", "hello\nworld\n")
   local src = must_resolve({ cwd = root })
   local file = find(files_of(src), "f.txt")
-  local lines = with_uv_stub("fs_read", function(real, fd, size, offset, cb)
+  local lines = with_stub(vim.uv, "fs_read", function(real, fd, size, offset, cb)
     return real(fd, math.min(size, 2), offset, cb)
   end, function()
     return { wait(function(cb)
@@ -481,7 +531,7 @@ T["errors"]["a libuv call that fails at once calls back with its error"] = funct
   write(root, "f.txt", "b\n")
   local src = must_resolve({ cwd = root })
   local file = find(files_of(src), "f.txt")
-  local result = with_uv_stub("fs_lstat", function()
+  local result = with_stub(vim.uv, "fs_lstat", function()
     return nil, "EFAKE: stub"
   end, function()
     return { wait(function(cb)
@@ -555,6 +605,52 @@ T["errors"]["return a readable error, never throw"] = function()
     spec.cwd = spec.cwd or root
     eq({ case[1], resolve(spec) }, { case[1], nil, case[2] })
   end
+end
+
+T["errors"]["git killed by a signal, or failing for another reason than no repository"] = function()
+  local root = fixture()
+  local cases = {
+    { { code = 0, signal = 9, stdout = "", stderr = "" }, "source: git rev-parse: killed by signal 9" },
+    {
+      { code = 128, signal = 0, stderr = "fatal: detected dubious ownership in repository at '/x'\n" },
+      "source: git rev-parse: fatal: detected dubious ownership in repository at '/x'",
+    },
+    {
+      { code = 128, signal = 0, stderr = "fatal: not a git repository (or any of the parent directories): .git\n" },
+      "source: not a git repository: " .. root,
+    },
+  }
+  for _, case in ipairs(cases) do
+    local result = with_stub(vim, "system", function(real, cmd, opts, on_exit)
+      if vim.tbl_contains(cmd, "--show-toplevel") then
+        on_exit(case[1])
+        return {}
+      end
+      return real(cmd, opts, on_exit)
+    end, function()
+      return { resolve({ cwd = root }) }
+    end)
+    eq({ case[1], result }, { case[1], { nil, case[2] } })
+  end
+end
+
+T["errors"]["the current directory is read when resolve() is called"] = function()
+  local root = fixture()
+  local saved = vim.fn.getcwd()
+  local result
+  local ok, err = pcall(function()
+    vim.cmd.cd(root)
+    source().resolve({}, function(src, e)
+      result = { src and src.root, e }
+    end)
+    vim.cmd.cd(h.tmp_dir())
+    h.wait(function()
+      return result ~= nil
+    end)
+  end)
+  vim.cmd.cd(saved)
+  eq({ ok, err }, { true, nil })
+  eq(result, { root, nil })
 end
 
 T["default base"] = MiniTest.new_set()

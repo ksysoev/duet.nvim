@@ -150,7 +150,9 @@ local function git(root, args, opts, cb)
   local sys_opts = { cwd = root, env = env, clear_env = true, text = false, stdin = opts.stdin }
   local ok, err = pcall(vim.system, cmd, sys_opts, function(res)
     vim.schedule(function()
-      if res.code ~= 0 then
+      if (res.signal or 0) ~= 0 then
+        cb(nil, ("source: git %s: killed by signal %d"):format(args[1], res.signal))
+      elseif res.code ~= 0 then
         cb(nil, ("source: git %s: %s"):format(args[1], reason(res.stderr)), res.code)
       else
         cb(res.stdout or "", nil)
@@ -219,6 +221,13 @@ local function all(tasks, cb)
       end
     end)
   end
+end
+
+---A path git printed, without its final newline (a path may end in a space).
+---@param text string
+---@return string
+local function strip_newline(text)
+  return (text:gsub("\r?\n$", ""))
 end
 
 ---@param text string
@@ -359,7 +368,7 @@ end
 ---@param path string
 ---@return string|nil
 local function under_root(root, path)
-  path = path:gsub("/+$", "")
+  path = vim.fs.normalize(path)
   if path == root then
     return "."
   elseif vim.startswith(path, root .. "/") then
@@ -367,8 +376,30 @@ local function under_root(root, path)
   end
 end
 
----The filter's paths with absolute ones made relative to `root` (also through their real path,
----for a symlinked directory such as macOS's /tmp); an absolute path outside it is an error.
+---The real path of `path`: that of its longest existing parent with the rest appended, so a
+---file that no longer exists (a deleted one) still resolves. Nil when nothing above it exists.
+---@param path string absolute and normalized
+---@return string|nil
+local function real_path(path)
+  local rest = {}
+  while true do
+    local real = fs("fs_realpath", path)
+    if real then
+      table.insert(rest, 1, real)
+      return table.concat(rest, "/")
+    end
+    local parent = vim.fs.dirname(path)
+    if not parent or parent == path then
+      return nil
+    end
+    table.insert(rest, 1, vim.fs.basename(path))
+    path = parent
+  end
+end
+
+---The filter's paths with absolute ones normalized and made relative to `root` (also through
+---their real path, for a symlinked directory such as macOS's /tmp); an absolute path outside it
+---is an error.
 ---@param root string
 ---@param list string[]
 ---@return string[]|nil
@@ -379,7 +410,7 @@ local function repo_relative(root, list)
     if is_absolute(path) then
       local rel = under_root(root, path)
       if not rel then
-        local real = fs("fs_realpath", path)
+        local real = real_path(vim.fs.normalize(path))
         rel = real and under_root(root, real)
       end
       if not rel then
@@ -396,21 +427,27 @@ end
 ---@param spec duet.review.Spec
 ---@param cb fun(source: duet.review.Source|nil, err: string|nil)
 function M.resolve(spec, cb)
+  -- The current directory now, not when the body runs on a later turn.
+  local current = vim.fn.getcwd()
   async(function()
     local err = validate(spec)
     if err then
       return nil, err
     end
-    local cwd = spec.cwd or vim.fn.getcwd()
+    local cwd = spec.cwd or current
     local not_repo = "source: not a git repository: " .. cwd
     if vim.fn.isdirectory(cwd) ~= 1 then
       return nil, not_repo
     end
-    local top = run_git(cwd, { "rev-parse", "--show-toplevel" })
-    if not top or vim.trim(top) == "" then
+    local top
+    top, err = run_git(cwd, { "rev-parse", "--show-toplevel" })
+    if not top then
+      return nil, err:find("not a git repository", 1, true) and not_repo or err
+    end
+    local root = strip_newline(top)
+    if root == "" then
       return nil, not_repo
     end
-    local root = vim.trim(top)
 
     local refs
     refs, err = parse_refs(spec)
@@ -508,6 +545,8 @@ function Source:diff_revs()
 end
 
 local GITLINK = "160000"
+-- The mode of a side the path is not on.
+local ABSENT = "000000"
 
 ---Parse `git diff --raw -z`: `:<old mode> <new mode> <old id> <new id> <status>`, then the
 ---path, or the old and new paths of a rename or copy.
@@ -528,6 +567,10 @@ local function parse_raw(out)
       i = i + 3
     else
       local status = (letter == "A" or letter == "D") and letter or "M"
+      -- Unmerged and absent on the old side (e.g. deleted there, changed on the other branch).
+      if letter == "U" and old_mode == ABSENT then
+        status = "A"
+      end
       file = { path = parts[i + 1], status = status, added = 0, removed = 0 }
       file.unmerged = letter == "U" or nil
       i = i + 2
@@ -588,7 +631,8 @@ local function wanted(filter, path)
     local found = false
     for _, pattern in ipairs(filter.files) do
       pattern = clean(pattern)
-      if path == pattern or vim.endswith(path, "/" .. pattern) then
+      -- "." (or "./", or the root as an absolute path) is the whole repository.
+      if pattern == "" or pattern == "." or path == pattern or vim.endswith(path, "/" .. pattern) then
         found = true
         break
       end
@@ -628,7 +672,7 @@ local function untracked_index(root, paths)
   if not real then
     return nil, err
   end
-  real = vim.trim(real)
+  real = strip_newline(real)
   if not (real:match("^/") or real:match("^%a:[/\\]")) then
     real = vim.fs.joinpath(root, real)
   end
@@ -680,7 +724,7 @@ function Source:files(cb)
       end
     end
 
-    local diff = { "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "-M", "-z" }
+    local diff = { "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-z" }
     local function task(format)
       local args = vim.list_extend(vim.list_extend(vim.list_extend({}, diff), { format }), self:diff_revs())
       args[#args + 1] = "--"
@@ -766,7 +810,7 @@ local function read_worktree(path)
   local chunks, offset = {}, 0
   while true do
     local chunk
-    chunk, err = fs("fs_read", fd, math.max(stat.size, READ_CHUNK), offset)
+    chunk, err = fs("fs_read", fd, math.max(stat.size - offset, READ_CHUNK), offset)
     if not chunk or chunk == "" then
       break
     end
