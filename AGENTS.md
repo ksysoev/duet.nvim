@@ -244,7 +244,8 @@ for the user.
 answers through `respond`, now or later. A tool provider has `list()`, `call(name, args, ctx, done)` and optional
 `cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
 (a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
-no response.
+no response. `encode(msg)` writes every line as valid UTF-8: `to_utf8(s)` turns each invalid sequence in a string (keys
+included) into U+FFFD, since `vim.json.encode` passes invalid bytes through.
 
 **Bridge** (`bridge/rpc.lua`, `bridge/mcp.lua`): `rpc.connect(address?, { timeout_ms?, connect_timeout_ms? })`
 (default `$NVIM`, 5000 ms per call, 4 times that to connect)
