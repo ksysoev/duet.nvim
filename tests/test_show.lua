@@ -669,10 +669,13 @@ T["regressions 2"]["a file that failed to show is not a document: neither read-o
     })
     local buf = _G.show({ title = "n", path = "lua/notes.md" })
     vim.api.nvim_del_autocmd(id)
-    local file = vim.fn.bufnr(_G.project .. "/lua/notes.md")
+    local path = _G.project .. "/lua/notes.md"
+    -- The user edits the file in that window: it is theirs, not a document.
+    vim.api.nvim_win_call(doc, function()
+      vim.cmd.edit(vim.fn.fnameescape(path))
+    end)
+    local file = vim.fn.bufnr(path)
     local after = { readonly = vim.bo[file].readonly, q = _G.has_q(file) }
-    -- The user puts the file in that window: it is theirs, not a document.
-    vim.api.nvim_win_set_buf(doc, file)
     assert(_G.show({ title = "B", content = "b" }))
     return { failed = buf == nil, after = after, kept = vim.api.nvim_win_get_buf(doc) == file }
   ]])
@@ -748,7 +751,8 @@ T["regressions 2"]["content buffers that leave the history are wiped, or once hi
       r1 = vim.api.nvim_buf_get_name(r1),
     }
   ]])
-  eq(got, { a = false, b = "wipe", d_names = 1, r1 = "duet://show/d (2)" })
+  -- "d" and "d (2)" are two documents (review round 3, finding 2).
+  eq(got, { a = false, b = "wipe", d_names = 2, r1 = "duet://show/d (2)" })
 end
 
 T["regressions 2"]["q in one tab keeps the file read-only in another tab's document window"] = function()
@@ -761,6 +765,131 @@ T["regressions 2"]["q in one tab keeps the file read-only in another tab's docum
     return { vim.bo[buf].readonly, _G.has_q(buf) }
   ]])
   eq(got, { true, true })
+end
+
+-- Review round 3 ---------------------------------------------------------------
+
+T["regressions 3"] = MiniTest.new_set()
+
+T["regressions 3"]["a document buffer unloaded with :bdelete is made again"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "T", content = "one" }))
+    _G.S.close()
+    vim.cmd.bdelete(buf)
+    local again = assert(_G.show({ title = "T", content = "two" }))
+    return {
+      old = vim.api.nvim_buf_is_valid(buf),
+      info = _G.buf_info(again),
+      q = _G.has_q(again),
+      name = vim.api.nvim_buf_get_name(again),
+    }
+  ]])
+  eq(got.old, false)
+  eq({ got.name, got.info.lines, got.info.buftype, got.info.bufhidden, got.info.modifiable, got.q }, {
+    "duet://show/T",
+    { "two" },
+    "nofile",
+    "hide",
+    false,
+    true,
+  })
+end
+
+T["regressions 3"]["reuse = false keeps the earlier document: both are listed and reopen"] = function()
+  local got = child.lua([[
+    local a = assert(_G.show({ title = "Report", content = "one" }))
+    local b = assert(_G.show({ title = "Report", content = "two", reuse = false }))
+    local titles = vim.tbl_map(function(entry)
+      return entry.title
+    end, _G.S.list())
+    local reopened = assert(_G.S.reopen("Report"))
+    return { titles = titles, a = vim.api.nvim_buf_is_valid(a), reopened = reopened == a, b = b ~= a }
+  ]])
+  eq(got, { titles = { "Report (2)", "Report" }, a = true, reopened = true, b = true })
+end
+
+T["regressions 3"]["the document window is not a code window, a file shown there neither"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "n", path = "lua/notes.md", focus = true }))
+    local doc = vim.api.nvim_get_current_win()
+    local util = require("duet.util")
+    return {
+      in_doc = doc ~= _G.code and vim.api.nvim_win_get_buf(doc) == buf,
+      code_window = util.code_window() == _G.code,
+      last = util.last_code_window(),
+      editor = require("duet.context").editor().win == _G.code,
+    }
+  ]])
+  eq(got.in_doc, true)
+  eq(got.code_window, true)
+  eq(got.editor, true)
+  -- The last code window is never the document's (nil: none tracked without a session).
+  eq(got.last == nil or got.last == child.lua_get("_G.code"), true)
+end
+
+T["regressions 3"]["a file without write permission stays read-only once given back"] = function()
+  local got = child.lua([[
+    local path = _G.project .. "/lua/locked.md"
+    vim.fn.writefile({ "locked" }, path)
+    vim.uv.fs_chmod(path, tonumber("444", 8))
+    local buf = assert(_G.show({ title = "l", path = path }))
+    _G.S.close()
+    return vim.bo[buf].readonly
+  ]])
+  eq(got, true)
+end
+
+T["regressions 3"]["a file loaded only to be shown goes when it cannot be shown"] = function()
+  child.lua([[require("duet").setup({ show = { layout = "tab" } })]])
+  local got = child.lua([[
+    local first = vim.api.nvim_get_current_tabpage()
+    local id = vim.api.nvim_create_autocmd("BufWinEnter", {
+      pattern = "*/notes.md",
+      callback = function()
+        -- Not while it loads: in the document's new tab.
+        if vim.api.nvim_get_current_tabpage() ~= first then
+          error("not now")
+        end
+      end,
+    })
+    local buf = _G.show({ title = "n", path = "lua/notes.md" })
+    vim.api.nvim_del_autocmd(id)
+    return { failed = buf == nil, loaded = vim.fn.bufloaded(_G.project .. "/lua/notes.md"), tabs = #vim.api.nvim_list_tabpages() }
+  ]])
+  eq(got, { failed = true, loaded = 0, tabs = 1 })
+end
+
+T["regressions 3"]["q in a file's document window does not wait for a longer mapping"] = function()
+  child.lua([[
+    vim.o.timeoutlen = 100000
+    vim.keymap.set("n", "qz", "<Nop>")
+    _G.doc = assert(_G.show({ title = "n", path = "lua/notes.md", focus = true }))
+  ]])
+  child.type_keys("q")
+  eq(
+    h.wait(function()
+      return child.lua_get("#vim.fn.win_findbuf(_G.doc)") == 0
+    end),
+    true
+  )
+end
+
+T["regressions 3"]["a document float is laid out again when the editor is resized"] = function()
+  child.lua([[require("duet").setup({ show = { layout = "float", float = { width = 0.5, height = 0.5 } } })]])
+  local got = child.lua([[
+    assert(_G.show({ title = "Doc", content = "x" }))
+    local win = vim.api.nvim_get_current_win()
+    local before = vim.api.nvim_win_get_config(win).width
+    vim.o.columns = 122
+    vim.api.nvim_exec_autocmds("VimResized", {})
+    local cfg = vim.api.nvim_win_get_config(win)
+    return { before = before, after = cfg.width, col = cfg.col, title = cfg.title }
+  ]])
+  -- Half of the columns but the border's two.
+  eq(got.after, 60)
+  eq(got.after ~= got.before, true)
+  eq(got.col, 30)
+  eq(got.title, { { " Doc " } })
 end
 
 -- The tool ---------------------------------------------------------------------

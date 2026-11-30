@@ -45,9 +45,14 @@ local doc_tab
 local history = {}
 
 -- The files duet loaded read-only, with the `q` mapping, until they leave the document
--- window (see release()).
----@type table<integer, true>
+-- window (see release()): the 'readonly' Neovim gave each when it loaded (e.g. true for a
+-- file without write permission), which release() puts back.
+---@type table<integer, { readonly: boolean }>
 local loaded_readonly = {}
+
+-- The document floats show opened, laid out again when the editor is resized.
+---@type table<integer, true>
+local floats = {}
 
 local augroup
 
@@ -185,7 +190,7 @@ local function map_q_file(buf)
       return "<Cmd>lua require('duet.show').close_current()<CR>"
     end
     return "q"
-  end, { buffer = buf, expr = true, desc = "duet: close the document, in the document window" })
+  end, { buffer = buf, expr = true, nowait = true, desc = "duet: close the document, in the document window" })
 end
 
 ---Put `lines` in the content buffer `buf`, which is not modifiable otherwise, also when
@@ -218,6 +223,12 @@ end
 local function content_buffer(title, content, filetype, reuse)
   local lines = split_lines(content)
   local buf = docs[title]
+  -- Unloaded (`:bdelete`), it has lost its lines, options and `q`: made again.
+  if buf and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    docs[title] = nil
+    buf = nil
+  end
   if reuse and buf and vim.api.nvim_buf_is_valid(buf) then
     local ok, err = pcall(set_content, buf, lines, filetype)
     if not ok then
@@ -254,35 +265,36 @@ end
 ---loads it read-only (as `:view` does) and maps `q`.
 ---@param path string absolute
 ---@return integer|nil buf
----@return string|nil err
+---@return string|boolean loaded_now duet loaded it now; on failure, why
 local function file_buffer(path)
   local buf = vim.fn.bufadd(path)
   if vim.api.nvim_buf_is_loaded(buf) then
-    return buf
+    return buf, false
   end
   local ok, err = pcall(vim.fn.bufload, buf)
   if not ok then
     return nil, ("show: cannot load %s: %s"):format(path, err)
   end
+  loaded_readonly[buf] = { readonly = vim.bo[buf].readonly }
   vim.bo[buf].buflisted = true
   vim.bo[buf].readonly = true
   map_q_file(buf)
-  loaded_readonly[buf] = true
-  return buf
+  return buf, true
 end
 
----Give back the file `buf` duet loaded read-only: 'readonly' off and no `q` mapping. For
+---Give back the file `buf` duet loaded read-only: 'readonly' as Neovim loaded it and no `q` mapping. For
 ---when it leaves the document window.
 ---@param buf integer
 local function release(buf)
-  if not loaded_readonly[buf] then
+  local loaded = loaded_readonly[buf]
+  if not loaded then
     return
   end
   loaded_readonly[buf] = nil
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  vim.bo[buf].readonly = false
+  vim.bo[buf].readonly = loaded.readonly
   pcall(vim.keymap.del, "n", "q", { buffer = buf })
 end
 
@@ -305,11 +317,50 @@ local function check_released(buf)
   end
 end
 
+---The window config of a document float for the editor's size now.
+---@param title? string
+---@return vim.api.keyset.win_config
+local function float_config(title)
+  local editor = require("duet.terminal.layout").editor_size()
+  local cfg = require("duet.config").get().show
+  return require("duet.terminal.size").win_config(
+    "float",
+    { float = cfg.float },
+    editor,
+    title and (" " .. title .. " ")
+  )
+end
+
+---Lay the document floats out again for the editor's size (VimResized), keeping their
+---titles.
+local function relayout_floats()
+  for win in pairs(floats) do
+    if not vim.api.nvim_win_is_valid(win) or not require("duet.util").is_float(win) then
+      floats[win] = nil
+    else
+      local config = float_config()
+      local title = vim.api.nvim_win_get_config(win).title
+      if title and config.border ~= nil and require("duet.terminal.size").border_size(config.border) > 0 then
+        config.title, config.title_pos = title, "center"
+      end
+      local ok, err = pcall(vim.api.nvim_win_set_config, win, config)
+      if not ok then
+        require("duet.log").warn("show: cannot lay the document float out again: %s", err)
+      end
+    end
+  end
+end
+
 local function ensure_autocmds()
   if augroup then
     return
   end
   augroup = vim.api.nvim_create_augroup("duet.show", { clear = true })
+  vim.api.nvim_create_autocmd("VimResized", {
+    group = augroup,
+    desc = "duet: lay the document floats out again",
+    callback = relayout_floats,
+  })
   -- BufWinEnter: the file goes in another window; WinNew/WinEnter: a window split from the
   -- document window (`:split`, `<C-w>v`, `:tab split`) shows it with no BufWinEnter.
   vim.api.nvim_create_autocmd({ "BufWinEnter", "WinNew", "WinEnter" }, {
@@ -477,9 +528,11 @@ local function place(buf, title)
 
   local ok, result, focus = true, nil, true
   if cfg.layout == "float" then
-    local editor = require("duet.terminal.layout").editor_size()
-    local config = require("duet.terminal.size").win_config("float", { float = cfg.float }, editor, " " .. title .. " ")
-    ok, result = pcall(vim.api.nvim_open_win, buf, false, config)
+    ok, result = pcall(vim.api.nvim_open_win, buf, false, float_config(title))
+    if ok then
+      floats[result] = true
+      ensure_autocmds()
+    end
   elseif cfg.layout == "tab" then
     ok, result = pcall(open_tab, buf)
   else
@@ -624,9 +677,11 @@ function M.show(opts)
     if not buf then
       return nil, buf_err
     end
+    -- Listed by its own name: with `reuse = false`, "<title> (2)" is another document.
+    local name = vim.api.nvim_buf_get_name(buf):sub(#PREFIX + 1)
     return display(
       buf,
-      { title = title, content = opts.content, filetype = filetype, buf = buf },
+      { title = name, content = opts.content, filetype = filetype, buf = buf },
       opts.focus == true,
       true
     )
@@ -635,18 +690,28 @@ function M.show(opts)
   if not path then
     return nil, path_err
   end
-  local buf, load_err = file_buffer(path)
+  local buf, loaded_now = file_buffer(path)
   if not buf then
-    return nil, load_err
+    return nil, loaded_now --[[@as string]]
   end
   ensure_autocmds()
   local shown, show_err =
     display(buf, { title = title, path = path, filetype = vim.bo[buf].filetype, buf = buf }, opts.focus == true, false)
   if not shown and not in_doc_window(buf) then
-    -- Not shown, so not read-only for duet's sake.
+    -- Not shown, so not read-only for duet's sake; loaded only for it, it goes.
     release(buf)
+    if loaded_now and not vim.bo[buf].modified and #vim.fn.win_findbuf(buf) == 0 then
+      pcall(vim.api.nvim_buf_delete, buf, {})
+    end
   end
   return shown, show_err
+end
+
+---Whether `win` is the document window of its tab (see |duet.show()|).
+---@param win integer
+---@return boolean
+function M.is_document_window(win)
+  return is_doc_window(win)
 end
 
 ---Close the document window: `win`, or the current tab's. In the last window of the last

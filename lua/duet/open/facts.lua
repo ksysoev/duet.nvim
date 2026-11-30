@@ -59,7 +59,7 @@ function M.window(win)
   local path = util.path_of_name(name)
   return {
     win = win,
-    code = util.is_code(buf),
+    code = util.is_code_window(win),
     float = util.is_float(win),
     winfixbuf = vim.wo[win].winfixbuf,
     terminal = terminal.session_of(buf) ~= nil or vim.bo[buf].buftype == "terminal",

@@ -390,8 +390,9 @@ show ~
         Where a tab's document window opens, the first time one is shown
         there: `"split"`, a vertical split right of the code window (a
         floating agent terminal is hidden first, and the focus goes to the
-        document if the terminal had it); `"float"`, a floating window with the title, which
-        takes the focus; `"tab"`, a new tab, which takes the focus (the
+        document if the terminal had it); `"float"`, a floating window
+        with the title, which takes the focus and is laid out again when
+        the editor is resized; `"tab"`, a new tab, which takes the focus (the
         next documents go in that tab while its document window lives).
         Each tab has one document window, which the next documents reuse
         whatever this says, until you close it.
@@ -521,10 +522,10 @@ review ~
     the cursor into it. Without {title}, pick one of the recent documents
     with |vim.ui.select()|, the most recent first. <Tab> completes the
     titles. A document whose buffer you wiped is made again from its
-    content. duet keeps the last 20 titles, until Neovim exits; the
-    buffer of a document that drops off the list (or whose title got
-    another buffer with `reuse = false`) is wiped, at once when no window
-    shows it, else once it is hidden.
+    content. A document shown with `reuse = false` is listed by its own
+    name, such as `Report (2)`. duet keeps the last 20 documents, until
+    Neovim exits; the buffer of one that drops off the list is wiped, at
+    once when no window shows it, else once it is hidden.
 
 ==============================================================================
 5. HEALTH                                                        *duet-health*
@@ -624,14 +625,18 @@ require("duet").show({opts})                                    *duet.show()*
                  leaves the document windows: once another window shows
                  it (a split of the document window included), or `q`
                  closes the last document window showing it, 'readonly'
-                 is off and `q` is Vim's again. One you have loaded is
-                 shown as it is. Give exactly one of `content` and `path`.
+                 is as Neovim loaded it (on for a file you cannot write)
+                 and `q` is Vim's again. A file loaded only for a
+                 document that could not be shown is unloaded again. One
+                 you have loaded is shown as it is. Give exactly one of
+                 `content` and `path`.
     - `filetype` `string` (default: `"markdown"`): the content's filetype:
                  letters, digits, `.`, `_` and `-`, as 'filetype' takes. A
                  file keeps its own.
     - `reuse`    `boolean` (default: `true`): replace the content of the
                  document shown with the same title, in its buffer.
-                 `false` makes another buffer, named `… (2)`, `… (3)`, ….
+                 `false` makes another buffer, named `… (2)`, `… (3)`, …,
+                 another document (|:Duet-shown| lists each).
     - `focus`    `boolean` (default: `false`): move the cursor into the
                  document. A float or a new tab takes it anyway, as does a
                  split when a floating agent terminal that had the focus
@@ -640,7 +645,8 @@ require("duet").show({opts})                                    *duet.show()*
                  `path` is relative to.
     The document goes in the current tab's document window, else in a
     window |duet-config-show-layout| opens; 'wrap' and 'linebreak' are on
-    there. `q` in Normal mode closes it (in a file duet loaded, only in the
+    there. The document window is not a code window: links, `open_file`
+    and the context (|duet.context.editor()|) leave it alone. `q` in Normal mode closes it (in a file duet loaded, only in the
     document window; elsewhere `q` records a macro as usual). In the last
     window of the editor, an empty buffer takes its place instead; when
     the window cannot be closed (e.g. a changed file with 'nohidden'), `q`
