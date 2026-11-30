@@ -203,25 +203,44 @@ T["request_review"]["errors"]["%s"] = function(_, args, want)
   eq(poll.result, want)
 end
 
-T["request_review"]["q right after a cancel, before its on_cancel ran: the annotations go as a prompt"] = function()
-  edit_then_open()
-  child.lua([[
-    local function git(...)
-      local out = vim.system({ "git", "-c", "commit.gpgsign=false", ... }, { cwd = _G.project }):wait()
-      assert(out.code == 0, out.stderr)
-    end
-    git("init", "-q")
-    git("config", "user.name", "duet-test")
-    git("config", "user.email", "duet-test@example.invalid")
-    git("add", "a.lua")
-    git("commit", "-q", "-m", "initial")
-    vim.fn.writefile({ "line one" }, _G.project .. "/a.lua")
-    local broker = require("duet.broker")
-    _G.id = assert(broker.submit(_G.s.id, "request_review", vim.NIL))
+-- In the child: the project as a git repository whose a.lua has an uncommitted change, and
+-- `_G.request(args?)`, which submits request_review from the session and waits for its review
+-- (returning the request id).
+local REVIEW_PRELUDE = [[
+  local function git(...)
+    local out = vim.system({ "git", "-c", "commit.gpgsign=false", ... }, { cwd = _G.project }):wait()
+    assert(out.code == 0, out.stderr)
+  end
+  git("init", "-q")
+  git("config", "user.name", "duet-test")
+  git("config", "user.email", "duet-test@example.invalid")
+  git("add", "a.lua")
+  git("commit", "-q", "-m", "initial")
+  vim.fn.writefile({ "line one" }, _G.project .. "/a.lua")
+  _G.request = function(args)
+    local id = assert(require("duet.broker").submit(_G.s.id, "request_review", args or vim.NIL))
     assert(_G.wait(function()
       local review = require("duet.review.session").current()
-      return review ~= nil and review.view.store ~= nil
+      return review ~= nil and review.view.shown ~= nil
     end), "no review")
+    return id
+  end
+  _G.poll_of = function(id)
+    local poll
+    assert(_G.wait(function()
+      poll = require("duet.broker").poll(id)
+      return poll.state ~= "pending"
+    end))
+    return poll
+  end
+]]
+
+T["request_review"]["q right after a cancel, before its on_cancel ran: the annotations go as a prompt"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  child.lua([[
+    local broker = require("duet.broker")
+    _G.id = _G.request()
     local review = require("duet.review.session").current()
     assert(review.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "why one?" }))
     -- The agent cancels and the user submits in the same turn.
@@ -229,6 +248,52 @@ T["request_review"]["q right after a cancel, before its on_cancel ran: the annot
     review:submit()
   ]])
   eq(child.lua_get([[_G.h.wait_for_text(_G.s.buf, "## a.lua:1 (+)")]]), true)
+end
+
+T["request_review"]["a review that cannot keep annotations: q says so, not approval"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  child.lua([[require("duet.review.store").Store.new = function() return nil, "store: broken" end]])
+  local poll = child.lua([[
+    local id = _G.request()
+    require("duet.review.session").current():submit()
+    return _G.poll_of(id)
+  ]])
+  eq(poll, {
+    state = "done",
+    result = "The review could not take annotations: store: broken. Ask the user for their review.",
+  })
+end
+
+T["request_review"]["from Replace mode, the review opens in Normal mode"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  child.type_keys([[<C-\><C-n>]])
+  child.lua("vim.api.nvim_set_current_win(_G.code)")
+  child.type_keys("R")
+  eq(child.api.nvim_get_mode().mode, "R")
+  child.lua("_G.request()")
+  eq(child.api.nvim_get_mode().mode, "n")
+end
+
+T["request_review"]["a description with CRLF line ends shows its lines without ^M"] = function()
+  edit_then_open()
+  child.lua(REVIEW_PRELUDE)
+  local got = child.lua([[
+    _G.request({ description = "Renamed.\r\nWhy: clarity.\r\n" })
+    local view = require("duet.review.ui").current()
+    local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(view:panel_window()), 0, 4, false)
+    return { lines[2], lines[3], lines[4], _G.notes[#_G.notes].msg:find("\r", 1, true) == nil }
+  ]])
+  eq(got, { "Renamed.", "Why: clarity.", "? help", true })
+end
+
+T["request_review"]["a call from a session duet does not know is an error"] = function()
+  edit_then_open()
+  eq(child.lua_get("_G.call('request_review', nil, 'nope')"), {
+    state = "error",
+    result = "request_review: the agent's session is unknown to duet",
+  })
 end
 
 T["request_review"]["outside a git repository: an error, no review opens"] = function()

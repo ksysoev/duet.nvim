@@ -757,7 +757,7 @@ M.register_prompt({
   description = "Ask for the user's review of the current changes and apply it until they approve.",
   handler = function()
     return "Call request_review for the current changes, apply every annotation, then call it again until "
-      .. "there are none."
+      .. "there are none. If the user closes the review without comments, stop and ask them how to go on."
   end,
 })
 

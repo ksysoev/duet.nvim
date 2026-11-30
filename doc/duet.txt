@@ -1135,14 +1135,22 @@ The tools ~
                or was restarted, the send fails and the annotations are
                kept in the review's store. One review per agent
                session at a time: a second call while the agent waits for
-               one is an error. Errors: bad arguments, a ref or path git
-               does not know.
+               one is an error. A new call closes the session's earlier
+               review that the agent no longer waits for (its annotations
+               stay in the store: the new review of the same changes shows
+               them). When the review cannot keep annotations (its store
+               cannot be read), `q` returns "The review could not take
+               annotations: <why>. Ask the user for their review." Errors:
+               bad arguments, a ref or path git does not know, a session
+               duet does not know.
 
 The prompt ~
                                                         *duet-prompts-review*
   `review`     "Call request_review for the current changes, apply every
-               annotation, then call it again until there are none." In
-               Claude Code it is the slash command `/mcp__duet__review`.
+               annotation, then call it again until there are none. If
+               the user closes the review without comments, stop and ask
+               them how to go on." In Claude Code it is the slash command
+               `/mcp__duet__review`.
 
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the

@@ -274,6 +274,43 @@ main["a cancelled call leaves the review open, and q sends the annotations as a 
   eq(answer(2), { APPROVED, false })
 end
 
+main["a new call closes the review answered by O; its annotations show in the new one"] = function()
+  connect()
+  request(1)
+  wait_review()
+  show("mod.lua")
+  annotate(2, "why B?")
+  e.type(child, ",O")
+  eq(answer(1), { "## mod.lua:2 (+)\nwhy B?\n", false })
+  -- The user goes on annotating; the agent, fixing the first one, asks again.
+  annotate(4, "and d?")
+  child.lua("_G.earlier = require('duet.review.ui').current()")
+  request(2)
+  if
+    not h.wait(function()
+      return child.lua_get("_G.earlier.closed and require('duet.review.ui').current() ~= nil")
+    end, e.TIMEOUT)
+  then
+    error(("the earlier review is still open: %d tabs"):format(#child.api.nvim_list_tabpages()))
+  end
+  wait_review()
+  eq(#child.api.nvim_list_tabpages(), 2)
+  eq(child.lua_get("require('duet.review.ui').current().store:count()"), 1)
+  eq(where()[2], "panel")
+  e.type(child, "q")
+  eq(answer(2), { "## mod.lua:4 ( )\nand d?\n", false })
+  eq(e.prompts(child), {})
+end
+
+main["a call from a session duet does not know is an error, nothing opens"] = function()
+  e.open_claude(child)
+  bridge = e.start_bridge(child, { session = "not-a-session" })
+  bridge:initialize()
+  request(1)
+  eq(answer(1), { "request_review: the agent's session is unknown to duet", true })
+  eq(#child.api.nvim_list_tabpages(), 1)
+end
+
 main["O without annotations sends nothing and the agent keeps waiting"] = function()
   connect()
   request(1)
@@ -348,7 +385,7 @@ main["the review prompt and the system prompt describe the loop"] = function()
       content = {
         type = "text",
         text = "Call request_review for the current changes, apply every annotation, then call it again until "
-          .. "there are none.",
+          .. "there are none. If the user closes the review without comments, stop and ask them how to go on.",
       },
     },
   })

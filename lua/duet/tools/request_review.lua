@@ -9,10 +9,17 @@ local M = {}
 
 M.APPROVED = "No annotations. The user approved the changes."
 M.CLOSED = "The user closed the review without comments."
+-- The answer of a `q` in a review that cannot take annotations (its store failed to open).
+M.NO_STORE = "The review could not take annotations: %s. Ask the user for their review."
 
 -- The request of each agent session whose agent waits for a review, by session id.
 ---@type table<string, integer>
 local pending = {}
+
+-- The review of each agent session that the agent no longer waits for and that is still open
+-- (`q` sends a prompt), by session id: the session's next review closes it.
+---@type table<string, duet.review.ReviewSession>
+local prompting = {}
 
 ---The agent of `req`'s session no longer waits for its review.
 ---@param req duet.broker.Request
@@ -38,14 +45,17 @@ local function arg(value)
   return value
 end
 
----The root of the session the call comes from (the current tab's project root for an
----unknown session).
+---The root of the session the call comes from, or nil and an error for a session duet does
+---not know (its changes cannot be told).
 ---@param req duet.broker.Request
----@return string root
+---@return string|nil root
+---@return string|nil err
 local function session_root(req)
-  local terminal = require("duet.terminal")
-  local session = req.session_id and terminal.get(req.session_id)
-  return session and session.root or terminal.root()
+  local session = req.session_id and require("duet.terminal").get(req.session_id)
+  if not session then
+    return nil, "request_review: the agent's session is unknown to duet"
+  end
+  return session.root
 end
 
 ---The review spec of the arguments, from `root`.
@@ -63,6 +73,9 @@ local function parse(args, root)
       return nil, nil, ("request_review: %s must be a %s"):format(name, kind)
     end
     values[name] = value ~= "" and value or nil
+  end
+  if values.description then
+    values.description = values.description:gsub("\r\n?", "\n")
   end
   for _, name in ipairs({ "staged", "untracked" }) do
     local value = arg(args[name])
@@ -98,11 +111,11 @@ local function parse(args, root)
     values.description
 end
 
----Leave Terminal and Insert mode, so the review opens in Normal mode, also when the user was
----typing in the agent's terminal.
+---Leave Terminal, Insert and Replace mode, so the review opens in Normal mode, also when the
+---user was typing in the agent's terminal.
 local function stop_insert()
-  local mode = vim.api.nvim_get_mode().mode
-  if mode:sub(1, 1) == "t" or mode:sub(1, 1) == "i" then
+  local first = vim.api.nvim_get_mode().mode:sub(1, 1)
+  if first == "t" or first == "i" or first == "R" then
     vim.cmd.stopinsert()
   end
 end
@@ -143,6 +156,15 @@ local function open(req, source, spec, description)
   local function send_as_prompt()
     session:set_on_submit(send_prompt)
     session:clear_on_close()
+    prompting[req.session_id] = session
+  end
+  -- The session's earlier review, which the agent no longer waits for, goes: its `q` would
+  -- prompt an agent waiting for this one. Its annotations stay in the store (a review of the
+  -- same changes shows them).
+  local earlier = prompting[req.session_id]
+  prompting[req.session_id] = nil
+  if earlier and not earlier.closed and not earlier.view:close() then
+    require("duet.log").warn("request_review: cannot close the earlier review of session %s", req.session_id)
   end
   stop_insert()
   local err
@@ -160,6 +182,10 @@ local function open(req, source, spec, description)
       if not info.final and text == "" then
         -- An `O` with nothing to hand over: the agent keeps waiting.
         notify("review: no annotations, nothing sent")
+        return true
+      end
+      if text == "" and not session.view.store then
+        finish(M.NO_STORE:format(session.view.store_error or "no store"))
         return true
       end
       finish(text ~= "" and text or M.APPROVED)
@@ -216,7 +242,11 @@ function M.call(args, req)
   if pending[sid] then
     return nil, "request_review: a review is already open for this session; wait for the user to finish it"
   end
-  local spec, description, err = parse(args, session_root(req))
+  local root, root_err = session_root(req)
+  if not root then
+    return nil, root_err
+  end
+  local spec, description, err = parse(args, root)
   if not spec then
     return nil, err
   end

@@ -330,7 +330,7 @@ end
 ---@field filter boolean list only the files not reviewed
 ---@field store? duet.Store the review's annotations, nil when its file cannot be read
 ---@field annotator? duet.review.Annotator nil without a store
----@field private store_error? string why there is no store
+---@field store_error? string why there is no store
 ---@field closed boolean
 ---@field private label? string
 ---@field private description? string

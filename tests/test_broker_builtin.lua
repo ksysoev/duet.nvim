@@ -78,7 +78,8 @@ T["the review prompt is listed and asks for the review loop"] = function()
   })
   eq(
     got[2],
-    "Call request_review for the current changes, apply every annotation, then call it again until there are none."
+    "Call request_review for the current changes, apply every annotation, then call it again until there are none. "
+      .. "If the user closes the review without comments, stop and ask them how to go on."
   )
 end
 
