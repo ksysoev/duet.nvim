@@ -255,7 +255,7 @@ local function release(held)
 end
 
 ---Show `file`: `old_lines` on the left, and on the right `new_lines`, or the buffer of
----`ctx.real_path`, in diff mode; the cursor goes to the first change of the new side. When a
+---`ctx.real_path`, in diff mode; the cursors of both windows go to the first change. When a
 ---step fails (e.g. leaving a modified real buffer with 'nohidden', E37, or an autocommand),
 ---the windows show what they showed before.
 ---@param file duet.review.File
@@ -303,11 +303,15 @@ function Native:open(file, old_lines, new_lines, ctx)
     self.old_lines, self.new_lines, self.cache = old_lines, real and {} or new_lines, nil
     win_cmd(self.old_win, "diffthis")
     win_cmd(self.new_win, "diffthis")
+    -- Both windows to the first change: the old one would stay where it was (e.g. after `R`).
     local first = self:hunks()[1]
-    local line = first and math.max(first[3], 1) or 1
-    line = math.min(line, vim.api.nvim_buf_line_count(new_buf))
-    vim.api.nvim_win_set_cursor(self.new_win, { line, 0 })
-    win_cmd(self.new_win, "normal! zv")
+    for _, side in ipairs({ { self.old_win, old_buf, 1 }, { self.new_win, new_buf, 3 } }) do
+      local win, buf = side[1], side[2]
+      local line = first and math.max(first[side[3]], 1) or 1
+      line = math.min(line, vim.api.nvim_buf_line_count(buf))
+      vim.api.nvim_win_set_cursor(win, { line, 0 })
+      win_cmd(win, "normal! zv")
+    end
   end)
   if not ok then
     self.new_buf, self.real = prev.new_buf, prev.real

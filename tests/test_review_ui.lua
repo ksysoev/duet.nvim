@@ -149,13 +149,15 @@ T["open"]["a new tab: the file panel, then the old and new versions of the first
     { name = ("duet://review/%s/add.txt"):format(old), filetype = "text", diff = true, modifiable = false },
     { name = ("duet://review/%s/add.txt"):format(new), filetype = "text", diff = true, modifiable = false },
   })
-  -- The focus is on the panel; it is 40 columns wide and keeps its width.
+  -- The focus is on the panel; it is a quarter of the editor wide (20 to 40 columns) and keeps
+  -- its width.
+  local columns = child.o.columns
   eq(
     child.lua([[
     local win = _G.v:panel_window()
     return { vim.api.nvim_get_current_win() == win, vim.api.nvim_win_get_width(win), vim.wo[win].winfixwidth }
   ]]),
-    { true, 40, true }
+    { true, math.max(20, math.min(40, math.floor(columns / 4))), true }
   )
   child.lua([[_G.wait(function() return not _G.panel_lines()[1]:find("loading") end)]])
   eq(child.lua("return _G.panel_lines()"), {
@@ -391,6 +393,40 @@ T["goto"]["%s"] = function(_, side, line, window, want_line)
     ),
     { window, want_line }
   )
+end
+
+-- Each case opens a file, moves both diff windows' cursors to its last line, and shows it again
+-- with `R` (mod.lua: the first change is b → B, line 2 on both sides; work.lua: y → Y).
+T["first change"] = MiniTest.new_set({
+  parametrize = {
+    { "a scratch file", RANGE, 3, "mod.lua" },
+    { "the file's own buffer on the new side", {}, 1, "work.lua" },
+  },
+})
+
+T["first change"]["%s: both cursors go to it on open, and again after R"] = function(_, spec, index, path)
+  child.lua("_G.open(...)", { spec })
+  child.lua("_G.v:open_file(...)", { index })
+  child.lua("_G.shown(...)", { path })
+  local cursors = [[
+    local wins = _G.v.renderer:windows()
+    return { vim.api.nvim_win_get_cursor(wins.old)[1], vim.api.nvim_win_get_cursor(wins.new)[1] }
+  ]]
+  eq(child.lua(cursors), { 2, 2 })
+  child.lua([[
+    local wins = _G.v.renderer:windows()
+    for _, win in ipairs({ wins.old, wins.new }) do
+      vim.api.nvim_win_set_cursor(win, { vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)), 0 })
+    end
+    _G.before = vim.api.nvim_win_get_buf(wins.old)
+  ]])
+  child.type_keys("R")
+  child.lua([[
+    _G.wait(function()
+      return vim.api.nvim_win_get_buf(_G.v.renderer:windows().old) ~= _G.before and _G.v.shown ~= nil
+    end)
+  ]])
+  eq(child.lua(cursors), { 2, 2 })
 end
 
 T["reviewed"] = MiniTest.new_set()

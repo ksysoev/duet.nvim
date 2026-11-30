@@ -137,6 +137,33 @@ T[":Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the fi
   eq(child.lua("return vim.bo.filetype"), "duet_review_files")
 end
 
+---The widths of the review's windows: `{ panel, old, new }`.
+---@return integer[]
+local function widths()
+  return child.lua([[
+    local view = require("duet.review.ui").current()
+    local wins = view.renderer:windows()
+    local width = vim.api.nvim_win_get_width
+    return { width(view:panel_window()), width(wins.old), width(wins.new) }
+  ]])
+end
+
+T["resizing the editor lays out the review again: the panel a quarter wide, the diff halves equal"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_shown("add.txt")
+  -- 120 columns: the panel 30, the two separators 2, the diff windows 44 each.
+  eq(widths(), { 30, 44, 44 })
+  child.o.columns, child.o.lines = 80, 24
+  eq(widths(), { 20, 29, 29 })
+  child.o.columns, child.o.lines = 200, 50
+  eq(widths(), { 40, 79, 79 })
+  -- Resized while another tab is current: laid out when the review's tab is entered again.
+  e.cmd(child, "tabprevious")
+  child.o.columns, child.o.lines = 80, 24
+  e.cmd(child, "tabnext")
+  eq(widths(), { 20, 29, 29 })
+end
+
 T["<Tab> moves through the files, <S-Tab> back"] = function()
   e.cmd(child, "Duet diff HEAD~1 HEAD")
   wait_shown("add.txt")

@@ -1844,7 +1844,10 @@ prompt, the bridge waits for it.
 diff of one file on the right, its old version left of its new one, in
 Neovim's |diff-mode|. The focus starts in the panel. The files and their
 contents are read in the background, so a large diff does not block the
-editor.
+editor. The panel is a quarter of the editor wide, 20 to 40 columns, and the
+two sides of the diff share the rest equally. When the editor is resized, the
+review's tab is laid out that way again (a tab that is not current, once you
+enter it), so a width you set by hand lasts until then.
 
 The file panel ~
 The panel (`duet://review/files`, filetype `duet_review_files`) shows the
@@ -1874,8 +1877,9 @@ close (e.g. with |:q|) opens again with the next file, or when `f` shows the
 panel. The changes |duet.Renderer| finds follow 'diffopt' (`icase`,
 `iwhite`, …) as Neovim's internal diff reads it: with an external diff
 ('diffopt' without `internal`, or 'diffexpr' set) diff mode may highlight
-other changes than the ones `cursor_location()` gives. The cursor starts at
-the first change. A second review of the same diff names its buffers with
+other changes than the ones `cursor_location()` gives. Each time a file is
+shown, also again after `R`, the cursors of both sides start at its first
+change. A second review of the same diff names its buffers with
 ` (2)`.
 
 Keys ~

@@ -22,7 +22,9 @@ local M = {}
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 
+-- The panel's width: a quarter of the editor, at most PANEL_WIDTH and at least PANEL_MIN.
 local PANEL_WIDTH = 40
+local PANEL_MIN = 20
 local PANEL_NAME = "duet://review/files"
 
 -- The views, by tab handle.
@@ -78,6 +80,28 @@ local function ensure_autocmds()
     return
   end
   augroup = vim.api.nvim_create_augroup("duet.review", { clear = true })
+  vim.api.nvim_create_autocmd("VimResized", {
+    group = augroup,
+    desc = "duet: lay out the review of the current tab for the editor's new size",
+    callback = function()
+      local view = M.current()
+      if view then
+        view:layout()
+      end
+    end,
+  })
+  -- VimResized resizes the current tab only: Neovim resizes another tab when it is entered,
+  -- giving its last window what the editor gained or lost.
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = augroup,
+    desc = "duet: lay out a review whose tab was not current when the editor was resized",
+    callback = function()
+      local view = M.current()
+      if view and not view:laid_out() then
+        view:layout()
+      end
+    end,
+  })
   vim.api.nvim_create_autocmd("TabClosed", {
     group = augroup,
     desc = "duet: let go of the reviews whose tab is closed",
@@ -155,6 +179,7 @@ end
 ---@field private file_gen integer
 ---@field private reload_gen integer
 ---@field private mapped table<integer, true> real buffers with the view's keys
+---@field private laid_size? integer[] the editor's `{ columns, lines }` at the last layout()
 local View = {}
 View.__index = View
 
@@ -169,6 +194,13 @@ local function set_lines(buf, lines)
   if not ok then
     error(err, 0)
   end
+end
+
+---The panel's width for the editor's width: a quarter of it, between PANEL_MIN and
+---PANEL_WIDTH columns.
+---@return integer
+local function panel_width()
+  return math.max(PANEL_MIN, math.min(PANEL_WIDTH, math.floor(vim.o.columns / 4)))
 end
 
 ---@private
@@ -218,7 +250,7 @@ function View:show_panel(focus)
   if not self:in_tab(anchor) then
     anchor = vim.api.nvim_tabpage_list_wins(self.tab)[1]
   end
-  local win = vim.api.nvim_open_win(self.panel_buf, focus, { split = "left", win = anchor, width = PANEL_WIDTH })
+  local win = vim.api.nvim_open_win(self.panel_buf, focus, { split = "left", win = anchor, width = panel_width() })
   self.panel_win = win
   local wo = vim.wo[win][0]
   wo.winfixwidth = true
@@ -230,15 +262,40 @@ function View:show_panel(focus)
   wo.wrap = false
   wo.spell = false
   wo.list = false
-  -- The diff windows share the rest.
-  vim.api.nvim_win_call(win, function()
-    vim.cmd("wincmd =")
-  end)
+  self:layout()
   self:render(true)
   if gone and self.index then
     -- The renderer opens its windows again when it shows the file.
     self:open_file(self.index)
   end
+end
+
+---Whether the view's tab is laid out for the editor's size (see layout()).
+---@return boolean
+function View:laid_out()
+  local size = self.laid_size
+  return size ~= nil and size[1] == vim.o.columns and size[2] == vim.o.lines
+end
+
+---Lay out the view's tab for the editor's size: the panel gets panel_width() columns and
+---the diff windows share the rest equally. Only while the tab is current: another tab is laid
+---out when it is entered (see the TabEnter autocommand).
+function View:layout()
+  if self.closed or vim.api.nvim_get_current_tabpage() ~= self.tab then
+    return
+  end
+  local panel = self:panel_window()
+  local ok, err = pcall(function()
+    if panel then
+      vim.api.nvim_win_set_width(panel, panel_width())
+    end
+    -- The panel has 'winfixwidth': the other windows share the rest.
+    vim.cmd("wincmd =")
+  end)
+  if not ok then
+    require("duet.log").debug("review: layout: %s", err)
+  end
+  self.laid_size = { vim.o.columns, vim.o.lines }
 end
 
 ---Whether `win` is a valid window of the view's tab.
