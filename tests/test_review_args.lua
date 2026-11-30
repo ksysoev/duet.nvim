@@ -89,6 +89,11 @@ T["smart_default"] = MiniTest.new_set({
       { fields = { base = "origin/trunk...HEAD" } },
     },
     { "feature, clean: the branch", { branch = "feature", default = "main", dirty = false }, { fields = BRANCH } },
+    {
+      "detached at the default branch's commit: as on it",
+      { default = "main", dirty = false, has_parent = true, at_default = true },
+      { fields = { base = "HEAD~1", against = "HEAD" } },
+    },
     { "detached, clean: the branch", { default = "main", dirty = false }, { fields = BRANCH } },
     { "feature, dirty: ask", { branch = "feature", default = "main", dirty = true }, ASK },
     {

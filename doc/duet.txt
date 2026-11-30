@@ -582,7 +582,8 @@ review ~
     `Q` throws them away, `O` sends them and keeps the review open. The
     arguments are those of |:Duet-diff|. Without a ref or `--staged`, the
     scope depends on the repository:
-      on the default branch (origin/HEAD, `main` or `master`):
+      on the default branch (origin/HEAD, `main` or `master`), or at its
+      commit (e.g. a detached HEAD there):
         with uncommitted changes, those (HEAD vs the worktree);
         else the last commit (`HEAD~1 HEAD`; a root commit is an error).
       on another branch, or a detached HEAD:
@@ -2058,7 +2059,8 @@ scratch diff buffers end it (`?` lists them):
                   in the review's store (when it fails later, they are put
                   back, except where you annotated the same place since),
                   so opening the review of the same diff again shows them
-                  (the message names the command that does).
+                  (the message names the command that does, and the
+                  repository when the current directory is in another).
   Q               discard: throw the annotations away and close the review;
                   with annotations, you confirm with |vim.ui.select()|
                   first ("Keep reviewing" keeps everything).

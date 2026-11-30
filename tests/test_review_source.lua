@@ -701,7 +701,7 @@ T["repo_state()"]["each state of a fixture repository and the smart default for 
   write(root, "a.txt", "A\n")
   commit(root, "change")
   local state, pick = state_of(root)
-  eq(state, { root = root, branch = "main", default = "main", dirty = false, has_parent = true })
+  eq(state, { root = root, branch = "main", default = "main", dirty = false, has_parent = true, at_default = true })
   eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
 
   -- main, dirty: a staged change counts, as an unstaged one does; an untracked file does not.
@@ -721,7 +721,7 @@ T["repo_state()"]["each state of a fixture repository and the smart default for 
   write(root, "sub/b.txt", "b\n")
   commit(root, "feature")
   state, pick = state_of(root .. "/sub")
-  eq(state, { root = root, branch = "feature", default = "main", dirty = false, has_parent = true })
+  eq(state, { root = root, branch = "feature", default = "main", dirty = false, has_parent = true, at_default = false })
   eq(pick, { { fields = { base = "main...HEAD" } } })
 
   -- feature, dirty: ask.
@@ -740,6 +740,12 @@ T["repo_state()"]["each state of a fixture repository and the smart default for 
   -- detached HEAD: no branch.
   git(root, "checkout", "-q", "--detach", "HEAD")
   eq(state_of(root).branch, nil)
+  -- detached at main's tip: the branch against main is empty, the last commit instead.
+  git(root, "checkout", "--", "a.txt")
+  git(root, "checkout", "-q", "--detach", "main")
+  state, pick = state_of(root)
+  eq({ state.branch, state.at_default }, { nil, true })
+  eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
 end
 
 T["repo_state()"]["on origin/HEAD's branch, neither main nor master: the default branch"] = function()
@@ -768,6 +774,28 @@ T["repo_state()"]["only the changes the path filters keep count, renames by eith
   eq(state_of(root, { files = { "old.txt" } }).dirty, true)
   eq(state_of(root, { files = { "new.txt" } }).dirty, true)
   eq(state_of(root, { files = { "a.txt" } }).dirty, false)
+end
+
+T["repo_state()"]["--untracked: each untracked file counts, by its path, a nested repository not"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  write(root, "dir/u.txt", "u\n")
+  eq(state_of(root, { untracked = true, files = { "dir/u.txt" } }).dirty, true)
+  eq(state_of(root, { untracked = true, exclude = { "dir/u.txt" } }).dirty, false)
+  vim.fn.delete(root .. "/dir", "rf")
+  local nested = root .. "/nested"
+  vim.fn.mkdir(nested, "p")
+  git(nested, "init", "-q")
+  eq(state_of(root, { untracked = true }).dirty, false)
+end
+
+T["repo_state()"]["a rename in the worktree (an intent-to-add file) counts by its old path"] = function()
+  local root = new_repo({ ["old.txt"] = "same\nlines\nhere\n" }, "initial")
+  vim.uv.fs_rename(root .. "/old.txt", root .. "/new.txt")
+  git(root, "add", "-N", "new.txt")
+  -- ` R new.txt\0old.txt\0`: the old path follows in the next entry.
+  eq(vim.startswith(git(root, "status", "--porcelain"), " R"), true)
+  eq(state_of(root, { files = { "old.txt" } }).dirty, true)
+  eq(state_of(root, { files = { "other.txt" } }).dirty, false)
 end
 
 T["repo_state()"]["an unborn HEAD has no parent, and is no error"] = function()

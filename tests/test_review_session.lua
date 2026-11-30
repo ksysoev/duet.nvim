@@ -383,4 +383,47 @@ T["submit"]["reads the lines an edit of the file's own buffer moved the annotati
   eq(child.lua_get("_G.text"), "## mod.lua:5 (+)\nd?\n")
 end
 
+T[":Duet review"]["a send that throws does not hold up the sends after it"] = function()
+  review_with([[function() return true end]])
+  child.lua(AGENT)
+  child.lua([[
+    local send = require("duet").send
+    _G.throws = 1
+    require("duet").send = function(text, opts)
+      if _G.throws > 0 then
+        _G.throws = _G.throws - 1
+        error("boom")
+      end
+      return send(text, opts)
+    end
+  ]])
+  child.lua("_G.s:flush()")
+  child.lua([[_G.store:add({ file = "mod.lua", side = "+", start_line = 2, text = "second" })]])
+  child.lua("_G.s:submit()")
+  child.lua("pcall(_G.ready)")
+  eq(child.lua_get("_G.sent"), { "## mod.lua:2 (+)\nsecond" })
+  -- The first one failed: its annotation is put back, and said so.
+  child.lua("_G.wait(function() return _G.store:count() > 0 end)")
+  eq(child.lua_get("vim.tbl_map(function(a) return a.text end, _G.store:list())"), { "rename" })
+  eq(child.lua("return #vim.tbl_filter(function(n) return n.msg:find('boom', 1, true) ~= nil end, _G.notes)") > 0, true)
+  -- The queue is free: the next O goes once its agent is ready.
+  child.lua("_G.s = nil")
+  review_with([[require("duet").send]])
+  child.lua("_G.s:flush(); _G.ready()")
+  eq(#child.lua_get("_G.sent"), 2)
+end
+
+T[":Duet review"]["the hint to open the review again names its repository when the cwd is elsewhere"] = function()
+  review_with([[function() return nil, "send: no agent" end]])
+  child.lua("_G.root = vim.fn.getcwd(); local d = vim.fn.tempname(); vim.fn.mkdir(d, 'p'); vim.cmd.cd(d)")
+  child.lua("_G.s:submit()")
+  eq(
+    child.lua_get("_G.notes[#_G.notes].msg"),
+    child.lua_get(
+      [["[duet] send: no agent; the annotations are kept: open it again with :Duet review HEAD~1 HEAD (from "
+      .. _G.s.view.source.root .. ")"]]
+    )
+  )
+end
+
 return T

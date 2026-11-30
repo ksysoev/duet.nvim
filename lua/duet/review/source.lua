@@ -929,6 +929,7 @@ end
 ---@field default? string the default branch (see `"default"`), nil when there is none
 ---@field dirty boolean tracked files have changes, staged or not (untracked files count only when asked)
 ---@field has_parent boolean HEAD has a parent commit
+---@field at_default boolean HEAD is the default branch's commit (e.g. detached there)
 
 ---The state of the repository at `cwd` that the smart default of |:Duet-review| reads (see
 ---duet.review.args.smart_default()); `cb(state)` or `cb(nil, err)`, on the main loop.
@@ -968,19 +969,24 @@ function M.repo_state(cwd, opts, cb)
       "status",
       "--porcelain",
       "-z",
-      opts.untracked and "--untracked-files=normal" or "--untracked-files=no",
+      -- Each untracked file, as Source:files() lists them, not their directories.
+      opts.untracked and "--untracked-files=all" or "--untracked-files=no",
     })
     if not status then
       return nil, status_err
     end
-    -- Each entry is `XY <path>`; a rename or copy is followed by its old path.
+    -- Each entry is `XY <path>`; a rename or copy (in X or Y) is followed by its old path. A
+    -- nested repository is listed as its directory, `dir/`: left out, as Source:files() does.
     local dirty = false
     local entries = split_nul(status)
     local i = 1
     while i <= #entries and not dirty do
       local entry = entries[i]
-      local renamed = entry:sub(1, 1) == "R" or entry:sub(1, 1) == "C"
-      dirty = wanted(filter, entry:sub(4)) or (renamed and entries[i + 1] ~= nil and wanted(filter, entries[i + 1]))
+      local xy = entry:sub(1, 2)
+      local renamed = xy:find("[RC]") ~= nil
+      local path = entry:sub(4)
+      dirty = (not vim.endswith(path, "/") and wanted(filter, path))
+        or (renamed and entries[i + 1] ~= nil and wanted(filter, entries[i + 1]))
       i = i + (renamed and 2 or 1)
     end
     local parent, parent_err, parent_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD~1^{commit}" })
@@ -993,12 +999,19 @@ function M.repo_state(cwd, opts, cb)
     end
     -- No default branch is not an error here: the smart default does without.
     local default = default_branch(root)
+    local at_default = false
+    if default then
+      local head = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
+      local tip = verify(root, default)
+      at_default = head ~= nil and tip ~= nil and vim.trim(head) == tip
+    end
     return {
       root = root,
       branch = branch and vim.trim(branch) ~= "" and vim.trim(branch) or nil,
       default = default,
       dirty = dirty,
       has_parent = parent ~= nil,
+      at_default = at_default,
     }
   end, cb)
 end

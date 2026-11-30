@@ -5,8 +5,6 @@
 --- |:Duet-review| sends them to the agent as a prompt; the agent-initiated review (#21) will
 --- answer its tool call. The annotations go out in the revdiff format (duet.review.format).
 
-local format = require("duet.review.format")
-
 local M = {}
 
 ---@class duet.review.SubmitInfo
@@ -124,7 +122,7 @@ function ReviewSession:hand_over(final)
     self.view.annotator:sync_all()
   end
   local annotations = store and store:list() or {}
-  local text = format.format(annotations)
+  local text = require("duet.review.format").format(annotations)
   -- close() says why it cannot close.
   if final and not self.view:close() then
     return false
@@ -134,7 +132,7 @@ function ReviewSession:hand_over(final)
     ok, err = nil, "review: submitting failed: " .. tostring(ok)
   end
   if not ok then
-    local kept = final and #annotations > 0 and ("; the annotations are kept: " .. self.reopen) or ""
+    local kept = final and #annotations > 0 and ("; the annotations are kept: " .. self:reopen_hint()) or ""
     notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
     return false
   end
@@ -142,6 +140,17 @@ function ReviewSession:hand_over(final)
     clear(store)
   end
   return true
+end
+
+---How to open the review again, for messages: `reopen`, and the repository when the current
+---directory is in another one (a command such as `:Duet review` reads the current directory).
+---@return string
+function ReviewSession:reopen_hint()
+  local root = self.view.source.root
+  if require("duet.terminal").root() == root then
+    return self.reopen
+  end
+  return ("%s (from %s)"):format(self.reopen, root)
 end
 
 ---Close the view and submit the annotations (`q`). When `on_submit` fails, the annotations
@@ -272,18 +281,32 @@ end
 ---@type fun(done: fun())[]
 local outbox = {}
 
----Run `step` once the sends before it are queued.
+---Run `step` once the sends before it are queued. Its `done` runs at most once, and also when
+---`step` throws, so the sends after it are never stuck.
 ---@param step fun(done: fun())
 local function in_order(step)
-  local function advance()
-    table.remove(outbox, 1)
-    if outbox[1] then
-      outbox[1](advance)
+  local function run(current)
+    local finished = false
+    local function done()
+      if finished then
+        return
+      end
+      finished = true
+      table.remove(outbox, 1)
+      if outbox[1] then
+        run(outbox[1])
+      end
+    end
+    local ok, err = pcall(current, done)
+    if not ok then
+      require("duet.log").error("review: a send failed: %s", err)
+      notify("review: sending the annotations failed: " .. tostring(err), vim.log.levels.ERROR)
+      done()
     end
   end
   outbox[#outbox + 1] = step
   if #outbox == 1 then
-    step(advance)
+    run(step)
   end
 end
 
@@ -306,30 +329,42 @@ local function send_review(text, annotations, info)
   local session = info.session
   local store = session.view.store
   local n = #annotations
+  local function report(err)
+    if not err then
+      if not info.final then
+        notify(("review: sent %d annotation%s to the agent"):format(n, n == 1 and "" or "s"))
+      end
+      return
+    end
+    local skipped = store and restore(store, annotations) or n
+    local where = session.closed and (session:reopen_hint() .. " to see them") or "they are back in the review"
+    if not store then
+      where = "they are lost"
+    elseif skipped > 0 then
+      where = ("%s (%d not put back: their places have newer annotations)"):format(where, skipped)
+    end
+    notify(("review: sending the annotations failed: %s; %s"):format(err, where), vim.log.levels.ERROR)
+  end
   local opts = {
+    -- Never throws: a send waiting in in_order() runs it.
     on_done = function(err)
-      if not err then
-        if not info.final then
-          notify(("review: sent %d annotation%s to the agent"):format(n, n == 1 and "" or "s"))
-        end
-        return
+      local ok, report_err = pcall(report, err)
+      if not ok then
+        require("duet.log").error("review: reporting the send failed: %s", report_err)
+        notify("review: sending the annotations: " .. tostring(report_err), vim.log.levels.ERROR)
       end
-      local skipped = store and restore(store, annotations) or n
-      local where = session.closed and (session.reopen .. " to see them") or "they are back in the review"
-      if not store then
-        where = "they are lost"
-      elseif skipped > 0 then
-        where = ("%s (%d not put back: their places have newer annotations)"):format(where, skipped)
-      end
-      notify(("review: sending the annotations failed: %s; %s"):format(err, where), vim.log.levels.ERROR)
     end,
   }
   local function send(done)
-    local ok, send_err = require("duet").send(prompt, opts)
+    local called, ok, send_err = pcall(require("duet").send, prompt, opts)
+    if not called then
+      ok, send_err = nil, "review: " .. tostring(ok)
+    end
+    -- The next send may go as soon as this one is queued (or failed).
+    done()
     if not ok then
       opts.on_done(send_err)
     end
-    done()
   end
   if info.final then
     if not outbox[1] then
@@ -355,8 +390,8 @@ local function send_review(text, annotations, info)
   in_order(function(done)
     agent:when_ready(require("duet.config").get().send.ready_timeout_ms, function(ready_err)
       if ready_err then
-        opts.on_done(ready_err)
-        return done()
+        done()
+        return opts.on_done(ready_err)
       end
       send(done)
     end)

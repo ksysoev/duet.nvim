@@ -119,8 +119,10 @@ function M.smart_default(state)
   local branch = { base = default .. "...HEAD" }
   -- origin/HEAD's target is named `origin/<branch>`: the local branch has its short name.
   local default_name = state.default and state.default:gsub("^origin/", "")
-  local on_default = state.branch ~= nil
-    and (state.branch == default_name or state.branch == "main" or state.branch == "master")
+  -- At the default branch's commit (detached there, or a branch not moved on yet), the
+  -- branch against the default one is empty: as on the default branch.
+  local on_default = state.at_default
+    or state.branch ~= nil and (state.branch == default_name or state.branch == "main" or state.branch == "master")
   if on_default then
     if state.dirty then
       return { fields = {} }
