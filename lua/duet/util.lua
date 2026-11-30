@@ -33,8 +33,18 @@ function M.git_root(path)
       path = vim.uv.cwd() or "."
     end
   end
-  path = vim.fs.normalize(vim.fs.abspath(path))
-  return vim.fs.root(path, ".git")
+  -- Not vim.fs.root(), whose result expands $NAME in the path (#189).
+  local dir = vim.fs.normalize(vim.fs.abspath(path), { expand_env = false })
+  while true do
+    if vim.uv.fs_stat(dir .. (dir:sub(-1) == "/" and "" or "/") .. ".git") then
+      return dir
+    end
+    local parent = vim.fs.dirname(dir)
+    if parent == nil or parent == dir then
+      return nil
+    end
+    dir = parent
+  end
 end
 
 ---Make `path` relative to `root`.
@@ -43,13 +53,17 @@ end
 ---@return string path relative to root ("." for root itself), or the absolute normalized path if outside
 ---@return boolean inside whether `path` is inside `root`
 function M.relpath(path, root)
-  local abs = vim.fs.normalize(vim.fs.abspath(path))
-  local base = vim.fs.normalize(vim.fs.abspath(root))
-  local rel = vim.fs.relpath(base, abs)
-  if rel == nil then
+  local abs = vim.fs.normalize(vim.fs.abspath(path), { expand_env = false })
+  local base = vim.fs.normalize(vim.fs.abspath(root), { expand_env = false })
+  -- Not vim.fs.relpath(), which expands $NAME in both paths (#189).
+  if abs == base then
+    return ".", true
+  end
+  local prefix = base:sub(-1) == "/" and base or base .. "/"
+  if not vim.startswith(abs, prefix) then
     return abs, false
   end
-  return rel, true
+  return abs:sub(#prefix + 1), true
 end
 
 ---Whether `win` is a floating window.
@@ -68,7 +82,7 @@ function M.path_of_name(name)
   if name == "" or name:match("^%a[%w+.-]*://") then
     return nil
   end
-  return vim.fs.normalize(vim.fs.abspath(name))
+  return vim.fs.normalize(vim.fs.abspath(name), { expand_env = false })
 end
 
 ---The path of the real file `buf` is for, or nil: nil for an invalid buffer, a special

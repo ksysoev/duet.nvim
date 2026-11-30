@@ -230,6 +230,21 @@ T["path"]["a relative path is relative to root"] = function()
   eq(got, child.lua_get("_G.project") .. "/lua/notes.md")
 end
 
+T["path"]["a file named $NAME while NAME is set, relative or absolute (#189)"] = function()
+  local got = child.lua([[
+    -- Expanded, the name would be a.lua, which exists.
+    vim.fn.writefile({ "literal" }, _G.project .. "/$DUET_T189.lua")
+    vim.env.DUET_T189 = "a"
+    local function shown(title, path)
+      local buf = assert(_G.show({ title = title, path = path, root = _G.project }))
+      return { vim.api.nvim_buf_get_name(buf), vim.api.nvim_buf_get_lines(buf, 0, -1, false) }
+    end
+    return { shown("rel", "$DUET_T189.lua"), shown("abs", _G.project .. "/$DUET_T189.lua") }
+  ]])
+  local want = { child.lua_get("_G.project") .. "/$DUET_T189.lua", { "literal" } }
+  eq(got, { want, want })
+end
+
 -- Criterion 5 ------------------------------------------------------------------
 
 T["errors"] = MiniTest.new_set({

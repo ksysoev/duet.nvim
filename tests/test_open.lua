@@ -143,6 +143,21 @@ T["open()"]["resolves a relative path"]["%s"] = function(_, loc, with_from)
   eq(child.lua_get("_G.notes"), {})
 end
 
+T["open()"]["opens a file named $NAME while NAME is set (#189)"] = MiniTest.new_set({
+  parametrize = { { "relative" }, { "absolute" } },
+})
+
+T["open()"]["opens a file named $NAME while NAME is set (#189)"]["%s"] = function(kind)
+  -- Expanded, the name would be a.lua, which exists.
+  child.lua([[vim.fn.writefile({ "literal" }, "$DUET_T189.lua"); vim.env.DUET_T189 = "a"]])
+  child.cmd("edit b.lua")
+  local path = kind == "relative" and "$DUET_T189.lua" or root .. "/$DUET_T189.lua"
+  local got = open({ path = path, line = 1 })
+  eq({ got.win ~= nil, rel(got.name) }, { true, "$DUET_T189.lua" })
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "literal" })
+  eq(child.lua_get("_G.notes"), {})
+end
+
 -- Errors ------------------------------------------------------------------------
 
 T["open()"]["returns an error for a missing file without a notification"] = function()
