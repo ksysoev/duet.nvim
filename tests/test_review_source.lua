@@ -755,6 +755,27 @@ T["repo_state()"]["on origin/HEAD's branch, neither main nor master: the default
   eq(select(2, state_of(root)), { { fields = {} } })
 end
 
+T["repo_state()"]["only the changes the path filters keep count, renames by either path"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n", ["lua/b.lua"] = "b\n", ["old.txt"] = "o\n" }, "initial")
+  write(root, "a.txt", "A\n")
+  eq(state_of(root, { files = { "lua/b.lua" } }).dirty, false)
+  eq(state_of(root, { files = { "a.txt" } }).dirty, true)
+  eq(state_of(root, { include = { "lua" } }).dirty, false)
+  eq(state_of(root, { exclude = { "a.txt" } }).dirty, false)
+  eq(state_of(root, { exclude = { "lua" } }).dirty, true)
+  git(root, "checkout", "--", "a.txt")
+  git(root, "mv", "old.txt", "new.txt")
+  eq(state_of(root, { files = { "old.txt" } }).dirty, true)
+  eq(state_of(root, { files = { "new.txt" } }).dirty, true)
+  eq(state_of(root, { files = { "a.txt" } }).dirty, false)
+end
+
+T["repo_state()"]["an unborn HEAD has no parent, and is no error"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" })
+  local state = state_of(root)
+  eq({ state.branch, state.has_parent }, { "main", false })
+end
+
 T["repo_state()"]["a root commit has no parent; no repository is an error"] = function()
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
   local state, pick = state_of(root)

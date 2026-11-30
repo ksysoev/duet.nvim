@@ -933,7 +933,8 @@ end
 ---The state of the repository at `cwd` that the smart default of |:Duet-review| reads (see
 ---duet.review.args.smart_default()); `cb(state)` or `cb(nil, err)`, on the main loop.
 ---@param cwd string
----@param opts? { untracked?: boolean } untracked files count as changes (a review with `--untracked`)
+---@param opts? { untracked?: boolean, files?: string[], include?: string[], exclude?: string[] } untracked
+---files count as changes (a review with `--untracked`); only the changes the filters keep count
 ---@param cb fun(state: duet.review.RepoState|nil, err: string|nil)
 function M.repo_state(cwd, opts, cb)
   opts = opts or {}
@@ -954,17 +955,41 @@ function M.repo_state(cwd, opts, cb)
     if not branch and code ~= 1 then
       return nil, branch_err
     end
-    local status, status_err = run_git(
-      root,
-      { "status", "--porcelain", opts.untracked and "--untracked-files=normal" or "--untracked-files=no" }
-    )
+    local filter = {}
+    for _, key in ipairs({ "files", "include", "exclude" }) do
+      if opts[key] then
+        filter[key], err = repo_relative(root, opts[key])
+        if not filter[key] then
+          return nil, err
+        end
+      end
+    end
+    local status, status_err = run_git(root, {
+      "status",
+      "--porcelain",
+      "-z",
+      opts.untracked and "--untracked-files=normal" or "--untracked-files=no",
+    })
     if not status then
       return nil, status_err
     end
+    -- Each entry is `XY <path>`; a rename or copy is followed by its old path.
+    local dirty = false
+    local entries = split_nul(status)
+    local i = 1
+    while i <= #entries and not dirty do
+      local entry = entries[i]
+      local renamed = entry:sub(1, 1) == "R" or entry:sub(1, 1) == "C"
+      dirty = wanted(filter, entry:sub(4)) or (renamed and entries[i + 1] ~= nil and wanted(filter, entries[i + 1]))
+      i = i + (renamed and 2 or 1)
+    end
     local parent, parent_err, parent_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD~1^{commit}" })
     if not parent and parent_code ~= 1 then
-      -- An unborn HEAD fails with 128 too: it has no parent either.
-      require("duet.log").debug("review: no parent of HEAD: %s", parent_err)
+      -- An unborn HEAD has no parent either; any other failure is git's.
+      local head, _, head_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
+      if head or head_code ~= 1 then
+        return nil, parent_err
+      end
     end
     -- No default branch is not an error here: the smart default does without.
     local default = default_branch(root)
@@ -972,7 +997,7 @@ function M.repo_state(cwd, opts, cb)
       root = root,
       branch = branch and vim.trim(branch) ~= "" and vim.trim(branch) or nil,
       default = default,
-      dirty = vim.trim(status) ~= "",
+      dirty = dirty,
       has_parent = parent ~= nil,
     }
   end, cb)

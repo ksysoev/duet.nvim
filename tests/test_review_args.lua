@@ -117,6 +117,34 @@ T["smart_default error"]["main, clean, a root commit"] = function()
   )
 end
 
+T["command"] = MiniTest.new_set({
+  parametrize = {
+    { "no refs", {}, "Duet review" },
+    { "two refs", { base = "HEAD~1", against = "HEAD" }, "Duet review HEAD~1 HEAD" },
+    {
+      "a range and switches",
+      { base = "main...HEAD", staged = true, untracked = true },
+      "Duet review main...HEAD --staged --untracked",
+    },
+    {
+      "paths, a space escaped",
+      { files = { "a b.lua" }, include = { "lua" }, exclude = { "x\\y" } },
+      "Duet review --only=a\\ b.lua --include=lua --exclude=x\\\\y",
+    },
+  },
+})
+
+T["command"]["%s"] = function(_, spec, want)
+  eq(args.command("Duet review", spec), want)
+end
+
+T["command"]["parse() of its words gives the spec back"] = function()
+  local spec = { base = "main", against = "HEAD", untracked = true, files = { "a.lua" }, exclude = { "doc" } }
+  local words = vim.split(args.command("x", spec), " ", { plain = true })
+  table.remove(words, 1)
+  eq(args.parse(words), spec)
+end
+
 T["complete"] = MiniTest.new_set({
   parametrize = {
     { "every flag", "", { "--staged", "--untracked", "--only=", "--include=", "--exclude=" } },

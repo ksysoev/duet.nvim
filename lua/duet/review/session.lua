@@ -22,12 +22,14 @@ local M = {}
 ---takes the annotations (`text` is their revdiff format, "" for none); returns true, or nil and
 ---an error: then the view and the annotations are kept
 ---@field on_discard? fun() called once the annotations are discarded and the view is closed
+---@field reopen? string how to open the review again, for messages (default "open the review again")
 
 ---@class duet.review.ReviewSession
 ---@field view duet.review.View
 ---@field closed boolean the view is closed: the session ignores further calls
 ---@field private on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---@field private on_discard? fun()
+---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession
 M.ReviewSession = ReviewSession
@@ -53,7 +55,12 @@ function ReviewSession.new(opts)
   if not opts.source then
     return nil, "review: nothing to review"
   end
-  local self = setmetatable({ closed = false, on_submit = opts.on_submit, on_discard = opts.on_discard }, ReviewSession)
+  local self = setmetatable({
+    closed = false,
+    on_submit = opts.on_submit,
+    on_discard = opts.on_discard,
+    reopen = opts.reopen or "open the review again",
+  }, ReviewSession)
   local view, err = require("duet.review.ui").open(opts.source, {
     spec = opts.spec,
     renderer = opts.renderer,
@@ -111,6 +118,11 @@ end
 ---@return boolean ok
 function ReviewSession:hand_over(final)
   local store = self.view.store
+  if self.view.annotator then
+    -- An edit of the file's own buffer moves its annotations once TextChanged comes: maybe
+    -- not yet (e.g. `q` typed right after the edit).
+    self.view.annotator:sync_all()
+  end
   local annotations = store and store:list() or {}
   local text = format.format(annotations)
   -- close() says why it cannot close.
@@ -122,7 +134,7 @@ function ReviewSession:hand_over(final)
     ok, err = nil, "review: submitting failed: " .. tostring(ok)
   end
   if not ok then
-    local kept = final and #annotations > 0 and "; the annotations are kept: open the review again" or ""
+    local kept = final and #annotations > 0 and ("; the annotations are kept: " .. self.reopen) or ""
     notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
     return false
   end
@@ -254,6 +266,27 @@ local function restore(store, annotations)
   return skipped
 end
 
+-- The sends of the reviews that wait their turn, in the order the keys were pressed; the
+-- first one runs. Each calls `done` once its text is queued in duet.send (or failed), which
+-- keeps that order from then on.
+---@type fun(done: fun())[]
+local outbox = {}
+
+---Run `step` once the sends before it are queued.
+---@param step fun(done: fun())
+local function in_order(step)
+  local function advance()
+    table.remove(outbox, 1)
+    if outbox[1] then
+      outbox[1](advance)
+    end
+  end
+  outbox[#outbox + 1] = step
+  if #outbox == 1 then
+    step(advance)
+  end
+end
+
 ---Send the annotations to the agent as a prompt: the `review.header` option, a blank line
 ---and their revdiff format. Without annotations nothing is sent. For `O` (not final), the
 ---agent starts hidden when it does not run, so the review's tab is not split. When the send
@@ -282,7 +315,7 @@ local function send_review(text, annotations, info)
         return
       end
       local skipped = store and restore(store, annotations) or n
-      local where = session.closed and "open the review again to see them" or "they are back in the review"
+      local where = session.closed and (session.reopen .. " to see them") or "they are back in the review"
       if not store then
         where = "they are lost"
       elseif skipped > 0 then
@@ -291,21 +324,42 @@ local function send_review(text, annotations, info)
       notify(("review: sending the annotations failed: %s; %s"):format(err, where), vim.log.levels.ERROR)
     end,
   }
-  if info.final then
-    return require("duet").send(prompt, opts)
+  local function send(done)
+    local ok, send_err = require("duet").send(prompt, opts)
+    if not ok then
+      opts.on_done(send_err)
+    end
+    done()
   end
-  local agent, err = require("duet.terminal").ensure(nil, { show = false })
+  if info.final then
+    if not outbox[1] then
+      return require("duet").send(prompt, opts)
+    end
+    -- After the sends of `O` still waiting: errors from now on go to on_done.
+    in_order(send)
+    return true
+  end
+  local terminal = require("duet.terminal")
+  local found = terminal.target()
+  if found and found:state() == "exited" then
+    -- ensure() would show its terminal, in the review's tab, with the agent's last output.
+    return nil, ("review: %s has exited: :Duet open shows its output"):format(found.agent.name)
+  end
+  local agent, err = terminal.ensure(nil, { show = false })
   if not agent then
     return nil, err
   end
   opts.session = agent
   -- A send to an agent that is not ready yet shows it (it may be asking something): one
   -- just started hidden is waited for first. Errors from now on go to on_done.
-  agent:when_ready(require("duet.config").get().send.ready_timeout_ms, function()
-    local ok, send_err = require("duet").send(prompt, opts)
-    if not ok then
-      opts.on_done(send_err)
-    end
+  in_order(function(done)
+    agent:when_ready(require("duet.config").get().send.ready_timeout_ms, function(ready_err)
+      if ready_err then
+        opts.on_done(ready_err)
+        return done()
+      end
+      send(done)
+    end)
   end)
   return true
 end
@@ -317,7 +371,12 @@ local function start(spec)
     if not source then
       return notify(err or "review: cannot resolve the review", vim.log.levels.ERROR)
     end
-    local _, open_err = ReviewSession.new({ source = source, spec = spec, on_submit = send_review })
+    local _, open_err = ReviewSession.new({
+      source = source,
+      spec = spec,
+      on_submit = send_review,
+      reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
+    })
     if open_err then
       notify(open_err, vim.log.levels.ERROR)
     end
@@ -342,7 +401,12 @@ function M.cmd_review(args)
     start(spec)
     return true
   end
-  require("duet.review.source").repo_state(spec.cwd, { untracked = spec.untracked }, function(state, state_err)
+  require("duet.review.source").repo_state(spec.cwd, {
+    untracked = spec.untracked,
+    files = spec.files,
+    include = spec.include,
+    exclude = spec.exclude,
+  }, function(state, state_err)
     if not state then
       return notify(state_err or "review: cannot read the repository", vim.log.levels.ERROR)
     end

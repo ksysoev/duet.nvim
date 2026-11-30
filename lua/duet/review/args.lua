@@ -66,6 +66,36 @@ function M.parse(words, name)
   return spec
 end
 
+---The command line that gives `spec` again (pure): `cmd`, then the refs and flags parse()
+---takes. A path is quoted after `=` only as Vim's command line needs (spaces escaped).
+---@param cmd string e.g. "Duet review"
+---@param spec duet.review.Spec
+---@return string
+function M.command(cmd, spec)
+  local words = { cmd }
+  local function add(word)
+    words[#words + 1] = (word:gsub("([%s\\])", "\\%1"))
+  end
+  if spec.base then
+    add(spec.base)
+  end
+  if spec.against then
+    add(spec.against)
+  end
+  if spec.staged then
+    add("--staged")
+  end
+  if spec.untracked then
+    add("--untracked")
+  end
+  for _, pair in ipairs({ { "files", "--only=" }, { "include", "--include=" }, { "exclude", "--exclude=" } }) do
+    for _, path in ipairs(spec[pair[1]] or {}) do
+      add(pair[2] .. path)
+    end
+  end
+  return table.concat(words, " ")
+end
+
 ---A choice of the smart default: its label and the spec fields it sets.
 ---@class duet.review.Choice
 ---@field label string

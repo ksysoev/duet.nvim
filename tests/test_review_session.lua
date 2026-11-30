@@ -245,7 +245,10 @@ T[":Duet review"]["a send that fails at once keeps the annotations"] = function(
   review_with([[function() return nil, "send: no agent" end]])
   child.lua("_G.s:submit()")
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 1, tabs = 1 })
-  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] send: no agent; the annotations are kept: open the review again")
+  eq(
+    child.lua_get("_G.notes[#_G.notes].msg"),
+    "[duet] send: no agent; the annotations are kept: open it again with :Duet review HEAD~1 HEAD"
+  )
 end
 
 T[":Duet review"]["a send that fails later puts the annotations back"] = function()
@@ -264,7 +267,8 @@ T[":Duet review"]["a send that fails later puts the annotations back"] = functio
   eq(vim.startswith(child.lua_get("_G.sent"), "Please address these review comments."), true)
   eq(
     child.lua_get("_G.notes[#_G.notes].msg"),
-    "[duet] review: sending the annotations failed: send: the agent exited; open the review again to see them"
+    "[duet] review: sending the annotations failed: send: the agent exited; open it again with :Duet review HEAD~1 HEAD"
+      .. " to see them"
   )
 end
 
@@ -281,9 +285,102 @@ T[":Duet review"]["a send that fails later leaves a place annotated again since 
   eq(child.lua_get("vim.tbl_map(function(a) return a.text end, _G.store:list())"), { "newer" })
   eq(
     child.lua_get("_G.notes[#_G.notes].msg"),
-    "[duet] review: sending the annotations failed: send: the agent exited; open the review again to see them"
+    "[duet] review: sending the annotations failed: send: the agent exited; open it again with :Duet review HEAD~1 HEAD"
+      .. " to see them"
       .. " (1 not put back: their places have newer annotations)"
   )
+end
+
+-- A fake agent session for `O`: terminal.target() gives `_G.found` (nil: none) and
+-- terminal.ensure() gives `_G.agent`, whose when_ready() keeps its callback in `_G.ready`.
+-- duet.send records the texts in `_G.sent`.
+local AGENT = [[
+  _G.sent = {}
+  require("duet").send = function(text, opts)
+    table.insert(_G.sent, text:match("## [^\n]*\n[^\n]*"))
+    vim.schedule(function() opts.on_done() end)
+    return true
+  end
+  _G.agent = {
+    when_ready = function(_, _, cb)
+      _G.ready = cb
+    end,
+  }
+  local terminal = require("duet.terminal")
+  terminal.target = function() return _G.found end
+  terminal.ensure = function()
+    _G.ensured = true
+    return _G.agent
+  end
+]]
+
+T[":Duet review"]["a q after an O still waiting for the agent goes after it"] = function()
+  review_with([[function() return true end]])
+  child.lua(AGENT)
+  child.lua("_G.s:flush()")
+  child.lua([[_G.store:add({ file = "mod.lua", side = "+", start_line = 2, text = "second" })]])
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.sent"), {})
+  child.lua("_G.ready()")
+  eq(child.lua_get("_G.sent"), { "## mod.lua:2 (+)\nrename", "## mod.lua:2 (+)\nsecond" })
+end
+
+T[":Duet review"]["O: an agent that does not get ready is a failure at once, nothing is sent"] = function()
+  review_with([[function() return true end]])
+  child.lua(AGENT)
+  child.lua("_G.s:flush()")
+  child.lua([[_G.ready("terminal: timed out")]])
+  eq(child.lua_get("_G.sent"), {})
+  eq(
+    child.lua_get("_G.notes[#_G.notes].msg"),
+    "[duet] review: sending the annotations failed: terminal: timed out; they are back in the review"
+  )
+  eq(child.lua_get("_G.store:count()"), 1)
+end
+
+T[":Duet review"]["O with an agent that exited says so and does not show it"] = function()
+  review_with([[function() return true end]])
+  child.lua(AGENT)
+  child.lua([[_G.found = { agent = { name = "fake" }, state = function() return "exited" end }]])
+  child.lua("_G.s:flush()")
+  eq(child.lua_get("_G.ensured"), vim.NIL)
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] review: fake has exited: :Duet open shows its output")
+end
+
+T["submit"]["reads the lines an edit of the file's own buffer moved the annotations to"] = function()
+  child.lua([[
+    local root = vim.fn.getcwd()
+    local f = assert(io.open(root .. "/mod.lua", "wb"))
+    f:write("a\nB\nc\nd\n")
+    f:close()
+    local spec = {}
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    _G.s = assert(_G.session.ReviewSession.new({
+      source = src,
+      spec = spec,
+      on_submit = function(text)
+        _G.text = text
+        return true
+      end,
+    }))
+    assert(_G.wait(function()
+      return _G.s.view.shown == "mod.lua"
+    end), "no file shown")
+    local store = _G.s.view.store
+    store:clear()
+    assert(store:add({ file = "mod.lua", side = "+", start_line = 4, text = "d?" }))
+    _G.s.view.annotator:render()
+  ]])
+  -- The edit and `q` in one go: TextChanged has not come in between.
+  child.lua([[
+    vim.api.nvim_buf_set_lines(vim.fn.bufnr(vim.fn.getcwd() .. "/mod.lua"), 0, 0, false, { "top" })
+    _G.s:submit()
+  ]])
+  eq(child.lua_get("_G.text"), "## mod.lua:5 (+)\nd?\n")
 end
 
 return T

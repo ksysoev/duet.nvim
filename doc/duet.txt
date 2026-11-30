@@ -591,7 +591,8 @@ review ~
         |vim.ui.select()| (cancel: nothing opens); without a default
         branch, the uncommitted changes, without asking.
     Uncommitted means changes to tracked files, staged or not, and with
-    `--untracked` also untracked files. <Tab> completes the flags. >vim
+    `--untracked` also untracked files; with {paths}, only changes to the
+    paths they keep. <Tab> completes the flags. >vim
         :Duet review
         :Duet review main...HEAD --exclude=vendor
 <
@@ -2056,15 +2057,20 @@ scratch diff buffers end it (`?` lists them):
                   closes. When the send fails, the annotations are kept
                   in the review's store (when it fails later, they are put
                   back, except where you annotated the same place since),
-                  so opening the review of the same diff again shows them.
+                  so opening the review of the same diff again shows them
+                  (the message names the command that does).
   Q               discard: throw the annotations away and close the review;
                   with annotations, you confirm with |vim.ui.select()|
                   first ("Keep reviewing" keeps everything).
   O               send the annotations now and keep reviewing: they are
                   cleared from the review, so the next `O` or `q` sends
                   only the new ones. An agent that does not run starts
-                  hidden, so the review's tab is not split; a message
-                  says once they are sent.
+                  hidden, so the review's tab is not split, and is waited
+                  for (|duet-config-send-ready_timeout_ms|; not ready by then
+                  is a failure); a message says once they are sent. An
+                  agent that has exited is not restarted: |:Duet-open|
+                  shows its output. Sends of `O` and `q` reach the agent
+                  in the order you pressed them.
 On the file's own buffer, these are <LocalLeader>q, <LocalLeader>Q and
 <LocalLeader>O (`q` there is Neovim's). Once sent or discarded, the
 annotations are removed from the store, and every review that shows them
