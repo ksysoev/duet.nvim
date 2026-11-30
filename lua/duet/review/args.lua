@@ -2,8 +2,9 @@
 --- (|duet.review.Spec|): >
 ---   [base] [against] [--staged] [--untracked] [--only=P]... [--include=P]... [--exclude=P]...
 --- <
---- A path flag takes its value after `=` or as the next word; `-I` is `--include` and `-X`
---- is `--exclude`. See |:Duet-diff|.
+--- A path flag takes its value after `=` or as the next word (a word that starts with `-` is
+--- not taken: give such a path after `=`); `-I` is `--include` and `-X` is `--exclude`.
+--- See |:Duet-diff|.
 
 local M = {}
 
@@ -37,8 +38,11 @@ function M.parse(words)
       spec[SWITCHES[name]] = true
     elseif LISTS[name] then
       if not value then
-        i = i + 1
-        value = words[i]
+        local next_word = words[i + 1]
+        if next_word and next_word:sub(1, 1) ~= "-" then
+          i = i + 1
+          value = next_word
+        end
       end
       if not value or value == "" then
         return nil, ("diff: %s needs a path"):format(name)

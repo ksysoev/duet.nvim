@@ -734,4 +734,148 @@ T["regressions"]["the file's own buffer of one blank line is a line added to an 
   eq(child.lua("return _G.location('new', 1)"), { side = "+", line = 1 })
 end
 
+-- Review round 2 ---------------------------------------------------------------
+
+T["regressions"]["a CRLF file's own buffer: only the changed line differs, without ^M"] = function()
+  write(root, "crlf.txt", "one\r\ntwo\r\nthree\r\n")
+  commit(root, "crlf")
+  write(root, "crlf.txt", "one\r\nTWO\r\nthree\r\n")
+  child.lua("_G.open({})")
+  child.lua("for i, f in ipairs(_G.v.files) do if f.path == 'crlf.txt' then _G.v:open_file(i) end end")
+  eq(child.lua("return _G.shown('crlf.txt')"), "crlf.txt")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    return {
+      ff = vim.bo[vim.api.nvim_win_get_buf(wins.new)].fileformat,
+      old = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(wins.old), 0, -1, false),
+      at = { _G.location("new", 1), _G.location("new", 2), _G.location("old", 3) },
+    }
+  ]])
+  eq(got, {
+    ff = "dos",
+    old = { "one", "two", "three" },
+    at = { { side = " ", line = 1 }, { side = "+", line = 2 }, { side = " ", line = 3 } },
+  })
+end
+
+T["regressions"]["a file that cannot be read: the panel marks the file still shown"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    _G.v.source.old_lines = function(_, _, cb) cb(nil, "boom") end
+    _G.v:open_file(3)
+  ]])
+  eq(child.lua("return { _G.v.shown, _G.v.index, _G.panel_lines()[3]:sub(1, 1), _G.panel_lines()[5]:sub(1, 1) }"), {
+    "add.txt",
+    1,
+    ">",
+    " ",
+  })
+  eq(child.lua("return _G.notes[#_G.notes].msg"), "[duet] review: mod.lua: boom")
+end
+
+T["regressions"]["with 'nohidden', q in the last tab on a modified file's buffer keeps the review"] = function()
+  child.lua("_G.open({})")
+  child.lua([[
+    vim.cmd("tabonly")
+    vim.o.hidden = false
+    vim.api.nvim_set_current_win(_G.v.renderer:windows().new)
+    vim.api.nvim_buf_set_lines(0, 0, 0, false, { "edited" })
+    -- q is the review's key in the panel and the scratch buffers, not in the file's own one.
+    vim.api.nvim_set_current_win(_G.v:panel_window())
+  ]])
+  child.type_keys("q")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    return {
+      err = _G.notes[#_G.notes].msg:find("E37", 1, true) ~= nil,
+      current = _G.ui.current() == _G.v,
+      panel = _G.v:panel_window() ~= nil,
+      new = vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(wins.new))),
+      diff = { vim.wo[wins.old].diff, vim.wo[wins.new].diff },
+      location = _G.location("new", 3),
+    }
+  ]])
+  eq(got, {
+    err = true,
+    current = true,
+    panel = true,
+    new = "work.lua",
+    diff = { true, true },
+    location = { side = "+", line = 3 },
+  })
+end
+
+T["regressions"]["R finding no changes leaves the diff"] = function()
+  child.lua("_G.open({})")
+  write(root, "work.lua", "x\ny\nz\n")
+  child.type_keys("R")
+  child.lua("_G.wait(function() return _G.panel_lines()[3] == 'no changes' end)")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    return {
+      panel = _G.panel_lines()[3],
+      location = _G.v:cursor_location() or "none",
+      names = { vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(wins.old)), vim.api.nvim_buf_get_name(0) },
+      diff = { vim.wo[wins.old].diff, vim.wo[wins.new].diff },
+    }
+  ]])
+  eq(got, { panel = "no changes", location = "none", names = { "", "" }, diff = { false, false } })
+end
+
+T["regressions"]["a file read before R is named by its own source"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    local source = require("duet.review.source")
+    local range = _G.v.source
+    local class = getmetatable(range).__index
+    local pending = {}
+    for _, fn in ipairs({ "old_lines", "new_lines" }) do
+      range[fn] = function(self, file, cb)
+        pending[#pending + 1] = function() class[fn](self, file, cb) end
+      end
+    end
+    _G.v:open_file(3)
+    -- As `R` does once it resolved the spec again.
+    _G.v.source = assert(source.wait(function(cb) source.resolve({}, cb) end))
+    for _, run in ipairs(pending) do run() end
+  ]])
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  eq(child.lua("return _G.wins()[2].name"), ("duet://review/%s/mod.lua"):format(short("HEAD~1")))
+  eq(child.lua("return _G.wins()[3].name"), ("duet://review/%s/mod.lua"):format(short("HEAD")))
+end
+
+T["regressions"]["the highlights survive :colorscheme"] = function()
+  -- :highlight clear puts back the default links: no ColorScheme autocommand is needed.
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("vim.cmd.colorscheme('blue')")
+  eq(child.lua("return vim.api.nvim_get_hl(0, { name = 'DuetReviewHeader' }).link"), "Title")
+end
+
+T["regressions"]["cursor_location follows a change of 'diffopt'"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  eq(child.lua("return _G.location('new', 2)"), { side = "+", line = 2 })
+  -- b to B is no change once case is ignored.
+  child.lua("vim.o.diffopt = vim.o.diffopt .. ',icase'")
+  eq(child.lua("return _G.location('new', 2)"), { side = " ", line = 2 })
+end
+
+T["regressions"]["f when the panel cannot be hidden: a second f opens no second panel"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    vim.cmd("tabonly")
+    for _, side in ipairs({ "old", "new" }) do
+      vim.api.nvim_set_current_win(_G.v.renderer:windows()[side])
+      vim.cmd("quit")
+    end
+  ]])
+  child.type_keys("f")
+  child.type_keys("f")
+  eq(child.lua("return #vim.api.nvim_tabpage_list_wins(0)"), 1)
+  eq(child.lua("return _G.v:panel_window() == vim.api.nvim_get_current_win()"), true)
+  eq(child.lua("return _G.notes[#_G.notes].msg:find('cannot hide the file panel', 1, true) ~= nil"), true)
+end
+
 return T

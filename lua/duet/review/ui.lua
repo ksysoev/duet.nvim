@@ -13,7 +13,7 @@ local M = {}
 ---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil nil outside the diff windows
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
 ---@field windows fun(self): { old: integer, new: integer }
----@field close fun(self) leave the windows, without the review's buffers
+---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
 
 ---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts).
 ---@alias duet.RendererFactory fun(opts: duet.review.NativeOpts): duet.Renderer
@@ -253,7 +253,12 @@ function View:toggle_panel()
     if vim.api.nvim_get_current_win() == self.panel_win then
       pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
     end
-    pcall(vim.api.nvim_win_close, self.panel_win, false)
+    local ok, err = pcall(vim.api.nvim_win_close, self.panel_win, false)
+    if not ok then
+      -- The panel is still shown: forgetting it would open a second one on the next `f`.
+      require("duet.util").notify("review: cannot hide the file panel: " .. tostring(err), vim.log.levels.ERROR)
+      return
+    end
     self.panel_win = nil
   else
     self:show_panel(false)
@@ -378,6 +383,8 @@ function View:open_file(index)
   self.index = index
   self.file_gen = self.file_gen + 1
   local gen = self.file_gen
+  -- The reads and the labels come from the same source, even if `R` replaces it meanwhile.
+  local source = self.source
   self:render(true)
   local real = self:real_path(file)
   local old, new
@@ -389,6 +396,9 @@ function View:open_file(index)
       end
       if not lines then
         failed = true
+        -- The renderer still shows the file it showed: so does the panel.
+        self.index = self:index_of(self.shown) or self.index
+        self:render(true)
         require("duet.util").notify(("review: %s: %s"):format(file.path, err), vim.log.levels.ERROR)
         return
       end
@@ -402,8 +412,8 @@ function View:open_file(index)
         return
       end
       local ok, open_err = self.renderer:open(file, old, new or {}, {
-        old_label = side_label(self.source.old),
-        new_label = side_label(self.source.new),
+        old_label = side_label(source.old),
+        new_label = side_label(source.new),
         real_path = real,
       })
       if ok then
@@ -416,9 +426,9 @@ function View:open_file(index)
       end
     end
   end
-  self.source:old_lines(file, got("old"))
+  source:old_lines(file, got("old"))
   if not real then
-    self.source:new_lines(file, got("new"))
+    source:new_lines(file, got("new"))
   end
 end
 
@@ -546,7 +556,14 @@ function View:load()
       end
     end
     self.files, self.reviewed, self.index, self.shown = files, reviewed, nil, nil
+    -- A file still being read is of the old list.
+    self.file_gen = self.file_gen + 1
     if #files == 0 then
+      -- Nothing to show: the diff of a file no longer listed goes.
+      local closed, close_err = self:close_renderer()
+      if not closed then
+        require("duet.util").notify(close_err, vim.log.levels.ERROR)
+      end
       return self:render()
     end
     self:open_file(index or 1)
@@ -743,6 +760,21 @@ function View:unmap_real(buf)
   end)
 end
 
+---Close the renderer: it leaves its windows with empty buffers.
+---@private
+---@return boolean|nil ok
+---@return string|nil err e.g. leaving a modified file's buffer failed ('nohidden'): nothing is closed
+function View:close_renderer()
+  local ok, closed, err = pcall(self.renderer.close, self.renderer)
+  if not ok then
+    return nil, "review: closing the diff failed: " .. tostring(closed)
+  end
+  if closed == nil and err then
+    return nil, err
+  end
+  return true
+end
+
 ---Let go of the view: its renderer, its panel buffer and its keys on real buffers. The tab
 ---is left alone (see close()). Idempotent.
 function View:teardown()
@@ -753,9 +785,9 @@ function View:teardown()
   if views[self.tab] == self then
     views[self.tab] = nil
   end
-  local ok, err = pcall(self.renderer.close, self.renderer)
+  local ok, err = self:close_renderer()
   if not ok then
-    require("duet.log").warn("review: closing the renderer failed: %s", err)
+    require("duet.log").warn("review: %s", err)
   end
   for buf in pairs(self.mapped) do
     self:unmap_real(buf)
@@ -782,6 +814,12 @@ function View:close()
       end
     else
       -- The renderer first: it puts empty scratch buffers in its windows, which enew leaves.
+      -- When it cannot (a modified file's buffer with 'nohidden'), the review stays as it is.
+      local closed, close_err = self:close_renderer()
+      if not closed then
+        require("duet.util").notify(close_err, vim.log.levels.ERROR)
+        return nil, close_err
+      end
       self:teardown()
       local ok, err = pcall(function()
         vim.api.nvim_set_current_win(vim.api.nvim_tabpage_list_wins(tab)[1])

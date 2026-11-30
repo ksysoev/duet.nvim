@@ -18,6 +18,7 @@ T["parse"] = MiniTest.new_set({
     { "--only=P and --only P", { "--only=a.lua", "--only", "b.lua" }, { files = { "a.lua", "b.lua" } } },
     { "--include and -I", { "--include=lua", "-I", "doc" }, { include = { "lua", "doc" } } },
     { "--exclude and -X", { "-X=tests", "--exclude", "doc" }, { exclude = { "tests", "doc" } } },
+    { "a path that starts with - after =", { "--only=-x.lua" }, { files = { "-x.lua" } } },
     {
       "flags around refs",
       { "--staged", "main", "-X", "vendor" },
@@ -35,6 +36,8 @@ T["parse errors"] = MiniTest.new_set({
     { "an unknown flag", { "--foo" }, "diff: unknown flag '--foo'" },
     { "an unknown short flag", { "-z" }, "diff: unknown flag '-z'" },
     { "a flag missing its path", { "--only" }, "diff: --only needs a path" },
+    { "a flag followed by a flag", { "--only", "--staged" }, "diff: --only needs a path" },
+    { "a short flag followed by a flag", { "-X", "-I", "doc" }, "diff: -X needs a path" },
     { "an empty path", { "--exclude=" }, "diff: --exclude needs a path" },
     { "a value on a switch", { "--staged=yes" }, "diff: --staged takes no value" },
     { "three refs", { "a", "b", "c" }, "diff: at most two refs, got 3: a b c" },

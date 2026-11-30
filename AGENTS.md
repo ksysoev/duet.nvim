@@ -295,7 +295,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   terminal and its session, `terminal.layout_of(win)` the layout of its window (only `duet.terminal` reads
   `b:duet_session`; only `duet.terminal.layout` reads `w:duet_layout` and the other `w:duet_*` variables, and
   `b:duet_hand`, the last hand size, kept on the terminal buffer), `util.is_float(win)` a floating window,
-  `util.is_code_window(win)` a window that shows code (not a terminal, list or document of `duet.show`), and
+  `util.is_code_window(win)` a window that shows code (not a terminal, list, document of `duet.show` or diff window of a review), and
   `util.file_path(buf)` / `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
   their checks.
 - **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;

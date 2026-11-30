@@ -29,7 +29,7 @@ local M = {}
 ---@field private real? boolean the new side is a real buffer
 ---@field private old_lines string[]
 ---@field private new_lines string[] the new side's lines, when it is a scratch buffer
----@field private cache? { old: integer, new: integer, hunks: duet.review.Hunk[] }
+---@field private cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[] }
 local Native = {}
 Native.__index = Native
 
@@ -100,6 +100,37 @@ local function real_buffer(path)
     end
   end
   return buf
+end
+
+---The old side's `lines` as the file's own buffer `buf` reads its file: without the `\r` of
+---each line when its 'fileformat' is dos, without a BOM when it has 'bomb', and converted from
+---its 'fileencoding' to 'encoding'. Else the two sides differ on every line.
+---@param buf integer
+---@param lines string[]
+---@return string[]
+local function as_read_by(buf, lines)
+  local dos = vim.bo[buf].fileformat == "dos"
+  local fenc = vim.bo[buf].fileencoding
+  local convert = fenc ~= "" and fenc ~= vim.o.encoding
+  local bomb = vim.bo[buf].bomb
+  if not dos and not convert and not bomb then
+    return lines
+  end
+  local out = {}
+  for i, line in ipairs(lines) do
+    if dos then
+      line = (line:gsub("\r$", ""))
+    end
+    if convert then
+      line = vim.iconv(line, fenc, vim.o.encoding) or line
+    end
+    out[i] = line
+  end
+  if bomb and out[1] then
+    -- The BOM as read, before conversion: UTF-8's, the one a git blob of a UTF-8 file has.
+    out[1] = (out[1]:gsub("^\239\187\191", ""))
+  end
+  return out
 end
 
 ---An empty scratch buffer for a window until a file is shown in it, wiped once hidden.
@@ -215,6 +246,7 @@ function Native:open(file, old_lines, new_lines, ctx)
       return nil, err
     end
     real = true
+    old_lines = as_read_by(new_buf, old_lines)
   end
   local old_buf = scratch(file.old_path or file.path, old_lines)
   new_buf = new_buf or scratch(file.path, new_lines)
@@ -273,8 +305,11 @@ function Native:hunks()
   if not self.new_buf or not vim.api.nvim_buf_is_valid(self.new_buf) then
     return {}
   end
+  -- The old side is set once per open(), which drops the cache; the new side's buffer may be
+  -- edited, and 'diffopt' changed.
   local tick = vim.api.nvim_buf_get_changedtick(self.new_buf)
-  if self.cache and self.cache.new == tick then
+  local diffopt = vim.o.diffopt
+  if self.cache and self.cache.new == tick and self.cache.diffopt == diffopt then
     return self.cache.hunks
   end
   local new = self.real and vim.api.nvim_buf_get_lines(self.new_buf, 0, -1, false) or self.new_lines
@@ -287,8 +322,8 @@ function Native:hunks()
       new = {}
     end
   end
-  local hunks = diff.hunks(self.old_lines, new)
-  self.cache = { new = tick, hunks = hunks }
+  local hunks = diff.hunks(self.old_lines, new, diff.options(diffopt))
+  self.cache = { new = tick, diffopt = diffopt, hunks = hunks }
   return hunks
 end
 
@@ -329,20 +364,29 @@ function Native:windows()
 end
 
 ---Leave diff mode and wipe the scratch buffers; a real buffer stays loaded. The windows stay.
+---When the new side cannot be left (a modified file's buffer with 'nohidden', E37), nothing
+---is closed.
+---@return boolean|nil ok
+---@return string|nil err
 function Native:close()
-  win_cmd(self.old_win, "diffoff")
-  win_cmd(self.new_win, "diffoff")
-  -- Wiping a buffer a window shows would close the window: an empty one takes its place.
-  for _, win in ipairs({ self.old_win, self.new_win }) do
+  -- Wiping a buffer a window shows would close the window: an empty one takes its place. The
+  -- new side first: it is the one that can fail.
+  for _, win in ipairs({ self.new_win, self.old_win }) do
     if vim.api.nvim_win_is_valid(win) then
-      local empty = vim.api.nvim_create_buf(false, true)
-      vim.bo[empty].bufhidden = "wipe"
-      vim.api.nvim_win_set_buf(win, empty)
+      local empty = placeholder()
+      local ok, err = pcall(vim.api.nvim_win_set_buf, win, empty)
+      if not ok then
+        pcall(vim.api.nvim_buf_delete, empty, { force = true })
+        return nil, "review: cannot close the diff: " .. tostring(err)
+      end
     end
   end
+  win_cmd(self.old_win, "diffoff")
+  win_cmd(self.new_win, "diffoff")
   local old, new, real = self.old_buf, self.new_buf, self.real
   self.old_buf, self.new_buf, self.real, self.cache = nil, nil, nil, nil
   self:drop(old, new, real)
+  return true
 end
 
 return M

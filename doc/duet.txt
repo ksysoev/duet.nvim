@@ -553,7 +553,8 @@ review ~
     lists untracked files too, when the new side is the worktree. {paths}
     narrow the files, each flag given as `--flag=P` or `--flag P`, and
     repeatable: `--only=P`, a path or a suffix after a `/`; `--include=P`
-    (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A bad ref,
+    (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A path
+    that starts with `-` must follow `=`: `--only -x` is an error. A bad ref,
     an unknown flag or a directory outside a repository is an error, and no
     tab opens. <Tab> completes the flags. >vim
         :Duet diff
