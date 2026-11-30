@@ -126,9 +126,22 @@ local function open(req, source, spec, description)
     end
   end
   local session
+  -- The agent of the session that asked: annotations sent as a prompt go there, never to
+  -- the agent of another project.
+  local send_prompt = session_mod.send_review_to(function()
+    local agent = require("duet.terminal").get(req.session_id)
+    if not agent then
+      return nil, "review: the agent that asked for this review is gone"
+    end
+    if not agent:is_running() then
+      return nil,
+        ("review: %s, which asked for this review, has exited: :Duet open shows its output"):format(agent.agent.name)
+    end
+    return agent
+  end)
   ---The agent no longer waits: `q` and `O` send the annotations as a prompt from now on.
   local function send_as_prompt()
-    session:set_on_submit(session_mod.send_review)
+    session:set_on_submit(send_prompt)
     session:clear_on_close()
   end
   stop_insert()
@@ -137,7 +150,18 @@ local function open(req, source, spec, description)
     source = source,
     spec = spec,
     description = description,
-    on_submit = function(text, _, info)
+    on_submit = function(text, annotations, info)
+      if not req:pending() then
+        -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
+        done = true
+        send_as_prompt()
+        return send_prompt(text, annotations, info)
+      end
+      if not info.final and text == "" then
+        -- An `O` with nothing to hand over: the agent keeps waiting.
+        notify("review: no annotations, nothing sent")
+        return true
+      end
       finish(text ~= "" and text or M.APPROVED)
       if not info.final then
         send_as_prompt()

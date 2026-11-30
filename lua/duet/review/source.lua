@@ -687,10 +687,8 @@ local function untracked_index(root, paths)
     -- The copy keeps the index's time: git takes an entry written in the same second as the
     -- index for racily clean and compares its contents (a file changed then, to the same
     -- size, would look unchanged against a copy written later).
-    local function seconds(t)
-      return t.sec + t.nsec / 1e9
-    end
-    ok, err = fs("fs_utime", tmp, seconds(stat.atime), seconds(stat.mtime))
+    -- Whole seconds: a float of the nanoseconds may round up to the next second.
+    ok, err = fs("fs_utime", tmp, stat.atime.sec, stat.mtime.sec)
     if not ok then
       fs("fs_unlink", tmp)
       return nil, ("source: copy the index: %s"):format(err)

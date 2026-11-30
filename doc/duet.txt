@@ -1124,12 +1124,16 @@ The tools ~
                - `Q`, or closing the review's tab another way, returns
                  "The user closed the review without comments."
                - `O` returns the annotations so far; the review stays
-                 open and works as one of |:Duet-review| from then on: `q`
-                 and `O` send further annotations as a prompt.
+                 open, and `q` and `O` send further annotations as a
+                 prompt from then on. Without annotations, `O` sends
+                 nothing and the agent keeps waiting.
                When the agent stops waiting (it cancels the call, or
                |duet-config-tool_timeout_ms| passes), the review stays
                open, a warning says so, and `q` sends the annotations as
-               a prompt, as |:Duet-review| does. One review per agent
+               a prompt, as |:Duet-review| does. Such a prompt goes only
+               to the agent that asked for the review: when it has exited
+               or was restarted, the send fails and the annotations are
+               kept in the review's store. One review per agent
                session at a time: a second call while the agent waits for
                one is an error. Errors: bad arguments, a ref or path git
                does not know.

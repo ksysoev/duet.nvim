@@ -274,6 +274,39 @@ main["a cancelled call leaves the review open, and q sends the annotations as a 
   eq(answer(2), { APPROVED, false })
 end
 
+main["O without annotations sends nothing and the agent keeps waiting"] = function()
+  connect()
+  request(1)
+  wait_review()
+  e.type(child, "O")
+  wait_note("no annotations, nothing sent")
+  eq(bridge:response(1), nil)
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["after a cancel, q sends only to the agent that asked: a restarted one gets nothing"] = function()
+  connect()
+  local asked = e.session(child).id
+  request(1)
+  wait_review()
+  bridge:notify("notifications/cancelled", { requestId = 1 })
+  wait_note("the agent stopped waiting")
+  -- The user restarts the agent from the project's first tab; the new one never saw the call.
+  e.cmd(child, "tabfirst")
+  e.cmd(child, "Duet restart")
+  e.wait_for_event(child, "ready", 2)
+  eq(e.session(child).id ~= asked, true)
+  e.normal_mode(child)
+  e.cmd(child, "tablast")
+  wait_review()
+  show("mod.lua")
+  annotate(2, "why B?")
+  e.type(child, ",q")
+  wait_note("the agent that asked for this review is gone; the annotations are kept")
+  eq(e.prompts(child), {})
+end
+
 main["O answers the call with the annotations so far; q then sends the rest as a prompt"] = function()
   connect()
   request(1)

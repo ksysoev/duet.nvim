@@ -229,6 +229,29 @@ T["on_close"]["runs once when the tab is closed another way, never after q or Q"
   eq(child.lua_get("_G.closes"), 0)
 end
 
+T["on_close"]["not called when the view fails to open: new() returns the error"] = function()
+  local got = child.lua([[
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    local closes = 0
+    local s, err = _G.session.ReviewSession.new({
+      source = src,
+      spec = spec,
+      -- The panel opens next to the renderer's windows: that fails.
+      renderer = function()
+        return { windows = function() error("no windows") end, close = function() return true end }
+      end,
+      on_submit = function() return true end,
+      on_close = function() closes = closes + 1 end,
+    })
+    return { s == nil, err:find("no windows", 1, true) ~= nil, closes, #vim.api.nvim_list_tabpages() }
+  ]])
+  eq(got, { true, true, 0, 1 })
+end
+
 T["on_close"]["set_on_submit() changes what q does"] = function()
   child.lua("_G.open()")
   child.lua([[_G.s:set_on_submit(function(text) _G.other = text; return true end)]])

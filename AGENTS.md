@@ -291,9 +291,10 @@ view without such a key leaves them to what they were). `q` closes the view firs
 the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and
 `ui.redraw_store(store)` redraws every view of it. `:Duet review` and the agent's review
 (`tools/request_review.lua`) differ only in their `on_submit`: `:Duet review`'s is `M.send_review` (a prompt to the
-agent), which the agent's review switches to (`session:set_on_submit()`) once the agent stops waiting or after `O`.
-`on_close` runs once when the view goes away without `q` or `Q` (e.g. `:tabclose`), so a waiting agent is always
-answered; `description` is shown in the panel under the label. `document` is #22's.
+current project's agent); the agent's review switches (`session:set_on_submit()`), once the agent stops waiting or
+after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
+exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
+(e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `description` is shown in the panel under the label. `document` is #22's.
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 

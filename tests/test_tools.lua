@@ -203,6 +203,34 @@ T["request_review"]["errors"]["%s"] = function(_, args, want)
   eq(poll.result, want)
 end
 
+T["request_review"]["q right after a cancel, before its on_cancel ran: the annotations go as a prompt"] = function()
+  edit_then_open()
+  child.lua([[
+    local function git(...)
+      local out = vim.system({ "git", "-c", "commit.gpgsign=false", ... }, { cwd = _G.project }):wait()
+      assert(out.code == 0, out.stderr)
+    end
+    git("init", "-q")
+    git("config", "user.name", "duet-test")
+    git("config", "user.email", "duet-test@example.invalid")
+    git("add", "a.lua")
+    git("commit", "-q", "-m", "initial")
+    vim.fn.writefile({ "line one" }, _G.project .. "/a.lua")
+    local broker = require("duet.broker")
+    _G.id = assert(broker.submit(_G.s.id, "request_review", vim.NIL))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review.view.store ~= nil
+    end), "no review")
+    local review = require("duet.review.session").current()
+    assert(review.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "why one?" }))
+    -- The agent cancels and the user submits in the same turn.
+    broker.cancel(_G.id)
+    review:submit()
+  ]])
+  eq(child.lua_get([[_G.h.wait_for_text(_G.s.buf, "## a.lua:1 (+)")]]), true)
+end
+
 T["request_review"]["outside a git repository: an error, no review opens"] = function()
   edit_then_open()
   local poll = child.lua_get("_G.call('request_review')")
