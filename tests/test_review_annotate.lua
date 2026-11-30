@@ -51,7 +51,7 @@ local function fixture()
 end
 
 -- In the child: `_G.open(spec)` opens the review of `spec` in `_G.v`; `_G.show(path)` shows a
--- file and waits for it; `_G.at(window, row)` puts the cursor there; `_G.list()` gives the
+-- file and waits until it is; `_G.at(window, row)` puts the cursor there; `_G.list()` gives the
 -- store's annotations as `{ file, side or "file", start, end, text }`; `_G.input()` the input
 -- float, if the current window is one.
 local PRELUDE = [[
@@ -70,15 +70,20 @@ local PRELUDE = [[
     end), "no file shown")
     return _G.v.shown
   end
+  -- It waits for this open to finish, not for `shown`: the file may be shown already (e.g.
+  -- by open()), and an open still on its way would put the cursor on the first change later.
   _G.show = function(path)
+    local result
     for i, file in ipairs(_G.v.files) do
       if file.path == path then
-        _G.v:open_file(i)
+        _G.v:open_file(i, function(ok)
+          result = ok
+        end)
       end
     end
     assert(_G.wait(function()
-      return _G.v.shown == path
-    end), "not shown: " .. path)
+      return result ~= nil
+    end) and result and _G.v.shown == path, "not shown: " .. path)
   end
   _G.at = function(window, row)
     local win = _G.v.renderer:windows()[window]
