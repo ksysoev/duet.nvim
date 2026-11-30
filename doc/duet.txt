@@ -1916,7 +1916,9 @@ In the panel and the scratch diff buffers:
                   buffer is left).
 In the scratch diff buffers, `a`, `d` and `e` are the review's keys, not
 Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
-|:diffget| instead.
+|:diffget| instead. In Visual mode in the scratch diff buffers and the panel,
+`a` annotates, so the text objects that start with it (|aw|, |ap|, …) are not
+there.
 On the file's own buffer, which you can edit, only <Tab>, <S-Tab>, `]a` and
 `[a` are mapped, and <LocalLeader> before the other annotation keys:
 <LocalLeader>a (also in Visual mode), <LocalLeader>A, <LocalLeader>e,
@@ -1973,8 +1975,9 @@ was selected, it covers the rest of the change hunk on its side: from its
 line to the hunk's last one.
 
 `e` and `d` act on the annotation whose lines hold the cursor's, in the
-cursor's window; on the first line, without one there, on the file's. `d`
-asks first when the text has more than one line.
+cursor's window, or on the first line on the file's: when both are there, you
+choose one with |vim.ui.select()|. `d` asks first when the text has more than
+one line.
 
 Each annotation of the file shown has a sign on its lines
 (|duet-config-review-annotation_sign|) and its text, after the sign, in

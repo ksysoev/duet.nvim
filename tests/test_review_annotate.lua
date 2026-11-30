@@ -573,6 +573,13 @@ T["render"]["wrap() cuts at spaces, and a long word where it must"] = function()
   eq(wrap("ééé ü", 4), { "ééé", "ü" })
 end
 
+T["render"]["wrap() keeps a line's indent on each of its pieces"] = function()
+  local wrap = require("duet.review.annotate").wrap
+  eq(wrap("top\n  indented text here", 10), { "top", "  indented", "  text", "  here" })
+  eq(wrap("\tx", 20), { "        x" })
+  eq(wrap("   ", 10), { "" })
+end
+
 T["render"]["mentions_hunk() is revdiff's whole word, in any case"] = function()
   local mentions = require("duet.review.annotate").mentions_hunk
   local got = {}
@@ -836,6 +843,129 @@ T["real buffer"]["outside the review's tab, <LocalLeader>a is what it was"] = fu
 end
 
 -- The store -----------------------------------------------------------------------------
+
+-- Review round 3 -------------------------------------------------------------------------
+
+---The id of the annotation with `text`.
+local function id_of(text)
+  return child.lua("for _, a in ipairs(_G.v.store:list()) do if a.text == ... then return a.id end end", { text })
+end
+
+---Annotations "on Y" at + 2 and "on z" at + 3 of work.lua, then line 2 deleted: "on z" cannot
+---move onto the place of "on Y", whose lines are gone.
+local function stuck()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  child.lua([[
+    _G.v.store:add({ file = "work.lua", side = "+", start_line = 2, text = "on Y" })
+    _G.v.store:add({ file = "work.lua", side = "+", start_line = 3, text = "on z" })
+    _G.v.annotator:render()
+  ]])
+  child.lua("_G.at('new', 2)")
+  child.type_keys("dd")
+end
+
+T["round 3"] = MiniTest.new_set()
+
+---The texts drawn (not hidden) in the new window: `{ row, first line }`.
+local function shown_texts()
+  return child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
+    local out = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, _G.v.annotator.ns, 0, -1, { details = true })) do
+      if m[4].virt_lines and not m[4].invalid then
+        out[#out + 1] = { m[2], m[4].virt_lines[1][1][1] }
+      end
+    end
+    return out
+  ]])
+end
+
+T["round 3"]["a stuck annotation warns once, not on each edit"] = function()
+  stuck()
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 2, false, "on Y" }, { "work.lua", "+", 3, false, "on z" } })
+  child.lua("_G.at('new', 1)")
+  child.type_keys("A", "!", "<Esc>")
+  child.type_keys("A", "?", "<Esc>")
+  eq(#notes(), 1)
+  eq(notes()[1].level, vim.log.levels.WARN)
+end
+
+T["round 3"]["a stuck annotation shows its new text, and is drawn at its place once saved again"] = function()
+  stuck()
+  child.lua("_G.v.store:update(..., { text = 'changed' }); _G.v.annotator:render()", { id_of("on z") })
+  -- Kept where the edit put it (row 1, with "z"), with the new text.
+  eq(shown_texts(), { { 1, "  » changed" } })
+  -- Edited with e: saved at its stored line (3), and drawn there.
+  child.lua("_G.at('new', 2)")
+  child.type_keys(",e", "A", "!", "<C-s>")
+  eq(child.lua("return _G.list()[2]"), { "work.lua", "+", 3, false, "changed!" })
+  eq(shown_texts(), { { 2, "  » changed!" } })
+end
+
+T["round 3"]["deleting the last line of a range shortens it, and its text shows on the line before"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 1, { "V", "j", ",a" }, "x and Y")
+  child.lua("_G.at('new', 2)")
+  child.type_keys("dd")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 1, false, "x and Y" } })
+  eq(shown_texts(), { { 0, "  » x and Y" } })
+end
+
+T["round 3"]["an edit saved after the file moved it changes it where it is now, no duplicate"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  open({}, "work.lua")
+  annotate("new", 4, { ",a" }, "on w")
+  child.lua("_G.at('new', 4)")
+  child.type_keys(",e")
+  child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "top" })
+    vim.api.nvim_exec_autocmds("TextChanged", { buffer = buf })
+  ]])
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 5, false, "on w" } })
+  child.type_keys("A", "!", "<C-s>")
+  eq(child.lua("return _G.list()"), { { "work.lua", "+", 5, false, "on w!" } })
+end
+
+T["round 3"]["the text wraps to the window's text area, without the number column"] = function()
+  child.o.columns = 200
+  open(RANGE, "mod.lua")
+  -- A word as wide as the text area after "  » " (the window less its sign and fold columns).
+  local room = child.lua([[
+    local info = vim.fn.getwininfo(_G.v.renderer:windows().new)[1]
+    return info.width - info.textoff - 5
+  ]])
+  annotate("new", 2, { "a" }, ("x"):rep(room))
+  eq(#marks("new")[2].text, 1)
+  child.lua("vim.wo[_G.v.renderer:windows().new].number = true; _G.v.annotator:render()")
+  eq(#marks("new")[2].text, 2)
+end
+
+T["round 3"]["e and d on the first line choose between the line's annotation and the file's"] = function()
+  open(RANGE, "mod.lua")
+  annotate("new", 1, { "a" }, "on a")
+  annotate("new", 3, { "A" }, "file")
+  child.lua([[
+    _G.pick = 2
+    vim.ui.select = function(items, opts, cb)
+      _G.asked = { prompt = opts.prompt, items = vim.tbl_map(opts.format_item, items) }
+      cb(items[_G.pick])
+    end
+  ]])
+  child.lua("_G.at('new', 1)")
+  child.type_keys("e")
+  eq(
+    child.lua("return _G.asked"),
+    { prompt = "Which annotation?", items = { "mod.lua:1 ( ) on a", "mod.lua (file-level) file" } }
+  )
+  eq(child.lua("return _G.input().lines"), { "file" })
+  child.type_keys("<Esc>")
+  child.lua("_G.pick = 1")
+  child.type_keys("d")
+  eq(child.lua("return _G.list()"), { { "mod.lua", "file", false, false, "file" } })
+end
 
 T["store"] = MiniTest.new_set()
 
