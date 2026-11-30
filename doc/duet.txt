@@ -89,7 +89,11 @@ Defaults: >lua
         },
       },
       watch = { enabled = true, debounce_ms = 100, autoread = true },
-      send = { submit_delay_ms = 100, ready_timeout_ms = 10000 },
+      send = {
+        submit_delay_ms = 100,
+        ready_timeout_ms = 10000,
+        on_ready_timeout = "fail",
+      },
       prompts = {
         explain = "Explain {this}",
         fix = "Fix {diagnostics}",
@@ -368,7 +372,25 @@ send ~
         `integer` (default: `10000`)
         How long, in milliseconds, a send waits for the agent to be ready
         for input: started, with its input prompt on screen rather than a
-        dialog. After that the send fails. See |duet-send|.
+        dialog. After that the send fails, or goes on (see
+        |duet-config-send-on_ready_timeout|). See |duet-send|.
+                                           *duet-config-send-on_ready_timeout*
+    on_ready_timeout ~
+        `"fail"|"send"` (default: `"fail"`)
+        What a send does when the agent is still not ready after
+        |duet-config-send-ready_timeout_ms|:
+        `"fail"`  The send fails, and the sends queued after it are
+                  dropped.
+        `"send"`  The text is pasted and submitted anyway, as for an agent
+                  whose screen duet can't read: duet doesn't wait for the
+                  paste to show in the input box, or for <Enter> to be
+                  taken in, and can't tell a dialog from the input. A way
+                  out when an update of the agent breaks its adapter's
+                  reading of the screen, so the agent never seems ready
+                  (see |duet-send-troubleshooting|). If the agent really
+                  is asking something, the text goes into the dialog and
+                  <Enter> answers it. Every send still waits the whole
+                  `ready_timeout_ms` first: lower it with this.
 
                                                          *duet-config-prompts*
 prompts ~
@@ -1264,6 +1286,37 @@ first, such as whether you trust the folder: answer it in the terminal,
 then send again if the send timed out. If the agent exited while its
 terminal was hidden, duet shows that terminal instead of restarting the
 agent, so its last output isn't lost; send again to restart it.
+
+Troubleshooting                                    *duet-send-troubleshooting*
+
+If every send fails with "not ready for input after N ms" while the agent
+shows its input prompt, the adapter can't read the agent's screen: an
+update of the agent may have changed how it draws it. The log
+(|duet-log|, at `"debug"` level) has the reason the adapter gave. Report
+it, with the agent's version. Until the adapter is fixed, either:
+
+- Send without waiting for the agent to read as ready: >lua
+    require("duet").setup({
+      send = { on_ready_timeout = "send", ready_timeout_ms = 2000 },
+    })
+<  Each send waits `ready_timeout_ms`, then pastes and submits the text
+  (see |duet-config-send-on_ready_timeout|). Keep the timeout long enough
+  for the agent to start, or open it with |:Duet| before you send.
+
+- Or replace the adapter's `read_screen` (|duet-agents-adapter|) with one
+  that fits the new screen: register the adapter again, over the
+  built-in one, before you start the agent: >lua
+    local claude = require("duet.agents.claude")
+    require("duet.agents").register(vim.tbl_extend("force", claude, {
+      read_screen = function(self, lines)
+        local state = claude.read_screen(self, lines)
+        -- Fix up `state` here, e.g. take the agent as ready when its
+        -- input box is on screen.
+        return state
+      end,
+    }))
+<  Sessions started after it use it; restart running ones with
+  |:Duet-restart|.
 
 ==============================================================================
 11. CONTEXT AND PROMPTS                                         *duet-context*

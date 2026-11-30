@@ -467,4 +467,70 @@ reason["logs why the agent was not ready"] = function()
   eq(e.record(child), "")
 end
 
+-- #186: an adapter that can no longer read the agent's screen (an update of the agent can
+-- break it, as #184 did). With send.on_ready_timeout = "send", sends still go through.
+local BLIND_TIMEOUT_MS = h.timeout(1000)
+
+---Register the Claude adapter again, as |duet-send-troubleshooting| shows, with a
+---`read_screen` that never finds the agent ready, whatever it shows.
+---@param child table
+local function break_screen_reading(child)
+  child.lua([[
+    local claude = require("duet.agents.claude")
+    require("duet.agents").register(vim.tbl_extend("force", claude, {
+      read_screen = function()
+        return { ready = false, reason = "cannot read the screen" }
+      end,
+    }))
+  ]])
+end
+
+local blind, blind_child = e.new_set({
+  claude = true,
+  config = { send = { on_ready_timeout = "send", ready_timeout_ms = BLIND_TIMEOUT_MS } },
+})
+T["send.on_ready_timeout send"] = blind
+
+blind["delivers the sends to an agent whose screen never reads ready"] = function()
+  local child = blind_child
+  break_screen_reading(child)
+  e.open_claude(child)
+  local t0 = vim.uv.hrtime()
+  e.cmd(child, "Duet send one")
+  e.cmd(child, "Duet send two")
+  eq(e.wait_for_prompts(child, 2, e.TIMEOUT + 2 * BLIND_TIMEOUT_MS), { "one", "two" })
+  -- Each one waited for the agent to read as ready first.
+  eq((vim.uv.hrtime() - t0) / 1e6 >= 2 * BLIND_TIMEOUT_MS, true)
+  eq(e.record(child), sent("one") .. sent("two"))
+  eq(e.notes(child), {})
+end
+
+blind["a send that starts the agent waits for it, then is delivered"] = function()
+  local child = blind_child
+  break_screen_reading(child)
+  e.cmd(child, "Duet send hello")
+  eq(e.wait_for_prompts(child, 1, e.TIMEOUT + BLIND_TIMEOUT_MS), { "hello" })
+  eq(count(child, "input before ready"), 0)
+  eq(e.record(child), sent("hello"))
+  eq(e.notes(child), {})
+end
+
+local strict, strict_child = e.new_set({ claude = true, config = { send = { ready_timeout_ms = BLIND_TIMEOUT_MS } } })
+T["send.on_ready_timeout fail"] = strict
+
+strict["the send to an agent whose screen never reads ready fails"] = function()
+  local child = strict_child
+  break_screen_reading(child)
+  e.open_claude(child)
+  e.cmd(child, "Duet send one")
+  eq(
+    h.wait(function()
+      return #errors(child) > 0
+    end, e.TIMEOUT + BLIND_TIMEOUT_MS),
+    true
+  )
+  eq(errors(child)[1].msg:find("claude is not ready for input", 1, true) ~= nil, true)
+  eq(e.record(child), "")
+end
+
 return T

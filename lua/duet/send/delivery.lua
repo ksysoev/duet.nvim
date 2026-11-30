@@ -53,6 +53,8 @@ end
 ---@field before? string the input box before the paste
 ---@field shown? string the input box when Enter went in
 ---@field seen boolean the paste showed in the box before Enter
+---@field blind boolean the agent never read as ready, and `send.on_ready_timeout` is "send": the
+---  delivery goes on without reading the screen (no waits on the box or for a dialog)
 ---@field last? duet.ScreenState the grace poll's last read
 ---@field delivered boolean the item is delivered: Enter has been written, or without submit the
 ---  whole paste
@@ -75,6 +77,7 @@ function Delivery.new(session, item, opts, on_end)
     next_write = 0,
     reading = false,
     seen = false,
+    blind = false,
     delivered = false,
     ended = false,
   }, Delivery)
@@ -185,7 +188,9 @@ function Delivery:fail(err)
 end
 
 ---Step: one read: ready now, or the agent is starting up or asking something (a dialog): let
----the user see it, and wait.
+---the user see it, and wait. After `send.ready_timeout_ms` the send fails, or with
+---`send.on_ready_timeout = "send"` goes on blind (see Delivery.blind): for an adapter that can
+---no longer read its agent's screen (e.g. after an update of the agent).
 function Delivery:ready()
   local session = self.session
   local state, read_err = session:read()
@@ -197,8 +202,14 @@ function Delivery:ready()
     return
   end
   self:reveal()
-  session:when_ready(require("duet.config").get().send.ready_timeout_ms, function(ready_err, _, ready_state)
-    if ready_err then
+  local opts = require("duet.config").get().send
+  session:when_ready(opts.ready_timeout_ms, function(ready_err, timed_out, ready_state)
+    if ready_err and timed_out and opts.on_ready_timeout == "send" then
+      require("duet.log").warn("session %s: %s: sending anyway (send.on_ready_timeout)", session.id, ready_err)
+      self.blind = true
+      self:go("paste", { ready = true })
+      return
+    elseif ready_err then
       self:go("fail", ready_err)
       return
     end
@@ -215,7 +226,7 @@ function Delivery:prepare(ready_state)
   require("duet.log").debug("session %s: sending %d bytes in %d writes", session.id, #self.item.text, #self.writes)
   -- With an adapter that reads the input box: what the box showed before the paste, to
   -- tell when the agent has taken the paste in, then Enter.
-  self.reading = require("duet.agents").reads_input(session.agent)
+  self.reading = not self.blind and require("duet.agents").reads_input(session.agent)
   self.probe = send.probe(self.item.text)
   -- The read that found the agent ready shows the box as it is now: no need to read again.
   self.before = self:box_of(ready_state)
@@ -268,6 +279,11 @@ end
 ---its input instead, and drop the sends queued after it, which would be pasted after it and
 ---submitted with it.
 function Delivery:shown()
+  if self.blind then
+    -- The screen never read as ready: a dialog can't be told from it either.
+    self:go("enter")
+    return
+  end
   local box = require("duet.send.box")
   self.seen = false
   -- The last check's read, made in the loop turn the poll ends in: what Enter goes by.
