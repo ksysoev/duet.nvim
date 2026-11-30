@@ -21,6 +21,7 @@ local M = {}
 
 ---@class duet.review.Native: duet.Renderer
 ---@field private opts duet.review.NativeOpts
+---@field private tab integer the tab of the windows
 ---@field private old_win integer
 ---@field private new_win integer
 ---@field private old_buf? integer
@@ -98,7 +99,14 @@ local function real_buffer(path)
       return nil, ("review: cannot load %s: %s"):format(path, err)
     end
   end
-  vim.bo[buf].buflisted = true
+  return buf
+end
+
+---An empty scratch buffer for a window until a file is shown in it, wiped once hidden.
+---@return integer buf
+local function placeholder()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
   return buf
 end
 
@@ -119,7 +127,54 @@ end
 function M.new(opts)
   local old_win = opts.win
   local new_win = vim.api.nvim_open_win(vim.api.nvim_win_get_buf(old_win), false, { split = "right", win = old_win })
-  return setmetatable({ opts = opts, old_win = old_win, new_win = new_win, old_lines = {}, new_lines = {} }, Native)
+  return setmetatable({
+    opts = opts,
+    tab = vim.api.nvim_win_get_tabpage(old_win),
+    old_win = old_win,
+    new_win = new_win,
+    old_lines = {},
+    new_lines = {},
+  }, Native)
+end
+
+---Whether `win` is a valid window of the renderer's tab.
+---@private
+---@param win integer
+---@return boolean
+function Native:valid(win)
+  return vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == self.tab
+end
+
+---Open the diff windows the user closed again (e.g. with `:q`), next to the one left, or
+---right of the tab's last window when both are gone. They show an empty buffer.
+---@private
+---@return boolean|nil ok
+---@return string|nil err
+function Native:ensure_windows()
+  local old_ok, new_ok = self:valid(self.old_win), self:valid(self.new_win)
+  if old_ok and new_ok then
+    return true
+  end
+  if not vim.api.nvim_tabpage_is_valid(self.tab) then
+    return nil, "review: the review's tab is gone"
+  end
+  local ok, err = pcall(function()
+    if not old_ok then
+      if new_ok then
+        self.old_win = vim.api.nvim_open_win(placeholder(), false, { split = "left", win = self.new_win })
+      else
+        local wins = vim.api.nvim_tabpage_list_wins(self.tab)
+        self.old_win = vim.api.nvim_open_win(placeholder(), false, { split = "right", win = wins[#wins] })
+      end
+    end
+    if not new_ok then
+      self.new_win = vim.api.nvim_open_win(placeholder(), false, { split = "right", win = self.old_win })
+    end
+  end)
+  if not ok then
+    return nil, "review: cannot open the diff windows again: " .. tostring(err)
+  end
+  return true
 end
 
 ---Let go of buffers no longer shown: the scratch ones are wiped (if hiding them has not
@@ -148,8 +203,9 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 function Native:open(file, old_lines, new_lines, ctx)
-  if not (vim.api.nvim_win_is_valid(self.old_win) and vim.api.nvim_win_is_valid(self.new_win)) then
-    return nil, "review: the diff windows are gone"
+  local win_ok, win_err = self:ensure_windows()
+  if not win_ok then
+    return nil, win_err
   end
   local new_buf, real = nil, false
   if ctx.real_path then
@@ -166,8 +222,23 @@ function Native:open(file, old_lines, new_lines, ctx)
   local prev_old, prev_new, prev_real = self.old_buf, self.new_buf, self.real
   win_cmd(self.old_win, "diffoff")
   win_cmd(self.new_win, "diffoff")
+  -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37). The
+  -- old side is a scratch buffer, which can always be left, and is wiped once it is.
+  local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, self.new_win, new_buf)
+  if not set_ok then
+    for _, buf in ipairs({ old_buf, not real and new_buf or nil }) do
+      pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    end
+    if prev_new then
+      win_cmd(self.old_win, "diffthis")
+      win_cmd(self.new_win, "diffthis")
+    end
+    return nil, ("review: cannot show %s: %s"):format(file.path, set_err)
+  end
   vim.api.nvim_win_set_buf(self.old_win, old_buf)
-  vim.api.nvim_win_set_buf(self.new_win, new_buf)
+  if real then
+    vim.bo[new_buf].buflisted = true
+  end
   self.old_buf, self.new_buf, self.real = old_buf, new_buf, real
   self.old_lines, self.new_lines, self.cache = old_lines, real and {} or new_lines, nil
   -- The buffers shown before, unless the same real buffer is shown again.
@@ -207,9 +278,14 @@ function Native:hunks()
     return self.cache.hunks
   end
   local new = self.real and vim.api.nvim_buf_get_lines(self.new_buf, 0, -1, false) or self.new_lines
-  -- An empty buffer has one empty line.
+  -- An empty buffer has one empty line too; a file of one blank line has a byte.
   if self.real and #new == 1 and new[1] == "" then
-    new = {}
+    local bytes = vim.api.nvim_buf_call(self.new_buf, function()
+      return vim.fn.wordcount().bytes
+    end)
+    if bytes == 0 then
+      new = {}
+    end
   end
   local hunks = diff.hunks(self.old_lines, new)
   self.cache = { new = tick, hunks = hunks }

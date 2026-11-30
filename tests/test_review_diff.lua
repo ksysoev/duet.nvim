@@ -43,6 +43,7 @@ T["options"] = MiniTest.new_set({
     { "iwhiteall", "iwhiteall", { ignore_whitespace = true } },
     { "iwhiteeol", "iwhiteeol", { ignore_whitespace_change_at_eol = true } },
     { "iblank", "iblank,filler", { ignore_blank_lines = true } },
+    { "icase", "filler,icase", { icase = true } },
   },
 })
 
@@ -50,9 +51,16 @@ T["options"]["%s"] = function(_, diffopt, want)
   eq(diff.options(diffopt), want)
 end
 
-T["options"]["iwhite makes a whitespace change no hunk"] = function()
+T["ignore"] = MiniTest.new_set()
+
+T["ignore"]["iwhite makes a whitespace change no hunk"] = function()
   eq(diff.hunks({ "a b" }, { "a  b" }, diff.options("iwhite")), {})
   eq(diff.hunks({ "a b" }, { "a  b" }, OPTS), { { 1, 1, 1, 1 } })
+end
+
+T["ignore"]["icase makes a change of case no hunk"] = function()
+  eq(diff.hunks({ "a", "Bé" }, { "a", "bÉ" }, diff.options("icase")), {})
+  eq(diff.hunks({ "a", "Bé" }, { "a", "bÉ" }, OPTS), { { 2, 1, 2, 1 } })
 end
 
 -- old: a b c d e g      new: a B c d e f g

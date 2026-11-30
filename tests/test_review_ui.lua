@@ -555,4 +555,183 @@ T["close"]["a second review of the same diff gets its own buffer names"] = funct
   eq(child.lua("return { #vim.api.nvim_list_tabpages(), _G.ui.current() == _G.first }"), { 2, true })
 end
 
+-- Review round 1 regressions ---------------------------------------------------
+
+-- In the child: mod.lua changed in the worktree too, so `{}` lists mod.lua and work.lua, both
+-- shown as the file's own buffer.
+local TWO_REAL = [[
+  vim.fn.writefile({ "a", "B", "c", "d", "e", "f", "g", "h" }, "mod.lua")
+]]
+
+T["regressions"] = MiniTest.new_set()
+
+T["regressions"]["a diff window is not a code window: duet.open opens a file elsewhere"] = function()
+  child.lua("_G.open({})")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    local code = require("duet.util").is_code_window(wins.new)
+    local win = assert(require("duet.open").open({ path = _G.root .. "/mod.lua" }))
+    return {
+      code = code,
+      other = win ~= wins.new and win ~= wins.old,
+      new = vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(wins.new))),
+    }
+  ]])
+  eq(got, { code = false, other = true, new = "work.lua" })
+end
+
+T["regressions"]["two reviews of the file's own buffer: <Tab> moves each in its tab, and after one closes"] = function()
+  child.lua(TWO_REAL)
+  child.lua("_G.open({}); _G.first = _G.v; _G.open({})")
+  local function tab_in(view)
+    child.lua(
+      "local name = ...; vim.api.nvim_set_current_tabpage(_G[name].tab); "
+        .. "vim.api.nvim_set_current_win(_G[name].renderer:windows().new)",
+      { view }
+    )
+  end
+  tab_in("first")
+  child.type_keys("<Tab>")
+  child.lua("_G.wait(function() return _G.first.shown == 'work.lua' end)")
+  eq(child.lua("return { _G.first.shown, _G.v.shown }"), { "work.lua", "mod.lua" })
+  -- The second review closes; its first file was mod.lua, which the first review shows now.
+  tab_in("first")
+  child.type_keys("<S-Tab>")
+  child.lua("_G.wait(function() return _G.first.shown == 'mod.lua' end)")
+  -- q is mapped in the panel and the scratch buffers, not on the file's own buffer.
+  child.lua("vim.api.nvim_set_current_tabpage(_G.v.tab); vim.api.nvim_set_current_win(_G.v:panel_window())")
+  child.type_keys("q")
+  tab_in("first")
+  child.type_keys("<Tab>")
+  child.lua("_G.wait(function() return _G.first.shown == 'work.lua' end)")
+  eq(child.lua("return _G.first.shown"), "work.lua")
+end
+
+T["regressions"]["the buffer's own <Tab> runs outside the review and is put back when it closes"] = function()
+  child.lua([[
+    vim.cmd.edit("work.lua")
+    vim.keymap.set("n", "<Tab>", function() _G.mine = (_G.mine or 0) + 1 end, { buffer = 0 })
+    _G.open({})
+    vim.cmd("tabprevious")
+  ]])
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.mine"), 1)
+  child.lua("vim.cmd('tabnext')")
+  child.type_keys("q")
+  child.lua("vim.cmd.edit('work.lua')")
+  child.type_keys("<Tab>")
+  eq(child.lua("return { _G.mine, vim.fn.maparg('<Tab>', 'n', false, true).desc == nil }"), { 2, true })
+end
+
+T["regressions"]["outside the review, <Tab> and <S-Tab> run the global mappings"] = function()
+  child.lua([[
+    vim.keymap.set("n", "<Tab>", function() _G.global_tab = vim.v.count1 end)
+    vim.cmd("nnoremap <S-Tab> <Cmd>let g:stab = 1<CR>")
+    _G.open({})
+    vim.cmd("tabprevious")
+    vim.cmd.edit("work.lua")
+  ]])
+  child.type_keys("<Tab>", "<S-Tab>")
+  eq(child.lua("return { _G.global_tab, vim.g.stab, _G.v.shown }"), { 1, 1, "work.lua" })
+end
+
+T["regressions"]["with 'nohidden', leaving a modified file's buffer fails cleanly"] = function()
+  child.lua(TWO_REAL)
+  child.lua("_G.open({})")
+  child.lua([[
+    vim.o.hidden = false
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.api.nvim_buf_set_lines(0, 0, 0, false, { "edited" })
+  ]])
+  child.type_keys("<Tab>")
+  child.lua("_G.wait(function() return #_G.notes > 0 end)")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local duet = vim.tbl_filter(function(name) return vim.startswith(name, "duet://") end, _G.names())
+    return {
+      err = _G.notes[#_G.notes].msg:find("E37", 1, true) ~= nil,
+      shown = _G.v.shown,
+      index = _G.v.index,
+      new = vim.fs.basename(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(wins.new))),
+      diff = { vim.wo[wins.old].diff, vim.wo[wins.new].diff },
+      duet = #duet,
+      panel = _G.panel_lines()[3],
+    }
+  ]])
+  eq(got, {
+    err = true,
+    shown = "mod.lua",
+    index = 1,
+    new = "mod.lua",
+    diff = { true, true },
+    duet = 2,
+    panel = ">  M +1 -0 mod.lua",
+  })
+end
+
+T["regressions"]["a diff window closed with :q comes back: f and <Tab> work"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().old); vim.cmd('quit')")
+  child.type_keys("f")
+  child.type_keys("f")
+  eq(child.lua("return #_G.notes"), 0)
+  child.lua("_G.wait(function() return #vim.api.nvim_tabpage_list_wins(0) == 3 end)")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('del.txt')"), "del.txt")
+  eq(
+    child.lua([[
+      local wins = _G.v.renderer:windows()
+      return { #vim.api.nvim_tabpage_list_wins(0), vim.wo[wins.old].diff, vim.wo[wins.new].diff }
+    ]]),
+    { 3, true, true }
+  )
+  -- The new window too, from a <Tab> in the old one.
+  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new); vim.cmd('quit')")
+  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().old)")
+  child.type_keys("<Tab>")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  eq(child.lua("return #vim.api.nvim_tabpage_list_wins(0)"), 3)
+end
+
+T["regressions"]["q in the last tab with the panel hidden leaves an empty file buffer"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("vim.cmd('tabonly')")
+  child.type_keys("f", "q")
+  eq(
+    child.lua("return { #vim.api.nvim_tabpage_list_wins(0), vim.api.nvim_buf_get_name(0), vim.bo.buftype }"),
+    { 1, "", "" }
+  )
+end
+
+T["regressions"]["R twice: the later reload wins"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local untracked = assert(source.wait(function(cb) source.resolve({ untracked = true }, cb) end))
+    local range = assert(source.wait(function(cb) source.resolve({ base = "HEAD~1", against = "HEAD" }, cb) end))
+    local resolve, pending = source.resolve, {}
+    source.resolve = function(_, cb) pending[#pending + 1] = cb end
+    _G.v:reload()
+    _G.v:reload()
+    source.resolve = resolve
+    pending[2](untracked)
+    pending[1](range)
+    return _G.v.source == untracked
+  ]])
+  eq(got, true)
+end
+
+T["regressions"]["the file's own buffer of one blank line is a line added to an empty file"] = function()
+  write(root, "blank.txt", "")
+  git(root, "add", "blank.txt")
+  git(root, "commit", "-q", "-m", "blank")
+  write(root, "blank.txt", "\n")
+  child.lua("_G.open({})")
+  child.lua("for i, f in ipairs(_G.v.files) do if f.path == 'blank.txt' then _G.v:open_file(i) end end")
+  eq(child.lua("return _G.shown('blank.txt')"), "blank.txt")
+  eq(child.lua("return _G.location('new', 1)"), { side = "+", line = 1 })
+end
+
 return T

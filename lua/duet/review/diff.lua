@@ -14,7 +14,8 @@ local M = {}
 ---@alias duet.review.Hunk integer[]
 
 ---The |vim.diff()| options for 'diffopt' (default: the current one): its `algorithm:`,
----`indent-heuristic`, `iwhite`, `iwhiteall`, `iwhiteeol` and `iblank` items.
+---`indent-heuristic`, `iwhite`, `iwhiteall`, `iwhiteeol` and `iblank` items, and `icase` as
+---`icase = true`, which is not a |vim.diff()| option: hunks() compares the lines lowercased.
 ---@param diffopt? string
 ---@return table opts
 function M.options(diffopt)
@@ -33,6 +34,8 @@ function M.options(diffopt)
       opts.ignore_whitespace_change_at_eol = true
     elseif item == "iblank" then
       opts.ignore_blank_lines = true
+    elseif item == "icase" then
+      opts.icase = true
     end
   end
   return opts
@@ -57,9 +60,15 @@ function M.hunks(old, new, opts)
     return {}
   end
   local diff_opts = vim.tbl_extend("force", opts or M.options(), { result_type = "indices" })
+  local old_text, new_text = text(old), text(new)
+  if diff_opts.icase then
+    -- vim.diff() has no option for it; tolower() folds more than string.lower().
+    old_text, new_text = vim.fn.tolower(old_text), vim.fn.tolower(new_text)
+  end
+  diff_opts.icase = nil
   -- vim.text.diff from Neovim 0.12, vim.diff before.
   local diff = (vim.text and vim.text.diff) or vim.diff
-  return diff(text(old), text(new), diff_opts) --[[@as duet.review.Hunk[] ]]
+  return diff(old_text, new_text, diff_opts) --[[@as duet.review.Hunk[] ]]
 end
 
 ---The last line of a hunk's range on one side, or the line its other side's lines go after

@@ -32,6 +32,14 @@ local views = {}
 local augroup
 local ns = vim.api.nvim_create_namespace("duet.review")
 
+-- The keys a review maps on the file's own buffer it shows on the new side, and their step.
+local REAL_KEYS = { ["<Tab>"] = 1, ["<S-Tab>"] = -1 }
+
+-- The file's own buffers the reviews show, by buffer: the views that show it, and the
+-- buffer's own mappings of REAL_KEYS, put back once none does (see map_real()).
+---@type table<integer, { holders: table<duet.review.View, true>, saved: table<string, table> }>
+local real_bufs = {}
+
 local STATUS_HL = {
   A = "DuetReviewAdded",
   M = "DuetReviewModified",
@@ -143,6 +151,7 @@ end
 ---@field private rows table<integer, integer> panel line -> file index
 ---@field private load_gen integer
 ---@field private file_gen integer
+---@field private reload_gen integer
 ---@field private mapped table<integer, true> real buffers with the view's keys
 local View = {}
 View.__index = View
@@ -201,11 +210,13 @@ function View:show_panel(focus)
   if not vim.api.nvim_buf_is_valid(self.panel_buf) then
     self:panel_buffer()
   end
-  local win = vim.api.nvim_open_win(
-    self.panel_buf,
-    focus,
-    { split = "left", win = self.renderer:windows().old, width = PANEL_WIDTH }
-  )
+  -- Left of the old window, or of the tab's first one when the user closed it.
+  local anchor = self.renderer:windows().old
+  local gone = not self:in_tab(anchor) or not self:in_tab(self.renderer:windows().new)
+  if not self:in_tab(anchor) then
+    anchor = vim.api.nvim_tabpage_list_wins(self.tab)[1]
+  end
+  local win = vim.api.nvim_open_win(self.panel_buf, focus, { split = "left", win = anchor, width = PANEL_WIDTH })
   self.panel_win = win
   local wo = vim.wo[win][0]
   wo.winfixwidth = true
@@ -222,6 +233,18 @@ function View:show_panel(focus)
     vim.cmd("wincmd =")
   end)
   self:render(true)
+  if gone and self.index then
+    -- The renderer opens its windows again when it shows the file.
+    self:open_file(self.index)
+  end
+end
+
+---Whether `win` is a valid window of the view's tab.
+---@private
+---@param win? integer
+---@return boolean
+function View:in_tab(win)
+  return win ~= nil and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == self.tab
 end
 
 ---Show or hide the file panel (`f`).
@@ -386,6 +409,9 @@ function View:open_file(index)
       if ok then
         self.shown = file.path
       else
+        -- The renderer still shows the file it showed: so does the panel.
+        self.index = self:index_of(self.shown) or self.index
+        self:render(true)
         require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
       end
     end
@@ -394,6 +420,19 @@ function View:open_file(index)
   if not real then
     self.source:new_lines(file, got("new"))
   end
+end
+
+---The index of the file at `path`, if listed.
+---@private
+---@param path? string
+---@return integer|nil
+function View:index_of(path)
+  for i, file in ipairs(self.files or {}) do
+    if file.path == path then
+      return i
+    end
+  end
+  return nil
 end
 
 ---The next file from `from`, `step` 1 or -1, wrapping; with the filter on, the next one not
@@ -519,8 +558,11 @@ function View:reload()
   if not self.spec then
     return self:load()
   end
+  self.reload_gen = self.reload_gen + 1
+  local gen = self.reload_gen
   require("duet.review.source").resolve(self.spec, function(source, err)
-    if self.closed then
+    -- A later `R` wins over this one.
+    if self.closed or gen ~= self.reload_gen then
       return
     end
     if not source then
@@ -537,14 +579,6 @@ end
 ---@return { side: duet.Side, line: integer }|nil
 function View:cursor_location()
   return self.renderer:cursor_location()
-end
-
----Whether the current window is in the view's tab, so a key mapped on a buffer that other
----tabs show too acts on the view only there.
----@private
----@return boolean
-function View:here()
-  return not self.closed and vim.api.nvim_get_current_tabpage() == self.tab
 end
 
 ---Map the view's keys on `buf`: the panel (`panel`) or a scratch diff buffer.
@@ -586,26 +620,97 @@ function View:map_keys(buf, panel)
   end, "close the review")
 end
 
----Map `<Tab>` and `<S-Tab>` on the file's own buffer `buf`, shown on the new side: only
----in the view's tab; elsewhere they are the usual keys.
+---Run the mapping `map` of `lhs` (a maparg() dict), or the key itself without one.
+---@param lhs string
+---@param map? table
+local function run_mapping(lhs, map)
+  if not map then
+    local count = vim.v.count > 0 and tostring(vim.v.count) or ""
+    vim.api.nvim_feedkeys(count .. vim.keycode(lhs), "ni", false)
+    return
+  end
+  local keys
+  if map.callback then
+    keys = map.callback()
+    if map.expr ~= 1 then
+      return
+    end
+  elseif map.expr == 1 then
+    keys = vim.api.nvim_eval(map.rhs)
+  else
+    keys = map.rhs
+  end
+  if type(keys) ~= "string" or keys == "" then
+    return
+  end
+  if map.expr ~= 1 or map.replace_keycodes == 1 then
+    keys = vim.keycode(keys)
+  end
+  vim.api.nvim_feedkeys(keys, map.noremap == 1 and "ni" or "mi", false)
+end
+
+---The global Normal-mode mapping of `lhs`, if any.
+---@param lhs string
+---@return table|nil
+local function global_mapping(lhs)
+  local raw = vim.keycode(lhs)
+  for _, map in ipairs(vim.api.nvim_get_keymap("n")) do
+    if (map.lhsraw or vim.keycode(map.lhs)) == raw then
+      return map
+    end
+  end
+  return nil
+end
+
+---Map `<Tab>` and `<S-Tab>` on the file's own buffer `buf`, which the views of `holders`
+---show on their new side: in the tab of one of them, they move through its files; elsewhere
+---they are what they were: the buffer's own mapping, saved here, else the global one, else
+---the key itself.
+---@param buf integer
+---@param holders table<duet.review.View, true>
+---@return table<string, table> saved the buffer's own mappings of the keys, by lhs
+local function map_real(buf, holders)
+  local saved = {}
+  vim.api.nvim_buf_call(buf, function()
+    for lhs in pairs(REAL_KEYS) do
+      local map = vim.fn.maparg(lhs, "n", false, true)
+      if map.buffer == 1 then
+        saved[lhs] = map
+      end
+    end
+  end)
+  for lhs, step in pairs(REAL_KEYS) do
+    vim.keymap.set("n", lhs, function()
+      local view = M.current()
+      if view and holders[view] then
+        return view:step(step)
+      end
+      run_mapping(lhs, saved[lhs] or global_mapping(lhs))
+    end, { buffer = buf, nowait = true, desc = "duet: next or previous file, in the review's tab" })
+  end
+  return saved
+end
+
+---Show the view's keys on the file's own buffer `buf`, shown on its new side (see
+---map_real()).
 ---@private
 ---@param buf integer
 function View:map_real(buf)
-  self.mapped[buf] = true
-  for lhs, step in pairs({ ["<Tab>"] = 1, ["<S-Tab>"] = -1 }) do
-    vim.keymap.set("n", lhs, function()
-      if not self:here() then
-        return lhs
-      end
-      vim.schedule(function()
-        self:step(step)
-      end)
-      return ""
-    end, { buffer = buf, expr = true, nowait = true, desc = "duet: next or previous file, in the review's tab" })
+  if self.mapped[buf] then
+    return
   end
+  local entry = real_bufs[buf]
+  if not entry then
+    entry = { holders = {} }
+    entry.saved = map_real(buf, entry.holders)
+    real_bufs[buf] = entry
+  end
+  entry.holders[self] = true
+  self.mapped[buf] = true
 end
 
----Take the view's keys off the file's own buffer `buf`.
+---The view no longer shows the file's own buffer `buf`: once no view does, the keys are
+---what they were.
 ---@private
 ---@param buf integer
 function View:unmap_real(buf)
@@ -613,11 +718,29 @@ function View:unmap_real(buf)
     return
   end
   self.mapped[buf] = nil
-  if vim.api.nvim_buf_is_valid(buf) then
-    for _, lhs in ipairs({ "<Tab>", "<S-Tab>" }) do
-      pcall(vim.keymap.del, "n", lhs, { buffer = buf })
-    end
+  local entry = real_bufs[buf]
+  if not entry then
+    return
   end
+  entry.holders[self] = nil
+  if next(entry.holders) then
+    return
+  end
+  real_bufs[buf] = nil
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return
+  end
+  for lhs in pairs(REAL_KEYS) do
+    pcall(vim.keymap.del, "n", lhs, { buffer = buf })
+  end
+  vim.api.nvim_buf_call(buf, function()
+    for _, map in pairs(entry.saved) do
+      local ok, err = pcall(vim.fn.mapset, "n", false, map)
+      if not ok then
+        require("duet.log").warn("review: cannot put back the mapping of %s: %s", map.lhs, err)
+      end
+    end
+  end)
 end
 
 ---Let go of the view: its renderer, its panel buffer and its keys on real buffers. The tab
@@ -658,6 +781,8 @@ function View:close()
         return nil, err
       end
     else
+      -- The renderer first: it puts empty scratch buffers in its windows, which enew leaves.
+      self:teardown()
       local ok, err = pcall(function()
         vim.api.nvim_set_current_win(vim.api.nvim_tabpage_list_wins(tab)[1])
         vim.cmd.enew()
@@ -697,6 +822,7 @@ function M.open(source, opts)
     rows = {},
     load_gen = 0,
     file_gen = 0,
+    reload_gen = 0,
     mapped = {},
   }, View)
   local ok, err = pcall(function()
@@ -750,6 +876,22 @@ end
 function M.current(tab)
   local view = views[tab or vim.api.nvim_get_current_tabpage()]
   return view and not view.closed and view or nil
+end
+
+---Whether `win` is a diff window of a review (see util.is_code_window(): a file is never
+---opened into one).
+---@param win integer
+---@return boolean
+function M.is_review_window(win)
+  if not vim.api.nvim_win_is_valid(win) then
+    return false
+  end
+  local view = M.current(vim.api.nvim_win_get_tabpage(win))
+  if not view or not view.renderer then
+    return false
+  end
+  local wins = view.renderer:windows()
+  return win == wins.old or win == wins.new
 end
 
 ---`:Duet diff [base] [against] [flags]`: resolve the arguments into a source and open its

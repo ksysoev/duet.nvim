@@ -96,17 +96,22 @@ function M.is_code(buf)
   return terminal == nil or terminal.session_of(buf) == nil
 end
 
----Whether `win` shows code (see is_code()) and is not the window of a document the agent
----showed (duet.show), which may show a file read-only.
+---Whether `win` shows code (see is_code()) and is neither the window of a document the agent
+---showed (duet.show), which may show a file read-only, nor a diff window of a review
+---(duet.review.ui), which may show the file's own buffer.
 ---@param win integer
 ---@return boolean
 function M.is_code_window(win)
   if not M.is_code(vim.api.nvim_win_get_buf(win)) then
     return false
   end
-  -- Before duet.show loads there are no documents.
+  -- Before duet.show loads there are no documents, and before duet.review.ui no reviews.
   local show = package.loaded["duet.show"]
-  return show == nil or not show.is_document_window(win)
+  if show ~= nil and show.is_document_window(win) then
+    return false
+  end
+  local review = package.loaded["duet.review.ui"]
+  return review == nil or not review.is_review_window(win)
 end
 
 -- The last window that showed code in each tab, by tabpage handle: see track_code_windows().

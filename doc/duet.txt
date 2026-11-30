@@ -1863,8 +1863,13 @@ Each side is a read-only scratch buffer named `duet://review/<rev>/<path>`,
 where <rev> is a short commit hash, `index` or `worktree`, with the filetype
 of its path, so it is highlighted as code. When the new side is the
 worktree, it is the file's own buffer instead (|duet-config-review-worktree_buffer|),
-which you can edit and save; it stays loaded when the review closes. The
-cursor starts at the first change. A second review of the same diff names
+which you can edit and save; it stays loaded when the review closes. With
+'nohidden', a change of that buffer you have not saved keeps the review on
+the file (Neovim's |E37|) until you save it. The diff windows are not code
+windows: links and the agent's `open_file` open files elsewhere. A diff
+window you close (e.g. with |:q|) opens again with the next file, or when
+`f` shows the panel. The changes |duet.Renderer| finds follow 'diffopt'
+(`icase`, `iwhite`, …), as diff mode does. The cursor starts at the first change. A second review of the same diff names
 its buffers with ` (2)`.
 
 Keys ~
@@ -1885,9 +1890,11 @@ In the panel and the scratch diff buffers:
   ?               show these keys.
   q               close the review and its tab (in the last tab, an empty
                   buffer is left).
-On the file's own buffer only <Tab> and <S-Tab> are mapped, in the review's
-tab only (elsewhere they are the usual keys), and only while the review
-shows it; they replace a buffer-local mapping of yours for that time.
+On the file's own buffer only <Tab> and <S-Tab> are mapped, and only while a
+review shows it. In the tab of a review that shows it, they move through its
+files; elsewhere they do what they did before: your buffer-local mapping of
+the key, else your global one, else Neovim's key. Your buffer-local mapping
+is put back once no review shows the buffer.
 Closing the review's tab in another way (e.g. |:tabclose|) ends the review
 too.
 

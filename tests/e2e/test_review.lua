@@ -275,6 +275,57 @@ T["? shows the keys; q closes the review's tab"] = function()
   )
 end
 
+T["a diff window closed with :q comes back once f shows the panel"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_shown("add.txt")
+  e.type(child, "<C-w>l")
+  e.cmd(child, "quit")
+  e.type(child, "f")
+  e.type(child, "f")
+  h.wait(function()
+    return #review().windows == 3
+  end, e.TIMEOUT)
+  eq(review().windows, {
+    { kind = "panel", name = "files", diff = false },
+    { kind = "old", name = "add.txt", diff = true },
+    { kind = "new", name = "add.txt", diff = true },
+  })
+  eq(
+    vim.tbl_filter(function(note)
+      return note.level == vim.log.levels.ERROR
+    end, e.notes(child)),
+    {}
+  )
+end
+
+T["q in the only tab, with the panel hidden, leaves an empty buffer"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_shown("add.txt")
+  e.cmd(child, "tabonly")
+  e.type(child, "f")
+  e.type(child, "q")
+  eq(review(), vim.NIL)
+  eq(
+    child.lua("return { #vim.api.nvim_tabpage_list_wins(0), vim.api.nvim_buf_get_name(0), vim.bo.buftype }"),
+    { 1, "", "" }
+  )
+end
+
+T["outside the review, <Tab> on the file's own buffer is the user's mapping"] = function()
+  e.cmd(child, "nnoremap <Tab> <Cmd>let g:user_tab = get(g:, 'user_tab', 0) + 1<CR>")
+  e.cmd(child, "Duet diff")
+  wait_shown("work.lua")
+  e.cmd(child, "tabprevious")
+  e.cmd(child, "edit work.lua")
+  e.type(child, "<Tab>")
+  eq(child.lua("return vim.g.user_tab"), 1)
+  e.cmd(child, "tabnext")
+  e.type(child, "q")
+  e.cmd(child, "edit work.lua")
+  e.type(child, "<Tab>")
+  eq(child.lua("return vim.g.user_tab"), 2)
+end
+
 -- :Duet diff ---------------------------------------------------------------------
 
 T[":Duet diff errors"] = MiniTest.new_set({
