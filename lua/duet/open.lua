@@ -268,7 +268,7 @@ function M.open(loc)
   local abs
   if vim.startswith(path, "/") or path == "~" or vim.startswith(path, "~/") then
     -- As it is, like `:edit`: a caller such as duet.links has already resolved it.
-    abs = vim.fs.normalize(path)
+    abs = vim.fs.normalize(path, { expand_env = false })
   else
     abs = require("duet.links.resolve").resolve(path, root_of(loc))
     if not abs then

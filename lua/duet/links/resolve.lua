@@ -26,14 +26,14 @@ function M.resolver(cwd, git_root)
   return function(path)
     local expanded = path
     if path == "~" or vim.startswith(path, "~/") then
-      expanded = vim.fs.normalize(path)
+      expanded = vim.fs.normalize(path, { expand_env = false })
     end
     local candidates = {}
     if vim.startswith(expanded, "/") then
       candidates[1] = expanded
     else
       if not base then
-        base = vim.fs.normalize(vim.fs.abspath(cwd or vim.uv.cwd() or "."))
+        base = vim.fs.normalize(vim.fs.abspath(cwd or vim.uv.cwd() or "."), { expand_env = false })
         if git_root == nil then
           root = require("duet.util").git_root(base) or false
         elseif type(git_root) == "function" then
@@ -49,7 +49,7 @@ function M.resolver(cwd, git_root)
     end
     for _, candidate in ipairs(candidates) do
       if vim.uv.fs_stat(candidate) then
-        return vim.fs.normalize(candidate), nil
+        return vim.fs.normalize(candidate, { expand_env = false }), nil
       end
     end
     return nil, ("links: no such file '%s'"):format(path)

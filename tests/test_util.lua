@@ -19,6 +19,13 @@ T["git_root()"]["finds the repository root"] = function()
   end
 end
 
+T["git_root()"]["keeps $NAME in the path while NAME is set (#189)"] = function()
+  local root = h.tmp_dir() .. "/$HOME/proj"
+  vim.fn.mkdir(root .. "/.git", "p")
+  vim.fn.mkdir(root .. "/a", "p")
+  eq(require("duet.util").git_root(root .. "/a"), root)
+end
+
 T["git_root()"]["returns nil outside a repository"] = function()
   local dir = h.tmp_dir()
   eq(require("duet.util").git_root(dir), nil)
@@ -43,6 +50,9 @@ T["relpath()"] = MiniTest.new_set({
     { "path equal to root", "/a/b", "/a/b", ".", true },
     { "outside", "/x/y.lua", "/a/b", "/x/y.lua", false },
     { "sibling with a shared prefix", "/a/bc/d.lua", "/a/b", "/a/bc/d.lua", false },
+    { "root is /", "/x/y.lua", "/", "x/y.lua", true },
+    { "$NAME is kept while NAME is set (#189)", "/a/$HOME/c.lua", "/a", "$HOME/c.lua", true },
+    { "$NAME outside is kept (#189)", "/x/$HOME.lua", "/a", "/x/$HOME.lua", false },
   },
 })
 
