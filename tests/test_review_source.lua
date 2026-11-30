@@ -282,6 +282,8 @@ T["filters"] = MiniTest.new_set({
     { "include: . is the whole repository", { include = { "." } }, paths(RANGE_FILES) },
     { "include: ./ is the whole repository", { include = { "./" } }, paths(RANGE_FILES) },
     { "include with an empty files list", { files = {}, include = { "dir" } }, { "dir/a.txt" } },
+    { "files: a rename's old path", { files = { "ren_old.txt" } }, { "ren_new.txt" } },
+    { "include: a rename's old path", { include = { "ren_old.txt" } }, { "ren_new.txt" } },
   },
 })
 
@@ -393,7 +395,116 @@ T["contents"]["an unmerged file in a staged review reads as empty on the index s
   eq(contents(src, file), { old = { "c" }, new = {} })
 end
 
+T["absolute filter paths"] = MiniTest.new_set()
+
+T["absolute filter paths"]["relative to the root, also through a symlink; outside is an error"] = function()
+  local root = fixture()
+  local link = h.tmp_dir() .. "/link"
+  vim.uv.fs_symlink(root, link)
+  local cases = {
+    { { files = { root .. "/mod.txt" } }, { "mod.txt" } },
+    { { include = { root .. "/dir/" } }, { "dir/a.txt" } },
+    { { include = { link .. "/dir" } }, { "dir/a.txt" } },
+    { { include = { root } }, paths(RANGE_FILES) },
+    {
+      { exclude = { root .. "/dir", root .. "/dirx" } },
+      { "add.txt", "bin.dat", "del.txt", "mod.txt", "ren_new.txt" },
+    },
+  }
+  for _, case in ipairs(cases) do
+    local spec = vim.tbl_extend("force", { cwd = root, base = "v1..feature" }, case[1])
+    eq({ case[1], paths(files_of(must_resolve(spec))) }, case)
+  end
+  local outside = h.tmp_dir() .. "/x.txt"
+  eq({ resolve({ cwd = root, files = { outside } }) }, { nil, "source: path outside the repository: " .. outside })
+end
+
+T["contents"]["an index path that looks like a stage number"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  write(root, "2:x.txt", "colon\n")
+  write(root, "x.txt", "plain\n")
+  git(root, "add", "-A")
+  local src = must_resolve({ cwd = root, staged = true })
+  local files = files_of(src)
+  eq(paths(files), { "2:x.txt", "x.txt" })
+  eq(contents(src, files[1]), { old = {}, new = { "colon" } })
+end
+
+T["contents"]["each side is read on its own, in any order"] = function()
+  local root = new_repo({ [".gitattributes"] = "*.txt diff\n", ["f.txt"] = "a\n" }, "initial")
+  write(root, "f.txt", "a\0b\n")
+  local src = must_resolve({ cwd = root })
+  local file = find(files_of(src), "f.txt")
+  eq(file.binary, nil)
+  local new = wait(function(cb)
+    src:new_lines(file, cb)
+  end)
+  local old = wait(function(cb)
+    src:old_lines(file, cb)
+  end)
+  eq({ old = old, new = new }, { old = { "a" }, new = {} })
+end
+
+---Run `fn` with `vim.uv[name]` replaced by `stub(real, ...)`; the real one is put back after.
+local function with_uv_stub(name, stub, fn)
+  local real = vim.uv[name]
+  vim.uv[name] = function(...)
+    return stub(real, ...)
+  end
+  local ok, result = pcall(fn)
+  vim.uv[name] = real
+  if not ok then
+    error(result, 0)
+  end
+  return result
+end
+
+T["contents"]["a worktree file is read to its end, whatever the size of each read"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  write(root, "f.txt", "hello\nworld\n")
+  local src = must_resolve({ cwd = root })
+  local file = find(files_of(src), "f.txt")
+  local lines = with_uv_stub("fs_read", function(real, fd, size, offset, cb)
+    return real(fd, math.min(size, 2), offset, cb)
+  end, function()
+    return { wait(function(cb)
+      src:new_lines(file, cb)
+    end) }
+  end)
+  eq(lines, { { "hello", "world" } })
+end
+
 T["errors"] = MiniTest.new_set()
+
+T["errors"]["a libuv call that fails at once calls back with its error"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  write(root, "f.txt", "b\n")
+  local src = must_resolve({ cwd = root })
+  local file = find(files_of(src), "f.txt")
+  local result = with_uv_stub("fs_lstat", function()
+    return nil, "EFAKE: stub"
+  end, function()
+    return { wait(function(cb)
+      src:new_lines(file, cb)
+    end) }
+  end)
+  eq(result, { nil, "source: read f.txt: EFAKE: stub" })
+end
+
+T["errors"]["a git failure is passed through, not taken for a missing ref"] = function()
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  local head = vim.trim(git(root, "rev-parse", "HEAD"))
+  local object = ("%s/.git/objects/%s/%s"):format(root, head:sub(1, 2), head:sub(3))
+  vim.uv.fs_chmod(object, tonumber("644", 8))
+  write(root, ".git/objects/" .. head:sub(1, 2) .. "/" .. head:sub(3), "garbage")
+  -- git prints `error:` lines before the `fatal:` one: the fatal one is the reason.
+  local want = "^source: git rev%-parse: fatal: loose object " .. head .. " .* is corrupt$"
+  for _, spec in ipairs({ {}, { base = "main" } }) do
+    spec.cwd = root
+    local src, err = resolve(spec)
+    eq({ spec, src, (err or ""):match(want) ~= nil }, { spec, nil, true })
+  end
+end
 
 T["errors"]["a throw calls back with an internal error"] = function()
   local src = must_resolve({ cwd = fixture() })
