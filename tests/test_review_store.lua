@@ -179,7 +179,12 @@ local invalid_cases = {
   { name = "not a table", input = "x", err = "must be a table" },
   { name = "no file", input = { side = "+", start_line = 1, text = "x" }, err = "needs a file" },
   { name = "empty file", input = { file = "", side = "+", start_line = 1, text = "x" }, err = "needs a file" },
-  { name = "newline in file", input = { file = "a\nb", side = "+", start_line = 1, text = "x" }, err = "newline" },
+  { name = "newline in file", input = { file = "a\nb", side = "+", start_line = 1, text = "x" }, err = "line break" },
+  {
+    name = "carriage return in file",
+    input = { file = "a\rb", side = "+", start_line = 1, text = "x" },
+    err = "line break",
+  },
   { name = "no text", input = { file = "a", side = "+", start_line = 1 }, err = "text must be a string" },
   { name = "bad side", input = { file = "a", side = "x", start_line = 1, text = "x" }, err = "bad side" },
   { name = "no side", input = { file = "a", start_line = 1, text = "x" }, err = "bad side" },
@@ -332,21 +337,63 @@ T["persistence"]["changes are flushed when Neovim exits"] = function()
   vim.fn.delete(home, "rf")
 end
 
-T["persistence"]["clear() removes the file at once; deleting the last annotation does too"] = function()
+T["persistence"]["clear() removes the file at once"] = function()
   local got = lua([[
     local s = open("c")
-    local a = s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
     assert(s:flush())
     local before = vim.uv.fs_stat(s:path()) ~= nil
     assert(s:clear())
     local cleared = vim.uv.fs_stat(s:path()) == nil
-    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
-    assert(s:flush())
-    s:delete(s:list()[1].id)
     assert(s:close())
-    return { before, cleared, vim.uv.fs_stat(s:path()) == nil, s:count(), assert(open("c")):count() }
+    return { before, cleared, vim.uv.fs_stat(s:path()) == nil, assert(open("c")):count() }
   ]])
-  eq(got, { true, true, true, 0, 0 })
+  eq(got, { true, true, true, 0 })
+end
+
+T["persistence"]["deleting the last annotation keeps the file, so ids are not reused"] = function()
+  local got = lua([[
+    local s = open("d")
+    local a = s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    s:delete(a.id)
+    assert(s:close())
+    local kept = vim.uv.fs_stat(s:path()) ~= nil
+    local again = assert(open("d"))
+    local b = again:add({ file = "a.go", side = "+", start_line = 1, text = "y" })
+    return { kept, saved("d"), a.id, b.id }
+  ]])
+  eq(got, { true, {}, 1, 2 })
+end
+
+local text_cases = {
+  { name = "trailing newline", text = "a\n", want = "a" },
+  { name = "trailing newlines", text = "a\n\n\n", want = "a" },
+  { name = "CRLF line ends", text = "a\r\nb\r\n", want = "a\nb" },
+  { name = "CR at the end", text = "a\r", want = "a" },
+  { name = "CR inside a line kept", text = "a\rb", want = "a\rb" },
+  { name = "blank lines inside kept", text = "a\n\nb", want = "a\n\nb" },
+}
+
+for _, case in ipairs(text_cases) do
+  T["persistence"]["text is kept as the format reads it back: " .. case.name] = function()
+    local got = lua(
+      [[
+      local text = ...
+      local F = require("duet.review.format")
+      local s = open()
+      local a = s:add({ file = "z.go", side = "+", start_line = 1, text = text })
+      local b = s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+      b = s:update(b.id, { text = text })
+      local back = {}
+      for _, r in ipairs(assert(F.parse(F.format(s:list())))) do
+        back[#back + 1] = r.text
+      end
+      return { a.text, b.text, back }
+    ]],
+      case.text
+    )
+    eq(got, { case.want, case.want, { case.want, case.want } })
+  end
 end
 
 local corrupt_cases = {
@@ -424,8 +471,15 @@ T["persistence"]["a timed save that fails warns once"] = function()
     local s = open("w", { debounce_ms = 10 })
     s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
     wait(function() return #notes > 0 end)
+    -- Count the timed save's attempts, and wait for the second.
+    local attempts, flush = 0, s.flush
+    s.flush = function(self)
+      attempts = attempts + 1
+      return flush(self)
+    end
     s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })
-    vim.wait(100)
+    assert(wait(function() return attempts > 0 end))
+    s.flush = nil
     local ok, err = s:flush()
     return { #notes, notes[1].level, ok or false, err }
   ]])

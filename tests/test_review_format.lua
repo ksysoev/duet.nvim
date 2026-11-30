@@ -105,6 +105,8 @@ local bad_cases = {
   { name = "fractional line", record = line("a", "+", 1.5, "x"), err = "bad start line" },
   { name = "end line not a number", record = line("a", "+", 1, "x", "2"), err = "bad end line" },
   { name = "range ending before it starts", record = line("a", "+", 5, "x", 3), err = "bad end line" },
+  { name = "newline in file", record = line("a\nb", "+", 1, "x"), err = "line break" },
+  { name = "carriage return in file", record = file_level("a\rb", "x"), err = "line break" },
 }
 
 for _, case in ipairs(bad_cases) do
@@ -285,6 +287,17 @@ local parse_cases = {
   { name = "range from line 0 is file-level", text = "## f.go:0-5 (-)\nx\n", want = { file_level("f.go", "x") } },
   { name = "one-line range", text = "## f.go:3-3 (+)\nx\n", want = { line("f.go", "+", 3, "x", 3) } },
   {
+    name = "range ending before it starts is a line",
+    text = "## f.go:5-3 (+)\nx\n",
+    want = { line("f.go", "+", 5, "x") },
+  },
+  { name = "range ending at 0 is a line", text = "## f.go:5-0 (-)\nx\n", want = { line("f.go", "-", 5, "x") } },
+  {
+    name = "a backwards range is a record, not body",
+    text = "## a.go:1 (+)\none\n\n## a.go:9-2 (+)\ntwo\n",
+    want = { line("a.go", "+", 1, "one"), line("a.go", "+", 9, "two") },
+  },
+  {
     name = "one trailing blank line dropped",
     text = "## a.go:1 (+)\nnote\n\n\n## b.go:1 (+)\nb\n",
     want = { line("a.go", "+", 1, "note\n"), line("b.go", "+", 1, "b") },
@@ -307,11 +320,6 @@ local parse_error_cases = {
   { name = "no line number", text = "## file.go (+)\nbody\n", err = "malformed annotation header line number" },
   { name = "no path", text = "##  (+)\nbody\n", err = "malformed annotation header" },
   { name = "no path before the line", text = "## :5 (+)\nbody\n", err = "malformed annotation header line number" },
-  {
-    name = "range ending before it starts",
-    text = "## f.go:5-3 (+)\nbody\n",
-    err = "malformed annotation header range",
-  },
   { name = "content before any header", text = "garbage\n## file.go:1 (+)\nbody\n", err = "content before any header" },
   { name = "content and no header", text = "just text\n", err = "content before any header" },
   {

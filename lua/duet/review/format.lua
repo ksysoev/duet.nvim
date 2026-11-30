@@ -145,6 +145,7 @@ end
 local function validate(a)
   assert(type(a) == "table", "format: annotation must be a table")
   assert(type(a.file) == "string" and a.file ~= "", "format: annotation needs a file")
+  assert(not a.file:find("[\r\n]"), "format: file must not contain a line break")
   assert(type(a.text) == "string", "format: annotation text must be a string")
   if a.file_level then
     return
@@ -234,7 +235,8 @@ local function parse_header(line)
     return { file = file, file_level = true, text = "" }
   end
   if last and last < first then
-    return nil, ("format: malformed annotation header range: %q"):format(line)
+    -- revdiff keeps such a range; it means no range here (an end of 0 is revdiff's none).
+    last = nil
   end
   return {
     file = file,

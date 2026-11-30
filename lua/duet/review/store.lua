@@ -2,6 +2,9 @@
 --- one review, named by a key (see key()), and saves them as JSON under
 --- `stdpath("state")/duet/reviews/<key>.json` (mode 0600), a short while after each change
 --- and on exit. A new Store with the same key loads them again.
+---
+--- A review is kept by one editor at a time: two editors with stores of one key do not
+--- merge their changes, and the last save wins.
 
 local format = require("duet.review.format")
 local log = require("duet.log")
@@ -16,7 +19,7 @@ local M = {}
 ---@field file_level boolean
 ---@field side? duet.Side nil for a file-level annotation
 ---@field start_line? integer new-file numbers for "+" and " ", old-file numbers for "-"
----@field end_line? integer end of a range, greater than start_line; nil when there is none
+---@field end_line? integer end of a range, not before start_line; nil when there is none
 ---@field text string the comment body
 ---@field created_at integer os.time() when it was added
 
@@ -86,8 +89,8 @@ local function check(a)
   if type(a.file) ~= "string" or a.file == "" then
     return "store: annotation needs a file"
   end
-  if a.file:find("\n", 1, true) then
-    return "store: file must not contain a newline"
+  if a.file:find("[\r\n]") then
+    return "store: file must not contain a line break"
   end
   if type(a.text) ~= "string" then
     return "store: annotation text must be a string"
@@ -108,6 +111,14 @@ local function check(a)
     return ("store: bad end line %s (must not be before line %d)"):format(vim.inspect(a.end_line), a.start_line)
   end
   return nil
+end
+
+---The text as the revdiff format keeps it: line ends "\n", no "\r" before them, no
+---trailing newlines (parse() would drop one of the last record's).
+---@param text string
+---@return string
+local function normalize(text)
+  return (text:gsub("\r\n", "\n"):gsub("\r$", ""):gsub("\n+$", ""))
 end
 
 ---Whether two annotations are on the same place (revdiff's file, line and type).
@@ -256,7 +267,8 @@ M.Store = Store
 
 ---Open the store named `key`, loading what was saved under it. A store already open under
 ---`key` in this editor is returned as it is (`opts` then apply only to the first). Throws on
----a key that is not filename-safe (a programmer error: use key()).
+---a key that is not filename-safe (a programmer error: use key()). Another editor's store
+---of the same key is not seen: the last save wins.
 ---@param key string
 ---@param opts? duet.StoreOpts
 ---@return duet.Store|nil store
@@ -292,18 +304,11 @@ function Store:path()
   return self.file
 end
 
----Write the store now, or remove its file when it is empty.
+---Write the store now. An empty store is written too, so its next id is kept.
 ---@private
 ---@return boolean|nil ok
 ---@return string|nil err
 function Store:write()
-  if #self.items == 0 then
-    local _, unlink_err, code = vim.uv.fs_unlink(self.file)
-    if unlink_err and code ~= "ENOENT" then
-      return nil, ("store: cannot remove %s: %s"):format(self.file, unlink_err)
-    end
-    return true
-  end
   local content = vim.json.encode({
     version = VERSION,
     key = self.key,
@@ -405,9 +410,10 @@ function Store:add(input)
   if err then
     return nil, err
   end
+  local text = normalize(input.text)
   for _, a in ipairs(self.items) do
     if same_place(a, input) then
-      a.text, a.end_line = input.text, input.end_line
+      a.text, a.end_line = text, input.end_line
       self:changed()
       return vim.deepcopy(a)
     end
@@ -420,7 +426,7 @@ function Store:add(input)
     side = input.side,
     start_line = input.start_line,
     end_line = input.end_line,
-    text = input.text,
+    text = text,
     created_at = os.time(),
   }
   self.next_id = self.next_id + 1
@@ -460,6 +466,7 @@ function Store:update(id, fields)
   if err then
     return nil, err
   end
+  new.text = normalize(new.text)
   self.items[i] = new
   self:changed()
   return vim.deepcopy(new)
@@ -524,8 +531,13 @@ function Store:clear()
   if self.timer then
     self.timer:stop()
   end
-  dirty[self] = true
-  return self:flush()
+  local _, unlink_err, code = vim.uv.fs_unlink(self.file)
+  if unlink_err and code ~= "ENOENT" then
+    dirty[self] = true
+    return nil, ("store: cannot remove %s: %s"):format(self.file, unlink_err)
+  end
+  dirty[self] = nil
+  return true
 end
 
 return M
