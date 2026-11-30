@@ -933,9 +933,9 @@ T["regressions 3"]["a document float is laid out again when the editor is resize
   eq(got.title, { { " Doc " } })
 end
 
--- The tool ---------------------------------------------------------------------
+-- Issue #196 -----------------------------------------------------------------
 
--- Issue #196: a document window closed another way than `q` lets go of the file as `q` does.
+-- A document window closed another way than `q` lets go of the file as `q` does.
 T["closed without q"] = MiniTest.new_set({
   parametrize = {
     { ":q in the document window", "split", "lua vim.api.nvim_set_current_win(_G.doc_win); vim.cmd('quit')" },
@@ -1018,6 +1018,8 @@ T["closed without q 2"]["a content document closed with :q stays listed and reop
   ]])
   eq(got, { same = true, lines = { "text" } })
 end
+
+-- The tool ---------------------------------------------------------------------
 
 T["tool"] = MiniTest.new_set()
 

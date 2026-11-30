@@ -310,6 +310,7 @@ local function let_go(buf)
   local ours = loaded_readonly[buf] ~= nil
   release(buf)
   if ours and vim.api.nvim_buf_is_valid(buf) and not vim.bo[buf].modified and #vim.fn.win_findbuf(buf) == 0 then
+    doc_bufs[buf] = nil
     pcall(vim.api.nvim_buf_delete, buf, {})
   end
 end
