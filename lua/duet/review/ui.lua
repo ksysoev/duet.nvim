@@ -26,6 +26,10 @@ local M = {}
 ---@field keys? duet.review.ExtraKey[] more Normal-mode keys on the panel and the diff's scratch
 ---buffers, mapped after the view's own ones, so they replace them (e.g. `q`); `?` lists them
 ---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
+---@field exclusive? boolean no other view of the same annotation store may be open with this one:
+---it does not open while one is, and none opens while it is (see View:set_exclusive())
+---@field alongside? duet.review.View[] views an exclusive view may open next to, e.g. a review
+---it supersedes that could not close
 
 ---A key a view's owner adds (see duet.review.ViewOpts).
 ---@class duet.review.ExtraKey
@@ -339,6 +343,8 @@ end
 ---@field annotator? duet.review.Annotator nil without a store
 ---@field store_error? string why there is no store
 ---@field closed boolean
+---@field store_key? string the key of the review's annotation store, nil when it cannot be made
+---@field exclusive boolean no other view of the same store opens while this one is open
 ---@field private label? string
 ---@field private description? string
 ---@field private error? string
@@ -506,8 +512,10 @@ end
 ---@private
 function View:open_store()
   local store = require("duet.review.store")
+  self.store_key = nil
   local ok, result, err = pcall(function()
-    return store.Store.new(store.key(self.source.root, scope_of(self.source)))
+    self.store_key = store.key(self.source.root, scope_of(self.source))
+    return store.Store.new(self.store_key)
   end)
   if self.annotator then
     self.annotator:detach()
@@ -1339,14 +1347,51 @@ function View:close()
   return true
 end
 
+---Make the view exclusive, or no longer: while it is, no other view of its annotation store
+---opens (see duet.review.ViewOpts.exclusive).
+---@param on boolean
+function View:set_exclusive(on)
+  self.exclusive = on and true or false
+end
+
+---Why a view of `source` cannot open now: an open view of the same annotation store is
+---exclusive, or `exclusive` is asked for and such a view is open. nil when it can.
+---@param source duet.review.Source
+---@param exclusive boolean
+---@param alongside duet.review.View[] views that do not stand in the way of an exclusive one
+---@return string|nil err
+local function conflict(source, exclusive, alongside)
+  local ok, key = pcall(require("duet.review.store").key, source.root, scope_of(source))
+  if not ok then
+    return nil
+  end
+  for tab, view in pairs(views) do
+    local allowed = vim.tbl_contains(alongside, view) and not view.exclusive
+    if not view.closed and not allowed and view.store_key == key and vim.api.nvim_tabpage_is_valid(tab) then
+      local number = vim.api.nvim_tabpage_get_number(tab)
+      if view.exclusive then
+        return ("review: an agent waits for a review of the same changes in tab %d: finish it first"):format(number)
+      elseif exclusive then
+        return ("review: the same changes are open for review in tab %d: close it first"):format(number)
+      end
+    end
+  end
+  return nil
+end
+
 ---Open the review of `source` in a new tab, with the focus on the file panel. The files and
----their contents load in the background.
+---their contents load in the background. Fails, without a tab, when the view and an open view
+---of the same annotation store cannot be open together (duet.review.ViewOpts.exclusive).
 ---@param source duet.review.Source
 ---@param opts? duet.review.ViewOpts
 ---@return duet.review.View|nil view
 ---@return string|nil err
 function M.open(source, opts)
   opts = opts or {}
+  local conflict_err = conflict(source, opts.exclusive == true, opts.alongside or {})
+  if conflict_err then
+    return nil, conflict_err
+  end
   ensure_autocmds()
   define_highlights()
   local prev_tab = vim.api.nvim_get_current_tabpage()
@@ -1369,6 +1414,7 @@ function M.open(source, opts)
     mapped = {},
     keys = opts.keys or {},
     on_teardown = opts.on_teardown,
+    exclusive = opts.exclusive == true,
   }, View)
   local ok, err = pcall(function()
     -- The diff windows show an empty scratch buffer until the first file opens.

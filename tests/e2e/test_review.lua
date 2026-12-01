@@ -406,7 +406,7 @@ end
 T[":Duet diff completes its flags"] = function()
   eq(
     child.fn.getcompletion("Duet diff --", "cmdline"),
-    { "--staged", "--untracked", "--only=", "--include=", "--exclude=" }
+    { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=" }
   )
   eq(child.fn.getcompletion("Duet diff --ex", "cmdline"), { "--exclude=" })
 end

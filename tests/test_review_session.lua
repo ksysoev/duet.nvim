@@ -151,6 +151,86 @@ T["flush"]["another view of the same annotations drops their counts too"] = func
   eq(child.lua_get(row), "   M +1 -1 mod.lua")
 end
 
+T["exclusive"] = MiniTest.new_set()
+
+-- In the child: try to open a second session of the same scope as `_G.s`; the error, if any.
+local TRY_SECOND = [[
+  local exclusive = ...
+  local spec = { base = "HEAD~1", against = "HEAD" }
+  local source = require("duet.review.source")
+  local src = assert(source.wait(function(cb)
+    source.resolve(spec, cb)
+  end))
+  local tabs = #vim.api.nvim_list_tabpages()
+  local second, err = _G.session.ReviewSession.new({
+    source = src,
+    spec = spec,
+    exclusive = exclusive,
+    on_submit = function() return true end,
+  })
+  _G.second = second
+  return { err = err, opened = second ~= nil, new_tabs = #vim.api.nvim_list_tabpages() - tabs }
+]]
+
+T["exclusive"]["no other view of the same store opens while an exclusive one is open"] = function()
+  child.lua("_G.open({ exclusive = true })")
+  eq(child.lua(TRY_SECOND, { false }), {
+    err = "review: an agent waits for a review of the same changes in tab 2: finish it first",
+    opened = false,
+    new_tabs = 0,
+  })
+  -- set_exclusive(false) lifts it: the views share the store.
+  child.lua("_G.s:set_exclusive(false)")
+  eq(child.lua(TRY_SECOND, { false }), { opened = true, new_tabs = 1 })
+  eq(child.lua("return _G.second.view.store == _G.s.view.store"), true)
+end
+
+T["exclusive"]["an exclusive view does not open while another view of the same store is"] = function()
+  child.lua("_G.open()")
+  eq(child.lua(TRY_SECOND, { true }), {
+    err = "review: the same changes are open for review in tab 2: close it first",
+    opened = false,
+    new_tabs = 0,
+  })
+  -- Closed, it no longer stands in the way.
+  child.lua("_G.s:submit()")
+  eq(child.lua(TRY_SECOND, { true }), { opened = true, new_tabs = 1 })
+end
+
+T["exclusive"]["views that are not exclusive share the store"] = function()
+  child.lua("_G.open()")
+  eq(child.lua(TRY_SECOND, { false }), { opened = true, new_tabs = 1 })
+end
+
+T["guard_ms"] = MiniTest.new_set()
+
+T["guard_ms"]["q, Q and O are ignored with a notice while the guard lasts"] = function()
+  child.lua("_G.open({ guard_ms = 60000 })")
+  for _, key in ipairs({ "q", "Q", "O" }) do
+    child.type_keys(key)
+    eq(
+      child.lua_get("_G.notes[#_G.notes].msg"),
+      ("[duet] review: %s ignored: the review opened while you were typing; press it again"):format(key)
+    )
+  end
+  eq(child.lua_get("_G.calls"), {})
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+end
+
+T["guard_ms"]["past the guard, q submits"] = function()
+  child.lua("_G.open({ guard_ms = 1 })")
+  child.lua("assert(_G.wait(function() return vim.uv.hrtime() >= _G.s.guard_until end))")
+  child.type_keys("q")
+  eq(#child.lua_get("_G.calls"), 1)
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
+end
+
+T["guard_ms"]["0: no guard"] = function()
+  child.lua("_G.open({ guard_ms = 0 })")
+  child.type_keys("q")
+  eq(#child.lua_get("_G.calls"), 1)
+end
+
 T["discard"] = MiniTest.new_set()
 
 T["discard"]["without annotations closes at once"] = function()

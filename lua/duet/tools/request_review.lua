@@ -113,11 +113,14 @@ end
 
 ---Leave Terminal, Insert and Replace mode, so the review opens in Normal mode, also when the
 ---user was typing in the agent's terminal.
+---@return boolean left the user was in one of them
 local function stop_insert()
   local first = vim.api.nvim_get_mode().mode:sub(1, 1)
   if first == "t" or first == "i" or first == "R" then
     vim.cmd.stopinsert()
+    return true
   end
+  return false
 end
 
 ---Open the review and settle `req` once the user is done with it.
@@ -154,6 +157,8 @@ local function open(req, source, spec, description)
   end)
   ---The agent no longer waits: `q` and `O` send the annotations as a prompt from now on.
   local function send_as_prompt()
+    -- Other reviews of the same changes may open from now on.
+    session:set_exclusive(false)
     session:set_on_submit(send_prompt)
     session:clear_on_close()
     prompting[req.session_id] = session
@@ -169,6 +174,8 @@ local function open(req, source, spec, description)
   local earlier = prompting[req.session_id]
   prompting[req.session_id] = nil
   local earlier_note = ""
+  -- A superseded review (it cannot close) does not keep the new one of the same changes out.
+  local alongside = {}
   if earlier and not earlier.closed then
     if earlier.view:close() then
       earlier_note = " (the earlier one is closed)"
@@ -178,14 +185,19 @@ local function open(req, source, spec, description)
         return nil, "review: superseded by a newer review of the agent"
       end)
       earlier_note = " (the earlier one is superseded: its q sends nothing)"
+      alongside = { earlier.view }
     end
   end
-  stop_insert()
+  -- Keys typed for the window the user was typing in must not submit the review.
+  local typing = stop_insert()
   local err
   session, err = session_mod.ReviewSession.new({
     source = source,
     spec = spec,
     description = description,
+    exclusive = true,
+    alongside = alongside,
+    guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
     on_submit = function(text, annotations, info)
       if not req:pending() then
         -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
@@ -219,7 +231,7 @@ local function open(req, source, spec, description)
   })
   if not session then
     release(req)
-    req:reject(err or "request_review: cannot open the review")
+    req:reject("request_review: " .. (err or "cannot open the review"):gsub("^review: ", ""))
     return
   end
   req:on_cancel(function(reason)

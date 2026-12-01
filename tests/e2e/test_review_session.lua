@@ -366,6 +366,31 @@ main["on a feature branch with uncommitted changes, :Duet review asks for the sc
   eq(where()[1], "work.lua")
 end
 
+main["on a feature branch with uncommitted changes, :Duet review --worktree reviews them without asking"] = function()
+  git(child, "checkout", "-q", "-b", "feature")
+  e.write_file(child, "work.lua", { "x", "Y", "z" })
+  commit(child, "feature")
+  e.write_file(child, "mod.lua", { "a", "B", "c" })
+  e.cmd(child, "Duet review --worktree")
+  wait_review()
+  eq(panel()[1], "uncommitted changes")
+  eq(where()[1], "mod.lua")
+  eq(table.concat(e.screen_lines(child), "\n"):find("Review what?", 1, true), nil)
+end
+
+main["--worktree with a ref or --staged is an error, nothing opens"] = function()
+  for _, args in ipairs({ "main --worktree", "--worktree --staged" }) do
+    e.cmd(child, "Duet review " .. args)
+  end
+  eq(
+    vim.tbl_map(function(note)
+      return note.msg
+    end, e.notes(child)),
+    { "[duet] review: --worktree takes no refs or --staged", "[duet] review: --worktree takes no refs or --staged" }
+  )
+  eq(#child.api.nvim_list_tabpages(), 1)
+end
+
 -- The header -------------------------------------------------------------------------------
 
 local custom = new_set({ review = { header = "" } })

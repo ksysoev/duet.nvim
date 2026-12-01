@@ -14,6 +14,12 @@ T["parse"] = MiniTest.new_set({
     { "two refs", { "HEAD~2", "HEAD" }, { base = "HEAD~2", against = "HEAD" } },
     { "a symmetric range", { "main...HEAD" }, { base = "main...HEAD" } },
     { "--staged", { "--staged" }, { staged = true } },
+    { "--worktree", { "--worktree" }, { worktree = true } },
+    {
+      "--worktree with --untracked and a path",
+      { "--untracked", "--worktree", "-X", "doc" },
+      { worktree = true, untracked = true, exclude = { "doc" } },
+    },
     { "--untracked with a base", { "HEAD", "--untracked" }, { base = "HEAD", untracked = true } },
     { "--only=P and --only P", { "--only=a.lua", "--only", "b.lua" }, { files = { "a.lua", "b.lua" } } },
     { "--include and -I", { "--include=lua", "-I", "doc" }, { include = { "lua", "doc" } } },
@@ -41,6 +47,10 @@ T["parse errors"] = MiniTest.new_set({
     { "an empty path", { "--exclude=" }, "diff: --exclude needs a path" },
     { "a value on a switch", { "--staged=yes" }, "diff: --staged takes no value" },
     { "three refs", { "a", "b", "c" }, "diff: at most two refs, got 3: a b c" },
+    { "--worktree with a ref", { "main", "--worktree" }, "diff: --worktree takes no refs or --staged" },
+    { "--worktree with two refs", { "--worktree", "a", "b" }, "diff: --worktree takes no refs or --staged" },
+    { "--worktree with --staged", { "--worktree", "--staged" }, "diff: --worktree takes no refs or --staged" },
+    { "a value on --worktree", { "--worktree=1" }, "diff: --worktree takes no value" },
   },
 })
 
@@ -124,7 +134,9 @@ end
 
 T["command"] = MiniTest.new_set({
   parametrize = {
-    { "no refs", {}, "Duet review" },
+    { "no refs: --worktree", {}, "Duet review --worktree" },
+    { "--staged: no --worktree", { staged = true }, "Duet review --staged" },
+    { "untracked, no refs", { untracked = true }, "Duet review --untracked --worktree" },
     { "two refs", { base = "HEAD~1", against = "HEAD" }, "Duet review HEAD~1 HEAD" },
     {
       "a range and switches",
@@ -134,7 +146,7 @@ T["command"] = MiniTest.new_set({
     {
       "paths, a space escaped",
       { files = { "a b.lua" }, include = { "lua" }, exclude = { "x\\y" } },
-      "Duet review --only=a\\ b.lua --include=lua --exclude=x\\\\y",
+      "Duet review --worktree --only=a\\ b.lua --include=lua --exclude=x\\\\y",
     },
   },
 })
@@ -150,9 +162,16 @@ T["command"]["parse() of its words gives the spec back"] = function()
   eq(args.parse(words), spec)
 end
 
+T["command"]["parse() of a spec without refs gives it back with worktree"] = function()
+  local spec = { untracked = true, files = { "a.lua" } }
+  local words = vim.split(args.command("x", spec), " ", { plain = true })
+  table.remove(words, 1)
+  eq(args.parse(words), { untracked = true, worktree = true, files = { "a.lua" } })
+end
+
 T["complete"] = MiniTest.new_set({
   parametrize = {
-    { "every flag", "", { "--staged", "--untracked", "--only=", "--include=", "--exclude=" } },
+    { "every flag", "", { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=" } },
     { "by prefix", "--s", { "--staged" } },
     { "a ref is not completed", "ma", {} },
   },
