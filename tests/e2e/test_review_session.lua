@@ -172,6 +172,24 @@ main["q sends the header and the annotations in revdiff format, starting the age
   eq(annotations(), {})
 end
 
+-- #207: q closes the review's tab, which makes the running agent redraw, then sends.
+main["q with the agent already running delivers the annotations once it has redrawn"] = function()
+  e.open_claude(child)
+  e.cmd(child, "wincmd p")
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(6, "why f?")
+  annotate(2, "rename B")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
+  wait_closed()
+  eq(
+    vim.tbl_filter(function(note)
+      return note.level >= vim.log.levels.WARN
+    end, e.notes(child)),
+    {}
+  )
+end
+
 -- Criterion 2 ------------------------------------------------------------------------------
 
 main["Q with annotations asks: Keep reviewing keeps them, Discard closes and sends nothing"] = function()

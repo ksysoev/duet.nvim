@@ -77,6 +77,9 @@ lua/duet/
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
                            --   (the end of the output, where an unseen exited terminal opens)
   terminal/exec.lua        -- whether a just-started job's process has run exec (watch; wait before a wipe); a stop before that SIGKILLs
+  terminal/repaint.lua     -- after a tab close that took the tabline away (TabClosed, showtabline=1, one tab
+                           --   left): the pty a row smaller, then its size, so the agent redraws (#207);
+                           --   session:repainting(), which a send's ready step waits for
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
@@ -216,7 +219,8 @@ the first interval on with `{ later = true }`, on `util.poll`. Both return the p
 turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
 (`bridge/*`), which do not load `duet.util` and use luv timers and `vim.defer_fn`. Read the screen at most once per event-loop turn: `send/delivery.lua`
 takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
-next item on a new turn.
+next item on a new turn. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
+redrawn (`terminal/repaint.lua`); the delivery's ready step waits for it, at most `grace_ms`, before its first read.
 
 **Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
 lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_ready`) and gives `"starting"`,

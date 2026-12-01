@@ -475,9 +475,13 @@ from_code["from the command-line window does Neovim's own click"] = function()
     click_from_code(child, "lua/a.lua:2", 3)
   end)
   click_from_code(child, "lua/a.lua:2", 3)
-  e.type(child, "<Ignore>")
-  eq({ child.fn.getcmdwintype(), opens(child), e.notes(child) }, { ":", 0, {} })
+  -- duet replays the click with feedkeys(): on a slow runner Neovim handles it after the
+  -- keys typed here, so wait for its error rather than read it once (nightly gives none).
+  h.wait(function()
+    return child.v.errmsg == want
+  end)
   eq(child.v.errmsg, want)
+  eq({ child.fn.getcmdwintype(), opens(child), e.notes(child) }, { ":", 0, {} })
 end
 
 local keys, keys_child = e.new_set()
