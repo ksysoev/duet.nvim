@@ -137,8 +137,14 @@ local function open_in_window(abs, jump, from)
       float_config = vim.api.nvim_win_get_config(snap.from_win)
       duet_float = require("duet.terminal").layout_of(snap.from_win) == "float"
     end
+    -- Closing the float, when it is current, enters a window: its previous one, else the
+    -- tab's first. The user did not choose it, so it does not become the last code window,
+    -- and the plan is made as util.code_window() (get_context) saw the tab before.
+    local util = require("duet.util")
+    local history = util.save_code_windows()
     -- The float, which may not be the session's first window: it is shown in a split too.
     local ok, err = from:hide(snap.from_win)
+    util.restore_code_windows(history)
     if not ok then
       -- Closing the float may have entered another window before it failed.
       if vim.api.nvim_win_is_valid(before) then
@@ -149,7 +155,11 @@ local function open_in_window(abs, jump, from)
     hidden = from
     -- Without `from` unless it is still shown: its window is gone, and the split is made
     -- from the current one.
+    local previous = snap.previous
     snap = facts.snapshot(float_config and from or nil)
+    if vim.api.nvim_get_current_win() ~= before then
+      snap.entered, snap.previous = true, previous
+    end
   end
   local tx = require("duet.open.txn").begin(abs)
   local target = facts.target(abs)

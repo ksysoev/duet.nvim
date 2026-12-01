@@ -64,7 +64,7 @@ local function term(win, layout)
   return scratch(win, { terminal = true, layout = layout, float = layout == "float" })
 end
 
----A snapshot of `wins`; `opts` sets `current` (default the first window), `last`, `previous`,
+---A snapshot of `wins`; `opts` sets `current` (default the first window), `entered`, `last`, `previous`,
 ---`from_win`, `options` and `replace_filetypes`.
 ---@param wins duet.open.WinFacts[]
 ---@param opts? table
@@ -74,6 +74,7 @@ local function snap(wins, opts)
   return {
     wins = wins,
     current = opts.current or wins[1].win,
+    entered = opts.entered,
     last = opts.last,
     previous = opts.previous,
     from_win = opts.from_win,
@@ -227,6 +228,11 @@ local candidate_cases = {
       { current = 3, last = 2, previous = 1, options = { hidden = false } }
     ),
     want = { { kind = "code", win = 1 }, split(3) },
+  },
+  {
+    name = "#209 a window entered by hiding the float is not tried first",
+    snap = snap({ code(1), code(2), code(3) }, { current = 1, entered = true, last = 3, previous = 2 }),
+    want = { { kind = "code", win = 3 }, { kind = "code", win = 2 }, { kind = "code", win = 1 }, split(1) },
   },
   -- Split side ------------------------------------------------------------------------
   {
