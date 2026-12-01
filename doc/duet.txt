@@ -1590,10 +1590,11 @@ its buffer ('autowriteall' can't write it, or an autocommand aborts the
 edit), it is tried again without that window: in the next such window, and so
 on for each one that fails, then in a start screen or a split as below. The
 error is reported only when the last try fails too. An interrupt (CTRL-C, or
-Abort at the swap file's |ATTENTION| prompt) or Quit at that prompt is
-reported at once. A window where the file did not open is left as it was,
-with its '' mark and |alternate-file|, and no buffer is left for the file.
-Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
+Abort at the swap file's |ATTENTION| prompt), Quit at that prompt, or an
+autocommand that closes the window during |:edit| is reported at once. A
+window where the file did not open, unless an autocommand closed it, is left
+as it was, with its '' mark and |alternate-file|, and no buffer is left for
+the file. Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
 Quit or Abort at the swap file's prompt, or an autocommand that aborts the
 edit once it leaves the buffer (e.g. in |BufWinLeave|), it has the jump, as
 without duet. A window that showed an empty buffer, which |:edit| reuses for
@@ -1832,8 +1833,14 @@ watched from when it appears. Buffers that are not files (terminals,
 <
 Neovim 0.13 and later watch the files of 'autoread' buffers themselves
 (see `:help 'autoread'` there). duet then leaves the watching to Neovim and
-only turns 'autoread' on while a session runs (|duet-config-watch-autoread|);
-what is described above about checks waiting while you type does not apply.
+turns 'autoread' on while a session runs (|duet-config-watch-autoread|).
+Neovim checks a changed file at once, whatever the mode, so a buffer with
+unsaved changes would ask (|W12|) while you type and take the next key as
+the answer. So while you type (as above), or the command line, its window
+or a prompt is open, duet turns 'autoread' off locally for the buffers with
+unsaved changes, which Neovim then does not check. When that ends, duet
+puts the local value back and checks them: the question comes then.
+Buffers without unsaved changes still reload at once.
 
 On Linux each directory uses one inotify watch. If the system limit
 (`fs.inotify.max_user_watches`) is reached, duet logs it once and the

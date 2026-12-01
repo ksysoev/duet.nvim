@@ -16,6 +16,7 @@ local calls = 0
 ---| "quit" not opened after an answer to the swap file's ATTENTION prompt (Quit)
 ---| "kept" `:edit` failed without leaving the window's buffer (e.g. 'autowriteall' could
 ---not write it)
+---| "closed" an autocommand closed the window during `:edit`
 
 ---Whether there is a buffer for the file `abs` (see facts.names_file()), and none is
 ---loaded.
@@ -88,7 +89,13 @@ function M.edit(win, abs)
   if confirm and not vim.o.confirm then
     vim.cmd("noautocmd set confirm")
   end
-  local shown = vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) or nil
+  -- Closed by an autocommand (e.g. `close` in BufReadPost): the file is not shown, whether
+  -- `:edit` failed or not, and there is no window left to try again in.
+  if not vim.api.nvim_win_is_valid(win) then
+    -- What `:edit` reported, e.g. the autocommand's error, is kept.
+    return "closed", "an autocommand closed the window" .. (ok and "" or ": " .. tostring(err))
+  end
+  local shown = vim.api.nvim_win_get_buf(win)
   local kept = shown == buf and vim.api.nvim_buf_get_name(buf) == name
   -- Whether the file is not shown in the window: it kept its buffer, or Quit or Abort at
   -- the swap file's ATTENTION prompt left the file's buffer unloaded, and the window a new
@@ -97,7 +104,7 @@ function M.edit(win, abs)
   local not_shown = kept
     or (
       swapped
-      and not (shown and vim.api.nvim_buf_is_loaded(shown) and names_file(shown, abs))
+      and not (vim.api.nvim_buf_is_loaded(shown) and names_file(shown, abs))
       and vim.fn.isdirectory(abs) == 0
       and not_loaded(abs)
     )
