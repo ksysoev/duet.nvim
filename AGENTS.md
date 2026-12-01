@@ -220,7 +220,10 @@ lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_
 `session:is_running()` is `starting` or `running`. Other code asks these (the job id is still read as a channel
 handle). `lifecycle.decide(request, state, visible)` (pure) says what `open`, `toggle`, `ensure` and `send` do in each
 state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the old session in the same step that
-registers the new one, so a lookup by agent and project never finds both.
+registers the new one, so a lookup by agent and project never finds both. Every wipe of a terminal polls libuv
+twice first (fast events only, no wait), so the writes the agent takes in complete: wiped with a write pending, the
+terminal makes Neovim spin forever inside a nested event loop such as `vim.wait()` (#195). A write to an agent that
+does not read stays pending (see `settle_writes()`).
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
 handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
