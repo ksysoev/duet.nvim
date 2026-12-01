@@ -376,7 +376,9 @@ end
 ---Send the annotations to the agent as a prompt: the `review.header` option, a blank line
 ---and their revdiff format. Without annotations nothing is sent. For `O` (not final), the
 ---agent starts hidden when it does not run, so the review's tab is not split. When the send
----fails later, the annotations are put back into the review's store. With `agent_of`, they
+---fails later, the annotations are put back into the review's store, unless the text was pasted
+---into the agent's input box but not submitted (it is asking something): then they are there,
+---and the message says Enter there sends them. With `agent_of`, they
 ---go to the session it gives (nil and an error: the send fails), which must be running.
 ---@param text string
 ---@param annotations duet.Annotation[]
@@ -402,11 +404,21 @@ local function send_annotations(text, annotations, info, agent_of)
   local session = info.session
   local store = session.view.store
   local n = #annotations
-  local function report(err)
+  ---@param err? string
+  ---@param send_info? duet.SendInfo
+  local function report(err, send_info)
     if not err then
       if not info.final then
         notify(("review: sent %d annotation%s to the agent"):format(n, n == 1 and "" or "s"))
       end
+      return
+    end
+    if send_info and send_info.pasted then
+      -- Put back, they would show again in the next review while the agent gets them too.
+      notify(
+        ("review: %s; the annotations are in its input box: press Enter there to send them"):format(err),
+        vim.log.levels.WARN
+      )
       return
     end
     local skipped = store and restore(store, annotations) or n
@@ -421,8 +433,8 @@ local function send_annotations(text, annotations, info, agent_of)
   local opts = {
     session = bound,
     -- Never throws: a send waiting in in_order() runs it.
-    on_done = function(err)
-      local ok, report_err = pcall(report, err)
+    on_done = function(err, send_info)
+      local ok, report_err = pcall(report, err, send_info)
       if not ok then
         require("duet.log").error("review: reporting the send failed: %s", report_err)
         notify("review: sending the annotations: " .. tostring(report_err), vim.log.levels.ERROR)
@@ -481,7 +493,8 @@ end
 ---`review.header` option, a blank line and their revdiff format, to the agent of the current
 ---tab's project, started when it does not run. Without annotations nothing is sent. For `O`
 ---(not final), the agent starts hidden, so the review's tab is not split. When the send fails
----later, the annotations are put back into the review's store.
+---later, the annotations are put back into the review's store, unless the text was left pasted
+---in the agent's input box (it is asking something): Enter there sends them.
 ---@param text string
 ---@param annotations duet.Annotation[]
 ---@param info duet.review.SubmitInfo

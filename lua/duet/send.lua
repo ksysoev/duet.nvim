@@ -23,14 +23,21 @@ M.PROBE_TEXT_MAX = 200
 ---@field focus? boolean move the cursor into the agent's terminal (default: false)
 ---@field agent? string agent name (default: the current session's agent, else the `agent` option)
 ---@field session? duet.Session send to this session instead; it must be running
----@field on_done? fun(err?: string) called once the text is written, or with an error if it could not be
+---@field on_done? fun(err?: string, info?: duet.SendInfo) called once the text is written, or with an
+---  error if it could not be (see duet.SendInfo)
 ---@field timings? duet.SendTimings internal, for tests; not part of |duet.send()|
 
 ---@class duet.SendItem
 ---@field text string sanitized text
 ---@field submit boolean
----@field on_done? fun(err?: string)
+---@field on_done? fun(err?: string, info?: duet.SendInfo)
 ---@field timings? duet.SendTimings internal, for tests (see duet.send.delivery)
+
+---What `on_done` gets after the error, about how a send that failed ended.
+---@class duet.SendInfo
+---@field pasted? boolean the whole text is in the agent's input box but was not submitted: the
+---  agent is asking something (a dialog opened before Enter), and its input box, read with the
+---  dialog open, shows the text; Enter there submits it
 
 ---Pending sends per session id, written one at a time.
 ---@type table<string, duet.SendItem[]>
@@ -127,11 +134,12 @@ end
 ---one (only once, however many failed together).
 ---@param items duet.SendItem[]
 ---@param err? string
-local function finish(items, err)
+---@param info? duet.SendInfo how the send of the first item failed (the others were never pasted)
+local function finish(items, err, info)
   local notify = false
-  for _, item in ipairs(items) do
+  for i, item in ipairs(items) do
     if item.on_done then
-      local ok, cb_err = pcall(item.on_done, err)
+      local ok, cb_err = pcall(item.on_done, err, i == 1 and info or nil)
       if not ok then
         require("duet.log").error("send: on_done failed: %s", cb_err)
       end
@@ -154,13 +162,14 @@ local function process(session)
     queues[session.id] = nil
     return
   end
-  require("duet.send.delivery").run(session, item, { timings = item.timings }, function(err)
+  require("duet.send.delivery").run(session, item, { timings = item.timings }, function(err, info)
     if err then
       -- Drop everything queued for the session: later text must not arrive without the
-      -- text before it.
+      -- text before it. Only the first one, the item being delivered, may have been pasted
+      -- (`info`): the rest never were.
       queues[session.id] = nil
       require("duet.log").warn("session %s: %s", session.id, err)
-      finish(queue, err)
+      finish(queue, err, info)
       return
     end
     -- Finish the item and go on with the next one, on the next loop turn: this one may have
@@ -180,7 +189,8 @@ end
 ---asking something is shown. If a dialog opens between the paste and Enter, the text is
 ---left pasted but not submitted, and the sends queued after it are dropped.
 ---Errors found at once are returned and `on_done` is not called. Later errors go to
----`on_done`, or are shown to the user if there is none. `on_done` is always called after
+---`on_done` (with `{ pasted = true }` after the error for a text left pasted but not
+---submitted, see duet.SendInfo), or are shown to the user if there is none. `on_done` is always called after
 ---send() has returned. See |duet.send()|.
 ---@param text string
 ---@param opts? duet.SendOpts

@@ -723,9 +723,15 @@ require("duet").send({text} [, {opts}])                          *duet.send()*
                  session's agent, else |duet-config-agent|).
     - `session`  a session (see |duet.terminal.current()|) to send to
                  instead. It must be running.
-    - `on_done`  `fun(err?: string)`: called once the text has been
-                 written to the agent, or with an error message if it
-                 could not be. Without it, such errors are shown.
+    - `on_done`  `fun(err?: string, info?: table)`: called once the text
+                 has been written to the agent, or with an error message
+                 if it could not be. Without it, such errors are shown.
+                 After an error, `info.pasted` is `true` when the whole
+                 text was pasted into the agent's input but not submitted
+                 (a dialog opened before <Enter>), and the adapter reads
+                 the input box with the dialog open and it shows the
+                 text: <Enter> there submits it. The sends dropped with it
+                 get no `info`.
     Returns `true` once the text is queued, or `nil` and an error message
     (for example for empty text, or when the agent cannot start); `on_done`
     is not called then. `on_done` is always called after `send()` has
@@ -2302,7 +2308,11 @@ scratch diff buffers end it (`?` lists them):
 <                 Without annotations, nothing is sent and the review
                   closes. When the send fails, the annotations are kept
                   in the review's store (when it fails later, they are put
-                  back, except where you annotated the same place since),
+                  back, except where you annotated the same place since;
+                  not when they were pasted into the agent's input but not
+                  submitted because it is asking something, and duet saw
+                  them in its input box: a warning says so, and <Enter>
+                  there sends them),
                   so opening the review of the same diff again shows them
                   (the message names the command that does, and the
                   repository when the current directory is in another).

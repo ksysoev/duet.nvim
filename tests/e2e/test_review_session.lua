@@ -37,13 +37,16 @@ end
 -- The child of the case running: each set's hook sets it.
 local child
 
----Make a set whose cases start in the project, with `config` given to setup().
+---Make a set whose cases start in the project, with `config` given to setup() and
+---`agent_env` to the agent.
 ---@param config? table
-local function new_set(config)
+---@param agent_env? table<string, string>
+local function new_set(config, agent_env)
   local set, own
   set, own = e.new_set({
     claude = true,
     config = config,
+    agent_env = agent_env,
     hooks = {
       pre_case = function()
         child = own
@@ -401,6 +404,35 @@ custom["review.header = '' sends the annotations only"] = function()
   annotate(2, "rename B")
   e.type(child, "q")
   eq(e.wait_for_prompts(child, 1), { "## mod.lua:2 (+)\nrename B\n" })
+end
+
+-- #219: a send left pasted but not submitted -----------------------------------------------
+
+-- The agent asks a permission question as the review's prompt is pasted, before its input box
+-- shows it: duet can't tell the text is in the box, behind the question.
+local asking = new_set(nil, { FAKE_AGENT_ASK_ON_PASTE = "rename B" })
+T["a question while the review is pasted"] = asking
+
+asking["q puts the annotations back when the box never showed them"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "rename B")
+  e.type(child, "q")
+  wait_closed()
+  e.wait_for_event(child, "dialog")
+  eq(
+    h.wait(function()
+      return notified(
+        "review: sending the annotations failed: send: claude is asking something:"
+          .. " the text was pasted but not submitted;"
+      )
+    end, e.TIMEOUT),
+    true
+  )
+  eq(notified("in its input box"), false)
+  eq(e.prompts(child), {})
+  -- Put back: the next review of the same diff shows them.
+  open("HEAD~1 HEAD", "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
 end
 
 return T
