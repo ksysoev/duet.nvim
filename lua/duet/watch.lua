@@ -35,7 +35,6 @@ local M = {}
 ---@field held table<integer, { autoread: boolean|nil }> native: buffers whose local 'autoread' duet turned
 ---  off while the user types, with the local value before (nil: unset)
 ---@field unchecked table<integer, true> native: buffers let go of, still to check with :checktime
----@field restoring boolean native: duet is putting a held buffer's 'autoread' back
 local state = {
   active = false,
   dirs = {},
@@ -52,7 +51,6 @@ local state = {
   native = false,
   held = {},
   unchecked = {},
-  restoring = false,
 }
 
 -- Errors after which :checktime can run later: not allowed here (E523), textlock (E565),
@@ -494,29 +492,32 @@ local function hold(buf)
   require("duet.log").trace("watch: holding buffer %d while the user types", buf)
 end
 
----Put back the 'autoread' of the held buffers, with autocmds, so Neovim watches their files
----again, and mark them to be checked.
+---Put back the 'autoread' of the held buffers, and mark them to be checked. Without
+---autocmds, as when held: `:set autoread<` would be a global OptionSet, on which Neovim
+---watches every buffer's file anew. Only Neovim's own autocmds for the buffer run, so it
+---watches its file again if it stopped (e.g. on a write while held).
 local function release()
   local held = state.held
   state.held = {}
-  state.restoring = true
   for buf, saved in pairs(held) do
     if vim.api.nvim_buf_is_valid(buf) then
       local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
         if saved.autoread == nil then
           -- Removes the local value of a global-local option.
-          vim.cmd("set autoread<")
+          vim.cmd("noautocmd set autoread<")
         else
-          vim.bo[buf].autoread = saved.autoread
+          vim.cmd("noautocmd setlocal " .. (saved.autoread and "autoread" or "noautoread"))
         end
       end)
       if not ok then
         require("duet.log").warn("watch: cannot put 'autoread' back for buffer %d: %s", buf, err)
       end
+      if vim.api.nvim_buf_is_loaded(buf) then
+        pcall(vim.api.nvim_exec_autocmds, "BufFilePost", { group = "nvim.autoread", buffer = buf })
+      end
       state.unchecked[buf] = true
     end
   end
-  state.restoring = false
 end
 
 ---Check the buffers let go of, in buffer order. Those that can't be checked now (textlock)
@@ -609,16 +610,16 @@ local function set_autocmds(native)
     pattern = "autoread",
     desc = "duet: keep the 'autoread' the user sets",
     callback = function()
-      if state.restoring then
-        return
-      end
       if vim.v.option_type ~= "local" then
         state.saved_autoread = nil
       end
       -- :set and :setlocal set the current buffer's value (:set removes the local one):
-      -- a held buffer keeps what the user set, and is no longer duet's to put back.
-      if vim.v.option_command ~= "setglobal" then
-        state.held[vim.api.nvim_get_current_buf()] = nil
+      -- a held buffer keeps what the user set, and is no longer duet's to put back. It is
+      -- still checked when the user stops: Neovim skipped the changes while it was held.
+      local buf = vim.api.nvim_get_current_buf()
+      if vim.v.option_command ~= "setglobal" and state.held[buf] then
+        state.held[buf] = nil
+        state.unchecked[buf] = true
       end
     end,
   })

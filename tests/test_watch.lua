@@ -426,11 +426,11 @@ T["native"]["is let go of with the local 'autoread' put back"] = function()
   child.lua("s:stop()")
 end
 
-T["native"]["a held buffer keeps the 'autoread' the user sets"] = function()
+T["native"]["a held buffer keeps the 'autoread' the user sets, and is still checked"] = function()
   held_in_insert()
-  child.lua("vim.cmd('setlocal autoread')")
+  child.lua("write(root .. '/a.txt', 'theirs\\n'); vim.cmd('setlocal autoread')")
   child.type_keys("<Esc>")
-  child.lua("vim.wait(50)")
+  eq(child.lua_get("wait(function() return vim.v.warningmsg:match('^W12') ~= nil end)"), true)
   eq(child.lua_get("vim.bo[buf].autoread"), true)
   child.lua("s:stop()")
 end
