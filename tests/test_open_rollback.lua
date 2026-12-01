@@ -585,4 +585,73 @@ T["what an autocommand did meanwhile"]["keeps a window it opened and entered dur
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
 end
 
+T["what an autocommand did meanwhile"]["closed the window during :edit: an error, not an exception (#192)"] = function()
+  -- A code file in a vsplit: `:edit` reads a.lua there, and BufReadPost closes the window.
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.cmd("rightbelow vsplit")
+    _G.target = vim.api.nvim_get_current_win()
+    vim.api.nvim_create_autocmd("BufReadPost", { once = true, command = "close" })
+  ]])
+  local ok, win = pcall(child.lua_get, "_G.open()")
+  eq(ok, true)
+  eq(win, vim.NIL)
+  eq(child.lua_get("_G.reason"), "an autocommand closed the window")
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.target)"), false)
+  -- No buffer for a.lua is left behind, and the window that is left shows b.lua.
+  eq(child.lua_get("vim.fn.bufnr(vim.fn.getcwd() .. '/a.lua')"), -1)
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':t')"), "b.lua")
+end
+
+T["what an autocommand did meanwhile"]["closed the split during :edit: an error, not an exception (#192)"] = function()
+  child.lua([[
+    _G.scratch()
+    _G.user = vim.api.nvim_get_current_win()
+    vim.api.nvim_create_autocmd("BufReadPost", { once = true, command = "close" })
+  ]])
+  local ok, win = pcall(child.lua_get, "_G.open()")
+  eq(ok, true)
+  eq(win, vim.NIL)
+  eq(child.lua_get("_G.reason"), "an autocommand closed the window")
+  eq(child.lua_get("vim.api.nvim_get_current_win() == _G.user"), true)
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
+  eq(child.lua_get("vim.fn.bufnr(vim.fn.getcwd() .. '/a.lua')"), -1)
+end
+
+T["what an autocommand did meanwhile"]["closed the window during :edit: no other window is tried (#192)"] = function()
+  -- Two code windows where `:edit` could open a.lua: the first one planned is closed, and
+  -- the open ends there, without trying the other one or a split.
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    _G.other = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vsplit")
+    vim.cmd.edit("c.lua")
+    vim.api.nvim_create_autocmd("BufReadPost", { once = true, command = "close" })
+  ]])
+  eq(child.lua_get("_G.open()"), vim.NIL)
+  eq(child.lua_get("_G.reason"), "an autocommand closed the window")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
+  eq(child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(_G.other)), ':t')"), "b.lua")
+  eq(child.lua_get("vim.fn.bufnr(vim.fn.getcwd() .. '/a.lua')"), -1)
+end
+
+T["what an autocommand did meanwhile"]["closed the window during :edit and failed: its error is kept (#192)"] = function()
+  child.lua([[
+    vim.cmd.edit("b.lua")
+    vim.cmd("rightbelow vsplit")
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      once = true,
+      callback = function()
+        vim.cmd.close()
+        error("after close")
+      end,
+    })
+  ]])
+  local err = child.lua_get([[select(2, require("duet.open").open({ path = vim.fn.getcwd() .. "/a.lua", line = 1 }))]])
+  -- The one line shows the autocommand's error (util.error_line()); the log has the rest.
+  eq(vim.startswith(err, "open: cannot open '"), true)
+  eq(err:find("after close", 1, true) ~= nil, true)
+end
+
 return T

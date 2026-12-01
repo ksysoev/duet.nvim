@@ -115,7 +115,8 @@ end
 ---Only a code window where `:edit` failed without leaving its buffer (e.g.
 ---'autowriteall' could not write it) lets the next candidate be tried: a failure after
 ---`:edit` left the buffer is the file's, and an interrupt or an answer to the swap file's
----ATTENTION prompt is the user's, not to be asked again.
+---ATTENTION prompt is the user's, not to be asked again. A window an autocommand closed
+---during `:edit` ends the open too: the next one could be closed the same way.
 ---@param abs string normalized absolute path
 ---@param jump boolean add a jump even when the window already shows the file
 ---@param from? duet.Session the terminal the request comes from
@@ -248,11 +249,11 @@ end
 ---its line and column and center the view. The window is focused. When `:edit` fails in
 ---a code window without leaving its buffer, the next window that would do is tried, for
 ---each such window in turn (not after an interrupt or Quit, e.g. Abort at the swap file's
----ATTENTION prompt). The error is the last attempt's. Modes: after a failed attempt,
----whose layout was put back through a terminal that may have started Insert or Terminal
----mode (`auto_insert`), the file opens in Normal mode unless open() was called in Insert
----mode; when it does not open, Insert and Terminal mode are kept and any other mode ends
----in Normal mode. Never notifies.
+---ATTENTION prompt, nor after an autocommand closed the window). The error is the last
+---attempt's. Modes: after a failed attempt, whose layout was put back through a terminal
+---that may have started Insert or Terminal mode (`auto_insert`), the file opens in Normal
+---mode unless open() was called in Insert mode; when it does not open, Insert and Terminal
+---mode are kept and any other mode ends in Normal mode. Never notifies.
 ---@param loc duet.Location
 ---@return integer|nil win the window that shows the file, or nil
 ---@return integer|string|nil buf_or_err its buffer; when `win` is nil, the error:
