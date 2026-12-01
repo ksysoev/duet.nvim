@@ -242,16 +242,18 @@ for _, case in ipairs(submit_text_cases) do
 end
 
 for _, field in ipairs({ "is_ready", "read_input" }) do
-  T["register()"]["rejects " .. field .. ", naming read_screen"] = function()
-    local adapter = fake("x", {
-      [field] = function()
-        return true
-      end,
-    })
-    MiniTest.expect.error(function()
-      agents().register(adapter)
-    end, "x: " .. field .. " is no longer supported: define read_screen instead")
-    eq(agents().list(), { "claude" })
+  for kind, value in pairs({
+    ["a function"] = function()
+      return true
+    end,
+    ["not a function"] = true,
+  }) do
+    T["register()"]["rejects " .. field .. " (" .. kind .. "), naming read_screen"] = function()
+      MiniTest.expect.error(function()
+        agents().register(fake("x", { [field] = value }))
+      end, "x: " .. field .. " is no longer supported: define read_screen instead")
+      eq(agents().list(), { "claude" })
+    end
   end
 end
 
