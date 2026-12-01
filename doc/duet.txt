@@ -824,7 +824,11 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     the way to the terminal does not hide it), else the previous window,
     else the first one in the tab that shows code. Files opened from the
     agent (|duet-links|, `open_file`) go to the same window first, unless
-    it can't take the file (see |duet-links|).
+    it can't take the file (see |duet-links|). The current window counts
+    when it floats too: it is the one you are looking at. A file is never
+    opened in a float (it may be a preview), so with a file in a floating
+    window current, the context reads the float and a file opened from
+    the agent goes to the window under it.
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -1603,8 +1607,12 @@ is closed, and the windows get back the sizes they had: a terminal split keeps
 its width or height, not taken for a size set by hand. When an autocommand
 opened or closed another window meanwhile, only the terminal splits get their
 width or height back, and the other windows are left as they are.
-(|duet-context|'s `{file}` still refers to a skipped window.) A floating
-terminal is hidden first, so the file isn't behind it. With no such window,
+(|duet-context|'s `{file}` still refers to a skipped window, and to a
+floating one: see |duet.context.editor()|.) A floating terminal is hidden
+first, so the file isn't behind it. The window is then chosen as from the
+terminal: the window Neovim enters when the float closes (its previous
+window, or the tab's first one when that is gone) is not taken first, and
+does not become the last code window. With no such window,
 the file replaces a start screen, as |:edit| would: a window whose filetype is
 in |duet-config-links-replace_filetypes| (the snacks, alpha, dashboard-nvim,
 mini.starter and startify dashboards by default), unless the buffer is

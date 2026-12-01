@@ -203,4 +203,80 @@ T["open_file opens in the code window get_context reads, past a quickfix window"
   eq(e.where(child).terminal, true)
 end
 
+---The file each of `wins` (name → window) shows, relative to the project.
+---@param wins table<string, integer>
+---@return table<string, string>
+local function shown_in(wins)
+  return child.lua(
+    [[
+    local out = {}
+    for name, win in pairs(...) do
+      out[name] = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)), ":.")
+    end
+    return out
+  ]],
+    { wins }
+  )
+end
+
+-- Issue #209
+T["open_file from a floating terminal opens in the code window get_context reads"] = function()
+  -- Code windows A (top) and B (bottom); the user works in B, then goes to the floating
+  -- terminal from a scratch window, which is closed meanwhile. Closing the float then
+  -- enters the tab's first window, A, which must not take the file.
+  e.setup_terminal(child, { layout = "float" })
+  e.edit(child, "src/a.lua", e.numbered(5))
+  e.write_file(child, "src/b.lua", e.numbered(9))
+  e.write_file(child, "lib/util.lua", e.numbered(30))
+  local bridge = open_and_connect()
+  e.normal_mode(child)
+  e.cmd(child, "Duet toggle")
+  e.cmd(child, "belowright split src/b.lua")
+  e.type(child, "7G")
+  e.cmd(child, "belowright new")
+  e.cmd(child, "setlocal buftype=nofile")
+  local wins = child.lua([[
+    local function win_of(name)
+      return vim.fn.bufwinid(vim.fn.bufnr(name))
+    end
+    return { a = win_of("src/a.lua"), b = win_of("src/b.lua"), scratch = vim.api.nvim_get_current_win() }
+  ]])
+  e.cmd(child, "Duet open")
+  e.wait_for_mode(child, "t")
+  eq(#e.layout(child).floats, 1)
+  child.lua("vim.api.nvim_win_close(..., true)", { wins.scratch })
+  wins.scratch = nil
+
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this: src/b.lua:L7", false })
+  eq(call(bridge, "open_file", { path = "lib/util.lua", line = 3 }), { "opened lib/util.lua:3", false })
+  eq(shown_in(wins), { a = "src/a.lua", b = "lib/util.lua" })
+  eq(e.layout(child).floats, {})
+  -- The focus goes to the file (the float is hidden); get_context reads it.
+  eq(e.where(child).name, vim.fs.joinpath(child.project, "lib/util.lua"))
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this: lib/util.lua:L3", false })
+end
+
+-- Issue #209: the documented difference (see duet.context.editor()).
+T["get_context reads a floating code window; open_file opens under it"] = function()
+  e.edit(child, "src/a.lua", e.numbered(5))
+  e.write_file(child, "src/b.lua", e.numbered(9))
+  e.write_file(child, "lib/util.lua", e.numbered(30))
+  local bridge = open_and_connect()
+  e.normal_mode(child)
+  local wins = child.lua([[
+    local a = vim.fn.bufwinid(vim.fn.bufnr("src/a.lua"))
+    local float = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true,
+      { relative = "editor", row = 2, col = 2, width = 40, height = 10 })
+    vim.cmd("edit src/b.lua")
+    return { a = a, float = float }
+  ]])
+  e.type(child, "4G")
+
+  eq(call(bridge, "get_context", { include = { "this" } }), { "this: src/b.lua:L4", false })
+  eq(call(bridge, "open_file", { path = "lib/util.lua", line = 3 }), { "opened lib/util.lua:3", false })
+  eq(shown_in(wins), { a = "lib/util.lua", float = "src/b.lua" })
+  -- The focus goes back to the float.
+  eq(e.where(child).name, vim.fs.joinpath(child.project, "src/b.lua"))
+end
+
 return T
