@@ -391,6 +391,21 @@ unseen["the terminal opens at the end of the output"] = function(open)
   eq(e.session(unseen_child).visible, false)
   e.write_file(unseen_child, "go", {})
   e.wait_for_agent_exit(unseen_child)
+  -- The job's on_exit can run before the terminal buffer holds the end of the output:
+  -- Neovim refreshes the buffer on a timer, and 0.11 writes its exit line there after the
+  -- exit. Open only once the output is complete, so the case checks where it opens.
+  local final = unseen_child.lua_get("vim.fn.has('nvim-0.12') == 1") and "300" or "[Process exited 3]"
+  local output_end
+  local complete = h.wait(function()
+    local lines = e.terminal_lines(unseen_child)
+    local last = #lines
+    while last > 1 and vim.trim(lines[last]) == "" do
+      last = last - 1
+    end
+    output_end = lines[last]
+    return output_end == final
+  end, e.TIMEOUT)
+  eq({ complete, output_end }, { true, final })
 
   e.cmd(unseen_child, open)
   local shown = e.session(unseen_child)
@@ -421,8 +436,7 @@ unseen["the terminal opens at the end of the output"] = function(open)
   eq(view.cursor, view.last)
   eq(view.visible, true)
   eq(view.has_300, true)
-  -- Neovim 0.11 writes its exit line into the terminal; later versions do not.
-  eq(vim.tbl_contains({ "300", "[Process exited 3]" }, view.text), true)
+  eq(view.text, final)
 end
 
 return T
