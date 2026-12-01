@@ -10,32 +10,25 @@ local e = dofile("tests/e2e/helpers.lua")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local function git(child, ...)
-  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, child.project)
-end
-
-local function commit(child, message)
-  git(child, "add", "-A")
-  git(child, "commit", "-q", "-m", message)
-end
-
 -- The project: commit 1 has mod.lua (a b c d e g), del.txt and work.lua (x y z); commit 2
 -- (HEAD) changes b to B and adds f in mod.lua, removes del.txt and adds add.txt; the worktree
 -- changes y to Y in work.lua and adds w.
 local function project(child)
-  git(child, "init", "-q")
-  git(child, "symbolic-ref", "HEAD", "refs/heads/main")
-  git(child, "config", "user.name", "duet-test")
-  git(child, "config", "user.email", "duet-test@example.invalid")
-  e.write_file(child, "mod.lua", { "a", "b", "c", "d", "e", "g" })
-  e.write_file(child, "del.txt", { "gone" })
-  e.write_file(child, "work.lua", { "x", "y", "z" })
-  commit(child, "initial")
-  e.write_file(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g" })
-  vim.fn.delete(child.project .. "/del.txt")
-  e.write_file(child, "add.txt", { "new" })
-  commit(child, "change")
-  e.write_file(child, "work.lua", { "x", "Y", "z", "w" })
+  h.git_repo({
+    {
+      files = {
+        ["mod.lua"] = { "a", "b", "c", "d", "e", "g" },
+        ["del.txt"] = { "gone" },
+        ["work.lua"] = { "x", "y", "z" },
+      },
+      message = "initial",
+    },
+    {
+      files = { ["mod.lua"] = { "a", "B", "c", "d", "e", "f", "g" }, ["del.txt"] = false, ["add.txt"] = { "new" } },
+      message = "change",
+    },
+    { files = { ["work.lua"] = { "x", "Y", "z", "w" } } },
+  }, { root = child.project })
 end
 
 -- Declared first: the hook refers to the child.

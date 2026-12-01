@@ -10,44 +10,30 @@ local eq = MiniTest.expect.equality
 
 local child = h.new_child()
 
----@param root string
----@param path string
----@param content string
-local function write(root, path, content)
-  local full = vim.fs.joinpath(root, path)
-  vim.fn.mkdir(vim.fs.dirname(full), "p")
-  local f = assert(io.open(full, "wb"))
-  f:write(content)
-  f:close()
-end
-
-local function git(root, ...)
-  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, root)
-end
-
-local function commit(root, message)
-  git(root, "add", "-A")
-  git(root, "commit", "-q", "-m", message)
-end
-
 -- Commit 1: mod.lua (a b c d e g), hunk.lua (h1 … h6), work.lua (x y z).
 -- Commit 2 (HEAD): mod.lua changes b to B and adds f after e; hunk.lua changes h2, h3 and h4;
 -- add.txt comes. So `HEAD~1 HEAD` lists add.txt, hunk.lua, mod.lua.
 -- Worktree: work.lua changes y to Y and adds w, so `{}` lists work.lua.
 local function fixture()
-  local root = h.tmp_git_repo()
-  git(root, "symbolic-ref", "HEAD", "refs/heads/main")
-  git(root, "config", "core.autocrlf", "false")
-  write(root, "mod.lua", "a\nb\nc\nd\ne\ng\n")
-  write(root, "hunk.lua", "h1\nh2\nh3\nh4\nh5\nh6\n")
-  write(root, "work.lua", "x\ny\nz\n")
-  commit(root, "initial")
-  write(root, "mod.lua", "a\nB\nc\nd\ne\nf\ng\n")
-  write(root, "hunk.lua", "h1\nH2\nH3\nH4\nh5\nh6\n")
-  write(root, "add.txt", "new\n")
-  commit(root, "change")
-  write(root, "work.lua", "x\nY\nz\nw\n")
-  return root
+  return h.git_repo({
+    {
+      files = {
+        ["mod.lua"] = "a\nb\nc\nd\ne\ng\n",
+        ["hunk.lua"] = "h1\nh2\nh3\nh4\nh5\nh6\n",
+        ["work.lua"] = "x\ny\nz\n",
+      },
+      message = "initial",
+    },
+    {
+      files = {
+        ["mod.lua"] = "a\nB\nc\nd\ne\nf\ng\n",
+        ["hunk.lua"] = "h1\nH2\nH3\nH4\nh5\nh6\n",
+        ["add.txt"] = "new\n",
+      },
+      message = "change",
+    },
+    { files = { ["work.lua"] = "x\nY\nz\nw\n" } },
+  })
 end
 
 -- In the child: `_G.open(spec)` opens the review of `spec` in `_G.v`; `_G.show(path)` shows a

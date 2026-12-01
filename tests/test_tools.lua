@@ -207,15 +207,9 @@ end
 -- `_G.request(args?)`, which submits request_review from the session and waits for its review
 -- (returning the request id).
 local REVIEW_PRELUDE = [[
-  local function git(...)
-    local out = vim.system({ "git", "-c", "commit.gpgsign=false", ... }, { cwd = _G.project }):wait()
-    assert(out.code == 0, out.stderr)
-  end
-  git("init", "-q")
-  git("config", "user.name", "duet-test")
-  git("config", "user.email", "duet-test@example.invalid")
-  git("add", "a.lua")
-  git("commit", "-q", "-m", "initial")
+  h.git_repo(nil, { root = _G.project })
+  h.git(_G.project, "add", "a.lua")
+  h.git(_G.project, "commit", "-q", "-m", "initial")
   vim.fn.writefile({ "line one" }, _G.project .. "/a.lua")
   _G.request = function(args)
     local before = require("duet.review.session").current()
