@@ -558,8 +558,8 @@ local function discard(self, replaces)
   end
   self.released = true
   require("duet.launch").remove(self.run_dir)
-  ---@cast augroup integer -- ensure_autocmds() runs before any session starts
-  windows.wipe(self.buf, augroup)
+  -- Session.new() runs ensure_autocmds() first, so the group exists.
+  windows.wipe(self.buf, augroup --[[@as integer]])
 end
 
 ---Hide every other session in the current tab.
@@ -686,8 +686,8 @@ function Session.new(agent, opts)
   local started, err = spawn(self, plan, win)
   if not started then
     if opened then
-      ---@cast win integer -- opened: layout.open() gave it
-      windows.close(win)
+      -- opened: layout.open() gave a window.
+      windows.close(win --[[@as integer]])
     elseif win then
       -- Put the previous buffer back, or an empty one if it is gone, so deleting ours
       -- below does not close a window we were lent.
@@ -1028,8 +1028,8 @@ local function stop(self)
   release(self)
   if vim.api.nvim_buf_is_valid(self.buf) then
     close_windows(self)
-    ---@cast augroup integer -- ensure_autocmds() runs before any session starts
-    local ok, err = windows.wipe(self.buf, augroup)
+    -- A session comes from Session.new(), which runs ensure_autocmds() first.
+    local ok, err = windows.wipe(self.buf, augroup --[[@as integer]])
     if not ok then
       forget_buffer(self)
       return nil, err
