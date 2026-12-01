@@ -17,7 +17,7 @@ local NO_FILE = { buffers = true, quickfix = true, diagnostics_all = true }
 ---@return string[]|nil names
 ---@return string|nil err
 local function names_of(include)
-  if include == nil or include == vim.NIL then
+  if require("duet.tools.common").arg(include) == nil then
     return M.DEFAULT_INCLUDE
   end
   if type(include) ~= "table" or not vim.islist(include) or #include == 0 then
@@ -62,14 +62,13 @@ end
 ---@return string|nil text
 ---@return string|nil err
 function M.call(args, req)
-  local names, err = names_of((args or {}).include)
+  local common = require("duet.tools.common")
+  local names, err = names_of((common.arg(args) or {}).include)
   if not names then
     return nil, err
   end
   local context = require("duet.context")
-  local terminal = require("duet.terminal")
-  local session = req and req.session_id and terminal.get(req.session_id)
-  local root = session and session.root or terminal.root()
+  local root = common.session(req, "fallback", "get_context")
   local state = context.editor()
   local has_file = require("duet.util").is_code_window(state.win)
   if not has_file then

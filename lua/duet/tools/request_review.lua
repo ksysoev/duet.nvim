@@ -35,29 +35,6 @@ local function notify(msg, level)
   require("duet.util").notify(msg, level)
 end
 
----An argument as given, with JSON null as missing.
----@param value any
----@return any
-local function arg(value)
-  if value == vim.NIL then
-    return nil
-  end
-  return value
-end
-
----The root of the session the call comes from, or nil and an error for a session duet does
----not know (its changes cannot be told).
----@param req duet.broker.Request
----@return string|nil root
----@return string|nil err
-local function session_root(req)
-  local session = req.session_id and require("duet.terminal").get(req.session_id)
-  if not session then
-    return nil, "request_review: the agent's session is unknown to duet"
-  end
-  return session.root
-end
-
 ---The review spec of the arguments, from `root`.
 ---@param args table
 ---@param root string
@@ -65,39 +42,37 @@ end
 ---@return string|nil description
 ---@return string|nil err
 local function parse(args, root)
-  local values = {}
-  for _, field in ipairs({ { "base", "string" }, { "against", "string" }, { "description", "string" } }) do
-    local name, kind = field[1], field[2]
-    local value = arg(args[name])
-    if value ~= nil and type(value) ~= kind then
-      return nil, nil, ("request_review: %s must be a %s"):format(name, kind)
+  local common = require("duet.tools.common")
+  local values, err = common.check("request_review", args, {
+    { name = "base", kind = "string" },
+    { name = "against", kind = "string" },
+    { name = "description", kind = "string" },
+    { name = "staged", kind = "boolean" },
+    { name = "untracked", kind = "boolean" },
+  })
+  if not values then
+    return nil, nil, err
+  end
+  for _, name in ipairs({ "base", "against", "description" }) do
+    if values[name] == "" then
+      values[name] = nil
     end
-    values[name] = value ~= "" and value or nil
   end
   if values.description then
     values.description = values.description:gsub("\r\n?", "\n")
   end
-  for _, name in ipairs({ "staged", "untracked" }) do
-    local value = arg(args[name])
-    if value ~= nil and type(value) ~= "boolean" then
-      return nil, nil, ("request_review: %s must be a boolean"):format(name)
-    end
-    values[name] = value
-  end
   if values.against and not values.base then
     return nil, nil, "request_review: against needs base"
   end
-  local files = arg(args.files)
-  if files ~= nil then
-    if type(files) ~= "table" or (next(files) ~= nil and not vim.islist(files)) then
-      return nil, nil, "request_review: files must be an array of paths"
-    end
-    for _, path in ipairs(files) do
-      if type(path) ~= "string" or path == "" then
-        return nil, nil, "request_review: files must be an array of paths"
-      end
-    end
-    files = #files > 0 and files or nil
+  local list, files_err = common.check("request_review", args, {
+    { name = "files", kind = "strings", non_empty = true, desc = "an array of paths" },
+  })
+  if not list then
+    return nil, nil, files_err
+  end
+  local files = list.files
+  if files and #files == 0 then
+    files = nil
   end
   return {
     cwd = root,
@@ -290,12 +265,13 @@ end
 ---@return nil
 ---@return string|nil err
 function M.call(args, req)
-  args = arg(args) or {}
+  local common = require("duet.tools.common")
+  args = common.arg(args) or {}
   local sid = req.session_id
   if pending[sid] then
     return nil, "request_review: a review is already open for this session; wait for the user to finish it"
   end
-  local root, root_err = session_root(req)
+  local root, _, root_err = common.session(req, "strict", "request_review")
   if not root then
     return nil, root_err
   end

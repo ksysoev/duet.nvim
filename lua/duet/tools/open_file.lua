@@ -113,16 +113,6 @@ local function highlight(win, first, last)
   })
 end
 
----An argument as given, with JSON null as missing.
----@param value any
----@return any
-local function arg(value)
-  if value == vim.NIL then
-    return nil
-  end
-  return value
-end
-
 ---Whether `value` is a positive integer, or missing.
 ---@param value any
 ---@return boolean
@@ -135,10 +125,14 @@ end
 ---@return duet.tools.OpenFileArgs|nil
 ---@return string|nil err
 local function check_args(args)
-  local path, line, end_line, focus = arg(args.path), arg(args.line), arg(args.end_line), arg(args.focus)
-  if type(path) ~= "string" or path == "" then
-    return nil, "open_file: path must be a non-empty string"
+  local common = require("duet.tools.common")
+  local path, path_err = common.check("open_file", args, {
+    { name = "path", kind = "string", required = true, non_empty = true, desc = "a non-empty string" },
+  })
+  if not path then
+    return nil, path_err
   end
+  local line, end_line = common.arg(args.line), common.arg(args.end_line)
   if not line_number(line) then
     return nil, "open_file: line must be an integer of at least 1"
   end
@@ -151,46 +145,11 @@ local function check_args(args)
   if end_line and end_line < line then
     return nil, ("open_file: end_line %d is before line %d"):format(end_line, line)
   end
-  if focus ~= nil and type(focus) ~= "boolean" then
-    return nil, "open_file: focus must be a boolean"
+  local focus, focus_err = common.check("open_file", args, { { name = "focus", kind = "boolean" } })
+  if not focus then
+    return nil, focus_err
   end
-  return { path = path, line = line, end_line = end_line, focus = focus }
-end
-
----The session the call comes from, and its root (the current tab's project root for an
----unknown session).
----@param req duet.broker.Request
----@return duet.Session|nil session
----@return string root
-local function session_root(req)
-  local terminal = require("duet.terminal")
-  local session = req and req.session_id and terminal.get(req.session_id)
-  return session, session and session.root or terminal.root()
-end
-
----Go back to window `prev`, in `mode` (mode() when the call came), unless it is gone or in
----another tab. Terminal mode is entered again in a terminal.
----@param prev integer
----@param mode string
-local function restore_focus(prev, mode)
-  if
-    not vim.api.nvim_win_is_valid(prev) or vim.api.nvim_win_get_tabpage(prev) ~= vim.api.nvim_get_current_tabpage()
-  then
-    return
-  end
-  if vim.api.nvim_get_current_win() ~= prev then
-    vim.api.nvim_set_current_win(prev)
-  end
-  local buf = vim.api.nvim_win_get_buf(prev)
-  if vim.bo[buf].buftype ~= "terminal" then
-    return
-  end
-  if mode:sub(1, 1) == "t" and vim.api.nvim_get_mode().mode ~= "t" then
-    vim.cmd.startinsert()
-  elseif mode == "nt" then
-    -- Entering the terminal again starts Terminal mode (`auto_insert`); the user had left it.
-    vim.cmd.stopinsert()
-  end
+  return { path = path.path, line = line, end_line = end_line, focus = focus.focus }
 end
 
 ---Run `open_file`: open the file in a code window (see |duet.open.open()|), put the cursor
@@ -200,11 +159,11 @@ end
 ---@return string|nil text e.g. "opened lua/a.lua:10-20"
 ---@return string|nil err
 function M.call(args, req)
-  local opts, err = check_args(args or {})
+  local opts, err = check_args(require("duet.tools.common").arg(args) or {})
   if not opts then
     return nil, err
   end
-  local session, root = session_root(req)
+  local root, session = require("duet.tools.common").session(req, "fallback", "open_file")
   local path = vim.fs.normalize(opts.path, { expand_env = false })
   if vim.fn.isabsolutepath(path) == 0 then
     path = vim.fs.normalize(vim.fs.joinpath(root, path), { expand_env = false })
@@ -233,7 +192,7 @@ function M.call(args, req)
     where = first == last and ("%s:%d"):format(rel, first) or ("%s:%d-%d"):format(rel, first, last)
   end
   if not opts.focus then
-    restore_focus(prev, mode)
+    require("duet.util").restore_focus(prev, mode, "open_file")
   end
   return ("opened %s%s"):format(where, inside and "" or " (outside the project)")
 end
