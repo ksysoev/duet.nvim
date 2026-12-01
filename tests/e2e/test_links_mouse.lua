@@ -474,10 +474,9 @@ from_code["from the command-line window does Neovim's own click"] = function()
   local want = builtin_errmsg(child, function()
     click_from_code(child, "lua/a.lua:2", 3)
   end)
-  eq(want ~= "", true)
   click_from_code(child, "lua/a.lua:2", 3)
   -- duet replays the click with feedkeys(): on a slow runner Neovim handles it after the
-  -- keys typed here, so wait for its error rather than read it once.
+  -- keys typed here, so wait for its error rather than read it once (nightly gives none).
   h.wait(function()
     return child.v.errmsg == want
   end)
