@@ -96,7 +96,8 @@ lua/duet/
   open/facts.lua           -- that snapshot, the target file and file ids, read from the editor
   open/txn.lua             -- state captured once per open, one rollback after a failed attempt
                            --   (the tab's recorded code windows included)
-  open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept)
+  open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept,
+                           --   closed)
   watch.lua                -- auto checktime
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction
