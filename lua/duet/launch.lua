@@ -344,6 +344,11 @@ function M.check(plan, run_dir)
   if plan.env ~= nil and type(plan.env) ~= "table" then
     return nil, "launch: plan env must be a table"
   end
+  for name, value in pairs(plan.env or {}) do
+    if type(name) ~= "string" or (type(value) ~= "string" and value ~= vim.NIL) then
+      return nil, "launch: plan env must map names to strings or vim.NIL"
+    end
+  end
   if plan.files ~= nil and type(plan.files) ~= "table" then
     return nil, "launch: plan files must be a list"
   end
@@ -360,6 +365,56 @@ function M.check(plan, run_dir)
     env = vim.tbl_extend("force", {}, plan.env or {}),
     files = vim.list_extend({}, plan.files or {}),
   }
+end
+
+-- The editor's variables that a terminal job does not inherit: Neovim drops them, or sets its
+-- own (TERM for the pty, NVIM), unless the job's `env` gives them.
+local NOT_INHERITED = {
+  "COLORFGBG",
+  "COLORTERM",
+  "COLUMNS",
+  "LINES",
+  "NVIM",
+  "TERM",
+  "TERMCAP",
+  "VIM",
+  "VIMRUNTIME",
+}
+
+---The `env` and `clear_env` options of `jobstart()` for a plan's `env`. `jobstart()` passes
+---`vim.NIL` on as the text "v:null", so a plan that unsets a variable the editor has gets the
+---environment the job would inherit (`environ` without NOT_INHERITED, which Neovim sets or
+---drops itself, and `COLORTERM=truecolor` with `truecolor`, as Neovim sets it with
+---'termguicolors' only when it does not clear the env) without the unset variables and with
+---the others set, and `clear_env`. Pure.
+---@param env table<string, string|vim.NIL> a checked plan's env
+---@param environ table<string, string> the editor's environment (`vim.fn.environ()`)
+---@param truecolor? boolean the editor's 'termguicolors'
+---@return table<string, string> env
+---@return boolean clear_env
+function M.job_env(env, environ, truecolor)
+  local set, unset = {}, false
+  for name, value in pairs(env) do
+    if value ~= vim.NIL then
+      set[name] = value
+    elseif environ[name] ~= nil then
+      unset = true
+    end
+  end
+  if not unset then
+    return set, false
+  end
+  local full = vim.tbl_extend("force", {}, environ)
+  for _, name in ipairs(NOT_INHERITED) do
+    full[name] = nil
+  end
+  if truecolor then
+    full.COLORTERM = "truecolor"
+  end
+  for name, value in pairs(env) do
+    full[name] = value ~= vim.NIL and value or nil
+  end
+  return full, true
 end
 
 ---Write `files` with mode 0600 into a new run dir (mode 0700). On failure, a run dir this

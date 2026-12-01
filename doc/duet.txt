@@ -1025,7 +1025,8 @@ per-session directory), and optionally `mcp` (`{ name, command, env }`),
 `tool_timeout_ms`.
 
 The returned plan (a `duet.LaunchPlan`) has `argv`, and optionally `env`
-and `files`, a list of `{ path, content }`. duet writes the files with mode 0600 before it
+(set over the editor's environment; a value |vim.NIL| unsets that variable
+for the agent) and `files`, a list of `{ path, content }`. duet writes the files with mode 0600 before it
 starts the agent. Every path must be inside `spec.run_dir`.
 
 What a session gives the agent                                   *duet-launch*
@@ -1044,6 +1045,15 @@ capabilities allow it:
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
 See what a session got with |:Duet-info|.
+
+A Neovim started from a Claude Code session (in its shell, or one of its
+commands) has that session's variables in its environment: `CLAUDECODE`,
+`CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID` and others. The Claude adapter starts
+`claude` without them, so it runs as a session of its own, unless you set
+one in |duet-config-agents-env|. That includes `CLAUDE_CODE_SSE_PORT`, which an
+IDE's terminal sets: `claude` then does not connect to that IDE. Claude Code's
+configuration variables, such as `CLAUDE_CONFIG_DIR` or
+`CLAUDE_CODE_USE_BEDROCK`, are passed on.
 
 The tools ~
                                                               *duet-tools*
@@ -1580,10 +1590,11 @@ its buffer ('autowriteall' can't write it, or an autocommand aborts the
 edit), it is tried again without that window: in the next such window, and so
 on for each one that fails, then in a start screen or a split as below. The
 error is reported only when the last try fails too. An interrupt (CTRL-C, or
-Abort at the swap file's |ATTENTION| prompt) or Quit at that prompt is
-reported at once. A window where the file did not open is left as it was,
-with its '' mark and |alternate-file|, and no buffer is left for the file.
-Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
+Abort at the swap file's |ATTENTION| prompt), Quit at that prompt, or an
+autocommand that closes the window during |:edit| is reported at once. A
+window where the file did not open, unless an autocommand closed it, is left
+as it was, with its '' mark and |alternate-file|, and no buffer is left for
+the file. Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
 Quit or Abort at the swap file's prompt, or an autocommand that aborts the
 edit once it leaves the buffer (e.g. in |BufWinLeave|), it has the jump, as
 without duet. A window that showed an empty buffer, which |:edit| reuses for
