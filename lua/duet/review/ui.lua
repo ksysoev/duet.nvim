@@ -612,7 +612,19 @@ function View:header()
   local function esc(s)
     return (s:gsub("%%", "%%%%"))
   end
-  local text = "%#DuetReviewHeader#" .. esc(self.label or "loading…") .. "%*"
+  -- The label, the help hint and the state of the list, as the panel's rows say them.
+  local text = "%#DuetReviewHeader#" .. esc(self.label or "loading…") .. "%*  ? help"
+  local state
+  if self.error then
+    state = "error: " .. self.error:gsub("%s*\n%s*", " ")
+  elseif not self.files then
+    state = "loading files…"
+  elseif #self.files == 0 then
+    state = "no changes"
+  end
+  if state then
+    text = text .. "  " .. esc(state)
+  end
   local description = vim.trim((vim.trim(self.description or ""):gsub("%s*\n%s*", " ")))
   if description ~= "" then
     text = text .. "  %#DuetReviewDescription#" .. esc(description) .. "%*"
@@ -707,10 +719,6 @@ function View:open_file(index, done)
       end
       if ok then
         self.shown, self.stale = file.path, false
-        if not self.panel then
-          -- The renderer may have opened its windows again.
-          self:header()
-        end
         if self.annotator then
           self.annotator:render()
         end
@@ -719,6 +727,10 @@ function View:open_file(index, done)
         self.index = self:index_of(self.shown) or self.index
         self:render(true)
         require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
+      end
+      if not self.panel then
+        -- The renderer may have opened its windows again, or shown other buffers in them.
+        self:header()
       end
       if done then
         done(ok == true)
@@ -1307,7 +1319,13 @@ function M.open(source, opts)
     if self.panel then
       self:show_panel(true)
     else
-      vim.api.nvim_set_current_win(self.renderer:windows().new)
+      -- The diff's new side, else (a renderer without windows before its first file) the
+      -- tab's first window.
+      local new = self.renderer:windows().new
+      if not self:in_tab(new) then
+        new = vim.api.nvim_tabpage_list_wins(tab)[1]
+      end
+      vim.api.nvim_set_current_win(new)
       self:layout()
       self:render()
     end

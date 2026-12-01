@@ -1076,4 +1076,66 @@ T["regressions"]["a view that fails to open while mapping its keys leaves no pan
   eq(got, { view = true, err = true, tabs = 1, panels = 0 })
 end
 
+T["no panel"] = MiniTest.new_set()
+
+-- In the child: `_G.header(files)` opens a review of the uncommitted changes without a panel,
+-- its source's files() replaced by `files` when given, and gives the winbar of the tab's first
+-- window once it shows the label and `done` (a function of the winbar) is true.
+local HEADER = [[
+  _G.header = function(files, done)
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb) source.resolve({}, cb) end))
+    if files then
+      src.files = files
+    end
+    _G.v = assert(_G.ui.open(src, { spec = {}, panel = false }))
+    local win = vim.api.nvim_tabpage_list_wins(0)[1]
+    _G.wait(function()
+      local bar = vim.wo[win].winbar
+      return bar:find("changes%*", 1, true) and done(bar)
+    end)
+    return vim.wo[win].winbar
+  end
+]]
+
+T["no panel"]["the header says the state of the list, as the panel does"] = function()
+  child.lua(HEADER)
+  local label = "%#DuetReviewHeader#uncommitted changes%*  ? help"
+  eq(child.lua([[return _G.header(function() end, function() return true end)]]), label .. "  loading files…")
+  child.lua("_G.v:close()")
+  eq(
+    child.lua([[return _G.header(function(_, cb) cb(nil, "review: boom\nagain") end, function(bar)
+      return bar:find("boom", 1, true)
+    end)]]),
+    label .. "  error: review: boom again"
+  )
+  child.lua("_G.v:close()")
+  child.lua("vim.fn.writefile({ 'x', 'y', 'z' }, 'work.lua')")
+  eq(
+    child.lua([[return _G.header(nil, function(bar) return bar:find("no changes", 1, true) end)]]),
+    label .. "  no changes"
+  )
+end
+
+T["no panel"]["a renderer without windows before its first file: the focus goes to the tab's window"] = function()
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb) source.resolve({}, cb) end))
+    local view, err = _G.ui.open(src, {
+      spec = {},
+      panel = false,
+      renderer = function(opts)
+        local r = { wins = {} }
+        function r:windows() return self.wins end
+        function r:open() self.wins = { old = opts.win, new = opts.win }; return true end
+        function r:cursor_location() return nil end
+        function r:close() return true end
+        return r
+      end,
+    })
+    return { view ~= nil, err, vim.api.nvim_get_current_win() == vim.api.nvim_tabpage_list_wins(0)[1] }
+  ]])
+  eq(got, { true, vim.NIL, true })
+end
+
 return T

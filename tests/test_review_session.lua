@@ -694,7 +694,8 @@ T["panel = false"]["no panel: the label and description in the winbar, a annotat
       shown = _G.s.view.shown,
     }
   ]])
-  local bar = "%#DuetReviewHeader#HEAD~1..HEAD (1 commit)%*  %#DuetReviewDescription#Renamed b. Why: 100%% clarity.%*"
+  local bar = "%#DuetReviewHeader#HEAD~1..HEAD (1 commit)%*  ? help  "
+    .. "%#DuetReviewDescription#Renamed b. Why: 100%% clarity.%*"
   eq(got, { panels = 0, named = 0, panel_window = true, focus = true, winbar = { bar, bar }, shown = "add.txt" })
   -- The panel's keys are not mapped, nor in the help; the others are.
   eq(
