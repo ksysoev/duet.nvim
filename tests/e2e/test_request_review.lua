@@ -563,6 +563,33 @@ main["request_review of changes already open for review is an error"] = function
   eq(answer(2), { APPROVED, false })
 end
 
+main["a refused request_review leaves the earlier review open and the terminal in Terminal mode"] = function()
+  connect()
+  request(1)
+  wait_review()
+  bridge:notify("notifications/cancelled", { requestId = 1 })
+  wait_note("the agent stopped waiting")
+  -- The earlier review, which the agent no longer waits for, and another of the same changes.
+  e.cmd(child, "Duet review --untracked --worktree")
+  h.wait(function()
+    return tabs() == 3
+  end, e.TIMEOUT)
+  eq(tabs(), 3)
+  e.cmd(child, "tabfirst")
+  e.type(child, "i")
+  e.wait_for_mode(child, "t")
+  request(2)
+  eq(answer(2), { "request_review: the same changes are open for review in tab 3: close it first", true })
+  -- Nothing changed: both reviews are open, the earlier one still sends a prompt, and the user
+  -- still types in the terminal.
+  eq(tabs(), 3)
+  eq(e.mode(child), "t")
+  eq(child.lua_get("require('duet.tools.request_review')._state()"), {
+    pending = {},
+    prompting = { e.session(child).id },
+  })
+end
+
 local guarded = new_set({ review = { key_guard_ms = 60000 } })
 T["review.key_guard_ms"] = guarded
 
@@ -571,8 +598,11 @@ guarded["key_guard_ms: q typed right after the review took the focus from the te
   request(1)
   wait_review()
   e.type(child, "q")
-  wait_note("review: q ignored: the review opened while you were typing; press it again")
-  eq(where() ~= nil, true)
+  wait_note("review: q ignored: the review opened while you were typing; press it again in a moment")
+  -- The view's own keys too: `a` does not annotate.
+  e.type(child, "a")
+  wait_note("review: a ignored")
+  eq(where()[2], "panel")
   eq(bridge:response(1), nil)
   e.cmd(child, "tabclose")
   eq(answer(1), { CLOSED, false })

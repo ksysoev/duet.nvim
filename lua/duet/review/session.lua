@@ -28,8 +28,9 @@ local M = {}
 ---@field exclusive? boolean no other review of the same annotation store opens with this one
 ---(see duet.review.ViewOpts.exclusive; set_exclusive() changes it)
 ---@field alongside? duet.review.View[] views it may open next to all the same (duet.review.ViewOpts)
----@field guard_ms? integer for this long after opening, `q`, `Q` and `O` are ignored with a
----notice, e.g. keys typed for the window the review took the focus from (0 or nil: none)
+---@field guard_ms? integer for this long after opening, every key of the review (`q`, `Q`, `O`
+---and the view's own) is ignored with a notice, e.g. keys typed for the window the review took
+---the focus from (0 or nil: none; duet.review.ViewOpts.guard_ms)
 
 ---@class duet.review.ReviewSession
 ---@field view duet.review.View
@@ -40,7 +41,6 @@ local M = {}
 ---@field private end_fns fun()[]
 ---@field private ended? boolean `q` or `Q` closes the view: on_close is not called
 ---@field reopen string how to open the review again, for messages
----@field private guard_until? number `q`, `Q` and `O` are ignored until this hrtime
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession
 M.ReviewSession = ReviewSession
@@ -74,41 +74,33 @@ function ReviewSession.new(opts)
     end_fns = {},
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
-  if opts.guard_ms and opts.guard_ms > 0 then
-    self.guard_until = vim.uv.hrtime() + opts.guard_ms * 1e6
-  end
   local view, err = require("duet.review.ui").open(opts.source, {
     spec = opts.spec,
     renderer = opts.renderer,
     description = opts.description,
     exclusive = opts.exclusive,
     alongside = opts.alongside,
+    guard_ms = opts.guard_ms,
     keys = {
       {
         lhs = "q",
         desc = "submit the annotations and close the review",
         run = function()
-          if not self:guarded("q") then
-            self:submit()
-          end
+          self:submit()
         end,
       },
       {
         lhs = "Q",
         desc = "discard the annotations and close the review",
         run = function()
-          if not self:guarded("Q") then
-            self:discard()
-          end
+          self:discard()
         end,
       },
       {
         lhs = "O",
         desc = "submit the annotations now and keep reviewing",
         run = function()
-          if not self:guarded("O") then
-            self:flush()
-          end
+          self:flush()
         end,
       },
     },
@@ -136,18 +128,6 @@ function ReviewSession.new(opts)
   self.view = view
   by_view[view] = self
   return self
-end
-
----Whether `key` is ignored, said with a notice: the review opened `guard_ms` ago or less.
----@private
----@param key string
----@return boolean
-function ReviewSession:guarded(key)
-  if not self.guard_until or vim.uv.hrtime() >= self.guard_until then
-    return false
-  end
-  notify(("review: %s ignored: the review opened while you were typing; press it again"):format(key))
-  return true
 end
 
 ---Let other reviews of the same annotation store open, or not (duet.review.ViewOpts.exclusive),

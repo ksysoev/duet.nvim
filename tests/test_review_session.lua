@@ -204,22 +204,25 @@ end
 
 T["guard_ms"] = MiniTest.new_set()
 
-T["guard_ms"]["q, Q and O are ignored with a notice while the guard lasts"] = function()
+T["guard_ms"]["every key of the review is ignored with a notice while the guard lasts"] = function()
   child.lua("_G.open({ guard_ms = 60000 })")
-  for _, key in ipairs({ "q", "Q", "O" }) do
+  local before = child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown }")
+  -- The session's keys, then the view's own (annotate, edit, delete, files, panel, reload, help).
+  for _, key in ipairs({ "q", "Q", "O", "a", "A", "e", "d", "@", "]a", "<Tab>", "<S-Tab>", "f", "r", "F", "R", "?" }) do
     child.type_keys(key)
     eq(
       child.lua_get("_G.notes[#_G.notes].msg"),
-      ("[duet] review: %s ignored: the review opened while you were typing; press it again"):format(key)
+      ("[duet] review: %s ignored: the review opened while you were typing; press it again in a moment"):format(key)
     )
   end
   eq(child.lua_get("_G.calls"), {})
+  eq(child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown }"), before)
   eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
 end
 
 T["guard_ms"]["past the guard, q submits"] = function()
   child.lua("_G.open({ guard_ms = 1 })")
-  child.lua("assert(_G.wait(function() return vim.uv.hrtime() >= _G.s.guard_until end))")
+  child.lua("assert(_G.wait(function() return vim.uv.hrtime() >= _G.s.view.guard_until end))")
   child.type_keys("q")
   eq(#child.lua_get("_G.calls"), 1)
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })

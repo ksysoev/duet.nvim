@@ -325,8 +325,11 @@ exited: the send fails, the annotations are kept). `on_close` runs once when the
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
 however the view goes; `description` is shown in the panel under the label. `document` is #22's. With `exclusive`
 (the agent's review while it waits; `session:set_exclusive(false)` lifts it) no other view of the same annotation
-store opens, and it does not open next to one but those in `alongside` (`ui.open` fails naming the tab); `guard_ms` ignores `q`/`Q`/`O` that
-long after opening (the agent's review taking the focus from typing: `review.key_guard_ms`).
+store (the same scope: refs and flags) opens, and it does not open next to one but those in `alongside` (`ui.open`
+fails naming the tab; `ui.conflict(source, exclusive, alongside?)` asks first, so `request_review` fails before it
+closes the earlier review or leaves Terminal mode); `guard_ms` (a `ui.open` option) ignores every key of the view,
+`q`/`Q`/`O` and the view's own, that long after opening (the agent's review taking the focus from typing:
+`review.key_guard_ms`).
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 

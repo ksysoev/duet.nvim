@@ -30,6 +30,9 @@ local M = {}
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
 ---@field alongside? duet.review.View[] views an exclusive view may open next to, e.g. a review
 ---it supersedes that could not close
+---@field guard_ms? integer for this long after opening, every key of the view (its own and
+---`keys`) is ignored with a notice, e.g. keys typed for the window it took the focus from (0 or
+---nil: none)
 
 ---A key a view's owner adds (see duet.review.ViewOpts).
 ---@class duet.review.ExtraKey
@@ -345,6 +348,7 @@ end
 ---@field closed boolean
 ---@field store_key? string the key of the review's annotation store, nil when it cannot be made
 ---@field exclusive boolean no other view of the same store opens while this one is open
+---@field guard_until? number the view's keys are ignored until this hrtime (ViewOpts.guard_ms)
 ---@field private label? string
 ---@field private description? string
 ---@field private error? string
@@ -1020,7 +1024,11 @@ end
 ---@param panel boolean
 function View:map_keys(buf, panel)
   local function map(lhs, fn, desc)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
+    vim.keymap.set("n", lhs, function()
+      if not self:guarded(lhs) then
+        fn()
+      end
+    end, { buffer = buf, nowait = true, desc = "duet: " .. desc })
   end
   map("<Tab>", function()
     self:step(1)
@@ -1050,7 +1058,9 @@ function View:map_keys(buf, panel)
   end, "review keys")
   for _, key in ipairs(ANNOTATE_KEYS) do
     vim.keymap.set(key.mode, key.lhs, function()
-      key.run(self)
+      if not self:guarded(key.lhs) then
+        key.run(self)
+      end
     end, { buffer = buf, nowait = true, desc = "duet: " .. key.desc })
   end
   map("q", function()
@@ -1089,6 +1099,20 @@ function View:help()
     end
   end
   return lines
+end
+
+---Whether a key of the view, `lhs`, is ignored, said with a notice: the view opened
+---`guard_ms` ago or less (duet.review.ViewOpts.guard_ms).
+---@param lhs string
+---@return boolean
+function View:guarded(lhs)
+  if not self.guard_until or vim.uv.hrtime() >= self.guard_until then
+    return false
+  end
+  require("duet.util").notify(
+    ("review: %s ignored: the review opened while you were typing; press it again in a moment"):format(lhs)
+  )
+  return true
 end
 
 ---The key of the view's owner (duet.review.ViewOpts.keys) mapped to `lhs`, if any.
@@ -1192,6 +1216,9 @@ local function map_real(buf, holders)
     vim.keymap.set(k.mode, k.lhs, function()
       local view = M.current()
       if view and holders[view] and (not k.key.extra or view:extra_key(k.key.extra)) then
+        if view:guarded(k.lhs) then
+          return
+        end
         return k.key.run(view)
       end
       run_mapping(k.lhs, saved[k.mode .. k.lhs] or global_mapping(k.mode, k.lhs))
@@ -1355,12 +1382,14 @@ function View:set_exclusive(on)
 end
 
 ---Why a view of `source` cannot open now: an open view of the same annotation store is
----exclusive, or `exclusive` is asked for and such a view is open. nil when it can.
+---exclusive, or `exclusive` is asked for and such a view is open. nil when it can. open()
+---checks it; an owner asks first to fail before it changes anything else.
 ---@param source duet.review.Source
 ---@param exclusive boolean
----@param alongside duet.review.View[] views that do not stand in the way of an exclusive one
+---@param alongside? duet.review.View[] views that do not stand in the way of an exclusive one
 ---@return string|nil err
-local function conflict(source, exclusive, alongside)
+function M.conflict(source, exclusive, alongside)
+  alongside = alongside or {}
   local ok, key = pcall(require("duet.review.store").key, source.root, scope_of(source))
   if not ok then
     return nil
@@ -1388,7 +1417,7 @@ end
 ---@return string|nil err
 function M.open(source, opts)
   opts = opts or {}
-  local conflict_err = conflict(source, opts.exclusive == true, opts.alongside or {})
+  local conflict_err = M.conflict(source, opts.exclusive == true, opts.alongside or {})
   if conflict_err then
     return nil, conflict_err
   end
@@ -1415,6 +1444,7 @@ function M.open(source, opts)
     keys = opts.keys or {},
     on_teardown = opts.on_teardown,
     exclusive = opts.exclusive == true,
+    guard_until = (opts.guard_ms or 0) > 0 and vim.uv.hrtime() + opts.guard_ms * 1e6 or nil,
   }, View)
   local ok, err = pcall(function()
     -- The diff windows show an empty scratch buffer until the first file opens.

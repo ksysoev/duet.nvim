@@ -172,11 +172,22 @@ local function open(req, source, spec, description)
   -- prompt an agent waiting for this one. Its annotations stay in the store (a review of the
   -- same changes shows them). One that cannot close sends nothing any more.
   local earlier = prompting[req.session_id]
+  if earlier and earlier.closed then
+    earlier = nil
+  end
+  -- Refused (another review of the same changes is open): fail before the earlier review goes
+  -- and the mode changes, so the user keeps both.
+  local conflict = require("duet.review.ui").conflict(source, true, earlier and { earlier.view } or nil)
+  if conflict then
+    release(req)
+    req:reject("request_review: " .. conflict:gsub("^review: ", ""))
+    return
+  end
   prompting[req.session_id] = nil
   local earlier_note = ""
   -- A superseded review (it cannot close) does not keep the new one of the same changes out.
   local alongside = {}
-  if earlier and not earlier.closed then
+  if earlier then
     if earlier.view:close() then
       earlier_note = " (the earlier one is closed)"
     else
