@@ -141,7 +141,10 @@ lua/duet/
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
   rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
-  mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio, tool calls submitted and polled
+  boot.lua                 -- a bridge process's start and end: package.path, log tag, $DUET_SESSION, connect,
+                           --   failure policy (exit 1, or fail open: exit 0, no output), main loop, flush, cquit
+  call.lua                 -- one broker request in flight: submit, poll with backoff, cancel, withdraw, transport errors
+  mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio framing and the MCP glue over boot and call
   hook.lua                 -- planned (M4, #23): hook entry point, run with `nvim -l`
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite
@@ -275,7 +278,7 @@ lossy (`utf8.encode`: comments, protocol messages) and refuses a value that must
 UTF-8; the Claude adapter's `launch` throws (`error(msg, 0)`) for an MCP config or settings value that is not, which
 `duet.launch.prepare` reports as `launch: adapter error: …`.
 
-**Bridge** (`bridge/rpc.lua`, `bridge/mcp.lua`): `rpc.connect(address?, { timeout_ms?, connect_timeout_ms? })`
+**Bridge** (`bridge/rpc.lua`, `bridge/boot.lua`, `bridge/call.lua`, `bridge/mcp.lua`): `rpc.connect(address?, { timeout_ms?, connect_timeout_ms? })`
 (default `$NVIM`, 5000 ms per call, 4 times that to connect)
 gives a client or `nil, err`; `client:call(fn, ...)` runs `require("duet.broker")[fn](...)` in the parent with
 `nvim_exec_lua` and returns every value, nils in place (`{ n, ... }`), or `nil, "rpc: <fn>: <err>", kind` (`gone`,
@@ -288,17 +291,34 @@ request). After a timeout the client pings the editor; until it answers (`client
 when no ping is out), a call waits 200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
 so work that must keep its order or not nest goes through `client:when_idle(fn)`; `client:notify(fn, ...)` does
 not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
-`client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the
-session id it submits with), else it writes why to stderr and exits 1. It reads stdin and writes stdout through luv
-pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
-flight on its own (25 ms, doubling to 200 ms), each line and poll through `when_idle`. A call whose submit (or a list, or a prompt) the editor
-does not answer in time (`$DUET_RPC_TIMEOUT_MS`, default 5000) gets the `isError` result `"duet: the editor is not
-responding"`; a poll that times out keeps its request, and the call is polled again once `client:responding()` (no
-poll is sent before), so a blocked editor (a prompt, a `:!` command) does not end a waiting call. The agent's cancel
-withdraws the request with `notify`; a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
-exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
-result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
-`$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).
+`client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs.
+
+Every bridge process starts with `boot.start{ fail_open? }` (`dofile(<root>/bridge/boot.lua)`, which puts
+`<root>/lua` on `package.path`): it tags the log `bridge:<pid>`, needs `DUET_SESSION` (the session id calls submit
+with) and connects to `$NVIM` with the deadline `$DUET_RPC_TIMEOUT_MS` (default 5000), and gives a process
+(`client`, `session_id`, `started`). A failure at start, or `process:fail(msg)`, follows the failure policy: strict
+(the MCP bridge) writes `duet bridge: <msg>` to stderr and exits 1 (a connect that times out too); `fail_open` (a
+hook) logs it and exits 0 with no output. `process:run{ on_end?, flush? }` is the main loop, `vim.wait()` in rounds of
+`0x7fffffff` ms (`math.huge` does not fit every build's int), until `process:shutdown(code, why)` (the first wins;
+`process:finished()`); then `on_end`, the `flush` pipe shut down (1 s at most), the client closed, and the exit with
+`cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` a bridge
+requires only `duet.log`, which loads `duet.config` for the level when `$DUET_LOG_LEVEL` is unset (no `setup()` runs
+there, so that is the default level). `call.submit(process, tool, args, { label?, on_settle })` submits a broker
+request and polls it on its own (25 ms, doubling to 200 ms, each poll through `when_idle`) until it settles once with
+`on_settle(result?, err?)` (`"cancelled: <reason>"` for a request the editor cancelled); it fails with `nil, err,
+kind` (`"transport"`, or the broker's kind, `"unknown"` for no such tool). A poll that times out keeps its request,
+and the call is polled again once `client:responding()` (no poll is sent before), so a blocked editor (a prompt, a
+`:!` command) does not end a waiting call; a poll that fails otherwise withdraws the request (`notify("cancel")`).
+`call:cancel(reason?)` withdraws it for the caller with `notify`, without a settle; `call:fail(err)` settles it at
+once. `call.transport_error(client, err, kind)` words an RPC failure: `"duet: the editor is gone"` once it is,
+`"duet: the editor is not responding"` for a timeout, else `"duet: <err>"`.
+
+`mcp.lua` holds the stdio framing and the MCP glue: it reads stdin and writes stdout through luv pipes on fd 0/1
+(stdout: protocol lines only), handles each line on the main loop in order through `when_idle`, and keeps a `Call`
+per tool call by JSON-RPC id. A call whose submit (or a list, or a prompt) the editor does not answer in time gets
+the `isError` result `"duet: the editor is not responding"`; an unknown tool is a JSON-RPC INVALID_PARAMS error. The
+agent's cancel is `call:cancel`. stdin closed: exit 0 (the broker cancels its requests once the channel closes).
+Parent gone: each call in flight gets the `isError` result `"duet: the editor is gone"`, then exit 1.
 
 **Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`): made by a factory from `{ win,
 on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and
