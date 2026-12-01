@@ -431,7 +431,9 @@ end
 ---underlined once the row changes. A missing file is looked up again after a second.
 ---@param buf integer
 ---@param opts? { now?: number } `now`: the time of the pass in milliseconds, which the
----  lookups are dated with and their age measured against (default `vim.uv.hrtime() / 1e6`)
+---  lookups are dated with and their age measured against (default `vim.uv.hrtime() / 1e6`).
+---  The buffer's automatic passes use that default clock, so passes that give `now` on a
+---  buffer also highlighted automatically must take it from the same clock.
 function M.highlight(buf, opts)
   -- A pass scheduled before an unload can run after it.
   if not vim.api.nvim_buf_is_loaded(buf) then

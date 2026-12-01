@@ -436,8 +436,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     `core.autocrlf` off) in a new temp dir or `opts.root` (e2e tests: `{ root = child.project }`) and runs its steps
     (`{ files = { [rel] = content | false }, message? }`: written, or deleted with `false`, then committed when
     `message` is set). `h.write_file(root, rel, content)` writes a string as is or a list of lines as `writefile()`
-    does, `h.git(root, ...)` runs git (signing off) and `h.commit(root, message)` commits everything. Tests do not
-    define their own git, commit or write helpers.
+    does, `h.git(root, ...)` runs git (signing off) and `h.commit(root, message)` commits everything. Tests use these
+    rather than copies of their own.
   - Read a module's state through its public queries (e.g. `duet.watch`'s `is_active()`, `watched_dirs()`,
     `pending_dirs()`), not through `_`-prefixed test hooks; a value a test must control is an option (e.g.
     `links.highlight(buf, { now = t })`).
