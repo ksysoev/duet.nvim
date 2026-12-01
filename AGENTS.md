@@ -263,9 +263,8 @@ gives a client or `nil, err`; `client:call(fn, ...)` runs `require("duet.broker"
 `rpcnotify` back (connect learns its channel id the same way, through `nvim_set_client_info`), waited for with
 `vim.wait()`; the parent skips a call past its deadline (an hrtime: bridge and editor on one machine), does not answer
 one that ends past it (and cancels a `submit`'s request), and a late answer is dropped (a `submit`'s withdraws its
-request). After a timeout the client pings the editor (again from `client:responding()` when no ping is out); until it
-answers (`client:responding()`), a call waits
-200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
+request). After a timeout the client pings the editor; until it answers (`client:responding()`, which pings again
+when no ping is out), a call waits 200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
 so work that must keep its order or not nest goes through `client:when_idle(fn)`; `client:notify(fn, ...)` does
 not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
 `client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the

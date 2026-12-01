@@ -221,7 +221,7 @@ poll = function(call)
   if not current(call) then
     return -- cancelled, answered since (the editor went away), or the bridge is ending
   end
-  if not client:responding() and not client:closed() then
+  if not client:closed() and not client:responding() then
     schedule_poll(call)
     return
   end
