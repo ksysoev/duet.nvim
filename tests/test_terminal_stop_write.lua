@@ -23,13 +23,13 @@ local function fail(msg)
 end
 h.fake_agent({
   script = [[stty raw -echo; printf 'READY\r\n'; exec cat > /dev/null]],
-  is_ready = function(_, lines)
+  read_screen = function(_, lines)
     for _, line in ipairs(lines) do
       if line:find("READY", 1, true) then
-        return true
+        return { ready = true }
       end
     end
-    return false
+    return { ready = false }
   end,
 })
 require("duet").setup({ agent = "fake", send = { submit_delay_ms = 20 } })

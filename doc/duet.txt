@@ -949,7 +949,9 @@ require("duet.agents").list()                           *duet.agents.list()*
 
 require("duet.agents").register({adapter})          *duet.agents.register()*
     Add an adapter, or replace one with the same name. See
-    |duet-agents-adapter|.
+    |duet-agents-adapter|. Throws on a malformed adapter, and on one with
+    `is_ready` or `read_input`: these methods are gone, define
+    `read_screen` instead.
 
 ==============================================================================
 8. AGENTS                                                        *duet-agents*
@@ -1019,22 +1021,11 @@ Fields:
                   the next send waits until <Enter> has been taken in (the
                   box changed and no longer shows the text), so two sends
                   can't merge into one message (see |duet-send|). Without
-                  `read_screen` (or `is_ready`), duet sends text as soon as
-                  the agent runs and can't tell when it is asking
-                  something, so define it for any agent with a TUI.
-- `is_ready`      (optional, deprecated: use `read_screen`)
-                  `fun(self, lines): boolean`: whether the agent accepts
-                  input, given the same lines. Still works; ignored when
-                  the adapter has `read_screen`. An adapter built on
-                  another one (e.g. `vim.tbl_extend()` over the Claude
-                  adapter) inherits its `read_screen`, which then wins
-                  over its own `is_ready` and `read_input`: override
-                  `read_screen` instead.
-- `read_input`    (optional, deprecated: use `read_screen`)
-                  `fun(self, lines): string|nil`: the agent's input box as
-                  shown, as `input` above, or `nil` if no input box is on
-                  screen. Still works; ignored when the adapter has
-                  `read_screen`.
+                  `read_screen`, duet sends text as soon as the agent runs
+                  and can't tell when it is asking something, so define it
+                  for any agent with a TUI. It replaces the methods
+                  `is_ready` and `read_input`, which are gone:
+                  |duet.agents.register()| rejects an adapter with either.
 - `format_ref`    (optional) `fun(self, path, range?): string`: how to
                   refer to a file in a prompt (|duet-context|). `path` is
                   relative to the project; `range` is `{ first, last }`
@@ -1338,13 +1329,10 @@ require("duet.terminal").ensure([{agent}] [, {opts}]) *duet.terminal.ensure()*
                                                           *duet-session-read*
 session:read()
     Read the agent's terminal screen once and ask its adapter what it shows
-    (`read_screen`, or the deprecated `is_ready` and `read_input`, see
-    |duet-agents-adapter|). Returns the state, `{ ready, input?, reason? }`,
-    or `nil` and an error message if the agent is gone or the adapter
-    failed. An adapter without any of them is ready whenever the agent runs.
-    When a deprecated `read_input` fails, the state has `input_err`, the
-    error message, and no `input`: `input` is `nil` then not because no box
-    is on screen.
+    (`read_screen`, see |duet-agents-adapter|). Returns the state,
+    `{ ready, input?, reason? }`, or `nil` and an error message if the
+    agent is gone or the adapter failed. An adapter without `read_screen`
+    is ready whenever the agent runs.
 
                                                      *duet-session-when_ready*
 session:when_ready({timeout_ms}, {cb} [, {opts}])
@@ -1362,8 +1350,8 @@ session:when_ready({timeout_ms}, {cb} [, {opts}])
 session:input()
     What the agent's input box holds now, as |duet-session-read| tells, or
     `nil` if no input box is on screen or the adapter can't read it (it has
-    neither `read_screen` nor `read_input`). Returns `nil` and an error
-    message if the agent is gone or the adapter failed.
+    no `read_screen`). Returns `nil` and an error message if the agent is
+    gone or the adapter failed.
 
                                                            *duet-session-poll*
 session:poll({timeout_ms}, {check}, {cb} [, {opts}])

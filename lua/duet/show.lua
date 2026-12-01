@@ -585,34 +585,6 @@ local function place(buf, title)
   return result, focus
 end
 
----Go back to window `prev`, in `mode` (mode() when the call came), unless it is gone or in
----another tab. Terminal mode is entered again in a terminal. (As tools/open_file.lua does.)
----@param prev integer
----@param mode string
-local function restore_focus(prev, mode)
-  if
-    not vim.api.nvim_win_is_valid(prev) or vim.api.nvim_win_get_tabpage(prev) ~= vim.api.nvim_get_current_tabpage()
-  then
-    return
-  end
-  if vim.api.nvim_get_current_win() ~= prev then
-    local ok, err = pcall(vim.api.nvim_set_current_win, prev)
-    if not ok then
-      require("duet.log").warn("show: cannot go back to window %d: %s", prev, err)
-      return
-    end
-  end
-  local buf = vim.api.nvim_win_get_buf(prev)
-  if vim.bo[buf].buftype ~= "terminal" then
-    return
-  end
-  if mode:sub(1, 1) == "t" and vim.api.nvim_get_mode().mode ~= "t" then
-    vim.cmd.startinsert()
-  elseif mode == "nt" then
-    vim.cmd.stopinsert()
-  end
-end
-
 ---Let go of the content buffer of `old`, an entry that left the history or whose title
 ---has another buffer now (not `keep`): wiped when no window shows it, else once hidden. A
 ---file's buffer is the user's and stays.
@@ -666,7 +638,7 @@ local function display(buf, entry, focus, top)
     if vim.api.nvim_win_is_valid(prev) then
       pcall(vim.api.nvim_set_current_tabpage, vim.api.nvim_win_get_tabpage(prev))
     end
-    restore_focus(prev, mode)
+    require("duet.util").restore_focus(prev, mode, "show")
     return nil, took --[[@as string]]
   end
   vim.wo[win][0].wrap = true
@@ -688,7 +660,7 @@ local function display(buf, entry, focus, top)
       vim.cmd.stopinsert()
     end
   else
-    restore_focus(prev, mode)
+    require("duet.util").restore_focus(prev, mode, "show")
   end
   entry.buf = buf
   remember(entry)

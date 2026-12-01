@@ -107,6 +107,37 @@ function M.relpath(path, root)
   return abs:sub(#prefix + 1), true
 end
 
+---Go back to window `prev`, in `mode` (mode() before the focus moved), unless it is gone or
+---in another tab: what a tool that moved the focus does to give it back. Terminal mode is
+---entered again in a terminal, and left again when the user had left it (`nt`).
+---@param prev integer
+---@param mode string
+---@param tag string what gives the focus back, for the log (e.g. "show")
+function M.restore_focus(prev, mode, tag)
+  if
+    not vim.api.nvim_win_is_valid(prev) or vim.api.nvim_win_get_tabpage(prev) ~= vim.api.nvim_get_current_tabpage()
+  then
+    return
+  end
+  if vim.api.nvim_get_current_win() ~= prev then
+    local ok, err = pcall(vim.api.nvim_set_current_win, prev)
+    if not ok then
+      require("duet.log").warn("%s: cannot go back to window %d: %s", tag, prev, err)
+      return
+    end
+  end
+  local buf = vim.api.nvim_win_get_buf(prev)
+  if vim.bo[buf].buftype ~= "terminal" then
+    return
+  end
+  if mode:sub(1, 1) == "t" and vim.api.nvim_get_mode().mode ~= "t" then
+    vim.cmd.startinsert()
+  elseif mode == "nt" then
+    -- Entering the terminal again starts Terminal mode (`auto_insert`); the user had left it.
+    vim.cmd.stopinsert()
+  end
+end
+
 ---Whether `win` is a floating window.
 ---@param win integer
 ---@return boolean

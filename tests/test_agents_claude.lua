@@ -593,36 +593,26 @@ for _, case in ipairs(parse_cases) do
   end
 end
 
--- Every capture: read_screen gives the input it shows, or why it is not ready. The
--- deprecated is_ready and read_input agree with it.
+-- Every capture: read_screen gives the input it shows, or why it is not ready.
 T["read_screen()"] = MiniTest.new_set()
-T["is_ready()"] = MiniTest.new_set()
-T["read_input()"] = MiniTest.new_set()
 
 for _, capture in ipairs(captures.all("claude")) do
   T["read_screen()"][capture.name] = function()
     local want = capture.ready and { ready = true, input = capture.input } or { ready = false, reason = capture.reason }
     eq(claude():read_screen(capture.lines), want)
   end
-  T["is_ready()"][capture.name] = function()
-    eq(claude():is_ready(capture.lines), capture.ready)
-  end
-  T["read_input()"][capture.name] = function()
-    local got = claude():read_input(capture.lines)
-    eq(got == nil and vim.NIL or got, capture.ready and capture.input or vim.NIL)
-  end
 end
 
 -- With 'ambiwidth' "double", "─" and "↑" take two columns each: rules are compared by
 -- their length in characters, not their display width.
-T["is_ready()"]["a scrolled input with 'ambiwidth' double"] = function()
+T["read_screen()"]["a scrolled input with 'ambiwidth' double"] = function()
   local capture = captures.get("claude", "a-scrolled-input-captured-the-top-rule-labelled")
   local saved = vim.o.ambiwidth
   vim.o.ambiwidth = "double"
-  local ok, ready = pcall(claude().is_ready, claude(), capture.lines)
+  local ok, state = pcall(claude().read_screen, claude(), capture.lines)
   vim.o.ambiwidth = saved
   eq(ok, true)
-  eq(ready, true)
+  eq(state.ready, true)
 end
 
 -- The same with a name in the top rule: Claude Code counts an ambiguous-width character
@@ -634,14 +624,14 @@ for _, slug in ipairs({
   "real-2.1.332-name-label-truncated-scrolled",
   "a-name-of-ambiguous-width-characters",
 }) do
-  T["is_ready()"][slug .. " with 'ambiwidth' double"] = function()
+  T["read_screen()"][slug .. " with 'ambiwidth' double"] = function()
     local capture = captures.get("claude", slug)
     local saved = vim.o.ambiwidth
     vim.o.ambiwidth = "double"
-    local ok, ready = pcall(claude().is_ready, claude(), capture.lines)
+    local ok, state = pcall(claude().read_screen, claude(), capture.lines)
     vim.o.ambiwidth = saved
     eq(ok, true)
-    eq(ready, true)
+    eq(state.ready, true)
   end
 end
 

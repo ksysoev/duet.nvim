@@ -163,29 +163,27 @@ end
 ---@param read_err? string
 ---@return string|nil
 function Delivery:box_of(state, read_err)
-  local input_err = state and state.input_err or read_err
   if not self.reading then
     return nil
-  elseif input_err then
+  elseif read_err then
     self.reading = false
     -- A session that is gone is reported by the next step.
     if self.session:is_running() then
-      require("duet.log").warn("session %s: %s: not waiting for the input box", self.session.id, input_err)
+      require("duet.log").warn("session %s: %s: not waiting for the input box", self.session.id, read_err)
     end
     return nil
   end
   return state and state.input
 end
 
----The input box now, as Session:input reads it: with a deprecated `read_input`, only it
----runs, so a failing `is_ready` doesn't stop the waits on the box.
+---The input box now, as Session:input reads it.
 ---@return string|nil
 function Delivery:input()
   if not self.reading then
     return nil
   end
-  local box, input_err = self.session:input()
-  return self:box_of({ ready = true, input = box }, input_err)
+  local box, read_err = self.session:input()
+  return self:box_of({ ready = true, input = box }, read_err)
 end
 
 ---Step: fail with `err`.
@@ -274,11 +272,10 @@ function Delivery:prepare(ready_state)
   self.probe = send.probe(self.item.text)
   -- The read that found the agent ready shows the box as it is now: no need to read again.
   self.before = self:box_of(ready_state)
-  -- A `read_screen` adapter that gives no box on the screen that found the agent ready
-  -- doesn't read the box: don't wait for it. A deprecated `read_input` that finds no box
-  -- keeps the waits on, as it always did. Later reads without a box count as not changed
-  -- yet (a redraw can leave the box off screen for a moment).
-  if self.reading and self.before == nil and session.agent.read_screen then
+  -- An adapter that gives no box on the screen that found the agent ready doesn't read
+  -- the box: don't wait for it. Later reads without a box count as not changed yet (a
+  -- redraw can leave the box off screen for a moment).
+  if self.reading and self.before == nil then
     self.reading = false
     require("duet.log").debug("session %s: no input box on the ready screen: not waiting for it", session.id)
   end
@@ -364,9 +361,7 @@ function Delivery:enter(timed_out)
       -- The paste is in the input box only if the last read showed it there: a dialog can
       -- hide the box, or take the paste in itself.
       local box = require("duet.send.box")
-      local pasted = self.reading
-        and not self.last.input_err
-        and box.paste_shown(self.last.input, self.before, self.probe)
+      local pasted = self.reading and box.paste_shown(self.last.input, self.before, self.probe)
       self:finish(
         ("send: %s is asking something: the text was pasted but not submitted"):format(session.agent.name),
         pasted and { pasted = true } or nil
