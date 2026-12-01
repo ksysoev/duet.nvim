@@ -8,6 +8,7 @@
 
 local format = require("duet.review.format")
 local log = require("duet.log")
+local utf8 = require("duet.utf8")
 
 local M = {}
 
@@ -114,11 +115,12 @@ local function check(a)
 end
 
 ---The text as the revdiff format keeps it: line ends "\n", no "\r" before them, no
----trailing newlines (parse() would drop one of the last record's).
+---trailing newlines (parse() would drop one of the last record's), and valid UTF-8 (each invalid
+---sequence becomes U+FFFD), so the saved JSON is valid.
 ---@param text string
 ---@return string
 local function normalize(text)
-  return (text:gsub("\r\n", "\n"):gsub("\r$", ""):gsub("\n+$", ""))
+  return (utf8.repair(text):gsub("\r\n", "\n"):gsub("\r$", ""):gsub("\n+$", ""))
 end
 
 ---Whether two annotations are on the same place (revdiff's file, line and type).
@@ -304,12 +306,14 @@ function Store:path()
   return self.file
 end
 
----Write the store now. An empty store is written too, so its next id is kept.
+---Write the store now. An empty store is written too, so its next id is kept. The JSON is valid
+---UTF-8: add() refuses a file name that is not, and a string loaded from an older file that is
+---not is repaired (U+FFFD).
 ---@private
 ---@return boolean|nil ok
 ---@return string|nil err
 function Store:write()
-  local content = vim.json.encode({
+  local content = utf8.encode({
     version = VERSION,
     key = self.key,
     next_id = self.next_id,
@@ -409,6 +413,11 @@ function Store:add(input)
   local err = check(input)
   if err then
     return nil, err
+  end
+  -- A path must stay byte-exact to name its file, so it is refused rather than repaired.
+  if not utf8.is_valid(input.file) then
+    return nil,
+      ("store: file name '%s' is not valid UTF-8, which the saved review must be"):format(utf8.repair(input.file))
   end
   local text = normalize(input.text)
   for _, a in ipairs(self.items) do

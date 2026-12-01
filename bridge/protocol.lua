@@ -2,7 +2,8 @@
 --
 -- Pure: it decodes a line, dispatches the message to a tool or prompt provider and builds the response.
 -- It reads no stdin, writes no stdout and does not talk to the parent editor (bridge/mcp.lua does,
--- #12), so it runs in any Neovim, `nvim -l` included, and needs only `vim.json`.
+-- #12), so it runs in any Neovim, `nvim -l` included, and needs only `vim.json` and the plugin's
+-- lua/duet/utf8.lua, which it loads with dofile() (no module is registered).
 --
 --   local protocol = dofile(".../bridge/protocol.lua")
 --   local server = protocol.Server.new({ name = "duet", version = "0.1.0", tools = tools })
@@ -11,6 +12,10 @@
 -- The response to a request comes back once. Most come back before `handle` returns; a `tools/call`
 -- comes back through the callback whenever the provider calls `done`, before or after that.
 -- Spec: https://modelcontextprotocol.io/specification/2025-11-25
+
+-- <plugin>/lua/duet/utf8.lua, found from this file's path (<plugin>/bridge/protocol.lua) with string
+-- operations only, so loading it adds no module.
+local utf8 = dofile(debug.getinfo(1, "S").source:sub(2):gsub("[^/]*$", "") .. "../lua/duet/utf8.lua")
 
 local M = {}
 
@@ -416,103 +421,15 @@ function Server:handle(msg, respond)
   return response
 end
 
-local REPLACEMENT = "\239\191\189" -- U+FFFD
-
----The length of the UTF-8 sequence that `byte` starts, and the range its second byte must be in
----(RFC 3629: no overlong forms, no surrogates, nothing above U+10FFFF); nil for a byte that
----starts none.
----@param byte integer
----@return integer|nil len
----@return integer|nil lo
----@return integer|nil hi
-local function sequence(byte)
-  if byte >= 0xC2 and byte <= 0xDF then
-    return 2, 0x80, 0xBF
-  elseif byte == 0xE0 then
-    return 3, 0xA0, 0xBF
-  elseif byte == 0xED then
-    return 3, 0x80, 0x9F
-  elseif byte >= 0xE1 and byte <= 0xEF then
-    return 3, 0x80, 0xBF
-  elseif byte == 0xF0 then
-    return 4, 0x90, 0xBF
-  elseif byte >= 0xF1 and byte <= 0xF3 then
-    return 4, 0x80, 0xBF
-  elseif byte == 0xF4 then
-    return 4, 0x80, 0x8F
-  end
-  return nil
-end
-
----`s` as valid UTF-8: each invalid sequence (its longest start that could still begin a valid one,
----else one byte) becomes U+FFFD, as Unicode recommends. Text without a byte above 0x7F costs one
----search, and valid text is returned as it is.
----@param s string
----@return string
-function M.to_utf8(s)
-  local i = s:find("[\128-\255]")
-  if not i then
-    return s
-  end
-  local parts = {}
-  local copied = 1 -- the first byte not yet in `parts`
-  while i do
-    local len, lo, hi = sequence(s:byte(i))
-    local after = i + 1 -- the byte after the valid start of a sequence
-    if len then
-      local byte = s:byte(after)
-      if byte and byte >= lo and byte <= hi then
-        after = after + 1
-        while after < i + len do
-          byte = s:byte(after)
-          if not byte or byte < 0x80 or byte > 0xBF then
-            break
-          end
-          after = after + 1
-        end
-      end
-    end
-    if not len or after ~= i + len then
-      parts[#parts + 1] = s:sub(copied, i - 1)
-      parts[#parts + 1] = REPLACEMENT
-      copied = after
-    end
-    i = s:find("[\128-\255]", after)
-  end
-  if copied == 1 then
-    return s
-  end
-  parts[#parts + 1] = s:sub(copied)
-  return table.concat(parts)
-end
-
----A copy of `value` whose strings, keys included, are valid UTF-8 (`M.to_utf8`); tables keep their
----metatables, so an empty object still encodes as `{}`.
----@param value any
----@return any
-local function to_utf8_deep(value)
-  if type(value) == "string" then
-    return M.to_utf8(value)
-  elseif type(value) ~= "table" then
-    return value
-  end
-  local copy = {}
-  for k, v in pairs(value) do
-    copy[to_utf8_deep(k)] = to_utf8_deep(v)
-  end
-  -- debug.getmetatable: the real one, also behind a `__metatable` field.
-  return setmetatable(copy, debug.getmetatable(value))
-end
-
 ---Encodes a message as one line of JSON, newline included (`vim.json.encode` escapes the newlines in
 ---strings, so the line has no other). `vim.json.encode` passes invalid UTF-8 through, which is not
----JSON text, so every string is made valid first (`M.to_utf8`).
+---JSON text, so every string is made valid first (`duet.utf8`'s `encode`).
 ---@param msg table
 ---@return string|nil line
 ---@return string|nil err
 function M.encode(msg)
   local ok, text = pcall(function()
-    return vim.json.encode(to_utf8_deep(msg))
+    return utf8.encode(msg)
   end)
   if not ok then
     return nil, "protocol: cannot encode: " .. tostring(text)
