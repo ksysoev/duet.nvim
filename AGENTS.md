@@ -67,7 +67,8 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab; file logger
+  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab,
+                           --   restore_focus (back to a window and its mode after a tool moved the focus); file logger
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
@@ -110,6 +111,8 @@ lua/duet/
   broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
                            --   built-in tools and prompts at the bottom (duet_ping, open_file, get_context, show,
                            --   request_review; the prompt review)
+  tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
+                           --   type spec), session (the call's session and root, strict or with a fallback)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
   tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
   tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
