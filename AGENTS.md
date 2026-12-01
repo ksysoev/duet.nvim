@@ -102,7 +102,8 @@ lua/duet/
   open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept)
   watch.lua                -- auto checktime
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
-                           --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction
+                           --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction,
+                           --   the job's env (job_env: clear_env when the plan unsets a variable)
   broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
                            --   built-in tools and prompts at the bottom (duet_ping, open_file, get_context, show,
                            --   request_review; the prompt review)
@@ -178,7 +179,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 
 ---@class duet.LaunchPlan              -- returned by the adapter
 ---@field argv string[]
----@field env? table<string,string>   -- missing: none
+---@field env? table<string,string|vim.NIL>   -- over the editor's env; vim.NIL unsets one. missing: none
 ---@field files? { path: string, content: string }[]   -- duet.LaunchFile[], written by duet.launch (0600) before spawn
 ```
 
@@ -189,8 +190,12 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
-0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan. What a session offers comes from
-`launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
+0700) and adds `$NVIM` to `env`; the terminal only spawns the prepared plan. `jobstart()` passes `vim.NIL` on as
+"v:null", so a plan that unsets a variable the editor has is spawned with `clear_env` and the environment the job
+would inherit (`launch.job_env(env, vim.fn.environ())`: without `TERM`, `NVIM`, `COLUMNS` and the others Neovim sets
+or drops for a terminal job, and `COLORTERM=truecolor` with `'termguicolors'`). The Claude adapter unsets the variables an outer Claude Code session sets
+(`CLAUDECODE`, `CLAUDE_PID`, …: its `SESSION_ENV`) unless the user sets them in `agents.claude.env`. What a session
+offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
 env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `tool_timeout_ms`
 (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
@@ -541,9 +546,10 @@ found bugs that unit tests and reviews missed.
 
 - **Start**: `tmux new-session -d -s duet-e2e -x 200 -y 50 -c <repo> "nvim -n -u <init> --listen <sock>"`. Use `-n`
   and no file argument: the ATTENTION prompt for a swap file left by your own Neovim blocks remote calls. Inside a
-  Claude Code session, unset its `CLAUDECODE` and `CLAUDE_CODE_*` env vars before starting tmux: the inner `claude`
-  inherits them and labels its top rule with the outer session's name. For mouse
-  tests, `tmux set -t duet-e2e mouse on` (never `-g`). Open the agent with `nvim --server <sock> --remote-send
+  Claude Code session there is nothing to unset: the Claude adapter starts `claude` without the outer session's
+  variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, …; see its `SESSION_ENV`). A variable it does not know yet would
+  still reach the inner `claude`: if its input box's top rule shows the outer session's name, add the variable there.
+  For mouse tests, `tmux set -t duet-e2e mouse on` (never `-g`). Open the agent with `nvim --server <sock> --remote-send
   ':Duet<CR>'`.
 - **Drive it over `--listen`**: put Lua in script files and run them with `nvim --server <sock> --remote-expr
   "luaeval('dofile(\"<file>\")(_A)', '<arg>')"`. Inline Lua with quotes breaks the shell quoting, and `luaeval()` passes
