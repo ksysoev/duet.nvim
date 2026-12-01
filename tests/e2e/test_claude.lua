@@ -684,14 +684,17 @@ tabs["the agent redraws: its terminal a row smaller, then its size again"] = fun
   local size = terminal_size(child)
   local smaller = ("resized %dx%d"):format(size[1], size[2] - 1)
   local same = ("resized %dx%d"):format(size[1], size[2])
-  local function last_two()
+  -- After the close: the smaller size, then the same again (Neovim's own resize during
+  -- :tabclose may add one, on some systems, but never the smaller size).
+  local function redrawn()
     local events = resizes(child)
-    return vim.list_slice(events, #events - 1)
+    local at = vim.fn.index(events, smaller, seen)
+    return at >= 0 and vim.fn.index(events, same, at + 1) > at
   end
-  h.wait(function()
-    return #resizes(child) >= seen + 2 and vim.deep_equal(last_two(), { smaller, same })
-  end, e.TIMEOUT)
-  eq(last_two(), { smaller, same })
+  h.wait(redrawn, e.TIMEOUT)
+  if not redrawn() then
+    eq(vim.list_slice(resizes(child), seen + 1), { smaller, same })
+  end
   -- The repaint ends a moment after that, once the agent has had time to redraw.
   eq(child.lua("return _G.wait(function() return not require('duet.terminal').current():repainting() end)"), true)
   eq(e.notes(child), {})
@@ -713,6 +716,39 @@ tabs["a multi-line send in the turn the tab closes is submitted after the redraw
   eq(back > last_index(events, ("resized %dx%d"):format(size[1], size[2] - 1)), true)
   eq(back > 0 and back < last_index(events, "submit"), true)
   eq(errors(child), {})
+end
+
+---With the tabs `setup` (Ex commands, run before the agent opens, so its terminal starts at
+---its size), open the agent, go to the last tab, close it and send in the same turn: a close
+---that leaves the tabline shown neither marks the agent for a redraw nor resizes it.
+---@param child table
+---@param setup string
+local function close_keeps_tabline(child, setup)
+  e.cmd(child, setup)
+  e.cmd(child, "tabfirst")
+  e.open_claude(child)
+  e.cmd(child, "Duet send one")
+  eq(e.wait_for_prompts(child, 1), { "one" })
+  e.cmd(child, "tablast")
+  local earlier = resizes(child)
+  local marked = child.lua([[
+    vim.cmd("tabclose")
+    local marked = require("duet.terminal").current():repainting()
+    require("duet").send("line one\nline two")
+    return marked
+  ]])
+  eq(marked, false)
+  eq(e.wait_for_prompts(child, 2), { "one", "line one\nline two" })
+  eq(resizes(child), earlier)
+  eq(errors(child), {})
+end
+
+tabs["closing one of three tabs does not resize the agent"] = function()
+  close_keeps_tabline(tabs_child, "tabnew | tabnew")
+end
+
+tabs["closing a tab with showtabline=2 does not resize the agent"] = function()
+  close_keeps_tabline(tabs_child, "set showtabline=2 | tabnew")
 end
 
 tabs["a send without a tab change does not resize the agent"] = function()

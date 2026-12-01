@@ -1,6 +1,7 @@
 ---@brief Make an agent draw its whole screen again after a tab closes (#207).
---- While `:tabclose` runs, Neovim lays out the tab that remains with the tabline for a moment:
---- the terminal's window loses a row and gets it back in one turn. libvterm is resized at once
+--- When `:tabclose` leaves one tab with `showtabline=1`, the tabline goes away, and while it
+--- runs Neovim lays out the tab that remains with the tabline for a moment: the terminal's
+--- window loses a row and gets it back in one turn. libvterm is resized at once
 --- (an alt-screen TUI loses its top row and gets a blank one at the bottom), but the pty ends at
 --- the size it had, so the agent gets no SIGWINCH (or one that shows no change) and draws one
 --- row off until it redraws in full. Claude Code then draws a paste below its input box, and a
@@ -9,6 +10,7 @@
 --- The repair: a real change of the pty's size, one row less than the size Neovim gives the
 --- terminal, then (REPAINT_MS later) that size; each is a SIGWINCH the agent redraws for.
 --- Agent-agnostic: any alt-screen TUI redraws on a resize. A TabClosed autocmd (duet.terminal)
+--- that took the tabline away (see M.tabline_went_away; other closes leave the layout alone)
 --- marks the running sessions at once, so a send in the same turn waits (see
 --- duet.send.delivery), and a moment later (one poll interval, once Neovim has laid the windows
 --- out) each one that a window shows repaints. A hidden terminal keeps its size, and is left
@@ -50,6 +52,16 @@ function M.window_size(buf)
     return nil
   end
   return columns, rows
+end
+
+---Whether the tab close just made took the tabline away, the only close during which Neovim
+---lays the remaining tab out with the tabline for a moment (pure): `showtabline=1` and one tab
+---left. With more tabs left the tabline stays; with 2 it always shows, with 0 never.
+---@param showtabline integer the 'showtabline' option
+---@param tabs integer how many tabs are left
+---@return boolean
+function M.tabline_went_away(showtabline, tabs)
+  return showtabline == 1 and tabs == 1
 end
 
 ---The rows of the first resize: one less, or one more for a terminal a row high (pure).
@@ -165,11 +177,15 @@ run = function(session)
   end)
 end
 
----A tab closed: mark the running sessions of `sessions` now, so a send in this turn waits,
----and repaint each once Neovim has laid the windows out (see start()). A session
----whose repaint is under way runs it again when it ends.
+---A tab closed: if that took the tabline away (see M.tabline_went_away), mark the running
+---sessions of `sessions` now, so a send in this turn waits, and repaint each once Neovim has
+---laid the windows out (see start()). A session whose repaint is under way runs it again when
+---it ends.
 ---@param sessions duet.Session[]
 function M.tab_closed(sessions)
+  if not M.tabline_went_away(vim.o.showtabline, vim.fn.tabpagenr("$")) then
+    return
+  end
   local marked = {}
   for _, session in ipairs(sessions) do
     if session:is_running() then

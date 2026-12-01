@@ -14,6 +14,37 @@ T["shrunk_rows"]["one row less, or more for a terminal a row high"] = function(r
   eq(repaint.shrunk_rows(rows), want)
 end
 
+T["tabline_went_away"] = MiniTest.new_set({
+  parametrize = {
+    { "showtabline=1, one tab left: the tabline went away", 1, 1, true },
+    { "showtabline=1, two tabs left: it stays", 1, 2, false },
+    { "showtabline=2, one tab left: it always shows", 2, 1, false },
+    { "showtabline=0, one tab left: it never shows", 0, 1, false },
+  },
+})
+
+T["tabline_went_away"]["only when a close leaves one tab with showtabline=1"] = function(_, showtabline, tabs, want)
+  eq(repaint.tabline_went_away(showtabline, tabs), want)
+end
+
+---Whether `list`, from index `from` on, has `a` and, later, `b`.
+---@param list string[]
+---@param from integer
+---@param a string
+---@param b string
+---@return boolean
+local function follows(list, from, a, b)
+  local seen_a = false
+  for i = from, #list do
+    if list[i] == a then
+      seen_a = true
+    elseif seen_a and list[i] == b then
+      return true
+    end
+  end
+  return false
+end
+
 -- With a session in a child ----------------------------------------------------------
 
 local child = h.new_child()
@@ -36,6 +67,13 @@ local function start()
       local cols, rows = require("duet.terminal.repaint").window_size(s.buf)
       return ("size %d %d"):format(rows + (rows_delta or 0), cols)
     end
+    -- Every jobresize() call, as { columns, rows }.
+    _G.resizes = {}
+    local jobresize = vim.fn.jobresize
+    vim.fn.jobresize = function(job, columns, rows)
+      table.insert(_G.resizes, { columns, rows })
+      return jobresize(job, columns, rows)
+    end
     _G.sizes = function()
       local seen = {}
       for line in h.terminal_text(s.buf):gmatch("size %d+ %d+") do
@@ -52,6 +90,7 @@ local S = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop 
 T["with a session"] = S
 
 S["a closed tab marks the session at once, then resizes the pty a row smaller and back"] = function()
+  local before = #child.lua("return sizes()")
   local marked = child.lua([[
     vim.cmd("tabnew")
     vim.cmd("tabclose")
@@ -59,10 +98,10 @@ S["a closed tab marks the session at once, then resizes the pty a row smaller an
   ]])
   eq(marked, true)
   eq(child.lua("return _G.wait(function() return not s:repainting() end)"), true)
-  -- The agent saw the smaller size, then its own (Neovim's resize during :tabclose may add
-  -- one of its own before them, on some systems).
-  local sizes, want = unpack(child.lua("return { sizes(), { stty(-1), stty() } }"))
-  eq(vim.list_slice(sizes, #sizes - 1), want)
+  -- After the close, the agent saw the smaller size, then its own (Neovim's own resize during
+  -- :tabclose may add one, on some systems, but never the smaller size).
+  local sizes, small, same = unpack(child.lua("return { sizes(), stty(-1), stty() }"))
+  eq(follows(sizes, before + 1, small, same), true)
   local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(s.buf) }"))
   eq(child.lua("return { require('duet.terminal.screen').pty_size(s) }"), { cols, rows })
 end
@@ -87,6 +126,34 @@ S["the size Neovim gives the terminal leaves out a window's number column"] = fu
   eq(after, { before[1] - child.lua("return vim.fn.getwininfo(s:window())[1].textoff"), before[2] })
 end
 
+---Close a tab with `setup` run first (Ex commands), and tell whether that marked the session
+---and what duet resized.
+---@param setup string
+---@return { marked: boolean, resizes: integer[][] }
+local function close_tab(setup)
+  return child.lua(
+    [[
+    vim.cmd(...)
+    vim.cmd("tabclose")
+    local marked = s:repainting()
+    -- A send waits for nothing: it is pasted in this turn.
+    require("duet").send("hello")
+    _G.wait(function() return h.terminal_text(s.buf):find("hello", 1, true) ~= nil end)
+    return { marked = marked, resizes = _G.resizes }
+  ]],
+    { setup }
+  )
+end
+
+S["closing one of three tabs leaves the tabline: no repaint"] = function()
+  eq(close_tab("tabnew | tabnew"), { marked = false, resizes = {} })
+  eq(child.lua("return sizes()"), {})
+end
+
+S["closing a tab with showtabline=2 leaves the tabline: no repaint"] = function()
+  eq(close_tab("set showtabline=2 | tabnew"), { marked = false, resizes = {} })
+end
+
 S["a hidden terminal is not repainted"] = function()
   local marked = child.lua([[
     s:hide()
@@ -100,17 +167,22 @@ S["a hidden terminal is not repainted"] = function()
 end
 
 S["a session stopped while it repaints ends the repaint"] = function()
-  child.lua([[
+  local shrunk = child.lua([[
+    local cols, rows = require("duet.terminal.repaint").window_size(s.buf)
     vim.cmd("tabnew")
     vim.cmd("tabclose")
-    -- On the next turn, the pty is a row smaller: stop the session then.
-    vim.schedule(function()
-      _G.phase_seen = s:repainting()
-      s:stop()
+    -- Stop it once duet has made the pty a row smaller, before it gives the size back.
+    local shrunk = _G.wait(function()
+      return #_G.resizes == 1
     end)
+    s:stop()
+    return { shrunk, _G.resizes[1], { cols, rows - 1 } }
   ]])
-  eq(child.lua("return _G.wait(function() return _G.phase_seen ~= nil and not s:repainting() end)"), true)
-  eq(child.lua("return _G.phase_seen"), true)
+  eq(shrunk[1], true)
+  eq(shrunk[2], shrunk[3])
+  eq(child.lua("return _G.wait(function() return not s:repainting() end)"), true)
+  -- Its polls ended with the session: the size is never given back.
+  eq(child.lua("return #_G.resizes"), 1)
 end
 
 S["a send in the turn the tab closes waits for the repaint"] = function()
