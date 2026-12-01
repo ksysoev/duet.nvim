@@ -110,9 +110,10 @@ lua/duet/
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction,
                            --   the job's env (job_env: clear_env when the plan unsets a variable)
-  broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
-                           --   built-in tools and prompts at the bottom (duet_ping, open_file, get_context, show,
-                           --   request_review; the prompt review)
+  broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23); tool
+                           --   timeouts (fail or cancel); registers the built-in specs on the registry's first use
+  broker/builtin.lua       -- the built-in tool and prompt specs (duet_ping, open_file, get_context, show,
+                           --   request_review; the prompt review), handlers that require their module when they run
   tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
                            --   type spec), session (the call's session and root, strict or with a fallback)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
@@ -237,7 +238,7 @@ terminal makes Neovim spin forever inside a nested event loop such as `vim.wait(
 does not read stays pending (see `settle_writes()`).
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
-handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
+on_timeout?, handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
 spec; names follow MCP's tool-name rule (1 to 128 of `A-Za-z0-9_.-`) for tools and prompts alike. `list_tools()` and
 `list_prompts()` give the shapes `bridge/protocol.lua`'s providers list, and `get_prompt(name, args)` runs a prompt at
 once. `submit` and `get_prompt` fail with `nil, err, kind`: kind `"unknown"` (no such tool or prompt),
@@ -251,8 +252,14 @@ throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"
 request, then raises. A second resolve, reject or cancel is ignored with a log warning. The bridge calls
 `submit(session_id, tool, args, { chan })` (an integer id at once), `poll(id)` (`{ state, result? }`: `pending`,
 `done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
-`cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll`) makes
-a request an error `"<tool>: timed out after N ms"` (`on_cancel("timeout")`), kept until polled. `chan` is the
+`cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll` from `submit`, before the handler runs; an
+integer, or a function of the call's arguments that gives one or nil, called at `submit`: one that throws or gives
+another value fails the call before the handler runs) ends a request still pending, kept until polled, as
+`on_timeout` says: `"fail"` (default) makes it an error `"<tool>: timed out after N ms"`, `"cancel"` cancels it with
+the reason `"timeout"` (a tool that carries on without the agent, as `request_review` does); `on_cancel("timeout")`
+runs either way. The built-in specs live in `broker/builtin.lua` (specs only; it registers nothing), which the broker requires and registers
+the first time any registry function runs, so a user's registration of the same name, earlier or later, replaces
+the built-in one. `chan` is the
 bridge's RPC channel, a positive integer (Lua in the editor cannot see which channel called it, so the bridge
 learns its own when it connects: see Bridge): while requests have one, a watch on `util.poll` checks the channels every second and
 `cancel_channel(chan, "bridge gone")` the closed ones; a check that fails is logged and the watch goes on. A request
@@ -367,7 +374,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **Registries and lazy loading.** Nothing under `duet.*` loads at startup, so never rely on a module registering
   itself when it loads. Built-in subcommands go in the built-in section at the bottom of `commands.lua`, and health
   checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same
-  rule applies to the broker's tools, prompts and hooks. `register()` stays public for runtime and third-party use.
+  rule applies to the broker's tools, prompts and hooks, whose specs are in `broker/builtin.lua`, registered by the
+  broker (at its bottom) on the registry's first use. `register()` stays public for runtime and third-party use.
 - **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
   terminal and its session, `terminal.layout_of(win)` the layout of its window (only `duet.terminal` reads
   `b:duet_session`; only `duet.terminal.layout` reads `w:duet_layout` and the other `w:duet_*` variables, and
