@@ -1931,8 +1931,9 @@ A request is in one of these states:
   `pending`    the handler has not settled it yet.
   `done`       resolved; the result is the tool's text.
   `error`      rejected, failed or timed out; the result is the message.
-  `cancelled`  cancelled in the editor (`req:cancel()`); the result is the
-               reason.
+  `cancelled`  cancelled in the editor (`req:cancel()`), or timed out with
+               `on_timeout = "cancel"`; the result is the reason
+               (`"timeout"` for a timeout).
 A settled result, a cancelled one included, is given to |duet.broker.poll()|
 once, and the request is then forgotten. A request the bridge withdraws
 (|duet.broker.cancel()|) is forgotten at once. Requests submitted with a
@@ -1970,9 +1971,19 @@ require("duet.broker").register_tool({spec})
     - `title`        `string` (optional): a name to show.
     - `description`  `string` (optional): what the tool does, for the agent.
     - `input_schema` `table` (optional): JSON Schema of the arguments.
-    - `timeout_ms`   `integer` (optional): a request not settled by then
-                     fails with "<name>: timed out after N ms"; its
-                     `on_cancel` functions get `"timeout"`.
+    - `timeout_ms`   `integer` or `fun(args): integer|nil` (optional): a
+                     request not settled by then times out, as
+                     `on_timeout` says; its `on_cancel` functions get
+                     `"timeout"`. A function gets the call's arguments
+                     when it is submitted and returns the timeout, or nil
+                     for none; one that fails or returns something else
+                     fails the call before the handler runs.
+    - `on_timeout`   `"fail"` (default) or `"cancel"` (optional): what a
+                     timeout does. `"fail"` fails the request with
+                     "<name>: timed out after N ms"; `"cancel"` cancels it
+                     with the reason `"timeout"`, so the handler can carry
+                     on without the agent (|duet-tools-request_review|
+                     does).
     - `handler`      `fun(args: table, req)`: runs on the main loop, on the
                      turn after the call was submitted. Return the result
                      text, or `nil, err` to fail; or return nothing and

@@ -282,21 +282,11 @@ function M.call(args, req)
   pending[sid] = req.id
   -- The agent may ask again once it stops waiting; cancelled while the changes are read,
   -- nothing opens.
+  -- Past the agent's own timeout, the broker cancels the request with the reason "timeout"
+  -- (the tool's spec in duet.broker.builtin): the review stops waiting as after a cancel.
   req:on_cancel(function()
     release(req)
   end)
-  -- An agent that gives up on the call without cancelling it would block its later calls:
-  -- past the agent's own timeout, the review stops waiting as after a cancel.
-  local timeout_ms = require("duet.config").get().tool_timeout_ms
-  require("duet.util").poll(timeout_ms, function()
-    return not req:pending()
-  end, function(poll_err, timed_out)
-    if poll_err then
-      require("duet.log").error("request_review: request %d: its timeout failed: %s", req.id, poll_err)
-    elseif timed_out and req:pending() then
-      req:cancel("timeout")
-    end
-  end, { later = true, interval_ms = math.min(timeout_ms, 1000), name = "request_review timeout" })
   require("duet.review.source").resolve(spec, function(source, resolve_err)
     if not req:pending() then
       return

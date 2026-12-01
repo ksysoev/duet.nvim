@@ -436,6 +436,139 @@ T["timeout_ms"]["does not touch a request settled in time"] = function()
   eq(run("return broker.poll(_G.slow)"), { state = "error", result = "quick: timed out after 50 ms" })
 end
 
+-- How a request that its handler leaves pending ends, by the tool's timeout_ms and on_timeout
+-- (Lua code for the spec fields) and the call's arguments.
+local TIMEOUT_CASES = {
+  {
+    name = "fails by default",
+    spec = "{ timeout_ms = 50 }",
+    poll = { state = "error", result = "slow: timed out after 50 ms" },
+  },
+  {
+    name = "fails with on_timeout fail",
+    spec = "{ timeout_ms = 50, on_timeout = 'fail' }",
+    poll = { state = "error", result = "slow: timed out after 50 ms" },
+  },
+  {
+    name = "is cancelled with on_timeout cancel",
+    spec = "{ timeout_ms = 50, on_timeout = 'cancel' }",
+    poll = { state = "cancelled", result = "timeout" },
+  },
+  {
+    name = "a function of the arguments fails",
+    spec = "{ timeout_ms = function(args) return args.ms end }",
+    args = { ms = 40 },
+    poll = { state = "error", result = "slow: timed out after 40 ms" },
+  },
+  {
+    name = "a function of the arguments with on_timeout cancel",
+    spec = "{ timeout_ms = function(args) return args.ms * 2 end, on_timeout = 'cancel' }",
+    args = { ms = 20 },
+    poll = { state = "cancelled", result = "timeout" },
+  },
+}
+
+T["timeout_ms"]["ends a request as on_timeout says, from a number or a function"] = function()
+  for _, case in ipairs(TIMEOUT_CASES) do
+    local got = run(
+      [[
+        local spec, args = ...
+        _G.cancelled = {}
+        _G.tool('slow', nil, assert(loadstring('return ' .. spec))())
+        local id = broker.submit('s', 'slow', args)
+        _G.wait(function() return #_G.cancelled > 0 end)
+        -- Settled by the timeout: a late answer is ignored.
+        local late = _G.req:resolve('late')
+        return { cancelled = _G.cancelled, late = late, poll = broker.poll(id) }
+      ]],
+      { case.spec, case.args or vim.NIL }
+    )
+    eq({ case.name, got }, { case.name, { cancelled = { "timeout" }, late = false, poll = case.poll } })
+  end
+end
+
+T["timeout_ms"]["a function that gives nil sets no timeout"] = function()
+  run([[
+    local util = require("duet.util")
+    local poll = util.poll
+    _G.polls = {}
+    util.poll = function(timeout_ms, check, cb, opts)
+      table.insert(_G.polls, opts.name)
+      return poll(timeout_ms, check, cb, opts)
+    end
+    _G.tool('open', nil, { timeout_ms = function() return nil end, on_timeout = 'cancel' })
+    _G.id = broker.submit('s', 'open')
+  ]])
+  wait_for("#_G.ran > 0")
+  eq(run("return { _G.polls, broker.poll(_G.id) }"), { {}, { state = "pending" } })
+end
+
+T["timeout_ms"]["a function that fails or gives no timeout fails the call before the handler runs"] = function()
+  local cases = {
+    { "throws", "function() error('boom', 0) end", "bad: timeout_ms failed: boom" },
+    { "gives zero", "function() return 0 end", "bad: timeout_ms returned 0, not a positive integer" },
+    { "gives a fraction", "function() return 1.5 end", "bad: timeout_ms returned 1.5, not a positive integer" },
+    { "gives a string", "function() return '50' end", 'bad: timeout_ms returned "50", not a positive integer' },
+  }
+  for _, case in ipairs(cases) do
+    local got = run(
+      [[
+        _G.ran = {}
+        _G.tool('bad', nil, { timeout_ms = assert(loadstring('return ' .. ...))() })
+        local id = broker.submit('s', 'bad')
+        local polled = broker.poll(id)
+        -- The handler must not run on a later turn either.
+        _G.h.settle(50)
+        return { polled, _G.ran }
+      ]],
+      { case[2] }
+    )
+    eq({ case[1], got }, { case[1], { { state = "error", result = case[3] }, {} } })
+  end
+  eq(log_text():find("bad: timeout_ms failed: boom", 1, true) ~= nil, true)
+end
+
+T["timeout_ms"]["a request settled just before its timeout fires keeps its result"] = function()
+  for _, on_timeout in ipairs({ "fail", "cancel" }) do
+    local got = run(
+      [[
+        local on_timeout = ...
+        local util = require("duet.util")
+        local poll = util.poll
+        _G.cancelled = {}
+        -- The timeout's callback, to fire it by hand once the request has settled, as a timer
+        -- tick queued in the same turn would.
+        local fire
+        util.poll = function(timeout_ms, check, cb, opts)
+          fire = cb
+          return poll(timeout_ms, check, cb, opts)
+        end
+        _G.tool('edge', nil, { timeout_ms = 5000, on_timeout = on_timeout })
+        local id = broker.submit('s', 'edge')
+        util.poll = poll
+        _G.wait(function() return _G.req ~= nil and _G.req.tool == 'edge' and _G.req.id == id end)
+        _G.req:resolve('in time')
+        fire(nil, true)
+        return { broker.poll(id), _G.cancelled }
+      ]],
+      { on_timeout }
+    )
+    eq({ on_timeout, got }, { on_timeout, { { state = "done", result = "in time" }, {} } })
+  end
+end
+
+T["register_tool()"]["rejects an invalid on_timeout or timeout_ms type"] = function()
+  local cases = {
+    { "an unknown on_timeout", "{ name = 'x', handler = function() end, timeout_ms = 10, on_timeout = 'drop' }" },
+    { "an on_timeout that is not a string", "{ name = 'x', handler = function() end, on_timeout = true }" },
+    { "a timeout that is a string", "{ name = 'x', handler = function() end, timeout_ms = '10' }" },
+  }
+  for _, case in ipairs(cases) do
+    local ok = run(("return (pcall(broker.register_tool, %s))"):format(case[2]))
+    eq({ case[1], ok }, { case[1], false })
+  end
+end
+
 T["bridge channel"] = MiniTest.new_set()
 
 T["bridge channel"]["closed: its requests are cancelled and forgotten, others kept"] = function()
