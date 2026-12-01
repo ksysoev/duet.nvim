@@ -76,16 +76,26 @@ function M.rows(session)
     session.rows = rows
     return rows
   end
-  rows = 0
-  for _, win in ipairs(vim.fn.win_findbuf(session.buf)) do
+  rows = M.window_rows(session.buf)
+  if rows then
+    session.rows = rows
+  end
+  return session.rows or 0
+end
+
+---The height Neovim gives the terminal `buf` from its windows now: the tallest window showing
+---it, in any tab, its winbar left out, Neovim's autocmd window not counted. Nil if no window
+---shows it.
+---@param buf integer
+---@return integer|nil
+function M.window_rows(buf)
+  local rows = 0
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     if vim.fn.win_gettype(win) ~= "autocmd" then
       rows = math.max(rows, vim.fn.getwininfo(win)[1].height)
     end
   end
-  if rows > 0 then
-    session.rows = rows
-  end
-  return session.rows or 0
+  return rows > 0 and rows or nil
 end
 
 ---Drop the trailing blank lines of `lines`, in place. A TUI that renders inline leaves the

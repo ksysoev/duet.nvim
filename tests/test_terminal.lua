@@ -1949,6 +1949,58 @@ T["ready lines"]["a bump asked for during a bump runs after it"] = function()
   eq(child.lua_get("_G.resizes"), { 19, 20, 19, 20 })
 end
 
+T["ready lines"]["follow a resize of the window during a redraw bump"] = function()
+  tall_output({}, 20, "echo TOP")
+  eq(child.lua_get("wait(function() return not s.exec_pending end)"), true)
+  child.lua([[
+    _G.redraw = require("duet.terminal.redraw")
+    redraw.BUMP_MS = h.timeout(1000)
+    _G.resizes = {}
+    local jobresize = vim.fn.jobresize
+    vim.fn.jobresize = function(job, columns, rows)
+      table.insert(_G.resizes, rows)
+      return jobresize(job, columns, rows)
+    end
+    redraw.bump(s)
+  ]])
+  eq(child.lua_get("wait(function() return #_G.resizes == 1 end)"), true)
+  -- The user makes the window a row shorter: the size the bump gave the pty.
+  child.lua("vim.api.nvim_win_set_height(s:window(), 19)")
+  eq(child.lua_get("require('duet.terminal.screen').rows(s)"), 19)
+  -- A bump asked for now runs once this one ended, so its resizes mark that end.
+  child.lua("redraw.bump(s)")
+  eq(child.lua_get("wait(function() return #_G.resizes == 3 end, 3000)"), true)
+  -- The first bump left the pty at the window's size, and the second one bumped from there.
+  eq(child.lua_get("_G.resizes"), { 19, 18, 19 })
+  eq(child.lua_get("{ require('duet.terminal.screen').pty_size(s) }")[2], 19)
+  eq(child.lua_get("require('duet.terminal.screen').rows(s)"), 19)
+end
+
+T["ready lines"]["a bump asked for before a bump resized the pty adds none"] = function()
+  tall_output({}, 20, "echo TOP")
+  eq(child.lua_get("wait(function() return not s.exec_pending end)"), true)
+  child.lua([[
+    _G.redraw = require("duet.terminal.redraw")
+    _G.resizes, _G.deferred = {}, 0
+    local jobresize, defer_fn = vim.fn.jobresize, vim.defer_fn
+    vim.fn.jobresize = function(job, columns, rows)
+      table.insert(_G.resizes, rows)
+      return jobresize(job, columns, rows)
+    end
+    vim.defer_fn = function(fn, ms)
+      if debug.getinfo(2, "S").source:find("redraw.lua", 1, true) then
+        _G.deferred = _G.deferred + 1
+      end
+      return defer_fn(fn, ms)
+    end
+    redraw.bump(s)
+    redraw.bump(s)
+  ]])
+  eq(child.lua_get("wait(function() return #_G.resizes == 2 end)"), true)
+  -- The bump ended with its second resize: no other was scheduled after it.
+  eq(child.lua_get("{ _G.resizes, _G.deferred }"), { { 19, 20 }, 2 })
+end
+
 T["ready lines"]["leave no file descriptor open"] = function()
   child.o.lines = 120
   tall_output({})

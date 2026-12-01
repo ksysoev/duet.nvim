@@ -10,7 +10,13 @@
 --- The bump makes the agent draw again: its pty one row shorter, then back to its size a
 --- little later, two real size changes. Only the pty: the terminal's windows and screen keep
 --- their size, so nothing in duet.terminal.layout sees a resize, and duet.terminal.screen reads
---- the screen at its own height meanwhile (see M.screen_rows).
+--- the screen at its own height meanwhile (see M.screen_rows). A real resize of the terminal's
+--- windows during a bump leaves the pty to Neovim, which sizes it to them: the bump does not
+--- size it back.
+---
+--- duet bumps after any tab closes that leaves one tab with 'showtabline' 1, also when the
+--- closed tab was not the current one and nothing shifted: then the bump is an extra redraw,
+--- which does no harm.
 
 local M = {}
 
@@ -19,11 +25,13 @@ local M = {}
 -- undo its first resize before the agent reads its size.
 M.SETTLE_MS = 20
 -- How long the pty stays a row short: long enough for the agent to read that size, so it
--- sees two size changes, not two signals at an unchanged size (which Claude Code ignores).
-M.BUMP_MS = 50
+-- sees two size changes, not two signals at an unchanged size (which Claude Code ignores),
+-- also when it is busy. A frame it draws a row short meanwhile is drawn over after.
+M.BUMP_MS = 200
 
 ---@class duet.terminal.Bump
 ---@field rows? integer the pty's rows before the bump, once it has made the pty a row short
+---@field height? integer the windows' height then (screen.window_rows()), nil if none showed it
 ---@field again? boolean another bump was asked for during this one: run it after this one
 
 -- Sessions with a bump in progress.
@@ -45,14 +53,17 @@ end
 ---Resize `session`'s pty one row shorter, then back after M.BUMP_MS, so its agent draws its
 ---screen again; both after M.SETTLE_MS. Nothing for a session that does not run (then), whose
 ---process has not run exec yet, or whose pty size can't be read (e.g. on Windows). Asked for
----while a bump of the session is in progress, it runs once that one has ended: the screen may
----have shifted again since its first resize. The second resize is skipped when the pty is no
----longer at the size the first one set: Neovim resized it meanwhile, which the agent has seen.
+---while a bump of the session has made the pty a row short, it runs once that one has ended:
+---the screen may have shifted again since; asked for before then, the bump in progress covers
+---it. The second resize is skipped when the pty is no longer at the size the first one set, or
+---the terminal's windows changed height: Neovim resized the pty, or will, to the new size.
 ---@param session duet.Session
 function M.bump(session)
   local current = bumping[session]
   if current then
-    current.again = true
+    if current.rows then
+      current.again = true
+    end
     return
   end
   local bump = {} ---@type duet.terminal.Bump
@@ -75,6 +86,7 @@ function M.bump(session)
       return
     end
     bump.rows = rows
+    bump.height = screen.window_rows(session.buf)
     if not resize(job, columns, rows - 1) then
       done()
       return
@@ -83,7 +95,7 @@ function M.bump(session)
     vim.defer_fn(function()
       if running() then
         local now_columns, now_rows = screen.pty_size(session)
-        if now_columns == columns and now_rows == rows - 1 then
+        if now_columns == columns and now_rows == rows - 1 and screen.window_rows(session.buf) == bump.height then
           resize(job, columns, rows)
         end
       end
@@ -93,21 +105,27 @@ function M.bump(session)
 end
 
 ---The rows of `session`'s screen, given its pty's `pty_rows`: during a bump, while the pty is
----the row short the bump made it, the rows before the bump (the terminal's screen and its
----buffer keep them), else `pty_rows`.
+---the row short the bump made it and the terminal's windows keep their height, the rows before
+---the bump (the terminal's screen and its buffer keep them), else `pty_rows`.
 ---@param session duet.Session
 ---@param pty_rows integer
 ---@return integer
 function M.screen_rows(session, pty_rows)
   local bump = bumping[session]
-  if bump and bump.rows and pty_rows == bump.rows - 1 then
+  if
+    bump
+    and bump.rows
+    and pty_rows == bump.rows - 1
+    and require("duet.terminal.screen").window_rows(session.buf) == bump.height
+  then
     return bump.rows
   end
   return pty_rows
 end
 
----After a tab closed (TabClosed): when the tabline just went away ('showtabline' 1, one tab
----left), bump each session shown in the current tab (see the module's header for why).
+---After a tab closed (TabClosed): when one tab is left and 'showtabline' is 1 (the tabline
+---went away), bump each session shown in the current tab, whichever tab closed (see the
+---module's header for why).
 ---@param sessions duet.Session[]
 function M.tab_closed(sessions)
   if vim.o.showtabline ~= 1 or #vim.api.nvim_list_tabpages() ~= 1 then

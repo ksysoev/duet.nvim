@@ -384,6 +384,9 @@ tabs["the agent draws its screen again"] = function()
   local shorter = ("resized %dx%d"):format(was[1], was[2] - 1)
   local back = ("resized %dx%d"):format(was[1], was[2])
   local shorter_n, back_n = count(child, shorter), count(child, back)
+  -- The fake reads its size after a SIGWINCH: keep the pty short long enough for it, however
+  -- slow the runner.
+  child.lua("require('duet.terminal.redraw').BUMP_MS = h.timeout(1000)")
   e.normal_mode(child)
   e.cmd(child, "tabnew")
   e.cmd(child, "tabclose")

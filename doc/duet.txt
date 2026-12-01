@@ -1241,11 +1241,12 @@ Terminal buffers have the filetype `duet_terminal`, a name of the form
 `duet://<agent>/<id>`, and `b:duet_session` set to the session id. Only one
 duet terminal is shown per tab page: opening another hides the first.
 
-When closing a tab page removes the tabline ('showtabline' 1, one tab page
-left), Neovim shrinks the terminal by a line and grows it back without
-telling the agent, which can leave its screen shifted up a line and garbled.
-duet then makes the agent draw its screen again: it resizes the agent's
-terminal a line shorter and back, without changing the window.
+When closing the current tab page removes the tabline ('showtabline' 1,
+one tab page left), Neovim shrinks the terminal by a line and grows it back
+without telling the agent, which can leave its screen shifted up a line and
+garbled. So after any tab page closes and leaves one ('showtabline' 1), duet
+makes the agent draw its screen again: it resizes the agent's terminal a
+line shorter and back, without changing the window.
 
 require("duet.terminal").current()                  *duet.terminal.current()*
     Return the session for the current context, or `nil`: the session of
