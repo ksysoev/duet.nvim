@@ -3980,6 +3980,7 @@ T["exit_message()"] = MiniTest.new_set()
 for _, case in ipairs(message_cases) do
   T["exit_message()"][case.name] = function()
     h.reset_modules()
+    ---@diagnostic disable-next-line: param-type-mismatch -- each case's args, unpacked
     eq(require("duet.terminal").exit_message(unpack(case.args)), case.expected)
   end
 end
@@ -4043,6 +4044,7 @@ T["shares()"] = MiniTest.new_set()
 for _, case in ipairs(shares_cases) do
   T["shares()"][case.name] = function()
     h.reset_modules()
+    ---@diagnostic disable-next-line: param-type-mismatch -- each case's args, unpacked
     eq(require("duet.terminal.size").shares(unpack(case.args)), case.expected)
   end
 end

@@ -973,7 +973,7 @@ Bridge.__index = Bridge
 ---@return duet.e2e.Bridge
 function E.start_bridge(child, opts)
   opts = opts or {}
-  local address = opts.address or child.lua_get("vim.v.servername")
+  local address = opts.address or assert(child, "start_bridge: no child, no opts.address").lua_get("vim.v.servername")
   local dir = child and child.home or h.short_tmp_dir()
   local env = vim.tbl_extend("force", h.isolated_env(dir), {
     DUET_LOG_LEVEL = "debug",

@@ -13,7 +13,7 @@ local MCP_PATH = RUN .. "/mcp.json"
 local SETTINGS_PATH = RUN .. "/settings.json"
 
 local function claude()
-  return require("duet.agents").get("claude")
+  return assert(require("duet.agents").get("claude"))
 end
 
 local function spec(extra)
@@ -286,6 +286,7 @@ end
 
 T["launch()"]["requires run_dir"] = function()
   MiniTest.expect.error(function()
+    ---@diagnostic disable-next-line: missing-fields -- no run_dir, on purpose
     claude():launch({ cwd = "/w", session_id = "s" })
   end)
 end

@@ -340,6 +340,7 @@ for _, case in ipairs(parse_error_cases) do
   T["parse()"]["error: " .. case.name] = function()
     local records, err = format().parse(case.text, case.opts)
     eq(records, nil)
+    ---@cast err string
     eq(vim.startswith(err, "format: "), true)
     eq(err:find(case.err, 1, true) ~= nil, true)
   end

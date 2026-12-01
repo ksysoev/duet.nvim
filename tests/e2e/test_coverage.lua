@@ -148,8 +148,8 @@ local function has_case(text, name)
   local open = {}
   local tail = ""
   for k, token in ipairs(tokens) do
-    if token.code then
-      local code = token.code
+    local code = token.code
+    if code then
       for at = 1, #code do
         local c = code:sub(at, at)
         if c == "{" then
