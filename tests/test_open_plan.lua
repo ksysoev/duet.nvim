@@ -64,7 +64,7 @@ local function term(win, layout)
   return scratch(win, { terminal = true, layout = layout, float = layout == "float" })
 end
 
----A snapshot of `wins`; `opts` sets `current` (default the first window), `previous`,
+---A snapshot of `wins`; `opts` sets `current` (default the first window), `last`, `previous`,
 ---`from_win`, `options` and `replace_filetypes`.
 ---@param wins duet.open.WinFacts[]
 ---@param opts? table
@@ -74,6 +74,7 @@ local function snap(wins, opts)
   return {
     wins = wins,
     current = opts.current or wins[1].win,
+    last = opts.last,
     previous = opts.previous,
     from_win = opts.from_win,
     options = vim.tbl_extend("force", { hidden = true, autowriteall = false, write = true }, opts.options or {}),
@@ -208,6 +209,24 @@ local candidate_cases = {
     name = "each window once",
     snap = snap({ code(1), code(2) }, { previous = 2 }),
     want = { { kind = "code", win = 1 }, { kind = "code", win = 2 }, split(1) },
+  },
+  {
+    name = "#190 the tab's last code window before the previous window",
+    snap = snap({ code(1), code(2), scratch(3), term(4, "right") }, { current = 4, last = 2, previous = 3 }),
+    want = { { kind = "code", win = 2 }, { kind = "code", win = 1 }, split(4, "left") },
+  },
+  {
+    name = "#190 the current code window before the last one",
+    snap = snap({ code(1), code(2) }, { current = 1, last = 2 }),
+    want = { { kind = "code", win = 1 }, { kind = "code", win = 2 }, split(1) },
+  },
+  {
+    name = "#190 a last code window that can't be left is skipped",
+    snap = snap(
+      { code(1), code(2, { modified = true }), scratch(3) },
+      { current = 3, last = 2, previous = 1, options = { hidden = false } }
+    ),
+    want = { { kind = "code", win = 1 }, split(3) },
   },
   -- Split side ------------------------------------------------------------------------
   {
