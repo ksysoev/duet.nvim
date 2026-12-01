@@ -1,7 +1,7 @@
 -- Acceptance cases for the Claude adapter (lua/duet/agents/claude.lua): duet driven from
 -- :Duet through the real adapter, which reads the screens of the fake agent's Claude-like
 -- mode (tests/e2e/fixtures/claude_screen.lua). Each case covers a rule of the adapter's
--- `is_ready` or `read_input`, or of the waits in duet.send around them.
+-- `read_screen`, or of the waits in duet.send around it.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")

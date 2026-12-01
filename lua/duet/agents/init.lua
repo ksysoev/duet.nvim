@@ -41,9 +41,6 @@ local M = {}
 ---@field capabilities duet.Capabilities
 ---@field launch fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan pure: no I/O
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState the TUI's state on its screen
----@field is_ready? fun(self: duet.Agent, lines: string[]): boolean deprecated: use read_screen. The TUI accepts input
----@field read_input? fun(self: duet.Agent, lines: string[]): string|nil deprecated: use read_screen. The input box
----  as shown, nil if none
 ---@field format_ref? fun(self: duet.Agent, path: string, range?: integer[]): string file reference
 ---@field submit_text? fun(self: duet.Agent, text: string): string the text to paste before Enter, so the
 ---  TUI takes Enter as submit (Claude Code: no `\` at the end)
@@ -54,7 +51,6 @@ local M = {}
 ---@field ready boolean the TUI accepts input: its input prompt is on screen, not a dialog
 ---@field input? string the input box as shown, nil if none (or the adapter can't read it)
 ---@field reason? string why it is not ready, for the log
----@field input_err? string set by the core only: the deprecated read_input failed, so `input` is nil
 
 ---Built-in adapters, loaded on first use.
 ---@type table<string, string>
@@ -78,7 +74,8 @@ local function is_string_list(v)
 end
 
 ---Register an adapter, replacing any adapter with the same name (built-ins included).
----Throws on a malformed adapter: that is a programmer error.
+---Throws on a malformed adapter: that is a programmer error. An adapter with `is_ready` or
+---`read_input` (removed: `read_screen` reads both) is one.
 ---@param adapter duet.Agent
 function M.register(adapter)
   vim.validate("adapter", adapter, "table")
@@ -89,13 +86,16 @@ function M.register(adapter)
   vim.validate("adapter.capabilities", adapter.capabilities, "table")
   vim.validate("adapter.launch", adapter.launch, "function")
   vim.validate("adapter.read_screen", adapter.read_screen, "function", true)
-  vim.validate("adapter.is_ready", adapter.is_ready, "function", true)
-  vim.validate("adapter.read_input", adapter.read_input, "function", true)
   vim.validate("adapter.format_ref", adapter.format_ref, "function", true)
   vim.validate("adapter.submit_text", adapter.submit_text, "function", true)
   vim.validate("adapter.health", adapter.health, "function", true)
   if adapter.name == "" then
     error("agents: adapter name must not be empty", 2)
+  end
+  for _, field in ipairs({ "is_ready", "read_input" }) do
+    if adapter[field] ~= nil then
+      error(("agents: %s: %s is no longer supported: define read_screen instead"):format(adapter.name, field), 2)
+    end
   end
   registry[adapter.name] = adapter
 end
@@ -166,12 +166,11 @@ function M.complete_names(arglead)
   end, M.list())
 end
 
----Whether the agent's adapter reads its input box from the screen: it has `read_screen`, or
----the deprecated `read_input`.
+---Whether the agent's adapter reads its input box from the screen: it has `read_screen`.
 ---@param agent duet.Agent
 ---@return boolean
 function M.reads_input(agent)
-  return agent.read_screen ~= nil or agent.read_input ~= nil
+  return agent.read_screen ~= nil
 end
 
 ---The text to paste before Enter submits it: the adapter's `submit_text` of `text`, or `text`
@@ -198,49 +197,29 @@ function M.submit_text(agent, text)
   return result
 end
 
----Read the agent's state from its terminal's screen: one `read_screen` call, or for an
----adapter without it the deprecated `is_ready` (ready if it has none) and `read_input`, on the
----same lines.
+---Read the agent's state from its terminal's screen: one `read_screen` call. An adapter
+---without it is ready, with no input box.
 ---The result is normalised: `ready` is a boolean, `input` and `reason` strings or nil.
 ---@param agent duet.Agent
 ---@param lines string[] the terminal's screen (see duet.terminal.screen)
 ---@return duet.ScreenState|nil state
----@return string|nil err read_screen or is_ready failed, or read_screen returned no table
----@return string|nil input_err the deprecated read_input failed: `state.input` is nil
+---@return string|nil err read_screen failed, or returned no table
 function M.read_screen(agent, lines)
-  if agent.read_screen then
-    local ok, result = pcall(agent.read_screen, agent, lines)
-    if not ok then
-      return nil, ("%s read_screen failed: %s"):format(agent.name, result)
-    elseif type(result) ~= "table" then
-      return nil, ("%s read_screen returned %s, not a table"):format(agent.name, type(result))
-    end
-    local ready = result.ready == true
-    return {
-      ready = ready,
-      input = type(result.input) == "string" and result.input or nil,
-      reason = not ready and type(result.reason) == "string" and result.reason or nil,
-    }
+  if not agent.read_screen then
+    return { ready = true }
   end
-  local state = { ready = true }
-  if agent.is_ready then
-    local ok, result = pcall(agent.is_ready, agent, lines)
-    if not ok then
-      return nil, ("%s is_ready failed: %s"):format(agent.name, result)
-    end
-    state.ready = result == true
-    if not state.ready then
-      state.reason = "is_ready returned false"
-    end
+  local ok, result = pcall(agent.read_screen, agent, lines)
+  if not ok then
+    return nil, ("%s read_screen failed: %s"):format(agent.name, result)
+  elseif type(result) ~= "table" then
+    return nil, ("%s read_screen returned %s, not a table"):format(agent.name, type(result))
   end
-  if agent.read_input then
-    local ok, result = pcall(agent.read_input, agent, lines)
-    if not ok then
-      return state, nil, ("%s read_input failed: %s"):format(agent.name, result)
-    end
-    state.input = type(result) == "string" and result or nil
-  end
-  return state
+  local ready = result.ready == true
+  return {
+    ready = ready,
+    input = type(result.input) == "string" and result.input or nil,
+    reason = not ready and type(result.reason) == "string" and result.reason or nil,
+  }
 end
 
 local FEATURES = {

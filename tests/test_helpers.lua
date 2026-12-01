@@ -147,16 +147,15 @@ T["fake_agent()"]["launches with the user's args and env, as adapters do"] = fun
   eq(got, { { "x", "--flag" }, { A = "1", B = "user", C = "3" } })
 end
 
-T["fake_agent()"]["passes launch, is_ready and read_input through"] = function()
+T["fake_agent()"]["passes launch and read_screen through"] = function()
   local got = child.lua([[
     h.fake_agent({
       cmd = { "sh" },
       launch = function() return { argv = { "custom" }, env = {}, files = {} } end,
-      is_ready = function(_, lines) return lines[1] == "ready" end,
-      read_input = function(_, lines) return lines[1] end,
+      read_screen = function(_, lines) return { ready = lines[1] == "ready", input = lines[1] } end,
     })
     local agent = require("duet.agents").get("fake")
-    return { agent:launch({}).argv, agent:is_ready({ "ready" }), agent:read_input({ "box" }) }
+    return { agent:launch({}).argv, agent:read_screen({ "ready" }).ready, agent:read_screen({ "box" }).input }
   ]])
   eq(got, { { "custom" }, true, "box" })
 end

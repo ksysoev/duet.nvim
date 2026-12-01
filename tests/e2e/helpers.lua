@@ -233,12 +233,9 @@ function E.start(child)
       cmd = { vim.v.progpath, "--clean", "-l", script },
       env = agent_env,
       -- Ready while the input box is on screen.
-      is_ready = function(_, lines)
-        return input_box(lines) ~= nil
-      end,
-      read_input = function(_, lines)
+      read_screen = function(_, lines)
         local box = input_box(lines)
-        return box and box:match("^fake> ?(.*)$") or nil
+        return { ready = box ~= nil, input = box and box:match("^fake> ?(.*)$") or nil }
       end,
     })
     require("duet").setup(vim.tbl_deep_extend("force", { agent = "fake" }, config))
