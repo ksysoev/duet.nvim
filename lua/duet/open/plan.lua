@@ -32,8 +32,13 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@class duet.open.Snapshot
 ---@field wins duet.open.WinFacts[] in nvim_tabpage_list_wins() order
 ---@field current integer
+---@field entered? boolean the floating terminal the request comes from was current and was
+---hidden (see hides()), which entered the current window, not the user: code_windows()
+---does not try it first, as util.code_window() did not while the float was current, and
+---`previous` is the float's previous window
 ---@field last? integer the tab's last code window (util.last_code_window()), nil without one
----@field previous? integer the previous window (`winnr("#")`), nil without one
+---@field previous? integer the previous window (`winnr("#")`), nil without one; with
+---`entered`, the floating terminal's previous window, from before it was hidden
 ---@field from_win? integer the window of the terminal the request comes from: the current
 ---one when it shows the terminal (which may be shown in two windows), else any
 ---@field options { hidden: boolean, autowriteall: boolean, write: boolean }
@@ -142,8 +147,8 @@ function M.accepts(facts, target, options)
     and (M.shows(facts, target) or (not facts.winfixbuf and M.can_leave(facts, options)))
 end
 
----The code windows the file may open in: the current window when it shows code, then the
----tab's last code window (the one util.code_window() and so get_context read), then the
+---The code windows the file may open in: the current window when it shows code (unless
+---`snap.entered`), then the tab's last code window (the one util.code_window() and so get_context read), then the
 ---previous window, then the tab's windows, none of them floating (a float, e.g. a
 ---preview, is never `:edit`ed into). A code window is skipped unless it already shows the file when
 ---`:edit` would fail there: it sets 'winfixbuf', or its buffer can't be left (see
@@ -162,7 +167,9 @@ function M.code_windows(snap, target)
       table.insert(list, { kind = M.shows(facts, target) and "shows" or "code", win = facts.win })
     end
   end
-  consider(facts_of(snap, snap.current))
+  if not snap.entered then
+    consider(facts_of(snap, snap.current))
+  end
   consider(facts_of(snap, snap.last))
   consider(facts_of(snap, snap.previous))
   for _, facts in ipairs(snap.wins) do

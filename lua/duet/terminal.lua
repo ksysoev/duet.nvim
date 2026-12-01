@@ -974,13 +974,15 @@ local function hide_others(self)
 end
 
 ---Make the session the one shown in the current tab: hide the others, then give its window
----its size. A split opened while another session's split was still shown only got the room
----that one left (see 'winminwidth').
+---its size and share what is left among the windows beside it (see layout.take_screen()). A
+---split opened while another session's split was still shown only got the room that one left
+---(see 'winminwidth').
 ---@param self duet.Session
 ---@param win integer the session's window
 local function take_screen(self, win)
-  hide_others(self)
-  layout.fit(win)
+  layout.take_screen(win, function()
+    hide_others(self)
+  end)
 end
 
 ---Put the cursor of `win` on the last line of the session's output, at the bottom of the

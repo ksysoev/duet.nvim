@@ -260,8 +260,14 @@ terminal ~
 
         When the split opens, it takes its room from all the windows beside
         it, which keep their proportions: a document of |duet-tools-show| next to
-        the code is not squeezed to a column. Windows that fix their size
-        ('winfixwidth', 'winfixheight' for `"bottom"`) keep it.
+        the code is not squeezed to a column. So it does when it takes the
+        place of another agent's split (|:Duet-open| for another project
+        in the same tab). Windows that fix their size ('winfixwidth',
+        'winfixheight' for `"bottom"`) keep it. A column of rows (windows
+        split both ways) beside the split gets its share when it is the
+        last or the one before the last of the windows sharing the room;
+        otherwise Neovim's default stays: the room comes from the window
+        next to the split.
                                           *duet-config-terminal-close_on_exit*
     close_on_exit ~
         `string` (default: `"success"`)
@@ -824,7 +830,11 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     the way to the terminal does not hide it), else the previous window,
     else the first one in the tab that shows code. Files opened from the
     agent (|duet-links|, `open_file`) go to the same window first, unless
-    it can't take the file (see |duet-links|).
+    it can't take the file (see |duet-links|). The current window counts
+    when it floats too: it is the one you are looking at. A file is never
+    opened in a float (it may be a preview), so with a file in a floating
+    window current, the context reads the float and a file opened from
+    the agent goes to the window under it.
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -1606,8 +1616,12 @@ is closed, and the windows get back the sizes they had: a terminal split keeps
 its width or height, not taken for a size set by hand. When an autocommand
 opened or closed another window meanwhile, only the terminal splits get their
 width or height back, and the other windows are left as they are.
-(|duet-context|'s `{file}` still refers to a skipped window.) A floating
-terminal is hidden first, so the file isn't behind it. With no such window,
+(|duet-context|'s `{file}` still refers to a skipped window, and to a
+floating one: see |duet.context.editor()|.) A floating terminal is hidden
+first, so the file isn't behind it. The window is then chosen as from the
+terminal: the window Neovim enters when the float closes (its previous
+window, or the tab's first one when that is gone) is not taken first, and
+does not become the last code window. With no such window,
 the file replaces a start screen, as |:edit| would: a window whose filetype is
 in |duet-config-links-replace_filetypes| (the snacks, alpha, dashboard-nvim,
 mini.starter and startify dashboards by default), unless the buffer is
@@ -2040,10 +2054,13 @@ cancels its pending requests ("bridge gone"). When the editor goes away
 (checked every 200 ms), each call in flight gets the error result "duet: the
 editor is gone", and the bridge exits 1. When the editor does not answer a
 call of the bridge in time (`DUET_RPC_TIMEOUT_MS`), e.g. it is stopped or
-stuck in a long blocking command, the tool call gets the error result "duet:
-the editor is not responding" instead of hanging; a pending request whose
-poll timed out is withdrawn once the editor answers again. The bridge goes on
-serving later calls.
+stuck in a long blocking command, a new tool call gets the error result "duet:
+the editor is not responding" instead of hanging. A call that waits for its
+request (e.g. a review) is kept while the editor does not answer and polled
+again once it does, so a prompt or a long command in the editor does not end
+it; it ends when the editor goes away, the agent cancels it, or the tool's
+own timeout passes (counted in the editor, so not while it is stopped or
+blocked). The bridge goes on serving later calls.
 
 ==============================================================================
 15. REVIEW                                                       *duet-review*

@@ -277,16 +277,18 @@ gives a client or `nil, err`; `client:call(fn, ...)` runs `require("duet.broker"
 `rpcnotify` back (connect learns its channel id the same way, through `nvim_set_client_info`), waited for with
 `vim.wait()`; the parent skips a call past its deadline (an hrtime: bridge and editor on one machine), does not answer
 one that ends past it (and cancels a `submit`'s request), and a late answer is dropped (a `submit`'s withdraws its
-request). After a timeout the client pings the editor; until it answers (`client:responding()`), a call waits
-200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
+request). After a timeout the client pings the editor; until it answers (`client:responding()`, which pings again
+when no ping is out), a call waits 200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
 so work that must keep its order or not nest goes through `client:when_idle(fn)`; `client:notify(fn, ...)` does
 not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
 `client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the
 session id it submits with), else it writes why to stderr and exits 1. It reads stdin and writes stdout through luv
 pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
-flight on its own (25 ms, doubling to 200 ms), each line and poll through `when_idle`. A call the editor does not
-answer in time (`$DUET_RPC_TIMEOUT_MS`, default 5000) gets the `isError` result `"duet: the editor is not
-responding"` (a timed-out poll, and the agent's cancel, withdraw the request with `notify`); a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
+flight on its own (25 ms, doubling to 200 ms), each line and poll through `when_idle`. A call whose submit (or a list, or a prompt) the editor
+does not answer in time (`$DUET_RPC_TIMEOUT_MS`, default 5000) gets the `isError` result `"duet: the editor is not
+responding"`; a poll that times out keeps its request, and the call is polled again once `client:responding()` (no
+poll is sent before), so a blocked editor (a prompt, a `:!` command) does not end a waiting call. The agent's cancel
+withdraws the request with `notify`; a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
 exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
 result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
 `$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).

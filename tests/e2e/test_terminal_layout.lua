@@ -166,6 +166,96 @@ for _, case in ipairs(FLOATS) do
   end
 end
 
+-- Issue #215: the room of the windows beside the split ---------------------------------
+
+local room, room_child = e.new_set()
+T["room beside the split"] = room
+
+---The widths of the windows named in `_G.sized` of the child.
+---@return integer[]
+local function sized_widths()
+  return room_child.lua_get("vim.tbl_map(vim.api.nvim_win_get_width, _G.sized)")
+end
+
+---Wait until the windows in `_G.sized` have `want` for widths and a duet terminal is the only
+---other window, `term` columns wide. Fails the case with what they have if not in time.
+---@param want integer[]
+---@param term integer
+local function wait_for_widths(want, term)
+  local now
+  local ok = h.wait(function()
+    now = { sized = sized_widths(), term = windows(room_child).term }
+    return vim.deep_equal(now, { sized = want, term = { term, 38 } })
+  end, e.TIMEOUT)
+  if not ok then
+    error(("widths are %s, not %s and %d"):format(vim.inspect(now), vim.inspect(want), term), 2)
+  end
+end
+
+room["switching to another project's agent keeps the shares of the code and the document"] = function()
+  e.cmd(room_child, "set columns=200")
+  local one = e.git_repo(room_child, "one")
+  local two = e.git_repo(room_child, "two")
+  e.setup_terminal(room_child, { split = { width = 80 } })
+  -- The code about twice as wide as the document, then the agent of project one beside them:
+  -- 118 columns left (200, the terminal's 80, two separators), 133 to 66 as before.
+  e.cmd(room_child, "tcd " .. vim.fn.fnameescape(one))
+  room_child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vnew")
+    _G.sized = { code, vim.api.nvim_get_current_win() }
+    vim.api.nvim_win_set_width(code, 133)
+  ]])
+  e.cmd(room_child, "Duet")
+  e.wait_for_event(room_child, "ready")
+  wait_for_widths({ 79, 39 }, 80)
+  local first = e.session(room_child)
+
+  -- Project two's agent takes the screen (`:Duet` would hide the one shown): the first one's
+  -- split closes, and the code and the document keep their shares.
+  e.normal_mode(room_child)
+  e.cmd(room_child, "wincmd t")
+  e.cmd(room_child, "tcd " .. vim.fn.fnameescape(two))
+  e.cmd(room_child, "Duet open fake")
+  wait_for_widths({ 79, 39 }, 80)
+  local second = e.session(room_child)
+  eq({ second.id ~= first.id, second.root }, { true, two })
+
+  -- And back to project one's agent, shown again.
+  e.normal_mode(room_child)
+  e.cmd(room_child, "wincmd t")
+  e.cmd(room_child, "tcd " .. vim.fn.fnameescape(one))
+  e.cmd(room_child, "Duet open fake")
+  wait_for_widths({ 79, 39 }, 80)
+  eq(e.session(room_child).id, first.id)
+  eq(e.notes(room_child), {})
+end
+
+room["a split opened beside a column of two rows shares its room with it"] = function()
+  e.cmd(room_child, "set columns=200")
+  e.setup_terminal(room_child, { split = { width = 80 } })
+  -- code | col(row(a | b), row(c | d)): 66 columns for the code, 133 for the column, its
+  -- windows 66 each.
+  room_child.lua([[
+    local code = vim.api.nvim_get_current_win()
+    vim.cmd("rightbelow vnew | split | vsplit")
+    local a = vim.api.nvim_get_current_win()
+    vim.cmd("wincmd l")
+    local b = vim.api.nvim_get_current_win()
+    vim.cmd("wincmd j | vsplit")
+    local c = vim.api.nvim_get_current_win()
+    vim.cmd("wincmd l")
+    _G.sized = { code, a, b, c, vim.api.nvim_get_current_win() }
+  ]])
+  eq(sized_widths(), { 66, 66, 66, 66, 66 })
+  e.cmd(room_child, "Duet")
+  e.wait_for_event(room_child, "ready")
+  -- 118 columns left, shared 66 to 133: 39 for the code, 79 for the column, whose rows share
+  -- theirs evenly.
+  wait_for_widths({ 39, 39, 39, 39, 39 }, 80)
+  eq(e.notes(room_child), {})
+end
+
 -- Criterion 4 -------------------------------------------------------------------------
 
 local small, small_child = e.new_set()

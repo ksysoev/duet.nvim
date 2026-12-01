@@ -498,9 +498,13 @@ end
 
 ---Whether the editor answers: false from a call that timed out until the editor answers again
 ---(a ping, sent then). Meanwhile a call waits briefly for that answer, then fails at once with
----kind `"timeout"`.
+---kind `"timeout"`. Asked while false with no ping out (its send failed), it pings again, so a
+---caller that waits for this rather than calling still learns when the editor answers.
 ---@return boolean
 function Client:responding()
+  if self.unresponsive and not self.pinging then
+    self:ping()
+  end
   return not self.unresponsive
 end
 

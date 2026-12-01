@@ -130,6 +130,19 @@ local function open_in_window(abs, jump, from)
   local before = vim.api.nvim_get_current_win()
   local snap = facts.snapshot(from)
   local hidden, float_config, duet_float
+  -- When the floating terminal was current: the previous window before it was hidden.
+  local entered_from
+  ---A snapshot as util.code_window() (get_context) saw the tab while the floating terminal
+  ---was current: see duet.open.Snapshot's `entered`.
+  ---@param session? duet.Session
+  ---@return duet.open.Snapshot
+  local function snapshot(session)
+    local s = facts.snapshot(session)
+    if entered_from then
+      s.entered, s.previous = true, entered_from.previous
+    end
+    return s
+  end
   if plan.hides(snap) then
     -- Shown in a split too: Session:show() would not bring the float back after a failure,
     -- and the split the file may open in goes on the other side of the terminal's split.
@@ -137,8 +150,17 @@ local function open_in_window(abs, jump, from)
       float_config = vim.api.nvim_win_get_config(snap.from_win)
       duet_float = require("duet.terminal").layout_of(snap.from_win) == "float"
     end
+    -- Closing the float, when it is current, enters a window: its previous one, else the
+    -- tab's first. The user did not choose it, so it does not become the last code window,
+    -- and the plan is made as util.code_window() (get_context) saw the tab before.
+    local util = require("duet.util")
+    local history = before == snap.from_win and util.save_code_windows()
     -- The float, which may not be the session's first window: it is shown in a split too.
     local ok, err = from:hide(snap.from_win)
+    if history then
+      util.restore_code_windows(history)
+      entered_from = { previous = snap.previous }
+    end
     if not ok then
       -- Closing the float may have entered another window before it failed.
       if vim.api.nvim_win_is_valid(before) then
@@ -149,7 +171,7 @@ local function open_in_window(abs, jump, from)
     hidden = from
     -- Without `from` unless it is still shown: its window is gone, and the split is made
     -- from the current one.
-    snap = facts.snapshot(float_config and from or nil)
+    snap = snapshot(float_config and from or nil)
   end
   local tx = require("duet.open.txn").begin(abs)
   local target = facts.target(abs)
@@ -174,8 +196,7 @@ local function open_in_window(abs, jump, from)
   if fallback then
     -- Planned now, from the windows as the failed attempts left them (their autocommands
     -- may have closed a start screen, or the window to split).
-    local candidate =
-      plan.fallback(tx.rolled_back and facts.snapshot((not hidden or float_config) and from or nil) or snap)
+    local candidate = plan.fallback(tx.rolled_back and snapshot((not hidden or float_config) and from or nil) or snap)
     local win, undo
     win, _, err, undo = attempt(candidate, abs, jump)
     if win then
