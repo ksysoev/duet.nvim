@@ -3577,6 +3577,53 @@ T["layout"]["a split opened again shares its room"]["%s"] = function(_, terminal
   eq(sizes.terminal, axis == "width" and 80 or 20)
 end
 
+-- A column of rows 9 columns wide, its share of the room would be 5: less than its windows
+-- can have, so Neovim would take the rest from the split. The room is not shared then, and
+-- the split keeps its size, not taken for one the user gave it.
+T["layout"]["a split opened again does not share below what a column of rows can have"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua("_G.code = vim.api.nvim_get_current_win()")
+  child.lua(COLUMN_OF_ROWS)
+  child.lua("vim.o.winminwidth = 3; vim.api.nvim_win_set_width(code, 190)")
+  child.lua("_G.s = T.open()")
+  local info = child.lua([[
+    s:hide()
+    vim.api.nvim_win_set_width(code, 190)
+    assert(s:show())
+    return { terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(info, { terminal = 80 })
+  -- A separate call, so WinResized has run.
+  eq(child.lua_get("hand(s:window()) or false"), false)
+end
+
+-- Sizing the code, the last, takes cells from the frames after it first: a sidebar column
+-- with a window that fixes its width is a frame Neovim does not skip, so nothing is shared.
+T["layout"]["a split opened again leaves a fixed column after the code"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "left", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('leftabove vnew | split | vsplit | wincmd j | vsplit')
+    vim.cmd('wincmd t')
+    vim.api.nvim_set_current_win(code)
+    vim.cmd('botright vnew')
+    _G.tree = vim.api.nvim_get_current_win()
+    vim.wo.winfixwidth = true
+    vim.cmd('split')
+    vim.wo.winfixwidth = false
+    vim.api.nvim_win_set_width(tree, 20)
+  ]])
+  local widths = child.lua([[
+    local s = T.open()
+    s:hide()
+    assert(s:show())
+    return { tree = vim.api.nvim_win_get_width(tree), terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(widths, { tree = 20, terminal = 80 })
+end
+
 T["layout"]["a split opened again at its hand size shares the room of that size"] = function()
   fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
   child.o.columns = 200

@@ -377,10 +377,46 @@ local function sizing_order(parts)
   return order
 end
 
+---The fewest cells `frame` can have on `axis`, as its size counts them (see extent()): each
+---window 'winminwidth' or 'winminheight' (at least 1), with a separator between the frames
+---along the axis.
+---@param frame duet.Frame
+---@param axis "width"|"height"
+---@return integer
+local function frame_min(frame, axis)
+  if not frame.children then
+    return math.max(1, axis == "width" and vim.o.winminwidth or vim.o.winminheight)
+  end
+  local min = 0
+  for _, child in ipairs(frame.children) do
+    local m = frame_min(child, axis)
+    min = frame.along and min + m or math.max(min, m)
+  end
+  return frame.along and min + #frame.children - 1 or min
+end
+
+---Whether a frame after `last` in `frame` keeps its size but Neovim can still take cells from
+---it: a fixed frame that is not a window. Sizing `last` takes its cells from the frames after
+---it first, and Neovim skips only windows that fix their size.
+---@param frame duet.Frame
+---@param last duet.Frame
+---@return boolean
+local function fixed_frame_after(frame, last)
+  local after = false
+  for _, child in ipairs(frame.children) do
+    if after and child.fixed and child.children then
+      return true
+    end
+    after = after or child == last
+  end
+  return false
+end
+
 ---Share the cells of `frame`, a frame along the axis, among the frames in it that do not fix
 ---their size, in proportion to their sizes before (`size`); then do the same in the frames
 ---along the axis nested in those. Stops where the frames to share among cannot all be sized
----(see sizing_order()), a window is gone, or there is not a cell for each.
+---(see sizing_order()), a window is gone, or a frame's share is less than it can have (Neovim
+---would take the rest from elsewhere, the terminal included).
 ---@param frame duet.Frame
 ---@param axis "width"|"height"
 share = function(frame, axis)
@@ -401,8 +437,16 @@ share = function(frame, axis)
   if not order or total < #parts then
     return
   end
+  if order[#order] == #parts and fixed_frame_after(frame, parts[#parts]) then
+    return
+  end
   if #parts >= 2 then
     local shares = size.shares(sizes, total)
+    for i, part in ipairs(parts) do
+      if shares[i] < frame_min(part, axis) then
+        return
+      end
+    end
     local set = axis == "width" and vim.api.nvim_win_set_width or vim.api.nvim_win_set_height
     for _, i in ipairs(order) do
       -- The size set is the handle's, which can be less than the frame's: a window of a row
@@ -779,9 +823,12 @@ function M.take_screen(win, hide)
   if not vim.api.nvim_win_is_valid(win) then
     return
   end
-  fit_split(win, config(), editor_size())
+  local editor = editor_size()
+  fit_split(win, config(), editor)
   if before then
     share_room(axis, before)
+    -- Neovim may have taken cells from the split after all: they are duet's, not the user's.
+    record_size(win, editor)
   end
 end
 
