@@ -51,9 +51,10 @@
 --
 -- Claude-like mode (FAKE_AGENT_MODE=claude): instead of `fake> `, it draws the screens of
 -- Claude Code 2.1.332 (tests/e2e/fixtures/claude_screen.lua has the rows), so the real Claude
--- adapter can read them. It draws the whole screen from its top on every change, and again
--- on a resize (event `resized <columns>x<rows>`). The events `ready`, `dialog`, `dialog
--- closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
+-- adapter can read them. It draws in the alternate screen, as Claude Code does (but stays in
+-- it when it exits, so its last screen stays in the terminal), the whole screen from its top
+-- on every change, and again on a resize (event `resized <columns>x<rows>`). The events
+-- `ready`, `dialog`, `dialog closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
 -- selected row, above or below the box's prompt line) and `summary` (a paste summary) are
 -- written once the screen that goes with them is drawn (`submit` after the prompt is saved
 -- in the prompts file); so is `later drawn`, once the commands of a `/later` have run and
@@ -1014,6 +1015,7 @@ local function start()
   end)
   read_width()
   if claude then
+    out("\27[?1049h") -- the alternate screen, as Claude Code draws in
     keys.redraw() -- the logo, at once
   end
   local opened, open_err = stdin:open(0)

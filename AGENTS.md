@@ -79,6 +79,8 @@ lua/duet/
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
   terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
+  terminal/redraw.lua      -- after a closed tab took the tabline away: the pty a row shorter and back, so the
+                           --   agent draws its shifted screen again (#219)
   send.lua                 -- bracketed paste, submit, readiness; the queue per session
   send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
   send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session

@@ -354,6 +354,54 @@ for _, layout in ipairs(LAYOUTS) do
   end
 end
 
+-- #219: with 'showtabline' 1, closing the second tab shrinks the terminal's screen by a row
+-- and grows it back before Neovim resizes the pty: the alternate screen loses its top row,
+-- and the agent is not told. duet resizes the pty a row shorter and back, so it draws again.
+local tabs, tabs_child = e.new_set({ claude = true })
+T["after a second tab closes"] = tabs
+
+tabs["the agent draws its screen again"] = function()
+  local child = tabs_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send one")
+  eq(e.wait_for_prompts(child, 1), { "one" })
+  e.wait_for_event(child, "submit")
+  e.wait_for_terminal(child, "echo: one")
+  local function screen()
+    return child.lua([[
+      local s = require("duet.terminal").current()
+      local rows = vim.api.nvim_win_get_height(s:window())
+      return vim.tbl_map(function(line)
+        return (line:gsub(" +$", ""))
+      end, vim.api.nvim_buf_get_lines(s.buf, -rows - 1, -1, false))]])
+  end
+  local function size()
+    return child.lua([[
+      local win = require("duet.terminal").current():window()
+      return { vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win) }]])
+  end
+  local shown, was = screen(), size()
+  local shorter = ("resized %dx%d"):format(was[1], was[2] - 1)
+  local back = ("resized %dx%d"):format(was[1], was[2])
+  local shorter_n, back_n = count(child, shorter), count(child, back)
+  e.normal_mode(child)
+  e.cmd(child, "tabnew")
+  e.cmd(child, "tabclose")
+  -- The buffer shows the shifted screen only after Neovim's next refresh, so the screen is
+  -- compared once the agent has had both sizes and drawn again.
+  e.wait_for_event(child, shorter, shorter_n + 1)
+  e.wait_for_event(child, back, back_n + 1)
+  if not h.wait(function()
+    return vim.deep_equal(screen(), shown)
+  end, e.TIMEOUT) then
+    error("the screen was not drawn again:\n" .. table.concat(screen(), "\n"))
+  end
+  eq(size(), was)
+  e.cmd(child, "Duet send two")
+  eq(e.wait_for_prompts(child, 2), { "one", "two" })
+  eq(e.notes(child), {})
+end
+
 -- h. ---------------------------------------------------------------------------------------
 local ref, ref_child = e.new_set({ claude = true })
 T["{this} with a range"] = ref

@@ -132,6 +132,13 @@ local function ensure_autocmds()
       M.stop_all()
     end,
   })
+  vim.api.nvim_create_autocmd("TabClosed", {
+    group = augroup,
+    desc = "duet: make an agent draw again after its screen shifted",
+    callback = function()
+      require("duet.terminal.redraw").tab_closed(M.list())
+    end,
+  })
   layout.autocmds(augroup)
   require("duet.util").track_code_windows(augroup)
 end
