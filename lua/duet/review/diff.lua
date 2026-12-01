@@ -79,7 +79,7 @@ end
 ---The hunks between `old` and `new`.
 ---@param old string[]
 ---@param new string[]
----@param opts? table |vim.diff()| options (default: options())
+---@param opts? table the options of |vim.diff()| (default: options())
 ---@return duet.review.Hunk[]
 function M.hunks(old, new, opts)
   if #old == 0 and #new == 0 then
@@ -93,6 +93,7 @@ function M.hunks(old, new, opts)
   end
   diff_opts.icase = nil
   -- vim.text.diff from Neovim 0.12, vim.diff before.
+  ---@diagnostic disable-next-line: deprecated -- the fallback for Neovim 0.11
   local diff = (vim.text and vim.text.diff) or vim.diff
   return diff(old_text, new_text, diff_opts) --[[@as duet.review.Hunk[] ]]
 end

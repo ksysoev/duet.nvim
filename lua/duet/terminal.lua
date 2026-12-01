@@ -150,7 +150,7 @@ end
 ---@return boolean closed the window is gone
 local function try_close_float(win)
   if vim.api.nvim_win_is_valid(win) then
-    pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
+    pcall(vim.cmd --[[@as fun(cmd: string)]], ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
   end
   return not vim.api.nvim_win_is_valid(win)
 end
@@ -214,7 +214,7 @@ local function stop_job(self)
   if self.exec_pending then
     local exec = require("duet.terminal.exec")
     local ok, pid = pcall(vim.fn.jobpid, self.job)
-    local state = ok and pid > 0 and exec.check(pid) or nil
+    local state = ok and pid > 0 and exec.check(pid) or nil ---@type duet.ExecState|duet.ExecWaitResult|nil
     if state == nil and ok and pid > 0 and not self.watching_exec then
       state = exec.wait(pid, { timeout_ms = STOP_WAIT_MS })
     end
@@ -501,6 +501,7 @@ local function restart_exited(self)
   end
   local new, err = self:restart()
   if not new then
+    ---@cast err string
     require("duet.util").notify(err, vim.log.levels.ERROR)
     return
   end
@@ -833,7 +834,7 @@ local function call_hidden(self, fn)
   vim.bo[self.buf].bufhidden = "hide"
   local ok, result = pcall(vim.api.nvim_win_call, win, fn)
   if not ok then
-    pcall(vim.cmd, ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
+    pcall(vim.cmd --[[@as fun(cmd: string)]], ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
     return ok, result
   end
   self.rows = height
@@ -1626,6 +1627,7 @@ local function handle(request, name)
     if not decision.show then
       return true
     end
+    ---@cast session -? -- called once there is a session
     local win, show_err
     if decision.show == "focus" then
       win, show_err = session:focus()
@@ -1635,6 +1637,8 @@ local function handle(request, name)
     return win ~= nil, show_err
   end
 
+  -- Every act but "start" (state "none") has a session.
+  ---@cast session -?
   if decision.act == "hide" then
     local ok, hide_err = session:hide()
     if not ok then

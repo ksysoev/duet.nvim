@@ -224,6 +224,9 @@ function Txn:rollback(opts)
   end
   local win = opts.win
   local state = win and self.wins[win]
+  -- Both are read below only when `restore`, which needs them.
+  ---@cast win -?
+  ---@cast state -?
   local restore = state ~= nil and vim.api.nvim_win_is_valid(win)
   if restore and vim.api.nvim_win_get_buf(win) ~= state.buf then
     touched[vim.api.nvim_win_get_buf(win)] = true

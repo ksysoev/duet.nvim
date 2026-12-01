@@ -222,7 +222,7 @@ end
 ---@return string|nil err a new buffer that failed is wiped
 local function content_buffer(title, content, filetype, reuse)
   local lines = split_lines(content)
-  local buf = docs[title]
+  local buf = docs[title] ---@type integer|nil
   -- Unloaded (`:bdelete`), it has lost its lines, options and `q`: made again.
   if buf and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
     pcall(vim.api.nvim_buf_delete, buf, { force = true })

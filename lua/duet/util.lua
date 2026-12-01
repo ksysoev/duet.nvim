@@ -306,10 +306,10 @@ local POLL_INTERVAL_MS = 50
 
 ---A poll started by M.poll: cancel it, end it early, or ask whether it is still waiting.
 ---@class duet.Poll
----@field private timer uv.uv_timer_t|nil
----@field private done boolean
----@field private failed boolean
----@field private finish fun(err?: string, timed_out?: boolean)
+---@field package timer uv.uv_timer_t|nil
+---@field package done boolean
+---@field package failed boolean
+---@field package finish fun(err?: string, timed_out?: boolean)
 local Poll = {}
 Poll.__index = Poll
 

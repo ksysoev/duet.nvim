@@ -157,6 +157,7 @@ local function open(req, source, spec, description)
   end)
   ---The agent no longer waits: `q` and `O` send the annotations as a prompt from now on.
   local function send_as_prompt()
+    ---@cast session -? -- the review is open once the agent stops waiting
     -- Other reviews of the same changes may open from now on.
     session:set_exclusive(false)
     session:set_on_submit(send_prompt)
@@ -171,7 +172,7 @@ local function open(req, source, spec, description)
   -- The session's earlier review, which the agent no longer waits for, goes: its `q` would
   -- prompt an agent waiting for this one. Its annotations stay in the store (a review of the
   -- same changes shows them). One that cannot close sends nothing any more.
-  local earlier = prompting[req.session_id]
+  local earlier = prompting[req.session_id] ---@type duet.review.ReviewSession|nil
   if earlier and earlier.closed then
     earlier = nil
   end
@@ -218,6 +219,7 @@ local function open(req, source, spec, description)
     exclusive = true,
     guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
     on_submit = function(text, annotations, info)
+      ---@cast session -? -- set by now: the review is open
       if not req:pending() then
         -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
         done = true

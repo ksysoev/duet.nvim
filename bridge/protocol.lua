@@ -449,6 +449,7 @@ function Server:handle_line(line, send)
   local function out(response)
     local text, err = M.encode(response)
     if not text then
+      ---@cast err string -- encode() gives an error with no line
       text = assert(M.encode(error_response(response.id, M.errors.INTERNAL_ERROR, err)))
     end
     send(text)
