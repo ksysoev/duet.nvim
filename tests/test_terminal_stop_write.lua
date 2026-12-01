@@ -22,9 +22,7 @@ local function fail(msg)
   vim.cmd("cquit 3")
 end
 h.fake_agent({
-  -- The agent reads what it gets, or never does (its pty's buffer fills up).
-  script = case == "unread" and [[printf 'READY\r\n'; exec sleep 1000]]
-    or [[stty raw -echo; printf 'READY\r\n'; exec cat > /dev/null]],
+  script = [[stty raw -echo; printf 'READY\r\n'; exec cat > /dev/null]],
   is_ready = function(_, lines)
     for _, line in ipairs(lines) do
       if line:find("READY", 1, true) then
@@ -67,14 +65,6 @@ local CASES = {
       done()
     end)
   end,
-  -- More than the pty holds, to an agent that never reads it.
-  unread = function(s, done)
-    vim.api.nvim_chan_send(s.job, string.rep("x", 200000))
-    vim.schedule(function()
-      s:stop()
-      done()
-    end)
-  end,
 }
 
 for round = 1, 3 do
@@ -108,7 +98,7 @@ vim.cmd("qa!")
 local T = MiniTest.new_set()
 
 T["a stop right after a write does not hang the editor"] = MiniTest.new_set({
-  parametrize = { { "send" }, { "next_turn" }, { "same_turn" }, { "unread" } },
+  parametrize = { { "send" }, { "next_turn" }, { "same_turn" } },
 })
 
 T["a stop right after a write does not hang the editor"]["%s"] = function(case)

@@ -571,11 +571,14 @@ end
 ---itself back on the queue it runs from. Inside a nested event loop (a vim.wait() that a
 ---send's on_done, or the user's code, stops the session from) that queue is drained before
 ---libuv runs again, so the write never completes and the editor spins, ignoring SIGTERM.
----Once the job is stopped (jobstop() closes the pty's streams) or has exited, a turn of
----libuv completes the writes, or cancels those the agent did not read; this takes two, for
----a close that needs another iteration. vim.wait() with no time polls libuv once, without
+---A write the pty has room for completes on the next turn of libuv; this polls twice, for
+---a callback that needs another iteration. vim.wait() with no time polls libuv once, without
 ---waiting, and runs fast events only (no scheduled callback, timer or RPC request). Where
 ---vim.wait() can't run (a fast callback), nothing is done: the wipe fails there anyway.
+---Not covered: a write the pty has no room for, because the agent does not read (hung, or
+---more than the pty holds). It stays pending until the agent reads it or its process dies,
+---which jobstop() does not bring about at once (the pty's input pipe stays open while the
+---write is pending, so the agent gets no hangup); Neovim only kills the process from a timer.
 local function settle_writes()
   for _ = 1, 2 do
     pcall(vim.wait, 0, function()
