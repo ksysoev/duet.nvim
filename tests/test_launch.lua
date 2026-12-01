@@ -109,6 +109,16 @@ local check_errors = {
   { name = "argv not a list", plan = { argv = "fake" }, err = "launch: plan has an empty argv" },
   { name = "argv word not a string", plan = { argv = { "fake", 1 } }, err = "launch: plan argv must be strings" },
   { name = "env wrong type", plan = { argv = { "fake" }, env = "A=1" }, err = "launch: plan env must be a table" },
+  {
+    name = "env value not a string",
+    plan = { argv = { "fake" }, env = { A = 1 } },
+    err = "launch: plan env must map names to strings or vim.NIL",
+  },
+  {
+    name = "env name not a string",
+    plan = { argv = { "fake" }, env = { "A=1" } },
+    err = "launch: plan env must map names to strings or vim.NIL",
+  },
   { name = "files wrong type", plan = { argv = { "fake" }, files = "a" }, err = "launch: plan files must be a list" },
   {
     name = "file entry not a table",
@@ -162,6 +172,75 @@ T["check()"]["returns a new plan and leaves the adapter's alone"] = function()
   table.insert(checked.argv, "--more")
   table.insert(checked.files, { path = RUN .. "/b", content = "b" })
   eq(plan, copy)
+end
+
+T["check()"]["keeps vim.NIL in env"] = function()
+  eq(launch().check({ argv = { "fake" }, env = { A = "1", B = vim.NIL } }, RUN).env, { A = "1", B = vim.NIL })
+end
+
+-- job_env() ------------------------------------------------------------------
+
+T["job_env()"] = MiniTest.new_set()
+
+local ENVIRON = {
+  HOME = "/home/u",
+  A = "outer",
+  B = "outer",
+  -- Neovim sets or drops these for a terminal job.
+  TERM = "tmux-256color",
+  COLORTERM = "truecolor",
+  COLORFGBG = "15;0",
+  COLUMNS = "80",
+  LINES = "24",
+  TERMCAP = "x",
+  VIM = "/vim",
+  VIMRUNTIME = "/vim/runtime",
+  NVIM = "/outer.sock",
+}
+
+local job_env_cases = {
+  { name = "empty env", env = {}, want = {}, clear = false },
+  { name = "only set variables", env = { A = "1", C = "2" }, want = { A = "1", C = "2" }, clear = false },
+  {
+    name = "unsetting a variable the editor has gives the inherited environment without it",
+    env = { A = "1", B = vim.NIL, NVIM = "/s.sock" },
+    want = { HOME = "/home/u", A = "1", NVIM = "/s.sock" },
+    clear = true,
+  },
+  {
+    name = "unsetting only variables the editor does not have changes nothing",
+    env = { A = "1", MISSING = vim.NIL },
+    want = { A = "1" },
+    clear = false,
+  },
+  {
+    name = "COLORTERM is truecolor with 'termguicolors', as Neovim sets it",
+    env = { B = vim.NIL },
+    truecolor = true,
+    want = { HOME = "/home/u", A = "outer", COLORTERM = "truecolor" },
+    clear = true,
+  },
+  {
+    name = "the plan's COLORTERM wins over 'termguicolors'",
+    env = { B = vim.NIL, COLORTERM = "24bit" },
+    truecolor = true,
+    want = { HOME = "/home/u", A = "outer", COLORTERM = "24bit" },
+    clear = true,
+  },
+  {
+    name = "the plan may set a variable Neovim would set",
+    env = { B = vim.NIL, TERM = "dumb" },
+    want = { HOME = "/home/u", A = "outer", TERM = "dumb" },
+    clear = true,
+  },
+}
+
+for _, case in ipairs(job_env_cases) do
+  T["job_env()"][case.name] = function()
+    local environ = vim.deepcopy(ENVIRON)
+    eq({ launch().job_env(case.env, environ, case.truecolor) }, { case.want, case.clear })
+    eq(environ, ENVIRON)
+  end
 end
 
 -- write() --------------------------------------------------------------------
@@ -415,7 +494,9 @@ T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool
   local plan = claude:launch(spec)
   local config = spec.run_dir .. "/mcp.json"
   eq(plan.argv, { "claude", "--mcp-config", config, "--append-system-prompt", opts.system_prompt })
-  eq(plan.env, { MCP_TOOL_TIMEOUT = "7000", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "7000" })
+  eq(plan.env.MCP_TOOL_TIMEOUT, "7000")
+  eq(plan.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "7000")
+  eq(plan.env.CLAUDECODE, vim.NIL)
   eq(#plan.files, 1)
   eq(plan.files[1].path, config)
   eq(vim.json.decode(plan.files[1].content), {
