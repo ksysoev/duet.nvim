@@ -3293,6 +3293,43 @@ T["layout"]["switching sessions gives the new split its full size"] = function()
   eq(sizes(), { panel = 80, code = 39, hand = false })
 end
 
+-- Issue #215: the closed split's columns, and those the new split takes as it grows, are
+-- shared among the windows beside it, not given to or taken from the one next to it only.
+-- The code is about twice as wide as the document; with 'equalalways', closing the old split
+-- makes them equal before duet shares the room.
+T["layout"]["switching sessions keeps the shares of the windows beside the split"] = MiniTest.new_set({
+  parametrize = { { "right", true }, { "right", false }, { "left", true }, { "left", false } },
+})
+T["layout"]["switching sessions keeps the shares of the windows beside the split"]["%s, 'equalalways' %s"] = function(
+  side,
+  equalalways
+)
+  fake("one", CAT, {}, { terminal = { layout = side, split = { width = 80 } } })
+  fake("two", CAT, {}, { terminal = { layout = side, split = { width = 80 } } })
+  child.o.columns = 200
+  child.o.equalalways = equalalways
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow vnew')
+    _G.doc = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_width(code, 133)
+  ]])
+  local opened = child.lua([[
+    _G.one = assert(T.open('one'))
+    return vim.tbl_map(vim.api.nvim_win_get_width, { code, doc })
+  ]])
+  local sizes = child.lua([[
+    local two = assert(T.open('two'))
+    return {
+      one = one:is_visible(),
+      widths = vim.tbl_map(vim.api.nvim_win_get_width, { code, doc, two:window() }),
+    }
+  ]])
+  -- 200 columns: the terminal's 80, two separators, 118 shared 133 to 66.
+  eq(opened, { 79, 39 })
+  eq(sizes, { one = false, widths = { 79, 39, 80 } })
+end
+
 -- Changes that take lines from the windows without resizing the editor: { name, change, undo }.
 -- Each runs in its own call, so WinResized sees what it did. `laststatus` starts at 0.
 local LINES_TAKEN = {
@@ -3397,6 +3434,17 @@ T["layout"]["hides a split that is the last window"] = function()
   eq(info, { visible = false, running = true, wins = 1 })
 end
 
+-- A column of two rows right of the code: code | col(row(a | b), row(c | d)). No window
+-- resizes the column as a whole.
+local COLUMN_OF_ROWS = [[vim.cmd('rightbelow vnew | split | vsplit')
+  local a = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd l')
+  local b = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd j | vsplit')
+  local c = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd l')
+  _G.sized = { code, a, b, c, vim.api.nvim_get_current_win() }]]
+
 -- Issue #194: a split opened at the edge takes its room from all the windows beside it, in
 -- proportion, not only from the one next to it. `setup` runs before the session opens, with
 -- `_G.code` the first window; the case returns the widths (or heights) of `_G.sized`.
@@ -3476,6 +3524,41 @@ T["layout"]["a split opened again shares its room"] = MiniTest.new_set({
       { 20, 49, 48 },
     },
     {
+      -- Issue #215: no window resizes the column as a whole; the code is sized, the column
+      -- gets the rest, then each row shares its own.
+      "beside a column of two rows",
+      { layout = "right", split = { width = 80 } },
+      200,
+      COLUMN_OF_ROWS,
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
+      "on the left, beside a column of two rows",
+      { layout = "left", split = { width = 80 } },
+      200,
+      COLUMN_OF_ROWS,
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
+      -- The code, the last, is sized after the others and takes its room from the column
+      -- before it.
+      "with a column of two rows before the code",
+      { layout = "right", split = { width = 80 } },
+      200,
+      [[vim.cmd('leftabove vnew | split | vsplit')
+        local a = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd l')
+        local b = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd j | vsplit')
+        local c = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd l')
+        _G.sized = { code, a, b, c, vim.api.nvim_get_current_win() }]],
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
       "below",
       { layout = "bottom", split = { height = 20 } },
       120,
@@ -3508,6 +3591,76 @@ T["layout"]["a split opened again shares its room"]["%s"] = function(_, terminal
   )
   eq(sizes.shown, want)
   eq(sizes.terminal, axis == "width" and 80 or 20)
+end
+
+-- A column of rows 9 columns wide, its share of the room would be 5: less than its windows
+-- can have, so Neovim would take the rest from the split. The room is not shared then, and
+-- the split keeps its size, not taken for one the user gave it.
+T["layout"]["a split opened again does not share below what a column of rows can have"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua("_G.code = vim.api.nvim_get_current_win()")
+  child.lua(COLUMN_OF_ROWS)
+  child.lua("vim.o.winminwidth = 3; vim.api.nvim_win_set_width(code, 190)")
+  child.lua("_G.s = T.open()")
+  local info = child.lua([[
+    s:hide()
+    vim.api.nvim_win_set_width(code, 190)
+    assert(s:show())
+    return { terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(info, { terminal = 80 })
+  -- A separate call, so WinResized has run.
+  eq(child.lua_get("hand(s:window()) or false"), false)
+end
+
+-- Sizing the code, the last, takes cells from the frames after it first: a sidebar column
+-- with a window that fixes its width is a frame Neovim does not skip, so nothing is shared.
+T["layout"]["a split opened again leaves a fixed column after the code"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "left", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('leftabove vnew | split | vsplit | wincmd j | vsplit')
+    vim.cmd('wincmd t')
+    vim.api.nvim_set_current_win(code)
+    vim.cmd('botright vnew')
+    _G.tree = vim.api.nvim_get_current_win()
+    vim.wo.winfixwidth = true
+    vim.cmd('split')
+    vim.wo.winfixwidth = false
+    vim.api.nvim_win_set_width(tree, 20)
+  ]])
+  local widths = child.lua([[
+    local s = T.open()
+    s:hide()
+    assert(s:show())
+    return { tree = vim.api.nvim_win_get_width(tree), terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(widths, { tree = 20, terminal = 80 })
+end
+
+-- A sidebar column between the code and the document: sizing the code would take its cells.
+T["layout"]["a split opened again leaves a fixed column between the windows it shares with"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow vnew')
+    _G.tree = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow split')
+    vim.cmd('botright vnew')
+    vim.wo[tree].winfixwidth = true
+    vim.api.nvim_win_set_width(tree, 20)
+    assert(vim.fn.winlayout()[2][2][1] == "col")
+  ]])
+  local widths = child.lua([[
+    local s = T.open()
+    s:hide()
+    assert(s:show())
+    return { tree = vim.api.nvim_win_get_width(tree), terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(widths, { tree = 20, terminal = 80 })
 end
 
 T["layout"]["a split opened again at its hand size shares the room of that size"] = function()
