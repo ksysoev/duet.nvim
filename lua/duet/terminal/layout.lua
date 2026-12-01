@@ -38,6 +38,11 @@ local clearing = false
 local seen = { sizes = {} }
 ---@type integer|nil the augroup given to M.autocmds()
 local augroup
+-- The split open_window() opened last, with the layout before it opened, for the
+-- M.take_screen() that follows: sizes read once both terminals are shown lose their
+-- proportions to rounding (18 and 19 for 58 and 60).
+---@type { win: integer, axis: "width"|"height", before: duet.Frame }|nil
+local opened
 
 local function config()
   return require("duet.config").get().terminal
@@ -343,11 +348,39 @@ local function share_inside(frame, axis)
   end
 end
 
+---The order to size `parts` in, the frames to share among, so the one left out gets what is
+---left: Neovim gives a frame its size through a window (its `handle`), and takes the cells from
+---the frames after it, or, for the last, from the frame before it. A frame with no handle (a
+---column whose every window sits in a row) can only be sized that way: as the last, with all
+---the others sized in order, or as the one before the last, with the last sized after the
+---others. Nil when that is not enough (two such frames, or one further left).
+---@param parts duet.Frame[]
+---@return integer[]|nil
+local function sizing_order(parts)
+  local n = #parts
+  local order = {}
+  for i = 1, n - 2 do
+    if not parts[i].handle then
+      return nil
+    end
+    order[#order + 1] = i
+  end
+  if n >= 2 then
+    if parts[n - 1].handle then
+      order[#order + 1] = n - 1
+    elseif parts[n].handle then
+      order[#order + 1] = n
+    else
+      return nil
+    end
+  end
+  return order
+end
+
 ---Share the cells of `frame`, a frame along the axis, among the frames in it that do not fix
 ---their size, in proportion to their sizes before (`size`); then do the same in the frames
----along the axis nested in those. Stops where a frame to share among has no window that
----resizes it as a whole (a column whose every window sits in a row), a window is gone, or
----there is not a cell for each.
+---along the axis nested in those. Stops where the frames to share among cannot all be sized
+---(see sizing_order()), a window is gone, or there is not a cell for each.
 ---@param frame duet.Frame
 ---@param axis "width"|"height"
 share = function(frame, axis)
@@ -359,22 +392,19 @@ share = function(frame, axis)
           return
         end
       end
-      if not child.handle then
-        return
-      end
       parts[#parts + 1] = child
       sizes[#sizes + 1] = math.max(1, child.size)
       total = total + extent(child.wins, axis)
     end
   end
-  if total < #parts then
+  local order = sizing_order(parts)
+  if not order or total < #parts then
     return
   end
   if #parts >= 2 then
     local shares = size.shares(sizes, total)
     local set = axis == "width" and vim.api.nvim_win_set_width or vim.api.nvim_win_set_height
-    -- Each size set takes its cells from the frames after it, so the last gets what is left.
-    for i = 1, #parts - 1 do
+    for _, i in ipairs(order) do
       -- The size set is the handle's, which can be less than the frame's: a window of a row
       -- with a winbar, where another has none, is a row shorter.
       local handle = parts[i].handle
@@ -431,6 +461,7 @@ local function open_window(buf, title)
     -- so the terminal fixes its size and the sharing does not take from it.
     fit_split(win, opts, editor)
     share_room(axis, before)
+    opened = { win = win, axis = axis, before = before }
   end
   record_size(win, editor)
   return win
@@ -725,6 +756,33 @@ end
 ---@param win integer
 function M.fit(win)
   fit_split(win, config(), editor_size())
+end
+
+---Make `win`, a session's window, the one terminal split of the tab: `hide` closes the others,
+---then the split gets its size (see M.fit()), and the windows beside it share the room that
+---leaves in proportion to their sizes before: before the split opened, for one M.open() just
+---opened, else before `hide`. Neovim gives a closed split's room to the frame next to it only,
+---and a split that grows takes its room from there. A window that is not a duet split is only
+---fitted (nothing to do).
+---@param win integer
+---@param hide fun()
+function M.take_screen(win, hide)
+  local axis, before
+  if opened and opened.win == win then
+    axis, before = opened.axis, opened.before
+  elseif not is_float(win) and vim.api.nvim_win_get_tabpage(win) == vim.api.nvim_get_current_tabpage() then
+    axis = split_axis(win)
+    before = axis and edge_frames(axis)
+  end
+  opened = nil
+  hide()
+  if not vim.api.nvim_win_is_valid(win) then
+    return
+  end
+  fit_split(win, config(), editor_size())
+  if before then
+    share_room(axis, before)
+  end
 end
 
 ---The editor area windows can use now, as the terminal's floats are sized by (also used

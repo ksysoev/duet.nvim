@@ -260,8 +260,14 @@ terminal ~
 
         When the split opens, it takes its room from all the windows beside
         it, which keep their proportions: a document of |duet-tools-show| next to
-        the code is not squeezed to a column. Windows that fix their size
-        ('winfixwidth', 'winfixheight' for `"bottom"`) keep it.
+        the code is not squeezed to a column. So it does when it takes the
+        place of another agent's split (|:Duet-open| for another project
+        in the same tab). Windows that fix their size ('winfixwidth',
+        'winfixheight' for `"bottom"`) keep it. A column of rows (windows
+        split both ways) beside the split gets its share when it is the
+        last or the one before the last of the windows sharing the room;
+        otherwise Neovim's default stays: the room comes from the window
+        next to the split.
                                           *duet-config-terminal-close_on_exit*
     close_on_exit ~
         `string` (default: `"success"`)

@@ -3277,6 +3277,43 @@ T["layout"]["switching sessions gives the new split its full size"] = function()
   eq(sizes(), { panel = 80, code = 39, hand = false })
 end
 
+-- Issue #215: the closed split's columns, and those the new split takes as it grows, are
+-- shared among the windows beside it, not given to or taken from the one next to it only.
+-- The code is about twice as wide as the document; with 'equalalways', closing the old split
+-- makes them equal before duet shares the room.
+T["layout"]["switching sessions keeps the shares of the windows beside the split"] = MiniTest.new_set({
+  parametrize = { { "right", true }, { "right", false }, { "left", true }, { "left", false } },
+})
+T["layout"]["switching sessions keeps the shares of the windows beside the split"]["%s, 'equalalways' %s"] = function(
+  side,
+  equalalways
+)
+  fake("one", CAT, {}, { terminal = { layout = side, split = { width = 80 } } })
+  fake("two", CAT, {}, { terminal = { layout = side, split = { width = 80 } } })
+  child.o.columns = 200
+  child.o.equalalways = equalalways
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow vnew')
+    _G.doc = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_width(code, 133)
+  ]])
+  local opened = child.lua([[
+    _G.one = assert(T.open('one'))
+    return vim.tbl_map(vim.api.nvim_win_get_width, { code, doc })
+  ]])
+  local sizes = child.lua([[
+    local two = assert(T.open('two'))
+    return {
+      one = one:is_visible(),
+      widths = vim.tbl_map(vim.api.nvim_win_get_width, { code, doc, two:window() }),
+    }
+  ]])
+  -- 200 columns: the terminal's 80, two separators, 118 shared 133 to 66.
+  eq(opened, { 79, 39 })
+  eq(sizes, { one = false, widths = { 79, 39, 80 } })
+end
+
 -- Changes that take lines from the windows without resizing the editor: { name, change, undo }.
 -- Each runs in its own call, so WinResized sees what it did. `laststatus` starts at 0.
 local LINES_TAKEN = {
@@ -3381,6 +3418,17 @@ T["layout"]["hides a split that is the last window"] = function()
   eq(info, { visible = false, running = true, wins = 1 })
 end
 
+-- A column of two rows right of the code: code | col(row(a | b), row(c | d)). No window
+-- resizes the column as a whole.
+local COLUMN_OF_ROWS = [[vim.cmd('rightbelow vnew | split | vsplit')
+  local a = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd l')
+  local b = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd j | vsplit')
+  local c = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd l')
+  _G.sized = { code, a, b, c, vim.api.nvim_get_current_win() }]]
+
 -- Issue #194: a split opened at the edge takes its room from all the windows beside it, in
 -- proportion, not only from the one next to it. `setup` runs before the session opens, with
 -- `_G.code` the first window; the case returns the widths (or heights) of `_G.sized`.
@@ -3458,6 +3506,41 @@ T["layout"]["a split opened again shares its room"] = MiniTest.new_set({
         _G.sized = { side, code, vim.api.nvim_get_current_win() }]],
       "width",
       { 20, 49, 48 },
+    },
+    {
+      -- Issue #215: no window resizes the column as a whole; the code is sized, the column
+      -- gets the rest, then each row shares its own.
+      "beside a column of two rows",
+      { layout = "right", split = { width = 80 } },
+      200,
+      COLUMN_OF_ROWS,
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
+      "on the left, beside a column of two rows",
+      { layout = "left", split = { width = 80 } },
+      200,
+      COLUMN_OF_ROWS,
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
+      -- The code, the last, is sized after the others and takes its room from the column
+      -- before it.
+      "with a column of two rows before the code",
+      { layout = "right", split = { width = 80 } },
+      200,
+      [[vim.cmd('leftabove vnew | split | vsplit')
+        local a = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd l')
+        local b = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd j | vsplit')
+        local c = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd l')
+        _G.sized = { code, a, b, c, vim.api.nvim_get_current_win() }]],
+      "width",
+      { 39, 39, 39, 39, 39 },
     },
     {
       "below",
