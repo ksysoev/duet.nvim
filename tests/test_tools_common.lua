@@ -71,7 +71,9 @@ end
 
 T["check()"]["takes nil or null arguments as none"] = function()
   local common = require("duet.tools.common")
-  for _, args in ipairs({ nil, vim.NIL }) do
+  -- Wrapped: a nil in the list itself would end ipairs before the first case.
+  for _, case in ipairs({ { nil }, { vim.NIL } }) do
+    local args = case[1]
     eq(common.check("t", args, { { name = "a", kind = "string" } }), {})
     eq(
       { common.check("t", args, { { name = "a", kind = "string", required = true } }) },
