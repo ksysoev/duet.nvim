@@ -69,11 +69,12 @@ local T = MiniTest.new_set()
 ---Run `:Duet`, wait for the agent's input box, then start the bridge for its session. The new
 ---side of the uncommitted changes is the file's own buffer, where the review's keys follow
 ---<LocalLeader>, here `,`.
-local function connect()
+---@param env? table<string,string> more environment of the bridge
+local function connect(env)
   e.cmd(child, "let maplocalleader = ','")
   e.open_claude(child)
   e.wait_for_mode(child, "t")
-  bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge = e.start_bridge(child, { session = e.session(child).id, env = env })
   bridge:initialize()
 end
 
@@ -272,6 +273,47 @@ main["a cancelled call leaves the review open, and q sends the annotations as a 
   wait_review()
   e.type(child, "q")
   eq(answer(2), { APPROVED, false })
+end
+
+-- #218 ---------------------------------------------------------------------------------------
+
+main["an editor blocked past the RPC deadline (a :! command) keeps the waiting call"] = function()
+  local deadline_ms = 500
+  connect({ DUET_RPC_TIMEOUT_MS = tostring(deadline_ms) })
+  request(1)
+  wait_review()
+  show("mod.lua")
+  -- A :! command blocks the editor's main loop until it ends: this one ends once the file
+  -- `go` exists. (A headless child has no UI, so no hit-enter prompt, and input() and
+  -- getchar() still answer RPC calls there.)
+  local go = child.home .. "/go"
+  child.api.nvim_input((":!until [ -e '%s' ]; do sleep 0.05; done<CR>"):format(go))
+  -- Blocked until a poll of the bridge timed out, read from its log (the child cannot answer).
+  local log_file = child.log_dir .. "/duet.log"
+  local timed_out = h.wait(function()
+    local file = io.open(log_file, "rb")
+    if not file then
+      return false
+    end
+    local text = file:read("*a")
+    file:close()
+    return text:find("rpc: poll: the editor is not responding", 1, true) ~= nil
+  end, deadline_ms + 3000)
+  assert(io.open(go, "w")):close()
+  eq(timed_out, true)
+  eq(
+    h.wait(function()
+      return child.api.nvim_get_mode().mode == "n"
+    end),
+    true
+  )
+  -- The call still waits; the review answers it.
+  eq(bridge:response(1), nil)
+  annotate(2, "why B?")
+  e.type(child, ",q")
+  eq(answer(1), { "## mod.lua:2 (+)\nwhy B?\n", false })
+  wait_closed()
+  eq(e.prompts(child), {})
 end
 
 main["a new call closes the review answered by O; its annotations show in the new one"] = function()
