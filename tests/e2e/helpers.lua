@@ -163,7 +163,7 @@ local EXEC_WAIT = [[
           _G.exec_wait.timeouts = _G.exec_wait.timeouts + 1
           break
         end
-        vim.uv.sleep(1)
+        vim.uv.sleep(1) -- wait-ok: polls the job's process; the loop must not run here
       end
     end
     return job

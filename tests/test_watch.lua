@@ -39,16 +39,38 @@ local function start(opts, native)
     _G.W = require("duet.watch")
     _G.T = require("duet.terminal")
     _G.root = root
-    -- Start a hidden session of `name` (default "fake") or one with another command.
-    _G.session = function(name, cmd)
+    -- Start a hidden session of `name` (default "fake") or one with another command. With
+    -- `fake_watch`, the watchers are fakes that no write reaches: no probe.
+    _G.session = function(name, cmd, fake_watch)
       local agent = assert(require("duet.agents").get(name or "fake"))
       if cmd then
         agent.cmd = cmd
       end
       local s = assert(T.Session.new(agent, { root = root, hidden = true }))
       -- libuv starts FSEvents streams (macOS) on another thread: a write right after the
-      -- watch starts can be missed. Real sessions run long before the agent writes.
-      vim.wait(100)
+      -- watch starts can be missed, and nothing tells when it has started. Real sessions run
+      -- long before the agent writes. Write a probe in each watched directory, again only if
+      -- its watcher has not seen it after a while, then flush until no event comes for a
+      -- settle (a write can be reported more than once), so the case starts with nothing
+      -- pending and no probe event still on its way.
+      for _, d in ipairs(fake_watch and {} or W._state().dirs) do
+        local deadline = vim.uv.hrtime() + h.timeout(3000) * 1e6
+        local n, seen = 0, false
+        repeat
+          n = n + 1
+          write(d .. '/.duet-probe', tostring(n))
+          seen = h.wait(function() return vim.tbl_contains(W._state().pending, d) end, 200)
+        until seen or vim.uv.hrtime() > deadline
+        assert(seen, 'no event from the watch of ' .. d)
+        deadline = vim.uv.hrtime() + h.timeout(3000) * 1e6
+        local quiet
+        repeat
+          W.flush()
+          h.settle(100)
+          quiet = #W._state().pending == 0
+        until quiet or vim.uv.hrtime() > deadline
+        assert(quiet, 'events from the probe go on')
+      end
       return s
     end
     _G.write = function(path, text)
@@ -199,12 +221,12 @@ T["lifecycle"]["an event about the directory itself watches it again"] = functio
       return fake
     end
     vim.cmd.edit(root .. '/a.txt')
-    session()
+    session(nil, nil, true)
   ]])
   eq(child.lua_get("#fakes"), 1)
   -- A file renamed inside the directory keeps the watch.
   child.lua("fakes[1].cb(nil, 'a.txt', { rename = true })")
-  child.lua("vim.wait(300)")
+  child.lua("h.settle(300)")
   eq(child.lua_get("#fakes"), 1)
   -- inotify reports the directory's own removal under its own name.
   child.lua("fakes[1].cb(nil, vim.fs.basename(root), { rename = true })")
@@ -240,8 +262,14 @@ T["lifecycle"]["no watchers remain after all sessions stop"] = function()
 end
 
 T["lifecycle"]["stops when the agent exits by itself"] = function()
-  child.lua("vim.cmd.edit(root .. '/a.txt'); session(nil, { 'sh', '-c', 'sleep 0.2' })")
+  -- The agent exits once told to, not after a fixed time that session()'s probe can outlast.
+  child.lua([[
+    _G.quit_file = root .. '/quit'
+    vim.cmd.edit(root .. '/a.txt')
+    session(nil, { 'sh', '-c', 'while [ ! -e "$0" ]; do sleep 0.02; done', quit_file })
+  ]])
   eq(child.lua_get("W._state().active"), true)
+  child.lua("write(quit_file, '')")
   eq(child.lua_get("wait(function() return not W._state().active end)"), true)
   eq(child.lua_get("W._state()"), IDLE)
 end
@@ -285,7 +313,7 @@ T["lifecycle"]["a directory that cannot be watched is logged once"] = function()
     session()
     W.sync(); W.sync()
     vim.cmd.write()
-    vim.wait(50)
+    h.settle(50)
   ]])
   eq(child.lua_get("warns"), 1)
   eq(child.lua_get("W._state().failed"), { dir })
@@ -395,7 +423,7 @@ T["native"]["leaves watching to Neovim, and only turns on 'autoread'"] = functio
   eq(child.lua_get("vim.go.autoread"), true)
   -- No watchers come and go with buffers either.
   child.lua("vim.cmd.edit(root .. '/sub/b.txt'); W.sync(); W.checktime()")
-  child.lua("vim.wait(50)")
+  child.lua("h.settle(50)")
   eq(child.lua_get("W._state().dirs"), {})
   child.lua("s:stop()")
   eq(child.lua_get("vim.go.autoread"), false)
@@ -547,7 +575,7 @@ T["reload"]["a burst of writes is checked once"] = function()
     write(root .. '/a.txt', 'xxx\n')
   ]])
   eq(child.lua_get("wait(function() return lines(buf) == 'xxx' end)"), true)
-  child.lua("vim.wait(300)")
+  child.lua("h.settle(300)")
   eq(child.lua_get("reloads"), 1)
 end
 
@@ -561,7 +589,8 @@ T["reload"]["waits while the command line is open"] = function()
     vim.api.nvim_get_mode = function() return { mode = "c", blocking = false } end
     write(root .. '/a.txt', 'later\n')
   ]])
-  child.lua("vim.wait(300)")
+  eq(child.lua_get("wait(function() return #W._state().pending > 0 end)"), true)
+  child.lua("h.settle(300)")
   eq(child.lua_get("lines(buf)"), "one")
   child.lua("vim.api.nvim_get_mode = get_mode")
   eq(child.lua_get("wait(function() return lines(buf) == 'later' end)"), true)
@@ -576,7 +605,7 @@ T["reload"]["leaving the agent terminal checks the files"] = function()
     _G.s = session()
     write(root .. '/a.txt', 'seen on leave\n')
   ]])
-  child.lua("vim.wait(200)")
+  child.lua("h.settle(200)")
   eq(child.lua_get("lines(buf)"), "one")
   child.lua("vim.api.nvim_exec_autocmds('TermLeave', { buffer = s.buf })")
   eq(child.lua_get("wait(function() return lines(buf) == 'seen on leave' end)"), true)
@@ -595,7 +624,14 @@ T["reload"]["a directory removed and created again is watched again"] = function
     write(root .. '/gen/x.txt', 'generated again\n')
   ]])
   eq(child.lua_get("wait(function() return lines(buf) == 'generated again' end)"), true)
-  child.lua("vim.wait(200)")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(child.lua_get("W._state().dirs"), { dir .. "/gen" })
+    end),
+    true
+  )
+  -- And stays so.
+  child.lua("h.settle(200)")
   eq(child.lua_get("W._state().dirs"), { dir .. "/gen" })
   -- The new directory is watched.
   child.lua("write(root .. '/gen/x.txt', 'and changed later\\n')")
@@ -648,7 +684,7 @@ T["reload"]["while typing, a deleted file waits"] = function()
     os.remove(root .. '/a.txt')
   ]])
   eq(child.lua_get("wait(function() return #W._state().pending > 0 end)"), true)
-  child.lua("vim.wait(200)")
+  child.lua("h.settle(200)")
   eq(child.lua_get("reasons"), {})
   child.lua("vim.api.nvim_get_mode = get_mode; vim.api.nvim_exec_autocmds('ModeChanged', {})")
   eq(child.lua_get("wait(function() return #reasons > 0 end)"), true)
@@ -702,7 +738,7 @@ T["reload"]["changes while the editor is busy do not bring retries forward"] = f
       f:close()
     end)
   ]])
-  child.lua("vim.wait(1500)")
+  child.lua("vim.wait(1500)") -- wait-ok: the noise runs this long, unscaled: calls are counted over it
   child.lua("noise:stop(); noise:close(); vim.api.nvim_get_mode = get_mode")
   -- Retries every 100 ms: about 15, not one per write.
   eq(child.lua_get("calls < 40"), true)
@@ -719,7 +755,7 @@ T["reload"]["while typing, a created file waits like a modified buffer"] = funct
     write(root .. '/new.txt', 'created by the agent\n')
   ]])
   eq(child.lua_get("wait(function() return #W._state().pending > 0 end)"), true)
-  child.lua("vim.wait(200)")
+  child.lua("h.settle(200)")
   eq(child.lua_get("vim.v.warningmsg"), "")
   child.lua("vim.api.nvim_get_mode = get_mode; vim.api.nvim_exec_autocmds('ModeChanged', {})")
   eq(child.lua_get("wait(function() return vim.v.warningmsg:find('W13', 1, true) ~= nil end)"), true)
@@ -739,7 +775,7 @@ T["reload"]["a directory that keeps changing does not hold back the others"] = f
       f:write('x')
       f:close()
     end)
-    vim.wait(300)
+    h.settle(300) -- the noise goes on for longer than the debounce
     write(root .. '/sub/b.txt', 'b changed\n')
   ]])
   eq(child.lua_get("wait(function() return lines(buf) == 'b changed' end, 3000)"), true)
@@ -760,7 +796,7 @@ T["reload"]["waiting with no debounce does not spin"] = function()
     end
     write(root .. '/a.txt', 'later\n')
   ]])
-  child.lua("vim.wait(500)")
+  child.lua("vim.wait(500)") -- wait-ok: unscaled, calls are counted over it
   child.lua("vim.api.nvim_get_mode = get_mode")
   eq(child.lua_get("calls > 0 and calls < 20"), true)
   eq(child.lua_get("wait(function() return lines(buf) == 'later' end)"), true)
@@ -786,7 +822,7 @@ T["reload"]["while typing, only buffers that reload without asking are checked"]
     write(root .. '/sub/b.txt', 'b changed\n')
   ]])
   eq(child.lua_get("wait(function() return lines(b) == 'b changed' end)"), true)
-  child.lua("vim.wait(200)")
+  child.lua("h.settle(200)")
   -- The modified buffer would prompt: it waits for the user to stop typing.
   eq(child.lua_get("reasons"), {})
   eq(child.lua_get("W._state().pending"), { dir })
@@ -807,7 +843,8 @@ T["reload"]["focus gained waits while the command line is open"] = function()
     vim.api.nvim_get_mode = function() return { mode = "c", blocking = false } end
     vim.api.nvim_exec_autocmds('FocusGained', {})
   ]])
-  child.lua("vim.wait(200)")
+  eq(child.lua_get("wait(function() return #W._state().pending > 0 end)"), true)
+  child.lua("h.settle(200)")
   eq(child.lua_get("lines(buf)"), "one")
   child.lua("vim.api.nvim_get_mode = get_mode; vim.api.nvim_exec_autocmds('ModeChanged', {})")
   eq(child.lua_get("wait(function() return lines(buf) == 'seen on focus' end)"), true)
@@ -828,7 +865,7 @@ T["reload"]["a check that fails is reported, not retried"] = function()
     write(root .. '/a.txt', 'changed by the agent\n')
   ]])
   eq(child.lua_get("wait(function() return calls > 0 end)"), true)
-  child.lua("vim.wait(300)")
+  child.lua("h.settle(300)")
   eq(child.lua_get("calls"), 1)
   eq(child.lua_get("W._state().pending"), {})
   local notes = child.lua_get("_G.notes")
@@ -845,7 +882,7 @@ T["reload"]["nothing reloads once sessions stop"] = function()
     session():stop()
     write(root .. '/a.txt', 'unseen\n')
   ]])
-  child.lua("vim.wait(300)")
+  child.lua("h.settle(300)")
   eq(child.lua_get("lines(buf)"), "one")
 end
 

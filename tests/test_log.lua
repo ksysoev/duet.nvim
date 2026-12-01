@@ -100,7 +100,7 @@ T["works from a fast event"] = function()
       _G.done = true
       timer:close()
     end)
-    vim.wait(1000, function() return _G.done end)
+    vim.wait(h.timeout(1000), function() return _G.done end)
   ]])
   eq(#log_lines(), 1)
 end

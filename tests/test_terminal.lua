@@ -50,7 +50,7 @@ local CAT = { "sh", "-c", "cat" }
 -- nvim_get_mode() answers at once, so poll from here instead of reading it once.
 local function mode_becomes(want)
   local mode
-  vim.wait(2000, function()
+  vim.wait(h.timeout(2000), function()
     mode = child.api.nvim_get_mode().mode
     return mode == want
   end, 10)
@@ -143,7 +143,7 @@ T["session"]["starts a server when Neovim has none"] = function()
     "dofile('tests/helpers.lua').fake_agent({ script = 'echo \"<NVIM=$NVIM>\"; cat' })",
     "local s = assert(require('duet.terminal').open('fake'))",
     "local line",
-    "vim.wait(3000, function()",
+    "dofile('tests/helpers.lua').wait(function()",
     "  line = table.concat(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), ''):match('<NVIM=.->')",
     "  return line ~= nil",
     "end)",
@@ -420,7 +420,7 @@ T["exit"]["a clean exit in the command-line window closes the terminal once it i
   ]])
   child.type_keys("q:")
   eq(child.fn.getcmdwintype(), ":")
-  child.lua("vim.fn.chansend(s.job, '\\n'); wait(function() return s.exit_code ~= nil end); vim.wait(50)")
+  child.lua("vim.fn.chansend(s.job, '\\n'); wait(function() return s.exit_code ~= nil end); h.settle(50)")
   eq(child.lua_get("vim.api.nvim_buf_is_valid(s.buf)"), true)
   child.type_keys("<C-c>")
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
@@ -454,17 +454,22 @@ T["exit"]["keys from terminal.keys keep their action"]["%s"] = function(_, keys,
     wait(function() return s.exit_code ~= nil end)
   ]])
   child.type_keys(key)
-  child.lua("vim.wait(100)")
-  local info = child.lua_get([[{
-    visible = s:is_visible(), listed = T.get(s.id) ~= nil,
-    restarted = T.current() ~= nil and T.current() ~= s and T.current():is_running(),
-  }]])
+  local function info()
+    return child.lua_get([[{
+      visible = s:is_visible(), listed = T.get(s.id) ~= nil,
+      restarted = T.current() ~= nil and T.current() ~= s and T.current():is_running(),
+    }]])
+  end
   local want = ({
     hide = { visible = false, listed = true, restarted = false },
     close = { visible = false, listed = false, restarted = false },
     restart = { visible = false, listed = false, restarted = true },
   })[expected]
-  eq(info, want)
+  h.wait(function()
+    return vim.deep_equal(info(), want)
+  end)
+  h.settle(50) -- and it stays there
+  eq(info(), want)
 end
 
 T["exit"]["stopping closes the panel even when wiping would keep the window"] = function()
@@ -520,12 +525,20 @@ T["exit"]["close_on_exit"] = MiniTest.new_set({
 
 T["exit"]["close_on_exit"]["%s, code %d"] = function(policy, code, kept, notes)
   fake("fake", { "sh", "-c", "sleep 0.2; exit " .. code }, {}, { terminal = { close_on_exit = policy } })
-  local info = child.lua([[
+  local info = child.lua(
+    [[
+    local kept = ...
     local s = assert(T.open())
     wait(function() return s.exit_code ~= nil end)
-    vim.wait(50)
+    if kept then
+      h.settle(50)
+    else
+      wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)
+    end
     return { buf = vim.api.nvim_buf_is_valid(s.buf), win = s:window() ~= nil }
-  ]])
+  ]],
+    { kept }
+  )
   eq(info, { buf = kept, win = kept })
   local got = child.lua_get("_G.notes")
   eq(#got, notes)
@@ -561,7 +574,7 @@ T["exit"]["exits caused by duet are quiet"]["%s"] = function(action)
     local job = s.job
     if ... == "stop" then s:stop() elseif ... == "restart" then assert(T.restart()) else T.stop_all() end
     wait(function() return not running(job) end)
-    vim.wait(50)
+    h.settle(50)
   ]],
     { action }
   )
@@ -663,7 +676,7 @@ T["session"]["restart starts a new session in the same window"] = function()
   eq(child.lua_get("vim.api.nvim_buf_is_valid(...)", { old.buf }), false)
   eq(child.lua_get("vim.uv.fs_stat(...) == nil", { old.dir }), true)
   eq(child.lua_get("T.get(...) == nil", { old.id }), true)
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua_get("_G.notes"), {})
 end
 
@@ -762,7 +775,7 @@ T["stop"]["hangs up an agent that ran exec before the watch looked"] = function(
     -- Wait without running the event loop, so the watch's timer can't fire.
     local deadline = vim.uv.hrtime() + timeout_ms * 1e6
     while not vim.uv.fs_stat(ready) and vim.uv.hrtime() < deadline do
-      vim.uv.sleep(5)
+      vim.uv.sleep(5) -- wait-ok: the event loop must not run here
     end
     local pending = s.exec_pending
     local pid = vim.fn.jobpid(s.job)
@@ -1750,7 +1763,7 @@ T["session"][":qa quits with an agent running"] = function()
   local env = h.isolated_env(run)
   local result = vim
     .system({ vim.v.progpath, "--headless", "--clean", "-l", script }, { env = env, text = true })
-    :wait(10000)
+    :wait(h.timeout(10000))
   eq({ result.code, vim.uv.fs_stat(marker) == nil }, { 0, true })
   eq(vim.fn.glob(vim.fs.joinpath(env.XDG_RUNTIME_DIR, "**", "duet", "*"), true, true), {})
 end
@@ -1818,7 +1831,7 @@ T["session"]["wiping the buffer forgets the session"] = function()
   eq(child.lua_get("T.get(...) == nil", { s.id }), true)
   eq(child.lua("local job = ...; return wait(function() return not running(job) end)", { s.job }), true)
   eq(child.lua_get("run_entries()"), {})
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua_get("_G.notes"), {})
 end
 
@@ -1831,7 +1844,7 @@ T["session"]["deleting or unloading the buffer forgets the session quietly"]["%s
   local s = child.lua("local s = T.open(); return { id = s.id, buf = s.buf, job = s.job }")
   child.cmd(cmd .. " " .. s.buf)
   eq(child.lua("local job = ...; return wait(function() return not running(job) end)", { s.job }), true)
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua_get("T.get(...) == nil", { s.id }), true)
   eq(child.lua_get("run_entries()"), {})
   eq(child.lua_get("_G.notes"), {})
@@ -1912,7 +1925,7 @@ T["ready lines"]["leave no file descriptor open"] = function()
   tall_output({})
   child.lua([[
     _G.open_fds = function()
-      vim.wait(50) -- a closed handle's fd is released on the next loop iteration
+      h.settle(50) -- a closed handle's fd is released on the next loop iteration
       local n = 0
       for fd = 0, 4095 do
         n = n + (vim.uv.fs_fstat(fd) and 1 or 0)
@@ -2009,9 +2022,12 @@ T["ready lines"]["follow resizes no check saw, with the agent idle"] = function(
   child.lua("vim.api.nvim_win_set_height(s:window(), 30)")
   eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 30 end)"), true)
   -- Grow and shrink with no readiness check until Neovim has resized the terminal each time.
-  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
-  child.lua("vim.api.nvim_win_set_height(s:window(), 10); vim.wait(300)")
-  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
+  -- The pty's size, read apart from a check (which would record it as `s.rows`).
+  child.lua("_G.pty_rows = function() return select(2, require('duet.terminal.screen').pty_size(s)) end")
+  for _, height in ipairs({ 60, 10, 60 }) do
+    child.lua("vim.api.nvim_win_set_height(s:window(), ...)", { height })
+    eq(child.lua("local n = ...; return wait(function() return pty_rows() == n end)", { height }), true)
+  end
   eq(child.lua_get("{ s:is_ready(), s.rows }"), { true, 60 })
 end
 
@@ -2279,7 +2295,7 @@ T["readiness"]["a poll cancelled after a stop never calls back"] = function()
     assert(s:stop())
     _G.cancelled = poll:cancel()
   ]])
-  child.lua("vim.wait(h.timeout(100))")
+  child.lua("h.settle(100)")
   eq(child.lua_get("{ _G.cancelled, _G.result == nil }"), { true, true })
 end
 

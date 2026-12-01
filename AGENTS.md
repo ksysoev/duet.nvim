@@ -402,7 +402,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
     clicks text in the terminal of the child's `_G.s` session.
   - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
-    `h.timeout(ms)` for other waits that should scale.
+    `h.timeout(ms)` for other waits that should scale. `h.settle(ms)` lets scaled time pass, for a check that
+    nothing happens (a key that must not act, a write that must not come), never to wait for something.
 - Use **table-driven tests** for pure logic (parsers, formatters, protocol, launch plans, `cursor_location`). Name each
   case.
 - Git-dependent tests create temporary repos with fixtures. Never touch the developer's real repo.
@@ -524,7 +525,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,
     for a case about that race (`test_terminal_stop.lua`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
-  sets 3). `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
+  sets 3), and a check that nothing happens lets time pass with `h.settle(ms)`, after a wait for what shows the
+  trigger was handled where there is one. `tests/test_waits.lua` fails on a `vim.wait()` with no condition or a
+  literal timeout and on a `uv.sleep()` anywhere in `tests/`; a line that must keep one (a hung editor a case
+  simulates, the fake agent's own process) ends with `-- wait-ok: <why>`. `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
 - **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,
   `record.bin`, `fails.txt` and `state.txt` in `$DUET_E2E_ARTIFACTS/<case>/` (default `.tests/e2e-artifacts/`). CI
   uploads them as the `e2e-artifacts-<os>-<nvim>` artifact. Of a child that crashed (or is blocked at a prompt), only

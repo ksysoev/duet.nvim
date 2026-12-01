@@ -555,7 +555,7 @@ local function write_all(data)
       warn("cannot write to the terminal: " .. tostring(err))
       return
     else
-      uv.sleep(1)
+      uv.sleep(1) -- wait-ok: the fake's own process, retrying a full pty
     end
   end
 end
@@ -1077,7 +1077,7 @@ start()
 -- Also exit once the editor that started it is gone: a hangup that came while Neovim was
 -- still starting up this script can be lost.
 while exit_code == nil do
-  vim.wait(60 * 60 * 1000, function()
+  vim.wait(60 * 60 * 1000, function() -- wait-ok: the fake's main loop, not a test wait
     if uv.os_getppid() ~= parent then
       exit_code = exit_code or 129
     end
