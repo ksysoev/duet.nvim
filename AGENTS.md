@@ -252,12 +252,12 @@ throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"
 request, then raises. A second resolve, reject or cancel is ignored with a log warning. The bridge calls
 `submit(session_id, tool, args, { chan })` (an integer id at once), `poll(id)` (`{ state, result? }`: `pending`,
 `done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
-`cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll`; an
+`cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll` from `submit`, before the handler runs; an
 integer, or a function of the call's arguments that gives one or nil, called at `submit`: one that throws or gives
 another value fails the call before the handler runs) ends a request still pending, kept until polled, as
 `on_timeout` says: `"fail"` (default) makes it an error `"<tool>: timed out after N ms"`, `"cancel"` cancels it with
 the reason `"timeout"` (a tool that carries on without the agent, as `request_review` does); `on_cancel("timeout")`
-runs either way. The built-in specs live in `broker/builtin.lua` (data only), which the broker requires and registers
+runs either way. The built-in specs live in `broker/builtin.lua` (specs only; it registers nothing), which the broker requires and registers
 the first time any registry function runs, so a user's registration of the same name, earlier or later, replaces
 the built-in one. `chan` is the
 bridge's RPC channel, a positive integer (Lua in the editor cannot see which channel called it, so the bridge

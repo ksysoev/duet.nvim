@@ -598,6 +598,36 @@ T["bridge channel"]["closed: its requests are cancelled and forgotten, others ke
   run("vim.fn.jobstop(_G.other)")
 end
 
+T["bridge channel"]["closed: a call its timeout_ms failed is forgotten too"] = function()
+  run([[
+    _G.tool('bad', nil, { timeout_ms = function() return 0 end })
+    _G.bridge = vim.fn.jobstart({ "cat" })
+    _G.id = broker.submit('s', 'bad', {}, { chan = _G.bridge })
+    vim.fn.jobstop(_G.bridge)
+  ]])
+  -- The channels are checked once a second.
+  wait_for("broker.poll(_G.id).result == 'broker: unknown request ' .. _G.id", 5000)
+end
+
+T["a built-in spec module that fails to load is reported on each use"] = function()
+  local got = run([[
+    package.loaded["duet.broker"] = nil
+    package.loaded["duet.broker.builtin"] = nil
+    package.preload["duet.broker.builtin"] = function()
+      error("broken spec")
+    end
+    local fresh = require("duet.broker")
+    local first = { pcall(fresh.list_tools) }
+    local second = { pcall(fresh.list_tools) }
+    package.preload["duet.broker.builtin"] = nil
+    package.loaded["duet.broker.builtin"] = nil
+    return { first[1], tostring(first[2]):find("broken spec", 1, true) ~= nil, second[1],
+      #fresh.list_tools() > 0 }
+  ]])
+  eq(got, { false, true, false, true })
+  eq(log_text():find("cannot load the built-in tools", 1, true) ~= nil, true)
+end
+
 T["bridge channel"]["a check that fails: the watch keeps going"] = function()
   run([[
     _G.tool('t')

@@ -22,6 +22,7 @@ local WATCH_INTERVAL_MS = 1000
 ---@field input_schema? table        -- JSON Schema of the arguments
 ---A request not settled by then times out, as `on_timeout` says: an integer, or a function of
 ---the call's arguments that returns one, or nil for no timeout (called when the call is submitted).
+---Counted from `submit`, before the handler runs.
 ---@field timeout_ms? integer|fun(args: table): integer|nil
 ---What a timeout does: "fail" (the default) fails the request ("<tool>: timed out after N ms");
 ---"cancel" cancels it with the reason "timeout", so the handler's `on_cancel` can answer.
@@ -580,6 +581,9 @@ function M.submit(session_id, tool, args, opts)
   local req = Request.new(last_id, session_id, tool, args or {}, opts.chan)
   requests[req.id] = req
   log.debug("broker: request %d (%s) from session %s", req.id, tool, session_id)
+  if req.chan then
+    start_watch()
+  end
   local timeout_ms, timeout_err = timeout_of(spec, req.args)
   if timeout_err then
     -- A programmer error in the spec: the call fails rather than wait with no timeout.
@@ -589,9 +593,6 @@ function M.submit(session_id, tool, args, opts)
   end
   if timeout_ms then
     start_timeout(req, timeout_ms, spec.on_timeout)
-  end
-  if req.chan then
-    start_watch()
   end
   vim.schedule(function()
     run_handler(req, spec)
@@ -664,8 +665,15 @@ function load_builtin()
   if builtin_loaded then
     return
   end
+  -- Set first: the registrations below call back here.
   builtin_loaded = true
-  local builtin = require("duet.broker.builtin")
+  local ok, builtin = pcall(require, "duet.broker.builtin")
+  if not ok then
+    -- Tried again on the next use, rather than run on without the built-in tools.
+    builtin_loaded = false
+    log.error("broker: cannot load the built-in tools: %s", tostring(builtin))
+    error(builtin, 0)
+  end
   for _, spec in ipairs(builtin.tools) do
     M.register_tool(spec)
   end

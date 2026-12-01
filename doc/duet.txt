@@ -1972,7 +1972,8 @@ require("duet.broker").register_tool({spec})
     - `description`  `string` (optional): what the tool does, for the agent.
     - `input_schema` `table` (optional): JSON Schema of the arguments.
     - `timeout_ms`   `integer` or `fun(args): integer|nil` (optional): a
-                     request not settled by then times out, as
+                     request not settled by then (counted from the
+                     call's submission) times out, as
                      `on_timeout` says; its `on_cancel` functions get
                      `"timeout"`. A function gets the call's arguments
                      when it is submitted and returns the timeout, or nil
