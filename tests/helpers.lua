@@ -75,8 +75,6 @@ end
 ---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean } default all false
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
----@field is_ready? fun(self: duet.Agent, lines: string[]): boolean
----@field read_input? fun(self: duet.Agent, lines: string[]): string|nil
 
 ---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
 ---`env` and the user's `env` over it (`agents.<name>` in setup()), and writes `files`.
@@ -100,8 +98,6 @@ function H.fake_agent(spec)
       return { argv = argv, env = vim.tbl_extend("force", env, self.env or {}), files = list }
     end,
     read_screen = spec.read_screen,
-    is_ready = spec.is_ready,
-    read_input = spec.read_input,
   })
 end
 

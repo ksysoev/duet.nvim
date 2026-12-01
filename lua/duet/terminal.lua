@@ -1196,33 +1196,28 @@ function Session:ended()
 end
 
 ---The agent's state on its terminal's screen, in one read: one snapshot of the screen (its
----height read once, see duet.terminal.screen) and one adapter call (`read_screen`, or the
----deprecated `is_ready` and `read_input`, see duet.agents.read_screen). An adapter with none
----of them can't tell anything from the screen: the agent is ready whenever it runs, and the
----screen is not read. Records whether the agent has been ready, and why it is not, for the
----log (see Session:when_ready).
----`state.input_err` is set when the deprecated `read_input` failed (`state.input` is nil).
+---height read once, see duet.terminal.screen) and one adapter call (`read_screen`, see
+---duet.agents.read_screen). An adapter without it can't tell anything from the screen: the
+---agent is ready whenever it runs, and the screen is not read. Records whether the agent has
+---been ready, and why it is not, for the log (see Session:when_ready).
 ---@return duet.ScreenState|nil state
----@return string|nil err the agent is gone, or the adapter's read_screen or is_ready failed
+---@return string|nil err the agent is gone, or the adapter's read_screen failed
 function Session:read()
   local err = self:ended()
   if err then
     return nil, err
   end
   local agent = self.agent
-  if not (agent.read_screen or agent.is_ready or agent.read_input) then
+  if not agent.read_screen then
     self.seen_ready = true
     self.last_reason = nil
     return { ready = true }
   end
   local snapshot = require("duet.terminal.screen").snapshot(self)
-  local state, read_err, input_err = require("duet.agents").read_screen(agent, snapshot.lines)
+  local state, read_err = require("duet.agents").read_screen(agent, snapshot.lines)
   self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }
   if not state then
     return nil, "terminal: " .. read_err
-  end
-  if input_err then
-    state.input_err = "terminal: " .. input_err
   end
   if state.ready then
     self.seen_ready = true
@@ -1235,7 +1230,7 @@ end
 ---(see Session:read): false while it starts up or shows a dialog. An agent whose adapter can't
 ---tell is ready whenever it runs.
 ---@return boolean|nil ready
----@return string|nil err the agent is gone, or the adapter's read_screen or is_ready failed
+---@return string|nil err the agent is gone, or the adapter's read_screen failed
 function Session:is_ready()
   local state, err = self:read()
   if not state then
@@ -1247,32 +1242,16 @@ end
 ---What the agent's input box holds now, as the adapter reads it from the terminal's screen
 ---(see Session:read): nil if no input box is on screen, or if the adapter can't read it (see
 ---duet.agents.reads_input), the agent is gone, or the adapter failed (`err` tells which of
----the last two). With the deprecated `read_input` (and no `read_screen`), only `read_input`
----runs, on one snapshot: a failing `is_ready` doesn't keep the box from being read.
+---the last two).
 ---@return string|nil input
 ---@return string|nil err
 function Session:input()
-  local agent = self.agent
-  if not require("duet.agents").reads_input(agent) then
+  if not require("duet.agents").reads_input(self.agent) then
     return nil
-  end
-  if not agent.read_screen then
-    local gone_err = self:ended()
-    if gone_err then
-      return nil, gone_err
-    end
-    local lines = require("duet.terminal.screen").snapshot(self).lines
-    local ok, result = pcall(agent.read_input, agent, lines)
-    if not ok then
-      return nil, ("terminal: %s read_input failed: %s"):format(agent.name, result)
-    end
-    return type(result) == "string" and result or nil
   end
   local state, err = self:read()
   if not state then
     return nil, err
-  elseif state.input_err then
-    return nil, state.input_err
   end
   return state.input
 end

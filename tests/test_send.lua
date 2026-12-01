@@ -141,7 +141,7 @@ T["box.paste_shown()"] = MiniTest.new_set({
       "a wrapped, indented box",
       { box = "> see https://a/\n  b", before = "> ", probe = "seehttps://a/b", want = true },
     },
-    { "no box before (read_input), the text now", { box = "> x", probe = "x", want = true } },
+    { "no box before, the text now", { box = "> x", probe = "x", want = true } },
   },
 })
 
@@ -211,39 +211,18 @@ local out
 -- unchanged (no echo, no CR to LF, no line length limit), then prints READY.
 local AGENT = [[stty raw -echo; printf 'READY\r\n'; exec cat > "$OUT"]]
 
--- The adapter styles the send cases run with: "legacy", with the deprecated is_ready (and
--- read_input), and "read_screen", with the same rules behind one read_screen.
-local STYLES = { { "legacy" }, { "read_screen" } }
-
--- The case's adapter style: its parameter in a set parametrized by STYLES, else "legacy".
-local function case_style()
-  local args = MiniTest.current.case and MiniTest.current.case.args or {}
-  return args[1] == "read_screen" and "read_screen" or "legacy"
-end
-
 local function start()
   out = h.tmp_dir() .. "/out"
   child.setup()
   child.o.columns, child.o.lines = 200, 50
   child.lua(
     [[
-    _G.out, _G.style = ...
-    -- The adapter's screen methods in the case's style, from _G.ready and (once set)
-    -- _G.read_input.
+    _G.out = ...
+    -- The adapter's read_screen, from _G.ready and (once set) _G.read_input.
     _G.screen_methods = function()
-      if _G.style == "read_screen" then
-        return {
-          read_screen = function(self, lines)
-            return { ready = _G.ready(self, lines), input = _G.read_input and _G.read_input(self, lines) }
-          end,
-        }
-      end
       return {
-        is_ready = function(...)
-          return _G.ready(...)
-        end,
-        read_input = _G.read_input and function(...)
-          return _G.read_input(...)
+        read_screen = function(self, lines)
+          return { ready = _G.ready(self, lines), input = _G.read_input and _G.read_input(self, lines) }
         end,
       }
     end
@@ -308,7 +287,7 @@ local function start()
       return _G.done
     end
   ]],
-    { out, case_style() }
+    { out }
   )
 end
 
@@ -320,7 +299,7 @@ local function wait_out(want, ms)
   return child.lua_get("_G.wait_out(...)", { want, ms })
 end
 
-local S = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop }, parametrize = STYLES })
+local S = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
 T["send()"] = S
 
 S["writes the paste and the submit"] = function()
@@ -418,7 +397,7 @@ S["starts the agent and waits until it is ready"] = function()
   eq(child.lua_get("require('duet.terminal').list()[1]:is_ready()"), true)
 end
 
-S["does not wait for an agent without is_ready"] = function()
+S["does not wait for an agent without read_screen"] = function()
   fake([[sleep 5]])
   child.lua([[
     local base = require("duet.agents").get("fake")
@@ -513,7 +492,7 @@ S["submits a slash command while Claude Code's command menu is open"] = function
     _G.saw_menu = false
     _G.ready = function(_, lines)
       _G.saw_menu = table.concat(lines, "\n"):find("❯ /clear    Start", 1, true) ~= nil
-      return claude:is_ready(lines)
+      return claude:read_screen(lines).ready
     end
   ]])
   child.lua("_G.send('/clear')")
@@ -522,7 +501,7 @@ S["submits a slash command while Claude Code's command menu is open"] = function
   eq(child.lua_get("_G.saw_menu"), true)
 end
 
--- Give the fake agent a read_input: the last line that starts with ">", its input box.
+-- Give the fake agent an input box: the last line that starts with ">".
 -- Each write records what that box showed when it was written, in _G.seen.
 local function with_read_input()
   child.lua([[
@@ -1098,65 +1077,8 @@ S["rejects a session that is not running"] = function()
   eq(child.lua_get("{ require('duet').send('x', { session = _G.s }) }"), { vim.NIL, "send: fake is not running" })
 end
 
--- Cases whose assertions name the deprecated methods: the legacy style only.
-local L = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
-T["send() with is_ready and read_input"] = L
-
-L["sends without waiting when read_input fails"] = function()
-  fake()
-  with_read_input()
-  child.lua([[
-    _G.read_input = function() error("boom") end
-    _G.t0 = vim.uv.now()
-    _G.send("x")
-    _G.send("y")
-  ]])
-  eq(child.lua_get("_G.wait_done(2)"), { "ok", "ok" })
-  local want = P .. "x" .. E .. "\r" .. P .. "y" .. E .. "\r"
-  eq(wait_out(want), want)
-  -- Neither the grace time nor the settle time was waited out.
-  eq(child.lua_get("vim.uv.now() - _G.t0 < 1500"), true)
-end
-
-L["calls on_done after send() returns, even for an early error"] = function()
-  fake()
-  child.lua([[
-    _G.s = assert(require("duet.terminal").ensure())
-    _G.ready = function() error("boom") end
-    _G.r = _G.send("x")
-    _G.at_return = #_G.done
-  ]])
-  eq(child.lua_get("{ _G.r, _G.at_return }"), { true, 0 })
-  local done = child.lua_get("_G.wait_done(1)")
-  eq(done[1]:find("fake is_ready failed: .*boom") ~= nil, true)
-end
-
-L["waits for the paste when read_input finds no box at first"] = function()
-  fake()
-  with_read_input()
-  child.lua([[
-    -- Ready, but no input box until 300 ms after the paste; cleared again by Enter.
-    _G.box = nil
-    _G.read_input = function() return _G.box end
-    local chan_send = vim.api.nvim_chan_send
-    vim.api.nvim_chan_send = function(chan, data)
-      chan_send(chan, data)
-      if data == "\r" then
-        _G.box = "> "
-      else
-        vim.defer_fn(function() _G.box = "> x" end, 300)
-      end
-    end
-    _G.send("x")
-  ]])
-  eq(child.lua_get("_G.wait_done(1)"), { "ok" })
-  -- Enter went in once the paste showed.
-  eq(child.lua_get("_G.seen[2]"), { "\r", "> x" })
-end
-
--- The same cases with read_screen: one method reads both, so its failure fails the send.
-local RS =
-  MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop }, parametrize = { { "read_screen" } } })
+-- read_screen reads both readiness and the box, so its failure fails the send.
+local RS = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
 T["send() with read_screen"] = RS
 
 RS["fails the sends when read_screen fails"] = function()
