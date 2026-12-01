@@ -19,9 +19,19 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      # The type check (part of lint) reads the Neovim runtime's annotations, and its warnings
+      # depend on them: pin the version, so a Neovim release does not fail lint on its own.
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: v0.12.6
       - uses: jdx/mise-action@v5
         with:
           cache: true
+      - uses: actions/cache@v6
+        with:
+          path: .tests
+          key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: mise run lint
 
   test:
