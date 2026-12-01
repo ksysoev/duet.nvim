@@ -164,8 +164,6 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean }  -- duet.Capabilities
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
 ---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
----@field is_ready? fun(self, lines: string[]): boolean               -- deprecated: use read_screen
----@field read_input? fun(self, lines: string[]): string|nil          -- deprecated: use read_screen
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
 ---@field submit_text? fun(self, text: string): string                 -- text to paste before Enter submits it
 ---@field health? fun(self)                                            -- extra vim.health reports
@@ -174,7 +172,6 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
 ---@field input? string                 -- input box as shown; send waits for it to change. nil: can't read it
 ---@field reason? string                -- why not ready, logged when a wait times out
----@field input_err? string             -- set by the core only (session:read()): a deprecated read_input failed
 
 ---@class duet.LaunchSpec              -- built by the core
 ---@field cwd string
@@ -192,6 +189,8 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ```
 
 These blocks restate the annotations in `lua/duet/agents/init.lua`, field by field; change both together.
+`register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
+that names `read_screen`.
 
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
@@ -212,9 +211,8 @@ plan's `argv` and file paths for `:Duet info`, which shows them through `launch.
 
 **Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
-the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()`, which
-wraps the deprecated `is_ready`/`read_input` for old adapters (an adapter with none of them is ready and its screen
-is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
+the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
+adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
 the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
 ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
@@ -424,7 +422,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     dirs too (not HOME).
   - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
     is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
-  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, read_screen?, is_ready?, read_input? }`
+  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, read_screen? }`
     registers a fake adapter (in the child). Only `test_agents.lua`, whose subject is the registry, registers adapters
     itself.
   - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
@@ -449,8 +447,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **Capture or variant**: `source: capture` is a screen taken from the real CLI (new ones are named
   `real-<version>-<what>`); `variant` is hand-built to cover a case. `version` is the CLI version the screen came from
   or was modelled on.
-- **Who reads them**: `tests/test_agents_claude.lua` runs every capture through the adapter's `read_screen`,
-  `is_ready` and `read_input`. The Claude-like fake takes its logo and folder-trust rows from
+- **Who reads them**: `tests/test_agents_claude.lua` runs every capture through the adapter's `read_screen`.
+  The Claude-like fake takes its logo and folder-trust rows from
   `real-2.1.332-ready-start` and `real-2.1.332-trust-dialog-100cols`.
 - **Adding one from a tmux run** (see "Manual E2E with tmux"): with the screen on the agent's terminal, run
 
@@ -498,7 +496,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
   `tests/e2e/fixtures/claude_screen.lua`, which takes the logo and the trust dialog from capture files of the real CLI
   (see "Capture files") and has the others literal, copied from captures (version in its header). A change to
-  the adapter's screen reading (`read_screen`, `is_ready`, `read_input`), to the waits in `send.lua`, or to the
+  the adapter's screen reading (`read_screen`), to the waits in `send.lua`, or to the
   terminal's sizing needs an acceptance case against it. When Claude Code draws a screen differently, capture it from the real CLI and
   change the fake to match, in the same PR. Knobs that make the fake slower than the real CLI
   (`FAKE_AGENT_PASTE_DELAY_MS`, `FAKE_AGENT_COMMAND_DELAY_MS`) stand for a late agent and are off by default. The fake

@@ -211,35 +211,16 @@ function M:format_ref(path, range)
   return ("%s (lines %d-%d)"):format(ref, range[1], range[2])
 end
 
----Whether the TUI shows its input prompt, not a dialog (see duet.agents.claude.screen). The
----core reads the screen with M:read_screen; this stays for callers of the deprecated method.
----@param lines string[] terminal buffer lines
----@return boolean
-function M:is_ready(lines)
-  return screen.parse(lines).box ~= nil
-end
-
----The input box's lines as shown, from its first row to the line above its closing rule
+---The TUI's state on its screen, in one read: ready while its input box is live (see
+---duet.agents.claude.screen); not ready while it starts up or shows a dialog, with the
+---reason there is no live box.
+---`input` is the box's lines as shown, from its first row to the line above its closing rule
 ---(or the last line, if the box is cut off), with trailing spaces removed: the typed text,
 ---a placeholder such as `❯ Try "…"`, or a summary such as `[Pasted text #1 +20 lines]`.
 ---When the input is taller than the box and scrolls (see duet.agents.claude.screen), these
 ---are the rows shown, from the first one under the top rule. A paste that only changes the
 ---counts of hidden lines in the labels then reads as no change, so send waits out its grace
 ---time (`grace_ms` in duet.send.delivery) before it presses Enter.
----nil if no input box is on screen (see duet.agents.claude.screen).
----@param lines string[] terminal buffer lines
----@return string|nil
-function M:read_input(lines)
-  local parsed = screen.parse(lines)
-  if not parsed.box then
-    return nil
-  end
-  return screen.box_text(lines, parsed.box)
-end
-
----The TUI's state on its screen, in one read: ready while its input box is live (see
----duet.agents.claude.screen), with the box's text as M:read_input reads it; not ready while
----it starts up or shows a dialog, with the reason there is no live box.
 ---@param lines string[] the terminal's screen
 ---@return duet.ScreenState
 function M:read_screen(lines)
