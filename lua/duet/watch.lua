@@ -554,6 +554,43 @@ local function update_held()
   end
 end
 
+-- Buffers let go of when watching stopped while the user typed: checked once they stop.
+local later = {}
+
+---Check `bufs` once the user stops typing, after watching stopped (its autocmds are gone):
+---the agent may have changed their files while they were held.
+---@param bufs table<integer, true>
+local function check_later(bufs)
+  if next(bufs) == nil then
+    return
+  end
+  for buf in pairs(bufs) do
+    later[buf] = true
+  end
+  local group = vim.api.nvim_create_augroup("duet.watch.later", { clear = true })
+  vim.api.nvim_create_autocmd({ "ModeChanged", "CmdwinLeave" }, {
+    group = group,
+    desc = "duet: check the buffers held when watching stopped",
+    callback = function()
+      vim.schedule(function()
+        if holding() or next(later) == nil then
+          return
+        end
+        local list = vim.tbl_keys(later)
+        table.sort(list)
+        later = {}
+        pcall(vim.api.nvim_del_augroup_by_id, group)
+        for _, buf in ipairs(list) do
+          -- A check that can't run now (textlock) is not tried again: watching has stopped.
+          if vim.api.nvim_buf_is_loaded(buf) then
+            checktime(buf)
+          end
+        end
+      end)
+    end,
+  })
+end
+
 ---Whether Neovim watches the files of 'autoread' buffers itself (0.13 and later, unless
 ---its `nvim.autoread` autocmds were removed). duet's own watchers would check each change
 ---twice, and Neovim's check would come first anyway.
@@ -572,8 +609,16 @@ local function set_autocmds(native)
     pattern = "autoread",
     desc = "duet: keep the 'autoread' the user sets",
     callback = function()
-      if vim.v.option_type ~= "local" and not state.restoring then
+      if state.restoring then
+        return
+      end
+      if vim.v.option_type ~= "local" then
         state.saved_autoread = nil
+      end
+      -- :set and :setlocal set the current buffer's value (:set removes the local one):
+      -- a held buffer keeps what the user set, and is no longer duet's to put back.
+      if vim.v.option_command ~= "setglobal" then
+        state.held[vim.api.nvim_get_current_buf()] = nil
       end
     end,
   })
@@ -688,10 +733,11 @@ function M.stop()
   if not state.active then
     return
   end
-  -- Let go of the held buffers: they are checked now unless the user is typing (then
-  -- Neovim's next check of their files, or a FocusGained, asks).
+  -- Let go of the held buffers and check them: now, or once the user stops typing.
   release()
-  if not holding() then
+  if holding() then
+    check_later(state.unchecked)
+  else
     check_unchecked()
   end
   state.unchecked = {}
