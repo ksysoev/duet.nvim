@@ -93,6 +93,11 @@ local function check(a)
   if a.file:find("[\r\n]") then
     return "store: file must not contain a line break"
   end
+  -- A path must stay byte-exact to name its file, so it is refused rather than repaired: the
+  -- saved review is JSON, which must be valid UTF-8.
+  if not utf8.is_valid(a.file) then
+    return ("store: file name '%s' is not valid UTF-8, which the saved review must be"):format(utf8.repair(a.file))
+  end
   if type(a.text) ~= "string" then
     return "store: annotation text must be a string"
   end
@@ -240,6 +245,10 @@ local function read(path)
     end
     a.file_level = a.file_level == true
     local err = check(a)
+    if not err then
+      -- Text saved before duet repaired it: in memory as it will be saved.
+      a.text = utf8.repair(a.text)
+    end
     if err then
       return fail(err)
     end
@@ -307,8 +316,8 @@ function Store:path()
 end
 
 ---Write the store now. An empty store is written too, so its next id is kept. The JSON is valid
----UTF-8: add() refuses a file name that is not, and a string loaded from an older file that is
----not is repaired (U+FFFD).
+---UTF-8: a file name that is not is refused (check()), and text is repaired (U+FFFD); encode()
+---repairs any other string as a last guard.
 ---@private
 ---@return boolean|nil ok
 ---@return string|nil err
@@ -413,11 +422,6 @@ function Store:add(input)
   local err = check(input)
   if err then
     return nil, err
-  end
-  -- A path must stay byte-exact to name its file, so it is refused rather than repaired.
-  if not utf8.is_valid(input.file) then
-    return nil,
-      ("store: file name '%s' is not valid UTF-8, which the saved review must be"):format(utf8.repair(input.file))
   end
   local text = normalize(input.text)
   for _, a in ipairs(self.items) do

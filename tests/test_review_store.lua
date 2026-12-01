@@ -363,27 +363,42 @@ T["persistence"]["the saved file is valid UTF-8: a comment is repaired, a file n
   eq(lua([[return saved("utf8")]]), { "x" .. FFFD })
 end
 
-T["persistence"]["a file saved with invalid UTF-8 loads and is saved again as valid UTF-8"] = function()
+T["persistence"]["a file saved with invalid UTF-8: text is repaired, a file name refused"] = function()
   local got = lua([[
     vim.fn.mkdir(S.dir(), "p")
-    local path = S.dir() .. "/old.json"
-    local content = '{"version":1,"key":"old","next_id":2,"annotations":[{"id":1,"file":"caf\233.go",'
-      .. '"file_level":true,"text":"t\255","created_at":1}]}'
-    local f = assert(io.open(path, "wb"))
-    f:write(content)
-    f:close()
-    local s = assert(open("old"))
+    local function put(key, file, text)
+      local f = assert(io.open(S.dir() .. "/" .. key .. ".json", "wb"))
+      f:write('{"version":1,"key":"' .. key .. '","next_id":2,"annotations":[{"id":1,"file":"' .. file
+        .. '","file_level":true,"text":"' .. text .. '","created_at":1}]}')
+      f:close()
+    end
+    put("text", "a.go", "t\255")
+    put("name", "caf\233.go", "t")
+    local s = assert(open("text"))
+    local listed = s:list()[1].text
     assert(s:add({ file = "b.go", file_level = true, text = "new" }))
     assert(s:flush())
-    return { listed = s:list()[1].file, content = table.concat(vim.fn.readfile(path, "b"), "\n") }
+    local bad, err = open("name")
+    return {
+      listed = listed,
+      content = table.concat(vim.fn.readfile(s:path(), "b"), "\n"),
+      bad = bad,
+      err = err,
+      path = S.dir() .. "/name.json",
+    }
   ]])
   local FFFD = "\239\191\189"
-  -- In memory the loaded record stays as it was; only the file is repaired.
-  eq(got.listed, "b.go")
+  eq(got.listed, "t" .. FFFD)
   eq(h.is_utf8(got.content), true)
-  local data = vim.json.decode(got.content)
-  eq(data.annotations[1].file, "caf" .. FFFD .. ".go")
-  eq(data.annotations[1].text, "t" .. FFFD)
+  eq(vim.json.decode(got.content).annotations[1].text, "t" .. FFFD)
+  eq(got.bad, nil)
+  eq(
+    got.err,
+    ("store: cannot read %s: store: file name 'caf%s.go' is not valid UTF-8, which the saved review must be"):format(
+      got.path,
+      FFFD
+    )
+  )
 end
 
 T["persistence"]["a change is saved after the debounce, without flush()"] = function()

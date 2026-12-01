@@ -15,7 +15,7 @@
 
 -- <plugin>/lua/duet/utf8.lua, found from this file's path (<plugin>/bridge/protocol.lua) with string
 -- operations only, so loading it adds no module.
-local utf8 = dofile(debug.getinfo(1, "S").source:sub(2):gsub("[^/]*$", "") .. "../lua/duet/utf8.lua")
+local utf8 = dofile(debug.getinfo(1, "S").source:sub(2):gsub("[^/\\]*$", "") .. "../lua/duet/utf8.lua")
 
 local M = {}
 
