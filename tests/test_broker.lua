@@ -628,6 +628,26 @@ T["a built-in spec module that fails to load is reported on each use"] = functio
   eq(log_text():find("cannot load the built-in tools", 1, true) ~= nil, true)
 end
 
+T["a built-in spec that fails to register is reported on each use"] = function()
+  local got = run([[
+    package.loaded["duet.broker"] = nil
+    package.loaded["duet.broker.builtin"] = nil
+    package.preload["duet.broker.builtin"] = function()
+      return {
+        tools = { { name = "ok", handler = function() end }, { name = "bad", on_timeout = "drop", handler = function() end } },
+        prompts = {},
+      }
+    end
+    local fresh = require("duet.broker")
+    local first = pcall(fresh.list_tools)
+    local second = pcall(fresh.list_tools)
+    package.preload["duet.broker.builtin"] = nil
+    package.loaded["duet.broker.builtin"] = nil
+    return { first, second }
+  ]])
+  eq(got, { false, false })
+end
+
 T["bridge channel"]["a check that fails: the watch keeps going"] = function()
   run([[
     _G.tool('t')

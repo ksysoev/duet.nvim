@@ -667,18 +667,20 @@ function load_builtin()
   end
   -- Set first: the registrations below call back here.
   builtin_loaded = true
-  local ok, builtin = pcall(require, "duet.broker.builtin")
+  local ok, err = pcall(function()
+    local builtin = require("duet.broker.builtin")
+    for _, spec in ipairs(builtin.tools) do
+      M.register_tool(spec)
+    end
+    for _, spec in ipairs(builtin.prompts) do
+      M.register_prompt(spec)
+    end
+  end)
   if not ok then
-    -- Tried again on the next use, rather than run on without the built-in tools.
+    -- Tried again on the next use, rather than run on without (some of) the built-in tools.
     builtin_loaded = false
-    log.error("broker: cannot load the built-in tools: %s", tostring(builtin))
-    error(builtin, 0)
-  end
-  for _, spec in ipairs(builtin.tools) do
-    M.register_tool(spec)
-  end
-  for _, spec in ipairs(builtin.prompts) do
-    M.register_prompt(spec)
+    log.error("broker: cannot load the built-in tools: %s", tostring(err))
+    error(err, 0)
   end
 end
 
