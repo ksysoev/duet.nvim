@@ -456,7 +456,7 @@ S["pastes without submitting when a dialog opens before Enter"] = function()
     _G.send("y")
     -- Open the dialog once the paste is written, during the submit delay, with the
     -- terminal hidden.
-    vim.wait(h.timeout(3000), function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5)
+    assert(vim.wait(h.timeout(3000), function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5), "the paste was not written")
     _G.dialog = true
     require("duet.terminal").list()[1]:hide()
   ]])
@@ -473,7 +473,7 @@ S["submits when the agent looks busy only for a moment before Enter"] = function
   fake(nil, { send = { submit_delay_ms = 50 } })
   child.lua([[
     _G.send("x")
-    vim.wait(h.timeout(3000), function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5)
+    assert(vim.wait(h.timeout(3000), function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5), "the paste was not written")
     -- A redraw: the input box is off screen for less than the grace period.
     _G.dialog = true
     vim.defer_fn(function() _G.dialog = false end, 200)

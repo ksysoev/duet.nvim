@@ -39,8 +39,9 @@ local function start(opts, native)
     _G.W = require("duet.watch")
     _G.T = require("duet.terminal")
     _G.root = root
-    -- Start a hidden session of `name` (default "fake") or one with another command.
-    _G.session = function(name, cmd)
+    -- Start a hidden session of `name` (default "fake") or one with another command. With
+    -- `fake_watch`, the watchers are fakes that no write reaches: no probe.
+    _G.session = function(name, cmd, fake_watch)
       local agent = assert(require("duet.agents").get(name or "fake"))
       if cmd then
         agent.cmd = cmd
@@ -48,8 +49,19 @@ local function start(opts, native)
       local s = assert(T.Session.new(agent, { root = root, hidden = true }))
       -- libuv starts FSEvents streams (macOS) on another thread: a write right after the
       -- watch starts can be missed, and nothing tells when it has started. Real sessions run
-      -- long before the agent writes.
-      h.settle(100)
+      -- long before the agent writes. Write a probe in each watched directory until its
+      -- watcher sees it, then check it at once, so the case starts with nothing pending.
+      for _, d in ipairs(fake_watch and {} or W._state().dirs) do
+        local n = 0
+        local seen = h.wait(function()
+          n = n + 1
+          write(d .. '/.duet-probe', tostring(n))
+          return vim.tbl_contains(W._state().pending, d)
+        end)
+        assert(seen, 'no event from the watch of ' .. d)
+        W.flush()
+        assert(h.wait(function() return #W._state().pending == 0 end), 'the probe is still pending')
+      end
       return s
     end
     _G.write = function(path, text)
@@ -200,7 +212,7 @@ T["lifecycle"]["an event about the directory itself watches it again"] = functio
       return fake
     end
     vim.cmd.edit(root .. '/a.txt')
-    session()
+    session(nil, nil, true)
   ]])
   eq(child.lua_get("#fakes"), 1)
   -- A file renamed inside the directory keeps the watch.
@@ -241,7 +253,7 @@ T["lifecycle"]["no watchers remain after all sessions stop"] = function()
 end
 
 T["lifecycle"]["stops when the agent exits by itself"] = function()
-  -- The agent exits once told to, not after a fixed time that session()'s settle can outlast.
+  -- The agent exits once told to, not after a fixed time that session()'s probe can outlast.
   child.lua([[
     _G.quit_file = root .. '/quit'
     vim.cmd.edit(root .. '/a.txt')
@@ -566,6 +578,8 @@ T["reload"]["a directory removed and created again is watched again"] = function
     end),
     true
   )
+  -- And stays so.
+  child.lua("h.settle(200)")
   eq(child.lua_get("W._state().dirs"), { dir .. "/gen" })
   -- The new directory is watched.
   child.lua("write(root .. '/gen/x.txt', 'and changed later\\n')")

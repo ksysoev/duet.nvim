@@ -1763,7 +1763,7 @@ T["session"][":qa quits with an agent running"] = function()
   local env = h.isolated_env(run)
   local result = vim
     .system({ vim.v.progpath, "--headless", "--clean", "-l", script }, { env = env, text = true })
-    :wait(10000)
+    :wait(h.timeout(10000))
   eq({ result.code, vim.uv.fs_stat(marker) == nil }, { 0, true })
   eq(vim.fn.glob(vim.fs.joinpath(env.XDG_RUNTIME_DIR, "**", "duet", "*"), true, true), {})
 end
