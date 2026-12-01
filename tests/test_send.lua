@@ -285,7 +285,7 @@ local function start()
       return data
     end
     _G.wait_out = function(want, ms)
-      vim.wait(ms or 5000, function()
+      vim.wait(h.timeout(ms or 5000), function()
         return _G.read(_G.out) == want
       end, 10)
       return _G.read(_G.out)
@@ -300,7 +300,7 @@ local function start()
       return require("duet").send(text, opts)
     end
     _G.wait_done = function(n, ms)
-      vim.wait(ms or 5000, function()
+      vim.wait(h.timeout(ms or 5000), function()
         return #_G.done >= n
       end, 10)
       return _G.done
@@ -360,7 +360,7 @@ S["shows the bytes in a cat -v terminal"] = function()
   eq(
     child.lua(
       [[local want = ...
-      return vim.wait(5000, function()
+      return vim.wait(h.timeout(5000), function()
         local s = require("duet.terminal").list()[1]
         return table.concat(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), "\n"):find(want, 1, true) ~= nil
       end, 10)]],
@@ -423,7 +423,7 @@ S["does not wait for an agent without is_ready"] = function()
     h.fake_agent({ cmd = base.cmd, capabilities = base.capabilities, launch = base.launch })
   ]])
   child.lua("_G.send('now')")
-  child.lua("vim.wait(1000, function() return #_G.writes >= 1 end, 5)")
+  child.lua("vim.wait(h.timeout(1000), function() return #_G.writes >= 1 end, 5)")
   eq(child.lua_get("_G.writes[1]"), P .. "now" .. E)
 end
 
@@ -431,7 +431,7 @@ S["waits while the agent is asking something"] = function()
   fake()
   child.lua("_G.send('one')")
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
-  child.lua("_G.dialog = true; _G.writes = {}; _G.send('two'); vim.wait(300)")
+  child.lua("_G.dialog = true; _G.writes = {}; _G.send('two'); h.settle(300)")
   eq(child.lua_get("#_G.writes"), 0)
   child.lua("_G.dialog = false")
   local want = P .. "one" .. E .. "\r" .. P .. "two" .. E .. "\r"
@@ -456,14 +456,14 @@ S["pastes without submitting when a dialog opens before Enter"] = function()
     _G.send("y")
     -- Open the dialog once the paste is written, during the submit delay, with the
     -- terminal hidden.
-    vim.wait(3000, function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5)
+    vim.wait(h.timeout(3000), function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5)
     _G.dialog = true
     require("duet.terminal").list()[1]:hide()
   ]])
   -- "y" is dropped: pasted after "x", it would be submitted together with it.
   local msg = "send: fake is asking something: the text was pasted but not submitted"
   eq(child.lua_get("_G.wait_done(2)"), { msg, msg })
-  child.lua("_G.dialog = false; vim.wait(300)")
+  child.lua("_G.dialog = false; h.settle(300)")
   eq(child.lua_get("_G.read(_G.out)"), P .. "x" .. E)
   -- The terminal is shown, so the user sees the dialog and the text left in the input.
   eq(child.lua_get("require('duet.terminal').list()[1]:is_visible()"), true)
@@ -473,7 +473,7 @@ S["submits when the agent looks busy only for a moment before Enter"] = function
   fake(nil, { send = { submit_delay_ms = 50 } })
   child.lua([[
     _G.send("x")
-    vim.wait(3000, function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5)
+    vim.wait(h.timeout(3000), function() return vim.endswith(_G.writes[#_G.writes] or "", E) end, 5)
     -- A redraw: the input box is off screen for less than the grace period.
     _G.dialog = true
     vim.defer_fn(function() _G.dialog = false end, 200)
@@ -736,14 +736,14 @@ S["shows a hidden agent that is asking something"] = function()
   fake()
   child.lua([[
     _G.s = assert(require("duet.terminal").ensure())
-    vim.wait(3000, function() return _G.s:is_ready() end, 10)
+    vim.wait(h.timeout(3000), function() return _G.s:is_ready() end, 10)
     _G.dialog = true
     _G.win = vim.api.nvim_get_current_win()
     _G.visible_before = _G.s:is_visible()
     _G.send("z")
   ]])
   eq(child.lua_get("_G.visible_before"), false)
-  eq(child.lua_get("vim.wait(1000, function() return _G.s:is_visible() end, 10)"), true)
+  eq(child.lua_get("vim.wait(h.timeout(1000), function() return _G.s:is_visible() end, 10)"), true)
   eq(child.lua_get("vim.api.nvim_get_current_win() == _G.win"), true)
   child.lua("_G.dialog = false")
   eq(wait_out(P .. "z" .. E .. "\r"), P .. "z" .. E .. "\r")
@@ -800,7 +800,7 @@ local function stop_on_write(match, delay)
           check:start(function()
             turns = turns + 1
           end)
-          local flushed = vim.wait(5000, function()
+          local flushed = vim.wait(h.timeout(5000), function()
             if not read_at and #(_G.read(_G.out) or "") >= written then
               read_at = turns
             end
@@ -826,7 +826,7 @@ end
 local function expect_ended(n)
   local done = child.lua_get("_G.wait_done(...)", { n })
   eq(done[n], "terminal: fake was stopped")
-  child.lua("vim.wait(300)")
+  child.lua("h.settle(300)")
   eq(#child.lua_get("_G.done"), n)
   eq(child.lua_get("#_G.writes - _G.stopped_at"), 0)
 end
@@ -838,7 +838,7 @@ S["ends the delivery when the session ends before the paste"] = function()
   child.lua([[
     _G.dialog = true
     _G.send("two")
-    vim.wait(200)
+    h.settle(200) -- the delivery waits for the dialog to close
     require("duet.terminal").list()[1]:stop()
     _G.stopped_at = #_G.writes
   ]])
@@ -901,7 +901,7 @@ S["delivers a paste without submit when the session ends right after it"] = func
   stop_on_write("", 0)
   child.lua("_G.send('draft', { submit = false })")
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
-  child.lua("vim.wait(300)")
+  child.lua("h.settle(300)")
   eq(child.lua_get("_G.done"), { "ok" })
   eq(child.lua_get("#_G.writes - _G.stopped_at"), 0)
 end
@@ -940,7 +940,7 @@ S["shows an exit not seen yet instead of restarting"] = function()
   )
   child.lua([[
     _G.first = assert(require("duet.terminal").ensure())
-    vim.wait(3000, function() return not _G.first:is_running() end, 10)
+    vim.wait(h.timeout(3000), function() return not _G.first:is_running() end, 10)
   ]])
   eq(child.lua_get("{ _G.first:is_running(), _G.first:is_visible() }"), { false, false })
   eq(
@@ -957,7 +957,7 @@ S["reports a failure to show an exit not seen yet"] = function()
   fake([[exit 3]])
   child.lua([[
     _G.first = assert(require("duet.terminal").ensure())
-    vim.wait(3000, function() return not _G.first:is_running() end, 10)
+    vim.wait(h.timeout(3000), function() return not _G.first:is_running() end, 10)
     _G.first.show = function()
       return nil, "terminal: cannot open window: boom"
     end
@@ -977,7 +977,7 @@ S["reports a failure to show an exit not seen yet"] = function()
   eq(child.lua_get("require('duet.terminal').list()[1] ~= _G.first"), true)
   -- Let the new agent (`exit 3`) exit before the case ends: stopping the child while the
   -- job starts would kill it with SIGHUP and leave the runner waiting.
-  eq(child.lua_get("vim.wait(3000, function() return #_G.done == 1 end, 10)"), true)
+  eq(child.lua_get("vim.wait(h.timeout(3000), function() return #_G.done == 1 end, 10)"), true)
 end
 
 S["finds the prompt above many blank lines"] = function()
@@ -1004,7 +1004,7 @@ S["restarts an exited agent"] = function()
   )
   child.lua([[
     _G.first = assert(require("duet.terminal").open())
-    vim.wait(3000, function() return not _G.first:is_running() end, 10)
+    vim.wait(h.timeout(3000), function() return not _G.first:is_running() end, 10)
   ]])
   eq(child.lua_get("_G.first:is_running()"), false)
   child.lua("_G.send('again')")
@@ -1025,7 +1025,7 @@ end
 S["notifies once when sends without on_done fail"] = function()
   fake([[stty raw -echo; exec cat > "$OUT"]], { send = { ready_timeout_ms = 100 } })
   child.lua("require('duet').send('a'); require('duet').send('b')")
-  child.lua("vim.wait(3000, function() return #_G.notes > 0 end, 10); vim.wait(200)")
+  child.lua("vim.wait(h.timeout(3000), function() return #_G.notes > 0 end, 10); h.settle(200)")
   local notes = child.lua_get("_G.notes")
   eq(#notes, 1)
   eq(notes[1].level, vim.log.levels.ERROR)
@@ -1049,7 +1049,7 @@ S["rejects a session that is not running"] = function()
   fake([[exit 0]], { terminal = { close_on_exit = "never" } })
   child.lua([[
     _G.s = assert(require("duet.terminal").open())
-    vim.wait(3000, function() return not _G.s:is_running() end, 10)
+    vim.wait(h.timeout(3000), function() return not _G.s:is_running() end, 10)
   ]])
   eq(child.lua_get("{ require('duet').send('x', { session = _G.s }) }"), { vim.NIL, "send: fake is not running" })
 end
@@ -1194,7 +1194,7 @@ R["read the screen once per poll tick, and once before the first write"] = funct
       end,
     })
     _G.s = assert(require("duet.terminal").ensure())
-    assert(vim.wait(3000, function() return _G.s:is_ready() end, 10))
+    assert(vim.wait(h.timeout(3000), function() return _G.s:is_ready() end, 10))
     -- What each check of a poll read, as { pty reads, adapter calls }.
     _G.ticks = {}
     local Session = require("duet.terminal").Session
@@ -1251,7 +1251,7 @@ R["read the screen at most once per loop turn over whole sends"] = function()
     })
     _G.timings = { grace_ms = 300, settle_ms = 300 }
     _G.s = assert(require("duet.terminal").ensure())
-    assert(vim.wait(3000, function() return _G.s:is_ready() end, 10))
+    assert(vim.wait(h.timeout(3000), function() return _G.s:is_ready() end, 10))
     local chan_send = vim.api.nvim_chan_send
     vim.api.nvim_chan_send = function(chan, data)
       if data == "\r" then
@@ -1317,7 +1317,7 @@ C["send! only pastes"] = function()
   fake()
   child.cmd("Duet! send draft")
   eq(wait_out(P .. "draft" .. E), P .. "draft" .. E)
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua_get("_G.read(_G.out)"), P .. "draft" .. E)
 end
 
@@ -1437,7 +1437,7 @@ C["send from a tab with only the agent's terminal sends no selection"] = functio
     child.lua_get("_G.notes[#_G.notes].msg"),
     "[duet] send: nothing to send: {selection} is empty (no range or selection given: use :'<,'> or a visual-mode mapping)"
   )
-  child.lua("vim.wait(200)")
+  child.lua("h.settle(200)")
   -- The agent created its output file when it started; nothing was written to it.
   eq(child.lua_get("_G.read(_G.out) or ''"), "")
 end

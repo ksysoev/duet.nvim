@@ -284,7 +284,7 @@ T["navigation"]["a file asked for while another is read wins"] = function()
   -- Both reads are started on this turn; the first one's result comes back too late.
   child.lua("_G.v:open_file(2); _G.v:open_file(3)")
   eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua("return { _G.v.shown, _G.v.index }"), { "mod.lua", 3 })
 end
 
@@ -530,7 +530,7 @@ T["worktree buffer"]["<Tab> on the file's buffer outside the review's tab is the
   child.lua("_G.open({})")
   child.lua("vim.cmd('tabprevious'); vim.cmd.edit('work.lua')")
   child.type_keys("<Tab>")
-  child.lua("vim.wait(50)")
+  child.lua("h.settle(50)")
   eq(child.lua("return { _G.v.index, _G.v.shown }"), { 1, "work.lua" })
   eq(child.lua("return #_G.notes"), 0)
 end
