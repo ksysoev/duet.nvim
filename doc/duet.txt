@@ -2205,7 +2205,8 @@ too.
 
 Highlights ~
                                                           *hl-DuetReviewHeader*
-DuetReviewHeader    The panel's first line. Linked to |hl-Title|.
+DuetReviewHeader    The panel's first line; in a review without a panel, the
+                    label in the diff's winbar. Linked to |hl-Title|.
                                                            *hl-DuetReviewAdded*
 DuetReviewAdded     Status `A` and the lines added. Linked to |hl-Added|.
                                                         *hl-DuetReviewModified*
@@ -2218,8 +2219,9 @@ DuetReviewRenamed   Status `R`. Linked to |hl-Changed|.
 DuetReviewReviewed  The row of a reviewed file. Linked to |hl-Comment|.
                                                      *hl-DuetReviewDescription*
 DuetReviewDescription  The description under the panel's first line, of a
-                    review the agent asked for (|duet-tools-request_review|).
-                    Linked to |hl-Comment|.
+                    review the agent asked for (|duet-tools-request_review|);
+                    in a review without a panel, the description in the
+                    diff's winbar. Linked to |hl-Comment|.
                                                             *hl-DuetAnnotation*
 DuetAnnotation      The sign and the text of an annotation. Linked to
                     |hl-DiagnosticInfo|.

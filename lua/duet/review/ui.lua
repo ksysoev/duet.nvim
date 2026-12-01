@@ -603,7 +603,7 @@ function View:render(follow)
 end
 
 ---Without a panel: the label and the description (on one line) in the winbar of the diff
----windows.
+---windows that show a scratch buffer (see header_windows()), local to that buffer.
 ---@private
 function View:header()
   if not self.renderer then
@@ -617,12 +617,24 @@ function View:header()
   if description ~= "" then
     text = text .. "  %#DuetReviewDescription#" .. esc(description) .. "%*"
   end
-  local wins = self.renderer:windows()
+  for _, win in ipairs(self:header_windows()) do
+    vim.wo[win][0].winbar = text
+  end
+end
+
+---The diff windows that carry the header: those that show one of the review's scratch
+---buffers. Never the file's own buffer: its window options would keep the header after the
+---review, in every window that shows it.
+---@private
+---@return integer[]
+function View:header_windows()
+  local wins, out = self.renderer:windows(), {}
   for _, win in ipairs({ wins.old, wins.new }) do
-    if self:in_tab(win) then
-      vim.wo[win].winbar = text
+    if self:in_tab(win) and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "nofile" then
+      out[#out + 1] = win
     end
   end
+  return out
 end
 
 ---The new side of `file` as the file's own buffer: its path, when `review.worktree_buffer` is
@@ -1121,13 +1133,10 @@ function View:teardown()
   else
     -- The header goes with the view (the last tab's window stays, see close()). The native
     -- renderer's close() already drops it with the buffers it replaces; another may not.
-    local wins = self.renderer:windows()
-    for _, win in ipairs({ wins.old, wins.new }) do
-      if self:in_tab(win) then
-        pcall(function()
-          vim.wo[win].winbar = ""
-        end)
-      end
+    for _, win in ipairs(self:header_windows()) do
+      pcall(function()
+        vim.wo[win][0].winbar = ""
+      end)
     end
   end
 end

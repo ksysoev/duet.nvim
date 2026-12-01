@@ -1036,4 +1036,44 @@ T["regressions"]["R with the filter on, the current file gone: the next one not 
   eq(child.lua("return _G.shown('work.lua')"), "work.lua")
 end
 
+T["regressions"]["without a panel, the header stays off the file's own buffer, during and after"] = function()
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve({}, cb)
+    end))
+    _G.v = assert(_G.ui.open(src, { spec = {}, panel = false }))
+    _G.wait(function()
+      return _G.v.shown == "work.lua" and _G.v:status().label ~= "loading…"
+    end)
+    local wins = _G.v.renderer:windows()
+    local during = { old = vim.wo[wins.old].winbar ~= "", new = vim.wo[wins.new].winbar }
+    _G.v:close()
+    vim.cmd("tabnew work.lua")
+    local tab = vim.wo.winbar
+    vim.cmd("split")
+    return { during = during, tab = tab, split = vim.wo.winbar, name = vim.fs.basename(vim.api.nvim_buf_get_name(0)) }
+  ]])
+  eq(got, { during = { old = true, new = "" }, tab = "", split = "", name = "work.lua" })
+end
+
+T["regressions"]["a view that fails to open while mapping its keys leaves no panel buffer"] = function()
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve({}, cb)
+    end))
+    local view, err = _G.ui.open(src, { keys = { { lhs = "", desc = "bad", run = function() end } } })
+    return {
+      view = view == nil,
+      err = err ~= nil,
+      tabs = #vim.api.nvim_list_tabpages(),
+      panels = #vim.tbl_filter(function(name)
+        return vim.startswith(name, "duet://review/files")
+      end, _G.names()),
+    }
+  ]])
+  eq(got, { view = true, err = true, tabs = 1, panels = 0 })
+end
+
 return T

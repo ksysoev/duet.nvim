@@ -140,7 +140,12 @@ function Panel:make_buffer()
   vim.bo[buf].modifiable = false
   vim.bo[buf].filetype = "duet_review_files"
   self.buf = buf
-  self.opts.on_buffer(buf)
+  local ok, err = pcall(self.opts.on_buffer, buf)
+  if not ok then
+    -- The view never gets the panel: its buffer would be left behind.
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    error(err, 0)
+  end
 end
 
 ---The panel's buffer (it may have been wiped: show() makes a new one).
