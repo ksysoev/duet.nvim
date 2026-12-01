@@ -3,9 +3,10 @@
 --- steps over RPC: `submit` gives it an id at once, `poll` tells it whether the request is
 --- settled, and `cancel` withdraws it. A tool's handler runs on the main loop and settles its
 --- request when it can, e.g. once the user has acted, so the editor never waits for it.
---- Nothing is registered when this module loads: built-in tools and prompts are registered
---- at the bottom of this file, with closures that `require` their feature module only when
---- they run, so that lazy loading keeps working. See |duet-broker|.
+--- Nothing is registered when this module loads: the built-in tools and prompts, whose specs
+--- live in duet.broker.builtin with handlers that `require` their feature module only when
+--- they run, are registered the first time the registry is used (at the bottom of this file),
+--- so that lazy loading keeps working. See |duet-broker|.
 
 local log = require("duet.log")
 
@@ -19,7 +20,13 @@ local WATCH_INTERVAL_MS = 1000
 ---@field title? string
 ---@field description? string
 ---@field input_schema? table        -- JSON Schema of the arguments
----@field timeout_ms? integer        -- a request not settled by then fails ("<tool>: timed out after N ms")
+---A request not settled by then times out, as `on_timeout` says: an integer, or a function of
+---the call's arguments that returns one, or nil for no timeout (called when the call is submitted).
+---Counted from `submit`, before the handler runs.
+---@field timeout_ms? integer|fun(args: table): integer|nil
+---What a timeout does: "fail" (the default) fails the request ("<tool>: timed out after N ms");
+---"cancel" cancels it with the reason "timeout", so the handler's `on_cancel` can answer.
+---@field on_timeout? duet.broker.OnTimeout
 ---Runs on the main loop, on the turn after `submit`. Returns the result text, `nil, err` to
 ---fail, or nothing to settle `req` later with `req:resolve()` or `req:reject()`.
 ---@field handler fun(args: table, req: duet.broker.Request): string|nil, string|nil
@@ -34,6 +41,8 @@ local WATCH_INTERVAL_MS = 1000
 ---@field handler fun(args: table<string, string>): string|duet.mcp.PromptResult|nil, string|nil, duet.broker.ErrorKind|nil
 
 ---@alias duet.broker.State "pending"|"done"|"error"|"cancelled"
+
+---@alias duet.broker.OnTimeout "fail"|"cancel"
 
 ---@class duet.broker.PollResult
 ---@field state duet.broker.State
@@ -58,8 +67,8 @@ local WATCH_INTERVAL_MS = 1000
 ---@field state duet.broker.State
 ---@field result? string
 ---@field cancel_reason? string      -- why it was cancelled, or "timeout"
----@field private cancel_fns fun(reason: string)[]
----@field private timeout? duet.Poll
+---@field package cancel_fns fun(reason: string)[]
+---@field package timeout? duet.Poll
 local Request = {}
 Request.__index = Request
 
@@ -70,6 +79,8 @@ local prompts = {}
 ---@type table<integer, duet.broker.Request>
 local requests = {}
 local last_id = 0
+-- Registers the built-in tools and prompts once; defined at the bottom of this file.
+local load_builtin
 ---@type duet.Poll|nil
 local watch
 
@@ -178,8 +189,8 @@ end
 ---@param fn fun(reason: string)
 function Request:on_cancel(fn)
   vim.validate("fn", fn, "function")
-  if self.cancel_reason then
-    local reason = self.cancel_reason
+  local reason = self.cancel_reason
+  if reason then
     vim.schedule(function()
       call_cancel_fn(self, fn, reason)
     end)
@@ -258,14 +269,26 @@ local function validate_spec(spec, what)
   end
 end
 
+---Whether `ms` is a timeout: a positive integer.
+---@param ms any
+---@return boolean
+local function valid_timeout(ms)
+  return type(ms) == "number" and ms > 0 and ms % 1 == 0 and ms < math.huge
+end
+
 ---Register an MCP tool. Registering an existing name replaces it.
 ---@param spec duet.broker.ToolSpec
 function M.register_tool(spec)
+  load_builtin()
   validate_spec(spec, "tool")
   vim.validate("spec.input_schema", spec.input_schema, "table", true)
-  vim.validate("spec.timeout_ms", spec.timeout_ms, "number", true)
-  if spec.timeout_ms and (spec.timeout_ms <= 0 or spec.timeout_ms % 1 ~= 0) then
+  vim.validate("spec.timeout_ms", spec.timeout_ms, { "number", "function" }, true)
+  if type(spec.timeout_ms) == "number" and not valid_timeout(spec.timeout_ms) then
     error(("broker: tool %s: timeout_ms must be a positive integer"):format(spec.name), 2)
+  end
+  vim.validate("spec.on_timeout", spec.on_timeout, "string", true)
+  if spec.on_timeout and spec.on_timeout ~= "fail" and spec.on_timeout ~= "cancel" then
+    error(('broker: tool %s: on_timeout must be "fail" or "cancel"'):format(spec.name), 2)
   end
   -- A copy, so the caller changing its table later changes nothing here.
   tools[spec.name] = {
@@ -274,6 +297,7 @@ function M.register_tool(spec)
     description = spec.description,
     input_schema = vim.deepcopy(spec.input_schema),
     timeout_ms = spec.timeout_ms,
+    on_timeout = spec.on_timeout or "fail",
     handler = spec.handler,
   }
 end
@@ -281,6 +305,7 @@ end
 ---Remove a tool. Removing an unknown name does nothing. Its pending requests run on.
 ---@param name string
 function M.unregister_tool(name)
+  load_builtin()
   tools[name] = nil
 end
 
@@ -295,6 +320,7 @@ end
 ---The registered tools, sorted by name, as the MCP server lists them (copies).
 ---@return duet.mcp.Tool[]
 function M.list_tools()
+  load_builtin()
   return vim.tbl_map(function(name)
     local spec = tools[name]
     return {
@@ -309,6 +335,7 @@ end
 ---Register an MCP prompt. Registering an existing name replaces it.
 ---@param spec duet.broker.PromptSpec
 function M.register_prompt(spec)
+  load_builtin()
   validate_spec(spec, "prompt")
   vim.validate("spec.arguments", spec.arguments, "table", true)
   for i, arg in ipairs(spec.arguments or {}) do
@@ -333,12 +360,14 @@ end
 ---Remove a prompt. Removing an unknown name does nothing.
 ---@param name string
 function M.unregister_prompt(name)
+  load_builtin()
   prompts[name] = nil
 end
 
 ---The registered prompts, sorted by name, as the MCP server lists them (copies).
 ---@return duet.mcp.Prompt[]
 function M.list_prompts()
+  load_builtin()
   return vim.tbl_map(function(name)
     local spec = prompts[name]
     return {
@@ -363,6 +392,7 @@ function M.get_prompt(name, args)
     args = nil
   end
   vim.validate("args", args, "table", true)
+  load_builtin()
   local spec = prompts[name]
   if not spec then
     return nil, "broker: unknown prompt: " .. tostring(name), "unknown"
@@ -452,9 +482,31 @@ local function start_watch()
   end, { interval_ms = WATCH_INTERVAL_MS, later = true, name = "broker: bridge watch" })
 end
 
+---The timeout of a call of `spec` with `args`: the spec's number, or what its function returns
+---(nil: none).
+---@param spec duet.broker.ToolSpec
+---@param args table
+---@return integer|nil timeout_ms
+---@return string|nil err why a function gave no valid timeout
+local function timeout_of(spec, args)
+  local timeout_ms = spec.timeout_ms
+  if type(timeout_ms) ~= "function" then
+    return timeout_ms
+  end
+  local ok, ms = pcall(timeout_ms, args)
+  if not ok then
+    return nil, ("%s: timeout_ms failed: %s"):format(spec.name, error_text(ms) or "error")
+  end
+  if ms ~= nil and not valid_timeout(ms) then
+    return nil, ("%s: timeout_ms returned %s, not a positive integer"):format(spec.name, vim.inspect(ms))
+  end
+  return ms
+end
+
 ---@param req duet.broker.Request
 ---@param timeout_ms integer
-local function start_timeout(req, timeout_ms)
+---@param on_timeout duet.broker.OnTimeout
+local function start_timeout(req, timeout_ms, on_timeout)
   local handle = require("duet.util").poll(timeout_ms, function()
     return not req:pending()
   end, function(err, timed_out)
@@ -462,7 +514,11 @@ local function start_timeout(req, timeout_ms)
     if err then
       log.error("broker: request %d (%s): its timeout failed: %s", req.id, req.tool, err)
     elseif timed_out and req:pending() then
-      abort(req, "error", ("%s: timed out after %d ms"):format(req.tool, timeout_ms), "timeout")
+      if on_timeout == "cancel" then
+        abort(req, "cancelled", "timeout", "timeout")
+      else
+        abort(req, "error", ("%s: timed out after %d ms"):format(req.tool, timeout_ms), "timeout")
+      end
     end
   end, { later = true, interval_ms = timeout_ms, name = ("broker: request %d (%s) timeout"):format(req.id, req.tool) })
   -- A poll that ended at once (no timer) has called back already.
@@ -516,6 +572,7 @@ function M.submit(session_id, tool, args, opts)
   if opts.chan and (opts.chan <= 0 or opts.chan % 1 ~= 0) then
     error(("broker: opts.chan must be a positive integer, got %s"):format(opts.chan), 2)
   end
+  load_builtin()
   local spec = tools[tool]
   if not spec then
     return nil, "broker: unknown tool: " .. tool, "unknown"
@@ -524,11 +581,18 @@ function M.submit(session_id, tool, args, opts)
   local req = Request.new(last_id, session_id, tool, args or {}, opts.chan)
   requests[req.id] = req
   log.debug("broker: request %d (%s) from session %s", req.id, tool, session_id)
-  if spec.timeout_ms then
-    start_timeout(req, spec.timeout_ms)
-  end
   if req.chan then
     start_watch()
+  end
+  local timeout_ms, timeout_err = timeout_of(spec, req.args)
+  if timeout_err then
+    -- A programmer error in the spec: the call fails rather than wait with no timeout.
+    log.error("broker: request %d: %s", req.id, timeout_err)
+    req:reject(timeout_err)
+    return req.id
+  end
+  if timeout_ms then
+    start_timeout(req, timeout_ms, spec.on_timeout)
   end
   vim.schedule(function()
     run_handler(req, spec)
@@ -592,173 +656,32 @@ function M.cancel_channel(chan, reason)
   return #ids
 end
 
--- Built-in tools and prompts. Each is registered here with a handler that `require`s its
--- feature module only when it runs (open_file #14, get_context #14, show #15,
--- request_review #21, …).
-
-M.register_tool({
-  name = "duet_ping",
-  title = "Ping duet",
-  description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
-  handler = function()
-    return ("pong (Neovim %s)"):format(tostring(vim.version()))
-  end,
-})
-
-M.register_tool({
-  name = "open_file",
-  title = "Open a file in the editor",
-  description = "Show the user a file, or lines of it, in their Neovim editor. Call it when you point the "
-    .. 'user at code ("the bug is here", "this is the function that handles X") so they see it '
-    .. "without searching. The file opens in their code window with the cursor on `line`; "
-    .. "`line`..`end_line` is highlighted for a few seconds. The user's focus stays where it was "
-    .. "(e.g. in this terminal) unless `focus` is true; but when this terminal floats over the "
-    .. "editor, it is hidden so the file can be seen, and the focus goes to the file (the user "
-    .. "opens the terminal again to reply). `path` is relative to the project root, "
-    .. "or absolute (a file outside the project opens too). Returns what was opened, e.g. "
-    .. '"opened src/main.lua:10-20" (the lines clamped to the file), or an error for a missing '
-    .. "file or a directory.",
-  input_schema = {
-    type = "object",
-    properties = {
-      path = { type = "string", description = "The file: relative to the project root, or absolute." },
-      line = { type = "integer", minimum = 1, description = "1-based line to put the cursor on." },
-      end_line = {
-        type = "integer",
-        minimum = 1,
-        description = "Last line of the range to highlight (at least `line`; needs `line`).",
-      },
-      focus = {
-        type = "boolean",
-        description = "Move the user's focus to the file. Default false: only when they asked to go there.",
-      },
-    },
-    required = { "path" },
-  },
-  handler = function(args, req)
-    return require("duet.tools.open_file").call(args, req)
-  end,
-})
-
-M.register_tool({
-  name = "get_context",
-  title = "Read the editor's context",
-  description = "Read what the user is looking at in their Neovim editor: the file and cursor line of their "
-    .. "code window, their selection and its file's diagnostics. Call it when the user refers to "
-    .. 'the editor without details ("this", "here", "this function", "the selection", "fix '
-    .. 'this error"). The selection is the one shown now, else the last one they made in that file, '
-    .. "which may be old: check it fits what they ask. Returns one section per `include` name, "
-    .. 'e.g. "this: src/main.lua:L42", "selection:" with a path:L10-L20 line and a code block, '
-    .. '"diagnostics:" with one line each; "(none)" when a section is empty. Paths are relative '
-    .. "to the project root.",
-  input_schema = {
-    type = "object",
-    properties = {
-      include = {
-        type = "array",
-        items = { type = "string" },
-        description = 'What to read (default ["this", "selection", "diagnostics"]): this (file '
-          .. "and cursor line), file, selection, diagnostics (the file's), diagnostics_all (every "
-          .. "buffer's), quickfix, buffers (the open files).",
-      },
-    },
-  },
-  handler = function(args, req)
-    return require("duet.tools.get_context").call(args, req)
-  end,
-})
-
-M.register_tool({
-  name = "show",
-  title = "Show a document in the editor",
-  description = "Show the user a document in a buffer of their Neovim editor, next to their code. Call it "
-    .. "for longer content they should read in the editor rather than in this terminal: explanations, "
-    .. 'tables, reports, summaries, or when they ask to see something "in a buffer". `content` is '
-    .. "markdown by default (set `filetype` for another kind). A call with the same `title` replaces "
-    .. "the document shown under it (unless `reuse` is false). Or give `path` instead of `content` to "
-    .. "show a file read-only (relative to the project root, or absolute). The user's focus stays "
-    .. 'where it was unless `focus` is true. Returns "shown" at once, or an error for bad '
-    .. "arguments or a missing file. The user can reopen recent documents later.",
-  input_schema = {
-    type = "object",
-    properties = {
-      title = { type = "string", description = "The document's name, one line: the same title replaces it." },
-      content = { type = "string", description = "The text to show (give content or path, not both)." },
-      path = {
-        type = "string",
-        description = "A file to show read-only instead: relative to the project root, or absolute.",
-      },
-      filetype = { type = "string", description = 'Filetype of `content` (default "markdown").' },
-      reuse = {
-        type = "boolean",
-        description = "Replace the document with the same title (default true); false opens another.",
-      },
-      focus = {
-        type = "boolean",
-        description = "Move the user's focus to the document. Default false: only when they asked to go there.",
-      },
-    },
-    required = { "title" },
-  },
-  handler = function(args, req)
-    return require("duet.tools.show").call(args, req)
-  end,
-})
-
-M.register_tool({
-  name = "request_review",
-  title = "Ask the user to review changes",
-  description = "Ask the user to review your changes in their Neovim editor, and wait for their "
-    .. "review. Call it when the user asks you to request their review (or to make a change and "
-    .. "then have it reviewed). A review of the changes opens in a new tab and the call blocks "
-    .. "until the user submits it, which may take many minutes. By default the review shows the "
-    .. "uncommitted changes, untracked files included; `base` (and `against`) or `staged` choose "
-    .. "other changes, as git diff does. Returns the user's annotations in the revdiff format: "
-    .. "each starts with a header line, `## path:43 (+)` for a line of the new file, `## path:43-67 "
-    .. "(+)` for a range, `## path:18 (-)` for a removed line (old-file numbering) or `## path` for "
-    .. "the whole file, followed by the comment. Apply every annotation, then call request_review "
-    .. 'again, until it returns "No annotations. The user approved the changes." A result of '
-    .. '"The user closed the review without comments." means they ended the review: stop and '
-    .. "ask them how to go on. Only one review per session at a time: a second call while "
-    .. "one is open is an error.",
-  input_schema = {
-    type = "object",
-    properties = {
-      description = {
-        type = "string",
-        description = "What you changed and why, in a line or a few: shown at the top of the review.",
-      },
-      base = {
-        type = "string",
-        description = 'Review against this ref instead of the uncommitted changes: a ref, "A..B" or '
-          .. '"A...B"; "default" is the default branch.',
-      },
-      against = { type = "string", description = "The second ref, with `base` (default: the worktree)." },
-      staged = { type = "boolean", description = "Review the staged changes (the index) instead." },
-      untracked = {
-        type = "boolean",
-        description = "Include untracked files when the worktree is reviewed (default true).",
-      },
-      files = {
-        type = "array",
-        items = { type = "string" },
-        description = "Only these paths, relative to the project root.",
-      },
-    },
-  },
-  handler = function(args, req)
-    return require("duet.tools.request_review").call(args, req)
-  end,
-})
-
-M.register_prompt({
-  name = "review",
-  title = "Review loop",
-  description = "Ask for the user's review of the current changes and apply it until they approve.",
-  handler = function()
-    return "Call request_review for the current changes, apply every annotation, then call it again until "
-      .. "there are none. If the user closes the review without comments, stop and ask them how to go on."
-  end,
-})
+-- Built-in tools and prompts: their specs are in duet.broker.builtin, each with a handler that
+-- `require`s its feature module only when it runs. They are registered the first time the
+-- registry is used, before anything else touches it (a later registration of the same name
+-- replaces them).
+local builtin_loaded = false
+function load_builtin()
+  if builtin_loaded then
+    return
+  end
+  -- Set first: the registrations below call back here.
+  builtin_loaded = true
+  local ok, err = pcall(function()
+    local builtin = require("duet.broker.builtin")
+    for _, spec in ipairs(builtin.tools) do
+      M.register_tool(spec)
+    end
+    for _, spec in ipairs(builtin.prompts) do
+      M.register_prompt(spec)
+    end
+  end)
+  if not ok then
+    -- Tried again on the next use, rather than run on without (some of) the built-in tools.
+    builtin_loaded = false
+    log.error("broker: cannot load the built-in tools: %s", tostring(err))
+    error(err, 0)
+  end
+end
 
 return M

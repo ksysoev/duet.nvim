@@ -97,4 +97,51 @@ T["the tools load nothing until they are called"] = function()
   )
 end
 
+T["the specs load on the registry's first use, and no feature with them"] = function()
+  eq(
+    child.lua([[
+      local broker = require("duet.broker")
+      local loaded = package.loaded["duet.broker.builtin"] ~= nil
+      broker.list_prompts()
+      return {
+        loaded,
+        package.loaded["duet.broker.builtin"] ~= nil,
+        package.loaded["duet.tools.request_review"] ~= nil,
+        package.loaded["duet.config"] ~= nil,
+      }
+    ]]),
+    { false, true, false, false }
+  )
+end
+
+T["a tool registered before the first list replaces the built-in one of its name"] = function()
+  eq(
+    child.lua([[
+      local broker = require("duet.broker")
+      broker.register_tool({ name = "show", title = "mine", handler = function() end })
+      for _, tool in ipairs(broker.list_tools()) do
+        if tool.name == "show" then
+          return tool.title
+        end
+      end
+    ]]),
+    "mine"
+  )
+end
+
+-- tests/fixtures/broker_builtin.json is the broker's lists as they were before the specs moved
+-- to duet.broker.builtin (#245). A deliberate change to a built-in tool or prompt updates it:
+-- `nvim --clean -l` a script that prepends this checkout to the rtp and writes
+-- vim.json.encode({ tools = broker.list_tools(), prompts = broker.list_prompts() }), then `jq -S .`.
+T["the tools and prompts listed are the recorded ones"] = function()
+  local got = child.lua([[
+    local broker = require("duet.broker")
+    local want = vim.json.decode(table.concat(vim.fn.readfile("tests/fixtures/broker_builtin.json"), "\n"))
+    local listed = vim.json.decode(vim.json.encode({ tools = broker.list_tools(), prompts = broker.list_prompts() }))
+    return { want = want, listed = listed }
+  ]])
+  eq(#got.listed.tools, 5)
+  eq(got.listed, got.want)
+end
+
 return T

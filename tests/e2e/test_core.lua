@@ -132,7 +132,7 @@ bare[":Duet opens the default agent"] = function()
   e.cmd(bare_child, "Duet")
   e.wait_for_event(bare_child, "ready")
   e.wait_for_terminal(bare_child, "⏵⏵ auto mode on")
-  local session = e.session(bare_child)
+  local session = assert(e.session(bare_child))
   eq({ session.agent, session.visible }, { "claude", true })
   -- The agent that runs is the `claude` on PATH.
   e.wait_for_info(bare_child)

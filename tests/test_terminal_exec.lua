@@ -114,6 +114,7 @@ T["watch on ps output"] = MiniTest.new_set()
 T["watch on ps output"]["a process with no command line is still watched"] = function()
   local real = vim.system
   local own = vim.uv.os_getpid()
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   vim.system = function(_, _, on_exit)
     vim.schedule(function()
       on_exit({ code = 0, stdout = ("  %d nvim --embed\n  999999\n"):format(own) })
@@ -190,6 +191,7 @@ end
 T["wait on a ps that never answers"] = function()
   local real = vim.system
   local killed
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   vim.system = function()
     return {
       kill = function(_, signal)

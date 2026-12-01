@@ -87,6 +87,9 @@ lua/duet/
   terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
   terminal/exit.lua        -- the agent's exit: reason, output tail, message and hint (pure); handle() closes or
                            --   keeps the exited terminal (close_on_exit, restart/close keys) and reports it
+  terminal/windows.lua     -- window and buffer plumbing: last window, empty buffer, close a terminal's windows
+                           --   (or give a lent one back), wipe its buffer (settled writes, a retry), run a
+                           --   function once no cmdwin is open
   send.lua                 -- bracketed paste, submit, readiness; the queue per session
   send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
   send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session
@@ -110,9 +113,10 @@ lua/duet/
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction,
                            --   the job's env (job_env: clear_env when the plan unsets a variable)
-  broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23);
-                           --   built-in tools and prompts at the bottom (duet_ping, open_file, get_context, show,
-                           --   request_review; the prompt review)
+  broker.lua               -- MCP tool and prompt registry plus pending tool requests by id (hooks: #23); tool
+                           --   timeouts (fail or cancel); registers the built-in specs on the registry's first use
+  broker/builtin.lua       -- the built-in tool and prompt specs (duet_ping, open_file, get_context, show,
+                           --   request_review; the prompt review), handlers that require their module when they run
   tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
                            --   type spec), session (the call's session and root, strict or with a fallback)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
@@ -234,10 +238,10 @@ state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the ol
 registers the new one, so a lookup by agent and project never finds both. Every wipe of a terminal polls libuv
 twice first (fast events only, no wait), so the writes the agent takes in complete: wiped with a write pending, the
 terminal makes Neovim spin forever inside a nested event loop such as `vim.wait()` (#195). A write to an agent that
-does not read stays pending (see `settle_writes()`).
+does not read stays pending (see `terminal/windows.lua`'s `settle_writes()`).
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
-handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
+on_timeout?, handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
 spec; names follow MCP's tool-name rule (1 to 128 of `A-Za-z0-9_.-`) for tools and prompts alike. `list_tools()` and
 `list_prompts()` give the shapes `bridge/protocol.lua`'s providers list, and `get_prompt(name, args)` runs a prompt at
 once. `submit` and `get_prompt` fail with `nil, err, kind`: kind `"unknown"` (no such tool or prompt),
@@ -251,8 +255,14 @@ throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"
 request, then raises. A second resolve, reject or cancel is ignored with a log warning. The bridge calls
 `submit(session_id, tool, args, { chan })` (an integer id at once), `poll(id)` (`{ state, result? }`: `pending`,
 `done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
-`cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll`) makes
-a request an error `"<tool>: timed out after N ms"` (`on_cancel("timeout")`), kept until polled. `chan` is the
+`cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll` from `submit`, before the handler runs; an
+integer, or a function of the call's arguments that gives one or nil, called at `submit`: one that throws or gives
+another value fails the call before the handler runs) ends a request still pending, kept until polled, as
+`on_timeout` says: `"fail"` (default) makes it an error `"<tool>: timed out after N ms"`, `"cancel"` cancels it with
+the reason `"timeout"` (a tool that carries on without the agent, as `request_review` does); `on_cancel("timeout")`
+runs either way. The built-in specs live in `broker/builtin.lua` (specs only; it registers nothing), which the broker requires and registers
+the first time any registry function runs, so a user's registration of the same name, earlier or later, replaces
+the built-in one. `chan` is the
 bridge's RPC channel, a positive integer (Lua in the editor cannot see which channel called it, so the bridge
 learns its own when it connects: see Bridge): while requests have one, a watch on `util.poll` checks the channels every second and
 `cancel_channel(chan, "bridge gone")` the closed ones; a check that fails is logged and the watch goes on. A request
@@ -367,7 +377,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
 - **Registries and lazy loading.** Nothing under `duet.*` loads at startup, so never rely on a module registering
   itself when it loads. Built-in subcommands go in the built-in section at the bottom of `commands.lua`, and health
   checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same
-  rule applies to the broker's tools, prompts and hooks. `register()` stays public for runtime and third-party use.
+  rule applies to the broker's tools, prompts and hooks, whose specs are in `broker/builtin.lua`, registered by the
+  broker (at its bottom) on the registry's first use. `register()` stays public for runtime and third-party use.
 - **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
   terminal and its session, `terminal.layout_of(win)` the layout of its window (only `duet.terminal` reads
   `b:duet_session`; only `duet.terminal.layout` reads `w:duet_layout` and the other `w:duet_*` variables, and
@@ -400,10 +411,17 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
   at load time. `$DUET_LOG_LEVEL` overrides `log_level`.
-- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua and selene and defines the tasks. Run
-  `mise trust && mise install` once.
+- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene and lua-language-server and defines
+  the tasks. Run `mise trust && mise install` once.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
+- **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) at
+  Warning level, with `.luarc.json`, and fails on any warning; `mise run lint` runs it, so `check` and CI's lint job
+  do too. The Neovim runtime it checks against comes from `nvim` on `PATH`, or `$DUET_NVIM_BIN`, and the warnings
+  depend on its annotations (CI pins Neovim v0.12.6 for it). Libraries (the Neovim runtime, mini.test) come in
+  through `.luarc.json`. Fix a warning (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
+  rather than suppress it; a genuine false positive is suppressed at the line only, with its reason:
+  `---@diagnostic disable-next-line: <code> -- <reason>`. Never file-wide, never in `.luarc.json`.
 
 ## Testing
 
@@ -413,9 +431,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - **Acceptance tests**, `tests/e2e/**/test_*.lua`, run by `mise run test:e2e`: a feature walked the way a user does
     it, from `:Duet` through the agent's terminal and back (see "Acceptance tests" below).
 
-  `mise run check` runs lint and both suites. The tasks use `nvim` on `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`,
-  which holds the parent socket inside a Neovim terminal. CI runs both suites, as the "Test" and "E2E" jobs, on Neovim
-  stable, nightly and the minimum supported 0.11 on Linux and macOS.
+  `mise run check` runs lint (with the type check) and both suites. The tasks use `nvim` on `PATH`, or
+  `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
+  the "Test" and "E2E" jobs, on Neovim stable, nightly and the minimum supported 0.11 on Linux and macOS.
 - **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
   instead of defining their own:
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG

@@ -28,7 +28,8 @@ end
 
 -- The child of the case running: each set's hook sets it.
 local child
----@type duet.e2e.Bridge|nil
+-- The bridge of the case running: connect() starts it before a case talks to it; nil between cases.
+---@type duet.e2e.Bridge
 local bridge
 
 ---Make a set whose cases start in the project, with `config` given to setup().
@@ -46,6 +47,7 @@ local function new_set(config)
       post_case = function()
         if bridge then
           local b = bridge
+          ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: connect() sets it before a case uses it
           bridge = nil
           b:assert_clean()
         end

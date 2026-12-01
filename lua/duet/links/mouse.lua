@@ -237,6 +237,7 @@ end
 local function take_multiclick(lhs)
   local k = mouse_key(vim.keycode(lhs))
   local taken = multi and multi.taken
+  ---@cast multi -? -- read below only when `taken` is set, so `multi` is
   if
     not (k and taken)
     or k.kind ~= "Mouse"

@@ -26,8 +26,8 @@ end
 local function block_to_end(win, range)
   return vim.api.nvim_win_call(win, function()
     local left = math.min(
-      vim.fn.virtcol({ range.start_line, range.start_col }, 1)[1],
-      vim.fn.virtcol({ range.end_line, range.end_col }, 1)[1]
+      vim.fn.virtcol({ range.start_line, range.start_col }, true)[1],
+      vim.fn.virtcol({ range.end_line, range.end_col }, true)[1]
     )
     local lines = {}
     for lnum = range.start_line, range.end_line do

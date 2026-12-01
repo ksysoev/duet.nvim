@@ -438,6 +438,34 @@ T["exit"]["a clean exit in the command-line window closes the terminal once it i
   eq(child.lua_get("_G.notes"), {})
 end
 
+-- #239: the exit's wait checks again that no command-line window is open, as the wipe does.
+T["exit"]["a clean exit waits for a command-line window opened right after the first closes"] = function()
+  fake("fake", { "sh", "-c", "read _; exit 0" })
+  child.lua([[
+    _G.s = assert(T.open())
+    vim.cmd("stopinsert")
+    vim.cmd("wincmd p")
+  ]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  child.lua("vim.fn.chansend(s.job, '\\n'); wait(function() return s.exit_code ~= nil end); h.settle(50)")
+  -- The keys are read before the main loop runs the wait's check: the first window closes
+  -- and the second opens in between. (Not <C-c>: it flushes the keys typed after it.)
+  child.type_keys(":quit<CR>q:")
+  eq(child.fn.getcmdwintype(), ":")
+  child.lua("h.settle(100)")
+  eq(child.lua_get("{ buf = vim.api.nvim_buf_is_valid(s.buf), state = s:state() }"), { buf = true, state = "exited" })
+  child.type_keys("<C-c>")
+  child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
+  eq(
+    child.lua_get(
+      "{ buf = vim.api.nvim_buf_is_valid(s.buf), listed = T.get(s.id) ~= nil, cmdwin = vim.fn.getcmdwintype() }"
+    ),
+    { buf = false, listed = false, cmdwin = "" }
+  )
+  eq(child.lua_get("_G.notes"), {})
+end
+
 T["exit"]["keys from terminal.keys keep their action"] = MiniTest.new_set({
   parametrize = {
     { "q = hide", { q = "hide" }, "q", "hide" },
@@ -3891,6 +3919,7 @@ T["shares()"] = MiniTest.new_set()
 for _, case in ipairs(shares_cases) do
   T["shares()"][case.name] = function()
     h.reset_modules()
+    ---@diagnostic disable-next-line: param-type-mismatch -- each case's args, unpacked
     eq(require("duet.terminal.size").shares(unpack(case.args)), case.expected)
   end
 end

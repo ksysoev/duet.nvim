@@ -148,6 +148,7 @@ local function bad_timeout_arg(line, pattern, nth)
     if not s then
       return nil
     end
+    ---@cast e integer -- found with s
     local timeout = call_args(line, e)[nth]
     if timeout then
       local n = tonumber(timeout)
@@ -171,6 +172,7 @@ local function bad_default(code)
     if not s then
       break
     end
+    ---@cast e integer -- found with s
     local _, _, last = call_args(code, e)
     table.insert(scaled, { e, last })
     from = e + 1
@@ -220,6 +222,7 @@ local function offence(line, next_line)
     if not s then
       return bad_default(line)
     end
+    ---@cast e integer -- found with s
     local why = bad_wait(line, e, next_line)
     if why then
       return why

@@ -104,7 +104,7 @@ function M.system_prompt()
   end
   local texts = {}
   for _, part in ipairs(prompt_parts) do
-    local text = part.text
+    local text = part.text ---@type unknown a function part may give anything: checked below
     if type(text) == "function" then
       local ok, result = pcall(text)
       if not ok then

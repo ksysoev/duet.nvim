@@ -49,7 +49,7 @@ local named_rule_cases = {
 for _, case in ipairs(named_rule_cases) do
   T["claude_screen"]["draws the named top rule of " .. case.slug] = function()
     local capture = dofile("tests/captures/load.lua").get("claude", case.slug)
-    local width = tonumber(capture.size:match("^(%d+)x"))
+    local width = tonumber(capture.size:match("^(%d+)x")) --[[@as integer]]
     eq(screen().named_rule(case.name, width, case.head), capture.lines[case.row])
   end
 end

@@ -86,6 +86,7 @@ local session_id = os.getenv("DUET_SESSION")
 if session_id == nil or session_id == "" then
   fail("$DUET_SESSION is not set; the bridge must be started by duet")
 end
+---@cast session_id string
 
 ---The deadline of each RPC call: `$DUET_RPC_TIMEOUT_MS`, else rpc's default.
 ---@return integer
@@ -115,6 +116,9 @@ end
 
 local stdin = vim.uv.new_pipe(false)
 local stdout = vim.uv.new_pipe(false)
+-- new_pipe() fails only when out of memory.
+---@cast stdin -?
+---@cast stdout -?
 local in_ok, in_err = stdin:open(0)
 local out_ok, out_err = stdout:open(1)
 if not in_ok or not out_ok then
@@ -179,10 +183,11 @@ end
 ---The error a tool call gets when the editor could not be asked: "duet: the editor is gone"
 ---once it is, as `on_close` answers the calls in flight; "duet: the editor is not responding"
 ---when it did not answer in time; else the RPC error.
----@param err string
+---@param err string|nil the error of a call that gave no results, which always has one
 ---@param kind? duet.bridge.ErrKind
 ---@return string
 local function transport_error(err, kind)
+  ---@cast err string
   log.warn("bridge: %s", err)
   if client:closed() then
     return "duet: the editor is gone"

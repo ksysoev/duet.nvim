@@ -354,7 +354,7 @@ end
 ---@field private label? string
 ---@field private description? string
 ---@field private error? string
----@field private panel_buf integer
+---@field package panel_buf integer
 ---@field private panel_win? integer
 ---@field private rows table<integer, integer> panel line -> file index
 ---@field private load_gen integer
@@ -387,7 +387,7 @@ local function panel_width()
   return math.max(PANEL_MIN, math.min(PANEL_WIDTH, math.floor(vim.o.columns / 4)))
 end
 
----@private
+---@package
 function View:panel_buffer()
   local buf = vim.api.nvim_create_buf(false, true)
   vim.bo[buf].buftype = "nofile"
@@ -422,7 +422,7 @@ function View:panel_window()
 end
 
 ---Open the panel window left of the diff.
----@private
+---@package
 ---@param focus boolean
 function View:show_panel(focus)
   if not vim.api.nvim_buf_is_valid(self.panel_buf) then
@@ -515,7 +515,7 @@ end
 
 ---Open the store of the review's annotations and its annotator; when it cannot be read,
 ---the counts are blank and the annotation keys say why.
----@private
+---@package
 function View:open_store()
   local store = require("duet.review.store")
   self.store_key = nil
@@ -919,6 +919,7 @@ function View:toggle_reviewed()
   if not file then
     return
   end
+  ---@cast index -? -- `file` needs it
   self.reviewed[file.path] = (not self.reviewed[file.path]) or nil
   if not self.reviewed[file.path] then
     return self:render(true)
@@ -939,7 +940,7 @@ end
 
 ---List the files again and show the current one, or the first. Reviewed marks of the files
 ---still listed are kept.
----@private
+---@package
 function View:load()
   self.load_gen = self.load_gen + 1
   local gen = self.load_gen
@@ -982,6 +983,7 @@ function View:load()
           self.annotator:render()
         end
       else
+        ---@cast close_err string
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
       end
       return self:render()
@@ -1021,7 +1023,7 @@ function View:cursor_location()
 end
 
 ---Map the view's keys on `buf`: the panel (`panel`) or a scratch diff buffer.
----@private
+---@package
 ---@param buf integer
 ---@param panel boolean
 function View:map_keys(buf, panel)
@@ -1108,7 +1110,7 @@ end
 ---view took the focus from. Keys typed in another tab pass. A key a typed one maps to is
 ---ignored with it; other keys that are not typed (`:normal`, the view's own work) pass. The
 ---guard ends after `ms` and when the view goes (stop_guard()).
----@private
+---@package
 ---@param ms integer
 function View:start_guard(ms)
   local util = require("duet.util")
@@ -1270,7 +1272,7 @@ end
 
 ---Show the view's keys on the file's own buffer `buf`, shown on its new side (see
 ---map_real()).
----@private
+---@package
 ---@param buf integer
 function View:map_real(buf)
   if self.mapped[buf] then
@@ -1288,7 +1290,7 @@ end
 
 ---The view no longer shows the file's own buffer `buf`: once no view does, the keys are
 ---what they were.
----@private
+---@package
 ---@param buf integer
 function View:unmap_real(buf)
   if not self.mapped[buf] then
@@ -1397,6 +1399,7 @@ function View:close()
       -- When it cannot (a modified file's buffer with 'nohidden'), the review stays as it is.
       local closed, close_err = self:close_renderer()
       if not closed then
+        ---@cast close_err string
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
         return nil, close_err
       end

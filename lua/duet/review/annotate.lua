@@ -49,7 +49,7 @@ local function buf_named(name)
 end
 
 ---The place of an annotation as its header names it, without `## `.
----@param a duet.AnnotationRecord|duet.AnnotationInput
+---@param a duet.AnnotationRecord|duet.AnnotationPlace
 ---@return string
 local function place(a)
   if a.file_level then
@@ -117,6 +117,11 @@ function M.wrap(text, width)
   return out
 end
 
+---@class duet.review.Anchor
+---@field id integer the annotation's
+---@field virt integer the extmark of its text
+---@field clamped boolean drawn on another line than its own (past the end of the buffer)
+
 ---@class duet.review.Annotator
 ---@field store duet.Store
 ---@field target duet.review.AnnotateTarget
@@ -130,11 +135,6 @@ end
 ---@field private topfill_key? string the file-level text render() last scrolled up to
 ---@field private input? { win: integer, buf: integer, finish: fun(save: boolean, focus: boolean) }
 ---@field private last? { id: integer, file: string, win: integer, row: integer } where show() went last
----@class duet.review.Anchor
----@field id integer the annotation's
----@field virt integer the extmark of its text
----@field clamped boolean drawn on another line than its own (past the end of the buffer)
-
 local Annotator = {}
 Annotator.__index = Annotator
 M.Annotator = Annotator
@@ -167,7 +167,7 @@ end
 ---The annotation of the file shown at `a`'s place (same side and start line, or the
 ---file-level one), if any.
 ---@private
----@param a duet.AnnotationInput
+---@param a duet.AnnotationPlace
 ---@return duet.Annotation|nil
 function Annotator:at_place(a)
   for _, b in ipairs(self.store:list(a.file)) do
@@ -402,13 +402,13 @@ function Annotator:open_input(text, title, on_save)
   end
 end
 
----Save `input` with `text`: added (replacing the one at its place), with the range of its
+---Save an annotation at `at` with `text`: added (replacing the one at its place), with the range of its
 ---hunk when the text asks for it (see mentions_hunk()).
 ---@private
----@param input duet.AnnotationInput
+---@param at duet.AnnotationPlace
 ---@param text string
-function Annotator:save(input, text)
-  input = vim.deepcopy(input)
+function Annotator:save(at, text)
+  local input = vim.deepcopy(at) --[[@as duet.AnnotationInput]]
   input.text = text
   if not input.file_level and not input.end_line and input.side ~= " " and self.target.hunk_end then
     if M.mentions_hunk(text) then
@@ -470,7 +470,7 @@ end
 
 ---Open the input of an annotation at `input`'s place, with the text of the one there.
 ---@private
----@param input duet.AnnotationInput
+---@param input duet.AnnotationPlace
 function Annotator:input_at(input)
   local existing = self:at_place(input)
   if existing and input.end_line == nil then
@@ -793,6 +793,7 @@ function Annotator:clear()
   self.marks = {}
   local input = self.input and self.input.buf
   for _, au in ipairs(vim.api.nvim_get_autocmds({ group = self.group })) do
+    ---@diagnostic disable-next-line: undefined-field -- Neovim 0.11 has only `buffer` (0.12 adds `buf`)
     if au.buffer ~= input then
       pcall(vim.api.nvim_del_autocmd, au.id)
     end

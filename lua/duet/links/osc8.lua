@@ -100,12 +100,14 @@ local function settle_span(buf, id)
   if not span or not span.line or not vim.api.nvim_buf_is_valid(buf) then
     return
   end
+  ---@cast store -? -- `span` is in it
   local pos = vim.api.nvim_buf_get_extmark_by_id(buf, osc8_ns, id, {})
   if #pos == 0 then
     drop_span(buf, id)
     return
   end
   local row, line = pos[1], span.line
+  ---@cast line string -- checked above
   span.line = nil
   local s, e = M.cell_to_byte(line, span.s_cell), M.cell_to_byte(line, span.e_cell)
   -- Blank cells: the frame with the link was replaced before it was shown.
@@ -144,9 +146,11 @@ local function osc8_at(buf, row, col, cwd)
   end
   for _, mark in ipairs(marks) do
     local id, r, s, details = mark[1], mark[2], mark[3], mark[4]
+    ---@cast details -? -- asked for with `details = true`
     local span = store.by_id[id]
     local e = details.end_col
     local inside = span and span.text and e and s < col and col <= e
+    ---@cast e integer -- read below only when `inside`, which needs it
     -- Output rewritten over the span makes it stale: its text must still be there.
     if inside and slice(buf, r, s, e) ~= span.text then
       drop_span(buf, id)
