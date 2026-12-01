@@ -326,7 +326,7 @@ T["notify()"]["works from a fast event"] = function()
   timer:start(0, 0, function()
     util.notify("from timer")
   end)
-  vim.wait(1000, function()
+  vim.wait(h.timeout(1000), function()
     return #capture.messages > 0
   end)
   timer:close()
@@ -424,7 +424,7 @@ T["poll()"]["a cancelled poll never calls back"]["%s"] = function(_, ticks)
   eq(rec.poll:cancel(), false)
   eq(open_timers(), before)
   -- Long enough for the poll to have passed had it gone on.
-  vim.wait(h.timeout(300))
+  h.settle(300)
   eq(rec.checks, ticks)
   eq(rec.calls, {})
 end
@@ -448,7 +448,7 @@ T["poll()"]["a check that throws is logged and ends the poll"]["%s"] = function(
   eq(rec.calls[1].err:find("poll: check failed: .*boom") ~= nil, true)
   eq(logged, { rec.calls[1].err })
   eq(open_timers(), before)
-  vim.wait(h.timeout(50))
+  h.settle(50)
   eq(rec.checks, 1)
 end
 
@@ -467,7 +467,7 @@ T["poll()"]["a cancel after fail() keeps the callback from running"] = function(
   local rec = start_poll(1000, { { false } }, { later = true })
   rec.poll:fail("gone")
   eq(rec.poll:cancel(), true)
-  vim.wait(h.timeout(50))
+  h.settle(50)
   eq({ rec.calls, rec.poll:pending() }, { {}, false })
 end
 

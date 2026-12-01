@@ -282,7 +282,7 @@ T["the editor dies during a call with a line queued behind it: the queued call g
     local busy = ...
     require("duet.broker").poll = function()
       io.open(busy, "w"):close()
-      vim.uv.sleep(10000)
+      vim.uv.sleep(10000) -- wait-ok: a hung editor
     end
   ]],
     { busy }
@@ -297,7 +297,7 @@ T["the editor dies during a call with a line queued behind it: the queued call g
   bridge:request(2, "tools/call", call("ask"))
   bridge:request(3, "tools/list")
   -- Time for the bridge to read the lines: nothing outside it shows that it has.
-  vim.wait(h.timeout(200))
+  h.settle(200)
   vim.uv.kill(pid, "sigkill")
   eq(bridge:wait_exit(), 1)
   eq(tool_result(bridge:response(1)), { "duet: the editor is gone", true })
