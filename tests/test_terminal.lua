@@ -3624,6 +3624,29 @@ T["layout"]["a split opened again leaves a fixed column after the code"] = funct
   eq(widths, { tree = 20, terminal = 80 })
 end
 
+-- A sidebar column between the code and the document: sizing the code would take its cells.
+T["layout"]["a split opened again leaves a fixed column between the windows it shares with"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow vnew')
+    _G.tree = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow split')
+    vim.cmd('botright vnew')
+    vim.wo[tree].winfixwidth = true
+    vim.api.nvim_win_set_width(tree, 20)
+    assert(vim.fn.winlayout()[2][2][1] == "col")
+  ]])
+  local widths = child.lua([[
+    local s = T.open()
+    s:hide()
+    assert(s:show())
+    return { tree = vim.api.nvim_win_get_width(tree), terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(widths, { tree = 20, terminal = 80 })
+end
+
 T["layout"]["a split opened again at its hand size shares the room of that size"] = function()
   fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
   child.o.columns = 200
