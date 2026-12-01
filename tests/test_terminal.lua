@@ -16,6 +16,7 @@ local function start()
       require("duet").setup(vim.tbl_deep_extend("force", { agent = name }, opts or {}))
     end
     _G.T = require("duet.terminal")
+    _G.run_root = require("duet.launch").run_root
     -- The terminal's text with lines joined, so wrapped output reads as one line.
     _G.text = function(id)
       return h.terminal_text(T.get(id).buf)
@@ -30,7 +31,7 @@ local function start()
     -- Names of the entries in the run root, sorted.
     _G.run_entries = function()
       local entries = {}
-      for name in vim.fs.dir(T.run_root()) do
+      for name in vim.fs.dir(run_root()) do
         entries[#entries + 1] = name
       end
       table.sort(entries)
@@ -163,7 +164,7 @@ T["session"]["writes the plan's files with mode 0600"] = function()
     local s = assert(T.open())
     local file = vim.fs.joinpath(s.run_dir, "mcp.json")
     return {
-      under_root = vim.fs.dirname(s.run_dir) == T.run_root(),
+      under_root = vim.fs.dirname(s.run_dir) == run_root(),
       dir_mode = vim.uv.fs_stat(s.run_dir).mode % 512,
       file_mode = vim.uv.fs_stat(file).mode % 512,
       content = vim.fn.readfile(file),
@@ -589,7 +590,7 @@ T["session"]["rejects files outside the run dir"] = function()
   eq(result[2]:match("outside the run dir") ~= nil, true)
   eq(vim.uv.fs_stat(outside), nil)
   eq(child.lua_get("#T.list()"), 0)
-  eq(child.lua_get("vim.uv.fs_stat(T.run_root()) == nil or #run_entries() == 0"), true)
+  eq(child.lua_get("vim.uv.fs_stat(run_root()) == nil or #run_entries() == 0"), true)
 end
 
 T["session"]["reports a missing binary and cleans up"] = function()
@@ -621,7 +622,7 @@ local function open_leftovers()
       started = result[1] ~= nil, err = result[2],
       bufs = #vim.api.nvim_list_bufs() - #bufs, wins = #vim.api.nvim_list_wins() - #wins,
       sessions = #T.list(),
-      entries = vim.uv.fs_stat(T.run_root()) and #run_entries() or 0,
+      entries = vim.uv.fs_stat(run_root()) and #run_entries() or 0,
     }
   ]])
 end
@@ -638,9 +639,9 @@ end
 
 T["session"]["an unwritable run dir fails with context and leaves nothing behind"] = function()
   fake("fake", CAT, { "mcp.json" })
-  child.lua("vim.fn.mkdir(T.run_root(), 'p', 448); vim.uv.fs_chmod(T.run_root(), 320)")
+  child.lua("vim.fn.mkdir(run_root(), 'p', 448); vim.uv.fs_chmod(run_root(), 320)")
   local info = open_leftovers()
-  child.lua("vim.uv.fs_chmod(T.run_root(), 448)")
+  child.lua("vim.uv.fs_chmod(run_root(), 448)")
   eq(info.err:match("^terminal: fake launch failed: launch: cannot create run dir ") ~= nil, true)
   eq({ info.started, info.bufs, info.wins, info.sessions, info.entries }, { false, 0, 0, 0, 0 })
 end
@@ -2289,7 +2290,7 @@ T["hidden start"]["sizes the terminal like the layout's window"]["%s"] = functio
   local cfg = child.lua([[
     local c = require("duet.config").get().terminal
     local lines = vim.o.lines - vim.o.cmdheight - 1
-    return { T.layout_size(c.layout, c, { columns = vim.o.columns, lines = lines }) }
+    return { require("duet.terminal.size").layout_size(c.layout, c, { columns = vim.o.columns, lines = lines }) }
   ]])
   eq(size, { cfg[2], cfg[1] })
   eq(size[1] > 5, true)
@@ -3767,7 +3768,7 @@ for _, case in ipairs(geometry_cases) do
   T["win_config()"][case.name] = function()
     h.reset_modules()
     local editor = vim.tbl_extend("force", { columns = 100, lines = 40 }, case.editor or {})
-    eq(require("duet.terminal").win_config(case.layout, case.opts, editor, " t "), case.expected)
+    eq(require("duet.terminal.size").win_config(case.layout, case.opts, editor, " t "), case.expected)
   end
 end
 
@@ -3799,7 +3800,7 @@ for _, case in ipairs(layout_size_cases) do
   T["layout_size()"][case.name] = function()
     h.reset_modules()
     local editor = vim.tbl_extend("force", { columns = 100, lines = 40 }, case.editor or {})
-    eq({ require("duet.terminal").layout_size(case.layout, case.opts, editor) }, case.expected)
+    eq({ require("duet.terminal.size").layout_size(case.layout, case.opts, editor) }, case.expected)
   end
 end
 
@@ -3827,111 +3828,7 @@ T["border_size()"] = MiniTest.new_set()
 for _, case in ipairs(border_cases) do
   T["border_size()"][case.name] = function()
     h.reset_modules()
-    eq({ require("duet.terminal").border_size(case.border) }, case.expected)
-  end
-end
-
-local reason_cases = {
-  { name = "generic error", code = 3, expected = "see the terminal output" },
-  { name = "not executable", code = 126, expected = "command not executable" },
-  { name = "command not found", code = 127, expected = "command not found" },
-  { name = "exit 128", code = 128, expected = "see the terminal output" },
-  { name = "SIGHUP", code = 129, expected = "hangup (SIGHUP)" },
-  { name = "SIGINT", code = 130, expected = "interrupted (SIGINT)" },
-  { name = "SIGKILL", code = 137, expected = "killed (SIGKILL)" },
-  { name = "SIGTERM", code = 143, expected = "terminated (SIGTERM)" },
-  { name = "unnamed signal", code = 138, expected = "signal 10" },
-  { name = "highest signal", code = 192, expected = "signal 64" },
-  { name = "above signals", code = 193, expected = "see the terminal output" },
-  { name = "exit 255", code = 255, expected = "see the terminal output" },
-}
-
-T["exit_reason()"] = MiniTest.new_set()
-for _, case in ipairs(reason_cases) do
-  T["exit_reason()"][case.name] = function()
-    h.reset_modules()
-    eq(require("duet.terminal").exit_reason(case.code), case.expected)
-  end
-end
-
-local long = string.rep("x", 250)
-
-local tail_cases = {
-  { name = "empty", lines = {}, n = 5, expected = {} },
-  { name = "drops blank lines and trims", lines = { "a  ", "", "   ", "b\t", "", "" }, n = 5, expected = { "a", "b" } },
-  {
-    name = "keeps the last n",
-    lines = { "1", "2", "3", "4", "5", "6", "7" },
-    n = 5,
-    expected = { "3", "4", "5", "6", "7" },
-  },
-  { name = "drops the exit line", lines = { "boom", "", "[Process exited 3]", "" }, n = 5, expected = { "boom" } },
-  { name = "cuts long lines", lines = { long }, n = 5, expected = { string.rep("x", 199) .. "…" } },
-}
-
-T["tail()"] = MiniTest.new_set()
-for _, case in ipairs(tail_cases) do
-  T["tail()"][case.name] = function()
-    h.reset_modules()
-    eq(require("duet.terminal").tail(case.lines, case.n), case.expected)
-  end
-end
-
-local message_cases = {
-  {
-    name = "no output",
-    args = { "claude", 3, {} },
-    expected = "claude exited with code 3: see the terminal output",
-  },
-  {
-    name = "with output",
-    args = { "claude", 137, { "a", "b" } },
-    expected = "claude exited with code 137: killed (SIGKILL)\na\nb",
-  },
-  {
-    name = "with a hint",
-    args = { "claude", 1, { "boom" }, "Press i." },
-    expected = "claude exited with code 1: see the terminal output\nboom\nPress i.",
-  },
-}
-
-local hint_cases = {
-  {
-    name = "both keys, shown",
-    keys = { restart = "i", close = "q" },
-    hidden = false,
-    expected = "In the terminal, press i to restart the agent or q to close it.",
-  },
-  {
-    name = "both keys, hidden",
-    keys = { restart = "i", close = "q" },
-    hidden = true,
-    expected = "Run :Duet open to see the output, then press i to restart the agent or q to close it.",
-  },
-  {
-    name = "restart only",
-    keys = { restart = "a" },
-    hidden = false,
-    expected = "In the terminal, press a to restart the agent.",
-  },
-  { name = "close only", keys = { close = "q" }, hidden = false, expected = "In the terminal, press q to close it." },
-  { name = "no keys, shown", keys = {}, hidden = false, expected = nil },
-  { name = "no keys, hidden", keys = {}, hidden = true, expected = "Run :Duet open to see the output." },
-}
-
-T["exit_hint()"] = MiniTest.new_set()
-for _, case in ipairs(hint_cases) do
-  T["exit_hint()"][case.name] = function()
-    h.reset_modules()
-    eq(require("duet.terminal").exit_hint(case.keys, case.hidden), case.expected)
-  end
-end
-
-T["exit_message()"] = MiniTest.new_set()
-for _, case in ipairs(message_cases) do
-  T["exit_message()"][case.name] = function()
-    h.reset_modules()
-    eq(require("duet.terminal").exit_message(unpack(case.args)), case.expected)
+    eq({ require("duet.terminal.size").border_size(case.border) }, case.expected)
   end
 end
 
@@ -3951,7 +3848,7 @@ T["split_cap()"] = MiniTest.new_set()
 for _, case in ipairs(split_cap_cases) do
   T["split_cap()"][case.name] = function()
     h.reset_modules()
-    eq(require("duet.terminal").split_cap(unpack(case.args)), case.expected)
+    eq(require("duet.terminal.size").split_cap(unpack(case.args)), case.expected)
   end
 end
 
@@ -3974,7 +3871,7 @@ T["split_target()"] = MiniTest.new_set()
 for _, case in ipairs(split_target_cases) do
   T["split_target()"][case.name] = function()
     h.reset_modules()
-    eq(require("duet.terminal").split_target(unpack(case.args, 1, 4)), case.expected)
+    eq(require("duet.terminal.size").split_target(unpack(case.args, 1, 4)), case.expected)
   end
 end
 
@@ -4002,7 +3899,7 @@ T["resolve_size()"] = MiniTest.new_set()
 for _, case in ipairs(size_cases) do
   T["resolve_size()"][case.name] = function()
     h.reset_modules()
-    eq(require("duet.terminal").resolve_size(case.value, case.total), case.expected)
+    eq(require("duet.terminal.size").resolve_size(case.value, case.total), case.expected)
   end
 end
 
