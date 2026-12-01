@@ -39,6 +39,9 @@ local client = bridge.client
 
 local stdin = vim.uv.new_pipe(false)
 local stdout = vim.uv.new_pipe(false)
+-- new_pipe() fails only when out of memory.
+---@cast stdin -?
+---@cast stdout -?
 local in_ok, in_err = stdin:open(0)
 local out_ok, out_err = stdout:open(1)
 if not in_ok or not out_ok then

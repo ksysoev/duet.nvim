@@ -14,7 +14,7 @@ local M = {}
 
 ---@alias duet.Side "+"|"-"|" "
 
----@class duet.Annotation: duet.AnnotationRecord
+---@class duet.Annotation: duet.AnnotationRecord, duet.AnnotationPlace
 ---@field id integer unique in its store
 ---@field file string path relative to the repo root, as shown in the header
 ---@field file_level boolean
@@ -24,12 +24,14 @@ local M = {}
 ---@field text string the comment body
 ---@field created_at integer os.time() when it was added
 
----@class duet.AnnotationInput
+---@class duet.AnnotationPlace where an annotation goes
 ---@field file string
 ---@field file_level? boolean default false
 ---@field side? duet.Side required unless file_level
 ---@field start_line? integer required unless file_level
 ---@field end_line? integer
+
+---@class duet.AnnotationInput: duet.AnnotationPlace
 ---@field text string
 
 ---@class duet.StoreOpts
@@ -130,7 +132,7 @@ end
 
 ---Whether two annotations are on the same place (revdiff's file, line and type).
 ---@param a duet.Annotation
----@param b duet.AnnotationInput
+---@param b duet.AnnotationPlace
 ---@return boolean
 local function same_place(a, b)
   return a.file == b.file
@@ -366,6 +368,7 @@ function Store:changed()
       end
       local ok, err = self:flush()
       if not ok then
+        ---@cast err string
         log.warn("%s", err)
         if not self.warned then
           self.warned = true
@@ -443,7 +446,7 @@ function Store:add(input)
     if same_place(a, input) then
       a.text, a.end_line = text, input.end_line
       self:changed()
-      return vim.deepcopy(a)
+      return (vim.deepcopy(a))
     end
   end
   ---@type duet.Annotation
@@ -460,7 +463,7 @@ function Store:add(input)
   self.next_id = self.next_id + 1
   self.items[#self.items + 1] = a
   self:changed()
-  return vim.deepcopy(a)
+  return (vim.deepcopy(a))
 end
 
 ---Change the text, start line or end line of an annotation. `end_line = false` removes the
@@ -507,7 +510,7 @@ function Store:update(id, fields)
   new.text = normalize(new.text)
   self.items[i] = new
   self:changed()
-  return vim.deepcopy(new)
+  return (vim.deepcopy(new))
 end
 
 ---Delete an annotation.

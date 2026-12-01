@@ -132,6 +132,7 @@ local function open(req, source, spec, description)
   end)
   ---The agent no longer waits: `q` and `O` send the annotations as a prompt from now on.
   local function send_as_prompt()
+    ---@cast session -? -- the review is open once the agent stops waiting
     -- Other reviews of the same changes may open from now on.
     session:set_exclusive(false)
     session:set_on_submit(send_prompt)
@@ -146,7 +147,7 @@ local function open(req, source, spec, description)
   -- The session's earlier review, which the agent no longer waits for, goes: its `q` would
   -- prompt an agent waiting for this one. Its annotations stay in the store (a review of the
   -- same changes shows them). One that cannot close sends nothing any more.
-  local earlier = prompting[req.session_id]
+  local earlier = prompting[req.session_id] ---@type duet.review.ReviewSession|nil
   if earlier and earlier.closed then
     earlier = nil
   end
@@ -193,6 +194,7 @@ local function open(req, source, spec, description)
     exclusive = true,
     guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
     on_submit = function(text, annotations, info)
+      ---@cast session -? -- set by now: the review is open
       if not req:pending() then
         -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
         done = true
@@ -282,21 +284,11 @@ function M.call(args, req)
   pending[sid] = req.id
   -- The agent may ask again once it stops waiting; cancelled while the changes are read,
   -- nothing opens.
+  -- Past the agent's own timeout, the broker cancels the request with the reason "timeout"
+  -- (the tool's spec in duet.broker.builtin): the review stops waiting as after a cancel.
   req:on_cancel(function()
     release(req)
   end)
-  -- An agent that gives up on the call without cancelling it would block its later calls:
-  -- past the agent's own timeout, the review stops waiting as after a cancel.
-  local timeout_ms = require("duet.config").get().tool_timeout_ms
-  require("duet.util").poll(timeout_ms, function()
-    return not req:pending()
-  end, function(poll_err, timed_out)
-    if poll_err then
-      require("duet.log").error("request_review: request %d: its timeout failed: %s", req.id, poll_err)
-    elseif timed_out and req:pending() then
-      req:cancel("timeout")
-    end
-  end, { later = true, interval_ms = math.min(timeout_ms, 1000), name = "request_review timeout" })
   require("duet.review.source").resolve(spec, function(source, resolve_err)
     if not req:pending() then
       return

@@ -55,7 +55,7 @@ end
 ---@field reading boolean duet waits on the input box for this item
 ---@field probe? string the text's probe (see duet.send.probe)
 ---@field before? string the input box before the paste
----@field shown? string the input box when Enter went in
+---@field box_at_enter? string the input box when Enter went in
 ---@field seen boolean the paste showed in the box before Enter
 ---@field blind boolean the agent has never read as ready, and `send.on_ready_timeout` is "send":
 ---  the delivery goes on without reading the screen (no waits on the box or for a dialog)
@@ -372,7 +372,7 @@ function Delivery:enter(timed_out)
     -- whose input duet can't read.
     require("duet.log").debug("session %s: the paste did not show in the input", session.id)
   end
-  self.shown = self:box_of(self.last)
+  self.box_at_enter = self:box_of(self.last)
   local ok, err = self:write(require("duet.send").SUBMIT)
   if not ok then
     self:finish(err)
@@ -401,7 +401,7 @@ end
 ---which ends the poll at once.
 function Delivery:settle()
   local box = require("duet.send.box")
-  local at = { before = self.before, shown = self.shown, probe = self.probe }
+  local at = { before = self.before, shown = self.box_at_enter, probe = self.probe }
   -- From the next check on: the agent can't have drawn anything since `shown` was read.
   self.session:poll(self.timings.settle_ms, function()
     local b = self:input()

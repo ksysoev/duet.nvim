@@ -167,6 +167,7 @@ function H.isolated_env(dir)
     XDG_RUNTIME_DIR = dir .. "/run",
   }
   for key, path in pairs(env) do
+    ---@diagnostic disable-next-line: param-type-mismatch -- {prot} is a number; the runtime's annotation says string
     vim.fn.mkdir(path, "p", tonumber(key == "XDG_RUNTIME_DIR" and "700" or "755", 8))
   end
   return env
@@ -219,6 +220,9 @@ local BOOTSTRAP = [[
 ---@param env? table<string, string> environment variables for the child process
 ---@return table child MiniTest child Neovim
 function H.new_child(env)
+  ---@class duet.test.Child: MiniTest.child
+  ---@field home? string the per-case directory, while the child runs
+  ---@field setup fun() (re)start the child
   local child = require("mini.test").new_child_neovim()
   local start, stop = child.start, child.stop
 

@@ -443,6 +443,7 @@ function M.resolve(spec, cb)
     local top
     top, err = run_git(cwd, { "rev-parse", "--show-toplevel" })
     if not top then
+      ---@cast err string -- run_git() gives why when it gives no output
       return nil, err:find("not a git repository", 1, true) and not_repo or err
     end
     local root = strip_newline(top)
@@ -957,6 +958,7 @@ function M.repo_state(cwd, opts, cb)
     end
     local top, err = run_git(cwd, { "rev-parse", "--show-toplevel" })
     if not top then
+      ---@cast err string -- run_git() gives why when it gives no output
       return nil, err:find("not a git repository", 1, true) and not_repo or err
     end
     local root = strip_newline(top)

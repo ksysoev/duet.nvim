@@ -199,7 +199,7 @@ harness["the fake agent writes its info at start"] = function()
   e.cmd(child, "Duet")
   e.wait_for_event(child, "ready")
   local info = e.wait_for_info(child)
-  local session = e.session(child)
+  local session = assert(e.session(child))
   eq(info.pid, child.lua_get("vim.fn.jobpid(...)", { session.job }))
   eq(info.args, {})
   eq(info.cwd, child.project)
@@ -318,7 +318,7 @@ end
 exit_set["another /exit… is a warning, and no exit"] = function()
   e.cmd(exit_child, "Duet")
   e.wait_for_event(exit_child, "ready")
-  local job = e.session(exit_child).job
+  local job = assert(e.session(exit_child).job, "no job")
   for _, text in ipairs({ "/exit 256", "/exitx", "/exit  3" }) do
     e.cmd(exit_child, "Duet send " .. text)
     e.wait_for_terminal(exit_child, ("fake_agent: %q: not"):format(text))

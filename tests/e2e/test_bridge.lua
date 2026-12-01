@@ -180,8 +180,8 @@ T["the editor is killed with calls in flight: each gets an error result before t
   eq(child.lua_get("_G.wait(function() return _G.reqs.ask.id == 2 end)"), true)
   vim.uv.kill(child.lua_get("vim.fn.getpid()"), "sigkill")
   eq(bridge:wait_exit(), 1)
-  eq(tool_result(bridge:response(1)), { "duet: the editor is gone", true })
-  eq(tool_result(bridge:response(2)), { "duet: the editor is gone", true })
+  eq(tool_result(assert(bridge:response(1))), { "duet: the editor is gone", true })
+  eq(tool_result(assert(bridge:response(2))), { "duet: the editor is gone", true })
 end
 
 T["a bridge started without $NVIM or $DUET_SESSION, or with a dead socket, exits 1 and says why"] = function()
@@ -342,8 +342,8 @@ T["the editor dies during a call with a line queued behind it: the queued call g
   h.settle(200)
   vim.uv.kill(pid, "sigkill")
   eq(bridge:wait_exit(), 1)
-  eq(tool_result(bridge:response(1)), { "duet: the editor is gone", true })
-  eq(tool_result(bridge:response(2)), { "duet: the editor is gone", true })
+  eq(tool_result(assert(bridge:response(1))), { "duet: the editor is gone", true })
+  eq(tool_result(assert(bridge:response(2))), { "duet: the editor is gone", true })
   eq(bridge:response(3).error ~= nil, true)
 end
 
@@ -393,6 +393,7 @@ T["the bridge exits, 0 or 1: its own server socket is removed"] = function()
     eq({ case.name, bridge:wait_exit() }, { case.name, case.code })
     local server = server_of(bridge)
     eq({ case.name, type(server), server ~= "" }, { case.name, "string", true })
+    ---@cast server string
     eq({ case.name, server, vim.uv.fs_stat(server) == nil }, { case.name, server, true })
   end
 end

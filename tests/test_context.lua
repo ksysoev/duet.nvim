@@ -12,6 +12,14 @@ local T = MiniTest.new_set({
 
 -- render() ----------------------------------------------------------------------
 
+---An empty context, for providers that do not read it.
+---@return duet.Context
+local function no_ctx()
+  local ctx = {}
+  ---@cast ctx duet.Context
+  return ctx
+end
+
 ---Register fake providers: `word` (inline), `code` (block), `none` (nil), `blank`
 ---(whitespace), `boom` (throws), `bad` (wrong type), `braces` (text with placeholders).
 local function fakes()
@@ -32,6 +40,7 @@ local function fakes()
     error("broken")
   end)
   context.register("bad", function()
+    ---@diagnostic disable-next-line: return-type-mismatch -- a provider of the wrong type, on purpose
     return "text"
   end)
   context.register("spacey", function()
@@ -98,13 +107,13 @@ T["render()"]["cases"] = MiniTest.new_set({
 
 T["render()"]["cases"]["work"] = function(_, template, want, used, empty)
   local context = fakes()
-  local text, info = context.render(template, {})
+  local text, info = context.render(template, no_ctx())
   eq(text, want)
   eq({ info.used, info.empty }, { used, empty })
 end
 
 T["render()"]["records why providers failed"] = function()
-  local _, info = fakes().render("{boom} {bad} {none} {word}", {})
+  local _, info = fakes().render("{boom} {bad} {none} {word}", no_ctx())
   eq(vim.tbl_keys(info.errors), vim.tbl_keys({ boom = true, bad = true }))
   eq(info.errors.boom:match("^{boom} failed: .*broken$") ~= nil, true)
   eq(info.errors.bad, '{bad} returned "text", expected { text, data } or nil')
@@ -118,7 +127,7 @@ T["render()"]["calls each provider once"] = function()
     calls = calls + 1
     return { text = "n", data = {} }
   end)
-  eq(context.render("{count}{count}\n{count}", {}), "nn\nn")
+  eq(context.render("{count}{count}\n{count}", no_ctx()), "nn\nn")
   eq(calls, 1)
 end
 
@@ -128,20 +137,21 @@ T["render()"]["reports a built-in provider that fails to load"] = function()
     error("syntax oops")
   end
   local context = require("duet.context")
-  local ok, text, info = pcall(context.render, "Fix {quickfix}", {})
-  local _, err = context.expand("Fix {quickfix}", {})
+  local ok, text, info = pcall(context.render, "Fix {quickfix}", no_ctx())
+  local _, err = context.expand("Fix {quickfix}", no_ctx())
   package.preload[module] = nil
   eq(ok, true)
   eq(text, "Fix")
   eq({ info.used, info.empty }, { { "quickfix" }, { "quickfix" } })
   eq(info.errors.quickfix:match("^{quickfix} failed to load: .*syntax oops") ~= nil, true)
+  ---@cast err string
   eq(err:match("^nothing to send: {quickfix} failed to load: .*syntax oops") ~= nil, true)
 end
 
 T["render()"]["leaves an unregistered built-in as typed"] = function()
   local context = require("duet.context")
   context.unregister("file")
-  eq(context.render("Review {file}", {}), "Review {file}")
+  eq(context.render("Review {file}", no_ctx()), "Review {file}")
   eq(vim.tbl_contains(context.names(), "file"), false)
 end
 
@@ -173,12 +183,14 @@ T["expand()"]["cases"] = MiniTest.new_set({
 })
 
 T["expand()"]["cases"]["work"] = function(_, template, want)
-  local text, err, warning = fakes().expand(template, {})
+  local text, err, warning = fakes().expand(template, no_ctx())
   eq({ text = text, err = err, warning = warning }, want)
 end
 
 T["expand()"]["hints at a missing selection"] = function()
-  local _, err = require("duet.context").expand("Refactor {selection}", { buf = 0 })
+  local ctx = { buf = 0 }
+  ---@cast ctx duet.Context
+  local _, err = require("duet.context").expand("Refactor {selection}", ctx)
   eq(err, "nothing to send: {selection} is empty (no range or selection given: use :'<,'> or a visual-mode mapping)")
 end
 
@@ -198,7 +210,7 @@ T["register()"]["replaces a built-in"] = function()
   context.register("file", function()
     return { text = "mine", data = {} }
   end)
-  eq(context.render("{file}", {}), "mine")
+  eq(context.render("{file}", no_ctx()), "mine")
 end
 
 T["register()"]["unregister brings a replaced built-in back, then hides it"] = function()
@@ -213,7 +225,7 @@ T["register()"]["unregister brings a replaced built-in back, then hides it"] = f
   eq({ context.render("{file}", ctx) }, { "", { used = { "file" }, empty = { "file" }, errors = {} } })
   context.unregister("file")
   eq(vim.tbl_contains(context.names(), "file"), false)
-  eq(context.render("{file}", {}), "{file}")
+  eq(context.render("{file}", no_ctx()), "{file}")
 end
 
 T["register()"]["unregister removes a provider of yours"] = function()
@@ -222,7 +234,7 @@ T["register()"]["unregister removes a provider of yours"] = function()
     return { text = "x", data = {} }
   end)
   context.unregister("mine")
-  eq(context.render("{mine}", {}), "{mine}")
+  eq(context.render("{mine}", no_ctx()), "{mine}")
   eq(vim.tbl_contains(context.names(), "mine"), false)
 end
 
@@ -379,7 +391,7 @@ end
 
 P["selection: lines"] = function()
   local buf = fixture("src/a.lua", { "local a = 1", "local b = 2", "local c = 3" }, "lua")
-  local result = get("selection", ctx_for(buf, { range = lines_range(2, 3) }))
+  local result = assert(get("selection", ctx_for(buf, { range = lines_range(2, 3) })))
   eq(result.text, "src/a.lua:L2-L3\n```lua\nlocal b = 2\nlocal c = 3\n```")
   eq(result.block, true)
   eq(result.data, {
@@ -395,7 +407,7 @@ end
 P["selection: character-wise"] = function()
   local buf = fixture("a.lua", { "local abc = 1", "return abc" }, "lua")
   local range = { start_line = 1, end_line = 2, mode = "char", start_col = 7, end_col = 6 }
-  local result = get("selection", ctx_for(buf, { range = range }))
+  local result = assert(get("selection", ctx_for(buf, { range = range })))
   eq(result.text, "a.lua:L1-L2\n```lua\nabc = 1\nreturn\n```")
   eq({ result.data.start_col, result.data.end_col, result.data.mode }, { 7, 6, "char" })
 end
@@ -415,14 +427,14 @@ end
 
 P["selection: a longer fence around backticks"] = function()
   local buf = fixture("README.md", { "```sh", "make", "```" }, "markdown")
-  local result = get("selection", ctx_for(buf, { range = lines_range(1, 3) }))
+  local result = assert(get("selection", ctx_for(buf, { range = lines_range(1, 3) })))
   eq(result.text, "README.md:L1-L3\n````markdown\n```sh\nmake\n```\n````")
 end
 
 P["selection: no path line without a file"] = function()
   vim.cmd("enew!")
   vim.api.nvim_buf_set_lines(0, 0, -1, false, { "x" })
-  local result = get("selection", ctx_for(vim.api.nvim_get_current_buf(), { range = lines_range(1, 1) }))
+  local result = assert(get("selection", ctx_for(vim.api.nvim_get_current_buf(), { range = lines_range(1, 1) })))
   eq(result.text, "```\nx\n```")
   eq(result.data.path, nil)
 end
@@ -450,7 +462,7 @@ P["diagnostics: sorted, errors first"] = function()
     diag(0, E, "undefined y"),
     diag(1, E, "first line\nsecond line", { col = 2 }),
   })
-  local result = get("diagnostics", ctx_for(buf))
+  local result = assert(get("diagnostics", ctx_for(buf)))
   eq(
     result.text,
     table.concat({
@@ -483,7 +495,7 @@ P["diagnostics: a range counts lines as Neovim does"] = function()
     diag(7, vim.diagnostic.severity.ERROR, "line 8 only", { end_lnum = 7, end_col = 1 }),
   })
   eq(#vim.diagnostic.get(buf, { lnum = 9 }), 1)
-  local result = get("diagnostics", ctx_for(buf, { range = lines_range(10, 12) }))
+  local result = assert(get("diagnostics", ctx_for(buf, { range = lines_range(10, 12) })))
   eq(result.text, "a.lua:9: [ERROR] to the start of line 10")
 end
 
@@ -496,7 +508,7 @@ P["diagnostics: only those overlapping the range"] = function()
     diag(3, W, "inside"),
     diag(5, W, "after"),
   })
-  local result = get("diagnostics", ctx_for(buf, { range = lines_range(3, 4) }))
+  local result = assert(get("diagnostics", ctx_for(buf, { range = lines_range(3, 4) })))
   eq(result.text, "a.lua:2: [WARN] spans into the range\na.lua:4: [WARN] inside")
 end
 
@@ -522,7 +534,7 @@ P["diagnostics: at most MAX_ITEMS, errors kept"] = function()
   end
   list[#list + 1] = diag(250, vim.diagnostic.severity.ERROR, "the error")
   vim.diagnostic.set(ns, buf, list)
-  local result = get("diagnostics", ctx_for(buf))
+  local result = assert(get("diagnostics", ctx_for(buf)))
   local lines = vim.split(result.text, "\n")
   eq(#lines, 201)
   eq(lines[1], "a.lua:251: [ERROR] the error")
@@ -552,13 +564,14 @@ P["quickfix"] = function()
     title = "grep x",
     items = {
       { bufnr = buf, lnum = 2, col = 5, text = "  match one  ", type = "E" },
+      ---@diagnostic disable-next-line: assign-type-mismatch -- setqflist() takes a number too, as in its help
       { text = "a note line, not an entry", valid = 0 },
       { filename = vim.fs.joinpath(root, "b.lua"), lnum = 3, text = "match\ntwo" },
       { bufnr = buf, text = "file only" },
     },
   })
   -- setqflist marks the plain text item as invalid itself.
-  local result = get("quickfix", ctx_for(buf))
+  local result = assert(get("quickfix", ctx_for(buf)))
   eq(result.text, "a.lua:2:5: match one\nb.lua:3: match\n  two\na.lua: file only")
   eq(result.data.title, "grep x")
   eq(result.data.items[1], { path = "a.lua", line = 2, col = 5, type = "E", text = "match one" })
@@ -578,7 +591,7 @@ P["buffers"] = function()
   vim.cmd("enew!") -- no name: left out
   local unlisted = fixture("c.lua", { "1" }, "lua")
   vim.bo[unlisted].buflisted = false
-  local result = get("buffers", ctx_for(a))
+  local result = assert(get("buffers", ctx_for(a)))
   eq(result.text, "a.lua\nsub/b.lua")
   eq(result.data, { items = { { path = "a.lua", modified = false }, { path = "sub/b.lua", modified = true } } })
 end
@@ -594,7 +607,7 @@ P["data encodes as JSON"] = function()
   vim.fn.setqflist({ { bufnr = buf, lnum = 1, text = "t" } }, "r")
   local ctx = ctx_for(buf, { range = lines_range(1, 1) })
   for _, name in ipairs(require("duet.context").names()) do
-    local result = get(name, ctx)
+    local result = assert(get(name, ctx))
     eq({ name, pcall(vim.json.encode, result.data) }, { name, true, vim.json.encode(result.data) })
   end
 end

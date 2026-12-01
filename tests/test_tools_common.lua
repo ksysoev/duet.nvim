@@ -87,9 +87,11 @@ T["session()"] = function()
   local terminal = require("duet.terminal")
   local session = { root = "/work/project" }
   local original_get, original_root = terminal.get, terminal.root
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   terminal.get = function(id)
     return id == "known" and session or nil
   end
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   terminal.root = function()
     return "/current/root"
   end

@@ -323,7 +323,7 @@ function M.wait(pid, opts)
     end
     local state = M.classify(own, now)
     if state ~= "forked" then
-      return state
+      return state --[[@as "exec"|"gone"]]
     end
     if vim.uv.hrtime() > deadline then
       return "timeout"
