@@ -165,7 +165,7 @@ end
 T["check()"]["returns a new plan and leaves the adapter's alone"] = function()
   local plan = { argv = { "fake" }, files = { { path = RUN .. "/a", content = "a" } } }
   local copy = vim.deepcopy(plan)
-  local checked = launch().check(plan, RUN)
+  local checked = assert(launch().check(plan, RUN))
   eq(checked, { argv = copy.argv, env = {}, files = copy.files })
   eq(checked ~= plan, true)
   eq(plan, copy)
@@ -268,6 +268,7 @@ T["write()"]["removes the run dir when a file cannot be written"] = function()
     { path = run_dir .. "/a/b", content = "b" },
   })
   eq(ok, nil)
+  ---@cast err string
   eq(vim.startswith(err, ("launch: cannot write %s/a/b: "):format(run_dir)), true)
   eq(exists(run_dir), false)
 end
@@ -279,6 +280,7 @@ T["write()"]["reports a run dir it cannot create"] = function()
   local ok, err = launch().write(run_dir, { { path = run_dir .. "/a", content = "a" } })
   vim.uv.fs_chmod(parent, tonumber("700", 8))
   eq(ok, nil)
+  ---@cast err string
   eq(vim.startswith(err, ("launch: cannot create run dir %s: "):format(run_dir)), true)
   eq(exists(run_dir), false)
 end
@@ -306,12 +308,12 @@ T["prepare()"]["writes the files and adds $NVIM to the adapter's env"] = functio
 end
 
 T["prepare()"]["$NVIM overrides the adapter's"] = function()
-  local plan = launch().prepare(
+  local plan = assert(launch().prepare(
     agent(nil, function()
       return { argv = { "fake" }, env = { NVIM = "/elsewhere" } }
     end),
     spec_in_tmp()
-  )
+  ))
   eq(plan.env, { NVIM = launch().servername() })
 end
 
@@ -347,6 +349,7 @@ for _, case in ipairs(prepare_errors) do
     local spec = spec_in_tmp()
     local plan, err = launch().prepare(agent(nil, case.launch), spec)
     eq(plan, nil)
+    ---@cast err string
     eq(err:match(case.err) ~= nil, true)
     eq(exists(spec.run_dir), false)
   end
@@ -356,6 +359,7 @@ T["prepare()"]["fails with no run dir left when the RPC server cannot start"] = 
   local spec = spec_in_tmp()
   local L = launch()
   local servername = L.servername
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   L.servername = function()
     error("Vim:E5555: no socket", 0)
   end
@@ -479,6 +483,7 @@ end
 T["options()"]["fails when the RPC server cannot start"] = function()
   local L = launch()
   local servername = L.servername
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   L.servername = function()
     error("Vim:E5555: no socket", 0)
   end
@@ -489,7 +494,7 @@ end
 
 T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool timeout"] = function()
   local opts = options({ tool_timeout_ms = 7000 })
-  local claude = require("duet.agents").get("claude")
+  local claude = assert(require("duet.agents").get("claude"))
   local spec = launch().spec(claude, opts)
   local plan = claude:launch(spec)
   local config = spec.run_dir .. "/mcp.json"
@@ -589,7 +594,7 @@ T["redact()"]["%s"] = function(_, argv, want)
 end
 
 T["options()"]["the built-in prompt is not redacted by redact(), only cut"] = function()
-  local prompt = options().system_prompt
+  local prompt = assert(options().system_prompt, "no system prompt")
   -- Longer than a shown word: cut, with its start as it is.
   local shown = launch().redact({ "--append-system-prompt", prompt })
   eq(shown[1], "--append-system-prompt")
@@ -617,6 +622,7 @@ end
 local function warnings(fn)
   local log = require("duet.log")
   local warn, got = log.warn, {}
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after fn
   log.warn = function(fmt, ...)
     got[#got + 1] = fmt:format(...)
   end
@@ -642,6 +648,7 @@ T["options()"]["warns in the log when the bridge file is not readable"] = functi
     end),
     {}
   )
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub of a fresh module
   L.bridge_path = function()
     return "/nonexistent/bridge/mcp.lua"
   end
@@ -654,6 +661,7 @@ end
 T["options()"]["warns in the log about a prompt part that is not a string"] = function()
   local L = launch()
   L.register_system_prompt("number", function()
+    ---@diagnostic disable-next-line: return-type-mismatch -- a part of the wrong type, on purpose
     return 42
   end)
   local prompt

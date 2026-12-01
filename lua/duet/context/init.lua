@@ -186,7 +186,7 @@ end
 ---columns would be a guess. Without one, a call from visual mode (a `<Cmd>` mapping, Lua)
 ---uses the live selection, columns included.
 ---@param buf integer
----@param opts duet.EditorOpts
+---@param opts duet.EditorOpts|duet.CommandOpts
 ---@param mode string mode() when the call came
 ---@return duet.Range|nil
 local function command_range(buf, opts, mode)
@@ -212,7 +212,7 @@ end
 ---the code window instead, and ignores the range, which was about the terminal; with no
 ---code window in the tab, it captures the current window without a range. It knows
 ---nothing of sessions or agents: see target() and capture().
----@param opts? duet.EditorOpts
+---@param opts? duet.EditorOpts|duet.CommandOpts
 ---@return duet.EditorState
 function M.editor(opts)
   opts = opts or {}
@@ -296,7 +296,7 @@ end
 ---target of the send (see target()). A caller that knows the agent and the root already
 ---(a tool the agent called) passes them as `opts.agent` (an adapter) and `opts.root`:
 ---then no session is looked up.
----@param opts? duet.CaptureOpts
+---@param opts? duet.CaptureOpts|duet.CommandOpts
 ---@return duet.Context|nil
 ---@return string|nil err `opts.agent` is not a known agent
 function M.capture(opts)
@@ -304,6 +304,7 @@ function M.capture(opts)
   local state = M.editor(opts)
   local agent, cwd = opts.agent, opts.root
   if type(agent) ~= "table" then
+    ---@cast agent string?
     local target, err = M.target(agent)
     if not target then
       return nil, err

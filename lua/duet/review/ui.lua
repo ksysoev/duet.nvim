@@ -352,9 +352,9 @@ end
 ---@field private label? string
 ---@field private description? string
 ---@field private error? string
----@field private has_panel boolean the view has a file panel (ViewOpts.panel)
----@field private panel? duet.review.Panel nil without one
----@field private header? duet.review.Header the header without a panel
+---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
+---@field package panel? duet.review.Panel nil without one
+---@field package header? duet.review.Header the header without a panel
 ---@field private load_gen integer
 ---@field private file_gen integer
 ---@field private reload_gen integer
@@ -383,7 +383,7 @@ function View:panel_window()
 end
 
 ---What the panel draws.
----@private
+---@package
 ---@return duet.review.PanelModel
 function View:model()
   local counts = {}
@@ -405,7 +405,7 @@ function View:model()
 end
 
 ---Open the panel window left of the diff.
----@private
+---@package
 ---@param focus boolean
 function View:show_panel(focus)
   local gone = not self:in_tab(self.renderer:windows().old) or not self:in_tab(self.renderer:windows().new)
@@ -450,7 +450,7 @@ function View:layout()
 end
 
 ---Whether `win` is a valid window of the view's tab.
----@private
+---@package
 ---@param win? integer
 ---@return boolean
 function View:in_tab(win)
@@ -480,7 +480,7 @@ end
 
 ---Open the store of the review's annotations and its annotator; when it cannot be read,
 ---the counts are blank and the annotation keys say why.
----@private
+---@package
 function View:open_store()
   local store = require("duet.review.store")
   self.store_key = nil
@@ -772,6 +772,7 @@ function View:toggle_reviewed()
   if not file then
     return
   end
+  ---@cast index -? -- `file` needs it
   self.reviewed[file.path] = (not self.reviewed[file.path]) or nil
   if not self.reviewed[file.path] then
     return self:render(true)
@@ -792,7 +793,7 @@ end
 
 ---List the files again and show the current one, or the first. Reviewed marks of the files
 ---still listed are kept.
----@private
+---@package
 function View:load()
   self.load_gen = self.load_gen + 1
   local gen = self.load_gen
@@ -835,6 +836,7 @@ function View:load()
           self.annotator:render()
         end
       else
+        ---@cast close_err string
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
       end
       return self:render()
@@ -874,7 +876,7 @@ function View:cursor_location()
 end
 
 ---Map the view's keys on `buf`: the panel (`panel`) or a scratch diff buffer.
----@private
+---@package
 ---@param buf integer
 ---@param panel boolean
 function View:map_keys(buf, panel)
@@ -976,7 +978,7 @@ end
 ---view took the focus from. Keys typed in another tab pass. A key a typed one maps to is
 ---ignored with it; other keys that are not typed (`:normal`, the view's own work) pass. The
 ---guard ends after `ms` and when the view goes (stop_guard()).
----@private
+---@package
 ---@param ms integer
 function View:start_guard(ms)
   local util = require("duet.util")
@@ -1128,6 +1130,7 @@ function View:close()
       -- When it cannot (a modified file's buffer with 'nohidden'), the review stays as it is.
       local closed, close_err = self:close_renderer()
       if not closed then
+        ---@cast close_err string
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
         return nil, close_err
       end

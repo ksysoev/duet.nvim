@@ -127,6 +127,7 @@ T["smart_default error"] = MiniTest.new_set()
 
 T["smart_default error"]["main, clean, a root commit"] = function()
   eq(
+    ---@diagnostic disable-next-line: missing-fields -- only the fields this case reads
     { args.smart_default({ branch = "main", default = "main", dirty = false, has_parent = false }) },
     { nil, "review: HEAD has no parent commit: give a base" }
   )

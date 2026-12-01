@@ -18,9 +18,9 @@ duet is agent-agnostic; Claude Code is the first supported agent.
 Tooling is managed with [mise](https://mise.jdx.dev):
 
 ```sh
-mise trust && mise install   # once: installs the pinned StyLua and selene
+mise trust && mise install   # once: installs the pinned StyLua, selene and lua-language-server
 mise run fmt                 # format
-mise run check               # lint + tests (run before opening a PR)
+mise run check               # lint (with the type check) + tests (run before opening a PR)
 ```
 
 Tests use [mini.test](https://github.com/nvim-mini/mini.nvim), which is cloned into `.tests/` on first run. They use

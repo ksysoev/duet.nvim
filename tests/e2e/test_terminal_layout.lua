@@ -209,7 +209,7 @@ room["switching to another project's agent keeps the shares of the code and the 
   e.cmd(room_child, "Duet")
   e.wait_for_event(room_child, "ready")
   wait_for_widths({ 79, 39 }, 80)
-  local first = e.session(room_child)
+  local first = assert(e.session(room_child))
 
   -- Project two's agent takes the screen (`:Duet` would hide the one shown): the first one's
   -- split closes, and the code and the document keep their shares.
@@ -218,7 +218,7 @@ room["switching to another project's agent keeps the shares of the code and the 
   e.cmd(room_child, "tcd " .. vim.fn.fnameescape(two))
   e.cmd(room_child, "Duet open fake")
   wait_for_widths({ 79, 39 }, 80)
-  local second = e.session(room_child)
+  local second = assert(e.session(room_child))
   eq({ second.id ~= first.id, second.root }, { true, two })
 
   -- And back to project one's agent, shown again.

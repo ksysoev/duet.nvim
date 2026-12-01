@@ -193,8 +193,8 @@ M.register("restart", {
 
 M.register("info", {
   desc = "Show the agent session: id, agent, command line and files",
-  impl = function(args, opts)
-    return require("duet.terminal").cmd_info(args, opts)
+  impl = function(args)
+    return require("duet.terminal").cmd_info(args)
   end,
   complete = complete_agent,
 })
@@ -235,11 +235,11 @@ M.register("shown", {
 
 M.register("diff", {
   desc = "Review a diff: the changed files and a side-by-side diff, in a new tab",
-  impl = function(args, opts)
-    return require("duet.review.ui").cmd_diff(args, opts)
+  impl = function(args)
+    return require("duet.review.ui").cmd_diff(args)
   end,
-  complete = function(arglead, args)
-    return require("duet.review.args").complete(arglead, args)
+  complete = function(arglead)
+    return require("duet.review.args").complete(arglead)
   end,
 })
 
@@ -248,8 +248,8 @@ M.register("review", {
   impl = function(args)
     return require("duet.review.session").cmd_review(args)
   end,
-  complete = function(arglead, args)
-    return require("duet.review.args").complete(arglead, args)
+  complete = function(arglead)
+    return require("duet.review.args").complete(arglead)
   end,
 })
 

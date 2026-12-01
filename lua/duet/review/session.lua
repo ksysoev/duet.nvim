@@ -37,9 +37,9 @@ local M = {}
 ---@field closed boolean the view is closed: the session ignores further calls
 ---@field private on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---@field private on_discard? fun()
----@field private on_close? fun()
----@field private end_fns fun()[]
----@field private ended? boolean `q` or `Q` closes the view: on_close is not called
+---@field package on_close? fun()
+---@field package end_fns fun()[]
+---@field package ended? boolean `q` or `Q` closes the view: on_close is not called
 ---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession

@@ -1,0 +1,186 @@
+---@brief The built-in MCP tools and prompts, as specs that duet.broker registers the first time
+--- its registry is used. Each handler `require`s its feature module only when it runs
+--- (open_file #14, get_context #14, show #15, request_review #21, …), so loading this module
+--- loads no feature. It registers nothing itself. See |duet-tools|.
+
+local M = {}
+
+---@type duet.broker.ToolSpec[]
+M.tools = {
+  {
+    name = "duet_ping",
+    title = "Ping duet",
+    description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
+    handler = function()
+      return ("pong (Neovim %s)"):format(tostring(vim.version()))
+    end,
+  },
+
+  {
+    name = "open_file",
+    title = "Open a file in the editor",
+    description = "Show the user a file, or lines of it, in their Neovim editor. Call it when you point the "
+      .. 'user at code ("the bug is here", "this is the function that handles X") so they see it '
+      .. "without searching. The file opens in their code window with the cursor on `line`; "
+      .. "`line`..`end_line` is highlighted for a few seconds. The user's focus stays where it was "
+      .. "(e.g. in this terminal) unless `focus` is true; but when this terminal floats over the "
+      .. "editor, it is hidden so the file can be seen, and the focus goes to the file (the user "
+      .. "opens the terminal again to reply). `path` is relative to the project root, "
+      .. "or absolute (a file outside the project opens too). Returns what was opened, e.g. "
+      .. '"opened src/main.lua:10-20" (the lines clamped to the file), or an error for a missing '
+      .. "file or a directory.",
+    input_schema = {
+      type = "object",
+      properties = {
+        path = { type = "string", description = "The file: relative to the project root, or absolute." },
+        line = { type = "integer", minimum = 1, description = "1-based line to put the cursor on." },
+        end_line = {
+          type = "integer",
+          minimum = 1,
+          description = "Last line of the range to highlight (at least `line`; needs `line`).",
+        },
+        focus = {
+          type = "boolean",
+          description = "Move the user's focus to the file. Default false: only when they asked to go there.",
+        },
+      },
+      required = { "path" },
+    },
+    handler = function(args, req)
+      return require("duet.tools.open_file").call(args, req)
+    end,
+  },
+
+  {
+    name = "get_context",
+    title = "Read the editor's context",
+    description = "Read what the user is looking at in their Neovim editor: the file and cursor line of their "
+      .. "code window, their selection and its file's diagnostics. Call it when the user refers to "
+      .. 'the editor without details ("this", "here", "this function", "the selection", "fix '
+      .. 'this error"). The selection is the one shown now, else the last one they made in that file, '
+      .. "which may be old: check it fits what they ask. Returns one section per `include` name, "
+      .. 'e.g. "this: src/main.lua:L42", "selection:" with a path:L10-L20 line and a code block, '
+      .. '"diagnostics:" with one line each; "(none)" when a section is empty. Paths are relative '
+      .. "to the project root.",
+    input_schema = {
+      type = "object",
+      properties = {
+        include = {
+          type = "array",
+          items = { type = "string" },
+          description = 'What to read (default ["this", "selection", "diagnostics"]): this (file '
+            .. "and cursor line), file, selection, diagnostics (the file's), diagnostics_all (every "
+            .. "buffer's), quickfix, buffers (the open files).",
+        },
+      },
+    },
+    handler = function(args, req)
+      return require("duet.tools.get_context").call(args, req)
+    end,
+  },
+
+  {
+    name = "show",
+    title = "Show a document in the editor",
+    description = "Show the user a document in a buffer of their Neovim editor, next to their code. Call it "
+      .. "for longer content they should read in the editor rather than in this terminal: explanations, "
+      .. 'tables, reports, summaries, or when they ask to see something "in a buffer". `content` is '
+      .. "markdown by default (set `filetype` for another kind). A call with the same `title` replaces "
+      .. "the document shown under it (unless `reuse` is false). Or give `path` instead of `content` to "
+      .. "show a file read-only (relative to the project root, or absolute). The user's focus stays "
+      .. 'where it was unless `focus` is true. Returns "shown" at once, or an error for bad '
+      .. "arguments or a missing file. The user can reopen recent documents later.",
+    input_schema = {
+      type = "object",
+      properties = {
+        title = { type = "string", description = "The document's name, one line: the same title replaces it." },
+        content = { type = "string", description = "The text to show (give content or path, not both)." },
+        path = {
+          type = "string",
+          description = "A file to show read-only instead: relative to the project root, or absolute.",
+        },
+        filetype = { type = "string", description = 'Filetype of `content` (default "markdown").' },
+        reuse = {
+          type = "boolean",
+          description = "Replace the document with the same title (default true); false opens another.",
+        },
+        focus = {
+          type = "boolean",
+          description = "Move the user's focus to the document. Default false: only when they asked to go there.",
+        },
+      },
+      required = { "title" },
+    },
+    handler = function(args, req)
+      return require("duet.tools.show").call(args, req)
+    end,
+  },
+
+  {
+    name = "request_review",
+    title = "Ask the user to review changes",
+    description = "Ask the user to review your changes in their Neovim editor, and wait for their "
+      .. "review. Call it when the user asks you to request their review (or to make a change and "
+      .. "then have it reviewed). A review of the changes opens in a new tab and the call blocks "
+      .. "until the user submits it, which may take many minutes. By default the review shows the "
+      .. "uncommitted changes, untracked files included; `base` (and `against`) or `staged` choose "
+      .. "other changes, as git diff does. Returns the user's annotations in the revdiff format: "
+      .. "each starts with a header line, `## path:43 (+)` for a line of the new file, `## path:43-67 "
+      .. "(+)` for a range, `## path:18 (-)` for a removed line (old-file numbering) or `## path` for "
+      .. "the whole file, followed by the comment. Apply every annotation, then call request_review "
+      .. 'again, until it returns "No annotations. The user approved the changes." A result of '
+      .. '"The user closed the review without comments." means they ended the review: stop and '
+      .. "ask them how to go on. Only one review per session at a time: a second call while "
+      .. "one is open is an error.",
+    input_schema = {
+      type = "object",
+      properties = {
+        description = {
+          type = "string",
+          description = "What you changed and why, in a line or a few: shown at the top of the review.",
+        },
+        base = {
+          type = "string",
+          description = 'Review against this ref instead of the uncommitted changes: a ref, "A..B" or '
+            .. '"A...B"; "default" is the default branch.',
+        },
+        against = { type = "string", description = "The second ref, with `base` (default: the worktree)." },
+        staged = { type = "boolean", description = "Review the staged changes (the index) instead." },
+        untracked = {
+          type = "boolean",
+          description = "Include untracked files when the worktree is reviewed (default true).",
+        },
+        files = {
+          type = "array",
+          items = { type = "string" },
+          description = "Only these paths, relative to the project root.",
+        },
+      },
+    },
+    -- An agent that gives up on the call without cancelling it would block its later calls:
+    -- past the agent's own timeout, the review stops waiting as after a cancel (the review
+    -- stays open and `q` sends a prompt).
+    timeout_ms = function()
+      return require("duet.config").get().tool_timeout_ms
+    end,
+    on_timeout = "cancel",
+    handler = function(args, req)
+      return require("duet.tools.request_review").call(args, req)
+    end,
+  },
+}
+
+---@type duet.broker.PromptSpec[]
+M.prompts = {
+  {
+    name = "review",
+    title = "Review loop",
+    description = "Ask for the user's review of the current changes and apply it until they approve.",
+    handler = function()
+      return "Call request_review for the current changes, apply every annotation, then call it again until "
+        .. "there are none. If the user closes the review without comments, stop and ask them how to go on."
+    end,
+  },
+}
+
+return M

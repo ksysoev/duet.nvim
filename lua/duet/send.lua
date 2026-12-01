@@ -112,8 +112,7 @@ end
 ---Remove whitespace, no-break spaces included: an agent's input box may wrap a text,
 ---indent its rows, or put a no-break space after a mode character (Claude Code shows `!ls`
 ---as `!` and U+00A0 then `ls`). Pure.
----@param text string
----@return string
+---@type fun(text: string): string
 M.compact = require("duet.send.box").compact
 
 ---What the agent's input box ends with, compacted (see M.compact), while `text` is in it:
@@ -148,6 +147,7 @@ local function finish(items, err, info)
     end
   end
   if notify then
+    ---@cast err string -- set: an item without on_done failed
     require("duet.util").notify(err, vim.log.levels.ERROR)
   end
 end
@@ -315,6 +315,7 @@ function M.cmd_prompt(args, opts)
     end
     local ok, err = expand_and_send(input, ctx, not opts.bang)
     if not ok then
+      ---@cast err string
       require("duet.util").notify(err, vim.log.levels.ERROR)
     end
   end)

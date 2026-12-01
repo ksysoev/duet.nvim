@@ -408,7 +408,7 @@ local function file_commands(line)
   local ms, rest = line:match("^/later (%d+) (.+)$")
   if ms then
     local timer = assert(uv.new_timer())
-    timer:start(tonumber(ms), 0, function()
+    timer:start(tonumber(ms) --[[@as integer]], 0, function()
       timer:close()
       -- Off the prompt line: a warning goes on rows of its own, and the prompt below it.
       -- The Claude-like mode draws its whole screen again instead.

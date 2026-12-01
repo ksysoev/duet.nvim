@@ -146,7 +146,7 @@ end
 function Overlay:hold(buf, holder)
   local entry = self.bufs[buf]
   if not entry then
-    entry = { holders = {} }
+    entry = { holders = {}, saved = {}, keys = {} }
     entry.saved, entry.keys = self:map(buf, entry.holders)
     self.bufs[buf] = entry
   end
