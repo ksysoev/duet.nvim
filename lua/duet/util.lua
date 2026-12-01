@@ -164,25 +164,51 @@ function M.is_code_window(win)
   return show == nil or not show.is_document_window(win)
 end
 
--- The last window that showed code in each tab, by tabpage handle: see track_code_windows().
----@type table<integer, integer>
-local last_code = {}
+-- The windows that showed code in each tab, by tabpage handle, the most recent first: see
+-- track_code_windows().
+---@type table<integer, integer[]>
+local code_history = {}
+
+-- How many windows code_history keeps per tab.
+local CODE_HISTORY_MAX = 20
+
+-- Whether track_code_windows() runs: until it does, nothing is recorded.
+local tracking = false
+
+---`wins` with `win` first, once, without closed windows, at most CODE_HISTORY_MAX.
+---@param win integer
+---@param wins? integer[]
+---@return integer[]
+local function with_first(win, wins)
+  local list = { win }
+  for _, old in ipairs(wins or {}) do
+    if old ~= win and vim.api.nvim_win_is_valid(old) and #list < CODE_HISTORY_MAX then
+      table.insert(list, old)
+    end
+  end
+  return list
+end
 
 ---Remember the current window as its tab's last code window, when it shows code and does
 ---not float.
 local function record_code_window()
   local win = vim.api.nvim_get_current_win()
-  if not M.is_float(win) and M.is_code_window(win) then
-    last_code[vim.api.nvim_get_current_tabpage()] = win
+  if M.is_float(win) or not M.is_code_window(win) then
+    return
   end
+  local tab = vim.api.nvim_get_current_tabpage()
+  code_history[tab] = with_first(win, code_history[tab])
 end
 
 ---Track the last window that showed code in each tab, which code_window() prefers to the
 ---previous window: a window entered between the code window and the agent's terminal
----(help, quickfix, a file explorer) does not hide it. The autocommands go in `group`; the
----current window is recorded at once.
+---(help, quickfix, a file explorer) does not hide it. The windows are kept in order, so one
+---recorded while it still showed code (`:copen` enters its window before the list is in it)
+---does not hide the one before it either. The autocommands go in `group`; the current
+---window is recorded at once.
 ---@param group integer augroup id
 function M.track_code_windows(group)
+  tracking = true
   vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
     group = group,
     desc = "duet: remember the tab's last code window",
@@ -192,9 +218,9 @@ function M.track_code_windows(group)
     group = group,
     desc = "duet: forget a closed tab's last code window",
     callback = function()
-      for tab in pairs(last_code) do
+      for tab in pairs(code_history) do
         if not vim.api.nvim_tabpage_is_valid(tab) then
-          last_code[tab] = nil
+          code_history[tab] = nil
         end
       end
     end,
@@ -202,18 +228,50 @@ function M.track_code_windows(group)
   record_code_window()
 end
 
----The current tab's last code window, as track_code_windows() recorded it, or nil: none
----recorded, or it is closed. It may show something else by now.
+---@class duet.util.CodeWindows the code windows recorded for a tab (save_code_windows())
+---@field tab integer the tabpage
+---@field wins? integer[] its windows, the most recent first; nil when none was recorded
+
+---What track_code_windows() recorded for the current tab, for restore_code_windows(): a
+---window entered for a while and left (a failed open) is then not the last code window.
+---@return duet.util.CodeWindows
+function M.save_code_windows()
+  local tab = vim.api.nvim_get_current_tabpage()
+  local wins = code_history[tab]
+  return { tab = tab, wins = wins and vim.list_slice(wins) }
+end
+
+---Put back what save_code_windows() saved, for its tab, with `first` (a window of that tab)
+---as its last code window when track_code_windows() runs.
+---@param saved duet.util.CodeWindows
+---@param first? integer
+function M.restore_code_windows(saved, first)
+  if not vim.api.nvim_tabpage_is_valid(saved.tab) then
+    return
+  end
+  if first and tracking and vim.api.nvim_win_is_valid(first) then
+    code_history[saved.tab] = with_first(first, saved.wins)
+  else
+    code_history[saved.tab] = saved.wins and vim.list_slice(saved.wins)
+  end
+end
+
+---The current tab's last code window, as track_code_windows() recorded it: the most recent
+---one that is still in the tab, does not float and shows code (is_code_window()). nil when
+---none is.
 ---@return integer|nil win
 function M.last_code_window()
-  local win = last_code[vim.api.nvim_get_current_tabpage()]
-  -- A window moved to another tab (nvim_win_set_config() with `win`) keeps its id.
-  if
-    win
-    and vim.api.nvim_win_is_valid(win)
-    and vim.api.nvim_win_get_tabpage(win) == vim.api.nvim_get_current_tabpage()
-  then
-    return win
+  local tab = vim.api.nvim_get_current_tabpage()
+  for _, win in ipairs(code_history[tab] or {}) do
+    -- A window moved to another tab (nvim_win_set_config() with `win`) keeps its id.
+    if
+      vim.api.nvim_win_is_valid(win)
+      and vim.api.nvim_win_get_tabpage(win) == tab
+      and not M.is_float(win)
+      and M.is_code_window(win)
+    then
+      return win
+    end
   end
   return nil
 end

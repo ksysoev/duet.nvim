@@ -32,6 +32,7 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@class duet.open.Snapshot
 ---@field wins duet.open.WinFacts[] in nvim_tabpage_list_wins() order
 ---@field current integer
+---@field last? integer the tab's last code window (util.last_code_window()), nil without one
 ---@field previous? integer the previous window (`winnr("#")`), nil without one
 ---@field from_win? integer the window of the terminal the request comes from: the current
 ---one when it shows the terminal (which may be shown in two windows), else any
@@ -142,6 +143,7 @@ function M.accepts(facts, target, options)
 end
 
 ---The code windows the file may open in: the current window when it shows code, then the
+---tab's last code window (the one util.code_window() and so get_context read), then the
 ---previous window, then the tab's windows, none of them floating (a float, e.g. a
 ---preview, is never `:edit`ed into). A code window is skipped unless it already shows the file when
 ---`:edit` would fail there: it sets 'winfixbuf', or its buffer can't be left (see
@@ -161,6 +163,7 @@ function M.code_windows(snap, target)
     end
   end
   consider(facts_of(snap, snap.current))
+  consider(facts_of(snap, snap.last))
   consider(facts_of(snap, snap.previous))
   for _, facts in ipairs(snap.wins) do
     consider(facts)
