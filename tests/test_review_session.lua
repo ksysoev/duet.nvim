@@ -370,6 +370,23 @@ T[":Duet review"]["a send that fails later puts the annotations back"] = functio
   )
 end
 
+T[":Duet review"]["a send left pasted but not submitted does not put the annotations back"] = function()
+  review_with([[function(_, opts)
+    vim.schedule(function()
+      opts.on_done("send: fake is asking something: the text was pasted but not submitted", { pasted = true })
+    end)
+    return true
+  end]])
+  child.lua("_G.s:submit()")
+  child.lua("_G.wait(function() return #_G.notes > 0 and _G.notes[#_G.notes].level == vim.log.levels.WARN end)")
+  eq(
+    child.lua_get("_G.notes[#_G.notes].msg"),
+    "[duet] review: send: fake is asking something: the text was pasted but not submitted;"
+      .. " the annotations are in its input box: press Enter there to send them"
+  )
+  eq(child.lua_get("_G.store:count()"), 0)
+end
+
 T[":Duet review"]["a send that fails later leaves a place annotated again since alone"] = function()
   review_with([[function(_, opts)
     vim.schedule(function()

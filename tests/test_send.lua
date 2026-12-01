@@ -290,12 +290,14 @@ local function start()
       end, 10)
       return _G.read(_G.out)
     end
-    -- Send and record what on_done got, in _G.done.
-    _G.done = {}
+    -- Send and record what on_done got, in _G.done (the error) and _G.infos (the info, or
+    -- "none").
+    _G.done, _G.infos = {}, {}
     _G.send = function(text, opts)
       opts = opts or {}
-      opts.on_done = function(err)
+      opts.on_done = function(err, info)
         table.insert(_G.done, err or "ok")
+        table.insert(_G.infos, info or "none")
       end
       return require("duet").send(text, opts)
     end
@@ -446,6 +448,8 @@ S["fails when the agent keeps asking"] = function()
   child.lua("_G.dialog = true; _G.writes = {}; _G.send('two')")
   local done = child.lua_get("_G.wait_done(2)")
   eq(done[2]:find("fake is not ready for input after 200 ms", 1, true) ~= nil, true)
+  -- Nothing was pasted.
+  eq(child.lua_get("_G.infos[2]"), "none")
   eq(child.lua_get("#_G.writes"), 0)
 end
 
@@ -463,6 +467,8 @@ S["pastes without submitting when a dialog opens before Enter"] = function()
   -- "y" is dropped: pasted after "x", it would be submitted together with it.
   local msg = "send: fake is asking something: the text was pasted but not submitted"
   eq(child.lua_get("_G.wait_done(2)"), { msg, msg })
+  -- Only "x" is in the input box: "y" was never pasted.
+  eq(child.lua_get("_G.infos"), { { pasted = true }, "none" })
   child.lua("_G.dialog = false; vim.wait(300)")
   eq(child.lua_get("_G.read(_G.out)"), P .. "x" .. E)
   -- The terminal is shown, so the user sees the dialog and the text left in the input.

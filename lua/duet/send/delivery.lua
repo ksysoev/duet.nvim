@@ -49,7 +49,7 @@ end
 ---@field session duet.Session
 ---@field item duet.SendItem
 ---@field timings { grace_ms: integer, settle_ms: integer }
----@field on_end fun(err?: string)
+---@field on_end fun(err?: string, info?: duet.SendInfo)
 ---@field writes? string[] the paste's writes (see duet.send.writes), set by the first paste step
 ---@field next_write integer how many of them have been written
 ---@field reading boolean duet waits on the input box for this item
@@ -70,7 +70,8 @@ Delivery.__index = Delivery
 ---@param session duet.Session
 ---@param item duet.SendItem
 ---@param opts? duet.DeliveryOpts
----@param on_end fun(err?: string) called once: with nil once the item is delivered, else with why not
+---@param on_end fun(err?: string, info?: duet.SendInfo) called once: with nil once the item is
+---  delivered, else with why not (and `info.pasted` when the text was left pasted, not submitted)
 ---@return duet.send.Delivery
 function Delivery.new(session, item, opts, on_end)
   return setmetatable({
@@ -89,12 +90,13 @@ end
 
 ---End the delivery, once.
 ---@param err? string
-function Delivery:finish(err)
+---@param info? duet.SendInfo
+function Delivery:finish(err, info)
   if self.ended then
     return
   end
   self.ended = true
-  self.on_end(err)
+  self.on_end(err, info)
 end
 
 ---Run step `step` with `...`, unless the delivery has ended. A session that no longer runs
@@ -339,7 +341,10 @@ function Delivery:enter(timed_out)
   if timed_out then
     if not self.last.ready then
       self:reveal()
-      self:finish(("send: %s is asking something: the text was pasted but not submitted"):format(session.agent.name))
+      self:finish(
+        ("send: %s is asking something: the text was pasted but not submitted"):format(session.agent.name),
+        { pasted = true }
+      )
       return
     end
     -- Ready, but the paste never showed: press Enter anyway, as for an agent
@@ -401,11 +406,12 @@ M.Delivery = Delivery
 ---Deliver `item` to `session`: paste it once the agent is ready, and submit it if asked.
 ---Starts at once, in this loop turn. `on_end` is called once, with nil once the item is
 ---delivered, or with why it could not be (the session ended, a read or a write failed, the
----agent is asking something).
+---agent is asking something), and then `{ pasted = true }` when the whole text was pasted but
+---not submitted (a dialog opened before Enter).
 ---@param session duet.Session
 ---@param item duet.SendItem
 ---@param opts? duet.DeliveryOpts
----@param on_end fun(err?: string)
+---@param on_end fun(err?: string, info?: duet.SendInfo)
 ---@return duet.send.Delivery
 function M.run(session, item, opts, on_end)
   local delivery = Delivery.new(session, item, opts, on_end)

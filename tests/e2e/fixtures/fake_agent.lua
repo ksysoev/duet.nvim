@@ -92,6 +92,8 @@
 --   FAKE_AGENT_PROMPTS=<path>         append each submitted prompt to <path>, a JSON string a line
 --   FAKE_AGENT_DIALOG=trust|permission  show this dialog instead of the box at start
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
+--   FAKE_AGENT_ASK_ON_PASTE=<text>    ask a permission question when a paste that contains
+--                                     <text> is read: the paste stays in the input, behind it
 --   FAKE_AGENT_STATUS_LINE=<text>     a status line below the box
 --   FAKE_AGENT_MENU=below             the slash-command menu below the box
 --   FAKE_AGENT_PASTE_LINES=<n>        newlines that make a paste a summary (default 3)
@@ -121,6 +123,7 @@ local NAMES = {
   "PROMPTS",
   "DIALOG",
   "ASK",
+  "ASK_ON_PASTE",
   "STATUS_LINE",
   "MENU",
   "PASTE_LINES",
@@ -824,6 +827,10 @@ if claude then
   keys.paste = function(text)
     if state.dialog then
       return
+    end
+    if env.FAKE_AGENT_ASK_ON_PASTE and text:find(env.FAKE_AGENT_ASK_ON_PASTE, 1, true) then
+      -- A question that comes while the paste goes in: it is in the input once answered.
+      open_dialog("permission")
     end
     local _, newlines = text:gsub("\n", "")
     local shown = text
