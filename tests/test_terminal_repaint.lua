@@ -151,7 +151,15 @@ S["closing one of three tabs leaves the tabline: no repaint"] = function()
 end
 
 S["closing a tab with showtabline=2 leaves the tabline: no repaint"] = function()
-  eq(close_tab("set showtabline=2 | tabnew"), { marked = false, resizes = {} })
+  -- Turning the tabline on is a real resize: count the sizes from after it.
+  local before = child.lua([[
+    vim.o.showtabline = 2
+    local stty = _G.stty()
+    _G.wait(function() return h.terminal_text(s.buf):find(stty, 1, true) ~= nil end)
+    return #sizes()
+  ]])
+  eq(close_tab("tabnew"), { marked = false, resizes = {} })
+  eq(#child.lua("return sizes()"), before)
 end
 
 S["a hidden terminal is not repainted"] = function()
@@ -186,6 +194,9 @@ S["a session stopped while it repaints ends the repaint"] = function()
 end
 
 S["a send in the turn the tab closes waits for the repaint"] = function()
+  -- The tabline that :tabnew shows may make the agent print sizes of its own: look only at
+  -- what it prints after the close.
+  local from = #child.lua("return h.terminal_text(s.buf)") + 1
   child.lua([[
     vim.cmd("tabnew")
     vim.cmd("tabclose")
@@ -195,8 +206,10 @@ S["a send in the turn the tab closes waits for the repaint"] = function()
   -- matters is that the bytes arrive after the second resize.
   eq(child.lua("return _G.wait(function() return h.terminal_text(s.buf):find('hello', 1, true) ~= nil end)"), true)
   local text = child.lua("return h.terminal_text(s.buf)")
-  local back = text:find(child.lua("return stty()"), text:find(child.lua("return stty(-1)"), 1, true), true)
-  eq(back ~= nil and back < text:find("hello", 1, true), true)
+  local small = text:find(child.lua("return stty(-1)"), from, true)
+  eq(small ~= nil, true)
+  local back = text:find(child.lua("return stty()"), small, true)
+  eq(back ~= nil and back < text:find("hello", from, true), true)
 end
 
 return T
