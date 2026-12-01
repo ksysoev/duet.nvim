@@ -2209,10 +2209,14 @@ panel (in a file: the file's first, then by line), opening another file when
 needed, and wrap around. `@` lists them all with |vim.ui.select()|.
 
 The annotations of a review are saved under
-`stdpath("state")/duet/reviews/`, one file per project and diff (the refs as
-given and the flags), soon after each change and when the review closes, so
-opening the same review again shows them. |:Duet-diff| and |:Duet-review|
-of the same diff share them.
+`stdpath("state")/duet/reviews/`, one file per project and diff (the refs and
+the flags), soon after each change and when the review closes, so opening the
+same review again shows them. |:Duet-diff| and |:Duet-review| of the same diff
+share them. A review of `main...HEAD` or `main` is saved by the refs as given,
+so it keeps its annotations as the branch moves on. A range between two
+commits (`A B` or `A..B`) is saved by the commits its refs name when it opens
+(or when `R` resolves them again): a review of `HEAD~1 HEAD` after another
+commit is a new review, without the annotations left on the commit before.
 
 Sending a review ~
                                                          *duet-review-session*
