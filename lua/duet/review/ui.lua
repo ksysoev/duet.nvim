@@ -28,11 +28,9 @@ local M = {}
 ---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
 ---@field exclusive? boolean no other view of the same annotation store may be open with this one:
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
----@field alongside? duet.review.View[] views an exclusive view may open next to, e.g. a review
----it supersedes that could not close
----@field guard_ms? integer for this long after opening, every key of the view (its own and
----`keys`) is ignored with a notice, e.g. keys typed for the window it took the focus from (0 or
----nil: none)
+---@field guard_ms? integer for this long after opening, every key typed in the view's tab is
+---ignored, with one notice, e.g. keys typed for the window it took the focus from (0 or nil:
+---none; see View:start_guard())
 
 ---A key a view's owner adds (see duet.review.ViewOpts).
 ---@class duet.review.ExtraKey
@@ -348,7 +346,11 @@ end
 ---@field closed boolean
 ---@field store_key? string the key of the review's annotation store, nil when it cannot be made
 ---@field exclusive boolean no other view of the same store opens while this one is open
----@field guard_until? number the view's keys are ignored until this hrtime (ViewOpts.guard_ms)
+---@field guard_until? number keys typed in the view's tab are ignored until this hrtime
+---(ViewOpts.guard_ms)
+---@field superseded boolean a newer review took its place (see View:supersede())
+---@field private guard_ns? integer the on_key namespace of the key guard
+---@field private guard_poll? duet.Poll ends the key guard
 ---@field private label? string
 ---@field private description? string
 ---@field private error? string
@@ -1024,11 +1026,7 @@ end
 ---@param panel boolean
 function View:map_keys(buf, panel)
   local function map(lhs, fn, desc)
-    vim.keymap.set("n", lhs, function()
-      if not self:guarded(lhs) then
-        fn()
-      end
-    end, { buffer = buf, nowait = true, desc = "duet: " .. desc })
+    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
   end
   map("<Tab>", function()
     self:step(1)
@@ -1058,9 +1056,7 @@ function View:map_keys(buf, panel)
   end, "review keys")
   for _, key in ipairs(ANNOTATE_KEYS) do
     vim.keymap.set(key.mode, key.lhs, function()
-      if not self:guarded(key.lhs) then
-        key.run(self)
-      end
+      key.run(self)
     end, { buffer = buf, nowait = true, desc = "duet: " .. key.desc })
   end
   map("q", function()
@@ -1101,18 +1097,65 @@ function View:help()
   return lines
 end
 
----Whether a key of the view, `lhs`, is ignored, said with a notice: the view opened
----`guard_ms` ago or less (duet.review.ViewOpts.guard_ms).
----@param lhs string
+---Whether the view's key guard lasts (duet.review.ViewOpts.guard_ms).
 ---@return boolean
-function View:guarded(lhs)
-  if not self.guard_until or vim.uv.hrtime() >= self.guard_until then
-    return false
+function View:guarding()
+  return not self.closed and self.guard_until ~= nil and vim.uv.hrtime() < self.guard_until
+end
+
+---Ignore every key typed while the view's tab is the current one, for `ms` from now
+---(duet.review.ViewOpts.guard_ms), with one notice: the keys may be meant for the window the
+---view took the focus from. Keys typed in another tab pass. A key a typed one maps to is
+---ignored with it; other keys that are not typed (`:normal`, the view's own work) pass. The
+---guard ends after `ms` and when the view goes (stop_guard()).
+---@private
+---@param ms integer
+function View:start_guard(ms)
+  local util = require("duet.util")
+  self.guard_until = vim.uv.hrtime() + ms * 1e6
+  local noticed = false
+  -- After a typed key is ignored, until the main loop turns: the keys of its mapping.
+  local draining = false
+  self.guard_ns = vim.on_key(function(_, typed)
+    if not self:guarding() or vim.api.nvim_get_current_tabpage() ~= self.tab then
+      return nil
+    end
+    if typed == "" and not draining then
+      return nil
+    end
+    if not draining then
+      draining = true
+      vim.schedule(function()
+        draining = false
+      end)
+    end
+    if not noticed then
+      noticed = true
+      -- Not from inside on_key: notify may draw.
+      vim.schedule(function()
+        util.notify("review: keys ignored for a moment: the review opened while you were typing")
+      end)
+    end
+    return ""
+  end)
+  self.guard_poll = util.poll(nil, function()
+    return not self:guarding()
+  end, function()
+    self:stop_guard()
+  end, { later = true, name = "review: key guard" })
+end
+
+---End the view's key guard, if any (see start_guard()). Idempotent.
+---@private
+function View:stop_guard()
+  if self.guard_ns then
+    vim.on_key(nil, self.guard_ns)
+    self.guard_ns = nil
   end
-  require("duet.util").notify(
-    ("review: %s ignored: the review opened while you were typing; press it again in a moment"):format(lhs)
-  )
-  return true
+  if self.guard_poll then
+    self.guard_poll:cancel()
+    self.guard_poll = nil
+  end
 end
 
 ---The key of the view's owner (duet.review.ViewOpts.keys) mapped to `lhs`, if any.
@@ -1216,9 +1259,6 @@ local function map_real(buf, holders)
     vim.keymap.set(k.mode, k.lhs, function()
       local view = M.current()
       if view and holders[view] and (not k.key.extra or view:extra_key(k.key.extra)) then
-        if view:guarded(k.lhs) then
-          return
-        end
         return k.key.run(view)
       end
       run_mapping(k.lhs, saved[k.mode .. k.lhs] or global_mapping(k.mode, k.lhs))
@@ -1302,6 +1342,7 @@ function View:teardown()
     return
   end
   self.closed = true
+  self:stop_guard()
   if views[self.tab] == self then
     views[self.tab] = nil
   end
@@ -1381,13 +1422,23 @@ function View:set_exclusive(on)
   self.exclusive = on and true or false
 end
 
+---Mark the view superseded: a newer review of its owner took its place, though the view could
+---not close. It no longer stands in the way of others (see M.conflict()) and is not exclusive.
+function View:supersede()
+  self.superseded = true
+  self.exclusive = false
+end
+
 ---Why a view of `source` cannot open now: an open view of the same annotation store is
 ---exclusive, or `exclusive` is asked for and such a view is open. nil when it can. open()
----checks it; an owner asks first to fail before it changes anything else.
+---checks it; an owner asks first to fail before it changes anything else. Views in `alongside`
+---(unless exclusive) and superseded views (View:supersede()) are not in the way.
 ---@param source duet.review.Source
 ---@param exclusive boolean
----@param alongside? duet.review.View[] views that do not stand in the way of an exclusive one
+---@param alongside? duet.review.View[] views that do not stand in the way of an exclusive one,
+---e.g. those its owner closes or supersedes before it opens
 ---@return string|nil err
+---@return duet.review.View|nil view the view in the way
 function M.conflict(source, exclusive, alongside)
   alongside = alongside or {}
   local ok, key = pcall(require("duet.review.store").key, source.root, scope_of(source))
@@ -1395,13 +1446,14 @@ function M.conflict(source, exclusive, alongside)
     return nil
   end
   for tab, view in pairs(views) do
-    local allowed = vim.tbl_contains(alongside, view) and not view.exclusive
+    local allowed = view.superseded or (vim.tbl_contains(alongside, view) and not view.exclusive)
     if not view.closed and not allowed and view.store_key == key and vim.api.nvim_tabpage_is_valid(tab) then
       local number = vim.api.nvim_tabpage_get_number(tab)
       if view.exclusive then
-        return ("review: an agent waits for a review of the same changes in tab %d: finish it first"):format(number)
+        return ("review: an agent waits for a review of the same changes in tab %d: finish it first"):format(number),
+          view
       elseif exclusive then
-        return ("review: the same changes are open for review in tab %d: close it first"):format(number)
+        return ("review: the same changes are open for review in tab %d: close it first"):format(number), view
       end
     end
   end
@@ -1417,7 +1469,7 @@ end
 ---@return string|nil err
 function M.open(source, opts)
   opts = opts or {}
-  local conflict_err = M.conflict(source, opts.exclusive == true, opts.alongside or {})
+  local conflict_err = M.conflict(source, opts.exclusive == true)
   if conflict_err then
     return nil, conflict_err
   end
@@ -1444,7 +1496,7 @@ function M.open(source, opts)
     keys = opts.keys or {},
     on_teardown = opts.on_teardown,
     exclusive = opts.exclusive == true,
-    guard_until = (opts.guard_ms or 0) > 0 and vim.uv.hrtime() + opts.guard_ms * 1e6 or nil,
+    superseded = false,
   }, View)
   local ok, err = pcall(function()
     -- The diff windows show an empty scratch buffer until the first file opens.
@@ -1487,6 +1539,9 @@ function M.open(source, opts)
     return nil, require("duet.util").error_line("review: cannot open the review", err)
   end
   views[tab] = self
+  if (opts.guard_ms or 0) > 0 then
+    self:start_guard(opts.guard_ms)
+  end
   self:load()
   return self
 end

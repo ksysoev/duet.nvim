@@ -311,7 +311,7 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, description?,
-on_submit, on_discard?, on_close?, exclusive?, alongside?, guard_ms? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
+on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls
@@ -325,11 +325,13 @@ exited: the send fails, the annotations are kept). `on_close` runs once when the
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
 however the view goes; `description` is shown in the panel under the label. `document` is #22's. With `exclusive`
 (the agent's review while it waits; `session:set_exclusive(false)` lifts it) no other view of the same annotation
-store (the same scope: refs and flags) opens, and it does not open next to one but those in `alongside` (`ui.open`
-fails naming the tab; `ui.conflict(source, exclusive, alongside?)` asks first, so `request_review` fails before it
-closes the earlier review or leaves Terminal mode); `guard_ms` (a `ui.open` option) ignores every key of the view,
-`q`/`Q`/`O` and the view's own, that long after opening (the agent's review taking the focus from typing:
-`review.key_guard_ms`).
+store (the same scope: refs and flags) opens, and it does not open next to one (`ui.open` fails naming the tab;
+`ui.conflict(source, exclusive, alongside?)` asks first and gives the view in the way, so `request_review` fails,
+telling the user, before it closes or supersedes the earlier review (`alongside`) or leaves Terminal mode). A view
+that could not close when a newer review of its agent opened is superseded (`view:supersede()`) and stands in no
+one's way. `guard_ms` (a `ui.open` option) swallows every key typed while the view's tab is current (a `vim.on_key`
+handler that returns `""`, with one notice), mapped or not, that long after opening, and goes with the view (the
+agent's review taking the focus from typing: `review.key_guard_ms`).
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 

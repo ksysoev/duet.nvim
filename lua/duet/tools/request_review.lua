@@ -176,17 +176,25 @@ local function open(req, source, spec, description)
     earlier = nil
   end
   -- Refused (another review of the same changes is open): fail before the earlier review goes
-  -- and the mode changes, so the user keeps both.
-  local conflict = require("duet.review.ui").conflict(source, true, earlier and { earlier.view } or nil)
+  -- and the mode changes, so the user keeps both. The user learns why the agent's review did
+  -- not open; the agent, what to do.
+  local conflict, in_way = require("duet.review.ui").conflict(source, true, earlier and { earlier.view } or nil)
   if conflict then
     release(req)
-    req:reject("request_review: " .. conflict:gsub("^review: ", ""))
+    notify("review: the agent's review could not open: " .. conflict:gsub("^review: ", ""), vim.log.levels.WARN)
+    if in_way and in_way.exclusive then
+      req:reject(
+        "request_review: the user is reviewing the same changes for another agent; ask them to finish that review, then call again"
+      )
+    else
+      req:reject(
+        "request_review: the user has another review of the same changes open; ask them to close it, then call again"
+      )
+    end
     return
   end
   prompting[req.session_id] = nil
   local earlier_note = ""
-  -- A superseded review (it cannot close) does not keep the new one of the same changes out.
-  local alongside = {}
   if earlier then
     if earlier.view:close() then
       earlier_note = " (the earlier one is closed)"
@@ -195,8 +203,9 @@ local function open(req, source, spec, description)
       earlier:set_on_submit(function()
         return nil, "review: superseded by a newer review of the agent"
       end)
+      -- It no longer keeps reviews of the same changes out, this one and later ones.
+      earlier.view:supersede()
       earlier_note = " (the earlier one is superseded: its q sends nothing)"
-      alongside = { earlier.view }
     end
   end
   -- Keys typed for the window the user was typing in must not submit the review.
@@ -207,7 +216,6 @@ local function open(req, source, spec, description)
     spec = spec,
     description = description,
     exclusive = true,
-    alongside = alongside,
     guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
     on_submit = function(text, annotations, info)
       if not req:pending() then

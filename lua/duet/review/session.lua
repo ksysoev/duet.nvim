@@ -27,10 +27,9 @@ local M = {}
 ---@field reopen? string how to open the review again, for messages (default "open the review again")
 ---@field exclusive? boolean no other review of the same annotation store opens with this one
 ---(see duet.review.ViewOpts.exclusive; set_exclusive() changes it)
----@field alongside? duet.review.View[] views it may open next to all the same (duet.review.ViewOpts)
----@field guard_ms? integer for this long after opening, every key of the review (`q`, `Q`, `O`
----and the view's own) is ignored with a notice, e.g. keys typed for the window the review took
----the focus from (0 or nil: none; duet.review.ViewOpts.guard_ms)
+---@field guard_ms? integer for this long after opening, every key typed in the review's tab
+---(`q`, `Q`, `O`, the view's own and any other) is ignored, with one notice, e.g. keys typed for
+---the window the review took the focus from (0 or nil: none; duet.review.ViewOpts.guard_ms)
 
 ---@class duet.review.ReviewSession
 ---@field view duet.review.View
@@ -79,7 +78,6 @@ function ReviewSession.new(opts)
     renderer = opts.renderer,
     description = opts.description,
     exclusive = opts.exclusive,
-    alongside = opts.alongside,
     guard_ms = opts.guard_ms,
     keys = {
       {

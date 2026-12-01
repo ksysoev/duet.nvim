@@ -490,12 +490,12 @@ review ~
     key_guard_ms ~
         `integer` (default: `1000`)
         When an agent's review (|duet-tools-request_review|) takes the
-        focus while you are typing (Terminal, Insert or Replace mode), the
-        review's keys (`q`, `Q`, `O`, `a`, `d`, <Tab>, …) do nothing for
-        this many ms after it opens, with a message for each: keys meant
-        for the window you were typing in do not end or change the
-        review. `0`: no such guard. A review opened from Normal mode
-        has none. Read each time an agent's review opens.
+        focus while you are typing (Terminal, Insert or Replace mode),
+        every key you type in the review's tab (`q`, `Q`, `O`, `a`,
+        <C-w>, `:`, …) is ignored for this many ms after it opens, with
+        one message: keys meant for the window you were typing in do not
+        end or change the review. `0`: no such guard. A review opened
+        from Normal mode has none. Read each time an agent's review opens.
 
 ==============================================================================
 4. COMMANDS                                               *duet-commands* *:Duet*
@@ -1196,9 +1196,11 @@ The tools ~
                (the same refs, `staged`, `untracked` and `files`) opens
                (|:Duet-review|, |:Duet-diff| or another agent's
                `request_review`: an error names the tab), and the call is
-               an error while another review of that scope is open (the
-               session's earlier review then stays open); once the agent
-               stops waiting (`O`, a cancel, the timeout), others may open.
+               an error while another review of that scope is open (a
+               message names its tab; the session's earlier review then
+               stays open, and the agent is told to ask you to close it);
+               once the agent stops waiting (`O`, a cancel, the timeout),
+               others may open.
                When the review takes the focus while you were typing, its
                keys do nothing for a moment
                (|duet-config-review-key_guard_ms|), so a key meant for the

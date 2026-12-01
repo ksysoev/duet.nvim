@@ -204,25 +204,70 @@ end
 
 T["guard_ms"] = MiniTest.new_set()
 
-T["guard_ms"]["every key of the review is ignored with a notice while the guard lasts"] = function()
+local GUARD_NOTE = "[duet] review: keys ignored for a moment: the review opened while you were typing"
+
+T["guard_ms"]["every key typed in the review's tab is ignored, with one notice"] = function()
   child.lua("_G.open({ guard_ms = 60000 })")
-  local before = child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown }")
-  -- The session's keys, then the view's own (annotate, edit, delete, files, panel, reload, help).
-  for _, key in ipairs({ "q", "Q", "O", "a", "A", "e", "d", "@", "]a", "<Tab>", "<S-Tab>", "f", "r", "F", "R", "?" }) do
+  child.lua("_G.before_notes = #_G.notes")
+  local before = child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown, #vim.api.nvim_list_wins() }")
+  -- The session's keys, the view's own (annotate, edit, delete, files, panel, reload, help),
+  -- and keys the view does not map (window commands, a command line, a buffer edit).
+  for _, key in ipairs({
+    "q",
+    "Q",
+    "O",
+    "a",
+    "A",
+    "e",
+    "d",
+    "@",
+    "]a",
+    "<Tab>",
+    "<S-Tab>",
+    "f",
+    "r",
+    "F",
+    "R",
+    "?",
+    "<C-w>o",
+    "<C-w>v",
+    ":tabclose<CR>",
+    "ZZ",
+    "x",
+  }) do
     child.type_keys(key)
-    eq(
-      child.lua_get("_G.notes[#_G.notes].msg"),
-      ("[duet] review: %s ignored: the review opened while you were typing; press it again in a moment"):format(key)
-    )
   end
+  eq(child.lua("return _G.wait(function() return #_G.notes > _G.before_notes end)"), true)
+  -- One notice for the burst.
+  eq(child.lua("return vim.list_slice(_G.notes, _G.before_notes + 1)"), {
+    { msg = GUARD_NOTE, level = vim.log.levels.INFO },
+  })
   eq(child.lua_get("_G.calls"), {})
-  eq(child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown }"), before)
+  eq(child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown, #vim.api.nvim_list_wins() }"), before)
+  eq(child.lua_get("vim.fn.getcmdtype()"), "")
   eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+end
+
+T["guard_ms"]["keys typed in another tab pass"] = function()
+  child.lua("_G.open({ guard_ms = 60000 })")
+  child.lua("vim.cmd.tabprevious()")
+  child.type_keys("<C-w>v")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
+T["guard_ms"]["the guard ends with the view"] = function()
+  child.lua("_G.count = vim.on_key()")
+  child.lua("_G.open({ guard_ms = 60000 })")
+  eq(child.lua_get("vim.on_key() - _G.count"), 1)
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("vim.on_key() - _G.count"), 0)
 end
 
 T["guard_ms"]["past the guard, q submits"] = function()
   child.lua("_G.open({ guard_ms = 1 })")
-  child.lua("assert(_G.wait(function() return vim.uv.hrtime() >= _G.s.view.guard_until end))")
+  -- The guard's key handler goes once it is over.
+  child.lua("_G.count = vim.on_key()")
+  child.lua("assert(_G.wait(function() return vim.on_key() < _G.count end))")
   child.type_keys("q")
   eq(#child.lua_get("_G.calls"), 1)
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })

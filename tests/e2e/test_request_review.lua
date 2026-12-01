@@ -531,9 +531,11 @@ main["another agent's request_review of the same changes is an error while one w
   other_bridge:request(1, "tools/call", { name = "request_review", arguments = vim.empty_dict() })
   local response = other_bridge:wait_response(1)
   eq({ response.result.content[1].text, response.result.isError }, {
-    "request_review: an agent waits for a review of the same changes in tab 2: finish it first",
+    "request_review: the user is reviewing the same changes for another agent; ask them to finish that review, then call again",
     true,
   })
+  -- The user learns why, with the tab.
+  wait_note("review: the agent's review could not open: an agent waits for a review of the same changes in tab 2")
   other_bridge:assert_clean()
   eq(tabs(), 2)
   -- The first agent still waits.
@@ -550,7 +552,11 @@ main["request_review of changes already open for review is an error"] = function
   e.cmd(child, "Duet review --untracked --worktree")
   wait_review()
   request(1)
-  eq(answer(1), { "request_review: the same changes are open for review in tab 2: close it first", true })
+  eq(answer(1), {
+    "request_review: the user has another review of the same changes open; ask them to close it, then call again",
+    true,
+  })
+  wait_note("review: the agent's review could not open: the same changes are open for review in tab 2: close it first")
   eq(tabs(), 2)
   -- Another scope opens.
   request(2, { untracked = false })
@@ -579,7 +585,10 @@ main["a refused request_review leaves the earlier review open and the terminal i
   e.type(child, "i")
   e.wait_for_mode(child, "t")
   request(2)
-  eq(answer(2), { "request_review: the same changes are open for review in tab 3: close it first", true })
+  eq(answer(2), {
+    "request_review: the user has another review of the same changes open; ask them to close it, then call again",
+    true,
+  })
   -- Nothing changed: both reviews are open, the earlier one still sends a prompt, and the user
   -- still types in the terminal.
   eq(tabs(), 3)
@@ -593,16 +602,22 @@ end
 local guarded = new_set({ review = { key_guard_ms = 60000 } })
 T["review.key_guard_ms"] = guarded
 
-guarded["key_guard_ms: q typed right after the review took the focus from the terminal is ignored"] = function()
+guarded["key_guard_ms: keys typed right after the review took the focus from the terminal are ignored"] = function()
   connect()
   request(1)
   wait_review()
+  local wins = #child.api.nvim_tabpage_list_wins(0)
+  -- `q`, the view's own `a`, and keys the view does not map: one notice for them all.
   e.type(child, "q")
-  wait_note("review: q ignored: the review opened while you were typing; press it again in a moment")
-  -- The view's own keys too: `a` does not annotate.
   e.type(child, "a")
-  wait_note("review: a ignored")
+  e.type(child, "<C-w>o")
+  e.type(child, "x")
+  wait_note("review: keys ignored for a moment: the review opened while you were typing")
+  eq(#vim.tbl_filter(function(note)
+    return note.msg:find("keys ignored", 1, true) ~= nil
+  end, e.notes(child)), 1)
   eq(where()[2], "panel")
+  eq(#child.api.nvim_tabpage_list_wins(0), wins)
   eq(bridge:response(1), nil)
   e.cmd(child, "tabclose")
   eq(answer(1), { CLOSED, false })
