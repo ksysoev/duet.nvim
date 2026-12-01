@@ -27,6 +27,8 @@ jobs:
           version: v0.12.6
       - uses: jdx/mise-action@v5
         with:
+          # mise 2026.11.16 rejects the lockfile's checksums, which match the release assets.
+          version: 2026.11.14
           cache: true
       - uses: actions/cache@v6
         with:
@@ -54,6 +56,8 @@ jobs:
           version: ${{ matrix.nvim }}
       - uses: jdx/mise-action@v5
         with:
+          # mise 2026.11.16 rejects the lockfile's checksums, which match the release assets.
+          version: 2026.11.14
           cache: true
       - uses: actions/cache@v6
         with:
@@ -83,6 +87,8 @@ jobs:
           version: ${{ matrix.nvim }}
       - uses: jdx/mise-action@v5
         with:
+          # mise 2026.11.16 rejects the lockfile's checksums, which match the release assets.
+          version: 2026.11.14
           cache: true
       - uses: actions/cache@v6
         with:
