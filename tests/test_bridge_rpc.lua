@@ -229,6 +229,22 @@ T["an editor that stops answering: call() fails within the deadline, and the cal
   eq(child.lua_get("_G.ran"), 2)
 end
 
+T["responding() pings again when no ping is out: it turns true once the editor answers"] = function()
+  local c = connect({ timeout_ms = DEADLINE_MS })
+  while_stopped(function()
+    eq({ c:call("list_prompts") }, { nil, "rpc: list_prompts: the editor is not responding", "timeout" })
+    -- As if the ping sent on the timeout never went out: its answer is not waited for.
+    package.loaded["__duet_bridge_rpc"].late = {}
+    c.pinging = false
+  end)
+  eq(
+    h.wait(function()
+      return c:responding()
+    end),
+    true
+  )
+end
+
 T["a busy editor answers after the deadline: the call fails, the late answer is dropped"] = function()
   local c = connect({ timeout_ms = DEADLINE_MS })
   child.lua("require('duet.broker').slow = function() vim.uv.sleep(" .. (DEADLINE_MS * 2) .. ") return 'late' end")

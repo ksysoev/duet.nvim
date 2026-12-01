@@ -2035,8 +2035,9 @@ stuck in a long blocking command, a new tool call gets the error result "duet:
 the editor is not responding" instead of hanging. A call that waits for its
 request (e.g. a review) is kept while the editor does not answer and polled
 again once it does, so a prompt or a long command in the editor does not end
-it; it ends when the editor goes away, the tool's own timeout passes or the
-agent cancels it. The bridge goes on serving later calls.
+it; it ends when the editor goes away, the agent cancels it, or the tool's
+own timeout passes (counted in the editor, so not while it is stopped or
+blocked). The bridge goes on serving later calls.
 
 ==============================================================================
 15. REVIEW                                                       *duet-review*
