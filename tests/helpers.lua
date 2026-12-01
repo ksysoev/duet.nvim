@@ -202,8 +202,8 @@ function H.commit(root, message)
 end
 
 ---Write the file `rel` under `root`, creating its parent directories. `content` is written
----as is (binary) when a string; a list of lines is written as `writefile()` does, each line
----followed by "\n"; `false` deletes the file.
+---as is (binary) when a string, and a list of lines with `writefile()`; `false` deletes the
+---file.
 ---@param root string
 ---@param rel string
 ---@param content string|string[]|false
@@ -214,10 +214,11 @@ function H.write_file(root, rel, content)
     vim.fn.delete(path)
     return path
   end
-  if type(content) == "table" then
-    content = table.concat(content, "\n") .. (#content > 0 and "\n" or "")
-  end
   vim.fn.mkdir(vim.fs.dirname(path), "p")
+  if type(content) == "table" then
+    assert(vim.fn.writefile(content, path) == 0, "cannot write " .. path)
+    return path
+  end
   local f = assert(io.open(path, "wb"))
   f:write(content)
   f:close()
@@ -260,22 +261,11 @@ function H.git_repo(steps, opts)
   return root
 end
 
----Create a temporary git repository with optional files.
+---Create a temporary git repository with optional files, not committed (`H.git_repo`).
 ---@param files? table<string, string> relative path -> content
 ---@return string root
 function H.tmp_git_repo(files)
-  local root = H.tmp_dir()
-  H.git(root, "init", "-q")
-  H.git(root, "config", "user.name", "duet-test")
-  H.git(root, "config", "user.email", "duet-test@example.invalid")
-  for path, content in pairs(files or {}) do
-    local full = vim.fs.joinpath(root, path)
-    vim.fn.mkdir(vim.fs.dirname(full), "p")
-    local f = assert(io.open(full, "w"))
-    f:write(content)
-    f:close()
-  end
-  return root
+  return H.git_repo({ { files = files } })
 end
 
 -- Runs in each child right after it starts.

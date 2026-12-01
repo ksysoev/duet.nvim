@@ -353,11 +353,7 @@ end
 ---A git repository at `dir` with one commit of `file.txt`.
 local function nested_repo(dir, content)
   vim.fn.mkdir(dir, "p")
-  h.git(dir, "init", "-q")
-  h.git(dir, "config", "user.name", "duet-test")
-  h.git(dir, "config", "user.email", "duet-test@example.invalid")
-  h.write_file(dir, "file.txt", content)
-  h.commit(dir, "nested")
+  h.git_repo({ { files = { ["file.txt"] = content }, message = "nested" } }, { root = dir })
 end
 
 T["contents"]["submodules have no contents; an untracked nested repository is left out"] = function()

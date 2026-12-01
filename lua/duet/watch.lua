@@ -913,6 +913,18 @@ function M.is_polling()
   return state.poll ~= nil
 end
 
+---The autocmd group of watching, while it is on.
+---@return integer|nil
+function M.augroup()
+  return state.augroup
+end
+
+---The global 'autoread' from before watching turned it on, nil when duet has not touched it.
+---@return boolean|nil
+function M.saved_autoread()
+  return state.saved_autoread
+end
+
 ---Whether duet's own watching has its debounce timer (it is made when watching starts).
 ---@return boolean
 function M.has_timer()

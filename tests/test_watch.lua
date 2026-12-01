@@ -48,6 +48,8 @@ local function start(opts, native)
         pending = W.pending_dirs(),
         poll = W.is_polling(),
         timer = W.has_timer(),
+        augroup = W.augroup(),
+        saved_autoread = W.saved_autoread(),
       }
     end
     _G.T = require("duet.terminal")
@@ -87,9 +89,7 @@ local function start(opts, native)
       return s
     end
     _G.write = function(path, text)
-      local f = assert(io.open(path, "w"))
-      f:write(text)
-      f:close()
+      h.write_file(vim.fs.dirname(path), vim.fs.basename(path), text)
     end
     _G.lines = function(buf)
       return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")

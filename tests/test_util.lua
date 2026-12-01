@@ -33,10 +33,9 @@ end
 
 T["git_root()"]["handles a worktree whose .git is a file"] = function()
   local root = h.tmp_git_repo({ ["f.txt"] = "x" })
-  h.run({ "git", "add", "." }, root)
-  h.run({ "git", "commit", "-q", "-m", "init" }, root)
+  h.commit(root, "init")
   local worktree = h.tmp_dir() .. "/wt"
-  h.run({ "git", "worktree", "add", "-q", worktree }, root)
+  h.git(root, "worktree", "add", "-q", worktree)
   eq(vim.uv.fs_stat(worktree .. "/.git").type, "file")
   eq(require("duet.util").git_root(worktree .. "/f.txt"), worktree)
 end
