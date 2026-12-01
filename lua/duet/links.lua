@@ -336,14 +336,8 @@ end
 -- permission) is underlined once it is. What it found stays until the row changes.
 local MISS_TTL_MS = 1000
 
----The time, in milliseconds, that the memos of highlight() are dated with (tests set it).
----@return number
-function M._now()
-  return vim.uv.hrtime() / 1e6
-end
-
 ---@class duet.links.RowMemo: duet.links.Memo
----@field at number when its misses were looked up (M._now())
+---@field at number when its misses were looked up (the pass's `now`, see highlight())
 
 -- What highlight() looked up in each buffer while its root and git root stay the same: the
 -- git root (nil: not looked up yet, false: none), and by buffer row and text, the memos of
@@ -378,9 +372,10 @@ end
 ---the rows of this pass only.
 ---@param buf integer
 ---@param cwd string
+---@param now number the time of the pass, in milliseconds
 ---@return duet.links.Lookups lookups
 ---@return fun() done
-local function pass_lookups(buf, cwd)
+local function pass_lookups(buf, cwd, now)
   local state = looked_up[buf]
   if not state then
     vim.api.nvim_create_autocmd("BufUnload", {
@@ -401,7 +396,7 @@ local function pass_lookups(buf, cwd)
   -- since (git init) counts: what was looked up without it is then forgotten, and looked up
   -- afresh by the next pass.
   local util = require("duet.util")
-  local seen, now = {}, M._now()
+  local seen = {}
   local resolve = M.resolver(cwd, function()
     if not state.git then
       local git = util.git_root(cwd) or false
@@ -435,7 +430,9 @@ end
 ---as in the last pass keeps the files found for it then: a file deleted since is no longer
 ---underlined once the row changes. A missing file is looked up again after a second.
 ---@param buf integer
-function M.highlight(buf)
+---@param opts? { now?: number } `now`: the time of the pass in milliseconds, which the
+---  lookups are dated with and their age measured against (default `vim.uv.hrtime() / 1e6`)
+function M.highlight(buf, opts)
   -- A pass scheduled before an unload can run after it.
   if not vim.api.nvim_buf_is_loaded(buf) then
     return
@@ -443,7 +440,8 @@ function M.highlight(buf)
   ensure_highlights()
   vim.api.nvim_buf_clear_namespace(buf, hl_ns, 0, -1)
   local cwd = M.cwd(buf)
-  local lookups, done = pass_lookups(buf, cwd)
+  local now = opts and opts.now or vim.uv.hrtime() / 1e6
+  local lookups, done = pass_lookups(buf, cwd, now)
   for _, win in ipairs(vim.fn.win_findbuf(buf)) do
     local first, last = visible_rows(win)
     for _, link in ipairs(resolved_links(buf, first, last, cwd, lookups)) do

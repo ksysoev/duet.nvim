@@ -10,28 +10,16 @@ local eq = MiniTest.expect.equality
 
 local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
 
-local function git(child, ...)
-  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, child.project)
-end
-
-local function commit(child, message)
-  git(child, "add", "-A")
-  git(child, "commit", "-q", "-m", message)
-end
-
 -- The project, on main: commit 1 has mod.lua (a b c d e g) and work.lua (x y z); commit 2
 -- (HEAD) changes b to B and adds f in mod.lua and adds add.txt. The worktree is clean.
 local function project(child)
-  git(child, "init", "-q")
-  git(child, "symbolic-ref", "HEAD", "refs/heads/main")
-  git(child, "config", "user.name", "duet-test")
-  git(child, "config", "user.email", "duet-test@example.invalid")
-  e.write_file(child, "mod.lua", { "a", "b", "c", "d", "e", "g" })
-  e.write_file(child, "work.lua", { "x", "y", "z" })
-  commit(child, "initial")
-  e.write_file(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g" })
-  e.write_file(child, "add.txt", { "new" })
-  commit(child, "change")
+  h.git_repo({
+    {
+      files = { ["mod.lua"] = { "a", "b", "c", "d", "e", "g" }, ["work.lua"] = { "x", "y", "z" } },
+      message = "initial",
+    },
+    { files = { ["mod.lua"] = { "a", "B", "c", "d", "e", "f", "g" }, ["add.txt"] = { "new" } }, message = "change" },
+  }, { root = child.project })
 end
 
 -- The child of the case running: each set's hook sets it.
@@ -327,7 +315,7 @@ main["on main, a review of the last commit does not show the annotations left on
   e.cmd(child, "tabclose")
   eq(where(), nil)
   e.write_file(child, "mod.lua", { "a", "B", "C", "d", "e", "f", "g" })
-  commit(child, "next")
+  h.commit(child.project, "next")
   e.cmd(child, "Duet review")
   wait_review()
   eq(where()[1], "mod.lua")
@@ -339,23 +327,23 @@ main["on main, a review of the last commit does not show the annotations left on
 end
 
 main["a review of main...HEAD keeps its annotations after another commit on the branch"] = function()
-  git(child, "checkout", "-q", "-b", "feature")
+  h.git(child.project, "checkout", "-q", "-b", "feature")
   e.write_file(child, "work.lua", { "x", "Y", "z" })
-  commit(child, "feature")
+  h.commit(child.project, "feature")
   open("main...HEAD", "work.lua")
   annotate(2, "kept")
   e.cmd(child, "tabclose")
   eq(where(), nil)
   e.write_file(child, "mod.lua", { "a", "B", "C", "d", "e", "f", "g" })
-  commit(child, "more")
+  h.commit(child.project, "more")
   open("main...HEAD", "work.lua")
   eq(annotations(), { { "work.lua", "+", 2, "kept" } })
 end
 
 main["on a feature branch with uncommitted changes, :Duet review asks for the scope"] = function()
-  git(child, "checkout", "-q", "-b", "feature")
+  h.git(child.project, "checkout", "-q", "-b", "feature")
   e.write_file(child, "work.lua", { "x", "Y", "z" })
-  commit(child, "feature")
+  h.commit(child.project, "feature")
   e.write_file(child, "mod.lua", { "a", "B", "c" })
   e.cmd(child, "Duet review")
   e.wait_for_screen(child, "Review what?")
@@ -370,9 +358,9 @@ main["on a feature branch with uncommitted changes, :Duet review asks for the sc
 end
 
 main["on a feature branch with uncommitted changes, :Duet review --worktree reviews them without asking"] = function()
-  git(child, "checkout", "-q", "-b", "feature")
+  h.git(child.project, "checkout", "-q", "-b", "feature")
   e.write_file(child, "work.lua", { "x", "Y", "z" })
-  commit(child, "feature")
+  h.commit(child.project, "feature")
   e.write_file(child, "mod.lua", { "a", "B", "c" })
   e.cmd(child, "Duet review --worktree")
   wait_review()

@@ -185,14 +185,89 @@ function H.run(cmd, cwd, env)
   return result.stdout or ""
 end
 
+---Run git in `root` (commit signing off) and fail the test on a non-zero exit.
+---@param root string
+---@param ... string arguments
+---@return string stdout
+function H.git(root, ...)
+  return H.run({ "git", "-c", "commit.gpgsign=false", ... }, root)
+end
+
+---Stage everything in `root` and commit it with `message`.
+---@param root string
+---@param message string
+function H.commit(root, message)
+  H.git(root, "add", "-A")
+  H.git(root, "commit", "-q", "-m", message)
+end
+
+---Write the file `rel` under `root`, creating its parent directories. `content` is written
+---as is (binary) when a string; a list of lines is written as `writefile()` does, each line
+---followed by "\n"; `false` deletes the file.
+---@param root string
+---@param rel string
+---@param content string|string[]|false
+---@return string path absolute
+function H.write_file(root, rel, content)
+  local path = vim.fs.joinpath(root, rel)
+  if content == false then
+    vim.fn.delete(path)
+    return path
+  end
+  if type(content) == "table" then
+    content = table.concat(content, "\n") .. (#content > 0 and "\n" or "")
+  end
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  local f = assert(io.open(path, "wb"))
+  f:write(content)
+  f:close()
+  return path
+end
+
+---One step of `H.git_repo`: files written (or deleted, `false`), then committed with
+---`message` when it is set.
+---@class duet.test.GitStep
+---@field files? table<string, string|string[]|false> relative path -> content (`H.write_file`)
+---@field message? string commit message; without one the changes stay in the worktree
+
+---Options of `H.git_repo`.
+---@class duet.test.GitRepoOpts
+---@field root? string an existing directory to make the repository in (e.g. `child.project`);
+---  default a new temporary one
+---@field branch? string the branch HEAD is on (default "main")
+
+---Create a git repository (user name and email set, HEAD on `opts.branch`, core.autocrlf off)
+---and run `steps` in order.
+---@param steps? duet.test.GitStep[]
+---@param opts? duet.test.GitRepoOpts
+---@return string root
+function H.git_repo(steps, opts)
+  opts = opts or {}
+  local root = opts.root or H.tmp_dir()
+  H.git(root, "init", "-q")
+  H.git(root, "config", "user.name", "duet-test")
+  H.git(root, "config", "user.email", "duet-test@example.invalid")
+  H.git(root, "symbolic-ref", "HEAD", "refs/heads/" .. (opts.branch or "main"))
+  H.git(root, "config", "core.autocrlf", "false")
+  for _, step in ipairs(steps or {}) do
+    for rel, content in pairs(step.files or {}) do
+      H.write_file(root, rel, content)
+    end
+    if step.message then
+      H.commit(root, step.message)
+    end
+  end
+  return root
+end
+
 ---Create a temporary git repository with optional files.
 ---@param files? table<string, string> relative path -> content
 ---@return string root
 function H.tmp_git_repo(files)
   local root = H.tmp_dir()
-  H.run({ "git", "init", "-q" }, root)
-  H.run({ "git", "config", "user.name", "duet-test" }, root)
-  H.run({ "git", "config", "user.email", "duet-test@example.invalid" }, root)
+  H.git(root, "init", "-q")
+  H.git(root, "config", "user.name", "duet-test")
+  H.git(root, "config", "user.email", "duet-test@example.invalid")
   for path, content in pairs(files or {}) do
     local full = vim.fs.joinpath(root, path)
     vim.fn.mkdir(vim.fs.dirname(full), "p")

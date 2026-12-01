@@ -58,9 +58,10 @@ local function end_kept(buf)
   end
 end
 
----The buffers with the rest of a click kept (see keep_rest()). For tests only.
+---The terminal buffers where the rest of a click is being kept: its press was the agent's or
+---a link's, and its drag and release are mapped until the release comes (see keep_rest()).
 ---@return integer[]
-function M._kept_buffers()
+function M.kept_buffers()
   return vim.tbl_keys(kept)
 end
 

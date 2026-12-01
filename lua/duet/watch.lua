@@ -862,26 +862,61 @@ function M.health()
   end
 end
 
----Internal state, for tests.
----@return { active: boolean, dirs: string[], failed: string[], missing: string[], poll: boolean, pending: string[], augroup: integer|nil, timer: boolean, saved_autoread: boolean|nil, native: boolean }
-function M._state()
-  local function keys(t)
-    local list = vim.tbl_keys(t)
-    table.sort(list)
-    return list
-  end
-  return {
-    active = state.active,
-    dirs = keys(state.dirs),
-    failed = keys(state.failed),
-    missing = keys(state.missing),
-    poll = state.poll ~= nil,
-    pending = keys(state.pending),
-    augroup = state.augroup,
-    timer = state.timer ~= nil,
-    saved_autoread = state.saved_autoread,
-    native = state.native,
-  }
+---@param t table<string, any>
+---@return string[] keys sorted
+local function sorted_keys(t)
+  local list = vim.tbl_keys(t)
+  table.sort(list)
+  return list
+end
+
+---Whether watching is on: a session runs and duet watches (itself or through Neovim).
+---@return boolean
+function M.is_active()
+  return state.active
+end
+
+---Whether watching is on in native mode: Neovim watches the files itself (`M.native()` when
+---watching started) and duet only manages 'autoread'. False while watching is off.
+---@return boolean
+function M.is_native_mode()
+  return state.native
+end
+
+---The directories duet watches itself, sorted.
+---@return string[]
+function M.watched_dirs()
+  return sorted_keys(state.dirs)
+end
+
+---The directories duet could not watch, sorted (`:checkhealth duet` reports them).
+---@return string[]
+function M.failed_dirs()
+  return sorted_keys(state.failed)
+end
+
+---The directories of buffers that do not exist yet, sorted: polled until they do.
+---@return string[]
+function M.missing_dirs()
+  return sorted_keys(state.missing)
+end
+
+---The watched directories with a change not checked yet, sorted.
+---@return string[]
+function M.pending_dirs()
+  return sorted_keys(state.pending)
+end
+
+---Whether duet polls for missing directories (`M.missing_dirs()`).
+---@return boolean
+function M.is_polling()
+  return state.poll ~= nil
+end
+
+---Whether duet's own watching has its debounce timer (it is made when watching starts).
+---@return boolean
+function M.has_timer()
+  return state.timer ~= nil
 end
 
 return M

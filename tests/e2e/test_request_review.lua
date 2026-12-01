@@ -17,22 +17,13 @@ local HEADER = "Please address these review comments. Line refs: (+) new file, (
 local APPROVED = "No annotations. The user approved the changes."
 local CLOSED = "The user closed the review without comments."
 
-local function git(child, ...)
-  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, child.project)
-end
-
 -- The project, on main: mod.lua (a b c d) is committed; the worktree changes b to B and adds
 -- the untracked file new.txt, as an agent does.
 local function project(child)
-  git(child, "init", "-q")
-  git(child, "symbolic-ref", "HEAD", "refs/heads/main")
-  git(child, "config", "user.name", "duet-test")
-  git(child, "config", "user.email", "duet-test@example.invalid")
-  e.write_file(child, "mod.lua", { "a", "b", "c", "d" })
-  git(child, "add", "-A")
-  git(child, "commit", "-q", "-m", "initial")
-  e.write_file(child, "mod.lua", { "a", "B", "c", "d" })
-  e.write_file(child, "new.txt", { "new" })
+  h.git_repo({
+    { files = { ["mod.lua"] = { "a", "b", "c", "d" } }, message = "initial" },
+    { files = { ["mod.lua"] = { "a", "B", "c", "d" }, ["new.txt"] = { "new" } } },
+  }, { root = child.project })
 end
 
 -- The child of the case running: each set's hook sets it.
@@ -447,10 +438,10 @@ end
 
 main["the hint of a review whose send failed reopens the same scope with its annotations"] = function()
   -- A feature branch with a commit of its own: `:Duet review` alone would ask for the scope.
-  git(child, "checkout", "-q", "-b", "feature")
+  h.git(child.project, "checkout", "-q", "-b", "feature")
   e.write_file(child, "other.txt", { "other" })
-  git(child, "add", "other.txt")
-  git(child, "commit", "-q", "-m", "other")
+  h.git(child.project, "add", "other.txt")
+  h.git(child.project, "commit", "-q", "-m", "other")
   connect()
   request(1)
   wait_review()

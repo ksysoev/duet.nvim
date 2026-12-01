@@ -777,7 +777,7 @@ end
 function E.git_repo(child, rel)
   local root = vim.fs.joinpath(child.project, rel)
   vim.fn.mkdir(root, "p")
-  h.run({ "git", "init", "-q" }, root)
+  h.git(root, "init", "-q")
   return root
 end
 
@@ -897,7 +897,7 @@ function E.wait_watching(child, rel)
   local probe = vim.fs.joinpath(dir, ".probe")
   local n = 0
   local function pending()
-    return vim.tbl_contains(child.lua_get("require('duet.watch')._state().pending"), dir)
+    return vim.tbl_contains(child.lua_get("require('duet.watch').pending_dirs()"), dir)
   end
   -- Only the probe may make the directory pending: a check from elsewhere (e.g. leaving the
   -- terminal) is waited out first.

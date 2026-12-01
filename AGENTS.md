@@ -106,7 +106,7 @@ lua/duet/
                            --   (the tab's recorded code windows included)
   open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept,
                            --   closed)
-  watch.lua                -- auto checktime
+  watch.lua                -- auto checktime; queries of its state (is_active, watched_dirs, pending_dirs, …)
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction,
                            --   the job's env (job_env: clear_env when the plan unsets a variable)
@@ -432,6 +432,15 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
     `h.timeout(ms)` for other waits that should scale. `h.settle(ms)` lets scaled time pass, for a check that
     nothing happens (a key that must not act, a write that must not come), never to wait for something.
+  - Fixture repositories: `h.git_repo(steps?, opts?)` makes one (user set, HEAD on `opts.branch`, default `main`,
+    `core.autocrlf` off) in a new temp dir or `opts.root` (e2e tests: `{ root = child.project }`) and runs its steps
+    (`{ files = { [rel] = content | false }, message? }`: written, or deleted with `false`, then committed when
+    `message` is set). `h.write_file(root, rel, content)` writes a string as is or a list of lines as `writefile()`
+    does, `h.git(root, ...)` runs git (signing off) and `h.commit(root, message)` commits everything. Tests do not
+    define their own git, commit or write helpers.
+  - Read a module's state through its public queries (e.g. `duet.watch`'s `is_active()`, `watched_dirs()`,
+    `pending_dirs()`), not through `_`-prefixed test hooks; a value a test must control is an option (e.g.
+    `links.highlight(buf, { now = t })`).
 - Use **table-driven tests** for pure logic (parsers, formatters, protocol, launch plans, `cursor_location`). Name each
   case.
 - Git-dependent tests create temporary repos with fixtures. Never touch the developer's real repo.
