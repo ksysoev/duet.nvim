@@ -9,26 +9,6 @@ local eq = MiniTest.expect.equality
 
 local child = h.new_child()
 
----@param root string
----@param path string
----@param content string
-local function write(root, path, content)
-  local full = vim.fs.joinpath(root, path)
-  vim.fn.mkdir(vim.fs.dirname(full), "p")
-  local f = assert(io.open(full, "wb"))
-  f:write(content)
-  f:close()
-end
-
-local function git(root, ...)
-  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, root)
-end
-
-local function commit(root, message)
-  git(root, "add", "-A")
-  git(root, "commit", "-q", "-m", message)
-end
-
 local RENAMED = "r1\nr2\nr3\nr4\nr5\nr6\nr7\nr8\nr9\nr10\n"
 
 -- Commit 1: mod.lua (a b c d e g), del.txt, ren_old.txt, work.lua (x y z).
@@ -37,22 +17,28 @@ local RENAMED = "r1\nr2\nr3\nr4\nr5\nr6\nr7\nr8\nr9\nr10\n"
 -- Worktree: work.lua changes y to Y and adds w (uncommitted).
 -- So `HEAD~1 HEAD` lists add.txt, del.txt, mod.lua, ren_new.txt and `{}` lists work.lua.
 local function fixture()
-  local root = h.tmp_git_repo()
-  git(root, "symbolic-ref", "HEAD", "refs/heads/main")
-  git(root, "config", "core.autocrlf", "false")
-  write(root, "mod.lua", "a\nb\nc\nd\ne\ng\n")
-  write(root, "del.txt", "gone\n")
-  write(root, "ren_old.txt", RENAMED)
-  write(root, "work.lua", "x\ny\nz\n")
-  commit(root, "initial")
-  write(root, "mod.lua", "a\nB\nc\nd\ne\nf\ng\n")
-  vim.fn.delete(root .. "/del.txt")
-  vim.fn.delete(root .. "/ren_old.txt")
-  write(root, "ren_new.txt", (RENAMED:gsub("r10", "R10")))
-  write(root, "add.txt", "new\n")
-  commit(root, "change")
-  write(root, "work.lua", "x\nY\nz\nw\n")
-  return root
+  return h.git_repo({
+    {
+      files = {
+        ["mod.lua"] = "a\nb\nc\nd\ne\ng\n",
+        ["del.txt"] = "gone\n",
+        ["ren_old.txt"] = RENAMED,
+        ["work.lua"] = "x\ny\nz\n",
+      },
+      message = "initial",
+    },
+    {
+      files = {
+        ["mod.lua"] = "a\nB\nc\nd\ne\nf\ng\n",
+        ["del.txt"] = false,
+        ["ren_old.txt"] = false,
+        ["ren_new.txt"] = (RENAMED:gsub("r10", "R10")),
+        ["add.txt"] = "new\n",
+      },
+      message = "change",
+    },
+    { files = { ["work.lua"] = "x\nY\nz\nw\n" } },
+  })
 end
 
 -- In the child: `_G.open(spec)` resolves `spec` and opens its review in `_G.v`, then waits
@@ -130,7 +116,7 @@ local T = MiniTest.new_set({
 
 ---The short hash of `rev` in the fixture.
 local function short(rev)
-  return vim.trim(git(root, "rev-parse", "--short=7", rev))
+  return vim.trim(h.git(root, "rev-parse", "--short=7", rev))
 end
 
 local RANGE = { base = "HEAD~1", against = "HEAD" }
@@ -482,7 +468,7 @@ T["reload"]["R lists the changes again, keeps the reviewed marks and the current
   eq(child.lua("return vim.tbl_map(function(f) return f.path end, _G.v.files)"), { "work.lua" })
   child.lua("vim.api.nvim_win_set_cursor(0, { 3, 0 })")
   child.type_keys("r")
-  write(root, "a_new.txt", "fresh\n")
+  h.write_file(root, "a_new.txt", "fresh\n")
   child.type_keys("R")
   child.lua("_G.wait(function() return #_G.v.files == 2 end)")
   eq(child.lua("return vim.tbl_map(function(f) return f.path end, _G.v.files)"), { "a_new.txt", "work.lua" })
@@ -777,10 +763,10 @@ T["regressions"]["R twice: the later reload wins"] = function()
 end
 
 T["regressions"]["the file's own buffer of one blank line is a line added to an empty file"] = function()
-  write(root, "blank.txt", "")
-  git(root, "add", "blank.txt")
-  git(root, "commit", "-q", "-m", "blank")
-  write(root, "blank.txt", "\n")
+  h.write_file(root, "blank.txt", "")
+  h.git(root, "add", "blank.txt")
+  h.git(root, "commit", "-q", "-m", "blank")
+  h.write_file(root, "blank.txt", "\n")
   child.lua("_G.open({})")
   child.lua("for i, f in ipairs(_G.v.files) do if f.path == 'blank.txt' then _G.v:open_file(i) end end")
   eq(child.lua("return _G.shown('blank.txt')"), "blank.txt")
@@ -790,9 +776,9 @@ end
 -- Review round 2 ---------------------------------------------------------------
 
 T["regressions"]["a CRLF file's own buffer: only the changed line differs, without ^M"] = function()
-  write(root, "crlf.txt", "one\r\ntwo\r\nthree\r\n")
-  commit(root, "crlf")
-  write(root, "crlf.txt", "one\r\nTWO\r\nthree\r\n")
+  h.write_file(root, "crlf.txt", "one\r\ntwo\r\nthree\r\n")
+  h.commit(root, "crlf")
+  h.write_file(root, "crlf.txt", "one\r\nTWO\r\nthree\r\n")
   child.lua("_G.open({})")
   child.lua("for i, f in ipairs(_G.v.files) do if f.path == 'crlf.txt' then _G.v:open_file(i) end end")
   eq(child.lua("return _G.shown('crlf.txt')"), "crlf.txt")
@@ -860,7 +846,7 @@ end
 
 T["regressions"]["R finding no changes leaves the diff"] = function()
   child.lua("_G.open({})")
-  write(root, "work.lua", "x\ny\nz\n")
+  h.write_file(root, "work.lua", "x\ny\nz\n")
   child.type_keys("R")
   child.lua("_G.wait(function() return _G.panel_lines()[3] == 'no changes' end)")
   local got = child.lua([[
@@ -1017,21 +1003,21 @@ T["regressions"]["R finding no changes, the diff failing to close: the file is s
     vim.api.nvim_set_current_win(_G.v.renderer:windows().new)
     vim.api.nvim_buf_set_lines(0, 0, 0, false, { "edited" })
   ]])
-  write(root, "work.lua", "x\ny\nz\n")
+  h.write_file(root, "work.lua", "x\ny\nz\n")
   child.lua("_G.v:reload()")
   child.lua("_G.wait(function() return #_G.notes > 0 end)")
   eq(child.lua("return { _G.panel_lines()[3], _G.v.shown }"), { "no changes", "work.lua" })
 end
 
 T["regressions"]["R with the filter on, the current file gone: the next one not reviewed"] = function()
-  write(root, "add.txt", "newer\n")
-  write(root, "mod.lua", "a\nb\nc\n")
+  h.write_file(root, "add.txt", "newer\n")
+  h.write_file(root, "mod.lua", "a\nb\nc\n")
   child.lua("_G.open({})")
   eq(child.lua("return vim.tbl_map(function(f) return f.path end, _G.v.files)"), { "add.txt", "mod.lua", "work.lua" })
   -- add.txt reviewed, mod.lua shown; then mod.lua goes back to HEAD.
   child.type_keys("r", "F")
   eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
-  write(root, "mod.lua", "a\nB\nc\nd\ne\nf\ng\n")
+  h.write_file(root, "mod.lua", "a\nB\nc\nd\ne\nf\ng\n")
   child.type_keys("R")
   eq(child.lua("return _G.shown('work.lua')"), "work.lua")
 end

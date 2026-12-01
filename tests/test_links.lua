@@ -1592,12 +1592,11 @@ T["terminal"]["a row drawn before its file exists is underlined once the file is
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "Write(src/new.lua)" })
     vim.api.nvim_set_current_buf(buf)
-    local cwd, now, t = L.cwd, L._now, 0
+    local cwd, t = L.cwd, 0
     L.cwd = function() return root end
-    L._now = function() return t end
     local ns = vim.api.nvim_create_namespace("duet.links")
     local function marks()
-      L.highlight(buf)
+      L.highlight(buf, { now = t })
       return #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
     end
     local before = marks()
@@ -1606,7 +1605,7 @@ T["terminal"]["a row drawn before its file exists is underlined once the file is
     local soon = marks()
     t = t + 1000
     local later = marks()
-    L.cwd, L._now = cwd, now
+    L.cwd = cwd
     vim.fn.delete(root, "rf")
     return { before = before, soon = soon, later = later }
   ]])
@@ -1624,19 +1623,18 @@ T["terminal"]["a highlight pass finds a git root made since the last one"] = fun
     local buf = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "see top.lua:1" })
     vim.api.nvim_set_current_buf(buf)
-    local cwd, now, t = L.cwd, L._now, 0
+    local cwd, t = L.cwd, 0
     L.cwd = function() return inner end
-    L._now = function() return t end
     local ns = vim.api.nvim_create_namespace("duet.links")
     local function marks()
-      L.highlight(buf)
+      L.highlight(buf, { now = t })
       return #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
     end
     local before = marks()
     vim.fn.mkdir(top .. "/.git", "p")
     t = t + 1000 -- the row's miss is looked up again
     local after = marks()
-    L.cwd, L._now = cwd, now
+    L.cwd = cwd
     vim.fn.delete(top, "rf")
     return { before = before, after = after }
   ]])
@@ -2113,7 +2111,7 @@ T["mouse"]["a click kept for itself is forgotten when its terminal is wiped befo
   agent("printf 'nothing here\\n'")
   terminal_mode()
   click("nothing", nil, 2, "<C-LeftDrag>")
-  local kept = "require('duet.links.mouse')._kept_buffers()"
+  local kept = "require('duet.links.mouse').kept_buffers()"
   eq(child.lua_get(kept), { child.lua_get("s.buf") })
   child.lua("assert(s:stop())")
   eq(child.lua_get(kept), {})
