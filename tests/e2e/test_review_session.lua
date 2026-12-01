@@ -332,12 +332,12 @@ end
 
 -- #219: a send left pasted but not submitted -----------------------------------------------
 
--- The agent asks a permission question as the review's prompt is pasted, so duet leaves it in
--- the input box, behind the question.
+-- The agent asks a permission question as the review's prompt is pasted, before its input box
+-- shows it: duet can't tell the text is in the box, behind the question.
 local asking = new_set(nil, { FAKE_AGENT_ASK_ON_PASTE = "rename B" })
 T["a question while the review is pasted"] = asking
 
-asking["q leaves the annotations in the agent's input box, not back in the review"] = function()
+asking["q puts the annotations back when the box never showed them"] = function()
   open("HEAD~1 HEAD", "mod.lua")
   annotate(2, "rename B")
   e.type(child, "q")
@@ -346,21 +346,17 @@ asking["q leaves the annotations in the agent's input box, not back in the revie
   eq(
     h.wait(function()
       return notified(
-        "review: send: claude is asking something: the text was pasted but not submitted;"
-          .. " the annotations are in its input box: press Enter there to send them"
+        "review: sending the annotations failed: send: claude is asking something:"
+          .. " the text was pasted but not submitted;"
       )
     end, e.TIMEOUT),
     true
   )
+  eq(notified("in its input box"), false)
   eq(e.prompts(child), {})
-  -- Not put back: the next review of the same diff starts without them.
+  -- Put back: the next review of the same diff shows them.
   open("HEAD~1 HEAD", "mod.lua")
-  eq(annotations(), {})
-  -- Answered, the question leaves the text in the box, and Enter there sends it.
-  child.lua("vim.fn.chansend(require('duet.terminal').list()[1].job, '1')")
-  e.wait_for_event(child, "dialog closed")
-  child.lua("vim.fn.chansend(require('duet.terminal').list()[1].job, '\\r')")
-  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## mod.lua:2 (+)\nrename B\n" })
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
 end
 
 return T

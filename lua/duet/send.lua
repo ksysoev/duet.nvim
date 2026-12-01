@@ -36,7 +36,8 @@ M.PROBE_TEXT_MAX = 200
 ---What `on_done` gets after the error, about how a send that failed ended.
 ---@class duet.SendInfo
 ---@field pasted? boolean the whole text is in the agent's input box but was not submitted: the
----  agent is asking something (a dialog opened before Enter); Enter there submits it
+---  agent is asking something (a dialog opened before Enter), and its input box, read with the
+---  dialog open, shows the text; Enter there submits it
 
 ---Pending sends per session id, written one at a time.
 ---@type table<string, duet.SendItem[]>

@@ -467,8 +467,9 @@ S["pastes without submitting when a dialog opens before Enter"] = function()
   -- "y" is dropped: pasted after "x", it would be submitted together with it.
   local msg = "send: fake is asking something: the text was pasted but not submitted"
   eq(child.lua_get("_G.wait_done(2)"), { msg, msg })
-  -- Only "x" is in the input box: "y" was never pasted.
-  eq(child.lua_get("_G.infos"), { { pasted = true }, "none" })
+  -- No info: the adapter can't read the box, so whether "x" is in it is not known; "y" was
+  -- never pasted.
+  eq(child.lua_get("_G.infos"), { "none", "none" })
   child.lua("_G.dialog = false; vim.wait(300)")
   eq(child.lua_get("_G.read(_G.out)"), P .. "x" .. E)
   -- The terminal is shown, so the user sees the dialog and the text left in the input.
@@ -582,6 +583,43 @@ S["presses Enter anyway when the paste never shows"] = function()
   ]])
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
   eq(wait_out(P .. "x" .. E .. "\r"), P .. "x" .. E .. "\r")
+end
+
+S["tells the text is pasted when the box shows it with the dialog open"] = function()
+  fake(nil, { send = { submit_delay_ms = 100 } })
+  with_read_input()
+  child.lua([[
+    _G.box = "> "
+    _G.read_input = function() return _G.box end
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      chan_send(chan, data)
+      -- A dialog opens as the paste goes in, and the box still shows the paste.
+      _G.box = "> " .. data:gsub("\27%[20[01]~", "")
+      _G.dialog = true
+    end
+    _G.send("x")
+  ]])
+  eq(child.lua_get("_G.wait_done(1)"), { "send: fake is asking something: the text was pasted but not submitted" })
+  eq(child.lua_get("_G.infos"), { { pasted = true } })
+end
+
+S["gives no info when the box does not show the text with the dialog open"] = function()
+  fake(nil, { send = { submit_delay_ms = 100 } })
+  with_read_input()
+  child.lua([[
+    _G.box = "> "
+    _G.read_input = function() return _G.box end
+    local chan_send = vim.api.nvim_chan_send
+    vim.api.nvim_chan_send = function(chan, data)
+      chan_send(chan, data)
+      -- A dialog opens before the box shows the paste.
+      _G.dialog = true
+    end
+    _G.send("x")
+  ]])
+  eq(child.lua_get("_G.wait_done(1)"), { "send: fake is asking something: the text was pasted but not submitted" })
+  eq(child.lua_get("_G.infos"), { "none" })
 end
 
 S["goes on when the input does not change after Enter"] = function()

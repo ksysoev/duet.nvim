@@ -51,8 +51,10 @@
 --
 -- Claude-like mode (FAKE_AGENT_MODE=claude): instead of `fake> `, it draws the screens of
 -- Claude Code 2.1.332 (tests/e2e/fixtures/claude_screen.lua has the rows), so the real Claude
--- adapter can read them. It draws in the alternate screen, as Claude Code does (but stays in
--- it when it exits, so its last screen stays in the terminal), the whole screen from its top
+-- adapter can read them. It draws in the alternate screen, as Claude Code does, and leaves it
+-- (back to the screen from before it started) on an orderly exit, a submitted `/exit` or the
+-- trust dialog's `No, exit`, as Claude Code does; `/exit <code>` stands for a crash, which
+-- leaves its last screen in the terminal. It draws the whole screen from its top
 -- on every change, and again on a resize (event `resized <columns>x<rows>`). The events
 -- `ready`, `dialog`, `dialog closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
 -- selected row, above or below the box's prompt line) and `summary` (a paste summary) are
@@ -148,6 +150,8 @@ local pasting = false
 local paste = "" -- the text of the paste being read
 local ready = false
 local exit_code = nil ---@type integer|nil
+-- The exit is an orderly one (see the header): the Claude-like mode leaves the alternate screen.
+local orderly = false
 
 local function out(text)
   io.write(text)
@@ -455,6 +459,7 @@ local function act_on(text)
   file_commands(text)
   if text == "/exit" then
     exit_code = 0
+    orderly = true
     return true
   end
   local code = tonumber(text:match("^/exit (%d+)$"))
@@ -676,6 +681,7 @@ if claude then
   local function choose(n)
     if state.dialog.kind == "trust" and n == 1 then
       exit_code = 1 -- No, exit
+      orderly = true
       return
     end
     close_dialog()
@@ -1092,5 +1098,9 @@ while exit_code == nil do
     end
     return exit_code ~= nil
   end, 20)
+end
+if claude and orderly then
+  -- Leave the alternate screen, as Claude Code does on an orderly exit (see the header).
+  out("\27[?1049l")
 end
 os.exit(exit_code)

@@ -341,9 +341,15 @@ function Delivery:enter(timed_out)
   if timed_out then
     if not self.last.ready then
       self:reveal()
+      -- The paste is in the input box only if the last read showed it there: a dialog can
+      -- hide the box, or take the paste in itself.
+      local box = require("duet.send.box")
+      local pasted = self.reading
+        and not self.last.input_err
+        and box.paste_shown(self.last.input, self.before, self.probe)
       self:finish(
         ("send: %s is asking something: the text was pasted but not submitted"):format(session.agent.name),
-        { pasted = true }
+        pasted and { pasted = true } or nil
       )
       return
     end
@@ -407,7 +413,8 @@ M.Delivery = Delivery
 ---Starts at once, in this loop turn. `on_end` is called once, with nil once the item is
 ---delivered, or with why it could not be (the session ended, a read or a write failed, the
 ---agent is asking something), and then `{ pasted = true }` when the whole text was pasted but
----not submitted (a dialog opened before Enter).
+---not submitted (a dialog opened before Enter) and the input box, read with the dialog open,
+---shows it.
 ---@param session duet.Session
 ---@param item duet.SendItem
 ---@param opts? duet.DeliveryOpts

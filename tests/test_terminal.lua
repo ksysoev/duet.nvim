@@ -1907,6 +1907,48 @@ T["ready lines"]["follow the tallest window showing the terminal"] = function()
   eq(child.lua_get("_G.got[#_G.got]"), 82)
 end
 
+-- #219: a redraw bump makes the pty a row shorter than the screen in the buffer for a moment.
+T["ready lines"]["are the whole screen while a redraw bump has the pty a row short"] = function()
+  tall_output({}, 20, "echo TOP")
+  eq(child.lua_get("s:is_ready()"), true)
+  -- A bump leaves alone an agent not seen to run exec yet.
+  eq(child.lua_get("wait(function() return not s.exec_pending end)"), true)
+  child.lua([[
+    _G.redraw = require("duet.terminal.redraw")
+    redraw.BUMP_MS = h.timeout(5000)
+    redraw.bump(s)
+  ]])
+  eq(
+    child.lua_get([[wait(function()
+      return select(2, require("duet.terminal.screen").pty_size(s)) == 19
+    end)]]),
+    true
+  )
+  -- TOP is the screen's top row: the pty's 19 rows from the bottom would leave it out.
+  eq(child.lua_get("{ s:is_ready(), s.rows }"), { true, 20 })
+end
+
+T["ready lines"]["a bump asked for during a bump runs after it"] = function()
+  tall_output({}, 20, "echo TOP")
+  eq(child.lua_get("wait(function() return not s.exec_pending end)"), true)
+  child.lua([[
+    _G.redraw = require("duet.terminal.redraw")
+    redraw.BUMP_MS = h.timeout(300)
+    _G.resizes = {}
+    local jobresize = vim.fn.jobresize
+    vim.fn.jobresize = function(job, columns, rows)
+      table.insert(_G.resizes, rows)
+      return jobresize(job, columns, rows)
+    end
+    redraw.bump(s)
+  ]])
+  eq(child.lua_get("wait(function() return #_G.resizes == 1 end)"), true)
+  -- The screen shifted again while the pty is a row short.
+  child.lua("redraw.bump(s)")
+  eq(child.lua_get("wait(function() return #_G.resizes == 4 end, 3000)"), true)
+  eq(child.lua_get("_G.resizes"), { 19, 20, 19, 20 })
+end
+
 T["ready lines"]["leave no file descriptor open"] = function()
   child.o.lines = 120
   tall_output({})
