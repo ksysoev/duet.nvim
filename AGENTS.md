@@ -67,7 +67,7 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), last code window per tab; file logger
+  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab; file logger
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
@@ -95,6 +95,7 @@ lua/duet/
   open/plan.lua            -- the window choice over a snapshot of window facts (pure)
   open/facts.lua           -- that snapshot, the target file and file ids, read from the editor
   open/txn.lua             -- state captured once per open, one rollback after a failed attempt
+                           --   (the tab's recorded code windows included)
   open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept)
   watch.lua                -- auto checktime
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec

@@ -298,6 +298,23 @@ local function release(buf)
   pcall(vim.keymap.del, "n", "q", { buffer = buf })
 end
 
+---Let go of the file `buf` after its document window closed, unless a document window of
+---another tab still shows it: released (see release()), and, when duet loaded it and no
+---window shows it, deleted, so a later show loads it read-only again, with `q`, rather than
+---as the user's own buffer.
+---@param buf integer
+local function let_go(buf)
+  if in_doc_window(buf) then
+    return
+  end
+  local ours = loaded_readonly[buf] ~= nil
+  release(buf)
+  if ours and vim.api.nvim_buf_is_valid(buf) and not vim.bo[buf].modified and #vim.fn.win_findbuf(buf) == 0 then
+    doc_bufs[buf] = nil
+    pcall(vim.api.nvim_buf_delete, buf, {})
+  end
+end
+
 ---Release (see release()) a file duet loaded once a window that is not a document window
 ---shows it.
 ---@param buf integer
@@ -372,6 +389,26 @@ local function ensure_autocmds()
         -- On the next turn: place() records the document window after the file entered it.
         vim.schedule(function()
           check_released(buf)
+        end)
+      end
+    end,
+  })
+  -- close() lets go of the file itself; a document window closed another way (`:q`,
+  -- `<C-w>c`, `:only`, `:tabclose`) does it here.
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = augroup,
+    desc = "duet: a file shown read-only goes with its document window",
+    callback = function(ev)
+      local win = tonumber(ev.match)
+      if not win or not is_doc_window(win) then
+        return
+      end
+      local buf = vim.api.nvim_win_get_buf(win)
+      if loaded_readonly[buf] then
+        -- On the next turn: the window still shows the buffer now, and the close may yet
+        -- fail (let_go() then finds it still a document window).
+        vim.schedule(function()
+          let_go(buf)
         end)
       end
     end,
@@ -745,13 +782,7 @@ function M.close(win)
     return nil, require("duet.util").error_line("show: cannot close the document", err)
   end
   if not elsewhere then
-    local ours = loaded_readonly[buf] ~= nil
-    release(buf)
-    -- A file duet loaded for the document goes with it, so a reopen loads it read-only
-    -- again, with `q`, rather than as the user's own buffer.
-    if ours and vim.api.nvim_buf_is_valid(buf) and not vim.bo[buf].modified and #vim.fn.win_findbuf(buf) == 0 then
-      pcall(vim.api.nvim_buf_delete, buf, {})
-    end
+    let_go(buf)
   end
   return true
 end

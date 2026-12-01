@@ -106,6 +106,7 @@ function M.snapshot(from)
   return {
     wins = wins,
     current = current,
+    last = require("duet.util").last_code_window(),
     previous = nr ~= 0 and vim.fn.win_getid(nr) or nil,
     from_win = from_win,
     options = options,

@@ -177,6 +177,54 @@ T["path shows the real file read-only in the document window"] = function()
   eq(e.where(child).terminal, true)
 end
 
+-- Issue #196
+T["a file document closed with :q is read-only with q again when shown again"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  e.write_file(child, "docs/design.md", { "# Design", "", "text" })
+  local bridge = open_and_connect()
+
+  ---The file's buffer, and whether the current window shows it read-only with `q`.
+  local function design()
+    return child.lua([[
+      local buf = vim.api.nvim_get_current_buf()
+      local q = vim.fn.maparg("q", "n", false, true)
+      return {
+        name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":t"),
+        readonly = vim.bo[buf].readonly,
+        q = q.buffer == 1 and q.desc or nil,
+      }
+    ]])
+  end
+  local want = {
+    name = "design.md",
+    readonly = true,
+    q = "duet: close the document, in the document window",
+  }
+
+  eq(show(bridge, { title = "Design", path = "docs/design.md" }), { "shown", false })
+  e.normal_mode(child)
+  e.type(child, "<C-w>h")
+  eq(design(), want)
+  e.type(child, ":q<CR>")
+  eq(#windows(), 2)
+  -- The buffer duet loaded goes with the window, as with q: not left loaded, read-only.
+  eq(
+    child.lua_get([[#vim.tbl_filter(function(b)
+      return vim.endswith(vim.api.nvim_buf_get_name(b), "/docs/design.md")
+    end, vim.api.nvim_list_bufs())]]),
+    0
+  )
+
+  eq(show(bridge, { title = "Design", path = "docs/design.md" }), { "shown", false })
+  -- `:q` left the focus in the code window, and the document opens right of it.
+  eq(vim.fn.fnamemodify(e.where(child).name, ":t"), "main.lua")
+  e.type(child, "<C-w>l")
+  eq(design(), want)
+  -- And q closes it, as the first time.
+  e.type(child, "q")
+  eq(#windows(), 2)
+end
+
 -- Criteria 7 and 8
 T[":Duet shown <title> reopens the document focused, q closes it"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
