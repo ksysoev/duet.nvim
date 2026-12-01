@@ -45,12 +45,13 @@ local function attempt(candidate, abs, jump)
     for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
       wins_before[w] = true
     end
-    local made
-    win, made = make_split(candidate)
-    if not win then
+    local split, made = make_split(candidate)
+    if not split then
+      ---@cast made string -- make_split() gives why when it gives no window
       undo.split_failed, undo.last_buf, undo.wins_before = true, last_buf, wins_before
       return nil, "failed", made, undo
     end
+    win = split
     -- A failed `:edit` may have named it, and a failed enter may not show it. An
     -- autocommand may have put another buffer in the split: its own empty one goes too.
     undo.split, undo.made = win, { vim.api.nvim_win_get_buf(win), made }
@@ -144,6 +145,7 @@ local function open_in_window(abs, jump, from)
     return s
   end
   if plan.hides(snap) then
+    ---@cast from -? -- the snapshot has a terminal window only for `from`
     -- Shown in a split too: Session:show() would not bring the float back after a failure,
     -- and the split the file may open in goes on the other side of the terminal's split.
     if from:window() ~= snap.from_win then

@@ -115,6 +115,7 @@ local function restart_exited(self)
   end
   local new, err = self:restart()
   if not new then
+    ---@cast err string
     require("duet.util").notify(err, vim.log.levels.ERROR)
     return
   end

@@ -112,6 +112,7 @@ local dir_cases = {
 
 for _, case in ipairs(dir_cases) do
   T["dir_of"][case.name] = function()
+    ---@diagnostic disable-next-line: param-type-mismatch -- each case's args, unpacked
     eq(require("duet.watch").dir_of(unpack(case.args)), case.want)
   end
 end

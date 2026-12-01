@@ -56,7 +56,7 @@ end
 ---@return table session, table info
 local function open()
   e.open_claude(child)
-  local session = e.session(child)
+  local session = assert(e.session(child))
   return session, e.wait_for_info(child)
 end
 

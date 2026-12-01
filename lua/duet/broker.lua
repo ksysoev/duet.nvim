@@ -67,8 +67,8 @@ local WATCH_INTERVAL_MS = 1000
 ---@field state duet.broker.State
 ---@field result? string
 ---@field cancel_reason? string      -- why it was cancelled, or "timeout"
----@field private cancel_fns fun(reason: string)[]
----@field private timeout? duet.Poll
+---@field package cancel_fns fun(reason: string)[]
+---@field package timeout? duet.Poll
 local Request = {}
 Request.__index = Request
 
@@ -189,8 +189,8 @@ end
 ---@param fn fun(reason: string)
 function Request:on_cancel(fn)
   vim.validate("fn", fn, "function")
-  if self.cancel_reason then
-    local reason = self.cancel_reason
+  local reason = self.cancel_reason
+  if reason then
     vim.schedule(function()
       call_cancel_fn(self, fn, reason)
     end)

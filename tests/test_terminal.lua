@@ -3891,6 +3891,7 @@ T["shares()"] = MiniTest.new_set()
 for _, case in ipairs(shares_cases) do
   T["shares()"][case.name] = function()
     h.reset_modules()
+    ---@diagnostic disable-next-line: param-type-mismatch -- each case's args, unpacked
     eq(require("duet.terminal.size").shares(unpack(case.args)), case.expected)
   end
 end

@@ -231,6 +231,7 @@ T["validation error"]["%s"] = function(_, opts, pattern)
   config().setup({ agent = "previous" })
   local ok, err = config().setup(opts)
   eq(ok, nil)
+  ---@cast err string
   eq(err:match(pattern) ~= nil, true)
   -- The previous config is kept.
   eq(config().get().agent, "previous")
@@ -293,6 +294,7 @@ for _, case in ipairs(schema_cases) do
     local ok, err, unknown = config().validate(case.opts, test_schema)
     if case.err then
       eq(ok, false)
+      ---@cast err string
       eq(vim.startswith(err, case.err .. ":"), true)
     else
       eq({ ok, err, unknown }, { true, nil, case.unknown })

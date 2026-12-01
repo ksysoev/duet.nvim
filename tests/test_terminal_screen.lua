@@ -118,6 +118,7 @@ T["snapshot()"]["takes the height once and the screen's lines at it"] = function
     local session = { buf = buf, rows = 3 }
     local calls = 0
     local rows = screen.rows
+    ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
     screen.rows = function(s)
       calls = calls + 1
       return rows(s)
@@ -131,6 +132,7 @@ end
 
 T["snapshot()"]["uses the fallback with no height"] = function()
   local got = with_buffer(screen_buffer(10, 3, {}), function(buf)
+    ---@diagnostic disable-next-line: missing-fields -- a session with only the buffer, as snapshot() reads
     return require("duet.terminal.screen").snapshot({ buf = buf })
   end)
   eq(got, { lines = old_lines(1, 10), rows = 0 })

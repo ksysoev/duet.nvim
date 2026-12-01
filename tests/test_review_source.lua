@@ -901,6 +901,7 @@ T["async"]["callbacks run on a later turn, never inside the call"] = function()
     end
   end
   eq(s.resolve({ cwd = root }, record("resolve")), nil)
+  ---@diagnostic disable-next-line: assign-type-mismatch -- a bad spec, on purpose
   s.resolve({ files = "bad" }, record("invalid"))
   eq(calls, {})
   h.wait(function()

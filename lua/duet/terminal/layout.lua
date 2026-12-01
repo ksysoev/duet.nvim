@@ -503,6 +503,7 @@ local function open_window(buf, title)
   -- A split opened again for the terminal starts from the size the user last gave one.
   vim.w[win].duet_hand = vim.b[buf].duet_hand
   if axis then
+    ---@cast before -? -- set with `axis`
     -- Its final size first (a hand size), then the room it took is shared: after the options,
     -- so the terminal fixes its size and the sharing does not take from it.
     fit_split(win, opts, editor)
@@ -703,6 +704,7 @@ local function on_win_resized()
     local buf = axis and vim.api.nvim_win_get_buf(win)
     -- A live session's terminal only, as relayout() sizes: not the buffer of a session duet
     -- let go of that survived it (e.g. a stop that failed to wipe it).
+    ---@cast buf integer -- read only with `axis`, which sets it
     if axis and not is_float(win) and terminal.session_of(buf) then
       local now = get_size(win, axis)
       local kind = M.resize_kind(vim.tbl_extend("force", event, { recorded = vim.w[win].duet_size, size = now }))
@@ -821,6 +823,7 @@ function M.take_screen(win, hide)
   local cfg, editor = config(), editor_size()
   fit_split(win, cfg, editor)
   if before then
+    ---@cast axis -? -- set with `before`
     share_room(axis, before)
     -- Should Neovim have taken cells from the split after all, it gets its size back.
     fit_split(win, cfg, editor)

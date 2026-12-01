@@ -2,6 +2,7 @@
 #   mise run fmt     -- format with StyLua
 #   mise run test    -- unit and integration tests
 #   mise run test:e2e -- acceptance tests (tests/e2e/)
+#   mise run typecheck -- type check the LuaLS annotations (lua-language-server)
 #   mise run check   -- lint + test + test:e2e (pre-PR gate)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
 # (Don't use $NVIM for this: inside a Neovim terminal it holds the parent's socket path.)
@@ -9,6 +10,7 @@
 [tools]
 stylua = "2.6.0"
 "aqua:Kampfkarren/selene" = "0.32.0"
+lua-language-server = "3.19.2"
 
 [tasks.deps]
 description = "Clone test dependencies (mini.nvim) into .tests/"
@@ -24,9 +26,21 @@ description = "Run the acceptance tests (tests/e2e/) headless"
 depends = ["deps"]
 run = "sh tests/run.sh 'e2e/**/test_*.lua'"
 
+[tasks.typecheck]
+description = "Type check with lua-language-server at Warning level (.luarc.json)"
+# .luarc.json loads the Neovim runtime from $VIMRUNTIME, so take it from the nvim the tests
+# use, and mini.test from .tests/ (deps). Its logs go to .luals/, outside the .tests/ that CI caches.
+depends = ["deps"]
+run = """
+VIMRUNTIME=$(${DUET_NVIM_BIN:-nvim} --clean --headless +'lua io.stdout:write(vim.env.VIMRUNTIME)' +qa) || exit 1
+[ -n "$VIMRUNTIME" ] || { echo "typecheck: could not read VIMRUNTIME from nvim" >&2; exit 1; }
+export VIMRUNTIME
+lua-language-server --check=. --checklevel=Warning --check_format=pretty --logpath=.luals
+"""
+
 [tasks.lint]
-description = "Check formatting (StyLua) and lint (selene)"
-run = ["stylua --check .", "selene ."]
+description = "Check formatting (StyLua), lint (selene) and types (lua-language-server)"
+run = ["stylua --check .", "selene .", { task = "typecheck" }]
 
 [tasks.fmt]
 description = "Format all Lua with StyLua"

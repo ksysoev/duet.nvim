@@ -36,7 +36,7 @@ local SPEC = { cwd = "/w", session_id = "s1", run_dir = "/run/duet/s1" }
 T["get()"] = MiniTest.new_set()
 
 T["get()"]["returns the default agent"] = function()
-  local agent = agents().get()
+  local agent = assert(agents().get())
   eq(agent.name, "claude")
   eq(agent.cmd, { "claude" })
   eq(agent.capabilities, { mcp = true, plan_hook = true, system_prompt = true })
@@ -55,10 +55,10 @@ T["get()"]["reports an unknown agent"] = function()
 end
 
 T["get()"]["returns independent instances"] = function()
-  local a = agents().get("claude")
+  local a = assert(agents().get("claude"))
   a.cmd[1] = "changed"
   a.capabilities.mcp = false
-  local b = agents().get("claude")
+  local b = assert(agents().get("claude"))
   eq(b.cmd, { "claude" })
   eq(b.capabilities.mcp, true)
   eq(require("duet.agents.claude").cmd, { "claude" })
@@ -260,6 +260,7 @@ end
 for _, case in ipairs(bad_adapters) do
   T["register()"]["rejects " .. case.name] = function()
     MiniTest.expect.error(function()
+      ---@diagnostic disable-next-line: param-type-mismatch -- bad adapters, on purpose
       agents().register(case.adapter)
     end)
   end

@@ -118,7 +118,7 @@ pair["ask about a selection, follow the reply's link, see the agent's rewrite, h
   -- :Duet from the code window hides the terminal; the agent keeps running.
   eq(e.where(child).win, code)
   e.cmd(child, "Duet")
-  local session = e.session(child)
+  local session = assert(e.session(child))
   eq({ session.visible, terminal_shown(child) }, { false, false })
   eq(e.job_running(child, session.job), true)
   eq(e.notes(child), {})
@@ -156,7 +156,7 @@ background["a send with no agent starts it, the user keeps editing, :Duet shows 
   e.type(child, "2GVj:")
   e.type(child, "Duet send Refactor {selection}<CR>")
   -- At once: the agent is starting, its terminal shown, and the user is still in the code.
-  local session = e.session(child)
+  local session = assert(e.session(child))
   eq(session ~= nil, true)
   eq({ session.visible, terminal_shown(child) }, { true, true })
   local at = e.where(child)
@@ -180,7 +180,7 @@ background["a send with no agent starts it, the user keeps editing, :Duet shows 
   e.cmd(child, "Duet")
   eq(e.session(child).visible, false)
   e.cmd(child, "Duet")
-  local again = e.session(child)
+  local again = assert(e.session(child))
   eq({ again.id, again.visible }, { session.id, true })
   e.wait_for_terminal(child, "❯ Refactor")
   e.wait_for_terminal(child, "⏺ echo: Refactor")
@@ -195,7 +195,7 @@ T["crash and recover"] = crash
 crash["the agent exits with an error, the terminal stays, i restarts it, a send reaches it"] = function()
   local child = crash_child
   open(child)
-  local old = e.session(child)
+  local old = assert(e.session(child))
   local old_pid = e.wait_for_info(child).pid
   e.cmd(child, "Duet send hi")
   eq(e.wait_for_prompts(child, 1), { "hi" })
@@ -203,7 +203,7 @@ crash["the agent exits with an error, the terminal stays, i restarts it, a send 
   -- The agent crashes mid-session: its terminal stays with its last output, and the error.
   e.cmd(child, "Duet send /exit 3")
   e.wait_for_agent_exit(child)
-  local exited = e.session(child)
+  local exited = assert(e.session(child))
   eq({ exited.id, exited.exit_code, exited.visible, exited.window }, { old.id, 3, true, old.window })
   e.wait_for_mode(child, "nt")
   e.wait_for_terminal(child, "⏺ echo: hi")
@@ -222,7 +222,7 @@ crash["the agent exits with an error, the terminal stays, i restarts it, a send 
   -- i restarts it in the same window: a new process.
   e.type(child, "i")
   e.wait_for_event(child, "ready", 2)
-  local new = e.session(child)
+  local new = assert(e.session(child))
   eq(new.id ~= old.id, true)
   eq({ new.window, new.visible, new.job ~= nil }, { old.window, true, true })
   local new_pid = e.wait_for_info(child).pid
@@ -262,7 +262,7 @@ projects["each tab's send reaches its own agent, and its links resolve in its ow
   e.cmd(child, "tcd " .. vim.fn.fnameescape(one))
   e.cmd(child, "edit a.lua")
   open(child, 1)
-  local first = e.session(child)
+  local first = assert(e.session(child))
   eq(first.root, one)
   eq(e.wait_for_info(child).cwd, one)
   back_to_code(child)
@@ -272,7 +272,7 @@ projects["each tab's send reaches its own agent, and its links resolve in its ow
   e.cmd(child, "tcd " .. vim.fn.fnameescape(two))
   e.cmd(child, "edit a.lua")
   open(child, 2)
-  local second = e.session(child)
+  local second = assert(e.session(child))
   eq(second.root, two)
   eq(second.id ~= first.id, true)
   eq(e.wait_for_info(child).cwd, two)

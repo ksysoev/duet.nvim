@@ -81,12 +81,12 @@ end
 ---@field address string
 ---@field timeout_ms integer         -- the deadline of each call
 ---@field private is_closed boolean
----@field private owner_closed boolean  -- close() was called: no more calls, no on_close
----@field private timer? uv.uv_timer_t
----@field private close_fns fun()[]
----@field private waiting integer    -- calls waiting for their answer (nested ones count too)
----@field private queue fun()[]      -- work of when_idle() waiting for the calls to end
----@field private drain_scheduled boolean
+---@field package owner_closed boolean  -- close() was called: no more calls, no on_close
+---@field package timer? uv.uv_timer_t
+---@field package close_fns fun()[]
+---@field package waiting integer    -- calls waiting for their answer (nested ones count too)
+---@field package queue fun()[]      -- work of when_idle() waiting for the calls to end
+---@field package drain_scheduled boolean
 ---@field private unresponsive boolean  -- a call timed out, and the editor has not answered since
 ---@field private pinging boolean    -- a ping is out, its answer not in yet
 local Client = {}
@@ -295,7 +295,7 @@ function M.connect(address, opts)
       or ("unexpected answer: %s"):format(vim.inspect(remote_chan))
     return nil, ("rpc: cannot read the channel id from %s: %s"):format(address, why)
   end
-  return setmetatable({
+  local client = setmetatable({
     chan = chan,
     remote_chan = remote_chan,
     address = address,
@@ -309,6 +309,7 @@ function M.connect(address, opts)
     unresponsive = false,
     pinging = false,
   }, Client)
+  return client
 end
 
 ---Whether the channel is closed, e.g. because the parent exited. Once true, it stays true.

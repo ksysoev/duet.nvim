@@ -267,13 +267,14 @@ end
 ---built-in action (as with `:normal!`) instead of saying so
 function M.follow(opts)
   local link, err = M.at_cursor()
+  local ok = link ~= nil ---@type boolean|nil
   if link then
-    link, err = M.open(link)
+    ok, err = M.open(link)
   elseif err == NO_LINK and opts and opts.fallback then
     vim.cmd.normal({ args = { vim.v.count1 .. vim.keycode(opts.fallback) }, bang = true })
     return
   end
-  if not link then
+  if not ok then
     require("duet.util").notify(err or "links: nothing to open", vim.log.levels.WARN)
   end
 end

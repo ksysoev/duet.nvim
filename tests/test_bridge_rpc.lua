@@ -79,6 +79,7 @@ T["connect() without an address, or to a dead socket, fails and says why"] = fun
   local dead = child.home .. "/no.sock"
   local got, err = rpc.connect(dead)
   eq(got, nil)
+  ---@cast err string
   eq(vim.startswith(err, "rpc: cannot connect to " .. dead .. ": "), true)
 end
 
@@ -119,6 +120,7 @@ T["call() of a function that throws fails with its error; the client stays open"
   local res, err, kind = c:call("submit", 1, "x")
   eq(res, nil)
   eq(kind, "error")
+  ---@cast err string
   eq(vim.startswith(err, "rpc: submit: "), true)
   eq(err:find("session_id", 1, true) ~= nil, true)
   eq(c:closed(), false)
@@ -235,6 +237,7 @@ T["responding() pings again when no ping is out: it turns true once the editor a
     eq({ c:call("list_prompts") }, { nil, "rpc: list_prompts: the editor is not responding", "timeout" })
     -- As if the ping sent on the timeout never went out: its answer is not waited for.
     package.loaded["__duet_bridge_rpc"].late = {}
+    ---@diagnostic disable-next-line: invisible -- the case sets the client's ping state
     c.pinging = false
   end)
   eq(
@@ -297,6 +300,7 @@ T["a value the editor cannot send back fails the call at once, not at the deadli
   local start = vim.uv.hrtime()
   local res, err, kind = c:call("fn")
   eq({ res, kind }, { nil, "error" })
+  ---@cast err string
   eq(vim.startswith(err, "rpc: fn: cannot answer: "), true)
   eq((vim.uv.hrtime() - start) / 1e6 < 5000, true)
 end

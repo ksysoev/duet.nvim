@@ -408,10 +408,17 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
   at load time. `$DUET_LOG_LEVEL` overrides `log_level`.
-- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua and selene and defines the tasks. Run
-  `mise trust && mise install` once.
+- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene and lua-language-server and defines
+  the tasks. Run `mise trust && mise install` once.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
+- **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) at
+  Warning level, with `.luarc.json`, and fails on any warning; `mise run lint` runs it, so `check` and CI's lint job
+  do too. The Neovim runtime it checks against comes from `nvim` on `PATH`, or `$DUET_NVIM_BIN`, and the warnings
+  depend on its annotations (CI pins Neovim v0.12.6 for it). Libraries (the Neovim runtime, mini.test) come in
+  through `.luarc.json`. Fix a warning (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
+  rather than suppress it; a genuine false positive is suppressed at the line only, with its reason:
+  `---@diagnostic disable-next-line: <code> -- <reason>`. Never file-wide, never in `.luarc.json`.
 
 ## Testing
 
@@ -421,9 +428,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - **Acceptance tests**, `tests/e2e/**/test_*.lua`, run by `mise run test:e2e`: a feature walked the way a user does
     it, from `:Duet` through the agent's terminal and back (see "Acceptance tests" below).
 
-  `mise run check` runs lint and both suites. The tasks use `nvim` on `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`,
-  which holds the parent socket inside a Neovim terminal. CI runs both suites, as the "Test" and "E2E" jobs, on Neovim
-  stable, nightly and the minimum supported 0.11 on Linux and macOS.
+  `mise run check` runs lint (with the type check) and both suites. The tasks use `nvim` on `PATH`, or
+  `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
+  the "Test" and "E2E" jobs, on Neovim stable, nightly and the minimum supported 0.11 on Linux and macOS.
 - **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
   instead of defining their own:
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
