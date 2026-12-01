@@ -260,8 +260,14 @@ terminal ~
 
         When the split opens, it takes its room from all the windows beside
         it, which keep their proportions: a document of |duet-tools-show| next to
-        the code is not squeezed to a column. Windows that fix their size
-        ('winfixwidth', 'winfixheight' for `"bottom"`) keep it.
+        the code is not squeezed to a column. So it does when it takes the
+        place of another agent's split (|:Duet-open| for another project
+        in the same tab). Windows that fix their size ('winfixwidth',
+        'winfixheight' for `"bottom"`) keep it. A column of rows (windows
+        split both ways) beside the split gets its share when it is the
+        last or the one before the last of the windows sharing the room;
+        otherwise Neovim's default stays: the room comes from the window
+        next to the split.
                                           *duet-config-terminal-close_on_exit*
     close_on_exit ~
         `string` (default: `"success"`)
@@ -824,7 +830,11 @@ require("duet.context").editor([{opts}])           *duet.context.editor()*
     the way to the terminal does not hide it), else the previous window,
     else the first one in the tab that shows code. Files opened from the
     agent (|duet-links|, `open_file`) go to the same window first, unless
-    it can't take the file (see |duet-links|).
+    it can't take the file (see |duet-links|). The current window counts
+    when it floats too: it is the one you are looking at. A file is never
+    opened in a float (it may be a preview), so with a file in a floating
+    window current, the context reads the float and a file opened from
+    the agent goes to the window under it.
 
 require("duet.context").last_selection({buf})
                                             *duet.context.last_selection()*
@@ -1600,10 +1610,11 @@ its buffer ('autowriteall' can't write it, or an autocommand aborts the
 edit), it is tried again without that window: in the next such window, and so
 on for each one that fails, then in a start screen or a split as below. The
 error is reported only when the last try fails too. An interrupt (CTRL-C, or
-Abort at the swap file's |ATTENTION| prompt) or Quit at that prompt is
-reported at once. A window where the file did not open is left as it was,
-with its '' mark and |alternate-file|, and no buffer is left for the file.
-Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
+Abort at the swap file's |ATTENTION| prompt), Quit at that prompt, or an
+autocommand that closes the window during |:edit| is reported at once. A
+window where the file did not open, unless an autocommand closed it, is left
+as it was, with its '' mark and |alternate-file|, and no buffer is left for
+the file. Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
 Quit or Abort at the swap file's prompt, or an autocommand that aborts the
 edit once it leaves the buffer (e.g. in |BufWinLeave|), it has the jump, as
 without duet. A window that showed an empty buffer, which |:edit| reuses for
@@ -1612,8 +1623,12 @@ is closed, and the windows get back the sizes they had: a terminal split keeps
 its width or height, not taken for a size set by hand. When an autocommand
 opened or closed another window meanwhile, only the terminal splits get their
 width or height back, and the other windows are left as they are.
-(|duet-context|'s `{file}` still refers to a skipped window.) A floating
-terminal is hidden first, so the file isn't behind it. With no such window,
+(|duet-context|'s `{file}` still refers to a skipped window, and to a
+floating one: see |duet.context.editor()|.) A floating terminal is hidden
+first, so the file isn't behind it. The window is then chosen as from the
+terminal: the window Neovim enters when the float closes (its previous
+window, or the tab's first one when that is gone) is not taken first, and
+does not become the last code window. With no such window,
 the file replaces a start screen, as |:edit| would: a window whose filetype is
 in |duet-config-links-replace_filetypes| (the snacks, alpha, dashboard-nvim,
 mini.starter and startify dashboards by default), unless the buffer is
@@ -1842,8 +1857,14 @@ watched from when it appears. Buffers that are not files (terminals,
 <
 Neovim 0.13 and later watch the files of 'autoread' buffers themselves
 (see `:help 'autoread'` there). duet then leaves the watching to Neovim and
-only turns 'autoread' on while a session runs (|duet-config-watch-autoread|);
-what is described above about checks waiting while you type does not apply.
+turns 'autoread' on while a session runs (|duet-config-watch-autoread|).
+Neovim checks a changed file at once, whatever the mode, so a buffer with
+unsaved changes would ask (|W12|) while you type and take the next key as
+the answer. So while you type (as above), or the command line, its window
+or a prompt is open, duet turns 'autoread' off locally for the buffers with
+unsaved changes, which Neovim then does not check. When that ends, duet
+puts the local value back and checks them: the question comes then.
+Buffers without unsaved changes still reload at once.
 
 On Linux each directory uses one inotify watch. If the system limit
 (`fs.inotify.max_user_watches`) is reached, duet logs it once and the
@@ -2040,10 +2061,13 @@ cancels its pending requests ("bridge gone"). When the editor goes away
 (checked every 200 ms), each call in flight gets the error result "duet: the
 editor is gone", and the bridge exits 1. When the editor does not answer a
 call of the bridge in time (`DUET_RPC_TIMEOUT_MS`), e.g. it is stopped or
-stuck in a long blocking command, the tool call gets the error result "duet:
-the editor is not responding" instead of hanging; a pending request whose
-poll timed out is withdrawn once the editor answers again. The bridge goes on
-serving later calls.
+stuck in a long blocking command, a new tool call gets the error result "duet:
+the editor is not responding" instead of hanging. A call that waits for its
+request (e.g. a review) is kept while the editor does not answer and polled
+again once it does, so a prompt or a long command in the editor does not end
+it; it ends when the editor goes away, the agent cancels it, or the tool's
+own timeout passes (counted in the editor, so not while it is stopped or
+blocked). The bridge goes on serving later calls.
 
 ==============================================================================
 15. REVIEW                                                       *duet-review*
@@ -2212,10 +2236,14 @@ panel (in a file: the file's first, then by line), opening another file when
 needed, and wrap around. `@` lists them all with |vim.ui.select()|.
 
 The annotations of a review are saved under
-`stdpath("state")/duet/reviews/`, one file per project and diff (the refs as
-given and the flags), soon after each change and when the review closes, so
-opening the same review again shows them. |:Duet-diff| and |:Duet-review|
-of the same diff share them.
+`stdpath("state")/duet/reviews/`, one file per project and diff (the refs and
+the flags), soon after each change and when the review closes, so opening the
+same review again shows them. |:Duet-diff| and |:Duet-review| of the same diff
+share them. A review of `main...HEAD` or `main` is saved by the refs as given,
+so it keeps its annotations as the branch moves on. A range between two
+commits (`A B` or `A..B`) is saved by the commits its refs name when it opens
+(or when `R` resolves them again): a review of `HEAD~1 HEAD` after another
+commit is a new review, without the annotations left on the commit before.
 
 Sending a review ~
                                                          *duet-review-session*

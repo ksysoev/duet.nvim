@@ -316,6 +316,39 @@ main["on main and clean, :Duet review shows the last commit"] = function()
   eq(panel()[1], "HEAD~1..HEAD (1 commit)")
 end
 
+-- Issue #208: the last commit's review is keyed by its commits, not by `HEAD~1 HEAD`.
+main["on main, a review of the last commit does not show the annotations left on the commit before"] = function()
+  open("", "mod.lua")
+  annotate(2, "left over")
+  eq(annotations(), { { "mod.lua", "+", 2, "left over" } })
+  e.cmd(child, "tabclose")
+  eq(where(), nil)
+  e.write_file(child, "mod.lua", { "a", "B", "C", "d", "e", "f", "g" })
+  commit(child, "next")
+  e.cmd(child, "Duet review")
+  wait_review()
+  eq(where()[1], "mod.lua")
+  eq(annotations(), {})
+  e.cmd(child, "tabclose")
+  -- Back on the commit annotated, its review shows them again.
+  open("HEAD~2 HEAD~1", "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "left over" } })
+end
+
+main["a review of main...HEAD keeps its annotations after another commit on the branch"] = function()
+  git(child, "checkout", "-q", "-b", "feature")
+  e.write_file(child, "work.lua", { "x", "Y", "z" })
+  commit(child, "feature")
+  open("main...HEAD", "work.lua")
+  annotate(2, "kept")
+  e.cmd(child, "tabclose")
+  eq(where(), nil)
+  e.write_file(child, "mod.lua", { "a", "B", "C", "d", "e", "f", "g" })
+  commit(child, "more")
+  open("main...HEAD", "work.lua")
+  eq(annotations(), { { "work.lua", "+", 2, "kept" } })
+end
+
 main["on a feature branch with uncommitted changes, :Duet review asks for the scope"] = function()
   git(child, "checkout", "-q", "-b", "feature")
   e.write_file(child, "work.lua", { "x", "Y", "z" })

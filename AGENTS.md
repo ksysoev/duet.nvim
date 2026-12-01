@@ -99,7 +99,8 @@ lua/duet/
   open/facts.lua           -- that snapshot, the target file and file ids, read from the editor
   open/txn.lua             -- state captured once per open, one rollback after a failed attempt
                            --   (the tab's recorded code windows included)
-  open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept)
+  open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept,
+                           --   closed)
   watch.lua                -- auto checktime
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, run dir files, argv redaction,
@@ -223,7 +224,10 @@ lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_
 `session:is_running()` is `starting` or `running`. Other code asks these (the job id is still read as a channel
 handle). `lifecycle.decide(request, state, visible)` (pure) says what `open`, `toggle`, `ensure` and `send` do in each
 state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the old session in the same step that
-registers the new one, so a lookup by agent and project never finds both.
+registers the new one, so a lookup by agent and project never finds both. Every wipe of a terminal polls libuv
+twice first (fast events only, no wait), so the writes the agent takes in complete: wiped with a write pending, the
+terminal makes Neovim spin forever inside a nested event loop such as `vim.wait()` (#195). A write to an agent that
+does not read stays pending (see `settle_writes()`).
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
 handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
@@ -266,16 +270,18 @@ gives a client or `nil, err`; `client:call(fn, ...)` runs `require("duet.broker"
 `rpcnotify` back (connect learns its channel id the same way, through `nvim_set_client_info`), waited for with
 `vim.wait()`; the parent skips a call past its deadline (an hrtime: bridge and editor on one machine), does not answer
 one that ends past it (and cancels a `submit`'s request), and a late answer is dropped (a `submit`'s withdraws its
-request). After a timeout the client pings the editor; until it answers (`client:responding()`), a call waits
-200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
+request). After a timeout the client pings the editor; until it answers (`client:responding()`, which pings again
+when no ping is out), a call waits 200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
 so work that must keep its order or not nest goes through `client:when_idle(fn)`; `client:notify(fn, ...)` does
 not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
 `client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the
 session id it submits with), else it writes why to stderr and exits 1. It reads stdin and writes stdout through luv
 pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
-flight on its own (25 ms, doubling to 200 ms), each line and poll through `when_idle`. A call the editor does not
-answer in time (`$DUET_RPC_TIMEOUT_MS`, default 5000) gets the `isError` result `"duet: the editor is not
-responding"` (a timed-out poll, and the agent's cancel, withdraw the request with `notify`); a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
+flight on its own (25 ms, doubling to 200 ms), each line and poll through `when_idle`. A call whose submit (or a list, or a prompt) the editor
+does not answer in time (`$DUET_RPC_TIMEOUT_MS`, default 5000) gets the `isError` result `"duet: the editor is not
+responding"`; a poll that times out keeps its request, and the call is polled again once `client:responding()` (no
+poll is sent before), so a blocked editor (a prompt, a `:!` command) does not end a waiting call. The agent's cancel
+withdraws the request with `notify`; a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
 exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
 result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
 `$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).
@@ -402,7 +408,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
     clicks text in the terminal of the child's `_G.s` session.
   - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
-    `h.timeout(ms)` for other waits that should scale.
+    `h.timeout(ms)` for other waits that should scale. `h.settle(ms)` lets scaled time pass, for a check that
+    nothing happens (a key that must not act, a write that must not come), never to wait for something.
 - Use **table-driven tests** for pure logic (parsers, formatters, protocol, launch plans, `cursor_location`). Name each
   case.
 - Git-dependent tests create temporary repos with fixtures. Never touch the developer's real repo.
@@ -524,7 +531,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,
     for a case about that race (`test_terminal_stop.lua`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
-  sets 3). `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
+  sets 3), and a check that nothing happens lets time pass with `h.settle(ms)`, after a wait for what shows the
+  trigger was handled where there is one. `tests/test_waits.lua` fails on a `vim.wait()` with no condition or a
+  literal timeout and on a `uv.sleep()` anywhere in `tests/`; a line that must keep one (a hung editor a case
+  simulates, the fake agent's own process) ends with `-- wait-ok: <why>`. `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
 - **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,
   `record.bin`, `fails.txt` and `state.txt` in `$DUET_E2E_ARTIFACTS/<case>/` (default `.tests/e2e-artifacts/`). CI
   uploads them as the `e2e-artifacts-<os>-<nvim>` artifact. Of a child that crashed (or is blocked at a prompt), only

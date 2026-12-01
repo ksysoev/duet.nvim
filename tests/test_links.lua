@@ -634,8 +634,10 @@ T["terminal"]["a split for the file keeps the terminal's size"] = function()
   agent("printf 'a.lua:1\\n'")
   child.lua("cursor_on('a.lua')")
   local before = child.lua_get("vim.api.nvim_win_get_width(s:window())")
+  child.lua([[_G.resized = false
+    vim.api.nvim_create_autocmd("WinResized", { once = true, callback = function() _G.resized = true end })]])
   child.type_keys("gf")
-  child.lua("vim.wait(50)") -- let WinResized run
+  eq(child.lua_get("wait(function() return _G.resized end)"), true) -- WinResized ran
   eq(rel(child.lua_get("where().name")), "a.lua")
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 3)
   eq(child.lua_get("vim.api.nvim_win_get_width(s:window())"), before)
@@ -1500,13 +1502,13 @@ T["terminal"]["highlights links while output keeps coming"] = function()
     return child.lua_get([[table.concat(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), "\\n")
       :find("tick100", 1, true) ~= nil]])
   end
-  local seen = vim.wait(1500, underlined, 20)
+  local seen = vim.wait(h.timeout(1500), underlined, 20)
   eq({ seen, done() }, { true, false })
 end
 
 T["terminal"]["does not highlight by default"] = function()
   agent("printf 'see a.lua:1\\n'")
-  child.lua("cursor_on('a.lua'); vim.wait(150)")
+  child.lua("cursor_on('a.lua'); h.settle(150)")
   local count = child.lua_get([[#vim.api.nvim_buf_get_extmarks(s.buf,
     vim.api.nvim_create_namespace("duet.links"), 0, -1, {})]])
   eq(count, 0)
@@ -1768,7 +1770,8 @@ local function require_osc8()
   if not seen then
     MiniTest.skip("TermRequest does not report OSC 8 on Neovim " .. tostring(child.lua_get("vim.version()")))
   end
-  child.lua("vim.wait(100)") -- let the spans settle
+  -- Let the spans settle: their text is taken on a 30 ms timer, with no state to watch.
+  child.lua("h.settle(100)")
 end
 
 ---printf commands that print an OSC 8 hyperlink to `target` with `text`, between
@@ -1865,9 +1868,17 @@ T["terminal"]["keeps at most 500 OSC 8 hyperlinks"] = function()
   child.lua("cursor_on('L')")
   require_osc8()
   local count = child.lua_get([[(function()
-    wait(function() return vim.api.nvim_buf_line_count(s.buf) >= 600 end)
-    vim.wait(300)
-    return #vim.api.nvim_buf_get_extmarks(s.buf, vim.api.nvim_create_namespace("duet.links.osc8"), 0, -1, {})
+    local ns = vim.api.nvim_create_namespace("duet.links.osc8")
+    local function spans()
+      return #vim.api.nvim_buf_get_extmarks(s.buf, ns, 0, -1, {})
+    end
+    -- All 600 lines are out and the cap is reached; then the links still coming in
+    -- must not take the count past it.
+    assert(wait(function()
+      return vim.api.nvim_buf_line_count(s.buf) >= 600 and spans() >= 500
+    end), "fewer than 500 spans")
+    h.settle(300)
+    return spans()
   end)()]])
   eq(count, 500)
 end
@@ -2385,7 +2396,7 @@ T["mouse"]["a double Ctrl+click on a link opens it once, until the next key"]["%
   end
   click("a.lua", nil, 0, table.concat(rest, " "))
   opened()
-  vim.uv.sleep(100)
+  h.settle(100)
   eq(child.lua_get("{ vim.api.nvim_get_current_win(), vim.v.errmsg }"), { code, "" })
   eq(rel(child.lua_get("where().name")), "a.lua")
   eq(child.lua_get("_G.opens"), 1)
@@ -2399,7 +2410,7 @@ T["mouse"]["a double Ctrl+click on text without a link does nothing"] = function
   agent(TRACK .. "printf 'nothing here\\n'")
   terminal_mode()
   click("nothing", nil, 2, "<C-LeftRelease> <C-LeftMouse> <C-LeftRelease>")
-  vim.uv.sleep(100)
+  h.settle(100)
   eq(reports(), {})
   eq(child.lua_get("{ vim.api.nvim_get_mode().mode, vim.v.errmsg }"), { "t", "" })
 end
@@ -2436,7 +2447,7 @@ T["mouse"]["a double click mapped in terminal.keys keeps its own release"] = fun
   agent(TRACK .. "printf 'nothing here\\n'", { terminal = { keys = { ["<2-C-LeftMouse>"] = "open_link_mouse" } } })
   terminal_mode()
   click("nothing", nil, 2, "<C-LeftRelease> <C-LeftMouse> <C-LeftRelease>")
-  vim.uv.sleep(100)
+  h.settle(100)
   eq(reports(), {})
   eq(child.lua_get("{ vim.fn.maparg('<2-C-LeftRelease>', 't'), vim.fn.maparg('<C-LeftRelease>', 't') }"), { "", "" })
   eq(child.lua_get("vim.api.nvim_get_mode().mode"), "t")
@@ -2448,7 +2459,7 @@ T["mouse"]["a Ctrl+click after a double Ctrl+click opens a link again"] = functi
   click("a.lua", nil, 0, "<C-LeftRelease> <C-LeftMouse> <C-LeftRelease>")
   opened()
   child.o.mousetime = 1 -- the next click is a new one
-  vim.uv.sleep(20)
+  h.settle(20) -- longer than 'mousetime'
   terminal_mode()
   click("b.lua")
   eq(child.lua_get("wait(function() return vim.api.nvim_buf_get_name(0):find('b.lua', 1, true) ~= nil end)"), true)
@@ -2512,7 +2523,7 @@ T["mouse"]["a double Ctrl+click after a plain click acts once"] = function()
   record_presses()
   click("a.lua", "<LeftMouse>", 0, "<LeftRelease> <C-LeftMouse> <C-LeftRelease> <C-LeftMouse> <C-LeftRelease>")
   eq(child.lua_get("wait(function() return #_G.notes > 0 end)"), true)
-  vim.uv.sleep(100)
+  h.settle(100)
   eq(child.lua_get("_G.presses"), { "<LeftMouse>", "<C-2-LeftMouse>", "<C-3-LeftMouse>" })
   eq(child.lua_get("#_G.notes"), 1)
   eq(child.lua_get("{ vim.api.nvim_get_mode().mode, vim.v.errmsg }"), { "t", "" })
@@ -2532,13 +2543,13 @@ T["mouse"]["a triple Ctrl+click on text without a link keeps its next presses"] 
       return at_mouse(...)
     end]])
   click("nothing", nil, 2, "<C-LeftRelease> <C-LeftMouse> <C-LeftDrag> <C-LeftRelease> <C-LeftMouse> <LeftRelease>")
-  vim.uv.sleep(100)
+  h.settle(100)
   eq(child.lua_get("_G.looked"), 1)
   eq(reports(), {})
   eq(child.lua_get("{ vim.api.nvim_get_mode().mode, vim.v.errmsg }"), { "t", "" })
   -- A plain click after it goes to the job whole.
   child.o.mousetime = 1
-  vim.uv.sleep(20)
+  h.settle(20) -- longer than 'mousetime'
   click("here", "<LeftMouse>", 0, "<LeftRelease>")
   eq(
     child.lua_get(

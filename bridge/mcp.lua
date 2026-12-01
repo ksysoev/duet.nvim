@@ -15,7 +15,9 @@
 -- goes to stderr and the log, and the bridge exits 1. It exits 0 when stdin closes (the agent
 -- is gone; the broker then cancels its pending requests), and 1 when the editor goes away,
 -- after answering each call in flight with an error. An editor that does not answer an RPC call
--- in time fails that call ("duet: the editor is not responding"); the bridge goes on.
+-- in time fails that call ("duet: the editor is not responding"); the bridge goes on. A tool call
+-- waiting for its request is the exception: a poll that times out keeps the request, and the call
+-- is polled again once the editor answers, so a prompt or dialog in the editor does not end it.
 
 local started = vim.uv.hrtime()
 
@@ -193,8 +195,9 @@ end
 
 local poll
 
----Poll `call` once its delay is over; again after a longer delay while it is pending. Each
----call has its own chain, which ends once the call is no longer current.
+---Poll `call` once its delay is over; again after a longer delay while it is pending, or while
+---the editor does not answer. Each call has its own chain, which ends once the call is no
+---longer current.
 ---@param call duet.bridge.Call
 local function schedule_poll(call)
   if not current(call) then
@@ -210,14 +213,26 @@ local function schedule_poll(call)
   end, delay)
 end
 
+---Poll `call` once. While the editor does not answer (a call timed out, `responding()`), the
+---poll waits for it rather than calling: the request stays pending in the editor, and a poll
+---that timed out is tried again, so a blocked editor (a prompt, a dialog) does not end the call.
 ---@param call duet.bridge.Call
 poll = function(call)
   if not current(call) then
     return -- cancelled, answered since (the editor went away), or the bridge is ending
   end
+  if not client:closed() and not client:responding() then
+    schedule_poll(call)
+    return
+  end
   local key = call.key
   local res, err, kind = client:call("poll", call.broker_id)
   if not current(call) then
+    return
+  end
+  if not res and kind == "timeout" and not client:closed() then
+    log.warn("bridge: %s; request %d is kept, polled again once it answers", err, call.broker_id)
+    schedule_poll(call)
     return
   end
   if not res then

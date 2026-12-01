@@ -237,7 +237,27 @@ T["an editor that takes the connection but never answers: the bridge exits 1 wit
   eq({ "after the deadline", ms >= DEADLINE_MS }, { "after the deadline", true })
 end
 
-T["the editor stops answering: a tool call gets an error result within the deadline, the bridge goes on"] = function()
+---Whether the child's duet.log has a line of `bridge` that contains `needle`.
+---@param bridge duet.e2e.Bridge
+---@param needle string
+---@return boolean
+local function bridge_logged(bridge, needle)
+  local file = io.open(child.log_dir .. "/duet.log", "rb")
+  if not file then
+    return false
+  end
+  local text = file:read("*a")
+  file:close()
+  local tag = ("[bridge:%d] "):format(bridge.proc.pid)
+  for line in text:gmatch("[^\n]+") do
+    if line:find(tag, 1, true) and line:find(needle, 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+T["the editor stops answering: a waiting call is kept, a new call gets an error result within the deadline"] = function()
   register_tool("ask")
   local bridge = start({ env = { DUET_RPC_TIMEOUT_MS = tostring(DEADLINE_MS) } })
   bridge:initialize()
@@ -245,27 +265,33 @@ T["the editor stops answering: a tool call gets an error result within the deadl
   -- submitted while it does not.
   bridge:request(1, "tools/call", call("ask"))
   wait_handler("ask")
-  local polled, polled_ms, submitted, submitted_ms = while_stopped(function()
+  local polled, polled_ms, first, submitted, submitted_ms = while_stopped(function()
     local t0 = vim.uv.hrtime()
-    local first = bridge:wait_response(1, DEADLINE_MS + h.timeout(3000))
-    local first_ms = since(t0)
+    local timed_out = h.wait(function()
+      return bridge_logged(bridge, "request 1 is kept, polled again once it answers")
+    end, DEADLINE_MS + 3000)
+    local timed_out_ms = since(t0)
     t0 = vim.uv.hrtime()
     bridge:request(2, "tools/call", call("ask"))
     local second = bridge:wait_response(2, DEADLINE_MS + h.timeout(3000))
-    return first, first_ms, second, since(t0)
+    return timed_out, timed_out_ms, bridge:response(1), second, since(t0)
   end)
-  eq(tool_result(polled), { "duet: the editor is not responding", true })
+  eq(polled, true)
+  -- The waiting call got no answer while the editor did not answer.
+  eq(first, nil)
   eq(tool_result(submitted), { "duet: the editor is not responding", true })
   -- Within the deadline: the poll after at most 200 ms, plus the deadline.
   eq({ "poll", polled_ms < DEADLINE_MS + 200 + h.timeout(1000) }, { "poll", true })
   -- After a timeout, a call fails at once while the editor has not answered since.
   eq({ "submit", submitted_ms < DEADLINE_MS }, { "submit", true })
-  -- The editor answers again: the polled request is withdrawn, and the submit that reached it
-  -- past its deadline never ran.
-  eq(wait_cancelled("ask"), { "bridge: poll failed" })
-  eq(child.lua_get("_G.reqs.ask.id"), 1)
+  -- The editor answers again: the submit that reached it past its deadline never ran, the
+  -- waiting request was not withdrawn, and its answer reaches the agent.
   bridge:request(3, "tools/list")
   eq(bridge:wait_response(3).result ~= nil, true)
+  eq(child.lua_get("_G.reqs.ask.id"), 1)
+  eq(child.lua_get("_G.cancelled.ask"), vim.NIL)
+  child.lua([[_G.reqs.ask:resolve("answer")]])
+  eq(tool_result(bridge:wait_response(1)), { "answer", false })
 end
 
 T["the editor dies during a call with a line queued behind it: the queued call gets an error result too"] = function()
@@ -282,7 +308,7 @@ T["the editor dies during a call with a line queued behind it: the queued call g
     local busy = ...
     require("duet.broker").poll = function()
       io.open(busy, "w"):close()
-      vim.uv.sleep(10000)
+      vim.uv.sleep(10000) -- wait-ok: a hung editor
     end
   ]],
     { busy }
@@ -297,7 +323,7 @@ T["the editor dies during a call with a line queued behind it: the queued call g
   bridge:request(2, "tools/call", call("ask"))
   bridge:request(3, "tools/list")
   -- Time for the bridge to read the lines: nothing outside it shows that it has.
-  vim.wait(h.timeout(200))
+  h.settle(200)
   vim.uv.kill(pid, "sigkill")
   eq(bridge:wait_exit(), 1)
   eq(tool_result(bridge:response(1)), { "duet: the editor is gone", true })

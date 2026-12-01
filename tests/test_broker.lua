@@ -56,7 +56,7 @@ end
 ---@param expr string
 ---@param ms? integer
 local function wait_for(expr, ms)
-  eq({ expr, run(("return _G.wait(function() return %s end, %d)"):format(expr, ms or 3000)) }, { expr, true })
+  eq({ expr, run(("return _G.wait(function() return %s end, %d)"):format(expr, ms or h.TIMEOUT)) }, { expr, true })
 end
 
 ---The lines of the child's duet.log.

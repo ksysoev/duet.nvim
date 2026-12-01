@@ -144,7 +144,7 @@ T["the editor exits: closed() turns true, on_close runs once, call() fails"] = f
   eq(res, nil)
   eq(err, "rpc: list_tools: the editor is gone")
   eq(kind, "gone")
-  vim.wait(h.timeout(100))
+  h.settle(100)
   eq(fired, 1)
 end
 
@@ -155,7 +155,7 @@ T["the editor dies during a call: the call says the editor is gone, on_close run
     fired = fired + 1
   end, 60000) -- the watch's check comes too late: the failed call must find it
   -- A broker function that keeps the editor busy, killed while the call waits for it.
-  child.lua("require('duet.broker').busy = function() vim.uv.sleep(10000) end")
+  child.lua("require('duet.broker').busy = function() vim.uv.sleep(10000) end") -- wait-ok: a hung editor
   local pid = child.lua_get("vim.fn.getpid()")
   vim.system({ "sh", "-c", "sleep 0.3; kill -9 " .. pid })
   local res, err, kind = c:call("busy")
@@ -182,7 +182,7 @@ T["close() closes the channel and stops the watch; later calls say the client is
   c:on_close(function()
     fired = fired + 1
   end, 20)
-  vim.wait(h.timeout(100))
+  h.settle(100)
   eq(fired, 0)
 end
 
@@ -229,9 +229,26 @@ T["an editor that stops answering: call() fails within the deadline, and the cal
   eq(child.lua_get("_G.ran"), 2)
 end
 
+T["responding() pings again when no ping is out: it turns true once the editor answers"] = function()
+  local c = connect({ timeout_ms = DEADLINE_MS })
+  while_stopped(function()
+    eq({ c:call("list_prompts") }, { nil, "rpc: list_prompts: the editor is not responding", "timeout" })
+    -- As if the ping sent on the timeout never went out: its answer is not waited for.
+    package.loaded["__duet_bridge_rpc"].late = {}
+    c.pinging = false
+  end)
+  eq(
+    h.wait(function()
+      return c:responding()
+    end),
+    true
+  )
+end
+
 T["a busy editor answers after the deadline: the call fails, the late answer is dropped"] = function()
   local c = connect({ timeout_ms = DEADLINE_MS })
-  child.lua("require('duet.broker').slow = function() vim.uv.sleep(" .. (DEADLINE_MS * 2) .. ") return 'late' end")
+  local slow = "require('duet.broker').slow = function() vim.uv.sleep(%d) return 'late' end" -- wait-ok: a busy editor
+  child.lua(slow:format(DEADLINE_MS * 2))
   local start = vim.uv.hrtime()
   eq({ c:call("slow") }, { nil, "rpc: slow: the editor is not responding", "timeout" })
   eq({ "within the deadline", within_deadline((vim.uv.hrtime() - start) / 1e6) }, { "within the deadline", true })
@@ -252,7 +269,7 @@ T["a submit that ends past its deadline is not answered, and its request is with
     broker.register_tool({ name = "t", handler = function() end })
     local submit = broker.submit
     broker.submit = function(...)
-      vim.uv.sleep(...)
+      vim.uv.sleep(...) -- wait-ok: a busy editor
       local id = submit(select(2, ...))
       _G.sid = id
       return id
@@ -299,7 +316,7 @@ T["when_idle() runs work at once when idle, else after the call in progress, in 
     table.insert(order, "idle")
   end)
   eq(order, { "idle" })
-  child.lua("require('duet.broker').busy = function() vim.uv.sleep(200) return 'done' end")
+  child.lua("require('duet.broker').busy = function() vim.uv.sleep(200) return 'done' end") -- wait-ok: a busy editor
   -- Callbacks that run during the call's wait for its answer.
   for _, name in ipairs({ "a", "b" }) do
     vim.schedule(function()

@@ -90,7 +90,7 @@ local function settled(bridge, id)
       return answer
     end
     assert(vim.uv.now() < deadline, "request " .. id .. " is still pending")
-    vim.wait(20)
+    h.settle(20) -- between polls
   end
 end
 

@@ -575,12 +575,34 @@ local function keep_exited(self)
   return keys
 end
 
+---Let libuv settle the writes to a terminal's pty before its buffer is wiped (#195).
+---Wiping a terminal while a write to it is pending makes Neovim's term_delayed_free() put
+---itself back on the queue it runs from. Inside a nested event loop (a vim.wait() that a
+---send's on_done, or the user's code, stops the session from) that queue is drained before
+---libuv runs again, so the write never completes and the editor spins, ignoring SIGTERM.
+---A write the pty has room for completes on the next turn of libuv; this polls twice, for
+---a callback that needs another iteration. vim.wait() with no time polls libuv once, without
+---waiting, and runs fast events only (no scheduled callback, timer or RPC request). Where
+---vim.wait() can't run (a fast callback), nothing is done: the wipe fails there anyway.
+---Not covered: a write the pty has no room for, because the agent does not read (hung, or
+---more than the pty holds). It stays pending until the agent reads it or its process dies,
+---which jobstop() does not bring about at once (the pty's input pipe stays open while the
+---write is pending, so the agent gets no hangup); Neovim only kills the process from a timer.
+local function settle_writes()
+  for _ = 1, 2 do
+    pcall(vim.wait, 0, function()
+      return false
+    end, 1, true)
+  end
+end
+
 ---Close an exited session's terminal: its windows, then its buffer. BufUnload releases
 ---the session.
 ---@param self duet.Session
 ---@return boolean ok false if the buffer could not be wiped (e.g. E11)
 local function close_exited(self)
   close_windows(self)
+  settle_writes()
   local ok, err = pcall(vim.api.nvim_buf_delete, self.buf, { force = true })
   if not ok then
     require("duet.log").warn("session %s: cannot close the terminal: %s", self.id, err)
@@ -881,8 +903,8 @@ local function spawn(self, plan, win)
   return true
 end
 
----Wipe `buf`. When it can't be wiped now, try once more: from the command-line window
----(E11), once that is closed; otherwise (e.g. in an autocommand of the buffer, E937) on the
+---Wipe `buf`, once its pty's writes are settled (see settle_writes). When it can't be wiped
+---now, try once more: from the command-line window (E11), once that is closed; otherwise (e.g. in an autocommand of the buffer, E937) on the
 ---next turn of the main loop, which also comes in Terminal mode. The retry closes its
 ---windows first (see close_window). Never throws.
 ---@param buf integer
@@ -892,6 +914,7 @@ local function wipe(buf)
   if not vim.api.nvim_buf_is_valid(buf) then
     return true
   end
+  settle_writes()
   local ok, err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
   if ok then
     return true
@@ -907,6 +930,7 @@ local function wipe(buf)
     for _, win in ipairs(vim.fn.win_findbuf(buf)) do
       close_window(win, buf)
     end
+    settle_writes()
     local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
     if not wiped then
       log.warn("terminal: cannot wipe buffer %d: %s", buf, retry_err)
@@ -959,13 +983,15 @@ local function hide_others(self)
 end
 
 ---Make the session the one shown in the current tab: hide the others, then give its window
----its size. A split opened while another session's split was still shown only got the room
----that one left (see 'winminwidth').
+---its size and share what is left among the windows beside it (see layout.take_screen()). A
+---split opened while another session's split was still shown only got the room that one left
+---(see 'winminwidth').
 ---@param self duet.Session
 ---@param win integer the session's window
 local function take_screen(self, win)
-  hide_others(self)
-  layout.fit(win)
+  layout.take_screen(win, function()
+    hide_others(self)
+  end)
 end
 
 ---Put the cursor of `win` on the last line of the session's output, at the bottom of the

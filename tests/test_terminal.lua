@@ -50,7 +50,7 @@ local CAT = { "sh", "-c", "cat" }
 -- nvim_get_mode() answers at once, so poll from here instead of reading it once.
 local function mode_becomes(want)
   local mode
-  vim.wait(2000, function()
+  vim.wait(h.timeout(2000), function()
     mode = child.api.nvim_get_mode().mode
     return mode == want
   end, 10)
@@ -143,7 +143,7 @@ T["session"]["starts a server when Neovim has none"] = function()
     "dofile('tests/helpers.lua').fake_agent({ script = 'echo \"<NVIM=$NVIM>\"; cat' })",
     "local s = assert(require('duet.terminal').open('fake'))",
     "local line",
-    "vim.wait(3000, function()",
+    "dofile('tests/helpers.lua').wait(function()",
     "  line = table.concat(vim.api.nvim_buf_get_lines(s.buf, 0, -1, false), ''):match('<NVIM=.->')",
     "  return line ~= nil",
     "end)",
@@ -420,7 +420,7 @@ T["exit"]["a clean exit in the command-line window closes the terminal once it i
   ]])
   child.type_keys("q:")
   eq(child.fn.getcmdwintype(), ":")
-  child.lua("vim.fn.chansend(s.job, '\\n'); wait(function() return s.exit_code ~= nil end); vim.wait(50)")
+  child.lua("vim.fn.chansend(s.job, '\\n'); wait(function() return s.exit_code ~= nil end); h.settle(50)")
   eq(child.lua_get("vim.api.nvim_buf_is_valid(s.buf)"), true)
   child.type_keys("<C-c>")
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
@@ -454,17 +454,22 @@ T["exit"]["keys from terminal.keys keep their action"]["%s"] = function(_, keys,
     wait(function() return s.exit_code ~= nil end)
   ]])
   child.type_keys(key)
-  child.lua("vim.wait(100)")
-  local info = child.lua_get([[{
-    visible = s:is_visible(), listed = T.get(s.id) ~= nil,
-    restarted = T.current() ~= nil and T.current() ~= s and T.current():is_running(),
-  }]])
+  local function info()
+    return child.lua_get([[{
+      visible = s:is_visible(), listed = T.get(s.id) ~= nil,
+      restarted = T.current() ~= nil and T.current() ~= s and T.current():is_running(),
+    }]])
+  end
   local want = ({
     hide = { visible = false, listed = true, restarted = false },
     close = { visible = false, listed = false, restarted = false },
     restart = { visible = false, listed = false, restarted = true },
   })[expected]
-  eq(info, want)
+  h.wait(function()
+    return vim.deep_equal(info(), want)
+  end)
+  h.settle(50) -- and it stays there
+  eq(info(), want)
 end
 
 T["exit"]["stopping closes the panel even when wiping would keep the window"] = function()
@@ -520,12 +525,20 @@ T["exit"]["close_on_exit"] = MiniTest.new_set({
 
 T["exit"]["close_on_exit"]["%s, code %d"] = function(policy, code, kept, notes)
   fake("fake", { "sh", "-c", "sleep 0.2; exit " .. code }, {}, { terminal = { close_on_exit = policy } })
-  local info = child.lua([[
+  local info = child.lua(
+    [[
+    local kept = ...
     local s = assert(T.open())
     wait(function() return s.exit_code ~= nil end)
-    vim.wait(50)
+    if kept then
+      h.settle(50)
+    else
+      wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)
+    end
     return { buf = vim.api.nvim_buf_is_valid(s.buf), win = s:window() ~= nil }
-  ]])
+  ]],
+    { kept }
+  )
   eq(info, { buf = kept, win = kept })
   local got = child.lua_get("_G.notes")
   eq(#got, notes)
@@ -561,7 +574,7 @@ T["exit"]["exits caused by duet are quiet"]["%s"] = function(action)
     local job = s.job
     if ... == "stop" then s:stop() elseif ... == "restart" then assert(T.restart()) else T.stop_all() end
     wait(function() return not running(job) end)
-    vim.wait(50)
+    h.settle(50)
   ]],
     { action }
   )
@@ -663,7 +676,7 @@ T["session"]["restart starts a new session in the same window"] = function()
   eq(child.lua_get("vim.api.nvim_buf_is_valid(...)", { old.buf }), false)
   eq(child.lua_get("vim.uv.fs_stat(...) == nil", { old.dir }), true)
   eq(child.lua_get("T.get(...) == nil", { old.id }), true)
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua_get("_G.notes"), {})
 end
 
@@ -762,7 +775,7 @@ T["stop"]["hangs up an agent that ran exec before the watch looked"] = function(
     -- Wait without running the event loop, so the watch's timer can't fire.
     local deadline = vim.uv.hrtime() + timeout_ms * 1e6
     while not vim.uv.fs_stat(ready) and vim.uv.hrtime() < deadline do
-      vim.uv.sleep(5)
+      vim.uv.sleep(5) -- wait-ok: the event loop must not run here
     end
     local pending = s.exec_pending
     local pid = vim.fn.jobpid(s.job)
@@ -1750,7 +1763,7 @@ T["session"][":qa quits with an agent running"] = function()
   local env = h.isolated_env(run)
   local result = vim
     .system({ vim.v.progpath, "--headless", "--clean", "-l", script }, { env = env, text = true })
-    :wait(10000)
+    :wait(h.timeout(10000))
   eq({ result.code, vim.uv.fs_stat(marker) == nil }, { 0, true })
   eq(vim.fn.glob(vim.fs.joinpath(env.XDG_RUNTIME_DIR, "**", "duet", "*"), true, true), {})
 end
@@ -1818,7 +1831,7 @@ T["session"]["wiping the buffer forgets the session"] = function()
   eq(child.lua_get("T.get(...) == nil", { s.id }), true)
   eq(child.lua("local job = ...; return wait(function() return not running(job) end)", { s.job }), true)
   eq(child.lua_get("run_entries()"), {})
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua_get("_G.notes"), {})
 end
 
@@ -1831,7 +1844,7 @@ T["session"]["deleting or unloading the buffer forgets the session quietly"]["%s
   local s = child.lua("local s = T.open(); return { id = s.id, buf = s.buf, job = s.job }")
   child.cmd(cmd .. " " .. s.buf)
   eq(child.lua("local job = ...; return wait(function() return not running(job) end)", { s.job }), true)
-  child.lua("vim.wait(100)")
+  child.lua("h.settle(100)")
   eq(child.lua_get("T.get(...) == nil", { s.id }), true)
   eq(child.lua_get("run_entries()"), {})
   eq(child.lua_get("_G.notes"), {})
@@ -1912,7 +1925,7 @@ T["ready lines"]["leave no file descriptor open"] = function()
   tall_output({})
   child.lua([[
     _G.open_fds = function()
-      vim.wait(50) -- a closed handle's fd is released on the next loop iteration
+      h.settle(50) -- a closed handle's fd is released on the next loop iteration
       local n = 0
       for fd = 0, 4095 do
         n = n + (vim.uv.fs_fstat(fd) and 1 or 0)
@@ -2009,9 +2022,12 @@ T["ready lines"]["follow resizes no check saw, with the agent idle"] = function(
   child.lua("vim.api.nvim_win_set_height(s:window(), 30)")
   eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 30 end)"), true)
   -- Grow and shrink with no readiness check until Neovim has resized the terminal each time.
-  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
-  child.lua("vim.api.nvim_win_set_height(s:window(), 10); vim.wait(300)")
-  child.lua("vim.api.nvim_win_set_height(s:window(), 60); vim.wait(300)")
+  -- The pty's size, read apart from a check (which would record it as `s.rows`).
+  child.lua("_G.pty_rows = function() return select(2, require('duet.terminal.screen').pty_size(s)) end")
+  for _, height in ipairs({ 60, 10, 60 }) do
+    child.lua("vim.api.nvim_win_set_height(s:window(), ...)", { height })
+    eq(child.lua("local n = ...; return wait(function() return pty_rows() == n end)", { height }), true)
+  end
   eq(child.lua_get("{ s:is_ready(), s.rows }"), { true, 60 })
 end
 
@@ -2279,7 +2295,7 @@ T["readiness"]["a poll cancelled after a stop never calls back"] = function()
     assert(s:stop())
     _G.cancelled = poll:cancel()
   ]])
-  child.lua("vim.wait(h.timeout(100))")
+  child.lua("h.settle(100)")
   eq(child.lua_get("{ _G.cancelled, _G.result == nil }"), { true, true })
 end
 
@@ -3277,6 +3293,43 @@ T["layout"]["switching sessions gives the new split its full size"] = function()
   eq(sizes(), { panel = 80, code = 39, hand = false })
 end
 
+-- Issue #215: the closed split's columns, and those the new split takes as it grows, are
+-- shared among the windows beside it, not given to or taken from the one next to it only.
+-- The code is about twice as wide as the document; with 'equalalways', closing the old split
+-- makes them equal before duet shares the room.
+T["layout"]["switching sessions keeps the shares of the windows beside the split"] = MiniTest.new_set({
+  parametrize = { { "right", true }, { "right", false }, { "left", true }, { "left", false } },
+})
+T["layout"]["switching sessions keeps the shares of the windows beside the split"]["%s, 'equalalways' %s"] = function(
+  side,
+  equalalways
+)
+  fake("one", CAT, {}, { terminal = { layout = side, split = { width = 80 } } })
+  fake("two", CAT, {}, { terminal = { layout = side, split = { width = 80 } } })
+  child.o.columns = 200
+  child.o.equalalways = equalalways
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow vnew')
+    _G.doc = vim.api.nvim_get_current_win()
+    vim.api.nvim_win_set_width(code, 133)
+  ]])
+  local opened = child.lua([[
+    _G.one = assert(T.open('one'))
+    return vim.tbl_map(vim.api.nvim_win_get_width, { code, doc })
+  ]])
+  local sizes = child.lua([[
+    local two = assert(T.open('two'))
+    return {
+      one = one:is_visible(),
+      widths = vim.tbl_map(vim.api.nvim_win_get_width, { code, doc, two:window() }),
+    }
+  ]])
+  -- 200 columns: the terminal's 80, two separators, 118 shared 133 to 66.
+  eq(opened, { 79, 39 })
+  eq(sizes, { one = false, widths = { 79, 39, 80 } })
+end
+
 -- Changes that take lines from the windows without resizing the editor: { name, change, undo }.
 -- Each runs in its own call, so WinResized sees what it did. `laststatus` starts at 0.
 local LINES_TAKEN = {
@@ -3381,6 +3434,17 @@ T["layout"]["hides a split that is the last window"] = function()
   eq(info, { visible = false, running = true, wins = 1 })
 end
 
+-- A column of two rows right of the code: code | col(row(a | b), row(c | d)). No window
+-- resizes the column as a whole.
+local COLUMN_OF_ROWS = [[vim.cmd('rightbelow vnew | split | vsplit')
+  local a = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd l')
+  local b = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd j | vsplit')
+  local c = vim.api.nvim_get_current_win()
+  vim.cmd('wincmd l')
+  _G.sized = { code, a, b, c, vim.api.nvim_get_current_win() }]]
+
 -- Issue #194: a split opened at the edge takes its room from all the windows beside it, in
 -- proportion, not only from the one next to it. `setup` runs before the session opens, with
 -- `_G.code` the first window; the case returns the widths (or heights) of `_G.sized`.
@@ -3460,6 +3524,41 @@ T["layout"]["a split opened again shares its room"] = MiniTest.new_set({
       { 20, 49, 48 },
     },
     {
+      -- Issue #215: no window resizes the column as a whole; the code is sized, the column
+      -- gets the rest, then each row shares its own.
+      "beside a column of two rows",
+      { layout = "right", split = { width = 80 } },
+      200,
+      COLUMN_OF_ROWS,
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
+      "on the left, beside a column of two rows",
+      { layout = "left", split = { width = 80 } },
+      200,
+      COLUMN_OF_ROWS,
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
+      -- The code, the last, is sized after the others and takes its room from the column
+      -- before it.
+      "with a column of two rows before the code",
+      { layout = "right", split = { width = 80 } },
+      200,
+      [[vim.cmd('leftabove vnew | split | vsplit')
+        local a = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd l')
+        local b = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd j | vsplit')
+        local c = vim.api.nvim_get_current_win()
+        vim.cmd('wincmd l')
+        _G.sized = { code, a, b, c, vim.api.nvim_get_current_win() }]],
+      "width",
+      { 39, 39, 39, 39, 39 },
+    },
+    {
       "below",
       { layout = "bottom", split = { height = 20 } },
       120,
@@ -3492,6 +3591,76 @@ T["layout"]["a split opened again shares its room"]["%s"] = function(_, terminal
   )
   eq(sizes.shown, want)
   eq(sizes.terminal, axis == "width" and 80 or 20)
+end
+
+-- A column of rows 9 columns wide, its share of the room would be 5: less than its windows
+-- can have, so Neovim would take the rest from the split. The room is not shared then, and
+-- the split keeps its size, not taken for one the user gave it.
+T["layout"]["a split opened again does not share below what a column of rows can have"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua("_G.code = vim.api.nvim_get_current_win()")
+  child.lua(COLUMN_OF_ROWS)
+  child.lua("vim.o.winminwidth = 3; vim.api.nvim_win_set_width(code, 190)")
+  child.lua("_G.s = T.open()")
+  local info = child.lua([[
+    s:hide()
+    vim.api.nvim_win_set_width(code, 190)
+    assert(s:show())
+    return { terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(info, { terminal = 80 })
+  -- A separate call, so WinResized has run.
+  eq(child.lua_get("hand(s:window()) or false"), false)
+end
+
+-- Sizing the code, the last, takes cells from the frames after it first: a sidebar column
+-- with a window that fixes its width is a frame Neovim does not skip, so nothing is shared.
+T["layout"]["a split opened again leaves a fixed column after the code"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "left", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('leftabove vnew | split | vsplit | wincmd j | vsplit')
+    vim.cmd('wincmd t')
+    vim.api.nvim_set_current_win(code)
+    vim.cmd('botright vnew')
+    _G.tree = vim.api.nvim_get_current_win()
+    vim.wo.winfixwidth = true
+    vim.cmd('split')
+    vim.wo.winfixwidth = false
+    vim.api.nvim_win_set_width(tree, 20)
+  ]])
+  local widths = child.lua([[
+    local s = T.open()
+    s:hide()
+    assert(s:show())
+    return { tree = vim.api.nvim_win_get_width(tree), terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(widths, { tree = 20, terminal = 80 })
+end
+
+-- A sidebar column between the code and the document: sizing the code would take its cells.
+T["layout"]["a split opened again leaves a fixed column between the windows it shares with"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right", split = { width = 80 } } })
+  child.o.columns = 200
+  child.lua([[
+    _G.code = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow vnew')
+    _G.tree = vim.api.nvim_get_current_win()
+    vim.cmd('rightbelow split')
+    vim.cmd('botright vnew')
+    vim.wo[tree].winfixwidth = true
+    vim.api.nvim_win_set_width(tree, 20)
+    assert(vim.fn.winlayout()[2][2][1] == "col")
+  ]])
+  local widths = child.lua([[
+    local s = T.open()
+    s:hide()
+    assert(s:show())
+    return { tree = vim.api.nvim_win_get_width(tree), terminal = vim.api.nvim_win_get_width(s:window()) }
+  ]])
+  eq(widths, { tree = 20, terminal = 80 })
 end
 
 T["layout"]["a split opened again at its hand size shares the room of that size"] = function()
