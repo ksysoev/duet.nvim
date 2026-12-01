@@ -343,6 +343,58 @@ T["persistence"]["flush() saves; a new Store with the same key lists the same an
   eq(got.other, 0)
 end
 
+T["persistence"]["the saved file is valid UTF-8: a comment is repaired, a file name refused"] = function()
+  local got = lua([[
+    local s = open("utf8")
+    local a = assert(s:add({ file = "café.go", side = "+", start_line = 1, text = "caf\233 \255" }))
+    local edited = assert(s:update(a.id, { text = "x\128" }))
+    local bad, err = s:add({ file = "caf\233.go", side = "+", start_line = 1, text = "t" })
+    assert(s:flush())
+    local content = table.concat(vim.fn.readfile(s:path(), "b"), "\n")
+    return { text = a.text, edited = edited.text, bad = bad, err = err, content = content, count = s:count() }
+  ]])
+  local FFFD = "\239\191\189"
+  eq(got.text, "caf" .. FFFD .. " " .. FFFD)
+  eq(got.edited, "x" .. FFFD)
+  eq(got.bad, nil)
+  eq(got.err, "store: file name 'caf" .. FFFD .. ".go' is not valid UTF-8, which the saved review must be")
+  eq(got.count, 1)
+  eq(h.is_utf8(got.content), true)
+  eq(lua([[return saved("utf8")]]), { "x" .. FFFD })
+end
+
+T["persistence"]["a file saved with invalid UTF-8: text is repaired, a bad file name left out"] = function()
+  local got = lua([[
+    vim.fn.mkdir(S.dir(), "p")
+    local path = S.dir() .. "/old.json"
+    local f = assert(io.open(path, "wb"))
+    f:write('{"version":1,"key":"old","next_id":3,"annotations":['
+      .. '{"id":1,"file":"a.go","file_level":true,"text":"t\255","created_at":1},'
+      .. '{"id":2,"file":"caf\233.go","file_level":true,"text":"x","created_at":1}]}')
+    f:close()
+    local s = assert(open("old"))
+    local listed = vim.tbl_map(function(a) return { a.file, a.text } end, s:list())
+    assert(s:add({ file = "b.go", file_level = true, text = "new" }))
+    assert(s:flush())
+    return { listed = listed, content = table.concat(vim.fn.readfile(path, "b"), "\n"), notes = _G.notes, path = path }
+  ]])
+  local FFFD = "\239\191\189"
+  eq(got.listed, { { "a.go", "t" .. FFFD } })
+  eq(h.is_utf8(got.content), true)
+  local data = vim.json.decode(got.content)
+  eq(#data.annotations, 2)
+  eq(data.annotations[1].text, "t" .. FFFD)
+  eq(data.next_id, 4)
+  eq(#got.notes, 1)
+  eq(
+    got.notes[1].msg,
+    ("[duet] store: %s: left out 1 annotation(s) on files whose names are not valid UTF-8: caf%s.go"):format(
+      got.path,
+      FFFD
+    )
+  )
+end
+
 T["persistence"]["a change is saved after the debounce, without flush()"] = function()
   lua([[
     _G.s = open("timed", { debounce_ms = 20 })

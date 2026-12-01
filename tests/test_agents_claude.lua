@@ -239,6 +239,45 @@ T["launch()"]["quotes the hook command for sh"] = function()
   eq(vim.split(out, "\n", { trimempty = true }), argv)
 end
 
+T["launch()"]["refuses a value that is not UTF-8 in a JSON file"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a bridge path",
+      { mcp = vim.tbl_extend("force", MCP, { command = { "/bin/nvim", "-l", "/caf\233/bridge/mcp.lua" } }) },
+      "claude: cannot write mcp.json: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which a JSON file must be",
+    },
+    {
+      "an env value",
+      { mcp = vim.tbl_extend("force", MCP, { env = { NVIM = "/tmp/\255.sock" } }) },
+      "claude: cannot write mcp.json: '/tmp/\239\191\189.sock' is not valid UTF-8, which a JSON file must be",
+    },
+    {
+      "a hook command",
+      { hooks = { plan_review = { command = { "/x\128/nvim" } } } },
+      "claude: cannot write settings.json: '/x\239\191\189/nvim' is not valid UTF-8, which a JSON file must be",
+    },
+  },
+})
+
+T["launch()"]["refuses a value that is not UTF-8 in a JSON file"]["works"] = function(_, extra, want)
+  local ok, err = pcall(claude().launch, claude(), spec(extra))
+  eq(ok, false)
+  eq(err, want)
+  -- duet.launch reports it, and writes nothing.
+  local run_dir = vim.fs.joinpath(require("duet.launch").run_root(), "utf8-" .. vim.fn.rand())
+  local plan, perr =
+    require("duet.launch").prepare(claude(), vim.tbl_extend("force", spec(extra), { run_dir = run_dir }))
+  eq(plan, nil)
+  eq(perr, "launch: adapter error: " .. want)
+  eq(vim.uv.fs_stat(run_dir), nil)
+end
+
+T["launch()"]["writes UTF-8 paths as they are"] = function()
+  local mcp = vim.tbl_extend("force", MCP, { command = { "/bin/nvim", "-l", "/café/bridge/mcp.lua" } })
+  local plan = claude():launch(spec({ mcp = mcp }))
+  eq(decoded_files(plan)[MCP_PATH].mcpServers.duet.args, { "-l", "/café/bridge/mcp.lua" })
+end
+
 T["launch()"]["does no I/O"] = function()
   local run_dir = vim.fn.tempname()
   claude():launch({ cwd = "/w", session_id = "s", run_dir = run_dir, mcp = MCP, hooks = { plan_review = HOOK } })

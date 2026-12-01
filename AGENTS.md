@@ -68,6 +68,8 @@ lua/duet/
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
   util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab; file logger
+  utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
+                           --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
@@ -113,7 +115,9 @@ lua/duet/
   show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (pure plumbing); repo_state() for the default
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
-                           --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review
+                           --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review;
+                           --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
+                           --   that annotation left out, with a warning)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
@@ -254,8 +258,15 @@ for the user.
 answers through `respond`, now or later. A tool provider has `list()`, `call(name, args, ctx, done)` and optional
 `cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
 (a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
-no response. `encode(msg)` writes every line as valid UTF-8: `to_utf8(s)` turns each invalid sequence in a string (keys
-included) into U+FFFD, since `vim.json.encode` passes invalid bytes through.
+no response. `encode(msg)` writes every line as valid UTF-8: `duet.utf8`'s `repair(s)` turns each invalid sequence in a
+string (keys included) into U+FFFD, since `vim.json.encode` passes invalid bytes through. protocol.lua loads
+`lua/duet/utf8.lua` with `dofile()` from its own path, so it registers no module.
+
+**JSON files** (`lua/duet/utf8.lua`): every JSON text duet writes is valid UTF-8. A writer repairs text that may be
+lossy (`utf8.encode`: comments, protocol messages) and refuses a value that must stay byte-exact, such as a path
+(`utf8.find_invalid`), with an error that names it: the review store refuses an annotation on a file whose name is not
+UTF-8; the Claude adapter's `launch` throws (`error(msg, 0)`) for an MCP config or settings value that is not, which
+`duet.launch.prepare` reports as `launch: adapter error: …`.
 
 **Bridge** (`bridge/rpc.lua`, `bridge/mcp.lua`): `rpc.connect(address?, { timeout_ms?, connect_timeout_ms? })`
 (default `$NVIM`, 5000 ms per call, 4 times that to connect)

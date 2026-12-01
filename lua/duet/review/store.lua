@@ -8,6 +8,7 @@
 
 local format = require("duet.review.format")
 local log = require("duet.log")
+local utf8 = require("duet.utf8")
 
 local M = {}
 
@@ -92,6 +93,11 @@ local function check(a)
   if a.file:find("[\r\n]") then
     return "store: file must not contain a line break"
   end
+  -- A path must stay byte-exact to name its file, so it is refused rather than repaired: the
+  -- saved review is JSON, which must be valid UTF-8.
+  if not utf8.is_valid(a.file) then
+    return ("store: file name '%s' is not valid UTF-8, which the saved review must be"):format(utf8.repair(a.file))
+  end
   if type(a.text) ~= "string" then
     return "store: annotation text must be a string"
   end
@@ -114,11 +120,12 @@ local function check(a)
 end
 
 ---The text as the revdiff format keeps it: line ends "\n", no "\r" before them, no
----trailing newlines (parse() would drop one of the last record's).
+---trailing newlines (parse() would drop one of the last record's), and valid UTF-8 (each invalid
+---sequence becomes U+FFFD), so the saved JSON is valid.
 ---@param text string
 ---@return string
 local function normalize(text)
-  return (text:gsub("\r\n", "\n"):gsub("\r$", ""):gsub("\n+$", ""))
+  return (utf8.repair(text):gsub("\r\n", "\n"):gsub("\r$", ""):gsub("\n+$", ""))
 end
 
 ---Whether two annotations are on the same place (revdiff's file, line and type).
@@ -205,7 +212,8 @@ end
 
 ---Read and check a saved store.
 ---@param path string
----@return table|nil data `{ next_id, annotations }`, nil when there is no file
+---@return table|nil data `{ next_id, annotations, dropped }`, nil when there is no file; `dropped`:
+---  the file names (repaired for display) of the annotations left out for not being UTF-8
 ---@return string|nil err
 local function read(path)
   if not vim.uv.fs_stat(path) then
@@ -232,14 +240,22 @@ local function read(path)
     return fail("malformed store")
   end
   local ids, places = {}, {}
+  local kept, dropped = {}, {}
   for _, a in ipairs(data.annotations) do
     if type(a) ~= "table" or not is_line(a.id) or a.id >= data.next_id or type(a.created_at) ~= "number" then
       return fail("malformed annotation")
     end
     a.file_level = a.file_level == true
     local err = check(a)
-    if err then
+    if err and type(a.file) == "string" and not utf8.is_valid(a.file) then
+      -- Saved before duet refused such a name: drop it alone (see Store.new), not the review.
+      dropped[#dropped + 1] = utf8.repair(a.file)
+    elseif err then
       return fail(err)
+    else
+      -- Text saved before duet repaired it: in memory as it will be saved.
+      a.text = utf8.repair(a.text)
+      kept[#kept + 1] = a
     end
     local place = table.concat({ a.file, tostring(a.file_level), a.side or "", a.start_line or 0 }, "\n")
     if ids[a.id] then
@@ -250,6 +266,7 @@ local function read(path)
     end
     ids[a.id], places[place] = true, true
   end
+  data.annotations, data.dropped = kept, dropped
   return data
 end
 
@@ -293,6 +310,15 @@ function Store.new(key, opts)
   end
   if data then
     self.items, self.next_id = data.annotations, data.next_id
+    if #data.dropped > 0 then
+      local msg = ("store: %s: left out %d annotation(s) on files whose names are not valid UTF-8: %s"):format(
+        self.file,
+        #data.dropped,
+        table.concat(data.dropped, ", ")
+      )
+      log.warn("%s", msg)
+      require("duet.util").notify(msg, vim.log.levels.WARN)
+    end
   end
   opened[key] = self
   return self
@@ -304,12 +330,14 @@ function Store:path()
   return self.file
 end
 
----Write the store now. An empty store is written too, so its next id is kept.
+---Write the store now. An empty store is written too, so its next id is kept. The JSON is valid
+---UTF-8: a file name that is not is refused (check()), and text is repaired (U+FFFD); encode()
+---repairs any other string as a last guard.
 ---@private
 ---@return boolean|nil ok
 ---@return string|nil err
 function Store:write()
-  local content = vim.json.encode({
+  local content = utf8.encode({
     version = VERSION,
     key = self.key,
     next_id = self.next_id,

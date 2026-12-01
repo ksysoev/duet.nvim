@@ -1195,6 +1195,9 @@ review. More tools come with upcoming features. Add your own with
 Every message the bridge sends is valid UTF-8: invalid bytes in a result,
 such as those of a binary or `++bin` buffer that `get_context` reads,
 reach the agent as U+FFFD (�).
+The MCP config and settings files duet writes for Claude Code hold paths
+(Neovim, the bridge, the editor's socket), which must stay byte-exact: when
+one is not valid UTF-8, the session does not start, and the error names it.
 
                                          *duet.launch.register_system_prompt()*
 require("duet.launch").register_system_prompt({name}, {text})
@@ -2234,6 +2237,10 @@ so it keeps its annotations as the branch moves on. A range between two
 commits (`A B` or `A..B`) is saved by the commits its refs name when it opens
 (or when `R` resolves them again): a review of `HEAD~1 HEAD` after another
 commit is a new review, without the annotations left on the commit before.
+The saved file is valid UTF-8: invalid bytes in a comment are saved as
+U+FFFD (�), and an annotation on a file whose name is not valid UTF-8 is
+refused with an error. One saved by an older duet is left out when the
+review loads, with a warning that names its file.
 
 Sending a review ~
                                                          *duet-review-session*

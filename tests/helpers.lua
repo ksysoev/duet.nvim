@@ -367,7 +367,7 @@ local UTF8_SEQUENCES = {
   "\244[\128-\143][\128-\191][\128-\191]",
 }
 
----Whether `s` is valid UTF-8, checked apart from `bridge/protocol.lua`'s `to_utf8`: with every
+---Whether `s` is valid UTF-8, checked apart from `duet.utf8`'s `repair`: with every
 ---well-formed sequence replaced by an ASCII byte (so no two bytes join), no byte above 0x7F is left.
 ---@param s string
 ---@return boolean
