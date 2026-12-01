@@ -264,10 +264,11 @@ T["guard_ms"]["the guard ends with the view"] = function()
 end
 
 T["guard_ms"]["past the guard, q submits"] = function()
+  -- Counted before opening: a 1 ms guard may be over before the next call.
+  child.lua("_G.count = vim.on_key()")
   child.lua("_G.open({ guard_ms = 1 })")
   -- The guard's key handler goes once it is over.
-  child.lua("_G.count = vim.on_key()")
-  child.lua("assert(_G.wait(function() return vim.on_key() < _G.count end))")
+  child.lua("assert(_G.wait(function() return vim.on_key() == _G.count end))")
   child.type_keys("q")
   eq(#child.lua_get("_G.calls"), 1)
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
