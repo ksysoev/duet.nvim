@@ -124,7 +124,10 @@ lua/duet/
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
-  review/ui.lua            -- review tab: file panel, keys, reviewed marks, reload; :Duet diff
+  review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff
+  review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model
+  review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
+                           --   holders, the buffer's own mappings saved and put back
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer
   review/render/codediff.lua -- planned (M5, #27): codediff.nvim renderer
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
@@ -311,7 +314,7 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, description?,
-on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
+panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls
@@ -323,7 +326,9 @@ current project's agent); the agent's review switches (`session:set_on_submit()`
 after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
 exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
-however the view goes; `description` is shown in the panel under the label. `document` is #22's. With `exclusive`
+however the view goes; `description` is shown in the panel under the label. With `panel = false` (document and plan
+review) the view has no file panel: the label and the description are in the diff windows' winbar, and `f`, `F`, `r`
+and `<CR>` are not mapped. `document` is #22's. With `exclusive`
 (the agent's review while it waits; `session:set_exclusive(false)` lifts it) no other view of the same annotation
 store (the same scope: refs and flags) opens, and it does not open next to one (`ui.open` fails naming the tab;
 `ui.conflict(source, exclusive, alongside?)` asks first and gives the view in the way, so `request_review` fails,
