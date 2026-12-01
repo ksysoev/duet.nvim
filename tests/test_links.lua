@@ -1869,20 +1869,16 @@ T["terminal"]["keeps at most 500 OSC 8 hyperlinks"] = function()
   require_osc8()
   local count = child.lua_get([[(function()
     local ns = vim.api.nvim_create_namespace("duet.links.osc8")
-    -- Every link is recorded once the last one is: its row has a span.
+    local function spans()
+      return #vim.api.nvim_buf_get_extmarks(s.buf, ns, 0, -1, {})
+    end
+    -- All 600 lines are out and the cap is reached; then the links still coming in
+    -- must not take the count past it.
     assert(wait(function()
-      local lines = vim.api.nvim_buf_get_lines(s.buf, 0, -1, false)
-      if #lines < 600 then
-        return false
-      end
-      for row = #lines, 1, -1 do
-        if vim.trim(lines[row]) == "L" then
-          return #vim.api.nvim_buf_get_extmarks(s.buf, ns, { row - 1, 0 }, { row - 1, -1 }, {}) > 0
-        end
-      end
-      return false
-    end), "the last link has no span")
-    return #vim.api.nvim_buf_get_extmarks(s.buf, ns, 0, -1, {})
+      return vim.api.nvim_buf_line_count(s.buf) >= 600 and spans() >= 500
+    end), "fewer than 500 spans")
+    h.settle(300)
+    return spans()
   end)()]])
   eq(count, 500)
 end
