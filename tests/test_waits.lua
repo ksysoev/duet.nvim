@@ -2,14 +2,17 @@
 -- poll a condition, or polls with a literal timeout, passes on a fast runner and flakes on a
 -- slow one. Wait for the condition with `h.wait` (or `vim.wait(h.timeout(ms), fn)`); let time
 -- pass for a check that nothing happens with `h.settle(ms)`. A line that must keep a plain
--- sleep (a hung editor a test simulates, the fake agent's own process) ends with
+-- sleep (a hung editor a test simulates, the fake agent's own process) ends with the comment
 -- `-- wait-ok: <why>`.
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()
 
-local MARKER = "%-%-%s*wait%-ok:"
+local MARKER = "^%-%-%s*wait%-ok:"
+
+-- A default above any exit code or byte value (`ms or 5000`) is taken for a timeout.
+local MAX_PLAIN_DEFAULT = 255
 
 -- This file and the tests directory, made absolute when the file loads, so the scan does not
 -- depend on the current directory when it runs.
@@ -20,6 +23,7 @@ local SLEEP = "a sleep: wait for a condition with h.wait, or h.settle(ms) for a 
 local NO_CONDITION =
   "a wait with no condition: wait for one with h.wait, or h.settle(ms) for a check that nothing happens"
 local UNSCALED = "an unscaled timeout: use h.timeout(ms) or h.wait"
+local UNSCALED_DEFAULT = "an unscaled default timeout (`x or N`, N > 255): write h.timeout(x or N)"
 
 -- Sleeps: luv's (vim.uv, vim.loop, a local uv or loop) and Ex :sleep run through vim.cmd,
 -- child.cmd or cmd.sleep.
@@ -37,6 +41,7 @@ local SLEEPS = {
 ---@param open integer
 ---@return string[] args
 ---@return boolean closed
+---@return integer last the byte of its `)`, or the end of `text`
 local function call_args(text, open)
   local args = {}
   local depth, from = 0, open + 1
@@ -50,7 +55,7 @@ local function call_args(text, open)
         if last ~= "" then
           table.insert(args, last)
         end
-        return args, true
+        return args, true, i
       end
       depth = depth - 1
     elseif c == "," and depth == 0 then
@@ -58,7 +63,48 @@ local function call_args(text, open)
       from = i + 1
     end
   end
-  return args, false
+  return args, false, #text
+end
+
+---The byte where the comment of `line` starts (its first `--` outside a string), or nil.
+---A long string or comment left open on the line runs to its end.
+---@param line string
+---@return integer|nil
+local function comment_start(line)
+  local i, quote = 1, nil
+  while i <= #line do
+    local c = line:sub(i, i)
+    if quote then
+      if c == "\\" then
+        i = i + 1
+      elseif c == quote then
+        quote = nil
+      end
+    elseif c == '"' or c == "'" then
+      quote = c
+    elseif c == "-" and line:sub(i + 1, i + 1) == "-" then
+      return i
+    elseif c == "[" then
+      local eqs = line:match("^%[(=*)%[", i)
+      if eqs then
+        local close = line:find("]" .. eqs .. "]", i, true)
+        if not close then
+          return nil
+        end
+        i = close + #eqs + 1
+      end
+    end
+    i = i + 1
+  end
+  return nil
+end
+
+---`line` without its comment.
+---@param line string
+---@return string
+local function code_of(line)
+  local c = comment_start(line)
+  return c and line:sub(1, c - 1) or line
 end
 
 ---Whether `arg` is a literal timeout, or a variable with a literal default (`ms or 5000`).
@@ -89,21 +135,59 @@ local function bad_wait(line, open, next_line)
   return nil
 end
 
----Why a `jobwait` call in `line` waits with an unscaled timeout (a literal above 0), or nil.
+---Why a call to `pattern` (ending in its `(`) in `line` waits with an unscaled timeout (a
+---literal above 0 as its argument number `nth`), or nil. A timeout of 0 only looks.
 ---@param line string
+---@param pattern string
+---@param nth integer
 ---@return string|nil
-local function bad_jobwait(line)
+local function bad_timeout_arg(line, pattern, nth)
   local from = 1
   while true do
-    local s, e = line:find("jobwait%s*%(", from)
+    local s, e = line:find(pattern, from)
     if not s then
       return nil
     end
-    local timeout = call_args(line, e)[2]
+    local timeout = call_args(line, e)[nth]
     if timeout then
       local n = tonumber(timeout)
       if (n and n > 0) or (not n and literal(timeout)) then
         return UNSCALED
+      end
+    end
+    from = e + 1
+  end
+end
+
+---Why `code` has a literal default above MAX_PLAIN_DEFAULT (`ms or 5000`) outside an
+---`h.timeout()` call, or nil.
+---@param code string
+---@return string|nil
+local function bad_default(code)
+  local scaled = {}
+  local from = 1
+  while true do
+    local s, e = code:find("[hH]%.timeout%s*%(", from)
+    if not s then
+      break
+    end
+    local _, _, last = call_args(code, e)
+    table.insert(scaled, { e, last })
+    from = e + 1
+  end
+  from = 1
+  while true do
+    local s, e, n = code:find("[%a_][%w_.]*%s+or%s+(%d+)%f[^%w_.]", from)
+    if not s then
+      return nil
+    end
+    if tonumber(n) > MAX_PLAIN_DEFAULT then
+      local inside = false
+      for _, range in ipairs(scaled) do
+        inside = inside or (s > range[1] and e < range[2])
+      end
+      if not inside then
+        return UNSCALED_DEFAULT
       end
     end
     from = e + 1
@@ -115,26 +199,26 @@ end
 ---@param next_line string|false the next non-blank line (false at the end), for a call wrapped after its `(`
 ---@return string|nil
 local function offence(line, next_line)
-  if line:find(MARKER) or vim.trim(line):find("^%-%-") then
+  local comment = comment_start(line)
+  if comment and line:sub(comment):find(MARKER) then
     return nil
   end
+  line = comment and line:sub(1, comment - 1) or line
+  next_line = next_line and code_of(next_line)
   for _, pattern in ipairs(SLEEPS) do
     if line:find(pattern) then
       return SLEEP
     end
   end
-  if line:find(":wait%(%s*%d") then
-    return UNSCALED
-  end
-  local jobwait = bad_jobwait(line)
-  if jobwait then
-    return jobwait
+  local timeout = bad_timeout_arg(line, ":wait%s*%(", 1) or bad_timeout_arg(line, "jobwait%s*%(", 2)
+  if timeout then
+    return timeout
   end
   local from = 1
   while true do
     local s, e = line:find("vim%.wait%s*%(", from)
     if not s then
-      return nil
+      return bad_default(line)
     end
     local why = bad_wait(line, e, next_line)
     if why then
@@ -185,11 +269,53 @@ T["offence()"] = MiniTest.new_set({
     { "a marked sleep", "  vim.uv.sleep(10000) -- wait-ok: a hung editor", false, false },
     { "a marked bare wait", '  child.lua("vim.wait(500)") -- wait-ok: calls are counted over it', false, false },
     { "a comment", "  -- vim.wait(50) used to be here", false, false },
+    { "a wait in a trailing comment", "  x() -- vim.wait(50) used to be here", false, false },
+    { "a marker in a string", [[  child.lua("vim.wait(500) -- wait-ok: no")]], false, true },
+    { "a marker in a long string", "  child.lua([[vim.wait(500) -- wait-ok: no]])", false, true },
+    { "a marker in a comment, not first", "  vim.wait(500) -- x -- wait-ok: no", false, true },
+    { "a marker before more code", "  f('-- wait-ok:'); vim.wait(500)", false, true },
+    { "a process wait that only looks", "  local code = proc:wait(0)", false, false },
+    { "a process wait of a variable", "  proc:wait(ms)", false, false },
+    { "a literal default", "  ms = ms or 5000", false, true },
+    { "a literal local default", "  local x = y or 5000", false, true },
+    { "a literal default of a field", "  local t = opts.timeout_ms or 2000", false, true },
+    { "a scaled default", "  ms = h.timeout(ms or 5000)", false, false },
+    { "a scaled default in the helpers", "  ms = H.timeout(ms or 5000)", false, false },
+    { "a default past a scaled one", "  f(h.timeout(a or 100), b or 5000)", false, true },
+    { "a small default", "  local code = exit_code or 129", false, false },
+    { "a default of the default timeout", "  ms = ms or h.TIMEOUT", false, false },
   },
 })
 
 T["offence()"]["%s"] = function(_, line, next_line, bad)
   eq({ line, offence(line, next_line) ~= nil }, { line, bad })
+end
+
+---The first line after line `n` of `lines` with code (not blank, not only a comment), or
+---false: where a call wrapped after its `(` goes on.
+---@param lines string[]
+---@param n integer
+---@return string|false
+local function next_code_line(lines, n)
+  for m = n + 1, #lines do
+    if vim.trim(code_of(lines[m])) ~= "" then
+      return lines[m]
+    end
+  end
+  return false
+end
+
+T["next_code_line()"] = MiniTest.new_set({
+  parametrize = {
+    { "the next line", { "vim.wait(", "  h.timeout(10),", "fn)" }, "  h.timeout(10)," },
+    { "over a blank line", { "vim.wait(", "", "  h.timeout(10)," }, "  h.timeout(10)," },
+    { "over a comment line", { "vim.wait(", "  -- 1000, the old timeout", "  1000," }, "  1000," },
+    { "at the end", { "vim.wait(", "  -- nothing" }, false },
+  },
+})
+
+T["next_code_line()"]["%s"] = function(_, lines, want)
+  eq(next_code_line(lines, 1), want)
 end
 
 T["no test waits without a condition or with an unscaled timeout"] = function()
@@ -201,14 +327,7 @@ T["no test waits without a condition or with an unscaled timeout"] = function()
       scanned = scanned + 1
       local lines = vim.fn.readfile(file)
       for n, line in ipairs(lines) do
-        local next_line = false
-        for m = n + 1, #lines do
-          if vim.trim(lines[m]) ~= "" then
-            next_line = lines[m]
-            break
-          end
-        end
-        local why = offence(line, next_line)
+        local why = offence(line, next_code_line(lines, n))
         if why then
           table.insert(found, ("%s:%d: %s (%s)"):format(file, n, vim.trim(line), why))
         end

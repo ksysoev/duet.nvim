@@ -49,18 +49,27 @@ local function start(opts, native)
       local s = assert(T.Session.new(agent, { root = root, hidden = true }))
       -- libuv starts FSEvents streams (macOS) on another thread: a write right after the
       -- watch starts can be missed, and nothing tells when it has started. Real sessions run
-      -- long before the agent writes. Write a probe in each watched directory until its
-      -- watcher sees it, then check it at once, so the case starts with nothing pending.
+      -- long before the agent writes. Write a probe in each watched directory, again only if
+      -- its watcher has not seen it after a while, then flush until no event comes for a
+      -- settle (a write can be reported more than once), so the case starts with nothing
+      -- pending and no probe event still on its way.
       for _, d in ipairs(fake_watch and {} or W._state().dirs) do
-        local n = 0
-        local seen = h.wait(function()
+        local deadline = vim.uv.hrtime() + h.timeout(3000) * 1e6
+        local n, seen = 0, false
+        repeat
           n = n + 1
           write(d .. '/.duet-probe', tostring(n))
-          return vim.tbl_contains(W._state().pending, d)
-        end)
+          seen = h.wait(function() return vim.tbl_contains(W._state().pending, d) end, 200)
+        until seen or vim.uv.hrtime() > deadline
         assert(seen, 'no event from the watch of ' .. d)
-        W.flush()
-        assert(h.wait(function() return #W._state().pending == 0 end), 'the probe is still pending')
+        deadline = vim.uv.hrtime() + h.timeout(3000) * 1e6
+        local quiet
+        repeat
+          W.flush()
+          h.settle(100)
+          quiet = #W._state().pending == 0
+        until quiet or vim.uv.hrtime() > deadline
+        assert(quiet, 'events from the probe go on')
       end
       return s
     end
