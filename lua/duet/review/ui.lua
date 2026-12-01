@@ -6,7 +6,8 @@
 --- what the agent changed, for a review it asked for). Reviewed marks live in the view. The
 --- panel is duet.review.panel; the view's keys on the file's own buffer are an overlay
 --- (duet.review.overlay). A view may open without a panel (duet.review.ViewOpts.panel): then
---- the label and the description are in the diff windows' winbar.
+--- a header window across the top of the tab (duet.review.header) shows the label and the
+--- description.
 
 local M = {}
 
@@ -26,8 +27,9 @@ local M = {}
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field description? string shown in the panel under the label, one row per line
----@field panel? boolean false: no file panel; the label and the description are shown in the
----diff windows' winbar, and the panel's keys (`f`, `r`, `F`, `<CR>`) are not mapped (default true)
+---@field panel? boolean false: no file panel; the label and the description are shown in a
+---header window across the top of the tab, and the panel's keys (`f`, `r`, `F`, `<CR>`) are not
+---mapped (default true)
 ---@field keys? duet.review.ExtraKey[] more Normal-mode keys on the panel and the diff's scratch
 ---buffers, mapped after the view's own ones, so they replace them (e.g. `q`); `?` lists them
 ---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
@@ -352,6 +354,7 @@ end
 ---@field private error? string
 ---@field private has_panel boolean the view has a file panel (ViewOpts.panel)
 ---@field private panel? duet.review.Panel nil without one
+---@field private header? duet.review.Header the header without a panel
 ---@field private load_gen integer
 ---@field private file_gen integer
 ---@field private reload_gen integer
@@ -597,56 +600,15 @@ end
 function View:render(follow)
   if self.panel then
     self.panel:render(follow)
-  else
-    self:header()
+  elseif self.header then
+    self.header:render()
   end
 end
 
----Without a panel: the label and the description (on one line) in the winbar of the diff
----windows that show a scratch buffer (see header_windows()), local to that buffer.
----@private
-function View:header()
-  if not self.renderer then
-    return
-  end
-  local function esc(s)
-    return (s:gsub("%%", "%%%%"))
-  end
-  -- The label, the help hint and the state of the list, as the panel's rows say them.
-  local text = "%#DuetReviewHeader#" .. esc(self.label or "loading…") .. "%*  ? help"
-  local state
-  if self.error then
-    state = "error: " .. self.error:gsub("%s*\n%s*", " ")
-  elseif not self.files then
-    state = "loading files…"
-  elseif #self.files == 0 then
-    state = "no changes"
-  end
-  if state then
-    text = text .. "  " .. esc(state)
-  end
-  local description = vim.trim((vim.trim(self.description or ""):gsub("%s*\n%s*", " ")))
-  if description ~= "" then
-    text = text .. "  %#DuetReviewDescription#" .. esc(description) .. "%*"
-  end
-  for _, win in ipairs(self:header_windows()) do
-    vim.wo[win][0].winbar = text
-  end
-end
-
----The diff windows that carry the header: those that show one of the review's scratch
----buffers. Never the file's own buffer: its window options would keep the header after the
----review, in every window that shows it.
----@private
----@return integer[]
-function View:header_windows()
-  local wins, out = self.renderer:windows(), {}
-  for _, win in ipairs({ wins.old, wins.new }) do
-    if self:in_tab(win) and vim.bo[vim.api.nvim_win_get_buf(win)].buftype == "nofile" then
-      out[#out + 1] = win
-    end
-  end
-  return out
+---The header's window (a view without a panel), nil without one.
+---@return integer|nil
+function View:header_window()
+  return self.header and self.header:window() or nil
 end
 
 ---The new side of `file` as the file's own buffer: its path, when `review.worktree_buffer` is
@@ -727,10 +689,6 @@ function View:open_file(index, done)
         self.index = self:index_of(self.shown) or self.index
         self:render(true)
         require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
-      end
-      if not self.panel then
-        -- The renderer may have opened its windows again, or shown other buffers in them.
-        self:header()
       end
       if done then
         done(ok == true)
@@ -851,7 +809,7 @@ function View:load()
       return
     end
     if not files then
-      self.error = err
+      self.error = err or "review: cannot list the files"
       require("duet.util").notify(err or "review: cannot list the files", vim.log.levels.ERROR)
       return self:render()
     end
@@ -1142,14 +1100,9 @@ function View:teardown()
   overlay:release_all(self)
   if self.panel then
     self.panel:delete()
-  else
-    -- The header goes with the view (the last tab's window stays, see close()). The native
-    -- renderer's close() already drops it with the buffers it replaces; another may not.
-    for _, win in ipairs(self:header_windows()) do
-      pcall(function()
-        vim.wo[win][0].winbar = ""
-      end)
-    end
+  end
+  if self.header then
+    self.header:delete()
   end
 end
 
@@ -1325,6 +1278,16 @@ function M.open(source, opts)
       if not self:in_tab(new) then
         new = vim.api.nvim_tabpage_list_wins(tab)[1]
       end
+      -- The label and the description, across the top of the tab.
+      self.header = require("duet.review.header").Header.new({
+        model = function()
+          return self:model()
+        end,
+        on_buffer = function(buf)
+          self:map_keys(buf, false)
+        end,
+      })
+      self.header:show()
       vim.api.nvim_set_current_win(new)
       self:layout()
       self:render()

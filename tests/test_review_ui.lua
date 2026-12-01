@@ -1047,14 +1047,26 @@ T["regressions"]["without a panel, the header stays off the file's own buffer, d
       return _G.v.shown == "work.lua" and _G.v:status().label ~= "loading…"
     end)
     local wins = _G.v.renderer:windows()
-    local during = { old = vim.wo[wins.old].winbar ~= "", new = vim.wo[wins.new].winbar }
+    -- The screen row of a window's first text row: below its winbar, if any.
+    local function text_row(win)
+      vim.cmd("redraw")
+      local info = vim.fn.getwininfo(win)[1]
+      return info.winrow + info.winbar
+    end
+    local during = {
+      old = vim.wo[wins.old].winbar,
+      new = vim.wo[wins.new].winbar,
+      header = _G.v.header_window and _G.v:header_window() ~= nil,
+      -- The diff's sides start on the same row.
+      rows = text_row(wins.old) == text_row(wins.new),
+    }
     _G.v:close()
     vim.cmd("tabnew work.lua")
     local tab = vim.wo.winbar
     vim.cmd("split")
     return { during = during, tab = tab, split = vim.wo.winbar, name = vim.fs.basename(vim.api.nvim_buf_get_name(0)) }
   ]])
-  eq(got, { during = { old = true, new = "" }, tab = "", split = "", name = "work.lua" })
+  eq(got, { during = { old = "", new = "", header = true, rows = true }, tab = "", split = "", name = "work.lua" })
 end
 
 T["regressions"]["a view that fails to open while mapping its keys leaves no panel buffer"] = function()
@@ -1079,8 +1091,8 @@ end
 T["no panel"] = MiniTest.new_set()
 
 -- In the child: `_G.header(files)` opens a review of the uncommitted changes without a panel,
--- its source's files() replaced by `files` when given, and gives the winbar of the tab's first
--- window once it shows the label and `done` (a function of the winbar) is true.
+-- its source's files() replaced by `files` when given, and gives the first line of its header
+-- once it shows the label and `done` (a function of that line) is true.
 local HEADER = [[
   _G.header = function(files, done)
     local source = require("duet.review.source")
@@ -1089,18 +1101,20 @@ local HEADER = [[
       src.files = files
     end
     _G.v = assert(_G.ui.open(src, { spec = {}, panel = false }))
-    local win = vim.api.nvim_tabpage_list_wins(0)[1]
+    local buf = vim.api.nvim_win_get_buf(_G.v:header_window())
+    local function first()
+      return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
+    end
     _G.wait(function()
-      local bar = vim.wo[win].winbar
-      return bar:find("changes%*", 1, true) and done(bar)
+      return vim.startswith(first(), "uncommitted changes") and done(first())
     end)
-    return vim.wo[win].winbar
+    return first()
   end
 ]]
 
 T["no panel"]["the header says the state of the list, as the panel does"] = function()
   child.lua(HEADER)
-  local label = "%#DuetReviewHeader#uncommitted changes%*  ? help"
+  local label = "uncommitted changes  ? help"
   eq(child.lua([[return _G.header(function() end, function() return true end)]]), label .. "  loading files…")
   child.lua("_G.v:close()")
   eq(
@@ -1108,6 +1122,13 @@ T["no panel"]["the header says the state of the list, as the panel does"] = func
       return bar:find("boom", 1, true)
     end)]]),
     label .. "  error: review: boom again"
+  )
+  child.lua("_G.v:close()")
+  eq(
+    child.lua([[return _G.header(function(_, cb) cb(nil) end, function(line)
+      return line:find("error", 1, true)
+    end)]]),
+    label .. "  error: review: cannot list the files"
   )
   child.lua("_G.v:close()")
   child.lua("vim.fn.writefile({ 'x', 'y', 'z' }, 'work.lua')")
@@ -1125,6 +1146,7 @@ T["no panel"]["a renderer without windows before its first file: the focus goes 
       spec = {},
       panel = false,
       renderer = function(opts)
+        _G.given = opts.win
         local r = { wins = {} }
         function r:windows() return self.wins end
         function r:open() self.wins = { old = opts.win, new = opts.win }; return true end
@@ -1133,7 +1155,7 @@ T["no panel"]["a renderer without windows before its first file: the focus goes 
         return r
       end,
     })
-    return { view ~= nil, err, vim.api.nvim_get_current_win() == vim.api.nvim_tabpage_list_wins(0)[1] }
+    return { view ~= nil, err, vim.api.nvim_get_current_win() == _G.given }
   ]])
   eq(got, { true, vim.NIL, true })
 end

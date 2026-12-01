@@ -672,7 +672,7 @@ end
 
 T["panel = false"] = MiniTest.new_set()
 
-T["panel = false"]["no panel: the label and description in the winbar, a annotates, q submits"] = function()
+T["panel = false"]["no panel: the label and description in the header, a annotates, q submits"] = function()
   child.lua([[_G.open({ panel = false, description = "Renamed b.\nWhy: 100% clarity.\n" })]])
   local got = child.lua([[
     local wins = _G.s.view.renderer:windows()
@@ -682,21 +682,33 @@ T["panel = false"]["no panel: the label and description in the winbar, a annotat
     local named = vim.tbl_filter(function(buf)
       return vim.startswith(vim.api.nvim_buf_get_name(buf), "duet://review/files")
     end, vim.api.nvim_list_bufs())
+    local header = _G.s.view:header_window()
+    local buf = vim.api.nvim_win_get_buf(header)
     _G.wait(function()
-      return vim.wo[wins.new].winbar:find("commit", 1, true) ~= nil
+      return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]:find("HEAD~1", 1, true) ~= nil
     end)
+    local layout = vim.fn.winlayout()
     return {
       panels = #panels,
       named = #named,
       panel_window = _G.s.view:panel_window() == nil,
       focus = vim.api.nvim_get_current_win() == wins.new,
+      header = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      top = layout[1] == "col" and layout[2][1][2] == header,
       winbar = { vim.wo[wins.old].winbar, vim.wo[wins.new].winbar },
       shown = _G.s.view.shown,
     }
   ]])
-  local bar = "%#DuetReviewHeader#HEAD~1..HEAD (1 commit)%*  ? help  "
-    .. "%#DuetReviewDescription#Renamed b. Why: 100%% clarity.%*"
-  eq(got, { panels = 0, named = 0, panel_window = true, focus = true, winbar = { bar, bar }, shown = "add.txt" })
+  eq(got, {
+    panels = 0,
+    named = 0,
+    panel_window = true,
+    focus = true,
+    header = { "HEAD~1..HEAD (1 commit)  ? help", "Renamed b.", "Why: 100% clarity." },
+    top = true,
+    winbar = { "", "" },
+    shown = "add.txt",
+  })
   -- The panel's keys are not mapped, nor in the help; the others are.
   eq(
     child.lua([[

@@ -126,6 +126,7 @@ lua/duet/
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model
+  review/header.lua        -- the header of a review without a panel: a window across the top of its tab
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
                            --   holders, the buffer's own mappings saved and put back
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer
@@ -327,7 +328,7 @@ after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt 
 exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
 however the view goes; `description` is shown in the panel under the label. With `panel = false` (document and plan
-review) the view has no file panel: the label and the description are in the diff windows' winbar, and `f`, `F`, `r`
+review) the view has no file panel: a header window across the top of the tab (`review/header.lua`) shows the label and the description, and `f`, `F`, `r`
 and `<CR>` are not mapped. `document` is #22's. With `exclusive`
 (the agent's review while it waits; `session:set_exclusive(false)` lifts it) no other view of the same annotation
 store (the same scope: refs and flags) opens, and it does not open next to one (`ui.open` fails naming the tab;
