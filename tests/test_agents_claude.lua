@@ -254,7 +254,7 @@ T["launch()"]["refuses a value that is not UTF-8 in a JSON file"] = MiniTest.new
     {
       "a hook command",
       { hooks = { plan_review = { command = { "/x\128/nvim" } } } },
-      "claude: cannot write settings.json: ''/x\239\191\189/nvim'' is not valid UTF-8, which a JSON file must be",
+      "claude: cannot write settings.json: '/x\239\191\189/nvim' is not valid UTF-8, which a JSON file must be",
     },
   },
 })

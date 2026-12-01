@@ -116,7 +116,8 @@ lua/duet/
   review/source.lua        -- git ranges → files and old/new contents (pure plumbing); repo_state() for the default
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review;
-                           --   comment text repaired to UTF-8, a file name that is not UTF-8 refused
+                           --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
+                           --   that annotation left out, with a warning)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)

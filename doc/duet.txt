@@ -2212,7 +2212,8 @@ opening the same review again shows them. |:Duet-diff| and |:Duet-review|
 of the same diff share them.
 The saved file is valid UTF-8: invalid bytes in a comment are saved as
 U+FFFD (�), and an annotation on a file whose name is not valid UTF-8 is
-refused with an error.
+refused with an error. One saved by an older duet is left out when the
+review loads, with a warning that names its file.
 
 Sending a review ~
                                                          *duet-review-session*

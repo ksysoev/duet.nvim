@@ -212,7 +212,8 @@ end
 
 ---Read and check a saved store.
 ---@param path string
----@return table|nil data `{ next_id, annotations }`, nil when there is no file
+---@return table|nil data `{ next_id, annotations, dropped }`, nil when there is no file; `dropped`:
+---  the file names (repaired for display) of the annotations left out for not being UTF-8
 ---@return string|nil err
 local function read(path)
   if not vim.uv.fs_stat(path) then
@@ -239,18 +240,22 @@ local function read(path)
     return fail("malformed store")
   end
   local ids, places = {}, {}
+  local kept, dropped = {}, {}
   for _, a in ipairs(data.annotations) do
     if type(a) ~= "table" or not is_line(a.id) or a.id >= data.next_id or type(a.created_at) ~= "number" then
       return fail("malformed annotation")
     end
     a.file_level = a.file_level == true
     local err = check(a)
-    if not err then
+    if err and type(a.file) == "string" and not utf8.is_valid(a.file) then
+      -- Saved before duet refused such a name: drop it alone (see Store.new), not the review.
+      dropped[#dropped + 1] = utf8.repair(a.file)
+    elseif err then
+      return fail(err)
+    else
       -- Text saved before duet repaired it: in memory as it will be saved.
       a.text = utf8.repair(a.text)
-    end
-    if err then
-      return fail(err)
+      kept[#kept + 1] = a
     end
     local place = table.concat({ a.file, tostring(a.file_level), a.side or "", a.start_line or 0 }, "\n")
     if ids[a.id] then
@@ -261,6 +266,7 @@ local function read(path)
     end
     ids[a.id], places[place] = true, true
   end
+  data.annotations, data.dropped = kept, dropped
   return data
 end
 
@@ -304,6 +310,15 @@ function Store.new(key, opts)
   end
   if data then
     self.items, self.next_id = data.annotations, data.next_id
+    if #data.dropped > 0 then
+      local msg = ("store: %s: left out %d annotation(s) on files whose names are not valid UTF-8: %s"):format(
+        self.file,
+        #data.dropped,
+        table.concat(data.dropped, ", ")
+      )
+      log.warn("%s", msg)
+      require("duet.util").notify(msg, vim.log.levels.WARN)
+    end
   end
   opened[key] = self
   return self

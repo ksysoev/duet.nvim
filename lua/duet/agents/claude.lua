@@ -90,9 +90,11 @@ end
 ---rather than repaired: it throws, and duet.launch reports the error.
 ---@param name string
 ---@param value table
+---@param raw any the values `value` is built from, checked instead of it (default `value`), so the
+---  error names a value as given (e.g. a hook command before it is quoted for the shell)
 ---@return string
-local function json_file(name, value)
-  local bad = utf8.find_invalid(value)
+local function json_file(name, value, raw)
+  local bad = utf8.find_invalid(raw == nil and value or raw)
   if bad then
     error(
       ("claude: cannot write %s: '%s' is not valid UTF-8, which a JSON file must be"):format(name, utf8.repair(bad)),
@@ -135,7 +137,7 @@ local function settings(hook)
         },
       },
     },
-  })
+  }, hook.command)
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.

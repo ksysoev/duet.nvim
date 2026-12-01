@@ -363,38 +363,32 @@ T["persistence"]["the saved file is valid UTF-8: a comment is repaired, a file n
   eq(lua([[return saved("utf8")]]), { "x" .. FFFD })
 end
 
-T["persistence"]["a file saved with invalid UTF-8: text is repaired, a file name refused"] = function()
+T["persistence"]["a file saved with invalid UTF-8: text is repaired, a bad file name left out"] = function()
   local got = lua([[
     vim.fn.mkdir(S.dir(), "p")
-    local function put(key, file, text)
-      local f = assert(io.open(S.dir() .. "/" .. key .. ".json", "wb"))
-      f:write('{"version":1,"key":"' .. key .. '","next_id":2,"annotations":[{"id":1,"file":"' .. file
-        .. '","file_level":true,"text":"' .. text .. '","created_at":1}]}')
-      f:close()
-    end
-    put("text", "a.go", "t\255")
-    put("name", "caf\233.go", "t")
-    local s = assert(open("text"))
-    local listed = s:list()[1].text
+    local path = S.dir() .. "/old.json"
+    local f = assert(io.open(path, "wb"))
+    f:write('{"version":1,"key":"old","next_id":3,"annotations":['
+      .. '{"id":1,"file":"a.go","file_level":true,"text":"t\255","created_at":1},'
+      .. '{"id":2,"file":"caf\233.go","file_level":true,"text":"x","created_at":1}]}')
+    f:close()
+    local s = assert(open("old"))
+    local listed = vim.tbl_map(function(a) return { a.file, a.text } end, s:list())
     assert(s:add({ file = "b.go", file_level = true, text = "new" }))
     assert(s:flush())
-    local bad, err = open("name")
-    return {
-      listed = listed,
-      content = table.concat(vim.fn.readfile(s:path(), "b"), "\n"),
-      bad = bad,
-      err = err,
-      path = S.dir() .. "/name.json",
-    }
+    return { listed = listed, content = table.concat(vim.fn.readfile(path, "b"), "\n"), notes = _G.notes, path = path }
   ]])
   local FFFD = "\239\191\189"
-  eq(got.listed, "t" .. FFFD)
+  eq(got.listed, { { "a.go", "t" .. FFFD } })
   eq(h.is_utf8(got.content), true)
-  eq(vim.json.decode(got.content).annotations[1].text, "t" .. FFFD)
-  eq(got.bad, nil)
+  local data = vim.json.decode(got.content)
+  eq(#data.annotations, 2)
+  eq(data.annotations[1].text, "t" .. FFFD)
+  eq(data.next_id, 4)
+  eq(#got.notes, 1)
   eq(
-    got.err,
-    ("store: cannot read %s: store: file name 'caf%s.go' is not valid UTF-8, which the saved review must be"):format(
+    got.notes[1].msg,
+    ("[duet] store: %s: left out 1 annotation(s) on files whose names are not valid UTF-8: caf%s.go"):format(
       got.path,
       FFFD
     )
