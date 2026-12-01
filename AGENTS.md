@@ -87,6 +87,9 @@ lua/duet/
   terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
   terminal/exit.lua        -- the agent's exit: reason, output tail, message and hint (pure); handle() closes or
                            --   keeps the exited terminal (close_on_exit, restart/close keys) and reports it
+  terminal/windows.lua     -- window and buffer plumbing: last window, empty buffer, close a terminal's windows
+                           --   (or give a lent one back), wipe its buffer (settled writes, a retry), run a
+                           --   function once no cmdwin is open
   send.lua                 -- bracketed paste, submit, readiness; the queue per session
   send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
   send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session
@@ -234,7 +237,7 @@ state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the ol
 registers the new one, so a lookup by agent and project never finds both. Every wipe of a terminal polls libuv
 twice first (fast events only, no wait), so the writes the agent takes in complete: wiped with a write pending, the
 terminal makes Neovim spin forever inside a nested event loop such as `vim.wait()` (#195). A write to an agent that
-does not read stays pending (see `settle_writes()`).
+does not read stays pending (see `terminal/windows.lua`'s `settle_writes()`).
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
 handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the

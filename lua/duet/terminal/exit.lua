@@ -213,7 +213,8 @@ end
 
 ---Handle the exit of a session's agent that duet did not let go of: close its terminal or keep
 ---it, as `terminal.close_on_exit` says, then report a non-zero exit. From the command-line window,
----where windows can't be closed, a terminal to close is closed once that window is left.
+---where windows can't be closed, a terminal to close is closed once no command-line window is
+---open (see duet.terminal.windows' when_cmdwin_closed()).
 ---@param self duet.Session the session, with its exit recorded (`exit_code`, no `job`)
 ---@param code integer
 ---@param host duet.terminal.ExitHost
@@ -245,20 +246,13 @@ function M.handle(self, code, host)
 
   if not valid then
     report(nil)
-  elseif close and vim.fn.getcmdwintype() ~= "" then
-    -- Windows can't be closed from the command-line window (E11): close once it is left.
-    vim.api.nvim_create_autocmd("CmdwinLeave", {
-      group = host.group,
-      once = true,
-      desc = "duet: close the exited agent terminal",
-      callback = function()
-        vim.schedule(function()
-          if self:state() ~= "released" and vim.api.nvim_buf_is_valid(self.buf) then
-            finish()
-          end
-        end)
-      end,
-    })
+  elseif close then
+    -- Windows can't be closed from the command-line window (E11): close once none is open.
+    require("duet.terminal.windows").when_cmdwin_closed(host.group, "duet: close the exited agent terminal", function()
+      if self:state() ~= "released" and vim.api.nvim_buf_is_valid(self.buf) then
+        finish()
+      end
+    end)
   else
     finish()
   end

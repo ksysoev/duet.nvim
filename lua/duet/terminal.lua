@@ -10,6 +10,7 @@ local M = {}
 local exit = require("duet.terminal.exit")
 local layout = require("duet.terminal.layout")
 local lifecycle = require("duet.terminal.lifecycle")
+local windows = require("duet.terminal.windows")
 
 ---@class duet.Session
 ---@field id string session id, also the name of its run dir
@@ -92,8 +93,6 @@ M.exit_reason = exit.exit_reason
 M.tail = exit.tail
 M.exit_message = exit.exit_message
 M.exit_hint = exit.exit_hint
-
-local is_float = require("duet.util").is_float
 
 ---@param agent duet.Agent
 ---@return string
@@ -284,114 +283,13 @@ local function settle_exec(self)
   end
 end
 
----Whether `win` is the only non-floating window of its tab (it can't be closed then).
----@param win integer
----@return boolean
-local function is_last_window(win)
-  if is_float(win) then
-    return false
-  end
-  for _, other in ipairs(vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win))) do
-    if other ~= win and not is_float(other) then
-      return false
-    end
-  end
-  return true
-end
-
----A listed, unnamed, unmodified and empty buffer other than `except`, or a new one. Reusing
----one keeps empty buffers from piling up when the terminal leaves a tab's last window.
----@param except integer
----@return integer
-local function empty_buffer(except)
-  for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if
-      b ~= except
-      and vim.api.nvim_buf_is_loaded(b)
-      and vim.bo[b].buflisted
-      and vim.bo[b].buftype == ""
-      and not vim.bo[b].modified
-      and vim.api.nvim_buf_get_name(b) == ""
-      and vim.api.nvim_buf_line_count(b) == 1
-      and vim.api.nvim_buf_get_lines(b, 0, 1, false)[1] == ""
-    then
-      return b
-    end
-  end
-  return vim.api.nvim_create_buf(true, false)
-end
-
----Take `buf` out of `win`: close the window, or, when it is the last window of its tab
----and can't be closed, show the alternate buffer (or a new empty one) in it.
----@param win integer
----@param buf integer
----@return boolean ok
----@return any err
-local function close_window(win, buf)
-  if not is_last_window(win) then
-    return pcall(vim.api.nvim_win_close, win, false)
-  end
-  local looked, alt = pcall(vim.api.nvim_win_call, win, function()
-    return vim.fn.bufnr("#")
-  end)
-  -- What keeps the window from being looked into (e.g. E11) keeps it from showing another
-  -- buffer too: make none that would be left over.
-  if not looked then
-    return false, alt
-  end
-  if alt <= 0 or alt == buf or not vim.bo[alt].buflisted then
-    alt = empty_buffer(buf)
-  end
-  -- A buffer put in a window takes over the local values of the one it replaces, unless it
-  -- was shown there before. Turn a split's fixed size off first, so neither the buffer put
-  -- here nor the terminal, if it comes back to this window, keeps it.
-  local axis = layout.axis(win)
-  if axis then
-    vim.wo[win][0].winfixwidth = false
-    vim.wo[win][0].winfixheight = false
-  end
-  local ok, err = pcall(vim.api.nvim_win_set_buf, win, alt)
-  if ok then
-    layout.forget(win)
-  elseif axis then
-    vim.wo[win][0].winfixwidth = axis == "width"
-    vim.wo[win][0].winfixheight = axis == "height"
-  end
-  return ok, err
-end
-
----Close every window that shows the session's buffer (see close_window). Wiping a buffer
----only closes the current window if autocommands let it (e.g. a snacks.nvim dashboard next
----to it does not), and leaves an empty buffer in it otherwise, so close them first.
+---Close every window that shows the session's buffer (see duet.terminal.windows), and the
+---hidden start float.
 ---@param self duet.Session
 local function close_windows(self)
   close_start_float(self)
-  for _, win in ipairs(vim.fn.win_findbuf(self.buf)) do
-    local ok, err = close_window(win, self.buf)
-    if not ok then
-      require("duet.log").warn("session %s: cannot close window %d: %s", self.id, win, err)
-    end
-  end
-end
-
----Let libuv settle the writes to a terminal's pty before its buffer is wiped (#195).
----Wiping a terminal while a write to it is pending makes Neovim's term_delayed_free() put
----itself back on the queue it runs from. Inside a nested event loop (a vim.wait() that a
----send's on_done, or the user's code, stops the session from) that queue is drained before
----libuv runs again, so the write never completes and the editor spins, ignoring SIGTERM.
----A write the pty has room for completes on the next turn of libuv; this polls twice, for
----a callback that needs another iteration. vim.wait() with no time polls libuv once, without
----waiting, and runs fast events only (no scheduled callback, timer or RPC request). Where
----vim.wait() can't run (a fast callback), nothing is done: the wipe fails there anyway.
----Not covered: a write the pty has no room for, because the agent does not read (hung, or
----more than the pty holds). It stays pending until the agent reads it or its process dies,
----which jobstop() does not bring about at once (the pty's input pipe stays open while the
----write is pending, so the agent gets no hangup); Neovim only kills the process from a timer.
-local function settle_writes()
-  for _ = 1, 2 do
-    pcall(vim.wait, 0, function()
-      return false
-    end, 1, true)
+  for _, failed in ipairs(windows.close_windows(self.buf)) do
+    require("duet.log").warn("session %s: cannot close window %d: %s", self.id, failed.win, failed.err)
   end
 end
 
@@ -401,8 +299,7 @@ end
 ---@return boolean ok false if the buffer could not be wiped (e.g. E11)
 local function close_exited(self)
   close_windows(self)
-  settle_writes()
-  local ok, err = pcall(vim.api.nvim_buf_delete, self.buf, { force = true })
+  local ok, err = windows.wipe_now(self.buf)
   if not ok then
     require("duet.log").warn("session %s: cannot close the terminal: %s", self.id, err)
   end
@@ -468,7 +365,7 @@ local function setup_buffer(self)
   -- exactly: bufnr() treats its argument as a pattern and could match another buffer.
   for _, other in ipairs(vim.api.nvim_list_bufs()) do
     if other ~= buf and vim.api.nvim_buf_get_name(other) == term_name then
-      pcall(vim.api.nvim_buf_delete, other, { force = true })
+      windows.delete(other)
     end
   end
   vim.bo[buf].bufhidden = "hide"
@@ -647,62 +544,6 @@ local function spawn(self, plan, win)
   return true
 end
 
----Wipe `buf`, once its pty's writes are settled (see settle_writes). When it can't be wiped
----now, try once more: from the command-line window (E11), once that is closed; otherwise (e.g. in an autocommand of the buffer, E937) on the
----next turn of the main loop, which also comes in Terminal mode. The retry closes its
----windows first (see close_window). Never throws.
----@param buf integer
----@return true|nil ok nil if the buffer is still there for now
----@return string|nil err
-local function wipe(buf)
-  if not vim.api.nvim_buf_is_valid(buf) then
-    return true
-  end
-  settle_writes()
-  local ok, err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
-  if ok then
-    return true
-  end
-  local log = require("duet.log")
-  log.debug("terminal: cannot wipe buffer %d yet: %s", buf, err)
-  -- Once only: what still keeps it from being wiped would on every later try too.
-  local function retry()
-    if not vim.api.nvim_buf_is_valid(buf) then
-      return
-    end
-    -- As a stop does first: a window left to the wipe would keep the terminal's state.
-    for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-      close_window(win, buf)
-    end
-    settle_writes()
-    local wiped, retry_err = pcall(vim.api.nvim_buf_delete, buf, { force = true })
-    if not wiped then
-      log.warn("terminal: cannot wipe buffer %d: %s", buf, retry_err)
-    end
-  end
-  if vim.fn.getcmdwintype() == "" then
-    vim.schedule(retry)
-    return nil, err
-  end
-  local id
-  id = vim.api.nvim_create_autocmd("CmdwinLeave", {
-    group = augroup,
-    desc = "duet: wipe a terminal buffer that could not be wiped",
-    callback = function()
-      -- CmdwinLeave comes while the window is still open: wait until it is closed.
-      vim.schedule(function()
-        if not id or vim.fn.getcmdwintype() ~= "" then
-          return
-        end
-        pcall(vim.api.nvim_del_autocmd, id)
-        id = nil
-        retry()
-      end)
-    end,
-  })
-  return nil, err
-end
-
 ---Throw away a session that never started: its buffer and run dir. The session it was to
 ---replace is left as it was.
 ---@param self duet.Session
@@ -713,7 +554,7 @@ local function discard(self, replaces)
   end
   self.released = true
   require("duet.launch").remove(self.run_dir)
-  wipe(self.buf)
+  windows.wipe(self.buf, augroup)
 end
 
 ---Hide every other session in the current tab.
@@ -840,12 +681,11 @@ function Session.new(agent, opts)
   local started, err = spawn(self, plan, win)
   if not started then
     if opened then
-      pcall(vim.api.nvim_win_close, win, true)
-    elseif win and vim.api.nvim_win_is_valid(win) then
+      windows.close(win)
+    elseif win then
       -- Put the previous buffer back, or an empty one if it is gone, so deleting ours
       -- below does not close a window we were lent.
-      local keep = prev_buf and vim.api.nvim_buf_is_valid(prev_buf) and prev_buf or vim.api.nvim_create_buf(true, false)
-      pcall(vim.api.nvim_win_set_buf, win, keep)
+      windows.give_back(win, prev_buf)
     end
     discard(self, opts.replaces)
     return nil, err
@@ -1137,7 +977,7 @@ function Session:hide(win)
   then
     return true
   end
-  local ok, err = close_window(win, self.buf)
+  local ok, err = windows.close_window(win, self.buf)
   if not ok then
     return nil, require("duet.util").error_line(("terminal: cannot hide %s"):format(self.agent.name), err)
   end
@@ -1182,7 +1022,7 @@ local function stop(self)
   release(self)
   if vim.api.nvim_buf_is_valid(self.buf) then
     close_windows(self)
-    local ok, err = wipe(self.buf)
+    local ok, err = windows.wipe(self.buf, augroup)
     if not ok then
       forget_buffer(self)
       return nil, err
@@ -1193,7 +1033,8 @@ end
 
 ---Stop the agent and wipe its buffer. The run dir is removed. The agent is stopped even
 ---if the buffer can't be wiped (e.g. E11 in the command-line window): the buffer is then
----no longer the session's terminal, has none of its keys, and is wiped later (see wipe).
+---no longer the session's terminal, has none of its keys, and is wiped later (see
+---duet.terminal.windows' wipe()).
 ---@return boolean|nil ok
 ---@return string|nil err the buffer could not be wiped yet
 function Session:stop()
