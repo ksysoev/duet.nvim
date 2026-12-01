@@ -99,12 +99,25 @@ local override_cases = {
   },
 }
 
+---A plan's env without the variables it unsets (the Claude adapter's session variables).
+local function set_env(env)
+  return vim
+    .iter(env)
+    :filter(function(_, value)
+      return value ~= vim.NIL
+    end)
+    :fold({}, function(acc, name, value)
+      acc[name] = value
+      return acc
+    end)
+end
+
 for _, case in ipairs(override_cases) do
   T["overrides"][case.name] = function()
     eq(require("duet.config").setup({ agents = { claude = case.opts } }), true)
     local plan = agents().get("claude"):launch(SPEC)
     eq(plan.argv, case.argv)
-    eq(plan.env, case.env)
+    eq(set_env(plan.env), case.env)
   end
 end
 
@@ -113,7 +126,7 @@ T["overrides"]["user env wins over the adapter's env"] = function()
     agents = { claude = { env = { MCP_TOOL_TIMEOUT = "5", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6" } } },
   })
   local plan = agents().get("claude"):launch(vim.tbl_extend("force", SPEC, { tool_timeout_ms = 1000 }))
-  eq(plan.env, { MCP_TOOL_TIMEOUT = "5", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6" })
+  eq(set_env(plan.env), { MCP_TOOL_TIMEOUT = "5", CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT = "6" })
 end
 
 T["overrides"]["are read when get() is called"] = function()
