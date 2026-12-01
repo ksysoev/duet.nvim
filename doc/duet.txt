@@ -1833,8 +1833,14 @@ watched from when it appears. Buffers that are not files (terminals,
 <
 Neovim 0.13 and later watch the files of 'autoread' buffers themselves
 (see `:help 'autoread'` there). duet then leaves the watching to Neovim and
-only turns 'autoread' on while a session runs (|duet-config-watch-autoread|);
-what is described above about checks waiting while you type does not apply.
+turns 'autoread' on while a session runs (|duet-config-watch-autoread|).
+Neovim checks a changed file at once, whatever the mode, so a buffer with
+unsaved changes would ask (|W12|) while you type and take the next key as
+the answer. So while you type (as above), or the command line, its window
+or a prompt is open, duet turns 'autoread' off locally for the buffers with
+unsaved changes, which Neovim then does not check. When that ends, duet
+puts the local value back and checks them: the question comes then.
+Buffers without unsaved changes still reload at once.
 
 On Linux each directory uses one inotify watch. If the system limit
 (`fs.inotify.max_user_watches`) is reached, duet logs it once and the

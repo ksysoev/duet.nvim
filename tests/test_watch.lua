@@ -402,6 +402,49 @@ T["native"]["leaves watching to Neovim, and only turns on 'autoread'"] = functio
   eq(child.lua_get("W._state()"), IDLE)
 end
 
+---Start a native session (with the stand-in where needed) over a.txt with unsaved changes,
+---then enter Insert mode: a.txt is held.
+local function held_in_insert()
+  start({}, true)
+  child.lua("if not W.native() then vim.api.nvim_create_augroup('nvim.autoread', {}) end")
+  child.lua([[
+    vim.cmd.edit(root .. '/a.txt')
+    _G.buf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'mine' })
+    _G.s = session()
+  ]])
+  child.type_keys("i")
+  eq(child.api.nvim_get_mode().mode, "i")
+  eq(child.lua_get("vim.bo[buf].autoread"), false)
+end
+
+-- Issue #197: buffers with unsaved changes are held while the user types.
+T["native"]["is let go of with the local 'autoread' put back"] = function()
+  held_in_insert()
+  child.type_keys("<Esc>")
+  eq(child.lua_get("wait(function() return vim.bo[buf].autoread == nil end)"), true)
+  child.lua("s:stop()")
+end
+
+T["native"]["a held buffer keeps the 'autoread' the user sets, and is still checked"] = function()
+  held_in_insert()
+  child.lua("write(root .. '/a.txt', 'theirs\\n'); vim.cmd('setlocal autoread')")
+  child.type_keys("<Esc>")
+  eq(child.lua_get("wait(function() return vim.v.warningmsg:match('^W12') ~= nil end)"), true)
+  eq(child.lua_get("vim.bo[buf].autoread"), true)
+  child.lua("s:stop()")
+end
+
+T["native"]["held buffers are checked once the user stops typing after the session stops"] = function()
+  held_in_insert()
+  child.lua("write(root .. '/a.txt', 'theirs\\n'); s:stop()")
+  eq(child.lua_get("vim.bo[buf].autoread"), vim.NIL)
+  eq(child.lua_get("vim.v.warningmsg"), "")
+  child.type_keys("<Esc>")
+  eq(child.lua_get("wait(function() return vim.v.warningmsg:match('^W12') ~= nil end)"), true)
+  eq(child.lua_get("lines(buf)"), "mine")
+end
+
 -- autoread ------------------------------------------------------------------------
 
 T["autoread"] = MiniTest.new_set()
