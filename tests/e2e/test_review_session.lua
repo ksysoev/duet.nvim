@@ -175,6 +175,24 @@ main["q sends the header and the annotations in revdiff format, starting the age
   eq(annotations(), {})
 end
 
+-- #207: q closes the review's tab, which makes the running agent redraw, then sends.
+main["q with the agent already running delivers the annotations once it has redrawn"] = function()
+  e.open_claude(child)
+  e.cmd(child, "wincmd p")
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(6, "why f?")
+  annotate(2, "rename B")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
+  wait_closed()
+  eq(
+    vim.tbl_filter(function(note)
+      return note.level >= vim.log.levels.WARN
+    end, e.notes(child)),
+    {}
+  )
+end
+
 -- Criterion 2 ------------------------------------------------------------------------------
 
 main["Q with annotations asks: Keep reviewing keeps them, Discard closes and sends nothing"] = function()
@@ -301,6 +319,39 @@ main["on main and clean, :Duet review shows the last commit"] = function()
   eq(panel()[1], "HEAD~1..HEAD (1 commit)")
 end
 
+-- Issue #208: the last commit's review is keyed by its commits, not by `HEAD~1 HEAD`.
+main["on main, a review of the last commit does not show the annotations left on the commit before"] = function()
+  open("", "mod.lua")
+  annotate(2, "left over")
+  eq(annotations(), { { "mod.lua", "+", 2, "left over" } })
+  e.cmd(child, "tabclose")
+  eq(where(), nil)
+  e.write_file(child, "mod.lua", { "a", "B", "C", "d", "e", "f", "g" })
+  commit(child, "next")
+  e.cmd(child, "Duet review")
+  wait_review()
+  eq(where()[1], "mod.lua")
+  eq(annotations(), {})
+  e.cmd(child, "tabclose")
+  -- Back on the commit annotated, its review shows them again.
+  open("HEAD~2 HEAD~1", "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "left over" } })
+end
+
+main["a review of main...HEAD keeps its annotations after another commit on the branch"] = function()
+  git(child, "checkout", "-q", "-b", "feature")
+  e.write_file(child, "work.lua", { "x", "Y", "z" })
+  commit(child, "feature")
+  open("main...HEAD", "work.lua")
+  annotate(2, "kept")
+  e.cmd(child, "tabclose")
+  eq(where(), nil)
+  e.write_file(child, "mod.lua", { "a", "B", "C", "d", "e", "f", "g" })
+  commit(child, "more")
+  open("main...HEAD", "work.lua")
+  eq(annotations(), { { "work.lua", "+", 2, "kept" } })
+end
+
 main["on a feature branch with uncommitted changes, :Duet review asks for the scope"] = function()
   git(child, "checkout", "-q", "-b", "feature")
   e.write_file(child, "work.lua", { "x", "Y", "z" })
@@ -316,6 +367,31 @@ main["on a feature branch with uncommitted changes, :Duet review asks for the sc
   end)
   eq(panel()[1], "main...HEAD (1 commit)")
   eq(where()[1], "work.lua")
+end
+
+main["on a feature branch with uncommitted changes, :Duet review --worktree reviews them without asking"] = function()
+  git(child, "checkout", "-q", "-b", "feature")
+  e.write_file(child, "work.lua", { "x", "Y", "z" })
+  commit(child, "feature")
+  e.write_file(child, "mod.lua", { "a", "B", "c" })
+  e.cmd(child, "Duet review --worktree")
+  wait_review()
+  eq(panel()[1], "uncommitted changes")
+  eq(where()[1], "mod.lua")
+  eq(table.concat(e.screen_lines(child), "\n"):find("Review what?", 1, true), nil)
+end
+
+main["--worktree with a ref or --staged is an error, nothing opens"] = function()
+  for _, args in ipairs({ "main --worktree", "--worktree --staged" }) do
+    e.cmd(child, "Duet review " .. args)
+  end
+  eq(
+    vim.tbl_map(function(note)
+      return note.msg
+    end, e.notes(child)),
+    { "[duet] review: --worktree takes no refs or --staged", "[duet] review: --worktree takes no refs or --staged" }
+  )
+  eq(#child.api.nvim_list_tabpages(), 1)
 end
 
 -- The header -------------------------------------------------------------------------------

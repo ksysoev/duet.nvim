@@ -126,6 +126,9 @@ return {
     ["review.header"] = {
       case = "tests/e2e/test_review_session.lua: review.header = '' sends the annotations only",
     },
+    ["review.key_guard_ms"] = {
+      case = "tests/e2e/test_request_review.lua: key_guard_ms: keys typed right after the review took the focus from the terminal are ignored",
+    },
   },
 
   -- require("duet.config").defaults.terminal.keys

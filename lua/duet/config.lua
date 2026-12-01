@@ -63,6 +63,7 @@ M.defaults = {
     worktree_buffer = true,
     annotation_sign = "»",
     header = "Please address these review comments. Line refs: (+) new file, (-) old file.",
+    key_guard_ms = 1000,
   },
 }
 
@@ -241,6 +242,7 @@ M.schema = {
     desc = "a string of 1 or 2 cells",
   },
   ["review.header"] = { type = "string" },
+  ["review.key_guard_ms"] = { type = validate_count, desc = "non-negative integer" },
 }
 
 ---@type duet.Config|nil

@@ -68,6 +68,8 @@ lua/duet/
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
   util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab; file logger
+  utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
+                           --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
@@ -75,12 +77,13 @@ lua/duet/
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
                            --   (the end of the output, where an unseen exited terminal opens)
   terminal/exec.lua        -- whether a just-started job's process has run exec (watch; wait before a wipe); a stop before that SIGKILLs
+  terminal/repaint.lua     -- after a tab close that took the tabline away (TabClosed, showtabline=1, one tab
+                           --   left): the pty a row smaller, then its size, so the agent redraws (#207);
+                           --   session:repainting(), which a send's ready step waits for
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
   terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
   terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
-  terminal/redraw.lua      -- after a closed tab took the tabline away: the pty a row shorter and back, so the
-                           --   agent draws its shifted screen again (#219)
   send.lua                 -- bracketed paste, submit, readiness; the queue per session
   send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
   send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session
@@ -115,7 +118,9 @@ lua/duet/
   show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (pure plumbing); repo_state() for the default
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
-                           --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review
+                           --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review;
+                           --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
+                           --   that annotation left out, with a warning)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
@@ -214,7 +219,8 @@ the first interval on with `{ later = true }`, on `util.poll`. Both return the p
 turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
 (`bridge/*`), which do not load `duet.util` and use luv timers and `vim.defer_fn`. Read the screen at most once per event-loop turn: `send/delivery.lua`
 takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
-next item on a new turn.
+next item on a new turn. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
+redrawn (`terminal/repaint.lua`); the delivery's ready step waits for it, at most `grace_ms`, before its first read.
 
 **Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
 lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_ready`) and gives `"starting"`,
@@ -256,8 +262,15 @@ for the user.
 answers through `respond`, now or later. A tool provider has `list()`, `call(name, args, ctx, done)` and optional
 `cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
 (a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
-no response. `encode(msg)` writes every line as valid UTF-8: `to_utf8(s)` turns each invalid sequence in a string (keys
-included) into U+FFFD, since `vim.json.encode` passes invalid bytes through.
+no response. `encode(msg)` writes every line as valid UTF-8: `duet.utf8`'s `repair(s)` turns each invalid sequence in a
+string (keys included) into U+FFFD, since `vim.json.encode` passes invalid bytes through. protocol.lua loads
+`lua/duet/utf8.lua` with `dofile()` from its own path, so it registers no module.
+
+**JSON files** (`lua/duet/utf8.lua`): every JSON text duet writes is valid UTF-8. A writer repairs text that may be
+lossy (`utf8.encode`: comments, protocol messages) and refuses a value that must stay byte-exact, such as a path
+(`utf8.find_invalid`), with an error that names it: the review store refuses an annotation on a file whose name is not
+UTF-8; the Claude adapter's `launch` throws (`error(msg, 0)`) for an MCP config or settings value that is not, which
+`duet.launch.prepare` reports as `launch: adapter error: …`.
 
 **Bridge** (`bridge/rpc.lua`, `bridge/mcp.lua`): `rpc.connect(address?, { timeout_ms?, connect_timeout_ms? })`
 (default `$NVIM`, 5000 ms per call, 4 times that to connect)
@@ -268,16 +281,18 @@ gives a client or `nil, err`; `client:call(fn, ...)` runs `require("duet.broker"
 `rpcnotify` back (connect learns its channel id the same way, through `nvim_set_client_info`), waited for with
 `vim.wait()`; the parent skips a call past its deadline (an hrtime: bridge and editor on one machine), does not answer
 one that ends past it (and cancels a `submit`'s request), and a late answer is dropped (a `submit`'s withdraws its
-request). After a timeout the client pings the editor; until it answers (`client:responding()`), a call waits
-200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
+request). After a timeout the client pings the editor; until it answers (`client:responding()`, which pings again
+when no ping is out), a call waits 200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
 so work that must keep its order or not nest goes through `client:when_idle(fn)`; `client:notify(fn, ...)` does
 not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
 `client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs. `mcp.lua` needs `NVIM` and `DUET_SESSION` (the
 session id it submits with), else it writes why to stderr and exits 1. It reads stdin and writes stdout through luv
 pipes on fd 0/1 (stdout: protocol lines only), handles each line on the main loop in order, and polls each call in
-flight on its own (25 ms, doubling to 200 ms), each line and poll through `when_idle`. A call the editor does not
-answer in time (`$DUET_RPC_TIMEOUT_MS`, default 5000) gets the `isError` result `"duet: the editor is not
-responding"` (a timed-out poll, and the agent's cancel, withdraw the request with `notify`); a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
+flight on its own (25 ms, doubling to 200 ms), each line and poll through `when_idle`. A call whose submit (or a list, or a prompt) the editor
+does not answer in time (`$DUET_RPC_TIMEOUT_MS`, default 5000) gets the `isError` result `"duet: the editor is not
+responding"`; a poll that times out keeps its request, and the call is polled again once `client:responding()` (no
+poll is sent before), so a blocked editor (a prompt, a `:!` command) does not end a waiting call. The agent's cancel
+withdraws the request with `notify`; a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
 exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
 result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
 `$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).
@@ -296,7 +311,7 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, description?,
-on_submit, on_discard?, on_close? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
+on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls
@@ -308,7 +323,15 @@ current project's agent); the agent's review switches (`session:set_on_submit()`
 after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
 exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
-however the view goes; `description` is shown in the panel under the label. `document` is #22's.
+however the view goes; `description` is shown in the panel under the label. `document` is #22's. With `exclusive`
+(the agent's review while it waits; `session:set_exclusive(false)` lifts it) no other view of the same annotation
+store (the same scope: refs and flags) opens, and it does not open next to one (`ui.open` fails naming the tab;
+`ui.conflict(source, exclusive, alongside?)` asks first and gives the view in the way, so `request_review` fails,
+telling the user, before it closes or supersedes the earlier review (`alongside`) or leaves Terminal mode). A view
+that could not close when a newer review of its agent opened is superseded (`view:supersede()`) and stands in no
+one's way. `guard_ms` (a `ui.open` option) swallows every key typed while the view's tab is current (a `vim.on_key`
+handler that returns `""`, with one notice), mapped or not, that long after opening, and goes with the view (the
+agent's review taking the focus from typing: `review.key_guard_ms`).
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 
@@ -404,7 +427,8 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
     clicks text in the terminal of the child's `_G.s` session.
   - `h.wait` defaults to 3000 ms and scales every timeout by `$DUET_TEST_TIMEOUT_SCALE` for slow runners; use
-    `h.timeout(ms)` for other waits that should scale.
+    `h.timeout(ms)` for other waits that should scale. `h.settle(ms)` lets scaled time pass, for a check that
+    nothing happens (a key that must not act, a write that must not come), never to wait for something.
 - Use **table-driven tests** for pure logic (parsers, formatters, protocol, launch plans, `cursor_location`). Name each
   case.
 - Git-dependent tests create temporary repos with fixtures. Never touch the developer's real repo.
@@ -526,7 +550,10 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
     but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,
     for a case about that race (`test_terminal_stop.lua`).
 - **Flakes**: no fixed sleeps; every wait polls a condition with a timeout scaled by `$DUET_TEST_TIMEOUT_SCALE` (CI
-  sets 3). `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
+  sets 3), and a check that nothing happens lets time pass with `h.settle(ms)`, after a wait for what shows the
+  trigger was handled where there is one. `tests/test_waits.lua` fails on a `vim.wait()` with no condition or a
+  literal timeout and on a `uv.sleep()` anywhere in `tests/`; a line that must keep one (a hung editor a case
+  simulates, the fake agent's own process) ends with `-- wait-ok: <why>`. `n_retry` (attempts per case, the first included: 2 means one retry) may be set on e2e sets only.
 - **Failure artifacts**: a failed case leaves `screen.txt`, `terminal.txt`, `duet.log`, `notes.txt`, `messages.txt`,
   `record.bin`, `fails.txt` and `state.txt` in `$DUET_E2E_ARTIFACTS/<case>/` (default `.tests/e2e-artifacts/`). CI
   uploads them as the `e2e-artifacts-<os>-<nvim>` artifact. Of a child that crashed (or is blocked at a prompt), only

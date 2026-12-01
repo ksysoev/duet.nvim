@@ -57,6 +57,14 @@ function H.wait(fn, ms)
   return vim.wait(H.timeout(ms), fn, 10)
 end
 
+---Let `ms` pass (scaled, see `H.timeout`), running the event loop, for a check that nothing
+---happens: a key that must not act, a write that must not come. Not a way to wait for
+---something: use `H.wait` with the condition. `tests/test_waits.lua` allows no other bare wait.
+---@param ms integer
+function H.settle(ms)
+  vim.wait(H.timeout(ms)) -- wait-ok: the one bare wait, scaled
+end
+
 ---@class duet.test.FakeAgent
 ---@field name? string default "fake"
 ---@field cmd? string[] argv; or use `script`
@@ -316,7 +324,8 @@ function H.click(child, needle, key, offset, rest)
       landed = true
       break
     end
-    child.lua("_G.unprobe(); vim.wait(20)")
+    child.lua("_G.unprobe()")
+    H.settle(20) -- a pause between probes, so 100 of them span a slow runner's redraw
   end
   child.lua("vim.keymap.del({ 't', 'n' }, '<X1Mouse>', { buffer = s.buf }); vim.api.nvim_del_autocmd(_G.probe_au)")
   if not landed then
@@ -341,8 +350,10 @@ function H.click(child, needle, key, offset, rest)
   for _, k in ipairs(keys) do
     child.api.nvim_input(("%s<%d,%d>"):format(k, pos[2], pos[1]))
   end
-  -- Time for a click that should do nothing to do something; others are waited for.
-  vim.uv.sleep(50)
+  -- Time for a click that should do nothing to do something; others are waited for. The
+  -- child reads the keys on its own while this process waits (a wait inside the child would
+  -- hold its typeahead back).
+  H.settle(50)
 end
 
 -- The well-formed UTF-8 sequences of more than one byte (RFC 3629, table 3-7 of Unicode).
@@ -356,7 +367,7 @@ local UTF8_SEQUENCES = {
   "\244[\128-\143][\128-\191][\128-\191]",
 }
 
----Whether `s` is valid UTF-8, checked apart from `bridge/protocol.lua`'s `to_utf8`: with every
+---Whether `s` is valid UTF-8, checked apart from `duet.utf8`'s `repair`: with every
 ---well-formed sequence replaced by an ASCII byte (so no two bytes join), no byte above 0x7F is left.
 ---@param s string
 ---@return boolean

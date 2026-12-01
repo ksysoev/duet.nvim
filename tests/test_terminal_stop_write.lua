@@ -73,7 +73,7 @@ for round = 1, 3 do
   s:when_ready(5000, function(err)
     ready = err or true
   end)
-  vim.wait(5000, function()
+  vim.wait(h.timeout(5000), function()
     return ready ~= nil
   end, 10)
   if ready ~= true then
@@ -83,7 +83,7 @@ for round = 1, 3 do
   CASES[case](s, function()
     stopped = true
   end)
-  if not vim.wait(5000, function()
+  if not vim.wait(h.timeout(5000), function()
     return stopped
   end, 10) then
     fail(("round %d: not stopped"):format(round))

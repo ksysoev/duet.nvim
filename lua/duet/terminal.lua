@@ -134,9 +134,11 @@ local function ensure_autocmds()
   })
   vim.api.nvim_create_autocmd("TabClosed", {
     group = augroup,
-    desc = "duet: make an agent draw again after its screen shifted",
+    desc = "duet: make the agents redraw after a tab closes",
     callback = function()
-      require("duet.terminal.redraw").tab_closed(M.list())
+      -- When the tabline goes away, Neovim lays the remaining tab out with it for a moment,
+      -- which leaves an alt-screen agent drawing one row off (#207): see duet.terminal.repaint.
+      require("duet.terminal.repaint").tab_closed(M.list())
     end,
   })
   layout.autocmds(augroup)
@@ -981,13 +983,15 @@ local function hide_others(self)
 end
 
 ---Make the session the one shown in the current tab: hide the others, then give its window
----its size. A split opened while another session's split was still shown only got the room
----that one left (see 'winminwidth').
+---its size and share what is left among the windows beside it (see layout.take_screen()). A
+---split opened while another session's split was still shown only got the room that one left
+---(see 'winminwidth').
 ---@param self duet.Session
 ---@param win integer the session's window
 local function take_screen(self, win)
-  hide_others(self)
-  layout.fit(win)
+  layout.take_screen(win, function()
+    hide_others(self)
+  end)
 end
 
 ---Put the cursor of `win` on the last line of the session's output, at the bottom of the
@@ -1159,6 +1163,14 @@ function Session:window()
     end
   end
   return nil
+end
+
+---Whether duet is making the agent draw its screen again (see duet.terminal.repaint): a tab
+---close took the tabline away in this turn, or the repaint is under way. A paste now would be drawn for the old
+---screen.
+---@return boolean
+function Session:repainting()
+  return require("duet.terminal.repaint").active(self)
 end
 
 ---Whether the session is shown in the current tab.

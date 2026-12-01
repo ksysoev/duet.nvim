@@ -113,11 +113,14 @@ end
 
 ---Leave Terminal, Insert and Replace mode, so the review opens in Normal mode, also when the
 ---user was typing in the agent's terminal.
+---@return boolean left the user was in one of them
 local function stop_insert()
   local first = vim.api.nvim_get_mode().mode:sub(1, 1)
   if first == "t" or first == "i" or first == "R" then
     vim.cmd.stopinsert()
+    return true
   end
+  return false
 end
 
 ---Open the review and settle `req` once the user is done with it.
@@ -154,6 +157,8 @@ local function open(req, source, spec, description)
   end)
   ---The agent no longer waits: `q` and `O` send the annotations as a prompt from now on.
   local function send_as_prompt()
+    -- Other reviews of the same changes may open from now on.
+    session:set_exclusive(false)
     session:set_on_submit(send_prompt)
     session:clear_on_close()
     prompting[req.session_id] = session
@@ -167,9 +172,30 @@ local function open(req, source, spec, description)
   -- prompt an agent waiting for this one. Its annotations stay in the store (a review of the
   -- same changes shows them). One that cannot close sends nothing any more.
   local earlier = prompting[req.session_id]
+  if earlier and earlier.closed then
+    earlier = nil
+  end
+  -- Refused (another review of the same changes is open): fail before the earlier review goes
+  -- and the mode changes, so the user keeps both. The user learns why the agent's review did
+  -- not open; the agent, what to do.
+  local conflict, in_way = require("duet.review.ui").conflict(source, true, earlier and { earlier.view } or nil)
+  if conflict then
+    release(req)
+    notify("review: the agent's review could not open: " .. conflict:gsub("^review: ", ""), vim.log.levels.WARN)
+    if in_way and in_way.exclusive then
+      req:reject(
+        "request_review: the user is reviewing the same changes for another agent; ask them to finish that review, then call again"
+      )
+    else
+      req:reject(
+        "request_review: the user has another review of the same changes open; ask them to close it, then call again"
+      )
+    end
+    return
+  end
   prompting[req.session_id] = nil
   local earlier_note = ""
-  if earlier and not earlier.closed then
+  if earlier then
     if earlier.view:close() then
       earlier_note = " (the earlier one is closed)"
     else
@@ -177,15 +203,20 @@ local function open(req, source, spec, description)
       earlier:set_on_submit(function()
         return nil, "review: superseded by a newer review of the agent"
       end)
+      -- It no longer keeps reviews of the same changes out, this one and later ones.
+      earlier.view:supersede()
       earlier_note = " (the earlier one is superseded: its q sends nothing)"
     end
   end
-  stop_insert()
+  -- Keys typed for the window the user was typing in must not submit the review.
+  local typing = stop_insert()
   local err
   session, err = session_mod.ReviewSession.new({
     source = source,
     spec = spec,
     description = description,
+    exclusive = true,
+    guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
     on_submit = function(text, annotations, info)
       if not req:pending() then
         -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
@@ -219,7 +250,7 @@ local function open(req, source, spec, description)
   })
   if not session then
     release(req)
-    req:reject(err or "request_review: cannot open the review")
+    req:reject("request_review: " .. (err or "cannot open the review"):gsub("^review: ", ""))
     return
   end
   req:on_cancel(function(reason)

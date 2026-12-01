@@ -606,41 +606,6 @@ end
 
 local FFFD = "\239\191\189"
 
-T["invalid UTF-8"] = MiniTest.new_set({
-  parametrize = {
-    { "ascii is unchanged", "plain text\n", "plain text\n" },
-    { "empty is unchanged", "", "" },
-    {
-      "valid multi-byte text is unchanged",
-      "é — ❯ 𝄞 \244\143\191\191 \239\191\189",
-      "é — ❯ 𝄞 \244\143\191\191 \239\191\189",
-    },
-    { "\\xff", "a\255b", "a" .. FFFD .. "b" },
-    { "\\xfe\\xff", "\254\255", FFFD .. FFFD },
-    { "lone continuation", "a\128b", "a" .. FFFD .. "b" },
-    { "two lone continuations", "\128\191", FFFD .. FFFD },
-    { "truncated 2-byte at the end", "a\195", "a" .. FFFD },
-    { "truncated 3-byte before ascii", "\226\130x", FFFD .. "x" },
-    { "truncated 4-byte before a valid char", "\240\159\152é", FFFD .. "é" },
-    { "lead after a lead", "\195\195\169", FFFD .. "é" },
-    { "overlong 2-byte (C0 80)", "\192\128", FFFD .. FFFD },
-    { "overlong 3-byte (E0 80 80)", "\224\128\128", FFFD .. FFFD .. FFFD },
-    { "overlong 4-byte (F0 80 80 80)", "\240\128\128\128", FFFD .. FFFD .. FFFD .. FFFD },
-    { "surrogate (ED A0 80)", "\237\160\128", FFFD .. FFFD .. FFFD },
-    { "above U+10FFFF (F4 90 80 80)", "\244\144\128\128", FFFD .. FFFD .. FFFD .. FFFD },
-    { "F5 is never a lead", "\245\128", FFFD .. FFFD },
-    { "valid text around invalid bytes", "é\255ü\128❯", "é" .. FFFD .. "ü" .. FFFD .. "❯" },
-  },
-})
-
-T["invalid UTF-8"]["becomes U+FFFD"] = function(_, input, expected)
-  local out = protocol.to_utf8(input)
-  eq(out, expected)
-  eq(h.is_utf8(out), true)
-  -- The test's own check agrees on the input.
-  eq(h.is_utf8(input), input == expected)
-end
-
 T["a response with invalid UTF-8 is valid JSON, keys and nested strings included"] = function()
   local server = new_server()
   local sent = feed_raw(server, {

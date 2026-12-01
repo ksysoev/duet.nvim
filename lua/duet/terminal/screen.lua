@@ -1,8 +1,6 @@
 ---@brief The agent terminal's screen, as the adapter's `read_screen` sees it.
 --- A snapshot reads the terminal's height once (from its pty, else its windows) and takes the
---- buffer lines of the screen: the last `rows` lines of the terminal buffer. The pty and the
---- buffer have the same height, except during a redraw bump (duet.terminal.redraw), when the
---- pty is a row short for a moment: then the buffer's height counts. The live input
+--- buffer lines of the screen: the last `rows` lines of the terminal buffer. The live input
 --- box is on the screen, however tall typed input makes it; reading no higher keeps old boxes
 --- in the scrollback, which could pass for ready while a dialog is open, out of view. Where the
 --- height is unknown (its pty's can't be read, e.g. on Windows, and no window or float has
@@ -21,8 +19,7 @@ M.FALLBACK_LINES = 50
 ---The terminal's columns and rows as its pty has them, each nil if it can't be read (no pty path, e.g. on
 ---Windows). Neovim resizes the pty in the same refresh that redraws the buffer at the new
 ---size, so this is the size of the screen the buffer holds, also while a window that changed
----size waits for that refresh; not during a bump of duet.terminal.redraw, which resizes only
----the pty (M.rows allows for it).
+---size waits for that refresh.
 ---@param session duet.Session
 ---@return integer|nil columns
 ---@return integer|nil rows
@@ -58,8 +55,7 @@ function M.pty_size(session)
   return positive(columns), positive(rows)
 end
 
----The terminal's screen height: its pty's (see M.pty_size()), except while duet.terminal.redraw
----has the pty a row shorter than the screen for a moment (see its M.screen_rows). Where that can't be read, the
+---The terminal's screen height: its pty's (see M.pty_size()). Where that can't be read, the
 ---windows' instead: Neovim sizes a terminal to the tallest window showing it, in
 ---any tab, and keeps that size while no window shows it, so the height last seen stands in
 ---(also recorded when the terminal leaves a window), or the hidden float's for a terminal started
@@ -72,30 +68,19 @@ end
 function M.rows(session)
   local _, rows = M.pty_size(session)
   if rows then
-    rows = require("duet.terminal.redraw").screen_rows(session, rows)
     session.rows = rows
     return rows
   end
-  rows = M.window_rows(session.buf)
-  if rows then
-    session.rows = rows
-  end
-  return session.rows or 0
-end
-
----The height Neovim gives the terminal `buf` from its windows now: the tallest window showing
----it, in any tab, its winbar left out, Neovim's autocmd window not counted. Nil if no window
----shows it.
----@param buf integer
----@return integer|nil
-function M.window_rows(buf)
-  local rows = 0
-  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+  rows = 0
+  for _, win in ipairs(vim.fn.win_findbuf(session.buf)) do
     if vim.fn.win_gettype(win) ~= "autocmd" then
       rows = math.max(rows, vim.fn.getwininfo(win)[1].height)
     end
   end
-  return rows > 0 and rows or nil
+  if rows > 0 then
+    session.rows = rows
+  end
+  return session.rows or 0
 end
 
 ---Drop the trailing blank lines of `lines`, in place. A TUI that renders inline leaves the

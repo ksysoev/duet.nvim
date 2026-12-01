@@ -354,57 +354,6 @@ for _, layout in ipairs(LAYOUTS) do
   end
 end
 
--- #219: with 'showtabline' 1, closing the second tab shrinks the terminal's screen by a row
--- and grows it back before Neovim resizes the pty: the alternate screen loses its top row,
--- and the agent is not told. duet resizes the pty a row shorter and back, so it draws again.
-local tabs, tabs_child = e.new_set({ claude = true })
-T["after a second tab closes"] = tabs
-
-tabs["the agent draws its screen again"] = function()
-  local child = tabs_child
-  e.open_claude(child)
-  e.cmd(child, "Duet send one")
-  eq(e.wait_for_prompts(child, 1), { "one" })
-  e.wait_for_event(child, "submit")
-  e.wait_for_terminal(child, "echo: one")
-  local function screen()
-    return child.lua([[
-      local s = require("duet.terminal").current()
-      local rows = vim.api.nvim_win_get_height(s:window())
-      return vim.tbl_map(function(line)
-        return (line:gsub(" +$", ""))
-      end, vim.api.nvim_buf_get_lines(s.buf, -rows - 1, -1, false))]])
-  end
-  local function size()
-    return child.lua([[
-      local win = require("duet.terminal").current():window()
-      return { vim.api.nvim_win_get_width(win), vim.api.nvim_win_get_height(win) }]])
-  end
-  local shown, was = screen(), size()
-  local shorter = ("resized %dx%d"):format(was[1], was[2] - 1)
-  local back = ("resized %dx%d"):format(was[1], was[2])
-  local shorter_n, back_n = count(child, shorter), count(child, back)
-  -- The fake reads its size after a SIGWINCH: keep the pty short long enough for it, however
-  -- slow the runner.
-  child.lua("require('duet.terminal.redraw').BUMP_MS = h.timeout(1000)")
-  e.normal_mode(child)
-  e.cmd(child, "tabnew")
-  e.cmd(child, "tabclose")
-  -- The buffer shows the shifted screen only after Neovim's next refresh, so the screen is
-  -- compared once the agent has had both sizes and drawn again.
-  e.wait_for_event(child, shorter, shorter_n + 1)
-  e.wait_for_event(child, back, back_n + 1)
-  if not h.wait(function()
-    return vim.deep_equal(screen(), shown)
-  end, e.TIMEOUT) then
-    error("the screen was not drawn again:\n" .. table.concat(screen(), "\n"))
-  end
-  eq(size(), was)
-  e.cmd(child, "Duet send two")
-  eq(e.wait_for_prompts(child, 2), { "one", "two" })
-  eq(e.notes(child), {})
-end
-
 -- h. ---------------------------------------------------------------------------------------
 local ref, ref_child = e.new_set({ claude = true })
 T["{this} with a range"] = ref
@@ -712,6 +661,134 @@ nested["starts claude without the session's variables, with the user's and the c
   -- Neovim's terminal sets TERM and COLORTERM (for 'termguicolors'), not the editor's.
   eq({ env.TERM, env.COLORTERM }, { "xterm-256color", "truecolor" })
   eq(e.notes(child), {})
+end
+
+-- #207: while `:tabclose` runs, Neovim lays the remaining tab out with the tabline for a
+-- moment, which leaves an alt-screen agent (Claude Code) drawing one row off. duet makes the
+-- agent redraw: the pty a row smaller, then its size again; a send waits for that.
+local tabs, tabs_child = e.new_set({ claude = true })
+T["after a tab closes"] = tabs
+
+---The size Neovim gives the agent's terminal: its window's, `{ columns, rows }`.
+---@param child table
+---@return integer[]
+local function terminal_size(child)
+  return child.lua([[
+    local win = require("duet.terminal").current():window()
+    local info = vim.fn.getwininfo(win)[1]
+    return { info.width - info.textoff, info.height }
+  ]])
+end
+
+---The index of the last event `name` of the fake agent, 0 if none.
+---@param events string[]
+---@param name string
+---@return integer
+local function last_index(events, name)
+  for i = #events, 1, -1 do
+    if events[i] == name then
+      return i
+    end
+  end
+  return 0
+end
+
+---The `resized` events of the fake agent.
+---@param child table
+---@return string[]
+local function resizes(child)
+  return vim.tbl_filter(function(event)
+    return vim.startswith(event, "resized ")
+  end, e.events(child))
+end
+
+tabs["the agent redraws: its terminal a row smaller, then its size again"] = function()
+  local child = tabs_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send one")
+  eq(e.wait_for_prompts(child, 1), { "one" })
+  local seen = #resizes(child)
+  e.cmd(child, "tabnew")
+  e.cmd(child, "tabclose")
+  local size = terminal_size(child)
+  local smaller = ("resized %dx%d"):format(size[1], size[2] - 1)
+  local same = ("resized %dx%d"):format(size[1], size[2])
+  -- After the close: the smaller size, then the same again (Neovim's own resize during
+  -- :tabclose may add one, on some systems, but never the smaller size).
+  local function redrawn()
+    local events = resizes(child)
+    local at = vim.fn.index(events, smaller, seen)
+    return at >= 0 and vim.fn.index(events, same, at + 1) > at
+  end
+  h.wait(redrawn, e.TIMEOUT)
+  if not redrawn() then
+    eq(vim.list_slice(resizes(child), seen + 1), { smaller, same })
+  end
+  -- The repaint ends a moment after that, once the agent has had time to redraw.
+  eq(child.lua("return _G.wait(function() return not require('duet.terminal').current():repainting() end)"), true)
+  eq(e.notes(child), {})
+end
+
+tabs["a multi-line send in the turn the tab closes is submitted after the redraw"] = function()
+  local child = tabs_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send one")
+  eq(e.wait_for_prompts(child, 1), { "one" })
+  child.lua([[
+    vim.cmd("tabnew | tabclose")
+    require("duet").send("line one\nline two\nline three")
+  ]])
+  eq(e.wait_for_prompts(child, 2), { "one", "line one\nline two\nline three" })
+  local size = terminal_size(child)
+  local events = e.events(child)
+  local back = last_index(events, ("resized %dx%d"):format(size[1], size[2]))
+  eq(back > last_index(events, ("resized %dx%d"):format(size[1], size[2] - 1)), true)
+  eq(back > 0 and back < last_index(events, "submit"), true)
+  eq(errors(child), {})
+end
+
+---With the tabs `setup` (Ex commands, run before the agent opens, so its terminal starts at
+---its size), open the agent, go to the last tab, close it and send in the same turn: a close
+---that leaves the tabline shown neither marks the agent for a redraw nor resizes it.
+---@param child table
+---@param setup string
+local function close_keeps_tabline(child, setup)
+  e.cmd(child, setup)
+  e.cmd(child, "tabfirst")
+  e.open_claude(child)
+  e.cmd(child, "Duet send one")
+  eq(e.wait_for_prompts(child, 1), { "one" })
+  e.cmd(child, "tablast")
+  local earlier = resizes(child)
+  local marked = child.lua([[
+    vim.cmd("tabclose")
+    local marked = require("duet.terminal").current():repainting()
+    require("duet").send("line one\nline two")
+    return marked
+  ]])
+  eq(marked, false)
+  eq(e.wait_for_prompts(child, 2), { "one", "line one\nline two" })
+  eq(resizes(child), earlier)
+  eq(errors(child), {})
+end
+
+tabs["closing one of three tabs does not resize the agent"] = function()
+  close_keeps_tabline(tabs_child, "tabnew | tabnew")
+end
+
+tabs["closing a tab with showtabline=2 does not resize the agent"] = function()
+  close_keeps_tabline(tabs_child, "set showtabline=2 | tabnew")
+end
+
+tabs["a send without a tab change does not resize the agent"] = function()
+  local child = tabs_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send one")
+  eq(e.wait_for_prompts(child, 1), { "one" })
+  local earlier = resizes(child)
+  child.lua([[require("duet").send("line one\nline two")]])
+  eq(e.wait_for_prompts(child, 2), { "one", "line one\nline two" })
+  eq(resizes(child), earlier)
 end
 
 return T

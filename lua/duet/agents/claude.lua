@@ -22,6 +22,7 @@
 ---   such as `/co` runs the first match, `/copy`). Arguments after a space close the menu.
 
 local screen = require("duet.agents.claude.screen")
+local utf8 = require("duet.utf8")
 
 local M = {}
 
@@ -84,10 +85,29 @@ local function object(t)
   return t
 end
 
+---The JSON text of the file `name`. Its strings are paths, commands and environment values that
+---must stay byte-exact, so one that is not valid UTF-8 (which JSON text must be) is refused
+---rather than repaired: it throws, and duet.launch reports the error.
+---@param name string
+---@param value table
+---@param raw any the values `value` is built from, checked instead of it (default `value`), so the
+---  error names a value as given (e.g. a hook command before it is quoted for the shell)
+---@return string
+local function json_file(name, value, raw)
+  local bad = utf8.find_invalid(raw == nil and value or raw)
+  if bad then
+    error(
+      ("claude: cannot write %s: '%s' is not valid UTF-8, which a JSON file must be"):format(name, utf8.repair(bad)),
+      0
+    )
+  end
+  return vim.json.encode(value)
+end
+
 ---@param mcp { name: string, command: string[], env: table<string, string> }
 ---@return string
 local function mcp_config(mcp)
-  return vim.json.encode({
+  return json_file("mcp.json", {
     mcpServers = {
       [mcp.name] = {
         type = "stdio",
@@ -102,7 +122,7 @@ end
 ---@param hook duet.HookSpec
 ---@return string
 local function settings(hook)
-  return vim.json.encode({
+  return json_file("settings.json", {
     hooks = {
       PreToolUse = {
         {
@@ -117,7 +137,7 @@ local function settings(hook)
         },
       },
     },
-  })
+  }, hook.command)
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.

@@ -894,7 +894,9 @@ end
 C["a tab with only a terminal gives no range"] = function()
   child.lua([[
     vim.cmd("tabnew | terminal printf 'agent line 1\\nagent line 2\\n'; sleep 5")
-    vim.wait(300)
+    assert(wait(function()
+      return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n"):find("agent line 2", 1, true) ~= nil
+    end), "the terminal never showed agent line 2")
     vim.cmd.stopinsert()
     vim.keymap.set("x", "<F2>", "<Cmd>Duet probe<CR>")
   ]])

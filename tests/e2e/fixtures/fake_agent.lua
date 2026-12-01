@@ -51,12 +51,9 @@
 --
 -- Claude-like mode (FAKE_AGENT_MODE=claude): instead of `fake> `, it draws the screens of
 -- Claude Code 2.1.332 (tests/e2e/fixtures/claude_screen.lua has the rows), so the real Claude
--- adapter can read them. It draws in the alternate screen, as Claude Code does, and leaves it
--- (back to the screen from before it started) on an orderly exit, a submitted `/exit` or the
--- trust dialog's `No, exit`, as Claude Code does; `/exit <code>` stands for a crash, which
--- leaves its last screen in the terminal. It draws the whole screen from its top
--- on every change, and again on a resize (event `resized <columns>x<rows>`). The events
--- `ready`, `dialog`, `dialog closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
+-- adapter can read them. It draws the whole screen from its top on every change, and again
+-- on a resize (event `resized <columns>x<rows>`). The events `ready`, `dialog`, `dialog
+-- closed`, `resized`, `submit`, `menu above` / `menu below` (the slash-command menu's
 -- selected row, above or below the box's prompt line) and `summary` (a paste summary) are
 -- written once the screen that goes with them is drawn (`submit` after the prompt is saved
 -- in the prompts file); so is `later drawn`, once the commands of a `/later` have run and
@@ -150,8 +147,6 @@ local pasting = false
 local paste = "" -- the text of the paste being read
 local ready = false
 local exit_code = nil ---@type integer|nil
--- The exit is an orderly one (see the header): the Claude-like mode leaves the alternate screen.
-local orderly = false
 
 local function out(text)
   io.write(text)
@@ -459,7 +454,6 @@ local function act_on(text)
   file_commands(text)
   if text == "/exit" then
     exit_code = 0
-    orderly = true
     return true
   end
   local code = tonumber(text:match("^/exit (%d+)$"))
@@ -564,7 +558,7 @@ local function write_all(data)
       warn("cannot write to the terminal: " .. tostring(err))
       return
     else
-      uv.sleep(1)
+      uv.sleep(1) -- wait-ok: the fake's own process, retrying a full pty
     end
   end
 end
@@ -681,7 +675,6 @@ if claude then
   local function choose(n)
     if state.dialog.kind == "trust" and n == 1 then
       exit_code = 1 -- No, exit
-      orderly = true
       return
     end
     close_dialog()
@@ -1021,7 +1014,6 @@ local function start()
   end)
   read_width()
   if claude then
-    out("\27[?1049h") -- the alternate screen, as Claude Code draws in
     keys.redraw() -- the logo, at once
   end
   local opened, open_err = stdin:open(0)
@@ -1092,15 +1084,11 @@ start()
 -- Also exit once the editor that started it is gone: a hangup that came while Neovim was
 -- still starting up this script can be lost.
 while exit_code == nil do
-  vim.wait(60 * 60 * 1000, function()
+  vim.wait(60 * 60 * 1000, function() -- wait-ok: the fake's main loop, not a test wait
     if uv.os_getppid() ~= parent then
       exit_code = exit_code or 129
     end
     return exit_code ~= nil
   end, 20)
-end
-if claude and orderly then
-  -- Leave the alternate screen, as Claude Code does on an orderly exit (see the header).
-  out("\27[?1049l")
 end
 os.exit(exit_code)

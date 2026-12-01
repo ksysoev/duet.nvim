@@ -309,15 +309,34 @@ T["request_review"]["an earlier review that cannot close sends nothing any more"
     earlier:flush()
     assert(_G.poll_of(id).state == "done")
     earlier.view.close = function() return nil, "E37" end
-    _G.request()
+    local second_id = _G.request()
     local note = _G.notes[#_G.notes].msg
     assert(earlier.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "again?" }))
     earlier:flush()
-    return { note, _G.notes[#_G.notes].msg, #vim.api.nvim_list_tabpages() }
+    local superseded_note = _G.notes[#_G.notes].msg
+    local tabs = #vim.api.nvim_list_tabpages()
+    -- The second stops waiting; the superseded review, still open, does not keep a third
+    -- request of the same changes out.
+    local tool = require("duet.tools.request_review")
+    require("duet.broker").cancel(second_id)
+    assert(_G.wait(function()
+      return #tool._state().pending == 0
+    end))
+    local third_id = _G.request()
+    return {
+      note,
+      superseded_note,
+      tabs,
+      require("duet.broker").poll(third_id).state,
+      #vim.api.nvim_list_tabpages(),
+    }
   ]])
   eq(got, {
     "[duet] review: the agent asked for a review (the earlier one is superseded: its q sends nothing): q submits, Q discards",
     "[duet] review: superseded by a newer review of the agent",
+    3,
+    "pending",
+    -- The first (superseded) and the third: the second closed.
     3,
   })
   -- Nothing reached the agent.
