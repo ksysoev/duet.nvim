@@ -287,17 +287,24 @@ local function buf_named(name)
   return nil
 end
 
----What a review is of, for the key of its annotation store: the mode, the refs as given
----and the filter, so a review of `main...HEAD` keeps its annotations as HEAD moves on.
+---What a review is of, for the key of its annotation store: the mode, the refs and the
+---filter. The refs are as given, so a review of `main...HEAD` keeps its annotations as HEAD
+---moves on, except in a range between two commits (`A B`, `A..B`): its lines mean something
+---only in those commits, so it is keyed by the commits the refs resolved to, and a review of
+---`HEAD~1 HEAD` after another commit does not show the last one's annotations.
 ---@param source duet.review.Source
 ---@return string
 local function scope_of(source)
   local filter = source.filter or {}
+  local base, against = source.base or "", source.against or ""
+  if source.mode == "range" and not source.symmetric then
+    base, against = source.old.rev, source.new.rev
+  end
   return table.concat({
     "diff",
     source.mode,
-    source.base or "",
-    source.against or "",
+    base,
+    against,
     source.symmetric and "..." or "..",
     source.untracked and "untracked" or "",
     table.concat(filter.files or {}, "\31"),
