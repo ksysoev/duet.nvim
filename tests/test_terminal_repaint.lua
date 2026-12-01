@@ -100,9 +100,16 @@ S["a closed tab marks the session at once, then resizes the pty a row smaller an
   eq(child.lua("return _G.wait(function() return not s:repainting() end)"), true)
   -- After the close, the agent saw the smaller size, then its own (Neovim's own resize during
   -- :tabclose may add one, on some systems, but never the smaller size).
-  local sizes, small, same = unpack(child.lua("return { sizes(), stty(-1), stty() }"))
-  eq(follows(sizes, before + 1, small, same), true)
   local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(s.buf) }"))
+  eq(child.lua("return _G.resizes"), { { cols, rows - 1 }, { cols, rows } })
+  -- The agent prints each size when it handles its SIGWINCH, which on a slow machine can be
+  -- after the repaint has ended: wait for it.
+  local small, same = unpack(child.lua("return { stty(-1), stty() }"))
+  local function redrawn()
+    return follows(child.lua("return sizes()"), before + 1, small, same)
+  end
+  h.wait(redrawn)
+  eq(redrawn(), true)
   eq(child.lua("return { require('duet.terminal.screen').pty_size(s) }"), { cols, rows })
 end
 
