@@ -52,7 +52,7 @@ end
 ---Check the arguments `args` of `tool` against `specs`, in order: the first argument that
 ---does not match is the error.
 ---@param tool string the tool's name, for the error
----@param args table|nil the call's arguments (nil or vim.NIL: none)
+---@param args table|userdata|nil the call's arguments (nil or vim.NIL: none)
 ---@param specs duet.tools.ArgSpec[]
 ---@return table<string, any>|nil values each argument of `specs` by name, null as nil
 ---@return string|nil err "<tool>: <name> must be <desc>"
@@ -88,6 +88,8 @@ end
 ---@return string|nil root nil for an unknown session in "strict" mode
 ---@return duet.Session|nil session nil when duet does not know it
 ---@return string|nil err "<tool>: the agent's session is unknown to duet" in "strict" mode
+---@overload fun(req: duet.broker.Request|nil, mode: "fallback", tool: string): string, duet.Session|nil
+---@overload fun(req: duet.broker.Request|nil, mode: "strict", tool: string): string|nil, duet.Session|nil, string|nil
 function M.session(req, mode, tool)
   assert(mode == "strict" or mode == "fallback", ("tools.common: unknown mode '%s'"):format(tostring(mode)))
   local terminal = require("duet.terminal")
