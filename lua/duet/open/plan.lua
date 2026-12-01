@@ -32,11 +32,13 @@ local SPLIT_FROM = { right = "left", left = "right", bottom = "above" }
 ---@class duet.open.Snapshot
 ---@field wins duet.open.WinFacts[] in nvim_tabpage_list_wins() order
 ---@field current integer
----@field entered? boolean the current window was entered by hiding the floating terminal
----the request comes from (see hides()), not by the user: code_windows() does not try it
----first, as util.code_window() did not while the float was current
+---@field entered? boolean the floating terminal the request comes from was current and was
+---hidden (see hides()), which entered the current window, not the user: code_windows()
+---does not try it first, as util.code_window() did not while the float was current, and
+---`previous` is the float's previous window
 ---@field last? integer the tab's last code window (util.last_code_window()), nil without one
----@field previous? integer the previous window (`winnr("#")`), nil without one
+---@field previous? integer the previous window (`winnr("#")`), nil without one; with
+---`entered`, the floating terminal's previous window, from before it was hidden
 ---@field from_win? integer the window of the terminal the request comes from: the current
 ---one when it shows the terminal (which may be shown in two windows), else any
 ---@field options { hidden: boolean, autowriteall: boolean, write: boolean }
