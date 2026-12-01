@@ -1396,6 +1396,14 @@ changed after <Enter>, so texts sent back to back run as separate messages
 instead of merging into one. If the box doesn't change within a couple of
 seconds, duet goes on anyway.
 
+When a tab closes (`:tabclose`, or `q` in a |:Duet-review|), Neovim lays
+the remaining tab out with the tabline for a moment, and an agent that
+draws a full screen, such as Claude Code, can be left drawing one row off.
+duet then makes each agent whose terminal a window shows draw its screen
+again: it makes the terminal one row smaller, then gives it its size back,
+a moment later. A send made meanwhile, such as the review's, waits for
+that (a few hundred milliseconds).
+
 If the agent is not running, duet starts it and shows its terminal without
 moving the cursor. A first start in a new folder may ask you something
 first, such as whether you trust the folder: answer it in the terminal,

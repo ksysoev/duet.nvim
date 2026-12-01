@@ -132,6 +132,15 @@ local function ensure_autocmds()
       M.stop_all()
     end,
   })
+  vim.api.nvim_create_autocmd("TabClosed", {
+    group = augroup,
+    desc = "duet: make the agents redraw after a tab closes",
+    callback = function()
+      -- Neovim lays the remaining tab out with the tabline for a moment, which leaves an
+      -- alt-screen agent drawing one row off (#207): see duet.terminal.repaint.
+      require("duet.terminal.repaint").tab_closed(M.list())
+    end,
+  })
   layout.autocmds(augroup)
   require("duet.util").track_code_windows(augroup)
 end
@@ -1126,6 +1135,14 @@ function Session:window()
     end
   end
   return nil
+end
+
+---Whether duet is making the agent draw its screen again (see duet.terminal.repaint): a tab
+---closed in this turn, or the repaint is under way. A paste now would be drawn for the old
+---screen.
+---@return boolean
+function Session:repainting()
+  return require("duet.terminal.repaint").active(self)
 end
 
 ---Whether the session is shown in the current tab.

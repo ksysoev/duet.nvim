@@ -63,6 +63,7 @@ end
 ---@field delivered boolean the item is delivered: Enter has been written, or without submit the
 ---  whole paste
 ---@field ended boolean on_end has been called
+---@field waited_repaint? boolean the ready step has waited for a repaint (see Session:repainting)
 local Delivery = {}
 Delivery.__index = Delivery
 
@@ -191,14 +192,33 @@ function Delivery:fail(err)
   self:finish(err)
 end
 
----Step: one read: ready now, or the agent is starting up or asking something (a dialog): let
----the user see it, and wait. After `send.ready_timeout_ms` the send fails, or with
+---Step: wait while the agent draws its screen again after a tab closed (see
+---Session:repainting), at most `grace_ms`. Then one read: ready now, or the agent is starting
+---up or asking something (a dialog): let the user see it, and wait. After `send.ready_timeout_ms` the send fails, or with
 ---`send.on_ready_timeout = "send"` goes on blind (see Delivery.blind): for an adapter that can
 ---no longer read its agent's screen (e.g. after an update of the agent). Only while the session
 ---has never read as ready: once it has, the adapter reads the screen, and an agent that is not
 ---ready is asking something (a permission dialog), which Enter would answer.
 function Delivery:ready()
   local session = self.session
+  if session:repainting() and not self.waited_repaint then
+    -- A tab closed: the agent is about to draw its screen again (#207), and a paste before
+    -- that would be drawn for the old one. Wait for it, once, then read the screen.
+    self.waited_repaint = true
+    session:poll(self.timings.grace_ms, function()
+      return not session:repainting()
+    end, function(_, timed_out)
+      if timed_out then
+        require("duet.log").debug(
+          "session %s: still repainting after %d ms: sending",
+          session.id,
+          self.timings.grace_ms
+        )
+      end
+      self:go("ready")
+    end, { later = true, name = "repaint" })
+    return
+  end
   local state, read_err = session:read()
   if not state then
     self:finish(read_err)
