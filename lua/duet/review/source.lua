@@ -26,6 +26,7 @@ local M = {}
 ---@field against? string second ref, with `base`
 ---@field staged? boolean the index instead of the worktree
 ---@field untracked? boolean include untracked files (only when the new side is the worktree)
+---@field worktree? boolean the uncommitted changes, as without refs and `staged`: |:Duet-review| skips its smart default
 ---@field files? string[] only these paths (exact, or a suffix after a `/`)
 ---@field include? string[] only paths under these (a path or a directory prefix)
 ---@field exclude? string[] leave out paths under these (after `include`)

@@ -107,6 +107,7 @@ Defaults: >lua
         worktree_buffer = true,
         annotation_sign = "»",
         header = "Please address these review comments. Line refs: (+) new file, (-) old file.",
+        key_guard_ms = 1000,
       },
     }
 <
@@ -485,6 +486,16 @@ review ~
         The first lines of the prompt |:Duet-review| sends: then a blank
         line and the annotations in revdiff's format. `""`: the annotations
         only. Read each time a review is submitted.
+                                             *duet-config-review-key_guard_ms*
+    key_guard_ms ~
+        `integer` (default: `1000`)
+        When an agent's review (|duet-tools-request_review|) takes the
+        focus while you are typing (Terminal, Insert or Replace mode),
+        every key you type in the review's tab (`q`, `Q`, `O`, `a`,
+        <C-w>, `:`, …) is ignored for this many ms after it opens, with
+        one message: keys meant for the window you were typing in do not
+        end or change the review. `0`: no such guard. A review opened
+        from Normal mode has none. Read each time an agent's review opens.
 
 ==============================================================================
 4. COMMANDS                                               *duet-commands* *:Duet*
@@ -603,10 +614,11 @@ review ~
     once when no window shows it, else once it is hidden.
 
                                                                   *:Duet-diff*
-:Duet diff [{base}] [{against}] [--staged] [--untracked] [{paths}]
+:Duet diff [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
     Review the changes of the current directory's git repository in a new
     tab (see |duet-review|). What is compared, as revdiff takes it:
       (no ref)            HEAD vs the worktree (staged and unstaged changes)
+      `--worktree`          the same, said explicitly (no ref, no `--staged`)
       `--staged`            HEAD vs the index
       {base}              {base} vs the worktree (or the index, `--staged`)
       {base} {against}    {base} vs {against}; also `A..B`
@@ -617,19 +629,23 @@ review ~
     repeatable: `--only=P`, a path or a suffix after a `/`; `--include=P`
     (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A path
     that starts with `-` must follow `=`: `--only -x` is an error. A bad ref,
-    an unknown flag or a directory outside a repository is an error, and no
-    tab opens. <Tab> completes the flags. >vim
+    an unknown flag, `--worktree` with a ref or `--staged`, or a directory
+    outside a repository is an error, and no tab opens. While an agent waits
+    for its review of the same scope (|duet-tools-request_review|: the same
+    refs, `--staged`, `--untracked` and {paths}), the command is an error
+    naming that review's tab. <Tab> completes the flags. >vim
         :Duet diff
         :Duet diff main...HEAD
         :Duet diff HEAD~3 HEAD --exclude=vendor
 <
                                                                 *:Duet-review*
-:Duet review [{base}] [{against}] [--staged] [--untracked] [{paths}]
+:Duet review [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
     Review changes as |:Duet-diff| does, then send your annotations to the
     agent (|duet-review-session|): `q` sends them and closes the review,
     `Q` throws them away, `O` sends them and keeps the review open. The
-    arguments are those of |:Duet-diff|. Without a ref or `--staged`, the
-    scope depends on the repository:
+    arguments are those of |:Duet-diff|. `--worktree` reviews the
+    uncommitted changes, without asking. Without a ref, `--staged` or
+    `--worktree`, the scope depends on the repository:
       on the default branch (origin/HEAD, `main` or `master`), or at its
       commit (e.g. a detached HEAD there):
         with uncommitted changes, those (HEAD vs the worktree);
@@ -641,8 +657,11 @@ review ~
         branch, the uncommitted changes, without asking.
     Uncommitted means changes to tracked files, staged or not, and with
     `--untracked` also untracked files; with {paths}, only changes to the
-    paths they keep. <Tab> completes the flags. >vim
+    paths they keep. A message that says how to open a review again (e.g.
+    after a send failed) gives the command with the same scope, such as
+    `:Duet review --untracked --worktree`. <Tab> completes the flags. >vim
         :Duet review
+        :Duet review --worktree
         :Duet review main...HEAD --exclude=vendor
 <
 ==============================================================================
@@ -1173,6 +1192,19 @@ The tools ~
                annotations: <why>. Ask the user for their review." Errors:
                bad arguments, a ref or path git does not know, a session
                duet does not know.
+               While the agent waits, no other review of the same scope
+               (the same refs, `staged`, `untracked` and `files`) opens
+               (|:Duet-review|, |:Duet-diff| or another agent's
+               `request_review`: an error names the tab), and the call is
+               an error while another review of that scope is open (a
+               message names its tab; the session's earlier review then
+               stays open, and the agent is told to ask you to close it);
+               once the agent stops waiting (`O`, a cancel, the timeout),
+               others may open.
+               When the review takes the focus while you were typing, its
+               keys do nothing for a moment
+               (|duet-config-review-key_guard_ms|), so a key meant for the
+               agent's terminal does not end or change it.
                Claude Code moves a tool call that waits more than about
                two minutes to a background task and goes on: the result
                still reaches it, as a task notification, when you end the

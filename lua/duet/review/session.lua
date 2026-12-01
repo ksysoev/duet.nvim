@@ -25,6 +25,11 @@ local M = {}
 ---closed with `:tabclose` (not after a `q` whose `on_submit` failed, nor when new() fails)
 ---@field description? string shown in the view's panel, under the label (see duet.review.ViewOpts)
 ---@field reopen? string how to open the review again, for messages (default "open the review again")
+---@field exclusive? boolean no other review of the same annotation store opens with this one
+---(see duet.review.ViewOpts.exclusive; set_exclusive() changes it)
+---@field guard_ms? integer for this long after opening, every key typed in the review's tab
+---(`q`, `Q`, `O`, the view's own and any other) is ignored, with one notice, e.g. keys typed for
+---the window the review took the focus from (0 or nil: none; duet.review.ViewOpts.guard_ms)
 
 ---@class duet.review.ReviewSession
 ---@field view duet.review.View
@@ -72,6 +77,8 @@ function ReviewSession.new(opts)
     spec = opts.spec,
     renderer = opts.renderer,
     description = opts.description,
+    exclusive = opts.exclusive,
+    guard_ms = opts.guard_ms,
     keys = {
       {
         lhs = "q",
@@ -119,6 +126,13 @@ function ReviewSession.new(opts)
   self.view = view
   by_view[view] = self
   return self
+end
+
+---Let other reviews of the same annotation store open, or not (duet.review.ViewOpts.exclusive),
+---e.g. once the agent that asked for this one stops waiting.
+---@param on boolean
+function ReviewSession:set_exclusive(on)
+  self.view:set_exclusive(on)
 end
 
 ---Replace what `q` and `O` do with the annotations from now on, e.g. send them as a prompt
@@ -522,7 +536,7 @@ function M.cmd_review(args)
   end
   -- `R` resolves the spec again, from this directory.
   spec.cwd = vim.fn.getcwd()
-  if spec.base or spec.staged then
+  if spec.base or spec.staged or spec.worktree then
     start(spec)
     return true
   end

@@ -151,6 +151,135 @@ T["flush"]["another view of the same annotations drops their counts too"] = func
   eq(child.lua_get(row), "   M +1 -1 mod.lua")
 end
 
+T["exclusive"] = MiniTest.new_set()
+
+-- In the child: try to open a second session of the same scope as `_G.s`; the error, if any.
+local TRY_SECOND = [[
+  local exclusive = ...
+  local spec = { base = "HEAD~1", against = "HEAD" }
+  local source = require("duet.review.source")
+  local src = assert(source.wait(function(cb)
+    source.resolve(spec, cb)
+  end))
+  local tabs = #vim.api.nvim_list_tabpages()
+  local second, err = _G.session.ReviewSession.new({
+    source = src,
+    spec = spec,
+    exclusive = exclusive,
+    on_submit = function() return true end,
+  })
+  _G.second = second
+  return { err = err, opened = second ~= nil, new_tabs = #vim.api.nvim_list_tabpages() - tabs }
+]]
+
+T["exclusive"]["no other view of the same store opens while an exclusive one is open"] = function()
+  child.lua("_G.open({ exclusive = true })")
+  eq(child.lua(TRY_SECOND, { false }), {
+    err = "review: an agent waits for a review of the same changes in tab 2: finish it first",
+    opened = false,
+    new_tabs = 0,
+  })
+  -- set_exclusive(false) lifts it: the views share the store.
+  child.lua("_G.s:set_exclusive(false)")
+  eq(child.lua(TRY_SECOND, { false }), { opened = true, new_tabs = 1 })
+  eq(child.lua("return _G.second.view.store == _G.s.view.store"), true)
+end
+
+T["exclusive"]["an exclusive view does not open while another view of the same store is"] = function()
+  child.lua("_G.open()")
+  eq(child.lua(TRY_SECOND, { true }), {
+    err = "review: the same changes are open for review in tab 2: close it first",
+    opened = false,
+    new_tabs = 0,
+  })
+  -- Closed, it no longer stands in the way.
+  child.lua("_G.s:submit()")
+  eq(child.lua(TRY_SECOND, { true }), { opened = true, new_tabs = 1 })
+end
+
+T["exclusive"]["views that are not exclusive share the store"] = function()
+  child.lua("_G.open()")
+  eq(child.lua(TRY_SECOND, { false }), { opened = true, new_tabs = 1 })
+end
+
+T["guard_ms"] = MiniTest.new_set()
+
+local GUARD_NOTE = "[duet] review: keys ignored for a moment: the review opened while you were typing"
+
+T["guard_ms"]["every key typed in the review's tab is ignored, with one notice"] = function()
+  child.lua("_G.open({ guard_ms = 60000 })")
+  child.lua("_G.before_notes = #_G.notes")
+  local before = child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown, #vim.api.nvim_list_wins() }")
+  -- The session's keys, the view's own (annotate, edit, delete, files, panel, reload, help),
+  -- and keys the view does not map (window commands, a command line, a buffer edit).
+  for _, key in ipairs({
+    "q",
+    "Q",
+    "O",
+    "a",
+    "A",
+    "e",
+    "d",
+    "@",
+    "]a",
+    "<Tab>",
+    "<S-Tab>",
+    "f",
+    "r",
+    "F",
+    "R",
+    "?",
+    "<C-w>o",
+    "<C-w>v",
+    ":tabclose<CR>",
+    "ZZ",
+    "x",
+  }) do
+    child.type_keys(key)
+  end
+  eq(child.lua("return _G.wait(function() return #_G.notes > _G.before_notes end)"), true)
+  -- One notice for the burst.
+  eq(child.lua("return vim.list_slice(_G.notes, _G.before_notes + 1)"), {
+    { msg = GUARD_NOTE, level = vim.log.levels.INFO },
+  })
+  eq(child.lua_get("_G.calls"), {})
+  eq(child.lua("return { vim.api.nvim_get_current_win(), _G.s.view.shown, #vim.api.nvim_list_wins() }"), before)
+  eq(child.lua_get("vim.fn.getcmdtype()"), "")
+  eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
+end
+
+T["guard_ms"]["keys typed in another tab pass"] = function()
+  child.lua("_G.open({ guard_ms = 60000 })")
+  child.lua("vim.cmd.tabprevious()")
+  child.type_keys("<C-w>v")
+  eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 2)
+end
+
+T["guard_ms"]["the guard ends with the view"] = function()
+  child.lua("_G.count = vim.on_key()")
+  child.lua("_G.open({ guard_ms = 60000 })")
+  eq(child.lua_get("vim.on_key() - _G.count"), 1)
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("vim.on_key() - _G.count"), 0)
+end
+
+T["guard_ms"]["past the guard, q submits"] = function()
+  -- Counted before opening: a 1 ms guard may be over before the next call.
+  child.lua("_G.count = vim.on_key()")
+  child.lua("_G.open({ guard_ms = 1 })")
+  -- The guard's key handler goes once it is over.
+  child.lua("assert(_G.wait(function() return vim.on_key() == _G.count end))")
+  child.type_keys("q")
+  eq(#child.lua_get("_G.calls"), 1)
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
+end
+
+T["guard_ms"]["0: no guard"] = function()
+  child.lua("_G.open({ guard_ms = 0 })")
+  child.type_keys("q")
+  eq(#child.lua_get("_G.calls"), 1)
+end
+
 T["discard"] = MiniTest.new_set()
 
 T["discard"]["without annotations closes at once"] = function()

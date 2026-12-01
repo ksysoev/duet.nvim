@@ -182,7 +182,11 @@ local function wait_note(msg)
   return level
 end
 
-local main = new_set()
+-- The cases type the review's keys right after it opens, from the agent's terminal: without
+-- the key guard (tested in its own set below).
+local NO_GUARD = { review = { key_guard_ms = 0 } }
+
+local main = new_set(NO_GUARD)
 T["request_review"] = main
 
 -- Criteria 1, 6 and 7 --------------------------------------------------------------------------
@@ -433,9 +437,204 @@ main["the review prompt and the system prompt describe the loop"] = function()
   })
 end
 
+-- #220: the reopen hint, one review per annotation store, the key guard -----------------------
+
+---The number of tabs.
+---@return integer
+local function tabs()
+  return #child.api.nvim_list_tabpages()
+end
+
+main["the hint of a review whose send failed reopens the same scope with its annotations"] = function()
+  -- A feature branch with a commit of its own: `:Duet review` alone would ask for the scope.
+  git(child, "checkout", "-q", "-b", "feature")
+  e.write_file(child, "other.txt", { "other" })
+  git(child, "add", "other.txt")
+  git(child, "commit", "-q", "-m", "other")
+  connect()
+  request(1)
+  wait_review()
+  bridge:notify("notifications/cancelled", { requestId = 1 })
+  wait_note("the agent stopped waiting")
+  e.cmd(child, "tabfirst")
+  e.cmd(child, "Duet restart")
+  e.wait_for_event(child, "ready", 2)
+  e.normal_mode(child)
+  e.cmd(child, "tablast")
+  wait_review()
+  show("mod.lua")
+  annotate(2, "why B?")
+  e.type(child, ",q")
+  wait_note("the annotations are kept: open it again with :Duet review --untracked --worktree")
+  wait_closed()
+  e.cmd(child, "Duet review --untracked --worktree")
+  wait_review()
+  eq(panel()[1], "uncommitted changes")
+  eq(child.lua_get("require('duet.review.ui').current().store:count()"), 1)
+  eq(table.concat(e.screen_lines(child), "\n"):find("Review what?", 1, true), nil)
+end
+
+main["while the agent waits, :Duet review and :Duet diff of the same changes do not open"] = function()
+  connect()
+  request(1)
+  wait_review()
+  e.cmd(child, "Duet review --untracked --worktree")
+  wait_note("review: an agent waits for a review of the same changes in tab 2: finish it first")
+  e.cmd(child, "Duet diff --untracked")
+  h.wait(function()
+    return #vim.tbl_filter(function(note)
+      return note.msg:find("an agent waits for a review", 1, true) ~= nil
+    end, e.notes(child)) == 2
+  end, e.TIMEOUT)
+  eq(tabs(), 2)
+  eq(bridge:response(1), nil)
+  -- Another scope opens.
+  e.cmd(child, "Duet diff")
+  h.wait(function()
+    return tabs() == 3
+  end, e.TIMEOUT)
+  eq(tabs(), 3)
+  e.cmd(child, "tabclose")
+  -- Once the agent stops waiting, the same changes open again: the views share the store.
+  bridge:notify("notifications/cancelled", { requestId = 1 })
+  wait_note("the agent stopped waiting")
+  e.cmd(child, "Duet review --untracked --worktree")
+  h.wait(function()
+    return tabs() == 3
+  end, e.TIMEOUT)
+  eq(tabs(), 3)
+end
+
+main["another agent's request_review of the same changes is an error while one waits"] = function()
+  connect()
+  request(1)
+  wait_review()
+  -- A second agent in the same project, with its own bridge.
+  e.cmd(child, "tabfirst")
+  child.lua(
+    [[
+    local script = ...
+    h.fake_agent({ name = "other", cmd = { vim.v.progpath, "--clean", "-l", script } })
+  ]],
+    { e.FAKE_AGENT }
+  )
+  e.cmd(child, "Duet open other")
+  local other = child.lua([[
+    for _, s in ipairs(require("duet.terminal").list()) do
+      if s.agent.name == "other" then
+        return s.id
+      end
+    end
+  ]])
+  local other_bridge = e.start_bridge(child, { session = other })
+  other_bridge:initialize()
+  other_bridge:request(1, "tools/call", { name = "request_review", arguments = vim.empty_dict() })
+  local response = other_bridge:wait_response(1)
+  eq({ response.result.content[1].text, response.result.isError }, {
+    "request_review: the user is reviewing the same changes for another agent; ask them to finish that review, then call again",
+    true,
+  })
+  -- The user learns why, with the tab.
+  wait_note("review: the agent's review could not open: an agent waits for a review of the same changes in tab 2")
+  other_bridge:assert_clean()
+  eq(tabs(), 2)
+  -- The first agent still waits.
+  eq(bridge:response(1), nil)
+  e.normal_mode(child)
+  e.cmd(child, "tablast")
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["request_review of changes already open for review is an error"] = function()
+  connect()
+  e.normal_mode(child)
+  e.cmd(child, "Duet review --untracked --worktree")
+  wait_review()
+  request(1)
+  eq(answer(1), {
+    "request_review: the user has another review of the same changes open; ask them to close it, then call again",
+    true,
+  })
+  wait_note("review: the agent's review could not open: the same changes are open for review in tab 2: close it first")
+  eq(tabs(), 2)
+  -- Another scope opens.
+  request(2, { untracked = false })
+  h.wait(function()
+    return tabs() == 3
+  end, e.TIMEOUT)
+  eq(tabs(), 3)
+  wait_review()
+  e.type(child, "q")
+  eq(answer(2), { APPROVED, false })
+end
+
+main["a refused request_review leaves the earlier review open and the terminal in Terminal mode"] = function()
+  connect()
+  request(1)
+  wait_review()
+  bridge:notify("notifications/cancelled", { requestId = 1 })
+  wait_note("the agent stopped waiting")
+  -- The earlier review, which the agent no longer waits for, and another of the same changes.
+  e.cmd(child, "Duet review --untracked --worktree")
+  h.wait(function()
+    return tabs() == 3
+  end, e.TIMEOUT)
+  eq(tabs(), 3)
+  e.cmd(child, "tabfirst")
+  e.type(child, "i")
+  e.wait_for_mode(child, "t")
+  request(2)
+  eq(answer(2), {
+    "request_review: the user has another review of the same changes open; ask them to close it, then call again",
+    true,
+  })
+  -- Nothing changed: both reviews are open, the earlier one still sends a prompt, and the user
+  -- still types in the terminal.
+  eq(tabs(), 3)
+  eq(e.mode(child), "t")
+  eq(child.lua_get("require('duet.tools.request_review')._state()"), {
+    pending = {},
+    prompting = { e.session(child).id },
+  })
+end
+
+local guarded = new_set({ review = { key_guard_ms = 60000 } })
+T["review.key_guard_ms"] = guarded
+
+guarded["key_guard_ms: keys typed right after the review took the focus from the terminal are ignored"] = function()
+  connect()
+  request(1)
+  wait_review()
+  local wins = #child.api.nvim_tabpage_list_wins(0)
+  -- `q`, the view's own `a`, and keys the view does not map: one notice for them all.
+  e.type(child, "q")
+  e.type(child, "a")
+  e.type(child, "<C-w>o")
+  e.type(child, "x")
+  wait_note("review: keys ignored for a moment: the review opened while you were typing")
+  eq(#vim.tbl_filter(function(note)
+    return note.msg:find("keys ignored", 1, true) ~= nil
+  end, e.notes(child)), 1)
+  eq(where()[2], "panel")
+  eq(#child.api.nvim_tabpage_list_wins(0), wins)
+  eq(bridge:response(1), nil)
+  e.cmd(child, "tabclose")
+  eq(answer(1), { CLOSED, false })
+end
+
+guarded["key_guard_ms: a review opened from Normal mode has no guard"] = function()
+  connect()
+  e.normal_mode(child)
+  request(1)
+  wait_review()
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- Criterion 6, from a floating terminal ------------------------------------------------------
 
-local float = new_set({ terminal = { layout = "float" } })
+local float = new_set(vim.tbl_extend("force", NO_GUARD, { terminal = { layout = "float" } }))
 T["float layout"] = float
 
 float["the review opens in its own tab from the floating terminal, in Normal mode"] = function()

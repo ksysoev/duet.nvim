@@ -1,15 +1,17 @@
 ---@brief The arguments of `:Duet diff` and `:Duet review` (pure), as revdiff takes them, turned
 --- into a review spec (|duet.review.Spec|): >
----   [base] [against] [--staged] [--untracked] [--only=P]... [--include=P]... [--exclude=P]...
+---   [base] [against] [--staged] [--worktree] [--untracked] [--only=P]... [--include=P]... [--exclude=P]...
 --- <
 --- A path flag takes its value after `=` or as the next word (a word that starts with `-` is
 --- not taken: give such a path after `=`); `-I` is `--include` and `-X` is `--exclude`.
+--- `--worktree` names the uncommitted changes (no refs, no `--staged`), so `:Duet review` skips
+--- its smart default.
 --- See |:Duet-diff| and |:Duet-review|, whose smart default (smart_default()) is here too.
 
 local M = {}
 
 -- Flags without a value: the spec field each sets.
-local SWITCHES = { ["--staged"] = "staged", ["--untracked"] = "untracked" }
+local SWITCHES = { ["--staged"] = "staged", ["--untracked"] = "untracked", ["--worktree"] = "worktree" }
 
 -- Flags that take a path: the spec list each adds to.
 local LISTS = {
@@ -62,12 +64,17 @@ function M.parse(words, name)
   if #refs > 2 then
     return nil, ("%s: at most two refs, got %d: %s"):format(cmd, #refs, table.concat(refs, " "))
   end
+  if spec.worktree and (#refs > 0 or spec.staged) then
+    return nil, ("%s: --worktree takes no refs or --staged"):format(cmd)
+  end
   spec.base, spec.against = refs[1], refs[2]
   return spec
 end
 
 ---The command line that gives `spec` again (pure): `cmd`, then the refs and flags parse()
----takes. A path is quoted after `=` only as Vim's command line needs (spaces escaped).
+---takes. A path is quoted after `=` only as Vim's command line needs (spaces escaped). A spec
+---without a base and `--staged` (the uncommitted changes) gets `--worktree`, so `:Duet review`
+---opens that scope again rather than its smart default.
 ---@param cmd string e.g. "Duet review"
 ---@param spec duet.review.Spec
 ---@return string
@@ -87,6 +94,9 @@ function M.command(cmd, spec)
   end
   if spec.untracked then
     add("--untracked")
+  end
+  if not spec.base and not spec.staged then
+    add("--worktree")
   end
   for _, pair in ipairs({ { "files", "--only=" }, { "include", "--include=" }, { "exclude", "--exclude=" } }) do
     for _, path in ipairs(spec[pair[1]] or {}) do
@@ -152,7 +162,7 @@ end
 ---@return string[]
 function M.complete(arglead)
   local out = {}
-  for _, flag in ipairs({ "--staged", "--untracked", "--only=", "--include=", "--exclude=" }) do
+  for _, flag in ipairs({ "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=" }) do
     if vim.startswith(flag, arglead) then
       out[#out + 1] = flag
     end
