@@ -117,12 +117,14 @@ end
 ---@field backend? "proc"|"ps" how to read command lines (default: /proc where there is one, else ps)
 
 ---Watch the process `pid`, just started by Neovim, until it has run exec or is gone. Never
----blocks: it checks on a timer every few milliseconds, on the main loop, and calls `cb` once,
+---blocks: it checks on the next event-loop turn, then on a util.poll() every few
+---milliseconds, on the main loop, and calls `cb` once, never inside a check (a pcall) and
 ---always after this function has returned: "exec", "gone", "timeout" (the command lines were
 ---read, and the process was still forked at the deadline) or "unknown" (no read came
----through by then). When the command lines can't be read (ps is missing or fails, or there
----is no timer to check on), it stops checking but still reports "unknown" only at the
----deadline, so the process counts as not exec'd until then.
+---through by then). When the command lines can't be read (ps is missing or fails), it stops
+---checking but still reports "unknown" only at the deadline, so the process counts as not
+---exec'd until then; so does a read that throws. When the poll itself fails (no timer to
+---check on), it reports "unknown" at once, on a later turn: nothing will tell.
 ---
 ---A timeout means "not seen", never "exec'd": the terminal keeps treating the process as
 ---not run exec yet (#167). Counting it as exec'd would let a stop send the hangup that ends
@@ -149,53 +151,61 @@ function M.watch(pid, cb, opts)
   end
   local own_pid = vim.uv.os_getpid()
   local deadline = vim.uv.hrtime() + (opts.timeout_ms or TIMEOUT_MS) * 1e6
-  local timer = vim.uv.new_timer()
-  if not timer then
-    -- No timer to check on (e.g. out of handles): nothing to tell exec by.
-    vim.schedule(function()
-      cb("unknown")
-    end)
-    return
-  end
   -- seen: a read has shown the process still forked, so a deadline is a timeout, not unknown.
-  local done, busy, failed, seen = false, false, false, false
+  -- failed: nothing to tell exec by, so the watch stops reading and reports "unknown" at the
+  -- deadline.
+  -- result: the watch is over with it. reported: `cb` has been called, or is scheduled.
+  local busy, failed, seen, reported = false, false, false, false
+  local result ---@type duet.ExecResult|nil
+  local poll ---@type duet.Poll|nil
 
-  local function finish(result)
-    if done then
+  -- The watch is over: a check returns true, and its caller reports.
+  ---@param state duet.ExecResult
+  local function finish(state)
+    result = result or state
+  end
+
+  -- Call `cb` once with the result, outside any check, and stop the poll.
+  local function report()
+    if reported or not result then
       return
     end
-    done = true
-    timer:stop()
-    timer:close()
+    reported = true
+    if poll then
+      poll:cancel()
+    end
     cb(result)
   end
 
-  -- Nothing to tell exec by: stop checking, and report "unknown" at the deadline.
-  local function give_up()
-    if done or failed then
+  -- The poll failed (no timer to check on): nothing will tell. Reported on a later turn, so
+  -- after watch() has returned.
+  local function report_unknown()
+    if reported then
       return
     end
+    reported = true
+    if poll then
+      poll:cancel()
+    end
+    vim.schedule(function()
+      cb("unknown")
+    end)
+  end
+
+  -- Nothing to tell exec by: stop reading, and report "unknown" at the deadline.
+  local function give_up()
     failed = true
-    timer:stop()
-    local left_ms = math.max(0, math.ceil((deadline - vim.uv.hrtime()) / 1e6))
-    timer:start(
-      left_ms,
-      0,
-      vim.schedule_wrap(function()
-        finish("unknown")
-      end)
-    )
   end
 
   ---@param own string|nil
   ---@param now string|nil
-  local function check(own, now)
+  local function classify(own, now)
     if not own or own == "" then
       return give_up()
     end
     local state = M.classify(own, now)
     if state ~= "forked" then
-      return finish(state)
+      return finish(state --[[@as "exec"|"gone"]])
     end
     seen = true
     if vim.uv.hrtime() > deadline then
@@ -204,19 +214,10 @@ function M.watch(pid, cb, opts)
   end
 
   local own_proc = backend == "proc" and proc_cmdline(own_pid) or nil
-  local function tick()
-    if done or failed then
-      return
-    end
-    -- Before the in-flight check: a ps that never answers must not hold the watch open.
-    if vim.uv.hrtime() > deadline then
-      return finish(seen and "timeout" or "unknown")
-    end
-    if busy then
-      return
-    end
+  -- One read of the command lines: at once (/proc), or a ps whose answer classifies.
+  local function read_once()
     if backend == "proc" then
-      return check(own_proc, proc_cmdline(pid))
+      return classify(own_proc, proc_cmdline(pid))
     end
     busy = true
     local ok = pcall(
@@ -226,7 +227,7 @@ function M.watch(pid, cb, opts)
       function(res)
         vim.schedule(function()
           busy = false
-          if done or failed then
+          if result or reported or failed then
             return
           end
           local lines = parse_ps(res.stdout or "")
@@ -234,7 +235,9 @@ function M.watch(pid, cb, opts)
             -- ps failed, or can't show us: nothing to tell exec by.
             return give_up()
           end
-          check(lines[own_pid], lines[pid])
+          classify(lines[own_pid], lines[pid])
+          -- Outside the poll's check: report at once.
+          report()
         end)
       end
     )
@@ -244,7 +247,43 @@ function M.watch(pid, cb, opts)
     end
   end
 
-  timer:start(0, POLL_MS, vim.schedule_wrap(tick))
+  -- One check of the poll: true once the watch is over. A read that throws is logged and
+  -- counts as nothing to tell exec by: "unknown" at the deadline, never earlier.
+  local function check()
+    if result or reported then
+      return true
+    end
+    -- Before the in-flight read: a ps that never answers must not hold the watch open.
+    if vim.uv.hrtime() > deadline then
+      finish((seen and not failed) and "timeout" or "unknown")
+      return true
+    end
+    if failed or busy then
+      return false
+    end
+    local ok, err = pcall(read_once)
+    if not ok then
+      require("duet.log").error("exec watch: check failed: %s", tostring(err))
+      busy = false
+      give_up()
+    end
+    return result ~= nil
+  end
+
+  -- The first check on the next turn, as a watch always started; the poll checks after it.
+  vim.schedule(function()
+    if not reported and check() then
+      report()
+    end
+  end)
+  -- The poll calls back outside its check: once the watch is over, or with an error, which it
+  -- gives at once when it can't make a timer.
+  poll = require("duet.util").poll(nil, check, function(err)
+    if err then
+      return report_unknown()
+    end
+    report()
+  end, { later = true, interval_ms = POLL_MS, name = "exec watch" })
 end
 
 -- How long wait() blocks the editor at most by default. The child resets its handlers as

@@ -28,15 +28,8 @@ local windows = require("duet.terminal.windows")
 ---  its exit is expected
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
----@field exec_pending boolean the job's process has not been seen to run exec yet (see duet.terminal.exec);
----  not a lifecycle state, read only by stop_job() and the BufWinLeave wait (settle_exec()). A watch
----  timeout leaves it set (see duet.terminal.exec's watch())
----@field watching_exec boolean the exec watch has not reported yet
----@field replaced boolean a restart is handing this session's window to its new session, which releases
----  it next: the BufWinLeave wait is skipped
----@field start_float integer|nil the hidden float a hidden start keeps the terminal in until its agent has run
----  exec (see call_hidden()); never the session's window
----@field closing_float boolean|nil a poll is closing `start_float`, which could not be closed at once
+---@field exec_guard duet.ExecGuard the guard of the agent's process until it has run exec (see
+---  duet.terminal.exec_guard): its pending state and the hidden start float
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
@@ -127,93 +120,6 @@ local function ensure_autocmds()
   require("duet.util").track_code_windows(augroup)
 end
 
----Close `win`, a hidden start float, without autocmds, if it is still open.
----@param win integer
----@return boolean closed the window is gone
-local function try_close_float(win)
-  if vim.api.nvim_win_is_valid(win) then
-    pcall(vim.cmd --[[@as fun(cmd: string)]], ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
-  end
-  return not vim.api.nvim_win_is_valid(win)
-end
-
----Close the hidden float a hidden start keeps the terminal in (see call_hidden()), without
----autocmds: no BufWinLeave wait, and the terminal's height stays as recorded. A float that
----can't be closed now (e.g. from the command-line window, or where the window layout is
----locked) is kept as `start_float`, so it never counts as the session's window, and closed
----by a poll once it can be. While the agent is not seen to run exec yet and no other window
----shows the terminal, the poll leaves it to the exec watch, which calls this again: the
----float is then what makes a wipe wait for exec. Once the watch has reported, even a timeout,
----the poll closes it whatever the state: nothing else would.
----@param self duet.Session
-local function close_start_float(self)
-  local win = self.start_float
-  if not win then
-    return
-  end
-  if try_close_float(win) then
-    self.start_float = nil
-    return
-  end
-  if self.closing_float then
-    return
-  end
-  self.closing_float = true
-  require("duet.util").poll(nil, function()
-    if self.start_float ~= win then
-      return true
-    end
-    local guards = self:state() ~= "released"
-      and self.exec_pending
-      and self.watching_exec
-      and #vim.fn.win_findbuf(self.buf) <= 1
-    if guards then
-      return true
-    end
-    if try_close_float(win) then
-      self.start_float = nil
-      return true
-    end
-    return false
-  end, function()
-    self.closing_float = false
-  end, { later = true, name = "start float" })
-end
-
--- How long a stop waits for exec at most, without /proc, once the exec watch timed out.
-local STOP_WAIT_MS = 100
-
----Stop the session's job. A process that has not been seen to run exec yet still has
----Neovim's signal handlers: the hangup jobstop() sends would end the editor (see
----duet.terminal.exec). Such a process is killed with SIGKILL first, which no handler sees;
----jobstop() then does Neovim's bookkeeping and closes the pty. An agent that runs its
----program gets the hangup, as before, so it can clean up. Where the process can be read at
----once (/proc), one that has run exec since the watch last looked gets the hangup too.
----Without /proc, after the watch timed out (it no longer looks), the stop waits for exec
----itself, briefly (STOP_WAIT_MS, blocking): such an agent has most likely run exec long ago.
----@param self duet.Session
-local function stop_job(self)
-  if self.exec_pending then
-    local exec = require("duet.terminal.exec")
-    local ok, pid = pcall(vim.fn.jobpid, self.job)
-    local state = ok and pid > 0 and exec.check(pid) or nil ---@type duet.ExecState|duet.ExecWaitResult|nil
-    if state == nil and ok and pid > 0 and not self.watching_exec then
-      state = exec.wait(pid, { timeout_ms = STOP_WAIT_MS })
-    end
-    if state == "exec" or state == "gone" then
-      self.exec_pending = false
-    elseif ok and pid > 0 then
-      pcall(vim.uv.kill, pid, "sigkill")
-      require("duet.log").debug(
-        "session %s (%s): stopped before its agent ran exec, killed it",
-        self.id,
-        self.agent.name
-      )
-    end
-  end
-  pcall(vim.fn.jobstop, self.job)
-end
-
 ---End the session's pending polls (see Session:poll): their timers close now, and their
 ---callbacks get, on the next turn, why the agent no longer runs.
 ---@param self duet.Session
@@ -230,64 +136,22 @@ end
 local function release(self)
   local running = self:is_running()
   self.released = true
-  close_start_float(self)
+  self.exec_guard:release()
   sessions[self.id] = nil
   if running then
     self.stopped = true
-    stop_job(self)
+    self.exec_guard:stop(self.job)
   end
   end_polls(self)
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
 end
 
----Before the terminal leaves its last window, wait (blocking, briefly) until a process not
----seen to run exec yet has run it or is gone. A wipe (:bwipeout!, nvim_buf_delete()) closes
----the pty, which hangs the process up, in buf_freeall(), before BufUnload: too late for
----stop_job()'s SIGKILL. BufWinLeave comes before that for a shown buffer (close_buffer() in
----Neovim's buffer.c). It also comes when the window is only closed or the terminal hidden,
----which can't be told apart here, so this waits rather than kills. A terminal started hidden
----is kept in a hidden float until then (see call_hidden()), so a wipe closes a window of it
----first there too (#166). Not covered: a terminal hidden by the user after its window's wait
----timed out, and one started hidden where no float could be opened (the autocmd window
----ran the job): those get no event before the hangup. Past the bound,
----a wipe may still end the editor. Not waited for: a session duet stops (released first) or
----a restart replaces (released next), whose agent stop_job() kills, nor any while Neovim
----exits: the buffer's BufUnload then releases the session, which kills such an agent,
----before VimLeavePre's stop_all(). When the command lines can't be read ("unknown"), there
----is nothing to wait on.
----@param self duet.Session
-local function settle_exec(self)
-  if not self.exec_pending or self.replaced or vim.v.exiting ~= vim.NIL or self:state() == "released" then
-    return
-  end
-  local ok, pid = pcall(vim.fn.jobpid, self.job)
-  if not ok or pid <= 0 then
-    return
-  end
-  local result = require("duet.terminal.exec").wait(pid)
-  if result == "timeout" then
-    require("duet.log").warn(
-      "session %s (%s): agent not seen to run exec before its window closed",
-      self.id,
-      self.agent.name
-    )
-  elseif result == "unknown" then
-    require("duet.log").debug(
-      "session %s (%s): can't tell whether the agent ran exec as its window closed",
-      self.id,
-      self.agent.name
-    )
-  else
-    self.exec_pending = false
-  end
-end
-
 ---Close every window that shows the session's buffer (see duet.terminal.windows), and the
 ---hidden start float.
 ---@param self duet.Session
 local function close_windows(self)
-  close_start_float(self)
+  self.exec_guard:close_float()
   for _, failed in ipairs(windows.close_windows(self.buf)) do
     require("duet.log").warn("session %s: cannot close window %d: %s", self.id, failed.win, failed.err)
   end
@@ -412,11 +276,7 @@ local function setup_buffer(self)
     buffer = buf,
     desc = "duet: drop the hidden start float once the terminal is shown",
     callback = function()
-      -- The terminal now has a window of its own, whose BufWinLeave waits for exec; the
-      -- float would size the terminal (Neovim gives it the largest of its windows).
-      if self.start_float and vim.api.nvim_get_current_win() ~= self.start_float then
-        close_start_float(self)
-      end
+      self.exec_guard:shown(vim.api.nvim_get_current_win())
     end,
   })
   vim.api.nvim_create_autocmd("BufWinLeave", {
@@ -424,7 +284,7 @@ local function setup_buffer(self)
     buffer = buf,
     desc = "duet: let the agent run exec, remember the terminal's height while it is hidden",
     callback = function()
-      settle_exec(self)
+      self.exec_guard:settle(self.job)
       require("duet.terminal.screen").rows(self)
     end,
   })
@@ -440,52 +300,8 @@ local function setup_buffer(self)
   })
 end
 
----Run `fn` in a hidden float that shows the session's buffer, sized like the window the
----layout opens, so a job started there gets that screen size: Neovim's autocmd window
----(`nvim_buf_call()`) is only 5 rows tall. The float is opened without autocmds, and the
----size is remembered as the terminal's height (see duet.terminal.screen.rows()). Once `fn`
----has started the job, the caller keeps the float as `start_float` until the agent has run
----exec, closing it without autocmds then: a wipe of a buffer in no window hangs its process
----up before any event, but one in a window gets BufWinLeave first, which waits for exec
----(settle_exec()). The float is hidden and never entered, and Session:window() leaves it
----out, so the terminal still counts as not shown; other code that walks windows (or
----`nvim_buf_call()` on the buffer) may still meet it for those few milliseconds. Closing it
----with autocmds (e.g. a mapping that closes every float) waits for exec as a wipe does.
----Without a float, e.g. when the editor can't open one, `fn` runs in the autocmd window, and
----a wipe before exec is not covered.
----@param self duet.Session
----@param fn fun(): any
----@return boolean ok
----@return any result `fn`'s result, or its error
----@return integer|nil win the float, still open, when `fn` ran in it without an error
-local function call_hidden(self, fn)
-  local width, height = layout.hidden_size()
-  local opened, win = pcall(vim.api.nvim_open_win, self.buf, false, {
-    relative = "editor",
-    row = 0,
-    col = 0,
-    width = width,
-    height = height,
-    hide = true,
-    focusable = false,
-    style = "minimal",
-    noautocmd = true,
-  })
-  if not opened then
-    return pcall(vim.api.nvim_buf_call, self.buf, fn)
-  end
-  -- Closing the buffer's only window would unload it, ending the job, with 'nohidden'.
-  vim.bo[self.buf].bufhidden = "hide"
-  local ok, result = pcall(vim.api.nvim_win_call, win, fn)
-  if not ok then
-    pcall(vim.cmd --[[@as fun(cmd: string)]], ("noautocmd call nvim_win_close(%d, v:true)"):format(win))
-    return ok, result
-  end
-  self.rows = height
-  return ok, result, win
-end
-
----Start the job in `win`, or hidden if `win` is nil (see call_hidden()).
+---Start the job in `win`, or hidden if `win` is nil, in the exec guard's hidden float (see
+---duet.terminal.exec_guard's call_hidden()).
 ---@param self duet.Session
 ---@param plan duet.LaunchPlan
 ---@param win integer|nil
@@ -505,15 +321,19 @@ local function spawn(self, plan, win)
   local function run()
     return vim.fn.jobstart(plan.argv, job_opts)
   end
-  local ok, job, float
+  local ok, job
   if win then
     ok, job = pcall(vim.api.nvim_win_call, win, run)
   else
-    ok, job, float = call_hidden(self, run)
+    local width, height = layout.hidden_size()
+    local opened
+    ok, job, opened = self.exec_guard:call_hidden(run, width, height)
+    if opened then
+      self.rows = height
+    end
   end
-  self.start_float = float
   if not (ok and type(job) == "number" and job > 0) then
-    close_start_float(self)
+    self.exec_guard:close_float()
   end
   if not ok then
     return nil, require("duet.util").error_line(("terminal: cannot start %s"):format(self.agent.name), job)
@@ -522,29 +342,7 @@ local function spawn(self, plan, win)
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
   end
   self.job = job
-  local exec = require("duet.terminal.exec")
-  local pid_ok, pid = pcall(vim.fn.jobpid, job)
-  if exec.needed() and pid_ok and pid > 0 then
-    self.exec_pending = true
-    self.watching_exec = true
-    exec.watch(pid, function(result)
-      self.watching_exec = false
-      -- A timeout says nothing about exec: the process stays pending. Where nothing can tell
-      -- ("unknown"), it counts as exec'd past the deadline (see exec.watch()).
-      if result == "timeout" then
-        require("duet.log").warn(
-          "session %s (%s): agent not seen to run exec in time, still treated as not run",
-          self.id,
-          self.agent.name
-        )
-      else
-        self.exec_pending = false
-      end
-      close_start_float(self)
-    end)
-  else
-    close_start_float(self)
-  end
+  self.exec_guard:start(job)
   return true
 end
 
@@ -554,7 +352,7 @@ end
 ---@param replaces? duet.Session
 local function discard(self, replaces)
   if replaces then
-    replaces.replaced = false
+    replaces.exec_guard:hand_over(false)
   end
   self.released = true
   require("duet.launch").remove(self.run_dir)
@@ -631,6 +429,7 @@ function Session.new(agent, opts)
     return nil, ("terminal: %s launch failed: %s"):format(agent.name, launch_err)
   end
 
+  local buf = vim.api.nvim_create_buf(false, false)
   local self = setmetatable({
     id = id,
     agent = agent,
@@ -640,13 +439,14 @@ function Session.new(agent, opts)
     files = vim.tbl_map(function(file)
       return file.path
     end, plan.files),
-    buf = vim.api.nvim_create_buf(false, false),
+    buf = buf,
+    exec_guard = require("duet.terminal.exec_guard").new({
+      buf = buf,
+      label = ("session %s (%s)"):format(id, agent.name),
+    }),
     released = false,
     stopped = false,
     seen_ready = false,
-    exec_pending = false,
-    watching_exec = false,
-    replaced = false,
     exit_seen = false,
     last_used = next_use(),
   }, Session)
@@ -655,7 +455,7 @@ function Session.new(agent, opts)
     layout.carry(opts.replaces.buf, self.buf)
     -- Its window is handed over next, and it is released (its agent killed if not seen to
     -- run exec) once this one starts: no need to wait for exec as it leaves the window.
-    opts.replaces.replaced = true
+    opts.replaces.exec_guard:hand_over(true)
   end
 
   -- Start in a window when there is one, so the TUI gets its size from the start. Other
@@ -748,7 +548,7 @@ function Session:window()
   end
   local tab = vim.api.nvim_get_current_tabpage()
   for _, win in ipairs(vim.fn.win_findbuf(self.buf)) do
-    if win ~= self.start_float and vim.api.nvim_win_get_tabpage(win) == tab then
+    if not self.exec_guard:is_float(win) and vim.api.nvim_win_get_tabpage(win) == tab then
       return win
     end
   end

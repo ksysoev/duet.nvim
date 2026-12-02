@@ -551,12 +551,12 @@ T["hidden start"]["a float that can't be closed yet never counts as shown, and c
   -- Refused on later turns too, until it can be closed.
   eq(child.lua_get("wait(function() return false end, 300)"), false)
   eq(
-    child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible(), s.start_float == float }"),
+    child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible(), s.exec_guard:float() == float }"),
     { true, false, true }
   )
   child.lua("_G.refuse = false")
   eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
-  eq(child.lua_get("s.start_float"), vim.NIL)
+  eq(child.lua_get("s.exec_guard:float()"), vim.NIL)
 end
 
 -- A show whose close of the float is refused, then a hide before exec: the float is the
@@ -569,7 +569,7 @@ T["hidden start"]["a float left as the only window before exec stays until the w
   eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible() }"), { true, false })
   child.lua("report('exec')")
   eq(child.lua_get("#vim.fn.win_findbuf(s.buf)"), 0)
-  eq(child.lua_get("{ s.start_float, running(s.job) }"), { vim.NIL, true })
+  eq(child.lua_get("{ s.exec_guard:float(), running(s.job) }"), { vim.NIL, true })
 end
 
 -- A timeout keeps the agent pending (#167), but no later report comes: the float still
@@ -577,10 +577,10 @@ end
 T["hidden start"]["a watch timeout still closes the float, later if it must"] = function()
   refused_float()
   child.lua("report('timeout')")
-  eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s.exec_pending }"), { true, true })
+  eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s.exec_guard:pending() }"), { true, true })
   child.lua("_G.refuse = false")
   eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
-  eq(child.lua_get("{ s.start_float, s.exec_pending, running(s.job) }"), { vim.NIL, true, true })
+  eq(child.lua_get("{ s.exec_guard:float(), s.exec_guard:pending(), running(s.job) }"), { vim.NIL, true, true })
 end
 
 T["hidden start"]["drops the float when the session is stopped"] = function()

@@ -107,6 +107,75 @@ T["watch on a failing read"]["%s: reports unknown at the deadline, not before"] 
   eq(elapsed_ms >= 290, true)
 end
 
+-- No timer to check on (e.g. out of handles): nothing will tell, so "unknown", after watch()
+-- has returned.
+T["watch without a timer reports unknown, after it returned"] = function()
+  local real = vim.uv.new_timer
+  local result
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  vim.uv.new_timer = function()
+    return nil, "EMFILE: too many open files"
+  end
+  local ok, err = pcall(exec.watch, vim.uv.os_getpid(), function(r)
+    result = r
+  end, { backend = "ps" })
+  vim.uv.new_timer = real
+  eq({ ok, err, result }, { true, nil, nil })
+  h.wait(function()
+    return result ~= nil
+  end, 1000)
+  eq(result, "unknown")
+end
+
+-- The first check comes on the next event-loop turn, not an interval later: a callback
+-- scheduled right after watch() runs after it. /proc only, which reads in the check itself.
+T["watch checks on the next turn"] = function()
+  if not vim.uv.fs_stat("/proc/self/cmdline") then
+    MiniTest.skip("needs /proc")
+  end
+  local job = vim.fn.jobstart({ "sleep", "5" })
+  local pid = vim.fn.jobpid(job)
+  assert(exec.wait(pid, { timeout_ms = h.timeout(1000) }) == "exec", "the process did not run exec")
+  local result, seen
+  exec.watch(pid, function(r)
+    result = r
+  end, { backend = "proc" })
+  vim.schedule(function()
+    seen = result or "none"
+  end)
+  h.wait(function()
+    return seen ~= nil
+  end)
+  vim.fn.jobstop(job)
+  eq(seen, "exec")
+end
+
+-- A read that throws tells nothing: the watch stops reading and reports "unknown" at the
+-- deadline, not before, so the process counts as not exec'd until then. /proc only, which
+-- classifies in the check itself.
+T["watch with a read that throws reports unknown at the deadline"] = function()
+  if not vim.uv.fs_stat("/proc/self/cmdline") then
+    MiniTest.skip("needs /proc")
+  end
+  local real = exec.classify
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  exec.classify = function()
+    error("boom")
+  end
+  local result, at
+  local start = vim.uv.hrtime()
+  exec.watch(vim.uv.os_getpid(), function(r)
+    result, at = r, vim.uv.hrtime()
+  end, { backend = "proc", timeout_ms = 200 })
+  local ok = pcall(h.wait, function()
+    return result ~= nil
+  end, 5000)
+  exec.classify = real
+  eq(ok, true)
+  eq(result, "unknown")
+  eq((at - start) / 1e6 >= 200, true)
+end
+
 -- ps prints a process inside exec with an empty command line, and may drop the space after
 -- its pid: that is still "forked", not "gone".
 T["watch on ps output"] = MiniTest.new_set()

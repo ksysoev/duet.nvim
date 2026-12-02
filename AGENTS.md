@@ -79,7 +79,9 @@ lua/duet/
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
                            --   (the end of the output, where an unseen exited terminal opens)
-  terminal/exec.lua        -- whether a just-started job's process has run exec (watch; wait before a wipe); a stop before that SIGKILLs
+  terminal/exec.lua        -- whether a just-started job's process has run exec (watch, on util.poll; wait before a wipe)
+  terminal/exec_guard.lua  -- ExecGuard (session.exec_guard): the process until it has run exec (pending, watch,
+                           --   hidden start float); stop (SIGKILL before exec), settle (BufWinLeave wait)
   terminal/repaint.lua     -- after a tab close that took the tabline away (TabClosed, showtabline=1, one tab
                            --   left): the pty a row smaller, then its size, so the agent redraws (#207);
                            --   session:repainting(), which a send's ready step waits for
@@ -250,7 +252,10 @@ state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the ol
 registers the new one, so a lookup by agent and project never finds both. Every wipe of a terminal polls libuv
 twice first (fast events only, no wait), so the writes the agent takes in complete: wiped with a write pending, the
 terminal makes Neovim spin forever inside a nested event loop such as `vim.wait()` (#195). A write to an agent that
-does not read stays pending (see `terminal/windows.lua`'s `settle_writes()`).
+does not read stays pending (see `terminal/windows.lua`'s `settle_writes()`). The agent's process until it has run
+exec is not lifecycle state: the session has no field for it, only its `exec_guard` (`terminal/exec_guard.lua`),
+which the session tells of the start, a show (BufWinEnter), a window leaving (BufWinLeave: `settle()`), a stop, a
+restart's hand-over and the release; tests read `exec_guard:pending()` and `exec_guard:float()`.
 
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
 on_timeout?, handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the

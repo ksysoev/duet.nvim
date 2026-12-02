@@ -59,7 +59,7 @@ end
 ---windows' instead: Neovim sizes a terminal to the tallest window showing it, in
 ---any tab, and keeps that size while no window shows it, so the height last seen stands in
 ---(also recorded when the terminal leaves a window), or the hidden float's for a terminal started
----hidden (see call_hidden() in duet.terminal). The height leaves out a window's winbar, and
+---hidden (see call_hidden() in duet.terminal.exec_guard). The height leaves out a window's winbar, and
 ---Neovim's autocmd window (`nvim_buf_call` on a hidden buffer) doesn't count, as in Neovim. A
 ---window's new height counts at once there, before Neovim's refresh resizes the terminal (#87).
 ---Records the height as `session.rows`.
