@@ -158,6 +158,7 @@ T["watch with a read that throws reports unknown at the deadline"] = function()
     MiniTest.skip("needs /proc")
   end
   local real = exec.classify
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
   exec.classify = function()
     error("boom")
   end
