@@ -415,11 +415,61 @@ T["swap_file()"]["none: no swap file, 'noswapfile', or another file's swap file 
     vim.bo.swapfile = false
     local found = B.swap_file(vim.fn.getcwd() .. "/other/f.txt") ~= nil
     local own = B.swap_file(vim.fn.getcwd() .. "/other/f.txt") ~= nil
+    -- 'shortmess' "A": Neovim asks nothing, and loads the file.
+    vim.go.shortmess = vim.go.shortmess .. "A"
+    local short = B.swap_file(vim.fn.getcwd() .. "/other/f.txt")
+    vim.go.shortmess = vim.go.shortmess:gsub("A", "")
     vim.o.swapfile = false
     local off = B.swap_file(vim.fn.getcwd() .. "/other/f.txt")
-    return { none = none or false, others = others or false, own = own, found = found, off = off or false }
+    return {
+      none = none or false,
+      others = others or false,
+      own = own,
+      found = found,
+      short = short or false,
+      off = off or false,
+    }
   ]])
-  eq(got, { none = false, others = false, own = true, found = true, off = false })
+  eq(got, { none = false, others = false, own = true, found = true, short = false, off = false })
+end
+
+-- A swap file of a Neovim that was killed: with changes in it Neovim asks (the crash the
+-- issue is about); without, it deletes it silently on load, and so does duet's load.
+T["swap_file()"]["a killed Neovim's swap file: found with changes, else loaded and deleted"] = function()
+  local got = child.lua([[
+    vim.o.directory = vim.fn.getcwd() .. "/swaps//"
+    local function killed(rel, change)
+      local path = vim.fn.getcwd() .. "/" .. rel
+      local cmd = "set directory=" .. vim.o.directory .. " updatecount=200 | edit " .. path
+      if change then
+        cmd = cmd .. " | call setline(1, 'changed')"
+      end
+      cmd = cmd .. " | preserve | call writefile([], '" .. path .. ".ready')"
+      local job = vim.fn.jobstart({ vim.v.progpath, "--clean", "--headless", "-c", cmd })
+      _G.wait(function()
+        return vim.uv.fs_stat(path .. ".ready") ~= nil
+      end)
+      vim.uv.kill(vim.fn.jobpid(job), "sigkill")
+      vim.fn.jobwait({ job })
+      return path
+    end
+    local dirty = killed("d/sub/f.txt", true)
+    local clean = killed("real/g.txt", false)
+    local B = require("duet.buf")
+    local found_dirty = B.swap_file(dirty) ~= nil
+    local found_clean = B.swap_file(clean) ~= nil
+    local buf = B.load_file(clean)
+    vim.api.nvim_buf_delete(buf, {})
+    return {
+      dirty = found_dirty,
+      clean = found_clean,
+      loaded = buf ~= nil,
+      left = #vim.tbl_filter(function(name)
+        return name:find("g.txt", 1, true) ~= nil
+      end, vim.fn.readdir("swaps")),
+    }
+  ]])
+  eq(got, { dirty = true, clean = false, loaded = true, left = 0 })
 end
 
 return T

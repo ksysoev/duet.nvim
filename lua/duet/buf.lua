@@ -100,17 +100,22 @@ function M.scratch(opts)
   return buf
 end
 
----The name Neovim gives the first swap file (".swp") of `file` in the 'directory' entry `dir`.
----@param dir string
----@param file string absolute, links resolved
----@return string|nil
-local function swap_name(dir, file)
-  local tail, parent = vim.fs.basename(file), vim.fs.dirname(file)
-  if dir == "." then
-    return vim.fs.joinpath(parent, "." .. tail .. ".swp")
+---The 'directory' entry `entry` as a directory, and the names Neovim gives the first swap
+---file (".swp") of the file in it: `real` is the file's real path, `given` its path as given
+---(Neovim 0.12 names a file in a "//" directory by its real path, 0.11 by the path given).
+---@param entry string
+---@param real string
+---@param given string
+---@return string dir
+---@return string[] names
+local function swap_names(entry, real, given)
+  local tail, parent = vim.fs.basename(real), vim.fs.dirname(real)
+  if entry == "." then
+    return parent, { vim.fs.joinpath(parent, "." .. tail .. ".swp") }
   end
   -- Ending in two separators: the file's full path, each separator a "%".
-  local full = dir:match("//$") or dir:match("\\\\$")
+  local full = entry:match("//$") or entry:match("\\\\$")
+  local dir = entry
   if dir:match("^%./") then
     dir = vim.fs.joinpath(parent, dir:sub(3))
   end
@@ -118,36 +123,67 @@ local function swap_name(dir, file)
   if vim.fn.isabsolutepath(dir) == 0 then
     dir = vim.fs.joinpath(vim.fn.getcwd(), dir)
   end
-  if full then
-    return vim.fs.joinpath(dir, (file:gsub("[/\\]", "%%")) .. ".swp")
+  if not full then
+    return dir, { vim.fs.joinpath(dir, tail .. ".swp") }
   end
-  return vim.fs.joinpath(dir, tail .. ".swp")
+  local names = {}
+  for _, file in ipairs({ real, given }) do
+    local name = vim.fs.joinpath(dir, (file:gsub("[/\\]", "%%")) .. ".swp")
+    if not vim.tbl_contains(names, name) then
+      names[#names + 1] = name
+    end
+  end
+  return dir, names
 end
 
----The swap file of the file at `path` that loading it would find, if any: what makes
+---Whether Neovim would ask about the swap file `name` of the file `file`, rather than use
+---another name (it is another file's) or delete it silently (no changes in it and its
+---Neovim gone, on this host).
+---@param name string
+---@param file string
+---@return boolean
+local function asks(name, file)
+  local info = vim.fn.swapinfo(name)
+  if type(info) ~= "table" or info.error then
+    return true
+  end
+  local mine, theirs = vim.uv.fs_stat(file), info.fname and vim.uv.fs_stat(vim.fs.normalize(info.fname))
+  if mine and theirs and (mine.dev ~= theirs.dev or mine.ino ~= theirs.ino) then
+    return false
+  end
+  if info.dirty ~= 0 or (info.host and info.host ~= vim.uv.os_gethostname()) then
+    return true
+  end
+  local pid = tonumber(info.pid) or 0
+  if pid <= 0 then
+    return false
+  end
+  local ok, err = vim.uv.kill(pid, 0)
+  return ok == 0 or (type(err) == "string" and err:find("EPERM", 1, true) ~= nil)
+end
+
+---The swap file of the file at `path` that loading it would ask about, if any: what makes
 ---Neovim's ATTENTION prompt come up (another Neovim edits the file, or a session that
----crashed left it). Only the first name ("<file>.swp") in each 'directory' entry: Neovim
----checks the others only when that one is another file's.
+---crashed left it with changes). Neovim makes the swap file in the first 'directory' entry
+---that exists and asks about its first name there ("<file>.swp"). None when it would not
+---ask: no swap file is made ('noswapfile', `nvim -n`), or 'shortmess' has "A".
 ---@param path string absolute
 ---@return string|nil swap
 function M.swap_file(path)
-  -- No swap file is made, so none is looked for: 'noswapfile' (the global value, which a
-  -- buffer loaded now gets), or `nvim -n`.
-  if not vim.go.swapfile or vim.go.updatecount == 0 then
+  -- The global values, which a buffer loaded now gets.
+  if not vim.go.swapfile or vim.go.updatecount == 0 or vim.go.shortmess:find("A", 1, true) then
     return nil
   end
-  -- Its real path, links resolved, as Neovim names a swap file in a "//" directory.
-  local file = vim.uv.fs_realpath(path) or path
-  for _, dir in ipairs(vim.split(vim.o.directory, ",", { plain = true, trimempty = true })) do
-    local name = swap_name(vim.trim(dir), file)
-    if name and vim.uv.fs_stat(name) then
-      -- The swap file of another file of that name (a directory without "//")?
-      local info = vim.fn.swapinfo(name)
-      local of = type(info) == "table" and info.fname
-      local mine, theirs = vim.uv.fs_stat(file), of and vim.uv.fs_stat(vim.fs.normalize(of))
-      if not (mine and theirs and (mine.dev ~= theirs.dev or mine.ino ~= theirs.ino)) then
-        return name
+  local real = vim.uv.fs_realpath(path) or path
+  for _, entry in ipairs(vim.split(vim.go.directory, ",", { plain = true, trimempty = true })) do
+    local dir, names = swap_names(vim.trim(entry), real, path)
+    if vim.fn.isdirectory(dir) == 1 then
+      for _, name in ipairs(names) do
+        if vim.uv.fs_stat(name) and asks(name, real) then
+          return name
+        end
       end
+      return nil
     end
   end
   return nil

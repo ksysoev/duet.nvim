@@ -368,7 +368,8 @@ end
 -- Issue #292: a file with a swap file (another Neovim edits it, or a session crashed).
 T["path of a file with a swap file shows a read-only copy, with a warning and no prompt"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
-  e.write_file(child, "docs/design.md", { "# Design", "", "text" })
+  -- A dos file with a BOM: the copy reads as a buffer would, without them.
+  e.write_file(child, "docs/design.md", { "\239\187\191# Design\r", "\r", "text\r" })
   -- Leave a swap file for it, as another Neovim would, with 'swapfile' on.
   child.lua([[
     _G.swap_dir = vim.fn.stdpath("state") .. "/test-swap/"

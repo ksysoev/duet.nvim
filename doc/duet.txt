@@ -2172,9 +2172,10 @@ which you can edit and save; it stays loaded when the review closes. With
 the file (Neovim's |E37|) until you save it. When the file's own buffer
 cannot be loaded, e.g. it has a swap file (another Neovim edits it, or a
 session crashed), the new side is a read-only copy read from disk, with a
-warning. duet does not load a buffer whose file has a swap file, so it
-makes no swap file and your own |:edit| of the file still asks
-(|ATTENTION|).
+warning. duet does not load a buffer whose file has a swap file Neovim
+would ask about (|ATTENTION|; not with "A" in 'shortmess', nor for one
+Neovim deletes on its own), so it makes no swap file and your own |:edit|
+of the file still asks.
 Links and the agent's `open_file` never open a file in a diff window: they
 open it elsewhere. The
 file's own buffer is still code: from it, `{this}`, `{selection}` and the
