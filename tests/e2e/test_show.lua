@@ -365,4 +365,57 @@ T["bad arguments are an error result and nothing is shown"] = function()
   eq(e.where(child).terminal, true)
 end
 
+-- Issue #292: a file with a swap file (another Neovim edits it, or a session crashed).
+T["path of a file with a swap file shows a read-only copy, with a warning and no prompt"] = function()
+  e.edit(child, "src/main.lua", e.numbered(5))
+  e.write_file(child, "docs/design.md", { "# Design", "", "text" })
+  -- Leave a swap file for it, as another Neovim would, with 'swapfile' on.
+  child.lua([[
+    _G.swap_dir = vim.fn.stdpath("state") .. "/test-swap/"
+    vim.fn.mkdir(_G.swap_dir, "p")
+    vim.o.directory = _G.swap_dir .. "/"
+    vim.o.swapfile = true
+    vim.o.updatecount = 200
+    vim.cmd("split docs/design.md")
+    vim.cmd.preserve()
+    local swap = vim.fn.swapname("%")
+    local copy = vim.fn.readblob(swap)
+    vim.cmd("bwipeout!")
+    vim.fn.writefile(copy, swap)
+    _G.swaps = function()
+      local got = {}
+      for _, name in ipairs(vim.fn.readdir(_G.swap_dir)) do
+        got[name] = vim.fn.readblob(_G.swap_dir .. name)
+      end
+      return got
+    end
+    _G.before = _G.swaps()
+    vim.cmd("messages clear")
+  ]])
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "Design", path = "docs/design.md" }), { "shown", false })
+  local doc = document("Design")
+  eq({ doc.lines, doc.filetype, doc.buftype, doc.shown }, { { "# Design", "", "text" }, "markdown", "nofile", 1 })
+  eq(child.lua_get([[vim.bo[vim.fn.bufnr("duet://show/Design")].modifiable]]), false)
+  eq(
+    vim.tbl_filter(function(note)
+      return note.msg:find("swap file", 1, true) ~= nil
+    end, e.notes(child)),
+    {
+      {
+        msg = "[duet] show: docs/design.md has a swap file (another Neovim, or a crashed session); "
+          .. "showing a read-only copy. :edit it to recover or delete the swap file",
+        level = vim.log.levels.WARN,
+      },
+    }
+  )
+  -- No ATTENTION prompt or E325, no buffer of the file left, the swap file as it was.
+  e.wait_for_mode(child, "t")
+  local messages = child.fn.execute("messages")
+  eq({ messages:find("E325", 1, true), messages:find("ATTENTION", 1, true) }, { nil, nil })
+  eq(child.lua_get([[vim.fn.bufexists(vim.fn.getcwd() .. "/docs/design.md")]]), 0)
+  eq(child.lua_get("vim.deep_equal(_G.swaps(), _G.before)"), true)
+end
+
 return T

@@ -482,7 +482,8 @@ review ~
         right, so you can edit it during the review and its line numbers
         stay right. `false`: a read-only scratch buffer, as for the other
         sides. A deleted, binary or submodule file, or a symlink, always
-        gets a scratch buffer.
+        gets a scratch buffer, and so does a file whose buffer cannot be
+        loaded (see |duet-review|, "The diff").
                                           *duet-config-review-annotation_sign*
     annotation_sign ~
         `string` (default: `"»"`)
@@ -785,6 +786,12 @@ require("duet").show({opts})                                    *duet.show()*
                  later show or |:Duet-shown| loads it read-only again. A
                  file loaded only for a document that could not be shown
                  is unloaded too. One you have loaded is shown as it is.
+                 A file whose buffer cannot be loaded, e.g. one with a
+                 swap file (another Neovim edits it, or a session
+                 crashed), is shown as a content document instead: a
+                 read-only copy read from disk, with a warning. duet's
+                 load makes no swap file and leaves the |ATTENTION|
+                 prompt to your own |:edit|.
                  Give exactly one of `content` and `path`.
     - `filetype` `string` (default: `"markdown"`): the content's filetype:
                  letters, digits, `.`, `_` and `-`, as 'filetype' takes. A
@@ -2162,8 +2169,13 @@ of its path, so it is highlighted as code. When the new side is the
 worktree, it is the file's own buffer instead (|duet-config-review-worktree_buffer|),
 which you can edit and save; it stays loaded when the review closes. With
 'nohidden', a change of that buffer you have not saved keeps the review on
-the file (Neovim's |E37|) until you save it. Links and the agent's
-`open_file` never open a file in a diff window: they open it elsewhere. The
+the file (Neovim's |E37|) until you save it. When the file's own buffer
+cannot be loaded, e.g. it has a swap file (another Neovim edits it, or a
+session crashed), the new side is a read-only copy read from disk, with a
+warning: duet's load answers the swap file's |ATTENTION| prompt with Quit,
+so it makes no swap file and your own |:edit| of the file still asks.
+Links and the agent's `open_file` never open a file in a diff window: they
+open it elsewhere. The
 file's own buffer is still code: from it, `{this}`, `{selection}` and the
 agent's `get_context` read the file, as from any window. A diff window you
 close (e.g. with |:q|) opens again with the next file, or when `f` shows the

@@ -72,7 +72,8 @@ lua/duet/
                            --   tab, restore_focus (back to a window and its mode after a tool moved the focus);
                            --   file logger
   buf.lua                  -- duet's own buffers: a unique name (`name (2)`, …), a scratch buffer, the lines of
-                           --   a read-only buffer (set_lines), text split into lines, word wrap
+                           --   a read-only buffer (set_lines), text split into lines, word wrap; a file's own
+                           --   buffer loaded without the swap file's prompt (load_file)
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
@@ -130,7 +131,8 @@ lua/duet/
   tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
   tools/request_review.lua -- MCP tool request_review: its arguments and the changes, a review on duet.review.waiting
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
-  show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
+  show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file's buffer
+                           --   cannot be loaded), one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
                            --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")

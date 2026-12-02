@@ -229,18 +229,21 @@ local function content_buffer(title, content, filetype, reuse)
 end
 
 ---The buffer of the file at `path`: one the user has loaded is used as it is; else duet
----loads it read-only (as `:view` does) and maps `q`.
+---loads it read-only (as `:view` does, without the swap file's prompt: see
+---duet.buf.load_file()) and maps `q`.
 ---@param path string absolute
 ---@return integer|nil buf
 ---@return string|boolean loaded_now duet loaded it now; on failure, why
+---@return "swap"|"error"|nil kind on failure: a swap file, or another error
 local function file_buffer(path)
-  local buf = vim.fn.bufadd(path)
-  if vim.api.nvim_buf_is_loaded(buf) then
-    return buf, false
+  -- bufadd() of a name that has a buffer gives that buffer (bufnr() takes a pattern).
+  local loaded = vim.fn.bufexists(path) == 1 and vim.api.nvim_buf_is_loaded(vim.fn.bufadd(path))
+  local buf, err, kind = require("duet.buf").load_file(path)
+  if not buf then
+    return nil, require("duet.util").error_line(("show: cannot load %s"):format(path), err), kind
   end
-  local ok, err = pcall(vim.fn.bufload, buf)
-  if not ok then
-    return nil, ("show: cannot load %s: %s"):format(path, err)
+  if loaded then
+    return buf, false
   end
   loaded_readonly[buf] = { readonly = vim.bo[buf].readonly }
   vim.bo[buf].buflisted = true
@@ -713,6 +716,59 @@ local function display(buf, entry, focus, top)
   return buf
 end
 
+---Show `content` in the content buffer of `title` (see content_buffer()).
+---@param title string
+---@param content string
+---@param filetype string
+---@param reuse boolean
+---@param focus boolean
+---@return integer|nil buf
+---@return string|nil err
+local function show_content(title, content, filetype, reuse, focus)
+  local buf, buf_err = content_buffer(title, content, filetype, reuse)
+  if not buf then
+    return nil, buf_err
+  end
+  -- Listed by its own name: with `reuse = false`, "<title> (2)" is another document.
+  local name = vim.api.nvim_buf_get_name(buf):sub(#PREFIX + 1)
+  return display(buf, { title = name, content = content, filetype = filetype, buf = buf }, focus, true)
+end
+
+---Show a read-only copy of the file at `path`, read from disk, as a content document, when its
+---own buffer could not be loaded (`kind`, `err`: see file_buffer()), with a warning.
+---@param path string
+---@param title string
+---@param kind "swap"|"error"|nil
+---@param err string
+---@param reuse boolean
+---@param focus boolean
+---@return integer|nil buf
+---@return string|nil err
+local function show_copy(path, title, kind, err, reuse, focus)
+  local fd, open_err = io.open(path, "rb")
+  if not fd then
+    return nil, ("%s (and cannot read it: %s)"):format(err, open_err)
+  end
+  local content = fd:read("*a") or ""
+  fd:close()
+  local ok, ft = pcall(vim.filetype.match, { filename = path, contents = require("duet.buf").lines(content) })
+  local buf, show_err = show_content(title, content, ok and ft or "", reuse, focus)
+  if buf then
+    local util = require("duet.util")
+    if kind == "swap" then
+      util.notify(
+        ("show: %s has a swap file (another Neovim, or a crashed session); showing a read-only copy. "):format(
+          vim.fn.fnamemodify(path, ":~:.")
+        ) .. ":edit it to recover or delete the swap file",
+        vim.log.levels.WARN
+      )
+    else
+      util.notify(err .. "; showing a read-only copy", vim.log.levels.WARN)
+    end
+  end
+  return buf, show_err
+end
+
 ---Show a document: `opts.content` in a scratch buffer named `duet://show/<title>`, or the
 ---file at `opts.path`, read-only. It goes in the current tab's document window, else in a
 ---window `show.layout` opens. See |duet.show()|.
@@ -727,27 +783,15 @@ function M.show(opts)
   local reuse = opts.reuse ~= false
   local title = normalize_title(opts.title)
   if opts.content then
-    local filetype = opts.filetype or "markdown"
-    local buf, buf_err = content_buffer(title, opts.content, filetype, reuse)
-    if not buf then
-      return nil, buf_err
-    end
-    -- Listed by its own name: with `reuse = false`, "<title> (2)" is another document.
-    local name = vim.api.nvim_buf_get_name(buf):sub(#PREFIX + 1)
-    return display(
-      buf,
-      { title = name, content = opts.content, filetype = filetype, buf = buf },
-      opts.focus == true,
-      true
-    )
+    return show_content(title, opts.content, opts.filetype or "markdown", reuse, opts.focus == true)
   end
   local path, path_err = resolve(opts.path, opts.root)
   if not path then
     return nil, path_err
   end
-  local buf, loaded_now = file_buffer(path)
+  local buf, loaded_now, kind = file_buffer(path)
   if not buf then
-    return nil, loaded_now --[[@as string]]
+    return show_copy(path, title, kind, loaded_now --[[@as string]], reuse, opts.focus == true)
   end
   ensure_autocmds()
   local shown, show_err =

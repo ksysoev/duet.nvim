@@ -5,6 +5,9 @@ local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
+-- load_file() runs in a child: a swap file and its prompt are per process.
+local child = h.new_child()
+
 -- Buffers a case made, wiped after it.
 local made = {}
 
@@ -197,6 +200,154 @@ T["scratch()"]["names it and sets its lines before the filetype, so FileType see
   made[#made + 1] = buf
   vim.api.nvim_del_augroup_by_id(group)
   eq(seen, { "duet://test/o", { "l" }, false })
+end
+
+T["load_file()"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.fn.chdir(child.home)
+      child.lua([[
+        vim.fn.writefile({ "one", "two" }, "a.lua")
+        _G.path = vim.fn.getcwd() .. "/a.lua"
+        -- Leave a swap file for a.lua, as another Neovim would; it gives its bytes, and the
+        -- swap dir's files are in _G.swaps().
+        _G.leave_swap = function()
+          vim.o.directory = vim.fn.getcwd() .. "/swap//"
+          vim.fn.mkdir(vim.o.directory, "p")
+          vim.o.swapfile = true
+          vim.o.updatecount = 200
+          vim.cmd.edit("a.lua")
+          vim.cmd.preserve()
+          local swap = vim.fn.swapname("%")
+          local copy = vim.fn.readblob(swap)
+          vim.cmd("bwipeout!")
+          vim.fn.writefile(copy, swap)
+          _G.swap = swap
+          return copy
+        end
+        _G.swaps = function()
+          local got = {}
+          for _, name in ipairs(vim.fn.readdir(vim.o.directory)) do
+            got[name] = vim.fn.readblob(vim.o.directory .. name)
+          end
+          return got
+        end
+        -- The user's own answer to the prompt, counted in _G.prompts.
+        _G.prompts = 0
+        _G.answer = function(choice)
+          vim.api.nvim_create_autocmd("SwapExists", {
+            callback = function()
+              _G.prompts = _G.prompts + 1
+              vim.v.swapchoice = choice
+            end,
+          })
+        end
+        _G.load = function()
+          return { require("duet.buf").load_file(_G.path) }
+        end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+T["load_file()"]["loads a file, its lines read, in no window"] = function()
+  local got = child.lua([[
+    local buf = _G.load()[1]
+    return {
+      loaded = vim.api.nvim_buf_is_loaded(buf),
+      lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      current = vim.api.nvim_get_current_buf() == buf,
+    }
+  ]])
+  eq(got, { loaded = true, lines = { "one", "two" }, current = false })
+end
+
+T["load_file()"]["gives a loaded buffer as it is"] = function()
+  local got = child.lua([[
+    vim.cmd.edit(_G.path)
+    local buf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "changed" })
+    local again = _G.load()[1]
+    return { again == buf, vim.api.nvim_buf_get_lines(buf, 0, -1, false), vim.bo[buf].modified }
+  ]])
+  eq(got, { true, { "changed" }, true })
+end
+
+T["load_file()"]["a swap file: no buffer, no prompt, no message and no new swap file"] = function()
+  local copy = child.lua("return _G.leave_swap()")
+  child.cmd("messages clear")
+  eq(child.lua("return _G.load()"), { vim.NIL, "swap file", "swap" })
+  eq(child.lua("return vim.fn.bufexists(_G.path)"), 0)
+  eq(child.lua("return vim.tbl_values(_G.swaps())"), { copy })
+  eq(child.lua("return vim.fn.execute('messages')"), "")
+  eq(child.lua("return vim.fn.mode()"), "n")
+end
+
+T["load_file()"]["a swap file of a buffer there unloaded: the buffer stays, unloaded"] = function()
+  child.lua("_G.leave_swap()")
+  local got = child.lua([[
+    local buf = vim.fn.bufadd(_G.path)
+    local res = _G.load()
+    return { res[1], res[3], vim.api.nvim_buf_is_valid(buf), vim.api.nvim_buf_is_loaded(buf) }
+  ]])
+  eq(got, { vim.NIL, "swap", true, false })
+end
+
+T["load_file()"]["the user's :edit afterwards still gets the swap file's prompt"] = function()
+  child.lua("_G.leave_swap()")
+  child.lua("_G.load()")
+  child.lua([[_G.answer("q")]])
+  child.lua("pcall(vim.cmd.edit, _G.path)")
+  eq(child.lua("return _G.prompts"), 1)
+end
+
+T["load_file()"]["a SwapExists handler of the user's runs, but the load answers Quit"] = function()
+  local copy = child.lua("return _G.leave_swap()")
+  -- "o" (read-only) would load the buffer and make a new swap file.
+  child.lua([[_G.answer("o")]])
+  eq(child.lua("return _G.load()"), { vim.NIL, "swap file", "swap" })
+  eq(child.lua("return { _G.prompts, vim.fn.bufexists(_G.path) }"), { 1, 0 })
+  eq(child.lua("return vim.tbl_values(_G.swaps())"), { copy })
+end
+
+T["load_file()"]["another file's swap file, met by an :edit in an autocommand of the load, is not answered"] = function()
+  local got = child.lua([[
+    vim.fn.writefile({ "b" }, "b.lua")
+    _G.leave_swap() -- for a.lua
+    -- The user opens a.lua read-only ("o"), which the load's own Quit would undo.
+    _G.answer("o")
+    local a = vim.fn.bufadd(_G.path)
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      pattern = "*/b.lua",
+      once = true,
+      nested = true,
+      callback = function()
+        vim.api.nvim_buf_call(a, function()
+          pcall(vim.cmd, "silent edit")
+        end)
+      end,
+    })
+    local res = { require("duet.buf").load_file(vim.fn.getcwd() .. "/b.lua") }
+    return { loaded = res[1] ~= nil, prompts = _G.prompts, a = vim.api.nvim_buf_is_loaded(a) }
+  ]])
+  eq(got, { loaded = true, prompts = 1, a = true })
+end
+
+T["load_file()"]["an autocommand that fails does not fail a load that read the file"] = function()
+  local got = child.lua([[
+    vim.api.nvim_create_autocmd("BufReadPre", {
+      pattern = "*/a.lua",
+      callback = function()
+        error("cannot read")
+      end,
+    })
+    local res = _G.load()
+    local buf = res[1]
+    return { type(buf), res[2], vim.api.nvim_buf_is_loaded(buf), vim.api.nvim_buf_line_count(buf) > 0 }
+  ]])
+  eq(got, { "number", vim.NIL, true, true })
 end
 
 return T

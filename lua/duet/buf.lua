@@ -1,6 +1,7 @@
 ---@brief Buffers duet makes for itself (`duet://…`) and the text it puts in them: a unique
 --- buffer name, a scratch buffer, the lines of a read-only buffer, text split into lines and
---- word wrap. Pure functions where it can; it loads no other duet module.
+--- word wrap; a file's own buffer loaded without the swap file's prompt. Pure functions where it
+--- can; it loads no other duet module.
 
 local M = {}
 
@@ -97,6 +98,59 @@ function M.scratch(opts)
     error(err, 0)
   end
   return buf
+end
+
+-- One augroup per load_file(): a load nested in another's autocommands keeps its own.
+local loads = 0
+
+---The buffer of the file at `path`, loaded, as `:edit` loads it but without the swap file's
+---ATTENTION prompt: when the file has a swap file (another Neovim edits it, or a session that
+---crashed left it), it is answered Quit for this load only (|v:swapchoice| "q"), so the
+---buffer stays unloaded, no swap file is made, and the user's own `:edit` asks as ever. A
+---buffer duet added for the load is wiped again when it fails. Loaded, the buffer is listed,
+---as `:edit` makes it. (`bufload()` gives no such
+---choice: it shows the prompt, fails with E325 and makes a new swap file.)
+---@param path string absolute
+---@return integer|nil buf
+---@return string|nil err "swap file", or the error of the load
+---@return "swap"|"error"|nil kind
+function M.load_file(path)
+  local existed = vim.fn.bufexists(path) == 1
+  local buf = vim.fn.bufadd(path)
+  if vim.api.nvim_buf_is_loaded(buf) then
+    return buf
+  end
+  local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":p")
+  local swap = false
+  loads = loads + 1
+  local group = vim.api.nvim_create_augroup("duet.buf.load." .. loads, { clear = true })
+  -- Only for this file: a file an autocommand of the load opens asks as ever. The event
+  -- gives no buffer (ev.buf is 0): its file is <amatch>.
+  vim.api.nvim_create_autocmd("SwapExists", {
+    group = group,
+    callback = function(ev)
+      if vim.fn.fnamemodify(ev.match, ":p") == name then
+        swap = true
+        vim.v.swapchoice = "q"
+      end
+    end,
+  })
+  local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
+    vim.cmd("silent keepalt keepjumps edit")
+  end)
+  pcall(vim.api.nvim_del_augroup_by_id, group)
+  if not swap and vim.api.nvim_buf_is_loaded(buf) then
+    -- Loaded, though an autocommand of the load may have failed: as `:edit`, the file is
+    -- there all the same.
+    return buf
+  end
+  if not existed and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  end
+  if swap then
+    return nil, "swap file", "swap"
+  end
+  return nil, ok and "not loaded" or tostring(err), "error"
 end
 
 ---The lines of `text`: a final newline ends the last line rather than adding an empty one,
