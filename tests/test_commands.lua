@@ -96,6 +96,45 @@ T["run()"]["catches an impl that throws"] = function()
   eq(capture.messages[1].msg:match("^%[duet%] boom: .*kaboom$") ~= nil, true)
 end
 
+-- #251: one line through util.error_line, without the raw prefixes; the full error in the log.
+local throw_cases = {
+  {
+    name = "a Lua error",
+    throw = function()
+      error("kaboom", 0)
+    end,
+    msg = "kaboom",
+  },
+  {
+    name = "a Vim error of an API call",
+    throw = function()
+      vim.api.nvim_command("DuetNoSuchCommand")
+    end,
+    msg = "E492: Not an editor command: DuetNoSuchCommand",
+  },
+  {
+    name = "a Vim error of vim.cmd()",
+    throw = function()
+      vim.cmd("DuetNoSuchCommand")
+    end,
+    msg = "E492: Not an editor command: DuetNoSuchCommand",
+  },
+}
+
+for _, case in ipairs(throw_cases) do
+  T["run()"]["shows one line of " .. case.name .. " and logs it in full"] = function()
+    local log_path = require("duet.log").path()
+    local before = vim.fn.filereadable(log_path) == 1 and #vim.fn.readfile(log_path) or 0
+    commands.register("boom", { impl = case.throw })
+    vim.cmd("Duet boom")
+    eq(capture.messages, { { msg = "[duet] boom: " .. case.msg, level = vim.log.levels.ERROR } })
+    local logged = table.concat(vim.list_slice(vim.fn.readfile(log_path), before + 1), "\n")
+    eq(logged:find("subcommand boom failed: ", 1, true) ~= nil, true)
+    eq(logged:find(case.msg, 1, true) ~= nil, true)
+    eq(logged:find("stack traceback", 1, true) ~= nil, true)
+  end
+end
+
 T["run()"]["shows the error an impl returns"] = function()
   commands.register("fail", {
     impl = function()

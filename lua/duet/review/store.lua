@@ -160,28 +160,13 @@ local function hook_exit()
   })
 end
 
----Create `dir` and its parents with mode 0700.
----@param dir string
----@return boolean|nil ok
----@return string|nil err
-local function mkdir(dir)
-  local ok, result = pcall(vim.fn.mkdir, dir, "p", 448)
-  if not ok then
-    return nil, (tostring(result):gsub("^Vim:", ""))
-  end
-  if result == 0 then
-    return nil, "mkdir failed"
-  end
-  return true
-end
-
 ---Write `content` to `path` with mode 0600, through a temporary file renamed over it.
 ---@param path string
 ---@param content string
 ---@return boolean|nil ok
 ---@return string|nil err
 local function write_atomic(path, content)
-  local made, mkdir_err = mkdir(vim.fs.dirname(path))
+  local made, mkdir_err = require("duet.util").mkdir_private(vim.fs.dirname(path))
   if not made then
     return nil, mkdir_err
   end

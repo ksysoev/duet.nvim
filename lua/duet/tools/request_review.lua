@@ -5,6 +5,7 @@
 --- the agent stops waiting (it cancelled the call, or it timed out), the review stays open and
 --- `q` sends the annotations as a prompt, as |:Duet-review| does. See |duet-tools-request_review|.
 
+local util = require("duet.util")
 local M = {}
 
 M.APPROVED = "No annotations. The user approved the changes."
@@ -27,12 +28,6 @@ local function release(req)
   if pending[req.session_id] == req.id then
     pending[req.session_id] = nil
   end
-end
-
----@param msg string
----@param level? integer
-local function notify(msg, level)
-  require("duet.util").notify(msg, level)
 end
 
 ---The review spec of the arguments, from `root`.
@@ -157,7 +152,7 @@ local function open(req, source, spec, description)
   local conflict, in_way = require("duet.review.ui").conflict(source, true, earlier and { earlier.view } or nil)
   if conflict then
     release(req)
-    notify("review: the agent's review could not open: " .. conflict:gsub("^review: ", ""), vim.log.levels.WARN)
+    util.notify("review: the agent's review could not open: " .. conflict:gsub("^review: ", ""), vim.log.levels.WARN)
     if in_way and in_way.exclusive then
       req:reject(
         "request_review: the user is reviewing the same changes for another agent; ask them to finish that review, then call again"
@@ -203,17 +198,20 @@ local function open(req, source, spec, description)
       end
       if not info.final and text == "" then
         -- An `O` with nothing to hand over: the agent keeps waiting.
-        notify("review: no annotations, nothing sent")
+        util.notify("review: no annotations, nothing sent")
         return true
       end
-      if text == "" and not session.view.store then
-        finish(M.NO_STORE:format(session.view.store_error or "no store"))
-        return true
+      if text == "" then
+        local _, store_err = session.view:annotations()
+        if store_err then
+          finish(M.NO_STORE:format(store_err))
+          return true
+        end
       end
       finish(text ~= "" and text or M.APPROVED)
       if not info.final then
         send_as_prompt()
-        notify("review: annotations sent to the agent; q now sends further annotations as a prompt")
+        util.notify("review: annotations sent to the agent; q now sends further annotations as a prompt")
       end
       return true
     end,
@@ -240,11 +238,11 @@ local function open(req, source, spec, description)
     end
     require("duet.log").debug("request_review: request %d: the agent stopped waiting: %s", req.id, reason)
     send_as_prompt()
-    notify("review: the agent stopped waiting: q sends the annotations as a prompt", vim.log.levels.WARN)
+    util.notify("review: the agent stopped waiting: q sends the annotations as a prompt", vim.log.levels.WARN)
   end)
   -- One line: a longer message would wait for Enter, which blocks the editor (and the bridge's
   -- polls). The panel shows the description.
-  notify("review: the agent asked for a review" .. earlier_note .. ": q submits, Q discards")
+  util.notify("review: the agent asked for a review" .. earlier_note .. ": q submits, Q discards")
 end
 
 ---For tests: the sessions with a review the agent waits for, and with one it no longer waits
@@ -301,7 +299,7 @@ function M.call(args, req)
     local ok, open_err = pcall(open, req, source, spec, description)
     if not ok then
       release(req)
-      req:reject(require("duet.util").error_line("request_review", open_err))
+      req:reject(util.error_line("request_review", open_err))
     end
   end)
 end

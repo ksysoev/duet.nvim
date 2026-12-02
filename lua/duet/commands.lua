@@ -52,13 +52,12 @@ local function usage()
 end
 
 local function dispatch(name, spec, args, opts)
-  local log = require("duet.log")
   local util = require("duet.util")
   local ok, result, err = xpcall(spec.impl, debug.traceback, args, opts)
   if not ok then
-    log.error("subcommand %s failed: %s", name, result)
-    local first = tostring(result):match("^[^\n]*")
-    util.notify(("%s: %s"):format(name, first), vim.log.levels.ERROR)
+    -- The full error, with the traceback xpcall() added, goes to the log; one line to the user.
+    require("duet.log").error("subcommand %s failed: %s", name, result)
+    util.notify(("%s: %s"):format(name, util.error_message(result)), vim.log.levels.ERROR)
     return
   end
   if (result == nil or result == false) and err ~= nil then
