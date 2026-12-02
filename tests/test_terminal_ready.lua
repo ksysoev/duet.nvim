@@ -94,6 +94,9 @@ end
 T["ready lines"]["leave no file descriptor open"] = function()
   child.o.lines = 120
   tall_output({})
+  -- The exec watch reads the agent's command line with `ps` on macOS: a `ps` still running
+  -- at the first count holds pipe fds that are gone by the second (#275).
+  eq(child.lua_get("wait(function() return not s.exec_guard:pending() end)"), true)
   child.lua([[
     _G.open_fds = function()
       h.settle(50) -- a closed handle's fd is released on the next loop iteration
