@@ -58,13 +58,14 @@ function M.mode_becomes(child, want)
   return mode
 end
 
--- Leave the command-line window as a user does, with `:quit`, and wait from here until it
--- has closed (#273). Not <C-c>: typed, it sets got_int at once, and a vim.wait() that runs in
--- the child before the key is read (a test's wait or duet's own) returns on it and takes the
--- key, so the window stays open. Nor a wait in the child: it holds the typed keys back.
+-- Leave the command-line window with <C-c> and wait from here until it has closed (#273).
+-- Never with a wait in the child: a typed <C-c> sets got_int at once, and a vim.wait() that
+-- runs in the child before the key is read returns on it and takes the key, so the window
+-- stays open. (Not `:quit` either: where the window allows a stop to close the terminal's
+-- window, from Neovim 0.13, it can be the last one, and `:quit` there quits Neovim.)
 ---@return boolean closed
 function M.leave_cmdwin(child)
-  child.type_keys(":quit<CR>")
+  child.type_keys("<C-c>")
   return vim.wait(h.timeout(), function()
     return child.fn.getcmdwintype() == ""
   end, 10)
