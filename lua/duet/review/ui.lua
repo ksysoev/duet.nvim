@@ -17,7 +17,7 @@ local M = {}
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
 ---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil nil outside the diff windows or on a side with no lines
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
----@field windows fun(self): { old: integer, new: integer }
+---@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document)
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
 
 ---What a review is of: the files and their two versions the view shows, read through methods
@@ -804,6 +804,11 @@ function View:open_file(index, done)
         if self.annotator then
           self.annotator:render()
         end
+        -- A renderer that opened its window again (closed with `:q`) took rows from the
+        -- header: it fits its lines again.
+        if self.header then
+          self.header:render()
+        end
       else
         -- The renderer still shows the file it showed: so does the panel.
         self.index = self:index_of(self.shown) or self.index
@@ -1304,10 +1309,13 @@ function M.conflict(source, exclusive, alongside)
     if not view.closed and not allowed and view.store_key == key and vim.api.nvim_tabpage_is_valid(tab) then
       local number = vim.api.nvim_tabpage_get_number(tab)
       if view.exclusive then
-        return ("review: an agent waits for a review of the same changes in tab %d: finish it first"):format(number),
+        return ("review: an agent waits for a review of the same changes or document in tab %d: finish it first"):format(
+          number
+        ),
           view
       elseif exclusive then
-        return ("review: the same changes are open for review in tab %d: close it first"):format(number), view
+        return ("review: the same changes or document are open for review in tab %d: close it first"):format(number),
+          view
       end
     end
   end

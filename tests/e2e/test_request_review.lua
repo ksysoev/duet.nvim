@@ -472,7 +472,7 @@ main["while the agent waits, :Duet review and :Duet diff of the same changes do 
   request(1)
   wait_review()
   e.cmd(child, "Duet review --untracked --worktree")
-  wait_note("review: an agent waits for a review of the same changes in tab 2: finish it first")
+  wait_note("review: an agent waits for a review of the same changes or document in tab 2: finish it first")
   e.cmd(child, "Duet diff --untracked")
   h.wait(function()
     return #vim.tbl_filter(function(note)
@@ -524,11 +524,13 @@ main["another agent's request_review of the same changes is an error while one w
   other_bridge:request(1, "tools/call", { name = "request_review", arguments = vim.empty_dict() })
   local response = other_bridge:wait_response(1)
   eq({ response.result.content[1].text, response.result.isError }, {
-    "request_review: the user is reviewing the same changes for another agent; ask them to finish that review, then call again",
+    "request_review: the user is reviewing the same changes or document for another agent; ask them to finish that review, then call again",
     true,
   })
   -- The user learns why, with the tab.
-  wait_note("review: the agent's review could not open: an agent waits for a review of the same changes in tab 2")
+  wait_note(
+    "review: the agent's review could not open: an agent waits for a review of the same changes or document in tab 2"
+  )
   other_bridge:assert_clean()
   eq(tabs(), 2)
   -- The first agent still waits.
@@ -546,10 +548,12 @@ main["request_review of changes already open for review is an error"] = function
   wait_review()
   request(1)
   eq(answer(1), {
-    "request_review: the user has another review of the same changes open; ask them to close it, then call again",
+    "request_review: the user has another review of the same changes or document open; ask them to close it, then call again",
     true,
   })
-  wait_note("review: the agent's review could not open: the same changes are open for review in tab 2: close it first")
+  wait_note(
+    "review: the agent's review could not open: the same changes or document are open for review in tab 2: close it first"
+  )
   eq(tabs(), 2)
   -- Another scope opens.
   request(2, { untracked = false })
@@ -579,7 +583,7 @@ main["a refused request_review leaves the earlier review open and the terminal i
   e.wait_for_mode(child, "t")
   request(2)
   eq(answer(2), {
-    "request_review: the user has another review of the same changes open; ask them to close it, then call again",
+    "request_review: the user has another review of the same changes or document open; ask them to close it, then call again",
     true,
   })
   -- Nothing changed: both reviews are open, the earlier one still sends a prompt, and the user

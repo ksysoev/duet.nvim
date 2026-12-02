@@ -61,7 +61,7 @@
       "title": "Open a file in the editor"
     },
     {
-      "description": "Ask the user to review your changes in their Neovim editor, and wait for their review. Call it when the user asks you to request their review (or to make a change and then have it reviewed). A review of the changes opens in a new tab and the call blocks until the user submits it, which may take many minutes. By default the review shows the uncommitted changes, untracked files included; `base` (and `against`) or `staged` choose other changes, as git diff does. Returns the user's annotations in the revdiff format: each starts with a header line, `## path:43 (+)` for a line of the new file, `## path:43-67 (+)` for a range, `## path:18 (-)` for a removed line (old-file numbering) or `## path` for the whole file, followed by the comment. Apply every annotation, then call request_review again, until it returns \"No annotations. The user approved the changes.\" A result of \"The user closed the review without comments.\" means they ended the review: stop and ask them how to go on. Only one review per session at a time: a second call while one is open is an error.",
+      "description": "Ask the user to review your changes in their Neovim editor, and wait for their review. Call it when the user asks you to request their review (or to make a change and then have it reviewed). A review of the changes opens in a new tab and the call blocks until the user submits it, which may take many minutes. By default the review shows the uncommitted changes, untracked files included; `base` (and `against`) or `staged` choose other changes, as git diff does. Returns the user's annotations in the revdiff format: each starts with a header line, `## path:43 (+)` for a line of the new file, `## path:43-67 (+)` for a range, `## path:18 (-)` for a removed line (old-file numbering) or `## path` for the whole file, followed by the comment. Apply every annotation, then call request_review again, until it returns \"No annotations. The user approved the changes.\" A result of \"The user closed the review without comments.\" means they ended the review: stop and ask them how to go on. Only one review per session at a time, request_review and review_document alike: a second call while you still wait for one is an error; after a cancelled or timed-out call, a new call closes the earlier review.",
       "input_schema": {
         "properties": {
           "against": {
@@ -96,6 +96,28 @@
       },
       "name": "request_review",
       "title": "Ask the user to review changes"
+    },
+    {
+      "description": "Ask the user to review a document in their Neovim editor (a plan, a spec, a design, any text you wrote), and wait for their annotations. Call it when the user asks you to have a document reviewed, or to write one for their review. Give `title` and `content` (the text, e.g. markdown), or `path` to review a file (relative to the project root, or absolute; the title defaults to the path). The document opens read-only in a new tab and the call blocks until the user submits it, which may take many minutes. Returns the user's annotations in the revdiff format: each starts with a header line, `## title:12 ( )` for line 12 of the document, `## title:12-20 ( )` for a range or `## title (file-level)` for the whole document, followed by the comment. Apply every annotation (revise the document), then call review_document again with the new text, until it returns \"No annotations. The user approved the document.\" A result of \"The user closed the review without comments.\" means they ended the review: stop and ask them how to go on. Only one review per session at a time, request_review and review_document alike: a second call while you still wait for one is an error; after a cancelled or timed-out call, a new call closes the earlier review.",
+      "input_schema": {
+        "properties": {
+          "content": {
+            "description": "The text to review (give content or path, not both).",
+            "type": "string"
+          },
+          "path": {
+            "description": "A file to review instead: relative to the project root, or absolute.",
+            "type": "string"
+          },
+          "title": {
+            "description": "The document's name, one line, e.g. plan.md: the file name of the annotations (required with `content`; default with `path`: the path).",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "review_document",
+      "title": "Ask the user to annotate a document"
     },
     {
       "description": "Show the user a document in a buffer of their Neovim editor, next to their code. Call it for longer content they should read in the editor rather than in this terminal: explanations, tables, reports, summaries, or when they ask to see something \"in a buffer\". `content` is markdown by default (set `filetype` for another kind). A call with the same `title` replaces the document shown under it (unless `reuse` is false). Or give `path` instead of `content` to show a file read-only (relative to the project root, or absolute). The user's focus stays where it was unless `focus` is true. Returns \"shown\" at once, or an error for bad arguments or a missing file. The user can reopen recent documents later.",

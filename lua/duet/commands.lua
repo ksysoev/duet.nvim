@@ -252,4 +252,17 @@ M.register("review", {
   end,
 })
 
+M.register("annotate", {
+  desc = "Annotate a document (a file, else the current buffer) and send the annotations to the agent",
+  impl = function(args, opts)
+    return require("duet.review.session").cmd_annotate(args, opts)
+  end,
+  complete = function(arglead, args)
+    if #args > 0 then
+      return {}
+    end
+    return vim.fn.getcompletion(arglead, "file")
+  end,
+})
+
 return M

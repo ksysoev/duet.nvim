@@ -36,6 +36,9 @@ return {
     review = {
       case = "tests/e2e/test_review_session.lua: q sends the header and the annotations in revdiff format, starting the agent, and closes",
     },
+    annotate = {
+      case = "tests/e2e/test_review_document.lua: :Duet annotate <path> reviews the file: a line, a range and the document, q sends them",
+    },
   },
 
   -- require("duet.config").schema

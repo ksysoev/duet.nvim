@@ -159,12 +159,13 @@ local function open(req, opts)
       M.reject(
         req,
         opts.name
-          .. ": the user is reviewing the same changes for another agent; ask them to finish that review, then call again"
+          .. ": the user is reviewing the same changes or document for another agent; ask them to finish that review, then call again"
       )
     else
       M.reject(
         req,
-        opts.name .. ": the user has another review of the same changes open; ask them to close it, then call again"
+        opts.name
+          .. ": the user has another review of the same changes or document open; ask them to close it, then call again"
       )
     end
     return
@@ -248,7 +249,7 @@ local function open(req, opts)
 end
 
 ---Open the review `req` waits for (after `hold(req)`), and answer `req` once the user is done with it (see the module's description).
----Refused when another review of the same changes is open: `req` is rejected and nothing
+---Refused when another review of the same changes or document is open: `req` is rejected and nothing
 ---changes. An error while opening rejects `req` too. When the agent stopped waiting meanwhile
 ---(`req` is no longer pending), nothing opens and the session no longer waits.
 ---@param req duet.broker.Request

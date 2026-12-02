@@ -153,7 +153,7 @@ local TRY_SECOND = [[
 T["exclusive"]["no other view of the same store opens while an exclusive one is open"] = function()
   child.lua("_G.open({ exclusive = true })")
   eq(child.lua(TRY_SECOND, { false }), {
-    err = "review: an agent waits for a review of the same changes in tab 2: finish it first",
+    err = "review: an agent waits for a review of the same changes or document in tab 2: finish it first",
     opened = false,
     new_tabs = 0,
   })
@@ -166,7 +166,7 @@ end
 T["exclusive"]["an exclusive view does not open while another view of the same store is"] = function()
   child.lua("_G.open()")
   eq(child.lua(TRY_SECOND, { true }), {
-    err = "review: the same changes are open for review in tab 2: close it first",
+    err = "review: the same changes or document are open for review in tab 2: close it first",
     opened = false,
     new_tabs = 0,
   })
@@ -299,13 +299,6 @@ T["discard"]["a view that cannot close keeps its annotations"] = function()
 end
 
 T["new()"] = MiniTest.new_set()
-
-T["new()"]["a document is not supported yet"] = function()
-  eq(
-    child.lua([[return { _G.session.ReviewSession.new({ document = {}, on_submit = function() end }) }]]),
-    { vim.NIL, "review: document review is not supported yet" }
-  )
-end
 
 T["new()"][":Duet diff keeps q as close: its view has no session"] = function()
   child.lua("_G.open()")
