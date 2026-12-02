@@ -59,11 +59,11 @@ return {
     ["terminal.split.width"] = { case = "tests/e2e/test_terminal_layout.lua: right, an absolute width" },
     ["terminal.split.height"] = { case = "tests/e2e/test_terminal_layout.lua: bottom, an absolute height" },
     ["terminal.split.min_code_width"] = {
-      case = "tests/test_terminal.lua: min_code_width = 0",
+      case = "tests/test_terminal_session_layout.lua: min_code_width = 0",
       note = "lower level because the e2e cases use the default; setting it is checked in-process",
     },
     ["terminal.split.min_code_height"] = {
-      case = "tests/test_terminal.lua: a hand size survives lines being taken",
+      case = "tests/test_terminal_session_layout.lua: a hand size survives lines being taken",
       note = "lower level because the e2e cases use the default; setting it is checked in-process",
     },
     ["terminal.close_on_exit"] = { case = "tests/e2e/test_terminal_exit.lua: closes or keeps the terminal" },
