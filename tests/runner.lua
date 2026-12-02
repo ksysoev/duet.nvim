@@ -1,13 +1,11 @@
--- The test runner behind tests/run.sh (not a test file): picks a suite's files, keeps one
--- shard of them, and runs them with mini.test, optionally with a report of the time each
--- file took. Loaded with dofile(); loading it runs nothing, so tests/test_runner.lua can test
--- its pure parts. tests/run.sh calls main(), which reads:
+-- The test runner behind tests/run.sh (not a test file): picks a suite's files and runs them
+-- with mini.test, optionally with a report of the time each file took. Loaded with dofile();
+-- loading it runs nothing, so tests/test_runner.lua can test its pure parts. tests/run.sh calls
+-- main(), which reads:
 --   DUET_TEST_SUITE  "unit" or "e2e"
 --   DUET_TEST_FILES  files to run instead of the whole suite, one per line
---   DUET_TEST_SHARD  "<k>/<n>": run only shard k of n (files split by their time in
---                    tests/times.lua, see assign())
 --   DUET_TEST_TIMES  "1": after the run, print each file's time and case count; a path that
---                    ends in .lua (e.g. tests/times.lua): print them and also write them there,
+--                    ends in .lua (e.g. times.lua): print them and also write them there,
 --                    over the entries of the files that ran; "" or "0": off
 local MiniTest = require("mini.test")
 
@@ -68,87 +66,6 @@ function M.select(suite, all, given)
     end
   end
   return files
-end
-
----Parse DUET_TEST_SHARD.
----@param value? string "<k>/<n>", 1 <= k <= n; nil or "" for no sharding
----@return { k: integer, n: integer }? shard nil without one
----@return string? err
-function M.parse_shard(value)
-  if value == nil or value == "" then
-    return nil
-  end
-  local k, n = value:match("^(%d+)/(%d+)$")
-  k, n = tonumber(k), tonumber(n)
-  if not k or not n or n < 1 or k < 1 or k > n then
-    return nil, ("DUET_TEST_SHARD must be <k>/<n> with 1 <= k <= n, not '%s'"):format(value)
-  end
-  return { k = k, n = n }
-end
-
----The default weight of a file that has no time yet: the median of the known times (the
----lower middle one for an even count), or 1 when none is known.
----@param weight table<string, number>
----@return number
-function M.default_weight(weight)
-  local known = vim.tbl_values(weight)
-  if #known == 0 then
-    return 1
-  end
-  table.sort(known)
-  return known[math.ceil(#known / 2)]
-end
-
----Split files into n shards of about the same weight: the heaviest file first (ties by path),
----each to the shard with the least weight so far (ties: the lowest index). Every file lands in
----exactly one shard; a shard may be empty when there are fewer files than shards. Each shard
----keeps the files in their order in `files`.
----@param files string[]
----@param weight table<string, number> seconds per file (tests/times.lua); a file missing from
----it weighs the default_weight() of the known times of `files` (so of one suite, not the others)
----@param n integer
----@return string[][] shards
-function M.assign(files, weight, n)
-  local known, own = weight, {}
-  for _, file in ipairs(files) do
-    own[file] = known[file]
-  end
-  local default = M.default_weight(own)
-  weight = setmetatable({}, {
-    __index = function(_, file)
-      return known[file] or default
-    end,
-  })
-  local order = vim.list_extend({}, files)
-  table.sort(order, function(a, b)
-    local wa, wb = weight[a], weight[b]
-    if wa ~= wb then
-      return wa > wb
-    end
-    return a < b
-  end)
-  local totals, shard_of = {}, {}
-  for i = 1, n do
-    totals[i] = 0
-  end
-  for _, file in ipairs(order) do
-    local best = 1
-    for i = 2, n do
-      if totals[i] < totals[best] then
-        best = i
-      end
-    end
-    shard_of[file] = best
-    totals[best] = totals[best] + weight[file]
-  end
-  local shards = {}
-  for i = 1, n do
-    shards[i] = {}
-  end
-  for _, file in ipairs(files) do
-    table.insert(shards[shard_of[file]], file)
-  end
-  return shards
 end
 
 ---The lines of the time report: one per file, slowest first (ties by path), then the total.
@@ -222,15 +139,9 @@ function M.timed(reporter, report, clock)
   }
 end
 
-M.TIMES_FILE = "tests/times.lua"
-
 local TIMES_HEADER = {
-  "-- Seconds each test file took in a run of its suite, written by tests/runner.lua. It only",
-  "-- steers how DUET_TEST_SHARD splits the files into shards of about the same time; it never",
-  "-- decides which cases run, and a file missing here gets the median time. Refresh it with",
-  "--   DUET_TEST_TIMES=tests/times.lua mise run test",
-  "--   DUET_TEST_TIMES=tests/times.lua mise run test:e2e",
-  "-- (each run updates the entries of the files it ran).",
+  "-- Seconds each test file took in a run of its suite, written by tests/runner.lua with",
+  "-- DUET_TEST_TIMES=<this file> (each run updates the entries of the files it ran).",
 }
 
 ---Read a times file: the table it returns, or an empty one when it is missing or broken.
@@ -306,12 +217,12 @@ local function write(text)
 end
 
 ---Run the files tests/run.sh asks for (see the header) and quit with its status: 0 when every
----case passed (or the shard has no files); 1 when a case failed, or the report of times (or its
----write) failed; 2 when the arguments or environment are wrong, or a test file fails to load.
+---case passed; 1 when a case failed, or the report of times (or its write) failed; 2 when the
+---arguments or environment are wrong, or a test file fails to load.
 function M.main()
   local ok, err = pcall(function()
     local suite = vim.env.DUET_TEST_SUITE or "unit"
-    local all, files, shard, why
+    local all, files, why
     all, why = M.suite_files(suite)
     if not all then
       error(why, 0)
@@ -321,22 +232,10 @@ function M.main()
     if not files then
       error(why, 0)
     end
-    shard, why = M.parse_shard(vim.env.DUET_TEST_SHARD)
-    if why then
-      error(why, 0)
-    end
     local times
     times, why = M.parse_times(vim.env.DUET_TEST_TIMES)
     if why then
       error(why, 0)
-    end
-    if shard then
-      files = M.assign(files, M.read_times(M.TIMES_FILE), shard.n)[shard.k]
-      write(("shard %d/%d: %d files\n"):format(shard.k, shard.n, #files))
-      if #files == 0 then
-        vim.cmd("qall!")
-        return
-      end
     end
 
     local reporter
