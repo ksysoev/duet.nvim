@@ -58,6 +58,7 @@ return {
   ["tests/test_review_args.lua"] = 0.00,
   ["tests/test_review_diff.lua"] = 0.00,
   ["tests/test_review_format.lua"] = 0.02,
+  ["tests/test_review_overlay.lua"] = 0.78,
   ["tests/test_review_session.lua"] = 10.28,
   ["tests/test_review_source.lua"] = 15.65,
   ["tests/test_review_store.lua"] = 1.29,
