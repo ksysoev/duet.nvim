@@ -86,10 +86,33 @@ local function global_mapping(mode, lhs)
   return nil
 end
 
+---Delete the overlay's mappings of `keys` on `buf` and put back the buffer's own mappings of
+---them from `saved` (by mode and lhs).
+---@param buf integer
+---@param keys { mode: string, lhs: string }[]
+---@param saved table<string, table>
+local function unmap(buf, keys, saved)
+  for _, key in ipairs(keys) do
+    pcall(vim.keymap.del, key.mode, key.lhs, { buffer = buf })
+  end
+  vim.api.nvim_buf_call(buf, function()
+    for _, key in ipairs(keys) do
+      local map = saved[key.mode .. key.lhs]
+      if map then
+        local ok, err = pcall(vim.fn.mapset, key.mode, false, map)
+        if not ok then
+          require("duet.log").warn("review: cannot put back the mapping of %s: %s", map.lhs, err)
+        end
+      end
+    end
+  end)
+end
+
 ---Map the overlay's keys on `buf`, which the holders in `holders` hold: when `pick` gives one
 ---of them, the key runs for it (e.g. `<Tab>` moves through its review's files); otherwise it
 ---is what it was: the buffer's own mapping, saved here, else the global one, else the key
----itself.
+---itself. All or nothing: when a key cannot be mapped, the keys mapped before it are deleted,
+---the buffer's own mappings of them put back, and the error raised.
 ---@private
 ---@param buf integer
 ---@param holders table<any, true>
@@ -118,13 +141,19 @@ function Overlay:map(buf, holders)
   end)
   local mapped = {}
   for _, k in ipairs(keys) do
-    vim.keymap.set(k.mode, k.lhs, function()
+    local ok, err = pcall(vim.keymap.set, k.mode, k.lhs, function()
       local holder = opts.pick(holders, k.key)
       if holder ~= nil then
         return opts.run(holder, k.key)
       end
       run_mapping(k.lhs, saved[k.mode .. k.lhs] or global_mapping(k.mode, k.lhs))
     end, { buffer = buf, desc = "duet: " .. k.key.desc .. (opts.desc_suffix or "") })
+    if not ok then
+      -- All or nothing: the keys set so far go, and the buffer's own mappings of them come
+      -- back, before the error goes on to the caller.
+      unmap(buf, mapped, saved)
+      error(err, 0)
+    end
     mapped[#mapped + 1] = { mode = k.mode, lhs = k.lhs }
   end
   return saved, mapped
@@ -140,7 +169,8 @@ function Overlay:holds(buf, holder)
 end
 
 ---Hold `buf` for `holder`: the first holder maps the keys on it, saving the buffer's own
----mappings of them.
+---mappings of them. A key that cannot be mapped raises its error with the buffer as it was:
+---none of the keys mapped, and `buf` not held.
 ---@param buf integer
 ---@param holder any
 function Overlay:hold(buf, holder)
@@ -169,17 +199,7 @@ function Overlay:release(buf, holder)
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  for _, key in ipairs(entry.keys) do
-    pcall(vim.keymap.del, key.mode, key.lhs, { buffer = buf })
-  end
-  vim.api.nvim_buf_call(buf, function()
-    for mode_lhs, map in pairs(entry.saved) do
-      local ok, err = pcall(vim.fn.mapset, mode_lhs:sub(1, 1), false, map)
-      if not ok then
-        require("duet.log").warn("review: cannot put back the mapping of %s: %s", map.lhs, err)
-      end
-    end
-  end)
+  unmap(buf, entry.keys, entry.saved)
 end
 
 ---Let go of every buffer `holder` holds.
