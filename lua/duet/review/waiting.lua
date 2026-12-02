@@ -29,7 +29,7 @@ local M = {}
 
 ---@class duet.review.WaitingOpts
 ---@field name string the tool's name, the prefix of the errors the request is rejected with
----@field source duet.review.Source what the review shows, checked for a review of the same changes already open
+---@field source duet.review.SourceLike what the review shows, checked for a review of the same changes already open
 ---@field answers duet.review.WaitingAnswers
 ---@field open fun(hooks: duet.review.WaitingHooks): duet.review.ReviewSession|nil, string|nil opens the review session with `hooks` (duet.review.session.ReviewSession.new)
 

@@ -90,6 +90,41 @@ local PRELUDE = [[
     return fake
   end
 
+  -- A duet.review.SourceLike with nothing to show: waiting only checks it for a review of the
+  -- same annotation store already open (ui.conflict), and the fake session never reads it.
+  _G.source = {
+    root = "/nowhere",
+    scope = function()
+      return "wait_test"
+    end,
+    describe = function(_, cb)
+      vim.schedule(function()
+        cb({ label = "wait_test" })
+      end)
+    end,
+    files = function(_, cb)
+      vim.schedule(function()
+        cb({})
+      end)
+    end,
+    old_lines = function(_, _, cb)
+      vim.schedule(function()
+        cb({})
+      end)
+    end,
+    new_lines = function(_, _, cb)
+      vim.schedule(function()
+        cb({})
+      end)
+    end,
+    labels = function()
+      return "old", "new"
+    end,
+    real_path = function()
+      return nil
+    end,
+  }
+
   broker.register_tool({
     name = "wait_test",
     timeout_ms = function(args)
@@ -104,7 +139,7 @@ local PRELUDE = [[
       waiting.hold(req)
       waiting.open(req, {
         name = "wait_test",
-        source = { root = "/nowhere", mode = "worktree" },
+        source = _G.source,
         answers = {
           approved = "approved",
           closed = "closed",
