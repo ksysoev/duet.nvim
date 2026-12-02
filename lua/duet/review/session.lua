@@ -6,6 +6,7 @@
 --- (duet.tools.request_review) answers its tool call. The annotations go out in the revdiff
 --- format (duet.review.format).
 
+local util = require("duet.util")
 local M = {}
 
 ---@class duet.review.SubmitInfo
@@ -24,6 +25,7 @@ local M = {}
 ---@field on_close? fun() called once when the view goes away without `q` or `Q`, e.g. its tab
 ---closed with `:tabclose` (not after a `q` whose `on_submit` failed, nor when new() fails)
 ---@field description? string shown in the view's panel, under the label (see duet.review.ViewOpts)
+---@field panel? boolean false: the view has no file panel (see duet.review.ViewOpts.panel)
 ---@field reopen? string how to open the review again, for messages (default "open the review again")
 ---@field exclusive? boolean no other review of the same annotation store opens with this one
 ---(see duet.review.ViewOpts.exclusive; set_exclusive() changes it)
@@ -48,12 +50,6 @@ M.ReviewSession = ReviewSession
 ---@type table<duet.review.View, duet.review.ReviewSession>
 local by_view = {}
 
----@param msg string
----@param level? integer
-local function notify(msg, level)
-  require("duet.util").notify(msg, level)
-end
-
 ---Open a review of `opts.source` in a new tab, with the session's keys.
 ---@param opts duet.review.SessionOpts
 ---@return duet.review.ReviewSession|nil
@@ -77,6 +73,7 @@ function ReviewSession.new(opts)
     spec = opts.spec,
     renderer = opts.renderer,
     description = opts.description,
+    panel = opts.panel,
     exclusive = opts.exclusive,
     guard_ms = opts.guard_ms,
     keys = {
@@ -160,7 +157,7 @@ end
 local function clear(store)
   local cleared, clear_err = store:clear()
   if not cleared then
-    notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
+    util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
   end
   require("duet.review.ui").redraw_store(store)
 end
@@ -194,7 +191,7 @@ function ReviewSession:hand_over(final)
   end
   if not ok then
     local kept = final and #annotations > 0 and ("; the annotations are kept: " .. self:reopen_hint()) or ""
-    notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
+    util.notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
     return false
   end
   if store and #annotations > 0 then
@@ -363,7 +360,7 @@ local function in_order(step)
     local ok, err = pcall(current, done)
     if not ok then
       require("duet.log").error("review: a send failed: %s", err)
-      notify("review: sending the annotations failed: " .. tostring(err), vim.log.levels.ERROR)
+      util.notify("review: sending the annotations failed: " .. util.error_message(err), vim.log.levels.ERROR)
       done()
     end
   end
@@ -388,7 +385,7 @@ end
 ---@return string|nil err
 local function send_annotations(text, annotations, info, agent_of)
   if #annotations == 0 then
-    notify("review: no annotations, nothing sent")
+    util.notify("review: no annotations, nothing sent")
     return true
   end
   local bound
@@ -409,13 +406,13 @@ local function send_annotations(text, annotations, info, agent_of)
   local function report(err, send_info)
     if not err then
       if not info.final then
-        notify(("review: sent %d annotation%s to the agent"):format(n, n == 1 and "" or "s"))
+        util.notify(("review: sent %d annotation%s to the agent"):format(n, n == 1 and "" or "s"))
       end
       return
     end
     if send_info and send_info.pasted then
       -- Put back, they would show again in the next review while the agent gets them too.
-      notify(
+      util.notify(
         ("review: %s; the annotations are in its input box: press Enter there to send them"):format(err),
         vim.log.levels.WARN
       )
@@ -428,7 +425,7 @@ local function send_annotations(text, annotations, info, agent_of)
     elseif skipped > 0 then
       where = ("%s (%d not put back: their places have newer annotations)"):format(where, skipped)
     end
-    notify(("review: sending the annotations failed: %s; %s"):format(err, where), vim.log.levels.ERROR)
+    util.notify(("review: sending the annotations failed: %s; %s"):format(err, where), vim.log.levels.ERROR)
   end
   local opts = {
     session = bound,
@@ -437,7 +434,7 @@ local function send_annotations(text, annotations, info, agent_of)
       local ok, report_err = pcall(report, err, send_info)
       if not ok then
         require("duet.log").error("review: reporting the send failed: %s", report_err)
-        notify("review: sending the annotations: " .. tostring(report_err), vim.log.levels.ERROR)
+        util.notify("review: sending the annotations: " .. util.error_message(report_err), vim.log.levels.ERROR)
       end
     end,
   }
@@ -521,7 +518,7 @@ end
 local function start(spec)
   require("duet.review.source").resolve(spec, function(source, err)
     if not source then
-      return notify(err or "review: cannot resolve the review", vim.log.levels.ERROR)
+      return util.notify(err or "review: cannot resolve the review", vim.log.levels.ERROR)
     end
     local _, open_err = ReviewSession.new({
       source = source,
@@ -530,7 +527,7 @@ local function start(spec)
       reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
     })
     if open_err then
-      notify(open_err, vim.log.levels.ERROR)
+      util.notify(open_err, vim.log.levels.ERROR)
     end
   end)
 end
@@ -560,11 +557,11 @@ function M.cmd_review(args)
     exclude = spec.exclude,
   }, function(state, state_err)
     if not state then
-      return notify(state_err or "review: cannot read the repository", vim.log.levels.ERROR)
+      return util.notify(state_err or "review: cannot read the repository", vim.log.levels.ERROR)
     end
     local pick, pick_err = review_args.smart_default(state)
     if not pick then
-      return notify(pick_err or "review: no default scope", vim.log.levels.ERROR)
+      return util.notify(pick_err or "review: no default scope", vim.log.levels.ERROR)
     end
     if pick.fields then
       return start(vim.tbl_extend("force", spec, pick.fields))
