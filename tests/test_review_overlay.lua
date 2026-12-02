@@ -170,6 +170,41 @@ T["overlay"]["<LocalLeader> is resolved when the buffer is first held and delete
   eq(child.lua("return { _G.map(',a') == nil, _G.map(';a') == nil, _G.map('<Tab>') == nil }"), { true, true, true })
 end
 
+T["overlay"]["a key that cannot be mapped leaves the buffer as it was"] = function()
+  -- The third key's empty lhs makes vim.keymap.set throw after <Tab> and ,a are set.
+  child.lua([[
+    vim.g.maplocalleader = ","
+    vim.cmd("nnoremap <buffer> <Tab> <Cmd>let g:tab = 1<CR>")
+    _G.before = _G.map("<Tab>")
+    _G.buf = vim.api.nvim_get_current_buf()
+    _G.o = require("duet.review.overlay").Overlay.new({
+      keys = {
+        { mode = "n", lhs = "<Tab>", desc = "tab" },
+        { mode = "n", lhs = "<LocalLeader>a", desc = "annotate" },
+        { mode = "n", lhs = "", desc = "bad" },
+      },
+      pick = function()
+        return "a"
+      end,
+      run = function() end,
+    })
+    local ok, err = pcall(_G.o.hold, _G.o, _G.buf, "a")
+    _G.result = { ok = ok, err = tostring(err):find("Invalid (empty) LHS", 1, true) ~= nil }
+  ]])
+  eq(child.lua("return _G.result"), { ok = false, err = true })
+  eq(
+    child.lua([[return {
+      tab = vim.deep_equal(_G.map("<Tab>"), _G.before),
+      la = _G.map(",a") == nil,
+      held = _G.o:holds(_G.buf, "a"),
+    }]]),
+    { tab = true, la = true, held = false }
+  )
+  -- Nothing is held, so a release leaves the buffer's mapping alone.
+  child.lua("_G.o:release(_G.buf, 'a')")
+  eq(child.lua("return vim.deep_equal(_G.map('<Tab>'), _G.before)"), true)
+end
+
 T["review"] = MiniTest.new_set()
 
 -- The user's mappings on work.lua: a buffer-local <Tab> and <LocalLeader>a, a global <S-Tab>.
