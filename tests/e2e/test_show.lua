@@ -298,6 +298,56 @@ T["show.layout = 'float': the document floats with its title and takes the focus
   eq(e.where(child).terminal, true)
 end
 
+---The widths of the current tab's windows, left to right.
+---@return integer[]
+local function widths()
+  return child.lua([[
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      out[#out + 1] = vim.api.nvim_win_get_width(win)
+    end
+    return out
+  ]])
+end
+
+-- Issue #291, criteria 1, 4 and 5
+T["a document goes in the start screen's window, not right of the terminal; q puts the main area back"] = function()
+  -- As a dashboard plugin draws one, in the only window.
+  e.cmd(child, "setlocal buftype=nofile bufhidden=wipe")
+  e.cmd(child, "call setline(1, 'Welcome')")
+  e.cmd(child, "setfiletype snacks_dashboard")
+  local bridge = open_and_connect()
+  local before = widths()
+  eq(#before, 2)
+
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+  local wins = windows()
+  eq({ #wins, wins[1].name, wins[2].buftype }, { 2, "Summary", "terminal" })
+  eq(widths(), before)
+  eq(e.where(child).terminal, true)
+  e.wait_for_mode(child, "t")
+
+  e.normal_mode(child)
+  e.type(child, "<C-w>h")
+  e.type(child, "q")
+  wins = windows()
+  eq({ #wins, wins[1].name, wins[1].buftype, wins[2].buftype }, { 2, "", "", "terminal" })
+  eq(widths(), before)
+  eq(e.notes(child), {})
+end
+
+-- Issue #291, criterion 3
+T["with a file explorer and the terminal, the document opens between them"] = function()
+  e.cmd(child, "setlocal buftype=nofile winfixwidth")
+  e.cmd(child, "setfiletype neo-tree")
+  local bridge = open_and_connect()
+
+  eq(show(bridge, { title = "Summary", content = "# Changes" }), { "shown", false })
+  local wins = windows()
+  eq({ #wins, wins[2].name, wins[3].buftype }, { 3, "Summary", "terminal" })
+  eq(e.where(child).terminal, true)
+end
+
 -- Criterion 5
 T["bad arguments are an error result and nothing is shown"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))

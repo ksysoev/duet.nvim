@@ -69,6 +69,14 @@ local function facts_of(snap, win)
   return nil
 end
 
+---The side of a terminal's window that a split made from it goes on: away from where the
+---terminal is laid out (left of a terminal on the right, …), "left" for another layout.
+---@param layout? string terminal.layout_of()
+---@return "left"|"right"|"above"
+function M.split_side(layout)
+  return SPLIT_FROM[layout] or "left"
+end
+
 ---Whether the terminal of the request floats in the tab: it is hidden first, so the file
 ---is not opened under it.
 ---@param snap duet.open.Snapshot
@@ -183,7 +191,7 @@ end
 ---is_replaceable().
 ---@param snap duet.open.Snapshot
 ---@return integer|nil win
-local function start_screen(snap)
+function M.start_screen(snap)
   local filetypes = snap.replace_filetypes
   if #filetypes == 0 then
     return nil
@@ -229,7 +237,7 @@ local function split(snap)
     end
     facts = facts_of(snap, win)
   end
-  return { kind = "split", win = win, side = SPLIT_FROM[facts and facts.layout] or "left" }
+  return { kind = "split", win = win, side = M.split_side(facts and facts.layout) }
 end
 
 ---Where the file opens when no code window will do: a start screen window when there is
@@ -237,7 +245,7 @@ end
 ---@param snap duet.open.Snapshot
 ---@return duet.open.Candidate
 function M.fallback(snap)
-  local screen = start_screen(snap)
+  local screen = M.start_screen(snap)
   if screen then
     return { kind = "start", win = screen }
   end
