@@ -154,8 +154,9 @@ function M.system_prompt()
 end
 
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
----with the editor's socket, the session id and the editor's log level in its env), the
----system prompt and the tool timeout. M.spec() keeps the parts the adapter's capabilities
+---with the editor's socket, the session id and the editor's log level in its env), the plan
+---review hook (`hooks.plan_review`: the hook bridge's command and `plan.timeout`, while
+---`plan.enabled`), the system prompt and the tool timeout. M.spec() keeps the parts the adapter's capabilities
 ---allow; the system prompt (whose parts may be functions) is only built for an agent with
 ---`capabilities.system_prompt`.
 ---@param agent duet.Agent
@@ -174,6 +175,11 @@ function M.options(agent, session_id, cwd)
     log.warn("launch: the MCP bridge %s is not readable: the agent cannot reach the editor", M.bridge_path())
   end
   local level = bridge_log_level(agent)
+  local config = require("duet.config").get()
+  local hooks = nil
+  if config.plan.enabled then
+    hooks = { plan_review = { command = M.hook_command("plan_review"), timeout_s = config.plan.timeout } }
+  end
   return {
     cwd = cwd,
     session_id = session_id,
@@ -182,8 +188,9 @@ function M.options(agent, session_id, cwd)
       command = M.bridge_command(),
       env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = level },
     },
+    hooks = hooks,
     system_prompt = caps.system_prompt and M.system_prompt() or nil,
-    tool_timeout_ms = require("duet.config").get().tool_timeout_ms,
+    tool_timeout_ms = config.tool_timeout_ms,
   }
 end
 

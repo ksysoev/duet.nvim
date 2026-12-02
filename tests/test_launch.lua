@@ -516,17 +516,26 @@ T["options()"]["fails when the RPC server cannot start"] = function()
   eq({ opts, err }, { nil, "launch: cannot start the RPC server: E5555: no socket" })
 end
 
-T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool timeout"] = function()
-  local opts = options({ tool_timeout_ms = 7000 })
+T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the prompt and the tool timeout"] = function()
+  local opts = options({ tool_timeout_ms = 7000, plan = { timeout = 120 } })
   local claude = assert(require("duet.agents").get("claude"))
   local spec = launch().spec(claude, opts)
   local plan = claude:launch(spec)
   local config = spec.run_dir .. "/mcp.json"
-  eq(plan.argv, { "claude", "--mcp-config", config, "--append-system-prompt", opts.system_prompt })
+  local settings = spec.run_dir .. "/settings.json"
+  eq(
+    plan.argv,
+    { "claude", "--mcp-config", config, "--settings", settings, "--append-system-prompt", opts.system_prompt }
+  )
   eq(plan.env.MCP_TOOL_TIMEOUT, "7000")
   eq(plan.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "7000")
   eq(plan.env.CLAUDECODE, vim.NIL)
-  eq(#plan.files, 1)
+  eq(#plan.files, 2)
+  eq(plan.files[2].path, settings)
+  local hook = vim.json.decode(plan.files[2].content).hooks.PreToolUse[1]
+  eq(hook.matcher, "ExitPlanMode")
+  eq(hook.hooks[1].timeout, 120)
+  eq(vim.endswith(hook.hooks[1].command, "/bridge/hook.lua plan_review"), true)
   eq(plan.files[1].path, config)
   eq(vim.json.decode(plan.files[1].content), {
     mcpServers = {
@@ -538,6 +547,24 @@ T["options()"]["give Claude Code the bridge in mcp.json, the prompt and the tool
       },
     },
   })
+end
+
+local plan_cases = {
+  { name = "the plan hook by default: the hook bridge's plan_review, an hour", timeout_s = 3600 },
+  { name = "plan.timeout is the hook's timeout", config = { plan = { timeout = 90 } }, timeout_s = 90 },
+  { name = "plan.enabled = false: no plan hook", config = { plan = { enabled = false } } },
+}
+
+for _, case in ipairs(plan_cases) do
+  T["options()"][case.name] = function()
+    local opts = options(case.config)
+    if case.timeout_s then
+      eq(opts.hooks, { plan_review = { command = launch().hook_command("plan_review"), timeout_s = case.timeout_s } })
+      eq(opts.hooks.plan_review.command[4], "plan_review")
+    else
+      eq(opts.hooks, nil)
+    end
+  end
 end
 
 T["options()"]["give an agent without the capabilities none of them"] = function()

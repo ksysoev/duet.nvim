@@ -64,13 +64,15 @@ end
 T[":Duet gives the agent the bridge, the prompt and the tool timeout; duet_ping answers pong"] = function()
   local session, info = open()
   local config = session.run_dir .. "/mcp.json"
+  local settings = session.run_dir .. "/settings.json"
   local server = child.lua_get("vim.v.servername")
 
-  -- The command line: the user's args, then the MCP config and the system prompt.
-  eq(vim.list_slice(info.args, 1, 4), { "--api-key", SECRET, "--mcp-config", config })
-  eq(info.args[5], "--append-system-prompt")
-  eq(info.args[6]:find("`duet_ping` checks the connection", 1, true) ~= nil, true)
-  eq(#info.args, 6)
+  -- The command line: the user's args, then the MCP config, the settings (the plan hook, see
+  -- tests/e2e/test_plan.lua) and the system prompt.
+  eq(vim.list_slice(info.args, 1, 6), { "--api-key", SECRET, "--mcp-config", config, "--settings", settings })
+  eq(info.args[7], "--append-system-prompt")
+  eq(info.args[8]:find("`duet_ping` checks the connection", 1, true) ~= nil, true)
+  eq(#info.args, 8)
   eq({ info.env.MCP_TOOL_TIMEOUT, info.env.NVIM }, { "3600000", server })
   -- Claude Code's idle limit of a stdio call follows: a review the agent waits for is not dropped.
   eq(info.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "3600000")
@@ -79,6 +81,7 @@ T[":Duet gives the agent the bridge, the prompt and the tool timeout; duet_ping 
   eq(session.run_dir, vim.fs.joinpath(child.lua_get("vim.fn.stdpath('run')"), "duet", session.id))
   eq(mode(session.run_dir), tonumber("700", 8))
   eq(mode(config), tonumber("600", 8))
+  eq(mode(settings), tonumber("600", 8))
 
   -- mcp.json names this plugin's bridge, run by the editor's Neovim, with its socket and the
   -- session in its environment.
@@ -159,6 +162,7 @@ end
 T[":Duet info shows the session, its command line with the secret hidden, and its files"] = function()
   local session = open()
   local config = session.run_dir .. "/mcp.json"
+  local settings = session.run_dir .. "/settings.json"
   local lines = vim.split(child.cmd_capture("Duet info"), "\n")
   eq(lines[1], "session: " .. session.id)
   -- "starting" until duet has seen the agent ready, e.g. for a send.
@@ -169,14 +173,16 @@ T[":Duet info shows the session, its command line with the secret hidden, and it
   eq(lines[5], "argv:")
   -- The agent's cmd (the fake, run by Neovim), then the args duet passes.
   local at = vim.fn.index(lines, "  --api-key") + 1
-  eq(vim.list_slice(lines, at, at + 4), {
+  eq(vim.list_slice(lines, at, at + 6), {
     "  --api-key",
     "  <redacted>",
     "  --mcp-config",
     "  " .. config,
+    "  --settings",
+    "  " .. settings,
     "  --append-system-prompt",
   })
-  eq(vim.list_slice(lines, #lines - 1), { "files:", "  " .. config })
+  eq(vim.list_slice(lines, #lines - 2), { "files:", "  " .. config, "  " .. settings })
   local text = table.concat(lines, "\n")
   eq(text:find(SECRET, 1, true), nil)
   -- Run as typed, it is kept in :messages.

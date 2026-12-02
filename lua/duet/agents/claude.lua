@@ -121,7 +121,7 @@ end
 
 ---@param hook duet.HookSpec
 ---@return string
-local function settings(hook)
+local function settings_json(hook)
   return json_file("settings.json", {
     hooks = {
       PreToolUse = {
@@ -164,7 +164,7 @@ function M:launch(spec)
   end
   local plan_review = spec.hooks and spec.hooks.plan_review
   if plan_review then
-    vim.list_extend(argv, { "--settings", add_file("settings.json", settings(plan_review)) })
+    vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(plan_review)) })
   end
   if spec.system_prompt then
     vim.list_extend(argv, { "--append-system-prompt", spec.system_prompt })
@@ -231,9 +231,119 @@ function M:read_screen(lines)
   return { ready = true, input = screen.box_text(lines, parsed.box) }
 end
 
+---Whether a PreToolUse `matcher` matches the tool ExitPlanMode: none, "" and "*" match every
+---tool; a list such as "Edit|ExitPlanMode" names it; another matcher is a regular expression,
+---tried as a very magic Vim regex (best effort: Claude Code's are JavaScript's).
+---@param matcher any
+---@return boolean
+local function matches_exit_plan(matcher)
+  if matcher == nil or matcher == vim.NIL or matcher == "" or matcher == "*" then
+    return true
+  end
+  if type(matcher) ~= "string" then
+    return false
+  end
+  if matcher:find("ExitPlanMode", 1, true) then
+    return true
+  end
+  if matcher:match("^[%w_|]+$") then
+    return false
+  end
+  local ok, regex = pcall(vim.regex, "\\v^%(" .. matcher .. ")$")
+  return ok and regex:match_str("ExitPlanMode") ~= nil
+end
+
+---What in a Claude Code settings table runs with duet's plan review: a PreToolUse hook whose
+---matcher matches ExitPlanMode, or the revdiff-planning plugin enabled. Pure.
+---@param settings any a settings file's decoded JSON
+---@return string[] found e.g. `PreToolUse hook "ExitPlanMode": revdiff-plan-review`
+function M.plan_hook_conflicts(settings)
+  local found = {}
+  if type(settings) ~= "table" then
+    return found
+  end
+  local hooks = type(settings.hooks) == "table" and settings.hooks.PreToolUse or nil
+  if type(hooks) == "table" then
+    for _, entry in ipairs(hooks) do
+      if type(entry) == "table" and matches_exit_plan(entry.matcher) then
+        local commands = {}
+        for _, hook in ipairs(type(entry.hooks) == "table" and entry.hooks or {}) do
+          if type(hook) == "table" then
+            local what = hook.command or hook.url or hook.prompt or hook.type
+            commands[#commands + 1] = type(what) == "string" and what or "?"
+          end
+        end
+        if #commands > 0 then
+          local matcher = type(entry.matcher) == "string" and entry.matcher or ""
+          found[#found + 1] = ("PreToolUse hook %q: %s"):format(matcher, table.concat(commands, ", "))
+        end
+      end
+    end
+  end
+  if type(settings.enabledPlugins) == "table" then
+    local names = {}
+    for name, on in pairs(settings.enabledPlugins) do
+      if on == true and type(name) == "string" and name:find("revdiff-planning", 1, true) then
+        names[#names + 1] = name
+      end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      found[#found + 1] = "plugin " .. name
+    end
+  end
+  return found
+end
+
+---The settings files of Claude Code whose hooks merge with duet's: the user's (in
+---`$CLAUDE_CONFIG_DIR`, default `~/.claude`) and the current directory's project files.
+---@return string[]
+local function settings_files()
+  local config_dir = vim.env.CLAUDE_CONFIG_DIR
+  if not config_dir or config_dir == "" then
+    config_dir = vim.fs.joinpath(vim.uv.os_homedir() or vim.env.HOME or "~", ".claude")
+  end
+  local cwd = vim.fn.getcwd()
+  return {
+    vim.fs.joinpath(config_dir, "settings.json"),
+    vim.fs.joinpath(cwd, ".claude", "settings.json"),
+    vim.fs.joinpath(cwd, ".claude", "settings.local.json"),
+  }
+end
+
+---Report other ExitPlanMode hooks in Claude Code's settings files (read only): they run with
+---duet's plan review, and a deny from either keeps Claude in plan mode.
+local function check_plan_hooks()
+  local found = 0
+  for _, path in ipairs(settings_files()) do
+    local fd = io.open(path, "rb")
+    if fd then
+      local text = fd:read("*a") or ""
+      fd:close()
+      local ok, settings = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
+      if ok then
+        for _, what in ipairs(M.plan_hook_conflicts(settings)) do
+          found = found + 1
+          vim.health.warn(
+            ("%s: %s runs with duet's plan review, and either one can send Claude back to planning"):format(
+              vim.fn.fnamemodify(path, ":~"),
+              what
+            ),
+            { "Disable it, or set `plan.enabled = false` to leave plans to it" }
+          )
+        end
+      end
+    end
+  end
+  if found == 0 then
+    vim.health.ok("plan review: no other ExitPlanMode hook found")
+  end
+end
+
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` or
 ---`env FOO=1 claude` report the agent's version, not the wrapper's) plus `--version`,
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
+---With `plan.enabled`, also warns about other ExitPlanMode hooks in Claude Code's settings.
 function M:health()
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
   local label = shell_join(argv)
@@ -247,6 +357,9 @@ function M:health()
     vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
   else
     vim.health.ok("claude version: " .. vim.trim(result.stdout or ""))
+  end
+  if require("duet.config").get().plan.enabled then
+    check_plan_hooks()
   end
 end
 

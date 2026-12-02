@@ -291,6 +291,60 @@ T["launch()"]["requires run_dir"] = function()
   end)
 end
 
+T["plan_hook_conflicts()"] = MiniTest.new_set()
+
+---A settings table with one PreToolUse entry of `matcher` running `command`.
+local function pre_tool_use(matcher, command)
+  return { hooks = { PreToolUse = { { matcher = matcher, hooks = { { type = "command", command = command } } } } } }
+end
+
+local conflict_cases = {
+  { name = "not a table", settings = "x", want = {} },
+  { name = "no hooks", settings = { model = "opus" }, want = {} },
+  {
+    name = "an ExitPlanMode hook",
+    settings = pre_tool_use("ExitPlanMode", "c"),
+    want = { 'PreToolUse hook "ExitPlanMode": c' },
+  },
+  {
+    name = "a list with it",
+    settings = pre_tool_use("Edit|ExitPlanMode", "c"),
+    want = { 'PreToolUse hook "Edit|ExitPlanMode": c' },
+  },
+  { name = "every tool: *", settings = pre_tool_use("*", "c"), want = { 'PreToolUse hook "*": c' } },
+  { name = "every tool: empty", settings = pre_tool_use("", "c"), want = { 'PreToolUse hook "": c' } },
+  {
+    name = "every tool: no matcher",
+    settings = { hooks = { PreToolUse = { { hooks = { { type = "command", command = "c" } } } } } },
+    want = { 'PreToolUse hook "": c' },
+  },
+  { name = "a regex that matches", settings = pre_tool_use("Exit.*", "c"), want = { 'PreToolUse hook "Exit.*": c' } },
+  { name = "other tools", settings = pre_tool_use("Edit|Write", "c"), want = {} },
+  { name = "a regex that does not match", settings = pre_tool_use("Bash.*", "c"), want = {} },
+  { name = "a bad regex", settings = pre_tool_use("(", "c"), want = {} },
+  {
+    name = "another event",
+    settings = { hooks = { PostToolUse = { { matcher = "ExitPlanMode", hooks = { { command = "c" } } } } } },
+    want = {},
+  },
+  {
+    name = "the revdiff-planning plugin, enabled",
+    settings = { enabledPlugins = { ["revdiff-planning@umputun"] = true, ["revdiff@umputun"] = true } },
+    want = { "plugin revdiff-planning@umputun" },
+  },
+  {
+    name = "the revdiff-planning plugin, disabled",
+    settings = { enabledPlugins = { ["revdiff-planning@umputun"] = false } },
+    want = {},
+  },
+}
+
+for _, case in ipairs(conflict_cases) do
+  T["plan_hook_conflicts()"][case.name] = function()
+    eq(require("duet.agents.claude").plan_hook_conflicts(case.settings), case.want)
+  end
+end
+
 T["format_ref()"] = MiniTest.new_set({
   parametrize = {
     { "file", { path = "src/a.lua" }, "@src/a.lua" },

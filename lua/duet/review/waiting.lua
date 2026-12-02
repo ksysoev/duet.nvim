@@ -6,19 +6,22 @@
 --- as a prompt to the agent that asked, as |:Duet-review| does; that review closes when the same
 --- agent session asks for its next review.
 ---
---- The owner (a tool such as `request_review`) parses its arguments and resolves what to review;
---- this module owns the state: which agent sessions wait (`busy`, `hold`), the review sessions
---- they no longer wait for, and the answers. The owner gives the request, a function that opens
---- the review session and the answers (duet.review.WaitingAnswers).
+--- The owner (a tool such as `request_review`, or a hook such as `plan_review`) parses its
+--- arguments and resolves what to review; this module owns the state: which agent sessions wait
+--- (`busy`, `hold`), the review sessions they no longer wait for, and the answers. The owner gives
+--- the request, a function that opens the review session and the answers
+--- (duet.review.WaitingAnswers): a tool's text, or a hook's duet.broker.HookResult.
 
 local util = require("duet.util")
 local M = {}
 
----@class duet.review.WaitingAnswers
----@field approved string the answer of a `q` without annotations
----@field closed string the answer of `Q`, or of the view going away without `q`
----@field no_store fun(err: string): string the answer of a `q` in a review whose store failed to open
----@field annotated? fun(text: string): string the answer of a `q` with annotations, from their revdiff text (default: the text)
+---@alias duet.review.WaitingAnswer string|duet.broker.HookResult a tool's answer, or a hook's
+
+---@class duet.review.WaitingAnswers what `req` is resolved with: a tool's text, or a hook's result
+---@field approved duet.review.WaitingAnswer the answer of a `q` without annotations
+---@field closed duet.review.WaitingAnswer the answer of `Q`, or of the view going away without `q`
+---@field no_store fun(err: string): duet.review.WaitingAnswer the answer of a `q` in a review whose store failed to open
+---@field annotated? fun(text: string): duet.review.WaitingAnswer the answer of a `q` with annotations, from their revdiff text (default: the text)
 
 ---@class duet.review.WaitingHooks what the review session the owner opens must be given
 ---@field exclusive boolean
@@ -98,14 +101,15 @@ local function open(req, opts)
   local session_mod = require("duet.review.session")
   local answers = opts.answers
   local done = false
-  local function finish(text)
+  ---@param answer duet.review.WaitingAnswer
+  local function finish(answer)
     if done then
       return
     end
     done = true
     release(req)
     if req:pending() then
-      req:resolve(text)
+      req:resolve(answer)
     end
   end
   local session

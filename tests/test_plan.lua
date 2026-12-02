@@ -1,0 +1,331 @@
+-- Unit and integration tests of plan review (issue #24, duet.plan): the hook result (pure), the
+-- plan of a payload, and the built-in hook `plan_review` through the broker (submit
+-- "hook:plan_review", then poll) in a child Neovim, with a fake agent (`cat`) in the terminal so
+-- the hook comes from a real session. The hook bridge and the keys are covered by
+-- tests/e2e/test_plan.lua.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local HEADER =
+  "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
+
+-- The JSON a deny or allow writes on stdout, decoded.
+local function decision(kind, reason)
+  return {
+    hookSpecificOutput = { hookEventName = "PreToolUse", permissionDecision = kind, permissionDecisionReason = reason },
+  }
+end
+
+local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
+
+-- result(), deny(), approved() ------------------------------------------------------------
+
+T["result()"] = MiniTest.new_set()
+
+local result_cases = {
+  { name = "no decision: exit 0, no output", args = {}, want = { exit_code = 0 } },
+  { name = "deny with a reason", args = { "deny", "fix step 2" }, json = decision("deny", "fix step 2") },
+  { name = "allow with a reason", args = { "allow", "ok" }, json = decision("allow", "ok") },
+  { name = "a reason of several lines", args = { "deny", "a\n\nb" }, json = decision("deny", "a\n\nb") },
+}
+
+for _, case in ipairs(result_cases) do
+  T["result()"][case.name] = function()
+    local got = require("duet.plan").result(case.args[1], case.args[2])
+    if case.want then
+      eq(got, case.want)
+      return
+    end
+    eq(got.exit_code, 0)
+    -- One line of JSON: the agent reads one object from stdout.
+    eq(got.stdout:find("\n", 1, true), nil)
+    eq(vim.json.decode(got.stdout), case.json)
+  end
+end
+
+T["result()"]["repairs a reason that is not UTF-8"] = function()
+  local got = require("duet.plan").result("deny", "bad \255 byte")
+  eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")
+end
+
+T["deny()"] = MiniTest.new_set()
+
+local deny_cases = {
+  { name = "the review.header option, a blank line, the annotations", want = HEADER .. "\n\n## plan.md:2 ( )\nwhy?\n" },
+  {
+    name = "a custom header",
+    config = { review = { header = "Revise:" } },
+    want = "Revise:\n\n## plan.md:2 ( )\nwhy?\n",
+  },
+  { name = "no header", config = { review = { header = "" } }, want = "## plan.md:2 ( )\nwhy?\n" },
+}
+
+for _, case in ipairs(deny_cases) do
+  T["deny()"][case.name] = function()
+    require("duet.config").setup(case.config or {})
+    local got = require("duet.plan").deny("## plan.md:2 ( )\nwhy?\n")
+    eq(vim.json.decode(got.stdout), decision("deny", case.want))
+  end
+end
+
+T["approved()"] = MiniTest.new_set()
+
+T["approved()"]["no decision by default, an allow with plan.approve = 'allow'"] = function()
+  local plan = require("duet.plan")
+  eq(plan.approved(), { exit_code = 0 })
+  require("duet.config").setup({ plan = { approve = "allow" } })
+  eq(vim.json.decode(plan.approved().stdout), decision("allow", plan.APPROVED))
+end
+
+-- plan_text() -------------------------------------------------------------------------------
+
+T["plan_text()"] = MiniTest.new_set()
+
+local plan_cases = {
+  {
+    name = "tool_input.plan",
+    payload = { tool_input = { plan = "# Plan\n\n1. a\n" } },
+    want = { "# Plan", "", "1. a" },
+  },
+  { name = "dos line ends", payload = { tool_input = { plan = "# Plan\r\n1. a\r\n" } }, want = { "# Plan", "1. a" } },
+  {
+    name = "plan wins over planFilePath",
+    payload = { tool_input = { plan = "inline", planFilePath = "plan.md" } },
+    want = { "inline" },
+  },
+  {
+    name = "planFilePath, relative",
+    payload = { tool_input = { planFilePath = "plan.md" } },
+    want = { "# From file", "step" },
+  },
+  {
+    name = "planFilePath when plan is blank",
+    payload = { tool_input = { plan = "  \n", planFilePath = "plan.md" } },
+    want = { "# From file", "step" },
+  },
+  {
+    name = "planFilePath when plan is null",
+    payload = { tool_input = { plan = vim.NIL, planFilePath = "plan.md" } },
+    want = { "# From file", "step" },
+  },
+  {
+    name = "a missing file",
+    payload = { tool_input = { planFilePath = "nope.md" } },
+    err = "plan: no such file: <root>/nope.md",
+  },
+  { name = "no plan", payload = { tool_input = {} }, err = "plan: no plan in the payload" },
+  { name = "a blank plan", payload = { tool_input = { plan = " " } }, err = "plan: no plan in the payload" },
+  { name = "a number plan", payload = { tool_input = { plan = 1 } }, err = "plan: no plan in the payload" },
+  { name = "no tool_input", payload = { tool_name = "ExitPlanMode" }, err = "plan: no tool_input in the payload" },
+  { name = "tool_input null", payload = { tool_input = vim.NIL }, err = "plan: no tool_input in the payload" },
+  { name = "no payload", payload = vim.NIL, err = "plan: no tool_input in the payload" },
+}
+
+for _, case in ipairs(plan_cases) do
+  T["plan_text()"][case.name] = function()
+    local root = h.tmp_dir()
+    vim.fn.writefile({ "# From file", "step" }, root .. "/plan.md")
+    local lines, err = require("duet.plan").plan_text(case.payload, root)
+    if case.err then
+      eq({ lines, err }, { nil, (case.err:gsub("<root>", root)) })
+    else
+      eq({ lines, err }, { case.want, nil })
+    end
+  end
+end
+
+-- The hook through the broker -----------------------------------------------------------
+
+local child = h.new_child()
+
+-- In the child: a project, a session of the fake agent (`_G.s`), `_G.hook(payload)`, which
+-- submits the hook `plan_review` from that session and waits for its review to show the plan
+-- or for the request to settle, and returns the request id, and `_G.poll_of(id)`.
+local PRELUDE = [[
+  local project, config = ...
+  vim.fn.mkdir(project, "p")
+  vim.fn.writefile({ "# Plan from a file", "1. step" }, project .. "/plan.md")
+  vim.cmd.cd(project)
+  h.fake_agent({ script = "cat" })
+  require("duet").setup(vim.tbl_deep_extend("force", { agent = "fake", review = { key_guard_ms = 0 } }, config))
+  _G.s = assert(require("duet.terminal").open())
+  local broker = require("duet.broker")
+  -- A settled poll, kept: the broker gives a settled result once.
+  _G.settled = {}
+  _G.poll_of = function(id)
+    if _G.settled[id] then
+      return _G.settled[id]
+    end
+    local poll
+    assert(_G.wait(function()
+      poll = broker.poll(id)
+      return poll.state ~= "pending"
+    end))
+    return poll
+  end
+  _G.hook = function(payload, session_id)
+    local before = require("duet.review.session").current()
+    local id = assert(broker.submit(session_id or _G.s.id, "hook:plan_review", payload))
+    local review
+    assert(_G.wait(function()
+      review = require("duet.review.session").current()
+      if review ~= nil and review ~= before and review.view.shown ~= nil then
+        return true
+      end
+      local poll = broker.poll(id)
+      if poll.state ~= "pending" then
+        _G.settled[id] = poll
+        return true
+      end
+      return false
+    end))
+    return id
+  end
+  _G.review = function()
+    return require("duet.review.session").current()
+  end
+]]
+
+---Start the child with the prelude, `config` over the test's setup.
+---@param config? table
+local function start(config)
+  child.setup()
+  child.lua(PRELUDE, { child.home .. "/project", config or vim.empty_dict() })
+end
+
+T["hook"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
+
+local PAYLOAD = {
+  hook_event_name = "PreToolUse",
+  tool_name = "ExitPlanMode",
+  tool_input = { plan = "# Plan\n\n1. Read the config\n2. Parse it\n" },
+}
+
+T["hook"]["opens the plan; q with annotations denies with them, a clean q gives no decision, Q too"] = function()
+  start()
+  local got = child.lua(
+    [[
+    local payload = ...
+    local out = {}
+    local id = _G.hook(payload)
+    local review = _G.review()
+    local buf = vim.api.nvim_get_current_buf()
+    out.buffer = { vim.api.nvim_buf_get_name(buf), vim.bo[buf].filetype, vim.api.nvim_buf_get_lines(buf, 0, -1, false) }
+    out.header = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(review.view:header_window()), 0, -1, false)
+    out.state = require("duet.review.waiting").state()
+    assert(review.view.store:add({ file = "plan.md", side = " ", start_line = 4, text = "which parser?" }))
+    review:submit()
+    out.annotated = _G.poll_of(id)
+    id = _G.hook(payload)
+    _G.review():submit()
+    out.clean = _G.poll_of(id)
+    id = _G.hook(payload)
+    _G.review():discard()
+    out.discarded = _G.poll_of(id)
+    id = _G.hook(payload)
+    vim.cmd.tabclose()
+    out.tab_closed = _G.poll_of(id)
+    out.tabs = #vim.api.nvim_list_tabpages()
+    return out
+  ]],
+    { PAYLOAD }
+  )
+  eq(got.buffer, { "duet://doc/plan.md", "markdown", { "# Plan", "", "1. Read the config", "2. Parse it" } })
+  eq(vim.tbl_contains(got.header, require("duet.plan").HEADER), true)
+  eq(got.state, { pending = { child.lua_get("_G.s.id") }, prompting = {} })
+  eq(got.annotated.state, "done")
+  eq(got.annotated.result.exit_code, 0)
+  eq(vim.json.decode(got.annotated.result.stdout), decision("deny", HEADER .. "\n\n## plan.md:4 ( )\nwhich parser?\n"))
+  eq(got.clean, { state = "done", result = { exit_code = 0 } })
+  eq(got.discarded, { state = "done", result = { exit_code = 0 } })
+  eq(got.tab_closed, { state = "done", result = { exit_code = 0 } })
+  eq(got.tabs, 1)
+end
+
+T["hook"]["plan.approve = 'allow': a clean q allows; Q still gives no decision"] = function()
+  start({ plan = { approve = "allow" } })
+  local got = child.lua(
+    [[
+    local payload = ...
+    local id = _G.hook(payload)
+    _G.review():submit()
+    local clean = _G.poll_of(id)
+    id = _G.hook(payload)
+    _G.review():discard()
+    return { clean, _G.poll_of(id) }
+  ]],
+    { PAYLOAD }
+  )
+  eq(got[1].state, "done")
+  eq(vim.json.decode(got[1].result.stdout), decision("allow", "The user approved the plan in duet."))
+  eq(got[2], { state = "done", result = { exit_code = 0 } })
+end
+
+T["hook"]["the plan from planFilePath"] = function()
+  start()
+  local got = child.lua([[
+    local id = _G.hook({ tool_input = { planFilePath = "plan.md" } })
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    _G.review():submit()
+    return { lines, _G.poll_of(id) }
+  ]])
+  eq(got, { { "# Plan from a file", "1. step" }, { state = "done", result = { exit_code = 0 } } })
+end
+
+T["hook"]["no decision at once: no plan, an unknown session, a session that waits for a review"] = function()
+  start()
+  local got = child.lua(
+    [[
+    local payload = ...
+    local out = {}
+    out.no_plan = _G.poll_of(_G.hook({ tool_input = {} }))
+    out.unknown = _G.poll_of(_G.hook(payload, "nope"))
+    out.tabs = #vim.api.nvim_list_tabpages()
+    local id = _G.hook(payload)
+    -- The agent asks again while it waits (a second ExitPlanMode in parallel).
+    out.busy = _G.poll_of(require("duet.broker").submit(_G.s.id, "hook:plan_review", payload))
+    out.busy_notes = vim.tbl_map(function(n) return n.msg end, _G.notes)
+    out.busy_tabs = #vim.api.nvim_list_tabpages()
+    _G.review():submit()
+    out.first = _G.poll_of(id)
+    return out
+  ]],
+    { PAYLOAD }
+  )
+  local none = { state = "done", result = { exit_code = 0 } }
+  eq({ got.no_plan, got.unknown, got.tabs }, { none, none, 1 })
+  eq(got.busy, none)
+  eq(got.busy_tabs, 2)
+  local warned = vim.tbl_filter(function(msg)
+    return msg:find("plan: a review is already open for this session", 1, true) ~= nil
+  end, got.busy_notes)
+  eq(#warned, 1)
+  eq(got.first, none)
+end
+
+T["hook"]["past plan.timeout the review stays open and q sends the annotations as a prompt"] = function()
+  start({ plan = { timeout = 1 } })
+  local got = child.lua(
+    [[
+    local payload = ...
+    local id = _G.hook(payload)
+    local poll = _G.poll_of(id)
+    assert(_G.wait(function()
+      return #require("duet.review.waiting").state().prompting == 1
+    end))
+    return { poll, #vim.api.nvim_list_tabpages() }
+  ]],
+    { PAYLOAD }
+  )
+  eq(got, { { state = "cancelled", result = "timeout" }, 2 })
+end
+
+T["hook"]["is a built-in hook, not a tool"] = function()
+  start()
+  local names = child.lua_get("vim.tbl_map(function(t) return t.name end, require('duet.broker').list_tools())")
+  eq(vim.tbl_contains(names, "plan_review"), false)
+end
+
+return T

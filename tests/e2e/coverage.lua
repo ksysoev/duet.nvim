@@ -132,6 +132,16 @@ return {
     ["review.key_guard_ms"] = {
       case = "tests/e2e/test_request_review.lua: key_guard_ms: keys typed right after the review took the focus from the terminal are ignored",
     },
+    plan = { reason = "a table of the plan.* options, each listed here" },
+    ["plan.enabled"] = {
+      case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",
+    },
+    ["plan.approve"] = {
+      case = "tests/e2e/test_plan.lua: plan hook: plan.approve = 'allow' makes a clean q allow",
+    },
+    ["plan.timeout"] = {
+      case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",
+    },
   },
 
   -- require("duet.config").defaults.terminal.keys

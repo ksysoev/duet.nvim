@@ -109,6 +109,7 @@ Defaults: >lua
         header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
         key_guard_ms = 1000,
       },
+      plan = { enabled = true, approve = "prompt", timeout = 3600 },
     }
 <
 Tables merge deeply with the defaults. Lists (such as a command line) replace
@@ -510,6 +511,34 @@ review ~
         end or change the review. `0`: no such guard. A review opened
         from Normal mode has none. Read each time an agent's review opens.
 
+                                                            *duet-config-plan*
+plan ~
+    `table`
+    Plan review (|duet-plan|): the agent's plan opens as a document review
+    before it leaves plan mode.
+                                                    *duet-config-plan-enabled*
+    enabled ~
+        `boolean` (default: `true`)
+        Give the agent duet's plan hook (an agent with the `plan_hook`
+        capability: Claude Code). `false`: none, and Claude Code asks for
+        the plan's approval as without duet. Read when a session starts:
+        sessions already running keep theirs (|:Duet-restart|).
+                                                    *duet-config-plan-approve*
+    approve ~
+        `string` (default: `"prompt"`)
+        What `q` without annotations answers: `"prompt"` gives no decision,
+        so the agent asks you to approve the plan itself; `"allow"`
+        approves it, and the agent leaves plan mode at once. Read when a
+        plan opens.
+                                                    *duet-config-plan-timeout*
+    timeout ~
+        `integer` (default: `3600`)
+        How long the agent waits for the plan review, in seconds (Claude
+        Code's hook `timeout`; its own default is 600), up to 2147483.
+        Past it the agent goes on without a decision, and the review stays
+        open: `q` then sends the annotations as a prompt. Read when a
+        session starts: sessions already running keep theirs.
+
 ==============================================================================
 4. COMMANDS                                               *duet-commands* *:Duet*
 
@@ -710,7 +739,12 @@ Run `:checkhealth duet` to check:
 - for the default agent and every agent under |duet-config-agents|: that
   its command can be found (on your PATH, or at the path you set) and
   which file it resolves to, its version (for Claude Code, from
-  `claude --version`), and which duet features it does not support.
+  `claude --version`), and which duet features it does not support. For
+  Claude Code, while |duet-config-plan-enabled|, a warning for each other
+  `ExitPlanMode` hook in its settings (`$CLAUDE_CONFIG_DIR/settings.json`,
+  default `~/.claude/settings.json`, and the current directory's
+  `.claude/settings.json` and `.claude/settings.local.json`; read only),
+  and for the revdiff-planning plugin enabled there (|duet-plan|).
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -1108,6 +1142,12 @@ capabilities allow it:
   Code, it is written to the session's `mcp.json` and passed with
   `--mcp-config`; `/mcp` in Claude Code then lists `duet`.
 - `tool_timeout_ms`: |duet-config-tool_timeout_ms|.
+- `hooks.plan_review` (`plan_hook`): the plan hook of |duet-plan|, while
+  |duet-config-plan-enabled|: the hook bridge's command
+  (|duet.launch.hook_command()| of `plan_review`) and
+  |duet-config-plan-timeout|. For Claude Code, it is written to the
+  session's `settings.json` as a PreToolUse hook of `ExitPlanMode` and
+  passed with `--settings`.
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
 See what a session got with |:Duet-info|.
@@ -2131,6 +2171,8 @@ require("duet.broker").register_hook({spec})
           end,
         })
 <
+    The built-in hook is `plan_review` (|duet-plan|).
+
                                                *duet.broker.unregister_hook()*
 require("duet.broker").unregister_hook({name})
     Remove a hook. Its pending requests are left to run.
@@ -2518,6 +2560,40 @@ these differences:
 The annotations are saved by the title and a hash of the text: a review of
 the same title and text shows the ones left there, and one of a changed
 text starts without any.
+
+Plan review ~
+                                                                   *duet-plan*
+When the agent finishes a plan in plan mode, the plan opens as a document
+review (above) titled `plan.md`, and the agent waits for it. This needs an
+agent with the `plan_hook` capability (Claude Code) and
+|duet-config-plan-enabled|. For Claude Code, duet's hook is a PreToolUse
+hook of `ExitPlanMode` (the tool Claude calls to leave plan mode), given in
+the session's `settings.json` (|duet-launch|); it runs the hook bridge
+(|duet-hook-bridge|) with the hook `plan_review`, which opens the plan
+from the hook's input (`tool_input.plan`, else the file at
+`tool_input.planFilePath`). The review's header says what `q` does. Then:
+- `q` with annotations denies the tool call with them as the reason:
+  |duet-config-review-header|, a blank line and the annotations
+  (`## plan.md:N ( )`). Claude stays in plan mode and revises the plan;
+  the next plan opens again.
+- `q` without annotations gives no decision: Claude asks you to approve the
+  plan as it does without duet. With |duet-config-plan-approve| `"allow"`,
+  it approves the plan instead.
+- `Q`, or closing the tab, gives no decision, even with `"allow"`.
+- Past |duet-config-plan-timeout| Claude goes on without a decision; the
+  review stays open and `q` sends the annotations as a prompt, as
+  |:Duet-review| does.
+The agent of a session waits for one review at a time: a plan that comes
+while it waits for another review (|duet-tools-request_review|,
+|duet-tools-review_document|) gives no decision, with a message. Whatever
+else goes wrong (no plan in the input, the editor gone) gives no decision
+too, so Claude goes on as without duet.
+
+Claude Code runs every matching hook of every settings file, in parallel,
+and a deny from any of them wins. Another `ExitPlanMode` hook of yours, or
+the revdiff-planning plugin, runs next to duet's: both review the plan.
+|duet-health| warns about them; disable one, or set
+|duet-config-plan-enabled| to `false`.
 
 Status line ~
                                                       *duet-review-statusline*

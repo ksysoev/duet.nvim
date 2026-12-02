@@ -177,6 +177,56 @@ T["agents"]["runs the whole cmd for the version, without args"] = function()
   eq(has(checkhealth(), "OK claude version: 9.9.9 (Claude Code)"), true)
 end
 
+---Write `settings` as JSON to `path` in the child (its directory made).
+---@param path string
+---@param settings table
+local function write_settings(path, settings)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  vim.fn.writefile({ vim.json.encode(settings) }, path)
+end
+
+local PLAN_HOOK = {
+  hooks = {
+    PreToolUse = { { matcher = "ExitPlanMode", hooks = { { type = "command", command = "plan-check" } } } },
+  },
+}
+
+T["agents"]["warns about another ExitPlanMode hook in Claude Code's settings, and reads them only"] = function()
+  local home = assert(child.home, "the child has no home")
+  local config_dir = home .. "/claude-config"
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { config_dir })
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+  eq(has(checkhealth(), "OK plan review: no other ExitPlanMode hook found"), true)
+
+  write_settings(config_dir .. "/settings.json", PLAN_HOOK)
+  local project = child.lua_get("vim.fn.getcwd()")
+  local dir = h.tmp_dir()
+  child.lua("vim.cmd.cd(...)", { dir })
+  write_settings(dir .. "/.claude/settings.local.json", { enabledPlugins = { ["revdiff-planning@umputun"] = true } })
+  local before = vim.fn.readfile(config_dir .. "/settings.json")
+  local report = checkhealth()
+  eq(
+    has(
+      report,
+      ('WARNING %s/settings.json: PreToolUse hook "ExitPlanMode": plan-check runs with duet\'s plan review'):format(
+        config_dir
+      )
+    ),
+    true
+  )
+  eq(has(report, "settings.local.json: plugin revdiff-planning@umputun runs with duet's plan review"), true)
+  eq(has(report, "set `plan.enabled = false`"), true)
+  eq(has(report, "no other ExitPlanMode hook found"), false)
+  eq(vim.fn.readfile(config_dir .. "/settings.json"), before)
+  child.lua("vim.cmd.cd(...)", { project })
+
+  -- With plan review off, nothing to warn about.
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } }, plan = { enabled = false } })
+  report = checkhealth()
+  eq(has(report, "plan-check"), false)
+  eq(has(report, "plan review:"), false)
+end
+
 T["agents"]["reports an unknown default agent as an error"] = function()
   setup_child({ agent = "nope" })
   eq(has(checkhealth(), "ERROR agents: unknown agent 'nope' (available: claude)"), true)
