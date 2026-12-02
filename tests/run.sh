@@ -1,39 +1,37 @@
 #!/bin/sh
-# Run one mini.test suite headless: `sh tests/run.sh <glob> [<exclude>]`, with <glob> relative
-# to tests/ and <exclude> a directory under tests/ whose files are left out, e.g.
-#   sh tests/run.sh '**/test_*.lua' e2e    -- unit and integration tests
-#   sh tests/run.sh 'e2e/**/test_*.lua'    -- acceptance tests
-# Called by `mise run test` and `mise run test:e2e`.
+# Run a mini.test suite headless: `sh tests/run.sh <suite> [<file>...]`, with <suite> one of
+#   unit  -- unit and integration tests: tests/**/test_*.lua but tests/e2e/
+#   e2e   -- acceptance tests: tests/e2e/**/test_*.lua
+# and the files, if given, paths from the repo root (e.g. tests/test_send.lua): only those run,
+# and each must be a test file of the suite. Called by `mise run test` and `mise run test:e2e`,
+# which pass their arguments on (`mise run test tests/test_send.lua`).
+#
+# Environment (see tests/runner.lua):
+#   DUET_TEST_SHARD=<k>/<n>  run only shard k of n, the files split by time (tests/times.lua)
+#   DUET_TEST_TIMES=1        after the run, print each file's time and case count
+#   DUET_TEST_TIMES=<x>.lua  print them and write them to <x>.lua (tests/times.lua refreshes it)
 #
 # The runner gets its own XDG dirs, so in-process tests leave the real stdpath()s alone
 # (child Neovims are isolated by tests/helpers.lua).
 set -u
+if [ $# -lt 1 ]; then
+  echo "usage: sh tests/run.sh unit|e2e [<file>...]" >&2
+  exit 2
+fi
+suite=$1
+shift
+# The files go through the env, one per line, so they need no Lua quoting.
+files=$(printf '%s\n' "$@")
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir -m 700 "$dir/run"
-# The files to run, read from the env so they need no Lua quoting. A glob that matches
-# nothing is an error, not a suite that passes with no cases. An error here quits: left
-# alone, it would leave the headless Neovim waiting.
-run="lua local ok, files = pcall(function()
-  local glob, exclude = vim.env.DUET_TEST_GLOB, vim.env.DUET_TEST_EXCLUDE
-  local found = vim.tbl_filter(function(file)
-    return not exclude or not vim.startswith(file, 'tests/' .. exclude .. '/')
-  end, vim.fn.globpath('tests', glob, true, true))
-  assert(#found > 0, 'no test files match tests/' .. glob)
-  return found
-end)
-if not ok then
-  vim.api.nvim_echo({ { 'tests/run.sh: ' .. tostring(files) .. '\n' } }, true, { err = true })
-  vim.cmd('cquit 2')
-end
-MiniTest.run({ collect = { find_files = function() return files end } })"
 code=0
-DUET_TEST_GLOB="$1" DUET_TEST_EXCLUDE="${2:-}" \
+DUET_TEST_SUITE="$suite" DUET_TEST_FILES="$files" \
   XDG_CONFIG_HOME="$dir/config" XDG_DATA_HOME="$dir/data" XDG_STATE_HOME="$dir/state" \
   XDG_CACHE_HOME="$dir/cache" XDG_RUNTIME_DIR="$dir/run" \
   ${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua \
-  -c "$run" ||
+  -c "lua dofile('tests/runner.lua').main()" ||
   code=$?
 exit $code

@@ -219,7 +219,7 @@ end
 
 -- The session's root is always the git root that contains the working directory
 -- (terminal.root()), so the resolver's fallback from the project root to the containing git
--- root can't be reached through :Duet; tests/test_links.lua covers it (resolve()).
+-- root can't be reached through :Duet; tests/test_links_parse.lua covers it (resolve()).
 resolve["relative to the session's git root, from a subdirectory, opens"] = function()
   local child = resolve_child
   local repo = e.git_repo(child, "repo")
