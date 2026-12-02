@@ -9,7 +9,8 @@ local e = dofile("tests/e2e/helpers.lua")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
+local HEADER =
+  "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 
 local WARNING = "[duet] review: work.lua has a swap file (another Neovim, or a crashed session); showing a read-only copy. "
   .. ":edit it to recover or delete the swap file"

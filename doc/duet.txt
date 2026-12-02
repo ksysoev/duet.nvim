@@ -106,7 +106,7 @@ Defaults: >lua
       review = {
         worktree_buffer = true,
         annotation_sign = "»",
-        header = "Please address these review comments. Line refs: (+) new file, (-) old file.",
+        header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
         key_guard_ms = 1000,
       },
     }
@@ -492,10 +492,13 @@ review ~
                                                    *duet-config-review-header*
     header ~
         `string` (default: `"Please address these review comments. Line`
-        `refs: (+) new file, (-) old file."`)
-        The first lines of the prompt |:Duet-review| sends: then a blank
-        line and the annotations in revdiff's format. `""`: the annotations
-        only. Read each time a review is submitted.
+        `refs: (+) new file, (-) old file, ( ) unchanged or document line."`)
+        The first lines of the prompt |:Duet-review| and |:Duet-annotate|
+        send: then a blank line and the annotations in revdiff's format.
+        The default names each line marker: `(+)` and `(-)` of a diff, and
+        `( )`, which marks an unchanged line of a diff and every line of a
+        document (|duet-review-document|). `""`: the annotations only. Read
+        each time a review is submitted.
                                              *duet-config-review-key_guard_ms*
     key_guard_ms ~
         `integer` (default: `1000`)

@@ -62,7 +62,7 @@ M.defaults = {
   review = {
     worktree_buffer = true,
     annotation_sign = "»",
-    header = "Please address these review comments. Line refs: (+) new file, (-) old file.",
+    header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
     key_guard_ms = 1000,
   },
 }

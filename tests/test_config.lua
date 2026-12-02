@@ -5,7 +5,8 @@ local eq = MiniTest.expect.equality
 local capture
 
 -- The default of review.header, as config.defaults has it.
-local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
+local HEADER =
+  "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 
 local T = MiniTest.new_set({
   hooks = {
@@ -25,6 +26,16 @@ end
 
 T["get() before setup() returns the defaults"] = function()
   eq(config().get(), config().defaults)
+end
+
+T["the default review.header names every line marker"] = MiniTest.new_set({
+  parametrize = { { "(+)" }, { "(-)" }, { "( )" } },
+})
+
+-- A document review has only ( ) lines, so the header must not describe the diff's alone (#295).
+T["the default review.header names every line marker"]["names"] = function(marker)
+  local header = config().defaults.review.header
+  eq(header:find(marker, 1, true) ~= nil, true)
 end
 
 T["merge"] = MiniTest.new_set()

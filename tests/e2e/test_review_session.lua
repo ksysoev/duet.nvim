@@ -8,7 +8,8 @@ local e = dofile("tests/e2e/helpers.lua")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
+local HEADER =
+  "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 
 -- The project, on main: commit 1 has mod.lua (a b c d e g) and work.lua (x y z); commit 2
 -- (HEAD) changes b to B and adds f in mod.lua and adds add.txt. The worktree is clean.
