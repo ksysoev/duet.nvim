@@ -5,6 +5,9 @@ local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
+-- load_file() runs in a child: a swap file and its prompt are per process.
+local child = h.new_child()
+
 -- Buffers a case made, wiped after it.
 local made = {}
 
@@ -197,6 +200,280 @@ T["scratch()"]["names it and sets its lines before the filetype, so FileType see
   made[#made + 1] = buf
   vim.api.nvim_del_augroup_by_id(group)
   eq(seen, { "duet://test/o", { "l" }, false })
+end
+
+T["load_file()"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.fn.chdir(child.home)
+      child.lua([[
+        vim.fn.writefile({ "one", "two" }, "a.lua")
+        _G.path = vim.fn.getcwd() .. "/a.lua"
+        -- Leave a swap file for a.lua, as another Neovim would; it gives its bytes, and the
+        -- swap dir's files are in _G.swaps().
+        _G.leave_swap = function()
+          vim.o.directory = vim.fn.getcwd() .. "/swap//"
+          vim.fn.mkdir(vim.o.directory, "p")
+          vim.o.swapfile = true
+          vim.o.updatecount = 200
+          vim.cmd.edit("a.lua")
+          vim.cmd.preserve()
+          local swap = vim.fn.swapname("%")
+          local copy = vim.fn.readblob(swap)
+          vim.cmd("bwipeout!")
+          vim.fn.writefile(copy, swap)
+          _G.swap = swap
+          return copy
+        end
+        _G.swaps = function()
+          local got = {}
+          for _, name in ipairs(vim.fn.readdir(vim.o.directory)) do
+            got[name] = vim.fn.readblob(vim.o.directory .. name)
+          end
+          return got
+        end
+        -- The user's own answer to the prompt, counted in _G.prompts.
+        _G.prompts = 0
+        _G.answer = function(choice)
+          vim.api.nvim_create_autocmd("SwapExists", {
+            callback = function()
+              _G.prompts = _G.prompts + 1
+              vim.v.swapchoice = choice
+            end,
+          })
+        end
+        _G.load = function()
+          return { require("duet.buf").load_file(_G.path) }
+        end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+T["load_file()"]["loads a file, its lines read, in no window"] = function()
+  local got = child.lua([[
+    local buf = _G.load()[1]
+    return {
+      loaded = vim.api.nvim_buf_is_loaded(buf),
+      lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      current = vim.api.nvim_get_current_buf() == buf,
+    }
+  ]])
+  eq(got, { loaded = true, lines = { "one", "two" }, current = false })
+end
+
+T["load_file()"]["gives a loaded buffer as it is"] = function()
+  local got = child.lua([[
+    vim.cmd.edit(_G.path)
+    local buf = vim.api.nvim_get_current_buf()
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "changed" })
+    local again = _G.load()[1]
+    return { again == buf, vim.api.nvim_buf_get_lines(buf, 0, -1, false), vim.bo[buf].modified }
+  ]])
+  eq(got, { true, { "changed" }, true })
+end
+
+T["load_file()"]["a swap file: no buffer, no prompt, no message and no new swap file"] = function()
+  local copy = child.lua("return _G.leave_swap()")
+  child.cmd("messages clear")
+  local bufs = child.lua("return #vim.api.nvim_list_bufs()")
+  local got = child.lua([[
+    local res = _G.load()
+    return { res[1], vim.uv.fs_realpath(res[2]) == vim.uv.fs_realpath(_G.swap), res[3] }
+  ]])
+  eq(got, { vim.NIL, true, "swap" })
+  eq(child.lua("return vim.fn.bufexists(_G.path)"), 0)
+  -- No other buffer in its place (an `:edit` answered Quit would leave a "[No Name]").
+  eq(child.lua("return #vim.api.nvim_list_bufs()"), bufs)
+  eq(child.lua("return vim.tbl_values(_G.swaps())"), { copy })
+  eq(child.lua("return vim.fn.execute('messages')"), "")
+  eq(child.lua("return vim.fn.mode()"), "n")
+end
+
+T["load_file()"]["a swap file of a buffer there unloaded: the buffer stays, unloaded"] = function()
+  child.lua("_G.leave_swap()")
+  local got = child.lua([[
+    local buf = vim.fn.bufadd(_G.path)
+    local res = _G.load()
+    return { res[1], res[3], vim.api.nvim_buf_is_valid(buf), vim.api.nvim_buf_is_loaded(buf) }
+  ]])
+  eq(got, { vim.NIL, "swap", true, false })
+end
+
+T["load_file()"]["the user's :edit afterwards still gets the swap file's prompt"] = function()
+  child.lua("_G.leave_swap()")
+  child.lua([[_G.answer("q")]])
+  child.lua("_G.load()")
+  -- The load itself asks nothing, not even the user's SwapExists handler.
+  eq(child.lua("return _G.prompts"), 0)
+  child.lua("pcall(vim.cmd.edit, _G.path)")
+  eq(child.lua("return _G.prompts"), 1)
+end
+
+T["load_file()"]["keeps the current directory with 'autochdir'"] = function()
+  local got = child.lua([[
+    vim.fn.mkdir("sub", "p")
+    vim.fn.writefile({ "b" }, "sub/b.lua")
+    vim.o.autochdir = true
+    local cwd = vim.fn.getcwd()
+    local buf = require("duet.buf").load_file(cwd .. "/sub/b.lua")
+    return { buf and vim.api.nvim_buf_is_loaded(buf), vim.fn.getcwd() == cwd }
+  ]])
+  eq(got, { true, true })
+end
+
+T["load_file()"]["an autocommand that fails does not fail a load that read the file"] = function()
+  local got = child.lua([[
+    vim.api.nvim_create_autocmd("BufReadPre", {
+      pattern = "*/a.lua",
+      callback = function()
+        error("cannot read")
+      end,
+    })
+    local res = _G.load()
+    local buf = res[1]
+    return { type(buf), res[2], vim.api.nvim_buf_is_loaded(buf), vim.api.nvim_buf_line_count(buf) > 0 }
+  ]])
+  eq(got, { "number", vim.NIL, true, true })
+end
+
+-- swap_file() finds the name Neovim's own :edit gives the swap file, for each kind of
+-- 'directory' entry: a swap file is made by an :edit, then found again with the buffer gone.
+T["swap_file()"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.fn.chdir(child.home)
+      child.lua([[
+        vim.fn.mkdir("d/sub", "p")
+        vim.fn.mkdir("real", "p")
+        vim.fn.mkdir("swaps", "p")
+        vim.fn.writefile({ "a" }, "d/sub/f.txt")
+        vim.fn.writefile({ "b" }, "real/g.txt")
+        vim.uv.fs_symlink(vim.fn.getcwd() .. "/real/g.txt", "d/link.txt")
+        vim.o.swapfile = true
+        vim.o.updatecount = 200
+        -- The swap file Neovim makes for `rel` with 'directory' `dir`, left as another
+        -- Neovim's; then what swap_file() finds, both as real paths.
+        _G.check = function(dir, rel)
+          vim.o.directory = dir
+          local path = vim.fn.getcwd() .. "/" .. rel
+          vim.cmd("silent edit " .. vim.fn.fnameescape(path))
+          local swap = vim.fn.swapname("%")
+          vim.cmd.preserve()
+          local copy = vim.fn.readblob(swap)
+          vim.cmd("bwipeout!")
+          vim.fn.writefile(copy, swap)
+          local found = require("duet.buf").swap_file(path)
+          return { vim.uv.fs_realpath(swap), found and vim.uv.fs_realpath(found) }
+        end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+
+local DIRS = {
+  { "a directory with //: the full path", "%s/swaps//" },
+  { "a directory: the file's name", "%s/swaps" },
+  { "the file's own directory (.): a dot first", "." },
+  { "relative to the file's directory (./)", "./" },
+  { "the first of two that exist", "%s/swaps//,%s/d" },
+  { "past one that does not exist", "%s/none//,%s/swaps//" },
+}
+for _, case in ipairs(DIRS) do
+  for _, rel in ipairs({ "d/sub/f.txt", "d/link.txt" }) do
+    T["swap_file()"][("%s, %s"):format(case[1], rel)] = function()
+      local home = child.lua("return vim.fn.getcwd()")
+      local dir = case[2]:gsub("%%s", home)
+      local got = child.lua("return _G.check(...)", { dir, rel })
+      eq(got[2], got[1])
+    end
+  end
+end
+
+T["swap_file()"]["none: no swap file, 'noswapfile', or another file's swap file of that name"] = function()
+  local got = child.lua([[
+    local B = require("duet.buf")
+    local path = vim.fn.getcwd() .. "/d/sub/f.txt"
+    vim.o.directory = vim.fn.getcwd() .. "/swaps"
+    local none = B.swap_file(path)
+    -- Another f.txt's swap file in the same directory, with the same name.
+    vim.fn.mkdir("other", "p")
+    vim.fn.writefile({ "o" }, "other/f.txt")
+    vim.cmd("silent edit other/f.txt")
+    vim.cmd.preserve()
+    local swap = vim.fn.swapname("%")
+    local copy = vim.fn.readblob(swap)
+    vim.cmd("bwipeout!")
+    vim.fn.writefile(copy, swap)
+    local others = B.swap_file(path)
+    -- The current buffer's own 'noswapfile' (a scratch or terminal buffer) is not the one
+    -- a file loaded now gets.
+    vim.bo.swapfile = false
+    local found = B.swap_file(vim.fn.getcwd() .. "/other/f.txt") ~= nil
+    local own = B.swap_file(vim.fn.getcwd() .. "/other/f.txt") ~= nil
+    -- 'shortmess' "A": Neovim asks nothing, and loads the file.
+    vim.go.shortmess = vim.go.shortmess .. "A"
+    local short = B.swap_file(vim.fn.getcwd() .. "/other/f.txt")
+    vim.go.shortmess = vim.go.shortmess:gsub("A", "")
+    vim.o.swapfile = false
+    local off = B.swap_file(vim.fn.getcwd() .. "/other/f.txt")
+    return {
+      none = none or false,
+      others = others or false,
+      own = own,
+      found = found,
+      short = short or false,
+      off = off or false,
+    }
+  ]])
+  eq(got, { none = false, others = false, own = true, found = true, short = false, off = false })
+end
+
+-- A swap file of a Neovim that was killed: with changes in it Neovim asks (the crash the
+-- issue is about); without, it deletes it silently on load, and so does duet's load.
+T["swap_file()"]["a killed Neovim's swap file: found with changes, else loaded and deleted"] = function()
+  local got = child.lua([[
+    vim.o.directory = vim.fn.getcwd() .. "/swaps//"
+    local function killed(rel, change)
+      local path = vim.fn.getcwd() .. "/" .. rel
+      local cmd = "set directory=" .. vim.o.directory .. " updatecount=200 | edit " .. path
+      if change then
+        cmd = cmd .. " | call setline(1, 'changed')"
+      end
+      cmd = cmd .. " | preserve | call writefile([], '" .. path .. ".ready')"
+      local job = vim.fn.jobstart({ vim.v.progpath, "--clean", "--headless", "-c", cmd })
+      _G.wait(function()
+        return vim.uv.fs_stat(path .. ".ready") ~= nil
+      end)
+      vim.uv.kill(vim.fn.jobpid(job), "sigkill")
+      vim.fn.jobwait({ job })
+      return path
+    end
+    local dirty = killed("d/sub/f.txt", true)
+    local clean = killed("real/g.txt", false)
+    local B = require("duet.buf")
+    local found_dirty = B.swap_file(dirty) ~= nil
+    local found = B.swap_file(clean)
+    -- What Neovim keeps in the swap file, shown when the case fails.
+    local info = found and vim.inspect({ vim.fn.swapinfo(found), vim.uv.os_gethostname() })
+    local buf = B.load_file(clean)
+    if buf then
+      vim.api.nvim_buf_delete(buf, {})
+    end
+    return {
+      dirty = found_dirty,
+      clean = info or false,
+      loaded = buf ~= nil,
+      left = #vim.tbl_filter(function(name)
+        return name:find("g.txt", 1, true) ~= nil
+      end, vim.fn.readdir("swaps")),
+    }
+  ]])
+  eq(got, { dirty = true, clean = false, loaded = true, left = 0 })
 end
 
 return T

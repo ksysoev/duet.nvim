@@ -314,6 +314,7 @@ end
 
 ---@class duet.review.View
 ---@field tab integer
+---@field private copies? table<string, true> files shown as a read-only copy, warned of
 ---@field source duet.review.SourceLike
 ---@field spec? duet.review.Spec
 ---@field renderer duet.Renderer
@@ -707,6 +708,38 @@ function View:header_window()
   return self.header and self.header:window() or nil
 end
 
+---Load the file's own buffer for the new side of `file`, at `path`, silently (see
+---duet.buf.load_file()). When it can't be (a swap file: another Neovim edits it, or a session
+---crashed; or another error), warn that a read-only copy is shown instead: once per view
+---and file, while it can't.
+---@private
+---@param file duet.review.File
+---@param path string
+---@return boolean loaded
+function View:load_real(file, path)
+  self.copies = self.copies or {}
+  local buf, err, kind = require("duet.buf").load_file(path)
+  if buf then
+    self.copies[file.path] = nil
+    return true
+  end
+  if self.copies[file.path] then
+    return false
+  end
+  self.copies[file.path] = true
+  local util = require("duet.util")
+  local msg
+  if kind == "swap" then
+    msg = ("review: %s has a swap file (another Neovim, or a crashed session); showing a read-only copy. "):format(
+      file.path
+    ) .. ":edit it to recover or delete the swap file"
+  else
+    msg = util.error_line(("review: cannot load %s"):format(file.path), err) .. "; showing a read-only copy"
+  end
+  util.notify(msg, vim.log.levels.WARN)
+  return false
+end
+
 ---Show the file at `index` in the renderer, once its contents are read. A file asked for
 ---later wins over one still being read: then `done` is not called.
 ---@param index integer
@@ -748,6 +781,13 @@ function View:open_file(index, done)
       end
       left = left - 1
       if left > 0 then
+        return
+      end
+      if real and not self:load_real(file, real) then
+        -- A read-only copy of the file instead, read as a review of the worktree without
+        -- its buffer would.
+        real, left = nil, 1
+        source:new_lines(file, got("new"))
         return
       end
       local old_label, new_label = source:labels()

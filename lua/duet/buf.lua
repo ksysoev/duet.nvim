@@ -1,6 +1,7 @@
 ---@brief Buffers duet makes for itself (`duet://…`) and the text it puts in them: a unique
 --- buffer name, a scratch buffer, the lines of a read-only buffer, text split into lines and
---- word wrap. Pure functions where it can; it loads no other duet module.
+--- word wrap; a file's own buffer loaded without the swap file's prompt. Pure functions where it
+--- can; it loads no other duet module.
 
 local M = {}
 
@@ -97,6 +98,130 @@ function M.scratch(opts)
     error(err, 0)
   end
   return buf
+end
+
+---The 'directory' entry `entry` as a directory, and the names Neovim gives the first swap
+---file (".swp") of the file in it: `real` is the file's real path, `given` its path as given
+---(Neovim 0.12 names a file in a "//" directory by its real path, 0.11 by the path given).
+---@param entry string
+---@param real string
+---@param given string
+---@return string dir
+---@return string[] names
+local function swap_names(entry, real, given)
+  local tail, parent = vim.fs.basename(real), vim.fs.dirname(real)
+  if entry == "." then
+    return parent, { vim.fs.joinpath(parent, "." .. tail .. ".swp") }
+  end
+  -- Ending in two separators: the file's full path, each separator a "%".
+  local full = entry:match("//$") or entry:match("\\\\$")
+  local dir = entry
+  if dir:match("^%./") then
+    dir = vim.fs.joinpath(parent, dir:sub(3))
+  end
+  dir = vim.fs.normalize(dir)
+  if vim.fn.isabsolutepath(dir) == 0 then
+    dir = vim.fs.joinpath(vim.fn.getcwd(), dir)
+  end
+  if not full then
+    return dir, { vim.fs.joinpath(dir, tail .. ".swp") }
+  end
+  local names = {}
+  for _, file in ipairs({ real, given }) do
+    local name = vim.fs.joinpath(dir, (file:gsub("[/\\]", "%%")) .. ".swp")
+    if not vim.tbl_contains(names, name) then
+      names[#names + 1] = name
+    end
+  end
+  return dir, names
+end
+
+---Whether Neovim would ask about the swap file `name` of the file `file`, rather than use
+---another name (it is another file's) or delete it silently (no changes in it and its
+---Neovim gone, on this host).
+---@param name string
+---@param file string
+---@return boolean
+local function asks(name, file)
+  local info = vim.fn.swapinfo(name)
+  if type(info) ~= "table" or info.error then
+    return true
+  end
+  local mine, theirs = vim.uv.fs_stat(file), info.fname and vim.uv.fs_stat(vim.fs.normalize(info.fname))
+  if mine and theirs and (mine.dev ~= theirs.dev or mine.ino ~= theirs.ino) then
+    return false
+  end
+  -- Neovim keeps the host name in 39 bytes, and compares it ignoring case.
+  local host = (vim.uv.os_gethostname() or ""):sub(1, 39):lower()
+  if info.dirty ~= 0 or (info.host or ""):sub(1, 39):lower() ~= host then
+    return true
+  end
+  -- swapinfo() gives pid 0 when its process no longer runs.
+  local pid = tonumber(info.pid) or 0
+  if pid <= 0 then
+    return false
+  end
+  local ok, err = vim.uv.kill(pid, 0)
+  return ok == 0 or (type(err) == "string" and err:find("EPERM", 1, true) ~= nil)
+end
+
+---The swap file of the file at `path` that loading it would ask about, if any: what makes
+---Neovim's ATTENTION prompt come up (another Neovim edits the file, or a session that
+---crashed left it with changes). Neovim makes the swap file in the first 'directory' entry
+---that exists and asks about its first name there ("<file>.swp"). None when it would not
+---ask: no swap file is made ('noswapfile', `nvim -n`), or 'shortmess' has "A".
+---@param path string absolute
+---@return string|nil swap
+function M.swap_file(path)
+  -- The global values, which a buffer loaded now gets.
+  if not vim.go.swapfile or vim.go.updatecount == 0 or vim.go.shortmess:find("A", 1, true) then
+    return nil
+  end
+  local real = vim.uv.fs_realpath(path) or path
+  for _, entry in ipairs(vim.split(vim.go.directory, ",", { plain = true, trimempty = true })) do
+    local dir, names = swap_names(vim.trim(entry), real, path)
+    if vim.fn.isdirectory(dir) == 1 then
+      for _, name in ipairs(names) do
+        if vim.uv.fs_stat(name) and asks(name, real) then
+          return name
+        end
+      end
+      return nil
+    end
+  end
+  return nil
+end
+
+---The buffer of the file at `path`, loaded (`bufload()`), unless the file has a swap file
+---(see swap_file()): then it is not loaded, so neither the ATTENTION prompt nor a new swap
+---file comes from duet's load, and the user's own `:edit` asks as ever. A buffer duet added
+---for a load that fails is wiped again.
+---@param path string absolute
+---@return integer|nil buf
+---@return string|nil err the swap file's name, or the load's error
+---@return "swap"|"error"|nil kind
+function M.load_file(path)
+  local existed = vim.fn.bufexists(path) == 1
+  local buf = vim.fn.bufadd(path)
+  if vim.api.nvim_buf_is_loaded(buf) then
+    return buf
+  end
+  local swap = M.swap_file(vim.api.nvim_buf_get_name(buf))
+  local ok, err = true, nil
+  if not swap then
+    ok, err = pcall(vim.fn.bufload, buf)
+    -- Loaded, though an autocommand of the load may have failed: the file is there.
+    if vim.api.nvim_buf_is_loaded(buf) then
+      return buf
+    end
+  end
+  if not existed and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+  end
+  if swap then
+    return nil, swap, "swap"
+  end
+  return nil, ok and "not loaded" or tostring(err), "error"
 end
 
 ---The lines of `text`: a final newline ends the last line rather than adding an empty one,

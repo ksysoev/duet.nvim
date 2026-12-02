@@ -63,17 +63,15 @@ local function name(buf, label, path)
   require("duet.buf").set_unique_name(buf, ("duet://review/%s/%s"):format(label, path))
 end
 
----The buffer of the file at `path`, loaded.
+---The buffer of the file at `path`, loaded (without the swap file's prompt: see
+---duet.buf.load_file()). The view loads it first and shows a copy when it can't.
 ---@param path string
 ---@return integer|nil buf
 ---@return string|nil err
 local function real_buffer(path)
-  local buf = vim.fn.bufadd(path)
-  if not vim.api.nvim_buf_is_loaded(buf) then
-    local ok, err = pcall(vim.fn.bufload, buf)
-    if not ok then
-      return nil, require("duet.util").error_line(("review: cannot load %s"):format(path), err)
-    end
+  local buf, err = require("duet.buf").load_file(path)
+  if not buf then
+    return nil, require("duet.util").error_line(("review: cannot load %s"):format(path), err)
   end
   return buf
 end
