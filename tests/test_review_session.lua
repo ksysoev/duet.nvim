@@ -711,4 +711,72 @@ T["panel = false"]["no panel: the label and description in the header, a annotat
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
 end
 
+T["store"] = MiniTest.new_set()
+
+T["store"]["the session opens the store and gives it to the view"] = function()
+  child.lua([[
+    local ui = require("duet.review.ui")
+    local open = ui.open
+    ui.open = function(source, opts)
+      _G.given = opts.store
+      return open(source, opts)
+    end
+  ]])
+  child.lua("_G.open()")
+  eq(child.lua("return _G.given ~= nil and _G.given == _G.s.view.store"), true)
+  eq(child.lua("return #assert(_G.s.view:annotations())"), 1)
+end
+
+T["store"]["a store that cannot be read: the review opens without one, as before"] = function()
+  child.lua([[
+    require("duet.review.store").Store.new = function()
+      return nil, "store: cannot read x.json: malformed store"
+    end
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    _G.s = assert(_G.session.ReviewSession.new({
+      source = src,
+      spec = spec,
+      on_submit = function(text, annotations, info)
+        table.insert(_G.calls, { text = text, n = #annotations, final = info.final })
+        return true
+      end,
+    }))
+    assert(_G.wait(function()
+      return _G.s.view.shown ~= nil
+    end), "no file shown")
+  ]])
+  eq(child.lua("return { _G.s.view:annotations() }"), { vim.NIL, "store: cannot read x.json: malformed store" })
+  eq(child.lua("return _G.s.view:status().annotations"), 0)
+  -- The annotation keys say why, as a view that opened its store itself does.
+  child.lua("vim.api.nvim_set_current_win(_G.s.view.renderer:windows().new)")
+  child.type_keys("a")
+  eq(
+    child.lua_get("_G.notes[#_G.notes].msg"),
+    "[duet] review: annotations are unavailable: store: cannot read x.json: malformed store"
+  )
+  -- q hands over no annotations and closes.
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.calls"), { { text = "", n = 0, final = true } })
+  eq(child.lua("return _G.s.closed"), true)
+end
+
+T["store"]["no module but the view reads a view's store or annotator"] = function()
+  local offenders = {}
+  for _, path in ipairs(vim.fn.globpath("lua", "**/*.lua", false, true)) do
+    if not path:find("duet/review/ui%.lua$") then
+      for n, line in ipairs(vim.fn.readfile(path)) do
+        -- `view.store`, not `duet.review.store`.
+        if line:find("%f[%w_]view%.store") or line:find("%f[%w_]view%.annotator") then
+          offenders[#offenders + 1] = ("%s:%d"):format(path, n)
+        end
+      end
+    end
+  end
+  eq(offenders, {})
+end
+
 return T

@@ -133,7 +133,8 @@ lua/duet/
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
-  review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff
+  review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
+                           --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
@@ -328,13 +329,19 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, description?,
-panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens a view (`ui.open` with `keys` and `on_teardown`, the view's only hooks for owners) and maps `q`
+panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens the annotation store first
+(`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
+`on_teardown`, the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
+`:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
+`view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
+`view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
+since) and `view:root()`. It maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls
 `on_submit(text, annotations, { final, session })`, which gets the revdiff text and returns true or `nil, err` (then
-the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and
-`ui.redraw_store(store)` redraws every view of it. `:Duet review` and the agent's review
+the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and every
+view of it is drawn again (`ui.redraw_store(store)`). `:Duet review` and the agent's review
 (`tools/request_review.lua`) differ only in their `on_submit`: `:Duet review`'s is `M.send_review` (a prompt to the
 current project's agent); the agent's review switches (`session:set_on_submit()`), once the agent stops waiting or
 after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
