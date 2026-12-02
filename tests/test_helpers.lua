@@ -173,6 +173,50 @@ T["terminal text"]["joins lines and waits for a needle"] = function()
   eq(got, { "wrapped line here", true, true, false })
 end
 
+-- The command-line window -------------------------------------------------------
+
+T["leave_cmdwin()"] = MiniTest.new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })
+
+-- #273: a <C-c> typed while a vim.wait() runs in the child ends that wait (-2) and is taken by
+-- it, so the command-line window stays open: the tests waited in the child for it to close.
+-- leave_cmdwin() waits from here, so the window reads the key.
+T["leave_cmdwin()"]["closes the window, with no wait in the child to take the key"] = function()
+  local th = dofile("tests/terminal_helpers.lua")
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  child.lua([[
+    _G.waits = 0
+    local wait = vim.wait
+    vim.wait = function(...)
+      _G.waits = _G.waits + 1
+      return wait(...)
+    end
+  ]])
+  eq(th.leave_cmdwin(child), true)
+  eq(child.lua_get("_G.waits"), 0)
+end
+
+-- What the old way did when its wait ran before the key was read.
+T["leave_cmdwin()"]["a wait in the child as <C-c> comes takes the key"] = function()
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  child.lua_notify("_G.waiting = true; _G.waited = { vim.wait(h.timeout(200), function() return false end, 10) }")
+  eq(
+    vim.wait(h.timeout(), function()
+      return child.lua_get("_G.waiting") == true
+    end, 10),
+    true
+  )
+  child.type_keys("<C-c>")
+  eq(
+    vim.wait(h.timeout(), function()
+      return child.lua_get("_G.waited") ~= nil
+    end, 10),
+    true
+  )
+  eq({ child.lua_get("_G.waited"), child.fn.getcmdwintype() }, { { false, -2 }, ":" })
+end
+
 -- Timeouts ----------------------------------------------------------------------
 
 local timeout_cases = {
