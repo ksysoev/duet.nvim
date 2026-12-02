@@ -164,7 +164,7 @@ bridge/                    -- the bridge processes, run with `nvim -l`
   hook.lua                 -- planned (M4, #23): hook entry point, run with `nvim -l`
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
-                           --   shards, times; times.lua: each file's time, for the shards); terminal_helpers.lua, links_helpers.lua: per-area child set-up
+                           --   times); terminal_helpers.lua, links_helpers.lua: per-area child set-up
   captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
   e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
@@ -505,16 +505,12 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
   the "Test" and "E2E" jobs, on Neovim stable, nightly and the minimum supported 0.11 on Linux and macOS.
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
-  [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_SHARD=<k>/<n>` runs shard k of n:
-  the files split by their measured time in `tests/times.lua` (a file missing there weighs the median), each in
-  exactly one shard; CI runs 3 per cell as "Test shard" jobs, and each cell's "Test" check (the name the branch
-  ruleset requires) passes only when all of them pass. `tests/times.lua` only steers that balance, never which
-  cases run. `DUET_TEST_TIMES=1` prints each file's time and case count after the run (CI's shard jobs set it); a path
-  ending in `.lua` writes them there as well: `DUET_TEST_TIMES=tests/times.lua mise run test` (and `test:e2e`)
-  refreshes the table, when a file is added or split, or the shards drift apart. The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
+  [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
+  and case count after the run (CI's Test jobs set it); a path ending in `.lua` writes them there as well, as a Lua
+  table (a later run updates the entries of the files it ran). The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
 - **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test
-  (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged; a sharding
-  unit is a file, so one huge file is the floor of a shard's time.
+  (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged: a big file
+  is where refactors collide, since every change to its module's tests edits it.
 - **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
   instead of defining their own. The child set-up several files of one area share lives next to it, in
   `tests/terminal_helpers.lua` and `tests/links_helpers.lua` (functions that take the file's `child`):
