@@ -172,4 +172,31 @@ T["wrap()"]["keeps a line's indent on each of its pieces"] = function()
   eq(wrap("   ", 10), { "" })
 end
 
+T["wrap()"]["a character wider than the room is a row of its own, with no empty row after it"] = function()
+  local wrap = require("duet.buf").wrap
+  eq(wrap("漢", 1), { "漢" })
+  eq(wrap("a 漢字", 1), { "a", "漢", "字" })
+  eq(wrap("x\n漢", 1), { "x", "漢" })
+end
+
+T["scratch()"]["names it and sets its lines before the filetype, so FileType sees them"] = function()
+  local seen
+  local group = vim.api.nvim_create_augroup("duet_test_buf", { clear = true })
+  vim.api.nvim_create_autocmd("FileType", {
+    group = group,
+    pattern = "duet_test_order",
+    callback = function(ev)
+      seen = {
+        vim.api.nvim_buf_get_name(ev.buf),
+        vim.api.nvim_buf_get_lines(ev.buf, 0, -1, false),
+        vim.bo[ev.buf].modifiable,
+      }
+    end,
+  })
+  local buf = require("duet.buf").scratch({ name = "duet://test/o", lines = { "l" }, filetype = "duet_test_order" })
+  made[#made + 1] = buf
+  vim.api.nvim_del_augroup_by_id(group)
+  eq(seen, { "duet://test/o", { "l" }, false })
+end
+
 return T

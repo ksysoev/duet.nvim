@@ -155,7 +155,10 @@ function M.wrap(text, width)
     for word in line:gmatch("%S+") do
       push(word)
     end
-    out[#out + 1] = cur
+    -- Empty after a cut (a character wider than the room) when the line has rows already.
+    if cur ~= "" or #out < start then
+      out[#out + 1] = cur
+    end
     for i = start, #out do
       out[i] = lead .. out[i]
     end
