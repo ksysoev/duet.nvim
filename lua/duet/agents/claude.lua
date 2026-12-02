@@ -231,32 +231,51 @@ function M:read_screen(lines)
   return { ready = true, input = screen.box_text(lines, parsed.box) }
 end
 
----Whether a PreToolUse `matcher` matches the tool ExitPlanMode: none, "" and "*" match every
----tool; a list such as "Edit|ExitPlanMode" names it; another matcher is a regular expression,
----tried as a very magic Vim regex (best effort: Claude Code's are JavaScript's).
+---How a PreToolUse `matcher` (https://code.claude.com/docs/en/hooks) applies to the tool
+---ExitPlanMode: "all" for none, "" and "*" (every tool); a matcher of only letters, digits,
+---`_`, `-`, spaces, `,` and `|` names tools exactly (split on `|` and `,`): "match" when one is
+---ExitPlanMode; another matcher is a JavaScript regular expression, unanchored, tried as a very
+---magic Vim regex (best effort): "match" when it matches, "unknown" when Vim cannot compile it.
 ---@param matcher any
----@return boolean
-local function matches_exit_plan(matcher)
+---@return "all"|"match"|"unknown"|nil
+local function exit_plan_match(matcher)
   if matcher == nil or matcher == vim.NIL or matcher == "" or matcher == "*" then
-    return true
+    return "all"
   end
   if type(matcher) ~= "string" then
-    return false
+    return nil
   end
-  if matcher:find("ExitPlanMode", 1, true) then
-    return true
+  if matcher:match("^[%w_%-%s,|]+$") then
+    for name in matcher:gmatch("[^|,]+") do
+      if vim.trim(name) == "ExitPlanMode" then
+        return "match"
+      end
+    end
+    return nil
   end
-  if matcher:match("^[%w_|]+$") then
-    return false
+  local ok, regex = pcall(vim.regex, "\\v" .. matcher)
+  if not ok then
+    return "unknown"
   end
-  local ok, regex = pcall(vim.regex, "\\v^%(" .. matcher .. ")$")
-  return ok and regex:match_str("ExitPlanMode") ~= nil
+  return regex:match_str("ExitPlanMode") ~= nil and "match" or nil
 end
 
----What in a Claude Code settings table runs with duet's plan review: a PreToolUse hook whose
----matcher matches ExitPlanMode, or the revdiff-planning plugin enabled. Pure.
+---@class duet.claude.PlanHookConflict
+---@field level "warn"|"info" warn: it runs with duet's plan review; info: it may (every tool, or a matcher duet cannot check)
+---@field text string e.g. `PreToolUse hook "ExitPlanMode": revdiff-plan-review runs with duet's plan review`
+
+-- What each kind of match says after the hook.
+local MATCH_TEXT = {
+  match = { "warn", "runs with duet's plan review" },
+  all = { "info", "runs for every tool, ExitPlanMode too: a deny from it wins over duet's plan review" },
+  unknown = { "info", "has a matcher duet cannot check: if it matches ExitPlanMode, it runs with duet's plan review" },
+}
+
+---What in a Claude Code settings table runs, or may run, with duet's plan review: a PreToolUse
+---hook whose matcher names or matches ExitPlanMode, or the revdiff-planning plugin enabled
+---(warn); a hook of every tool, or one whose matcher duet cannot check (info). Pure.
 ---@param settings any a settings file's decoded JSON
----@return string[] found e.g. `PreToolUse hook "ExitPlanMode": revdiff-plan-review`
+---@return duet.claude.PlanHookConflict[]
 function M.plan_hook_conflicts(settings)
   local found = {}
   if type(settings) ~= "table" then
@@ -265,7 +284,8 @@ function M.plan_hook_conflicts(settings)
   local hooks = type(settings.hooks) == "table" and settings.hooks.PreToolUse or nil
   if type(hooks) == "table" then
     for _, entry in ipairs(hooks) do
-      if type(entry) == "table" and matches_exit_plan(entry.matcher) then
+      local kind = type(entry) == "table" and exit_plan_match(entry.matcher) or nil
+      if kind then
         local commands = {}
         for _, hook in ipairs(type(entry.hooks) == "table" and entry.hooks or {}) do
           if type(hook) == "table" then
@@ -275,7 +295,11 @@ function M.plan_hook_conflicts(settings)
         end
         if #commands > 0 then
           local matcher = type(entry.matcher) == "string" and entry.matcher or ""
-          found[#found + 1] = ("PreToolUse hook %q: %s"):format(matcher, table.concat(commands, ", "))
+          local level, says = MATCH_TEXT[kind][1], MATCH_TEXT[kind][2]
+          found[#found + 1] = {
+            level = level,
+            text = ("PreToolUse hook %q: %s %s"):format(matcher, table.concat(commands, ", "), says),
+          }
         end
       end
     end
@@ -289,32 +313,42 @@ function M.plan_hook_conflicts(settings)
     end
     table.sort(names)
     for _, name in ipairs(names) do
-      found[#found + 1] = "plugin " .. name
+      found[#found + 1] = { level = "warn", text = ("plugin %s runs with duet's plan review"):format(name) }
     end
   end
   return found
 end
 
----The settings files of Claude Code whose hooks merge with duet's: the user's (in
----`$CLAUDE_CONFIG_DIR`, default `~/.claude`) and the current directory's project files.
+---The settings files of Claude Code whose hooks merge with duet's, each once: the user's (in
+---`$CLAUDE_CONFIG_DIR`, default `~/.claude`) and the project's, in the root a session of the
+---current project runs Claude in (duet.terminal.root()).
 ---@return string[]
 local function settings_files()
   local config_dir = vim.env.CLAUDE_CONFIG_DIR
   if not config_dir or config_dir == "" then
     config_dir = vim.fs.joinpath(vim.uv.os_homedir() or vim.env.HOME or "~", ".claude")
   end
-  local cwd = vim.fn.getcwd()
-  return {
+  local root = require("duet.terminal").root()
+  local files, seen = {}, {}
+  for _, path in ipairs({
     vim.fs.joinpath(config_dir, "settings.json"),
-    vim.fs.joinpath(cwd, ".claude", "settings.json"),
-    vim.fs.joinpath(cwd, ".claude", "settings.local.json"),
-  }
+    vim.fs.joinpath(root, ".claude", "settings.json"),
+    vim.fs.joinpath(root, ".claude", "settings.local.json"),
+  }) do
+    -- The project's file is the user's own when the root is the home directory.
+    local key = vim.uv.fs_realpath(path) or vim.fs.normalize(path)
+    if not seen[key] then
+      seen[key] = true
+      files[#files + 1] = path
+    end
+  end
+  return files
 end
 
 ---Report other ExitPlanMode hooks in Claude Code's settings files (read only): they run with
 ---duet's plan review, and a deny from either keeps Claude in plan mode.
 local function check_plan_hooks()
-  local found = 0
+  local warned = false
   for _, path in ipairs(settings_files()) do
     local fd = io.open(path, "rb")
     if fd then
@@ -322,20 +356,22 @@ local function check_plan_hooks()
       fd:close()
       local ok, settings = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
       if ok then
-        for _, what in ipairs(M.plan_hook_conflicts(settings)) do
-          found = found + 1
-          vim.health.warn(
-            ("%s: %s runs with duet's plan review, and either one can send Claude back to planning"):format(
-              vim.fn.fnamemodify(path, ":~"),
-              what
-            ),
-            { "Disable it, or set `plan.enabled = false` to leave plans to it" }
-          )
+        for _, conflict in ipairs(M.plan_hook_conflicts(settings)) do
+          local msg = ("%s: %s"):format(vim.fn.fnamemodify(path, ":~"), conflict.text)
+          if conflict.level == "warn" then
+            warned = true
+            vim.health.warn(
+              msg .. ", and either one can send Claude back to planning",
+              { "Disable it, or set `plan.enabled = false` to leave plans to it" }
+            )
+          else
+            vim.health.info(msg)
+          end
         end
       end
     end
   end
-  if found == 0 then
+  if not warned then
     vim.health.ok("plan review: no other ExitPlanMode hook found")
   end
 end

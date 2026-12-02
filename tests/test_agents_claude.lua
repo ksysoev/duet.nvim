@@ -298,30 +298,39 @@ local function pre_tool_use(matcher, command)
   return { hooks = { PreToolUse = { { matcher = matcher, hooks = { { type = "command", command = command } } } } } }
 end
 
+local RUNS = "runs with duet's plan review"
+local EVERY = "runs for every tool, ExitPlanMode too: a deny from it wins over duet's plan review"
+local UNKNOWN = "has a matcher duet cannot check: if it matches ExitPlanMode, it runs with duet's plan review"
+
+---What plan_hook_conflicts() gives for the hook `c` of `matcher`.
+local function hook(level, matcher, says)
+  return { level = level, text = ('PreToolUse hook "%s": c %s'):format(matcher, says) }
+end
+
 local conflict_cases = {
   { name = "not a table", settings = "x", want = {} },
   { name = "no hooks", settings = { model = "opus" }, want = {} },
+  { name = "ExitPlanMode", matcher = "ExitPlanMode", want = { hook("warn", "ExitPlanMode", RUNS) } },
+  { name = "a list with it", matcher = "Edit|ExitPlanMode", want = { hook("warn", "Edit|ExitPlanMode", RUNS) } },
   {
-    name = "an ExitPlanMode hook",
-    settings = pre_tool_use("ExitPlanMode", "c"),
-    want = { 'PreToolUse hook "ExitPlanMode": c' },
+    name = "a list with , and spaces",
+    matcher = "Edit, ExitPlanMode",
+    want = { hook("warn", "Edit, ExitPlanMode", RUNS) },
   },
-  {
-    name = "a list with it",
-    settings = pre_tool_use("Edit|ExitPlanMode", "c"),
-    want = { 'PreToolUse hook "Edit|ExitPlanMode": c' },
-  },
-  { name = "every tool: *", settings = pre_tool_use("*", "c"), want = { 'PreToolUse hook "*": c' } },
-  { name = "every tool: empty", settings = pre_tool_use("", "c"), want = { 'PreToolUse hook "": c' } },
+  { name = "a name that only contains it", matcher = "ExitPlanModeX", want = {} },
+  { name = "a list with a name that contains it", matcher = "Edit|MyExitPlanMode", want = {} },
+  { name = "other tools", matcher = "Edit|Write", want = {} },
+  { name = "every tool: *", matcher = "*", want = { hook("info", "*", EVERY) } },
+  { name = "every tool: empty", matcher = "", want = { hook("info", "", EVERY) } },
   {
     name = "every tool: no matcher",
     settings = { hooks = { PreToolUse = { { hooks = { { type = "command", command = "c" } } } } } },
-    want = { 'PreToolUse hook "": c' },
+    want = { hook("info", "", EVERY) },
   },
-  { name = "a regex that matches", settings = pre_tool_use("Exit.*", "c"), want = { 'PreToolUse hook "Exit.*": c' } },
-  { name = "other tools", settings = pre_tool_use("Edit|Write", "c"), want = {} },
-  { name = "a regex that does not match", settings = pre_tool_use("Bash.*", "c"), want = {} },
-  { name = "a bad regex", settings = pre_tool_use("(", "c"), want = {} },
+  { name = "a regex that matches", matcher = "Exit.*", want = { hook("warn", "Exit.*", RUNS) } },
+  { name = "a regex that matches, unanchored", matcher = "Plan.ode", want = { hook("warn", "Plan.ode", RUNS) } },
+  { name = "a regex that does not match", matcher = "Bash.*", want = {} },
+  { name = "a regex Vim cannot compile", matcher = "(", want = { hook("info", "(", UNKNOWN) } },
   {
     name = "another event",
     settings = { hooks = { PostToolUse = { { matcher = "ExitPlanMode", hooks = { { command = "c" } } } } } },
@@ -330,7 +339,7 @@ local conflict_cases = {
   {
     name = "the revdiff-planning plugin, enabled",
     settings = { enabledPlugins = { ["revdiff-planning@umputun"] = true, ["revdiff@umputun"] = true } },
-    want = { "plugin revdiff-planning@umputun" },
+    want = { { level = "warn", text = "plugin revdiff-planning@umputun " .. RUNS } },
   },
   {
     name = "the revdiff-planning plugin, disabled",
@@ -341,7 +350,8 @@ local conflict_cases = {
 
 for _, case in ipairs(conflict_cases) do
   T["plan_hook_conflicts()"][case.name] = function()
-    eq(require("duet.agents.claude").plan_hook_conflicts(case.settings), case.want)
+    local settings = case.settings or pre_tool_use(case.matcher, "c")
+    eq(require("duet.agents.claude").plan_hook_conflicts(settings), case.want)
   end
 end
 

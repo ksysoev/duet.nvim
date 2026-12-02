@@ -210,6 +210,27 @@ T["plan hook: plan.approve = 'allow' makes a clean q allow"] = function()
   eq(outcome(hook), { code = 0, stdout = decision("allow", "The user approved the plan in duet."), stderr = "" })
 end
 
+T["plan hook: Claude's hook timeout kills the hook; the review stays open and q sends a prompt"] = function()
+  e.open_claude(child)
+  local env = e.wait_for_info(child).env
+  -- The hook bridge itself (not under `sh -c`), so the kill reaches it, as Claude's does.
+  local hook =
+    e.start_hook(child, "plan_review", PAYLOAD, { env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION } })
+  wait_review()
+  hook:kill()
+  if
+    not h.wait(function()
+      return #child.lua_get("require('duet.review.waiting').state().prompting") == 1
+    end, e.TIMEOUT)
+  then
+    error("the review still waits for the hook", 1)
+  end
+  annotate("4G", "a", "which parser?", "<C-s>")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## plan.md:4 ( )\nwhich parser?\n" })
+  wait_closed()
+end
+
 T["plan hook: a payload without a plan gives no decision and opens nothing"] = function()
   e.open_claude(child)
   local hook =

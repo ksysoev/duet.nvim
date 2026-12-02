@@ -200,8 +200,11 @@ T["agents"]["warns about another ExitPlanMode hook in Claude Code's settings, an
 
   write_settings(config_dir .. "/settings.json", PLAN_HOOK)
   local project = child.lua_get("vim.fn.getcwd()")
-  local dir = h.tmp_dir()
-  child.lua("vim.cmd.cd(...)", { dir })
+  -- The project's files are read in its root (the git root), not in the current directory.
+  local dir = h.git_repo()
+  vim.fn.mkdir(dir .. "/sub", "p")
+  child.lua("vim.cmd.cd(...)", { dir .. "/sub" })
+  write_settings(dir .. "/sub/.claude/settings.local.json", PLAN_HOOK)
   write_settings(dir .. "/.claude/settings.local.json", { enabledPlugins = { ["revdiff-planning@umputun"] = true } })
   local before = vim.fn.readfile(config_dir .. "/settings.json")
   local report = checkhealth()
@@ -217,6 +220,7 @@ T["agents"]["warns about another ExitPlanMode hook in Claude Code's settings, an
   eq(has(report, "settings.local.json: plugin revdiff-planning@umputun runs with duet's plan review"), true)
   eq(has(report, "set `plan.enabled = false`"), true)
   eq(has(report, "no other ExitPlanMode hook found"), false)
+  eq(has(report, "sub/.claude"), false)
   eq(vim.fn.readfile(config_dir .. "/settings.json"), before)
   child.lua("vim.cmd.cd(...)", { project })
 
@@ -225,6 +229,25 @@ T["agents"]["warns about another ExitPlanMode hook in Claude Code's settings, an
   report = checkhealth()
   eq(has(report, "plan-check"), false)
   eq(has(report, "plan review:"), false)
+end
+
+T["agents"]["a hook of every tool is info, not a warning; ~/.claude/settings.json is read once in ~"] = function()
+  local home = child.lua_get("vim.uv.os_homedir()")
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = nil; vim.cmd.cd(...)", { home })
+  write_settings(home .. "/.claude/settings.json", {
+    hooks = {
+      PreToolUse = {
+        { matcher = "*", hooks = { { type = "command", command = "audit-all" } } },
+        { matcher = "ExitPlanMode", hooks = { { type = "command", command = "plan-check" } } },
+      },
+    },
+  })
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+  local report = checkhealth()
+  local _, infos = report:gsub('%- ~/.claude/settings.json: PreToolUse hook "%*": audit%-all runs for every tool', "")
+  local _, warnings = report:gsub('WARNING ~/.claude/settings.json: PreToolUse hook "ExitPlanMode": plan%-check', "")
+  eq({ infos, warnings }, { 1, 1 })
+  eq(has(report, "audit-all runs with duet's plan review"), false)
 end
 
 T["agents"]["reports an unknown default agent as an error"] = function()

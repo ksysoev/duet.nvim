@@ -78,7 +78,8 @@ lua/duet/
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter; its health warns about other ExitPlanMode hooks in Claude's
-                           --   settings (plan_hook_conflicts, pure; the files read only)
+                           --   settings (plan_hook_conflicts, pure; the files read only, in the user's and the
+                           --   project root's files, each read once)
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
@@ -516,8 +517,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   Read options with `config.get()` at call time rather than caching them. Some options set something up when a session
   starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
   mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends),
-  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), and `tool_timeout_ms`,
-  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts). Their vimdoc entries say
+  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), `tool_timeout_ms`,
+  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
+  `plan.timeout` (the plan hook and its timeout in the agent's settings, written when its session starts). Their vimdoc entries say
   so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.

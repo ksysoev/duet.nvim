@@ -235,12 +235,9 @@ M.hooks = {
     title = "Plan review",
     description = "The agent's plan, before it leaves plan mode, opens as a document review; the "
       .. "annotations deny the tool call (the agent's plan hook: capabilities.plan_hook).",
-    -- Past the agent's own hook timeout (plan.timeout, in seconds), the review stops waiting as
-    -- after a cancel: it stays open and `q` sends a prompt.
-    timeout_ms = function()
-      return require("duet.config").get().plan.timeout * 1000
-    end,
-    on_timeout = "cancel",
+    -- No timeout of its own: the agent's hook timeout (plan.timeout, set in the session's
+    -- settings when it starts) kills the hook process, the broker cancels the request ("bridge
+    -- gone"), and the review stops waiting: it stays open and `q` sends a prompt.
     handler = function(payload, req)
       return require("duet.plan").call(payload, req)
     end,

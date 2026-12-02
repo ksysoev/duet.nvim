@@ -535,9 +535,10 @@ plan ~
         `integer` (default: `3600`)
         How long the agent waits for the plan review, in seconds (Claude
         Code's hook `timeout`; its own default is 600), up to 2147483.
-        Past it the agent goes on without a decision, and the review stays
-        open: `q` then sends the annotations as a prompt. Read when a
-        session starts: sessions already running keep theirs.
+        Past it Claude ends the hook and goes on without a decision; the
+        review stays open: `q` then sends the annotations as a prompt.
+        duet sets no timeout of its own. Read when a session starts:
+        sessions already running keep theirs.
 
 ==============================================================================
 4. COMMANDS                                               *duet-commands* *:Duet*
@@ -741,10 +742,15 @@ Run `:checkhealth duet` to check:
   which file it resolves to, its version (for Claude Code, from
   `claude --version`), and which duet features it does not support. For
   Claude Code, while |duet-config-plan-enabled|, a warning for each other
-  `ExitPlanMode` hook in its settings (`$CLAUDE_CONFIG_DIR/settings.json`,
-  default `~/.claude/settings.json`, and the current directory's
-  `.claude/settings.json` and `.claude/settings.local.json`; read only),
-  and for the revdiff-planning plugin enabled there (|duet-plan|).
+  PreToolUse hook whose matcher names `ExitPlanMode` (a list of names
+  such as `Edit|ExitPlanMode`) or, as a regular expression, matches it,
+  and for the revdiff-planning plugin enabled, in its settings
+  (`/settings.json`, default `~/.claude/settings.json`,
+  and the current project's root's `.claude/settings.json` and
+  `.claude/settings.local.json`, each read once and never written)
+  (|duet-plan|). A hook of every tool (no matcher, `""` or `"*"`), or one
+  whose regular expression Vim cannot read, is listed as info: it may
+  run with duet's plan review.
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2580,8 +2586,8 @@ from the hook's input (`tool_input.plan`, else the file at
   plan as it does without duet. With |duet-config-plan-approve| `"allow"`,
   it approves the plan instead.
 - `Q`, or closing the tab, gives no decision, even with `"allow"`.
-- Past |duet-config-plan-timeout| Claude goes on without a decision; the
-  review stays open and `q` sends the annotations as a prompt, as
+- Past |duet-config-plan-timeout| Claude ends the hook and goes on without
+  a decision; the review stays open and `q` sends the annotations as a prompt, as
   |:Duet-review| does.
 The agent of a session waits for one review at a time: a plan that comes
 while it waits for another review (|duet-tools-request_review|,

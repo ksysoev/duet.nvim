@@ -305,21 +305,36 @@ T["hook"]["no decision at once: no plan, an unknown session, a session that wait
   eq(got.first, none)
 end
 
-T["hook"]["past plan.timeout the review stays open and q sends the annotations as a prompt"] = function()
-  start({ plan = { timeout = 1 } })
+T["hook"]["no timeout of its own: plan.timeout set later does not end a running session's review"] = function()
+  start()
+  -- A setup() after the session started does not reach it: Claude's hook timeout is in the
+  -- settings the session started with, and duet adds none when the plan comes.
+  child.lua("require('duet').setup(vim.tbl_deep_extend('force', require('duet.config').user_opts(), ...))", {
+    { plan = { timeout = 1 } },
+  })
+  local id = child.lua("return _G.hook(...)", { PAYLOAD })
+  h.settle(1500)
+  eq(child.lua_get("require('duet.broker').poll(...).state", { id }), "pending")
+  eq(child.lua_get("require('duet.review.waiting').state().prompting"), {})
+end
+
+T["hook"]["the hook process gone (Claude's timeout): the review stays open, q sends a prompt"] = function()
+  start()
   local got = child.lua(
     [[
     local payload = ...
     local id = _G.hook(payload)
-    local poll = _G.poll_of(id)
+    -- What the broker does once the hook bridge's channel closes.
+    require("duet.broker").cancel(id, "bridge gone")
     assert(_G.wait(function()
       return #require("duet.review.waiting").state().prompting == 1
     end))
-    return { poll, #vim.api.nvim_list_tabpages() }
+    return { require("duet.broker").poll(id), #vim.api.nvim_list_tabpages() }
   ]],
     { PAYLOAD }
   )
-  eq(got, { { state = "cancelled", result = "timeout" }, 2 })
+  eq(got[2], 2)
+  eq(got[1].state ~= "pending", true)
 end
 
 T["hook"]["is a built-in hook, not a tool"] = function()
