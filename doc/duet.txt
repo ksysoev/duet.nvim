@@ -724,7 +724,8 @@ reads it once. The MCP bridge (|duet-bridge|) and the hook bridge
 (|duet-hook-bridge|) log to the same file, at the editor's level as it is
 when the session starts, unless you set `DUET_LOG_LEVEL` in the agent's
 environment (|duet-config-agents-env|), which then sets the bridges' level
-alone.
+alone. The level reaches the bridges through the agent's environment, so a
+Neovim you start from the agent's terminal inherits it too.
 
 ==============================================================================
 7. LUA API                                                          *duet-api*
@@ -2118,8 +2119,10 @@ require("duet.broker").register_hook({spec})
             vim.ui.select({ "stop", "go on" }, { prompt = "Agent stops" },
               function(choice)
                 if req:pending() then
-                  req:resolve({ exit_code = choice == "go on" and 2 or 0,
-                    stdout = choice == "go on" and "Go on." or nil })
+                  -- Claude Code's Stop hook: a JSON decision on stdout.
+                  req:resolve({ exit_code = 0, stdout = choice == "go on"
+                    and vim.json.encode({ decision = "block",
+                      reason = "Go on." }) or nil })
                 end
               end)
           end,
