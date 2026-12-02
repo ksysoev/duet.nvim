@@ -150,6 +150,31 @@ T["watch checks on the next turn"] = function()
   eq(seen, "exec")
 end
 
+-- A read that throws tells nothing: the watch stops reading and reports "unknown" at the
+-- deadline, not before, so the process counts as not exec'd until then. /proc only, which
+-- classifies in the check itself.
+T["watch with a read that throws reports unknown at the deadline"] = function()
+  if not vim.uv.fs_stat("/proc/self/cmdline") then
+    MiniTest.skip("needs /proc")
+  end
+  local real = exec.classify
+  exec.classify = function()
+    error("boom")
+  end
+  local result, at
+  local start = vim.uv.hrtime()
+  exec.watch(vim.uv.os_getpid(), function(r)
+    result, at = r, vim.uv.hrtime()
+  end, { backend = "proc", timeout_ms = 200 })
+  local ok = pcall(h.wait, function()
+    return result ~= nil
+  end, 5000)
+  exec.classify = real
+  eq(ok, true)
+  eq(result, "unknown")
+  eq((at - start) / 1e6 >= 200, true)
+end
+
 -- ps prints a process inside exec with an empty command line, and may drop the space after
 -- its pid: that is still "forked", not "gone".
 T["watch on ps output"] = MiniTest.new_set()
