@@ -435,11 +435,38 @@ end
 -- not the user's code (help).
 local NOT_SPLIT_FROM = { quickfix = true, help = true, prompt = true }
 
+---Whether a document may split from the window: it does not float and is not a terminal, a
+---list, help, or a window of duet's own (a review's file panel or header).
+---@param facts duet.open.WinFacts
+---@return boolean
+local function can_split_from(facts)
+  local buf = vim.api.nvim_win_get_buf(facts.win)
+  return not facts.float
+    and not facts.terminal
+    and not NOT_SPLIT_FROM[vim.bo[buf].buftype]
+    and not vim.startswith(facts.filetype, "duet_")
+end
+
+---The widest window in `wins` that `accept` takes.
+---@param wins duet.open.WinFacts[]
+---@param accept fun(facts: duet.open.WinFacts): boolean
+---@return duet.open.WinFacts|nil
+local function widest(wins, accept)
+  local best
+  for _, facts in ipairs(wins) do
+    if accept(facts) and (not best or facts.width > best.width) then
+      best = facts
+    end
+  end
+  return best
+end
+
 ---A window to split for the "split" layout, and the side the document goes on: the code
----window that is not a review's diff window; else the widest window that does not float
----and is not a terminal, a review's diff window, a list or help (e.g. a file explorer), so
----the document goes next to the main area and not next to the agent; else the terminal,
----with the document on the side away from it.
+---window that is not a review's diff window; else the widest window a document may split
+---from (see can_split_from()) that is not a review's diff window, e.g. a file explorer, so
+---the document goes next to the main area and not next to the agent; else the widest
+---review diff window; else the agent's terminal, with the document on the side away from
+---it; else the tab's first window that does not float.
 ---@param snap duet.open.Snapshot the current tab (duet.open.facts)
 ---@return integer win
 ---@return "left"|"right"|"above" side
@@ -452,22 +479,23 @@ local function split_from(snap)
   if found and not util.is_float(win) then
     return win, "right"
   end
-  local best
-  for _, facts in ipairs(snap.wins) do
-    local usable = not facts.float
-      and not facts.terminal
-      and not facts.review
-      and not NOT_SPLIT_FROM[vim.bo[vim.api.nvim_win_get_buf(facts.win)].buftype]
-    if usable and (not best or facts.width > best.width) then
-      best = facts
-    end
-  end
+  local best = widest(snap.wins, function(facts)
+    return can_split_from(facts) and not facts.review
+  end) or widest(snap.wins, function(facts)
+    return can_split_from(facts) and facts.review == true
+  end)
   if best then
     return best.win, "right"
   end
+  local terminal = widest(snap.wins, function(facts)
+    return facts.terminal and not facts.float
+  end)
+  if terminal then
+    return terminal.win, require("duet.open.plan").split_side(terminal.layout)
+  end
   for _, facts in ipairs(snap.wins) do
     if not facts.float then
-      return facts.win, require("duet.open.plan").split_side(facts.layout)
+      return facts.win, "right"
     end
   end
   return win, "right"
@@ -505,28 +533,6 @@ local function open_tab(buf)
   return win
 end
 
--- The window options a start screen may set for its look, given their global values when a
--- document takes its window.
-local START_SCREEN_OPTIONS = {
-  "number",
-  "relativenumber",
-  "list",
-  "signcolumn",
-  "foldcolumn",
-  "statuscolumn",
-  "cursorline",
-  "cursorcolumn",
-  "colorcolumn",
-  "winhighlight",
-  "winbar",
-  "spell",
-  "foldenable",
-  "conceallevel",
-  "fillchars",
-  "sidescrolloff",
-  "scrolloff",
-}
-
 ---Show `buf` for the "split" layout, in the main editing area: in a start screen's window
 ---(duet.open.plan's start_screen()), which closing the document gives back, else in a split
 ---(see split_from()). Raises when it cannot.
@@ -543,12 +549,6 @@ local function open_split(buf)
   vim.api.nvim_win_set_buf(screen, buf)
   if not vim.api.nvim_win_is_valid(screen) then
     error("the start screen's window closed", 0)
-  end
-  -- A start screen sets the look of its window (no numbers, its own highlights, …): the
-  -- document gets the editor's.
-  for _, name in ipairs(START_SCREEN_OPTIONS) do
-    local value = vim.api.nvim_get_option_value(name, { scope = "global" })
-    pcall(vim.api.nvim_set_option_value, name, value, { win = screen, scope = "local" })
   end
   for id in pairs(replaced) do
     if not vim.api.nvim_win_is_valid(id) then

@@ -1103,11 +1103,11 @@ T["main area"]["with an explorer and the terminal, the document splits from the 
   eq(child.lua_get("{ _G.row(), vim.api.nvim_get_current_win() == _G.term }"), { { "neo-tree", "doc", "term" }, true })
 end
 
-T["main area"]["a start screen's window options are the editor's for the document"] = function()
-  child.lua(MAIN_AREA, { "setlocal buftype=nofile nonumber nolist winhighlight=Normal:Error | setfiletype alpha" })
+T["main area"]["a start screen's local window options are not the document's"] = function()
+  child.lua(MAIN_AREA, {
+    "set number list | setlocal buftype=nofile nonumber nolist winhighlight=Normal:Error | setfiletype alpha",
+  })
   local got = child.lua([[
-    vim.o.number = true
-    vim.o.list = true
     assert(_G.show({ title = "Doc", content = "x" }))
     return { vim.wo[_G.code].number, vim.wo[_G.code].list, vim.wo[_G.code].winhighlight, vim.wo[_G.code].wrap }
   ]])
@@ -1123,6 +1123,12 @@ T["main area"]["a quickfix list is not split from, even as the previous window"]
     assert(_G.show({ title = "Doc", content = "x" }))
   ]])
   eq(child.lua_get("_G.row()"), { "neo-tree", "doc", "term", "qf" })
+end
+
+T["main area"]["with help and the terminal, the document goes on the side away from the terminal"] = function()
+  child.lua(MAIN_AREA, { "setlocal buftype=help | setfiletype help" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(child.lua_get("_G.row()"), { "help", "doc", "term" })
 end
 
 T["main area"]["with the terminal alone, the document goes on the side away from it"] = function()
