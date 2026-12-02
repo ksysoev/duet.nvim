@@ -137,6 +137,18 @@ T[":Duet diff shows a file with a swap file as a read-only copy, with one warnin
   local messages = child.fn.execute("messages")
   eq({ messages:find("E325", 1, true), messages:find("ATTENTION", 1, true) }, { nil, nil })
   eq(child.lua_get("vim.fn.bufexists(_G.path)"), 0)
+  -- Shown again in the same review (e.g. back from another file): no second warning.
+  child.lua([[
+    _G.again = false
+    require("duet.review.ui").current():open_file(1, function(ok)
+      _G.again = ok
+    end)
+  ]])
+  h.wait(function()
+    return child.lua_get("_G.again") == true
+  end, e.TIMEOUT)
+  eq(child.lua_get("_G.again"), true)
+  eq(warnings(), { WARNING })
 
   e.type(child, "q")
   h.wait(function()

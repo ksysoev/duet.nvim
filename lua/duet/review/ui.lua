@@ -314,6 +314,7 @@ end
 
 ---@class duet.review.View
 ---@field tab integer
+---@field private copies? table<string, true> files shown as a read-only copy, warned of
 ---@field source duet.review.SourceLike
 ---@field spec? duet.review.Spec
 ---@field renderer duet.Renderer
@@ -709,15 +710,23 @@ end
 
 ---Load the file's own buffer for the new side of `file`, at `path`, silently (see
 ---duet.buf.load_file()). When it can't be (a swap file: another Neovim edits it, or a session
----crashed; or another error), warn that a read-only copy is shown instead.
+---crashed; or another error), warn that a read-only copy is shown instead: once per view
+---and file, while it can't.
+---@private
 ---@param file duet.review.File
 ---@param path string
 ---@return boolean loaded
-local function load_real(file, path)
+function View:load_real(file, path)
+  self.copies = self.copies or {}
   local buf, err, kind = require("duet.buf").load_file(path)
   if buf then
+    self.copies[file.path] = nil
     return true
   end
+  if self.copies[file.path] then
+    return false
+  end
+  self.copies[file.path] = true
   local util = require("duet.util")
   local msg
   if kind == "swap" then
@@ -774,7 +783,7 @@ function View:open_file(index, done)
       if left > 0 then
         return
       end
-      if real and not load_real(file, real) then
+      if real and not self:load_real(file, real) then
         -- A read-only copy of the file instead, read as a review of the worktree without
         -- its buffer would.
         real, left = nil, 1

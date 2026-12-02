@@ -100,19 +100,66 @@ function M.scratch(opts)
   return buf
 end
 
--- One augroup per load_file(): a load nested in another's autocommands keeps its own.
-local loads = 0
+---The name Neovim gives the first swap file (".swp") of `file` in the 'directory' entry `dir`.
+---@param dir string
+---@param file string absolute, links resolved
+---@return string|nil
+local function swap_name(dir, file)
+  local tail, parent = vim.fs.basename(file), vim.fs.dirname(file)
+  if dir == "." then
+    return vim.fs.joinpath(parent, "." .. tail .. ".swp")
+  end
+  -- Ending in two separators: the file's full path, each separator a "%".
+  local full = dir:match("//$") or dir:match("\\\\$")
+  if dir:match("^%./") then
+    dir = vim.fs.joinpath(parent, dir:sub(3))
+  end
+  dir = vim.fs.normalize(dir)
+  if vim.fn.isabsolutepath(dir) == 0 then
+    dir = vim.fs.joinpath(vim.fn.getcwd(), dir)
+  end
+  if full then
+    return vim.fs.joinpath(dir, (file:gsub("[/\\]", "%%")) .. ".swp")
+  end
+  return vim.fs.joinpath(dir, tail .. ".swp")
+end
 
----The buffer of the file at `path`, loaded, as `:edit` loads it but without the swap file's
----ATTENTION prompt: when the file has a swap file (another Neovim edits it, or a session that
----crashed left it), it is answered Quit for this load only (|v:swapchoice| "q"), so the
----buffer stays unloaded, no swap file is made, and the user's own `:edit` asks as ever. A
----buffer duet added for the load is wiped again when it fails. Loaded, the buffer is listed,
----as `:edit` makes it. (`bufload()` gives no such
----choice: it shows the prompt, fails with E325 and makes a new swap file.)
+---The swap file of the file at `path` that loading it would find, if any: what makes
+---Neovim's ATTENTION prompt come up (another Neovim edits the file, or a session that
+---crashed left it). Only the first name ("<file>.swp") in each 'directory' entry: Neovim
+---checks the others only when that one is another file's.
+---@param path string absolute
+---@return string|nil swap
+function M.swap_file(path)
+  -- No swap file is made, so none is looked for: 'noswapfile' (the global value, which a
+  -- buffer loaded now gets), or `nvim -n`.
+  if not vim.go.swapfile or vim.go.updatecount == 0 then
+    return nil
+  end
+  -- Its real path, links resolved, as Neovim names a swap file in a "//" directory.
+  local file = vim.uv.fs_realpath(path) or path
+  for _, dir in ipairs(vim.split(vim.o.directory, ",", { plain = true, trimempty = true })) do
+    local name = swap_name(vim.trim(dir), file)
+    if name and vim.uv.fs_stat(name) then
+      -- The swap file of another file of that name (a directory without "//")?
+      local info = vim.fn.swapinfo(name)
+      local of = type(info) == "table" and info.fname
+      local mine, theirs = vim.uv.fs_stat(file), of and vim.uv.fs_stat(vim.fs.normalize(of))
+      if not (mine and theirs and (mine.dev ~= theirs.dev or mine.ino ~= theirs.ino)) then
+        return name
+      end
+    end
+  end
+  return nil
+end
+
+---The buffer of the file at `path`, loaded (`bufload()`), unless the file has a swap file
+---(see swap_file()): then it is not loaded, so neither the ATTENTION prompt nor a new swap
+---file comes from duet's load, and the user's own `:edit` asks as ever. A buffer duet added
+---for a load that fails is wiped again.
 ---@param path string absolute
 ---@return integer|nil buf
----@return string|nil err "swap file", or the error of the load
+---@return string|nil err the swap file's name, or the load's error
 ---@return "swap"|"error"|nil kind
 function M.load_file(path)
   local existed = vim.fn.bufexists(path) == 1
@@ -120,35 +167,20 @@ function M.load_file(path)
   if vim.api.nvim_buf_is_loaded(buf) then
     return buf
   end
-  local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":p")
-  local swap = false
-  loads = loads + 1
-  local group = vim.api.nvim_create_augroup("duet.buf.load." .. loads, { clear = true })
-  -- Only for this file: a file an autocommand of the load opens asks as ever. The event
-  -- gives no buffer (ev.buf is 0): its file is <amatch>.
-  vim.api.nvim_create_autocmd("SwapExists", {
-    group = group,
-    callback = function(ev)
-      if vim.fn.fnamemodify(ev.match, ":p") == name then
-        swap = true
-        vim.v.swapchoice = "q"
-      end
-    end,
-  })
-  local ok, err = pcall(vim.api.nvim_buf_call, buf, function()
-    vim.cmd("silent keepalt keepjumps edit")
-  end)
-  pcall(vim.api.nvim_del_augroup_by_id, group)
-  if not swap and vim.api.nvim_buf_is_loaded(buf) then
-    -- Loaded, though an autocommand of the load may have failed: as `:edit`, the file is
-    -- there all the same.
-    return buf
+  local swap = M.swap_file(vim.api.nvim_buf_get_name(buf))
+  local ok, err = true, nil
+  if not swap then
+    ok, err = pcall(vim.fn.bufload, buf)
+    -- Loaded, though an autocommand of the load may have failed: the file is there.
+    if vim.api.nvim_buf_is_loaded(buf) then
+      return buf
+    end
   end
   if not existed and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
     pcall(vim.api.nvim_buf_delete, buf, { force = true })
   end
   if swap then
-    return nil, "swap file", "swap"
+    return nil, swap, "swap"
   end
   return nil, ok and "not loaded" or tostring(err), "error"
 end

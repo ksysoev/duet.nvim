@@ -735,36 +735,29 @@ local function show_content(title, content, filetype, reuse, focus)
 end
 
 ---Show a read-only copy of the file at `path`, read from disk, as a content document, when its
----own buffer could not be loaded (`kind`, `err`: see file_buffer()), with a warning.
+---own buffer is not loaded for its swap file (see file_buffer()), with a warning.
 ---@param path string
 ---@param title string
----@param kind "swap"|"error"|nil
----@param err string
 ---@param reuse boolean
 ---@param focus boolean
 ---@return integer|nil buf
 ---@return string|nil err
-local function show_copy(path, title, kind, err, reuse, focus)
+local function show_copy(path, title, reuse, focus)
   local fd, open_err = io.open(path, "rb")
   if not fd then
-    return nil, ("%s (and cannot read it: %s)"):format(err, open_err)
+    return nil, ("show: cannot read %s: %s"):format(path, open_err)
   end
   local content = fd:read("*a") or ""
   fd:close()
   local ok, ft = pcall(vim.filetype.match, { filename = path, contents = require("duet.buf").lines(content) })
   local buf, show_err = show_content(title, content, ok and ft or "", reuse, focus)
   if buf then
-    local util = require("duet.util")
-    if kind == "swap" then
-      util.notify(
-        ("show: %s has a swap file (another Neovim, or a crashed session); showing a read-only copy. "):format(
-          vim.fn.fnamemodify(path, ":~:.")
-        ) .. ":edit it to recover or delete the swap file",
-        vim.log.levels.WARN
-      )
-    else
-      util.notify(err .. "; showing a read-only copy", vim.log.levels.WARN)
-    end
+    require("duet.util").notify(
+      ("show: %s has a swap file (another Neovim, or a crashed session); showing a read-only copy. "):format(
+        vim.fn.fnamemodify(path, ":~:.")
+      ) .. ":edit it to recover or delete the swap file",
+      vim.log.levels.WARN
+    )
   end
   return buf, show_err
 end
@@ -791,7 +784,10 @@ function M.show(opts)
   end
   local buf, loaded_now, kind = file_buffer(path)
   if not buf then
-    return show_copy(path, title, kind, loaded_now --[[@as string]], reuse, opts.focus == true)
+    if kind == "swap" then
+      return show_copy(path, title, reuse, opts.focus == true)
+    end
+    return nil, loaded_now --[[@as string]]
   end
   ensure_autocmds()
   local shown, show_err =

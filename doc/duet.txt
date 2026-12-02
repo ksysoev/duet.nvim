@@ -786,12 +786,12 @@ require("duet").show({opts})                                    *duet.show()*
                  later show or |:Duet-shown| loads it read-only again. A
                  file loaded only for a document that could not be shown
                  is unloaded too. One you have loaded is shown as it is.
-                 A file whose buffer cannot be loaded, e.g. one with a
-                 swap file (another Neovim edits it, or a session
-                 crashed), is shown as a content document instead: a
-                 read-only copy read from disk, with a warning. duet's
-                 load makes no swap file and leaves the |ATTENTION|
-                 prompt to your own |:edit|.
+                 A file with a swap file (another Neovim edits it, or
+                 a session crashed) is shown as a content document
+                 instead: a read-only copy read from disk, with a
+                 warning. duet does not load its buffer, so it makes
+                 no swap file and leaves the |ATTENTION| prompt to
+                 your own |:edit|.
                  Give exactly one of `content` and `path`.
     - `filetype` `string` (default: `"markdown"`): the content's filetype:
                  letters, digits, `.`, `_` and `-`, as 'filetype' takes. A
@@ -2172,8 +2172,9 @@ which you can edit and save; it stays loaded when the review closes. With
 the file (Neovim's |E37|) until you save it. When the file's own buffer
 cannot be loaded, e.g. it has a swap file (another Neovim edits it, or a
 session crashed), the new side is a read-only copy read from disk, with a
-warning: duet's load answers the swap file's |ATTENTION| prompt with Quit,
-so it makes no swap file and your own |:edit| of the file still asks.
+warning. duet does not load a buffer whose file has a swap file, so it
+makes no swap file and your own |:edit| of the file still asks
+(|ATTENTION|).
 Links and the agent's `open_file` never open a file in a diff window: they
 open it elsewhere. The
 file's own buffer is still code: from it, `{this}`, `{selection}` and the
