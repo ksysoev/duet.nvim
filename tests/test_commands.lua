@@ -129,7 +129,7 @@ for _, case in ipairs(throw_cases) do
     vim.cmd("Duet boom")
     eq(capture.messages, { { msg = "[duet] boom: " .. case.msg, level = vim.log.levels.ERROR } })
     local logged = table.concat(vim.list_slice(vim.fn.readfile(log_path), before + 1), "\n")
-    eq(logged:find("boom: ", 1, true) ~= nil, true)
+    eq(logged:find("subcommand boom failed: ", 1, true) ~= nil, true)
     eq(logged:find(case.msg, 1, true) ~= nil, true)
     eq(logged:find("stack traceback", 1, true) ~= nil, true)
   end

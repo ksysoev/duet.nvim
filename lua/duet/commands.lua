@@ -55,8 +55,9 @@ local function dispatch(name, spec, args, opts)
   local util = require("duet.util")
   local ok, result, err = xpcall(spec.impl, debug.traceback, args, opts)
   if not ok then
-    -- error_line() logs the full error, with the traceback xpcall() added.
-    util.notify(util.error_line(name, result), vim.log.levels.ERROR)
+    -- The full error, with the traceback xpcall() added, goes to the log; one line to the user.
+    require("duet.log").error("subcommand %s failed: %s", name, result)
+    util.notify(("%s: %s"):format(name, util.error_message(result)), vim.log.levels.ERROR)
     return
   end
   if (result == nil or result == false) and err ~= nil then

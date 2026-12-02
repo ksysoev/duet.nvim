@@ -357,7 +357,8 @@ local function in_order(step)
     end
     local ok, err = pcall(current, done)
     if not ok then
-      util.notify(util.error_line("review: sending the annotations failed", err), vim.log.levels.ERROR)
+      require("duet.log").error("review: a send failed: %s", err)
+      util.notify("review: sending the annotations failed: " .. util.error_message(err), vim.log.levels.ERROR)
       done()
     end
   end
@@ -430,7 +431,8 @@ local function send_annotations(text, annotations, info, agent_of)
     on_done = function(err, send_info)
       local ok, report_err = pcall(report, err, send_info)
       if not ok then
-        util.notify(util.error_line("review: sending the annotations", report_err), vim.log.levels.ERROR)
+        require("duet.log").error("review: reporting the send failed: %s", report_err)
+        util.notify("review: sending the annotations: " .. util.error_message(report_err), vim.log.levels.ERROR)
       end
     end,
   }

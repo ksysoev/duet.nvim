@@ -44,11 +44,16 @@ T["mkdir_private()"]["fails with the reason and the path"] = function()
       err = "mkdir: EACCES: permission denied: " .. locked .. "/sub",
     },
   }
+  local got = {}
   for _, case in ipairs(cases) do
     local ok, err = require("duet.util").mkdir_private(case.dir)
-    eq({ case.name, ok, err }, { case.name, nil, case.err })
+    got[#got + 1] = { case.name, ok, err }
   end
+  -- Before the checks, so the temp dir can be removed either way.
   vim.uv.fs_chmod(locked, tonumber("700", 8))
+  for i, case in ipairs(cases) do
+    eq(got[i], { case.name, nil, case.err })
+  end
 end
 
 T["git_root()"] = MiniTest.new_set()

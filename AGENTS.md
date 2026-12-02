@@ -67,9 +67,10 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, a private directory (mkdir_private, uv-based), poll
-                           --   (cancellable timer check), recent code windows per tab, restore_focus (back to a window and its mode after
-                           --   a tool moved the focus); file logger
+  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, a private directory
+                           --   (mkdir_private, uv-based), poll (cancellable timer check), recent code windows per
+                           --   tab, restore_focus (back to a window and its mode after a tool moved the focus);
+                           --   file logger
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
@@ -412,7 +413,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
-  at load time. `$DUET_LOG_LEVEL` overrides `log_level`.
+  at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene and lua-language-server and defines
   the tasks. Run `mise trust && mise install` once.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
