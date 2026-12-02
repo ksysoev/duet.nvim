@@ -38,6 +38,10 @@ local M = {}
 ---@field guard_ms? integer for this long after opening, every key typed in the view's tab is
 ---ignored, with one notice, e.g. keys typed for the window it took the focus from (0 or nil:
 ---none; see View:start_guard())
+---@field store? duet.Store the review's annotations, opened by the owner (see M.open_store());
+---without it and `store_error`, the view opens the store of `source` itself
+---@field store_error? string why the owner has no store for the review: the view opens without
+---one, and its annotation keys say why
 
 ---A key a view's owner adds (see duet.review.ViewOpts).
 ---@class duet.review.ExtraKey
@@ -338,9 +342,10 @@ end
 ---on it shows it again
 ---@field reviewed table<string, true> by path
 ---@field filter boolean list only the files not reviewed
----@field store? duet.Store the review's annotations, nil when its file cannot be read
----@field annotator? duet.review.Annotator nil without a store
----@field store_error? string why there is no store
+---@field package store? duet.Store the review's annotations, nil when its file cannot be read:
+---owners use View:annotations(), clear_annotations() and restore_annotations()
+---@field package annotator? duet.review.Annotator nil without a store
+---@field package store_error? string why there is no store
 ---@field closed boolean
 ---@field store_key? string the key of the review's annotation store, nil when it cannot be made
 ---@field exclusive boolean no other view of the same store opens while this one is open
@@ -478,24 +483,52 @@ function View:toggle_panel()
   end
 end
 
----Open the store of the review's annotations and its annotator; when it cannot be read,
----the counts are blank and the annotation keys say why.
+---The key of the annotation store of a review of `source`, nil when it cannot be made.
+---@param source duet.review.Source
+---@return string|nil key
+---@return string|nil err
+local function key_of(source)
+  local ok, key = pcall(require("duet.review.store").key, source.root, scope_of(source))
+  if not ok then
+    return nil, tostring(key)
+  end
+  return key
+end
+
+---Open the store of the annotations of a review of `source` (one Store per key: a review of the
+---same scope gets the same one), for ViewOpts.store. When it cannot be read, nil and why.
+---@param source duet.review.Source
+---@return duet.Store|nil store
+---@return string|nil err
+function M.open_store(source)
+  local key, err = key_of(source)
+  local store
+  if key then
+    local ok, result, new_err = pcall(require("duet.review.store").Store.new, key)
+    store = ok and result or nil
+    err = not store and tostring(ok and new_err or result) or nil
+  end
+  if not store then
+    require("duet.log").debug("review: no annotation counts: %s", err)
+    return nil, err
+  end
+  return store
+end
+
+---Use `store` for the review's annotations, with an annotator; without it (`err` says why), the
+---counts are blank and the annotation keys say why.
 ---@package
-function View:open_store()
-  local store = require("duet.review.store")
-  self.store_key = nil
-  local ok, result, err = pcall(function()
-    self.store_key = store.key(self.source.root, scope_of(self.source))
-    return store.Store.new(self.store_key)
-  end)
+---@param store? duet.Store
+---@param err? string
+function View:use_store(store, err)
+  self.store_key = store and store.key or key_of(self.source)
   if self.annotator then
     self.annotator:detach()
     self.annotator = nil
   end
-  self.store = ok and result or nil
-  if not self.store then
-    self.store_error = tostring(ok and err or result)
-    require("duet.log").debug("review: no annotation counts: %s", self.store_error)
+  self.store = store
+  if not store then
+    self.store_error = err or "no store"
     return
   end
   self.store_error = nil
@@ -516,6 +549,87 @@ function View:annotate(fn)
     return
   end
   fn(self.annotator)
+end
+
+---The review's annotations, for its owner to hand over: synced first with the edits of the
+---file's own buffer while the view is open (its anchors move on TextChanged, which may not
+---have come yet). nil and why when the review has no store.
+---@return duet.Annotation[]|nil annotations
+---@return string|nil err
+function View:annotations()
+  if not self.store then
+    return nil, self.store_error or "no store"
+  end
+  if self.annotator and not self.closed then
+    self.annotator:sync_all()
+  end
+  return self.store:list()
+end
+
+---Clear the review's annotations, e.g. once its owner handed them over, and draw every view of
+---them again (closed or not). Without a store there is nothing to clear.
+---@return boolean|nil ok
+---@return string|nil err
+function View:clear_annotations()
+  if not self.store then
+    return true
+  end
+  local ok, err = self.store:clear()
+  M.redraw_store(self.store)
+  if not ok then
+    return nil, err or "review: cannot clear the annotations"
+  end
+  return true
+end
+
+---The place of an annotation: a new one there replaces it (see duet.Store.add()).
+---@param a duet.Annotation
+---@return string
+local function place(a)
+  return table.concat({ a.file, tostring(a.file_level), a.side or "", tostring(a.start_line or "") }, "\0")
+end
+
+---Put `annotations` back into the review's store (closed or not), e.g. after sending them
+---failed, but not at a place annotated again since: the newer one stays. Every view of the
+---store is drawn again. nil and why when the review has no store.
+---@param annotations duet.Annotation[]
+---@return integer|nil skipped how many were left out
+---@return string|nil err
+function View:restore_annotations(annotations)
+  local store = self.store
+  if not store then
+    return nil, self.store_error or "no store"
+  end
+  local taken, skipped = {}, 0
+  for _, a in ipairs(store:list()) do
+    taken[place(a)] = true
+  end
+  for _, a in ipairs(annotations) do
+    local _, err
+    if taken[place(a)] then
+      skipped = skipped + 1
+    else
+      _, err = store:add({
+        file = a.file,
+        file_level = a.file_level,
+        side = a.side,
+        start_line = a.start_line,
+        end_line = a.end_line,
+        text = a.text,
+      })
+    end
+    if err then
+      require("duet.log").warn("review: cannot put back an annotation: %s", err)
+    end
+  end
+  M.redraw_store(store)
+  return skipped
+end
+
+---The root of the repository the review is of.
+---@return string
+function View:root()
+  return self.source.root
 end
 
 ---Where lines are in the view, for its annotator.
@@ -863,7 +977,7 @@ function View:reload()
       return
     end
     self.source = source
-    self:open_store()
+    self:use_store(M.open_store(source))
     self:load()
   end)
 end
@@ -1175,8 +1289,8 @@ end
 ---@return duet.review.View|nil view the view in the way
 function M.conflict(source, exclusive, alongside)
   alongside = alongside or {}
-  local ok, key = pcall(require("duet.review.store").key, source.root, scope_of(source))
-  if not ok then
+  local key = key_of(source)
+  if not key then
     return nil
   end
   for tab, view in pairs(views) do
@@ -1271,7 +1385,11 @@ function M.open(source, opts)
         overlay:release(buf, self)
       end,
     })
-    self:open_store()
+    if opts.store or opts.store_error then
+      self:use_store(opts.store, opts.store_error)
+    else
+      self:use_store(M.open_store(source))
+    end
     if self.panel then
       self:show_panel(true)
     else

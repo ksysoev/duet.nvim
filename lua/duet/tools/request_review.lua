@@ -201,9 +201,12 @@ local function open(req, source, spec, description)
         util.notify("review: no annotations, nothing sent")
         return true
       end
-      if text == "" and not session.view.store then
-        finish(M.NO_STORE:format(session.view.store_error or "no store"))
-        return true
+      if text == "" then
+        local _, store_err = session.view:annotations()
+        if store_err then
+          finish(M.NO_STORE:format(store_err))
+          return true
+        end
       end
       finish(text ~= "" and text or M.APPROVED)
       if not info.final then

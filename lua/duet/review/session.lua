@@ -69,7 +69,13 @@ function ReviewSession.new(opts)
     end_fns = {},
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
-  local view, err = require("duet.review.ui").open(opts.source, {
+  local ui = require("duet.review.ui")
+  -- Opened here, so the store is the session's to decide about before the view opens; when it
+  -- cannot be read, the view opens without one and its annotation keys say why.
+  local store, store_err = ui.open_store(opts.source)
+  local view, err = ui.open(opts.source, {
+    store = store,
+    store_error = store_err,
     spec = opts.spec,
     renderer = opts.renderer,
     description = opts.description,
@@ -152,14 +158,13 @@ function ReviewSession:clear_on_close()
   self.on_close = nil
 end
 
----Clear `store` and draw every view of it again.
----@param store duet.Store
-local function clear(store)
-  local cleared, clear_err = store:clear()
+---Clear the annotations of `view` (every view of them is drawn again); say so when it fails.
+---@param view duet.review.View
+local function clear(view)
+  local cleared, clear_err = view:clear_annotations()
   if not cleared then
     util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
   end
-  require("duet.review.ui").redraw_store(store)
 end
 
 ---Hand the annotations to `on_submit`; once it takes them, the store is cleared. With
@@ -169,13 +174,9 @@ end
 ---@param final boolean
 ---@return boolean ok
 function ReviewSession:hand_over(final)
-  local store = self.view.store
-  if self.view.annotator then
-    -- An edit of the file's own buffer moves its annotations once TextChanged comes: maybe
-    -- not yet (e.g. `q` typed right after the edit).
-    self.view.annotator:sync_all()
-  end
-  local annotations = store and store:list() or {}
+  -- Synced with the edits of the file's own buffer (e.g. `q` typed right after one); none
+  -- without a store.
+  local annotations = self.view:annotations() or {}
   local text = require("duet.review.format").format(annotations)
   -- close() says why it cannot close. `ended` first: closing calls on_teardown.
   if final then
@@ -194,8 +195,8 @@ function ReviewSession:hand_over(final)
     util.notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
     return false
   end
-  if store and #annotations > 0 then
-    clear(store)
+  if #annotations > 0 then
+    clear(self.view)
   end
   return true
 end
@@ -204,7 +205,7 @@ end
 ---directory is in another one (a command such as `:Duet review` reads the current directory).
 ---@return string
 function ReviewSession:reopen_hint()
-  local root = self.view.source.root
+  local root = self.view:root()
   if require("duet.terminal").root() == root then
     return self.reopen
   end
@@ -234,8 +235,7 @@ function ReviewSession:discard()
   if self.closed then
     return
   end
-  local store = self.view.store
-  local count = store and store:count() or 0
+  local count = self.view:status().annotations
   local function finish()
     if self.closed then
       return
@@ -246,9 +246,7 @@ function ReviewSession:discard()
       self.ended = false
       return
     end
-    if store then
-      clear(store)
-    end
+    clear(self.view)
     if self.on_discard then
       self.on_discard()
     end
@@ -294,45 +292,6 @@ function M.statusline()
   local n = status.annotations
   parts[#parts + 1] = ("%d annotation%s"):format(n, n == 1 and "" or "s")
   return (table.concat(parts, "  "):gsub("%%", "%%%%"))
-end
-
----The place of an annotation: a new one there replaces it (see duet.Store.add()).
----@param a duet.Annotation
----@return string
-local function place(a)
-  return table.concat({ a.file, tostring(a.file_level), a.side or "", tostring(a.start_line or "") }, "\0")
-end
-
----Put `annotations` back into `store`, e.g. after sending them failed, but not at a place
----annotated again since: the newer one stays. Every view of the store is drawn again.
----@param store duet.Store
----@param annotations duet.Annotation[]
----@return integer skipped how many were left out
-local function restore(store, annotations)
-  local taken, skipped = {}, 0
-  for _, a in ipairs(store:list()) do
-    taken[place(a)] = true
-  end
-  for _, a in ipairs(annotations) do
-    local _, err
-    if taken[place(a)] then
-      skipped = skipped + 1
-    else
-      _, err = store:add({
-        file = a.file,
-        file_level = a.file_level,
-        side = a.side,
-        start_line = a.start_line,
-        end_line = a.end_line,
-        text = a.text,
-      })
-    end
-    if err then
-      require("duet.log").warn("review: cannot put back an annotation: %s", err)
-    end
-  end
-  require("duet.review.ui").redraw_store(store)
-  return skipped
 end
 
 -- The sends of the reviews that wait their turn, in the order the keys were pressed; the
@@ -399,7 +358,7 @@ local function send_annotations(text, annotations, info, agent_of)
   local header = require("duet.config").get().review.header
   local prompt = (header and header ~= "") and (header .. "\n\n" .. text) or text
   local session = info.session
-  local store = session.view.store
+  local view = session.view
   local n = #annotations
   ---@param err? string
   ---@param send_info? duet.SendInfo
@@ -418,9 +377,9 @@ local function send_annotations(text, annotations, info, agent_of)
       )
       return
     end
-    local skipped = store and restore(store, annotations) or n
+    local skipped = view:restore_annotations(annotations)
     local where = session.closed and (session:reopen_hint() .. " to see them") or "they are back in the review"
-    if not store then
+    if not skipped then
       where = "they are lost"
     elseif skipped > 0 then
       where = ("%s (%d not put back: their places have newer annotations)"):format(where, skipped)
