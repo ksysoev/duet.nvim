@@ -51,8 +51,16 @@ local child = h.new_child()
 
 -- An agent that prints its pty's size (`size <rows> <cols>`) on each SIGWINCH.
 local WINCH = { "sh", "-c", "trap 'echo size $(stty size)' WINCH; echo started; while :; do sleep 0.02; done" }
+-- The same, slower than REPAINT_MS to read its size after a SIGWINCH, as a loaded machine can be
+-- (and well within REPAINT_MAX_MS).
+local SLOW_WINCH =
+  { "sh", "-c", "trap 'sleep 0.25; echo size $(stty size)' WINCH; echo started; while :; do sleep 0.02; done" }
+-- An agent that prints nothing on a SIGWINCH.
+local SILENT = { "sh", "-c", "echo started; while :; do sleep 0.02; done" }
 
-local function start()
+---Start the child with a session of the agent `cmd`.
+---@param cmd string[]
+local function start(cmd)
   child.setup()
   child.o.columns, child.o.lines = 160, 40
   child.lua(
@@ -82,11 +90,18 @@ local function start()
       return seen
     end
   ]],
-    { WINCH }
+    { cmd }
   )
 end
 
-local S = MiniTest.new_set({ hooks = { pre_case = start, post_once = child.stop } })
+local S = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      start(WINCH)
+    end,
+    post_once = child.stop,
+  },
+})
 T["with a session"] = S
 
 S["a closed tab marks the session at once, then resizes the pty a row smaller and back"] = function()
@@ -217,6 +232,57 @@ S["a send in the turn the tab closes waits for the repaint"] = function()
   eq(small ~= nil, true)
   local back = text:find(child.lua("return stty()"), small, true)
   eq(back ~= nil and back < text:find("hello", from, true), true)
+end
+
+-- An agent slower than REPAINT_MS, and one that draws nothing on a resize. The repaint starts
+-- from repaint.tab_closed() with the one tab (showtabline=1): no tab opens or closes, so Neovim
+-- makes no resize of its own the agent could answer instead.
+
+---Start a repaint of the session `s`, send "hello" in the same turn and wait for it.
+---@return { marked: boolean, sent: boolean }
+local function repaint_and_send()
+  return child.lua([[
+    require("duet.terminal.repaint").tab_closed({ s })
+    local marked = s:repainting()
+    require("duet").send("hello")
+    local sent = _G.wait(function() return h.terminal_text(s.buf):find("hello", 1, true) ~= nil end)
+    return { marked = marked, sent = sent }
+  ]])
+end
+
+T["with a slow agent"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      start(SLOW_WINCH)
+    end,
+    post_once = child.stop,
+  },
+})
+
+T["with a slow agent"]["it reads the smaller size, then its own, before a send"] = function()
+  local from = #child.lua("return h.terminal_text(s.buf)") + 1
+  eq(repaint_and_send(), { marked = true, sent = true })
+  local text = child.lua("return h.terminal_text(s.buf)")
+  local small = text:find(child.lua("return stty(-1)"), from, true)
+  local back = small and text:find(child.lua("return stty()"), small, true)
+  eq({ small ~= nil, back ~= nil }, { true, true })
+  eq(back < text:find("hello", from, true), true)
+end
+
+T["with an agent that draws nothing"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      start(SILENT)
+    end,
+    post_once = child.stop,
+  },
+})
+
+T["with an agent that draws nothing"]["the repaint still ends, and a send goes"] = function()
+  local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(s.buf) }"))
+  eq(repaint_and_send(), { marked = true, sent = true })
+  eq(child.lua("return _G.wait(function() return not s:repainting() end)"), true)
+  eq(child.lua("return _G.resizes"), { { cols, rows - 1 }, { cols, rows } })
 end
 
 return T

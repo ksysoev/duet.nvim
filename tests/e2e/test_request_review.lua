@@ -586,7 +586,7 @@ main["a refused request_review leaves the earlier review open and the terminal i
   -- still types in the terminal.
   eq(tabs(), 3)
   eq(e.mode(child), "t")
-  eq(child.lua_get("require('duet.tools.request_review')._state()"), {
+  eq(child.lua_get("require('duet.review.waiting').state()"), {
     pending = {},
     prompting = { e.session(child).id },
   })
