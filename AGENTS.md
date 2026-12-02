@@ -71,6 +71,8 @@ lua/duet/
                            --   (mkdir_private, uv-based), poll (cancellable timer check), recent code windows per
                            --   tab, restore_focus (back to a window and its mode after a tool moved the focus);
                            --   file logger
+  buf.lua                  -- duet's own buffers: a unique name (`name (2)`, …), a scratch buffer, the lines of
+                           --   a read-only buffer (set_lines), text split into lines, word wrap
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides

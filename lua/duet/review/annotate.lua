@@ -31,18 +31,6 @@ local HUNK = "%f[%w_]hunk%f[^%w_]"
 -- Makes each annotator's augroup unique.
 local count = 0
 
----The buffer named `name`, if any (bufnr() would take it as a pattern).
----@param name string
----@return integer|nil
-local function buf_named(name)
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_get_name(buf) == name then
-      return buf
-    end
-  end
-  return nil
-end
-
 ---The place of an annotation as its header names it, without `## `.
 ---@param a duet.AnnotationRecord|duet.AnnotationPlace
 ---@return string
@@ -61,55 +49,6 @@ end
 ---@return boolean
 function M.mentions_hunk(text)
   return text:lower():find(HUNK) ~= nil
-end
-
----`text` cut into lines of at most `width` cells, at spaces where it can (a longer word is
----cut where it must). A line's leading whitespace (tabs as spaces) starts each of its pieces.
----@param text string
----@param width integer
----@return string[]
-function M.wrap(text, width)
-  local out = {}
-  for _, line in ipairs(vim.split(text, "\n", { plain = true })) do
-    local lead = (" "):rep(vim.fn.strdisplaywidth(line:match("^%s*")))
-    if not line:find("%S") then
-      lead = ""
-    end
-    local start = #out + 1
-    local room = math.max(width - #lead, 1)
-    local cur = ""
-    local function push(word)
-      while vim.fn.strdisplaywidth(word) > room do
-        if cur ~= "" then
-          out[#out + 1] = cur
-          cur = ""
-        end
-        local n = vim.fn.strchars(word)
-        local take = n
-        while take > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(word, 0, take)) > room do
-          take = take - 1
-        end
-        out[#out + 1] = vim.fn.strcharpart(word, 0, take)
-        word = vim.fn.strcharpart(word, take)
-      end
-      if cur == "" then
-        cur = word
-      elseif vim.fn.strdisplaywidth(cur .. " " .. word) <= room then
-        cur = cur .. " " .. word
-      else
-        out[#out + 1] = cur
-        cur = word
-      end
-    end
-    for word in line:gmatch("%S+") do
-      push(word)
-    end
-    out[#out + 1] = cur
-    for i = start, #out do
-      out[i] = lead .. out[i]
-    end
-  end
-  return out
 end
 
 ---@class duet.review.Anchor
@@ -287,19 +226,15 @@ function Annotator:open_input(text, title, on_save)
   end
   local from = vim.api.nvim_get_current_win()
   local lines = vim.split(text, "\n", { plain = true })
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "acwrite"
   -- Hidden, not wiped, when its window closes: `:q` on a changed text closes it (and so
   -- cancels) rather than failing with E37. finish() wipes it.
-  vim.bo[buf].bufhidden = "hide"
-  vim.bo[buf].swapfile = false
-  local name, n = INPUT_NAME, 1
-  while buf_named(name) do
-    n = n + 1
-    name = ("%s (%d)"):format(INPUT_NAME, n)
-  end
-  vim.api.nvim_buf_set_name(buf, name)
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  local buf = require("duet.buf").scratch({
+    name = INPUT_NAME,
+    lines = lines,
+    buftype = "acwrite",
+    bufhidden = "hide",
+    modifiable = true,
+  })
   pcall(function()
     vim.bo[buf].filetype = "markdown"
   end)
@@ -856,7 +791,7 @@ function Annotator:render()
       -- The text area: without the sign, number and fold columns.
       local info = vim.fn.getwininfo(win)[1]
       local width = info.width - info.textoff - #indent
-      local wrapped = M.wrap(table.concat(text, "\n"), math.max(20, width))
+      local wrapped = require("duet.buf").wrap(table.concat(text, "\n"), math.max(20, width))
       for i, piece in ipairs(wrapped) do
         virt[i] = { { (i == 1 and first or indent) .. piece, HL } }
       end
