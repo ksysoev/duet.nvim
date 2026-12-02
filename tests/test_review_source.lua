@@ -8,38 +8,9 @@ local source = function()
   return require("duet.review.source")
 end
 
----@param root string
----@param path string
----@param content string
-local function write(root, path, content)
-  local full = vim.fs.joinpath(root, path)
-  vim.fn.mkdir(vim.fs.dirname(full), "p")
-  local f = assert(io.open(full, "wb"))
-  f:write(content)
-  f:close()
-end
-
-local function git(root, ...)
-  return h.run({ "git", "-c", "commit.gpgsign=false", ... }, root)
-end
-
-local function commit(root, message)
-  git(root, "add", "-A")
-  git(root, "commit", "-q", "-m", message)
-end
-
 ---A repository on `branch` (default main) with `files`, committed when `message` is given.
 local function new_repo(files, message, branch)
-  local root = h.tmp_git_repo()
-  git(root, "symbolic-ref", "HEAD", "refs/heads/" .. (branch or "main"))
-  git(root, "config", "core.autocrlf", "false")
-  for path, content in pairs(files or {}) do
-    write(root, path, content)
-  end
-  if message then
-    commit(root, message)
-  end
-  return root
+  return h.git_repo({ { files = files, message = message } }, { branch = branch })
 end
 
 local RENAMED = "r1\nr2\nr3\nr4\nr5\nr6\nr7\nr8\nr9\nr10\n"
@@ -54,22 +25,22 @@ local function fixture()
     ["ren_old.txt"] = RENAMED,
     ["bin.dat"] = "x\0y",
   }, "initial")
-  git(root, "tag", "v1")
-  git(root, "checkout", "-q", "-b", "feature")
-  write(root, "mod.txt", "a\nB\nc\nd\n")
+  h.git(root, "tag", "v1")
+  h.git(root, "checkout", "-q", "-b", "feature")
+  h.write_file(root, "mod.txt", "a\nB\nc\nd\n")
   vim.fn.delete(root .. "/del.txt")
   vim.fn.delete(root .. "/ren_old.txt")
-  write(root, "ren_new.txt", (RENAMED:gsub("r10", "R10")))
-  write(root, "add.txt", "new\n")
-  write(root, "bin.dat", "x\0z")
-  commit(root, "feature change")
-  write(root, "dir/a.txt", "dir a\n")
-  write(root, "dirx/b.txt", "dirx b\n")
-  commit(root, "add dirs")
-  git(root, "checkout", "-q", "main")
-  write(root, "main_only.txt", "main\n")
-  commit(root, "main only")
-  git(root, "checkout", "-q", "feature")
+  h.write_file(root, "ren_new.txt", (RENAMED:gsub("r10", "R10")))
+  h.write_file(root, "add.txt", "new\n")
+  h.write_file(root, "bin.dat", "x\0z")
+  h.commit(root, "feature change")
+  h.write_file(root, "dir/a.txt", "dir a\n")
+  h.write_file(root, "dirx/b.txt", "dirx b\n")
+  h.commit(root, "add dirs")
+  h.git(root, "checkout", "-q", "main")
+  h.write_file(root, "main_only.txt", "main\n")
+  h.commit(root, "main only")
+  h.git(root, "checkout", "-q", "feature")
   return root
 end
 
@@ -160,9 +131,9 @@ T["modes"] = MiniTest.new_set()
 
 T["modes"]["uncommitted: staged and unstaged changes, HEAD vs worktree"] = function()
   local root = fixture()
-  write(root, "keep.txt", "keep\nstaged\n")
-  git(root, "add", "keep.txt")
-  write(root, "add.txt", "new\nmore\n")
+  h.write_file(root, "keep.txt", "keep\nstaged\n")
+  h.git(root, "add", "keep.txt")
+  h.write_file(root, "add.txt", "new\nmore\n")
   local src = must_resolve({ cwd = root .. "/dir" })
   eq({ src.root, src.mode, src.new.kind }, { root, "uncommitted", "worktree" })
   local files = files_of(src)
@@ -176,10 +147,10 @@ end
 
 T["modes"]["staged: HEAD vs index, new side read from the index"] = function()
   local root = fixture()
-  write(root, "keep.txt", "keep\nstaged\n")
-  git(root, "add", "keep.txt")
-  write(root, "keep.txt", "keep\nstaged\nworktree\n")
-  write(root, "add.txt", "new\nmore\n")
+  h.write_file(root, "keep.txt", "keep\nstaged\n")
+  h.git(root, "add", "keep.txt")
+  h.write_file(root, "keep.txt", "keep\nstaged\nworktree\n")
+  h.write_file(root, "add.txt", "new\nmore\n")
   local src = must_resolve({ cwd = root, staged = true })
   eq({ src.mode, src.new.kind }, { "staged", "index" })
   local files = files_of(src)
@@ -189,7 +160,7 @@ end
 
 T["modes"]["base only: base vs worktree, commits and uncommitted edits"] = function()
   local root = fixture()
-  write(root, "keep.txt", "keep\nedited\n")
+  h.write_file(root, "keep.txt", "keep\nedited\n")
   local src = must_resolve({ cwd = root, base = "main" })
   eq({ src.mode, src.new.kind, src.base }, { "base", "worktree", "main" })
   local files = files_of(src)
@@ -224,7 +195,7 @@ T["modes"]["A...B diffs from the merge base, A..B from A"] = function()
   local root = fixture()
   local symmetric = must_resolve({ cwd = root, base = "main...feature" })
   eq(symmetric.symmetric, true)
-  eq(symmetric.old.rev, vim.trim(git(root, "rev-parse", "v1")))
+  eq(symmetric.old.rev, vim.trim(h.git(root, "rev-parse", "v1")))
   eq(files_of(symmetric), RANGE_FILES)
   local two_dot = files_of(must_resolve({ cwd = root, base = "main..feature" }))
   eq(find(two_dot, "main_only.txt").status, "D")
@@ -232,7 +203,7 @@ end
 
 T["modes"]["unborn HEAD: diffs against the empty tree"] = function()
   local root = new_repo({ ["a.txt"] = "one\ntwo\n", ["b.txt"] = "b\n" })
-  git(root, "add", "a.txt")
+  h.git(root, "add", "a.txt")
   local cases = {
     { spec = {}, want = { "a.txt" } },
     { spec = { staged = true }, want = { "a.txt" } },
@@ -251,11 +222,11 @@ T["untracked"] = MiniTest.new_set()
 
 T["untracked"]["listed as added only when asked, the real index untouched"] = function()
   local root = fixture()
-  write(root, "new_u.txt", "u1\nu2\n")
-  write(root, "u/bin.dat", "u\0v")
-  write(root, "ignored.txt", "ignored\n")
-  write(root, ".git/info/exclude", "ignored.txt\n")
-  local status = git(root, "status", "--porcelain")
+  h.write_file(root, "new_u.txt", "u1\nu2\n")
+  h.write_file(root, "u/bin.dat", "u\0v")
+  h.write_file(root, "ignored.txt", "ignored\n")
+  h.write_file(root, ".git/info/exclude", "ignored.txt\n")
+  local status = h.git(root, "status", "--porcelain")
 
   eq(files_of(must_resolve({ cwd = root })), {})
 
@@ -267,8 +238,8 @@ T["untracked"]["listed as added only when asked, the real index untouched"] = fu
   })
   eq(contents(src, files[1]), { old = {}, new = { "u1", "u2" } })
   eq(contents(src, files[2]), { old = {}, new = {} })
-  eq(git(root, "status", "--porcelain"), status)
-  eq(git(root, "diff", "--cached", "--name-only"), "")
+  eq(h.git(root, "status", "--porcelain"), status)
+  eq(h.git(root, "diff", "--cached", "--name-only"), "")
 
   -- With base only, the new side is still the worktree.
   eq(find(files_of(must_resolve({ cwd = root, base = "main", untracked = true })), "new_u.txt").untracked, true)
@@ -288,11 +259,11 @@ T["untracked"]["a change of the same size in the second of the index's last writ
     assert(vim.uv.fs_utime(vim.fs.joinpath(root, rel), past, past))
   end
   at_past("mod.txt")
-  commit(root, "initial")
+  h.commit(root, "initial")
   at_past(".git/index")
-  write(root, "mod.txt", "a\nB\n")
+  h.write_file(root, "mod.txt", "a\nB\n")
   at_past("mod.txt")
-  write(root, "new_u.txt", "u\n")
+  h.write_file(root, "new_u.txt", "u\n")
 
   eq(paths(files_of(must_resolve({ cwd = root }))), { "mod.txt" })
   eq(paths(files_of(must_resolve({ cwd = root, untracked = true }))), { "mod.txt", "new_u.txt" })
@@ -353,9 +324,9 @@ end
 T["contents"]["CRLF kept, no final newline, symlinks as their target"] = function()
   local root = new_repo({ ["crlf.txt"] = "a\r\nb\r\n", ["nonl.txt"] = "nonl" }, "initial")
   vim.uv.fs_symlink("a", root .. "/link")
-  commit(root, "link")
-  write(root, "crlf.txt", "a\r\nB\r\n")
-  write(root, "nonl.txt", "x\ny")
+  h.commit(root, "link")
+  h.write_file(root, "crlf.txt", "a\r\nB\r\n")
+  h.write_file(root, "nonl.txt", "x\ny")
   vim.fn.delete(root .. "/link")
   vim.uv.fs_symlink("b", root .. "/link")
   local src = must_resolve({ cwd = root })
@@ -368,13 +339,13 @@ end
 
 T["contents"]["against the worktree, the old side is in worktree form (eol attributes)"] = function()
   local root = new_repo({ [".gitattributes"] = "*.txt text eol=crlf\n", ["f.txt"] = "a\r\nb\r\n" }, "initial")
-  write(root, "f.txt", "a\r\nB\r\n")
+  h.write_file(root, "f.txt", "a\r\nB\r\n")
   local src = must_resolve({ cwd = root })
   local files = files_of(src)
   eq(files, { { path = "f.txt", status = "M", added = 1, removed = 1 } })
   eq(contents(src, files[1]), { old = { "a\r", "b\r" }, new = { "a\r", "B\r" } })
   -- Between two commits both sides are the stored blobs.
-  commit(root, "edit")
+  h.commit(root, "edit")
   local range = must_resolve({ cwd = root, base = "HEAD~1..HEAD" })
   eq(contents(range, files_of(range)[1]), { old = { "a", "b" }, new = { "a", "B" } })
 end
@@ -382,22 +353,18 @@ end
 ---A git repository at `dir` with one commit of `file.txt`.
 local function nested_repo(dir, content)
   vim.fn.mkdir(dir, "p")
-  git(dir, "init", "-q")
-  git(dir, "config", "user.name", "duet-test")
-  git(dir, "config", "user.email", "duet-test@example.invalid")
-  write(dir, "file.txt", content)
-  commit(dir, "nested")
+  h.git_repo({ { files = { ["file.txt"] = content }, message = "nested" } }, { root = dir })
 end
 
 T["contents"]["submodules have no contents; an untracked nested repository is left out"] = function()
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
   nested_repo(root .. "/sub", "one\n")
-  git(root, "add", "sub")
-  commit(root, "add sub")
-  write(root .. "/sub", "file.txt", "two\n")
-  commit(root .. "/sub", "bump")
+  h.git(root, "add", "sub")
+  h.commit(root, "add sub")
+  h.write_file(root .. "/sub", "file.txt", "two\n")
+  h.commit(root .. "/sub", "bump")
   nested_repo(root .. "/other", "x\n")
-  write(root, "u.txt", "u\n")
+  h.write_file(root, "u.txt", "u\n")
 
   local src = must_resolve({ cwd = root, untracked = true })
   local files = files_of(src)
@@ -406,7 +373,7 @@ T["contents"]["submodules have no contents; an untracked nested repository is le
   eq(files[2].untracked, true)
   eq(contents(src, files[1]), { old = {}, new = {} })
 
-  commit(root, "bump sub")
+  h.commit(root, "bump sub")
   local range = must_resolve({ cwd = root, base = "HEAD~1..HEAD" })
   local sub = find(files_of(range), "sub")
   eq(sub.submodule, true)
@@ -415,12 +382,12 @@ end
 
 T["contents"]["an unmerged file in a staged review reads as empty on the index side"] = function()
   local root = new_repo({ ["x.txt"] = "a\n" }, "initial")
-  git(root, "checkout", "-q", "-b", "other")
-  write(root, "x.txt", "b\n")
-  commit(root, "other")
-  git(root, "checkout", "-q", "main")
-  write(root, "x.txt", "c\n")
-  commit(root, "main")
+  h.git(root, "checkout", "-q", "-b", "other")
+  h.write_file(root, "x.txt", "b\n")
+  h.commit(root, "other")
+  h.git(root, "checkout", "-q", "main")
+  h.write_file(root, "x.txt", "c\n")
+  h.commit(root, "main")
   local merge = vim.system({ "git", "merge", "-q", "other" }, { cwd = root }):wait()
   eq(merge.code ~= 0, true)
 
@@ -461,12 +428,12 @@ end
 
 T["contents"]["an unmerged file deleted on the old side reads as empty there"] = function()
   local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
-  git(root, "checkout", "-q", "-b", "other")
-  write(root, "f.txt", "b\n")
-  commit(root, "other")
-  git(root, "checkout", "-q", "main")
+  h.git(root, "checkout", "-q", "-b", "other")
+  h.write_file(root, "f.txt", "b\n")
+  h.commit(root, "other")
+  h.git(root, "checkout", "-q", "main")
   vim.fn.delete(root .. "/f.txt")
-  commit(root, "delete")
+  h.commit(root, "delete")
   eq(vim.system({ "git", "merge", "-q", "other" }, { cwd = root }):wait().code ~= 0, true)
 
   local src = must_resolve({ cwd = root, staged = true })
@@ -478,7 +445,7 @@ end
 T["contents"]["a repository whose path ends in a space"] = function()
   local root = h.tmp_dir() .. "/repo "
   nested_repo(root, "one\n")
-  write(root, "file.txt", "two\n")
+  h.write_file(root, "file.txt", "two\n")
   local src = must_resolve({ cwd = root })
   eq(src.root, root)
   local files = files_of(src)
@@ -488,7 +455,7 @@ end
 
 T["contents"]["each read asks for the rest of the file"] = function()
   local root = new_repo({ ["big.txt"] = "a\n" }, "initial")
-  write(root, "big.txt", string.rep("x", 99999) .. "\n")
+  h.write_file(root, "big.txt", string.rep("x", 99999) .. "\n")
   local src = must_resolve({ cwd = root })
   local file = find(files_of(src), "big.txt")
   local sizes = {}
@@ -506,9 +473,9 @@ end
 
 T["contents"]["an index path that looks like a stage number"] = function()
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
-  write(root, "2:x.txt", "colon\n")
-  write(root, "x.txt", "plain\n")
-  git(root, "add", "-A")
+  h.write_file(root, "2:x.txt", "colon\n")
+  h.write_file(root, "x.txt", "plain\n")
+  h.git(root, "add", "-A")
   local src = must_resolve({ cwd = root, staged = true })
   local files = files_of(src)
   eq(paths(files), { "2:x.txt", "x.txt" })
@@ -517,7 +484,7 @@ end
 
 T["contents"]["each side is read on its own, in any order"] = function()
   local root = new_repo({ [".gitattributes"] = "*.txt diff\n", ["f.txt"] = "a\n" }, "initial")
-  write(root, "f.txt", "a\0b\n")
+  h.write_file(root, "f.txt", "a\0b\n")
   local src = must_resolve({ cwd = root })
   local file = find(files_of(src), "f.txt")
   eq(file.binary, nil)
@@ -532,7 +499,7 @@ end
 
 T["contents"]["a worktree file is read to its end, whatever the size of each read"] = function()
   local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
-  write(root, "f.txt", "hello\nworld\n")
+  h.write_file(root, "f.txt", "hello\nworld\n")
   local src = must_resolve({ cwd = root })
   local file = find(files_of(src), "f.txt")
   local lines = with_stub(vim.uv, "fs_read", function(real, fd, size, offset, cb)
@@ -549,7 +516,7 @@ T["errors"] = MiniTest.new_set()
 
 T["errors"]["a libuv call that fails at once calls back with its error"] = function()
   local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
-  write(root, "f.txt", "b\n")
+  h.write_file(root, "f.txt", "b\n")
   local src = must_resolve({ cwd = root })
   local file = find(files_of(src), "f.txt")
   local result = with_stub(vim.uv, "fs_lstat", function()
@@ -564,10 +531,10 @@ end
 
 T["errors"]["a git failure is passed through, not taken for a missing ref"] = function()
   local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
-  local head = vim.trim(git(root, "rev-parse", "HEAD"))
+  local head = vim.trim(h.git(root, "rev-parse", "HEAD"))
   local object = ("%s/.git/objects/%s/%s"):format(root, head:sub(1, 2), head:sub(3))
   vim.uv.fs_chmod(object, tonumber("644", 8))
-  write(root, ".git/objects/" .. head:sub(1, 2) .. "/" .. head:sub(3), "garbage")
+  h.write_file(root, ".git/objects/" .. head:sub(1, 2) .. "/" .. head:sub(3), "garbage")
   -- git prints `error:` lines before the `fatal:` one: the fatal one is the reason.
   local want = "^source: git rev%-parse: fatal: loose object " .. head .. " .* is corrupt$"
   for _, spec in ipairs({ {}, { base = "main" } }) do
@@ -588,8 +555,8 @@ end
 
 T["errors"]["the editor's GIT_DIR and GIT_INDEX_FILE do not leak into git"] = function()
   local root = fixture()
-  write(root, "keep.txt", "keep\nstaged\n")
-  git(root, "add", "keep.txt")
+  h.write_file(root, "keep.txt", "keep\nstaged\n")
+  h.git(root, "add", "keep.txt")
   local saved = { GIT_DIR = vim.env.GIT_DIR, GIT_INDEX_FILE = vim.env.GIT_INDEX_FILE }
   vim.env.GIT_DIR, vim.env.GIT_INDEX_FILE = root .. "/missing", root .. "/missing-index"
   local ok, result = pcall(function()
@@ -680,10 +647,10 @@ T["default base"]["origin/HEAD, then main, then master; an error without them"] 
   local root = fixture()
   eq(must_resolve({ cwd = root, base = "default" }).base, "main")
 
-  git(root, "update-ref", "refs/remotes/origin/trunk", "v1")
-  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+  h.git(root, "update-ref", "refs/remotes/origin/trunk", "v1")
+  h.git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
   local src = must_resolve({ cwd = root, base = "default" })
-  eq({ src.base, src.old.rev }, { "origin/trunk", vim.trim(git(root, "rev-parse", "v1")) })
+  eq({ src.base, src.old.rev }, { "origin/trunk", vim.trim(h.git(root, "rev-parse", "v1")) })
   eq(describe(src).label, "origin/trunk vs worktree (2 commits)")
 
   local master = new_repo({ ["a.txt"] = "a\n" }, "initial", "master")
@@ -695,14 +662,14 @@ end
 
 T["default base"]["either side of a range, and as against"] = function()
   local root = fixture()
-  local v1 = vim.trim(git(root, "rev-parse", "v1"))
+  local v1 = vim.trim(h.git(root, "rev-parse", "v1"))
   local symmetric = must_resolve({ cwd = root, base = "default...HEAD" })
   eq({ symmetric.base, symmetric.against, symmetric.old.rev }, { "main", "HEAD", v1 })
   eq(files_of(symmetric), RANGE_FILES)
   eq(describe(symmetric).label, "main...HEAD (2 commits)")
   eq(must_resolve({ cwd = root, base = "feature..default" }).against, "main")
   local against = must_resolve({ cwd = root, base = "v1", against = "default" })
-  eq({ against.base, against.against, against.new.rev }, { "v1", "main", vim.trim(git(root, "rev-parse", "main")) })
+  eq({ against.base, against.against, against.new.rev }, { "v1", "main", vim.trim(h.git(root, "rev-parse", "main")) })
 end
 
 T["repo_state()"] = MiniTest.new_set()
@@ -719,34 +686,34 @@ end
 T["repo_state()"]["each state of a fixture repository and the smart default for it"] = function()
   -- main with two commits, clean.
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
-  write(root, "a.txt", "A\n")
-  commit(root, "change")
+  h.write_file(root, "a.txt", "A\n")
+  h.commit(root, "change")
   local state, pick = state_of(root)
   eq(state, { root = root, branch = "main", default = "main", dirty = false, has_parent = true, at_default = true })
   eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
 
   -- main, dirty: a staged change counts, as an unstaged one does; an untracked file does not.
-  write(root, "new.txt", "untracked\n")
+  h.write_file(root, "new.txt", "untracked\n")
   eq(state_of(root).dirty, false)
   -- '--untracked': an untracked file counts.
   eq(state_of(root, { untracked = true }).dirty, true)
-  write(root, "a.txt", "AA\n")
+  h.write_file(root, "a.txt", "AA\n")
   state, pick = state_of(root)
   eq({ state.dirty, pick }, { true, { { fields = {} } } })
-  git(root, "add", "a.txt")
+  h.git(root, "add", "a.txt")
   eq(state_of(root).dirty, true)
-  git(root, "reset", "-q", "--hard")
+  h.git(root, "reset", "-q", "--hard")
 
   -- feature, clean, from a subdirectory.
-  git(root, "checkout", "-q", "-b", "feature")
-  write(root, "sub/b.txt", "b\n")
-  commit(root, "feature")
+  h.git(root, "checkout", "-q", "-b", "feature")
+  h.write_file(root, "sub/b.txt", "b\n")
+  h.commit(root, "feature")
   state, pick = state_of(root .. "/sub")
   eq(state, { root = root, branch = "feature", default = "main", dirty = false, has_parent = true, at_default = false })
   eq(pick, { { fields = { base = "main...HEAD" } } })
 
   -- feature, dirty: ask.
-  write(root, "a.txt", "dirty\n")
+  h.write_file(root, "a.txt", "dirty\n")
   state, pick = state_of(root)
   eq(state.dirty, true)
   eq(pick, {
@@ -759,11 +726,11 @@ T["repo_state()"]["each state of a fixture repository and the smart default for 
   })
 
   -- detached HEAD: no branch.
-  git(root, "checkout", "-q", "--detach", "HEAD")
+  h.git(root, "checkout", "-q", "--detach", "HEAD")
   eq(state_of(root).branch, nil)
   -- detached at main's tip: the branch against main is empty, the last commit instead.
-  git(root, "checkout", "--", "a.txt")
-  git(root, "checkout", "-q", "--detach", "main")
+  h.git(root, "checkout", "--", "a.txt")
+  h.git(root, "checkout", "-q", "--detach", "main")
   state, pick = state_of(root)
   eq({ state.branch, state.at_default }, { nil, true })
   eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
@@ -771,27 +738,27 @@ end
 
 T["repo_state()"]["on origin/HEAD's branch, neither main nor master: the default branch"] = function()
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial", "trunk")
-  write(root, "a.txt", "A\n")
-  commit(root, "change")
-  git(root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
-  git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+  h.write_file(root, "a.txt", "A\n")
+  h.commit(root, "change")
+  h.git(root, "update-ref", "refs/remotes/origin/trunk", "HEAD")
+  h.git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
   local state, pick = state_of(root)
   eq({ state.branch, state.default }, { "trunk", "origin/trunk" })
   eq(pick, { { fields = { base = "HEAD~1", against = "HEAD" } } })
-  write(root, "a.txt", "dirty\n")
+  h.write_file(root, "a.txt", "dirty\n")
   eq(select(2, state_of(root)), { { fields = {} } })
 end
 
 T["repo_state()"]["only the changes the path filters keep count, renames by either path"] = function()
   local root = new_repo({ ["a.txt"] = "a\n", ["lua/b.lua"] = "b\n", ["old.txt"] = "o\n" }, "initial")
-  write(root, "a.txt", "A\n")
+  h.write_file(root, "a.txt", "A\n")
   eq(state_of(root, { files = { "lua/b.lua" } }).dirty, false)
   eq(state_of(root, { files = { "a.txt" } }).dirty, true)
   eq(state_of(root, { include = { "lua" } }).dirty, false)
   eq(state_of(root, { exclude = { "a.txt" } }).dirty, false)
   eq(state_of(root, { exclude = { "lua" } }).dirty, true)
-  git(root, "checkout", "--", "a.txt")
-  git(root, "mv", "old.txt", "new.txt")
+  h.git(root, "checkout", "--", "a.txt")
+  h.git(root, "mv", "old.txt", "new.txt")
   eq(state_of(root, { files = { "old.txt" } }).dirty, true)
   eq(state_of(root, { files = { "new.txt" } }).dirty, true)
   eq(state_of(root, { files = { "a.txt" } }).dirty, false)
@@ -799,22 +766,22 @@ end
 
 T["repo_state()"]["--untracked: each untracked file counts, by its path, a nested repository not"] = function()
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
-  write(root, "dir/u.txt", "u\n")
+  h.write_file(root, "dir/u.txt", "u\n")
   eq(state_of(root, { untracked = true, files = { "dir/u.txt" } }).dirty, true)
   eq(state_of(root, { untracked = true, exclude = { "dir/u.txt" } }).dirty, false)
   vim.fn.delete(root .. "/dir", "rf")
   local nested = root .. "/nested"
   vim.fn.mkdir(nested, "p")
-  git(nested, "init", "-q")
+  h.git(nested, "init", "-q")
   eq(state_of(root, { untracked = true }).dirty, false)
 end
 
 T["repo_state()"]["a rename in the worktree (an intent-to-add file) counts by its old path"] = function()
   local root = new_repo({ ["old.txt"] = "same\nlines\nhere\n" }, "initial")
   vim.uv.fs_rename(root .. "/old.txt", root .. "/new.txt")
-  git(root, "add", "-N", "new.txt")
+  h.git(root, "add", "-N", "new.txt")
   -- ` R new.txt\0old.txt\0`: the old path follows in the next entry.
-  eq(vim.startswith(git(root, "status", "--porcelain"), " R"), true)
+  eq(vim.startswith(h.git(root, "status", "--porcelain"), " R"), true)
   eq(state_of(root, { files = { "old.txt" } }).dirty, true)
   eq(state_of(root, { files = { "other.txt" } }).dirty, false)
 end
@@ -850,23 +817,23 @@ T["describe()"]["parses the commits with log.showSignature set"] = function()
   local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
   local key = h.tmp_dir() .. "/key"
   h.run({ "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key })
-  git(root, "config", "gpg.format", "ssh")
-  git(root, "config", "user.signingkey", key)
-  write(root, "a.txt", "b\n")
-  git(root, "add", "a.txt")
-  git(root, "commit", "-q", "-S", "-m", "signed")
-  git(root, "config", "log.showSignature", "true")
+  h.git(root, "config", "gpg.format", "ssh")
+  h.git(root, "config", "user.signingkey", key)
+  h.write_file(root, "a.txt", "b\n")
+  h.git(root, "add", "a.txt")
+  h.git(root, "commit", "-q", "-S", "-m", "signed")
+  h.git(root, "config", "log.showSignature", "true")
   local d = describe(must_resolve({ cwd = root, base = "HEAD~1..HEAD" }))
   eq(d, {
     label = "HEAD~1..HEAD (1 commit)",
-    commits = { { hash = vim.trim(git(root, "rev-parse", "--short", "HEAD")), subject = "signed" } },
+    commits = { { hash = vim.trim(h.git(root, "rev-parse", "--short", "HEAD")), subject = "signed" } },
   })
 end
 
 T["describe()"]["labels each mode and lists the commits in range"] = function()
   local root = fixture()
   local short = function(rev)
-    return vim.trim(git(root, "rev-parse", "--short", rev))
+    return vim.trim(h.git(root, "rev-parse", "--short", rev))
   end
   local two = {
     { hash = short("feature"), subject = "add dirs" },

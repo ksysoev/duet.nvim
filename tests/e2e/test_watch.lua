@@ -89,7 +89,8 @@ end
 ---(without a UI, Neovim keeps the buffer and only warns, see `warning`).
 ---@param child table
 local function not_watching(child)
-  local state = child.lua_get("require('duet.watch')._state()")
+  local state =
+    child.lua_get("{ active = require('duet.watch').is_active(), dirs = require('duet.watch').watched_dirs() }")
   eq({ active = state.active, dirs = state.dirs }, { active = false, dirs = {} })
   eq(child.lua_get("vim.v.warningmsg"), "")
 end
@@ -183,7 +184,7 @@ rewrite["reloads at once, without a question, with 'autoread' on while the agent
   start_agent(child)
   eq(child.lua_get("vim.go.autoread"), true)
   -- Criterion 10: on Neovim 0.13+, the reload below is Neovim's own watching.
-  eq(child.lua_get("require('duet.watch')._state().native"), child.fn.has("nvim-0.13") == 1)
+  eq(child.lua_get("require('duet.watch').is_native_mode()"), child.fn.has("nvim-0.13") == 1)
   e.wait_watching(child, ".")
   agent_does(child, "/write a.txt v2 from the agent")
   -- Within the debounce, and the time the watcher takes to report the change.
