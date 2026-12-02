@@ -371,14 +371,15 @@ T["another review of the same changes in the way: rejected, the session free bef
     end
     -- The notice runs code: the session may ask again from it.
     local busy_at_notice
-    local notify = vim.notify
-    vim.notify = function(...)
+    local util = require("duet.util")
+    local notify = util.notify
+    util.notify = function(...)
       busy_at_notice = require("duet.review.waiting").busy("s1")
       return notify(...)
     end
     local id = _G.request()
     local exclusive = _G.settled(id)
-    vim.notify = notify
+    util.notify = notify
     in_way.exclusive = false
     local id2 = _G.request()
     return { exclusive, busy_at_notice, _G.settled(id2), _G.note(), #_G.fakes }
