@@ -8,7 +8,9 @@
 --- send fails with "is asking something".
 ---
 --- The repair: a real change of the pty's size, one row less than the size Neovim gives the
---- terminal, then (REPAINT_MS later) that size; each is a SIGWINCH the agent redraws for.
+--- terminal, then that size; each is a SIGWINCH the agent redraws for. Each step waits for the
+--- agent's answer (see answered()), so a slow agent still reads the smaller size before it gets
+--- its own back, and its own before a paste.
 --- Agent-agnostic: any alt-screen TUI redraws on a resize. A TabClosed autocmd (duet.terminal)
 --- that took the tabline away (see M.tabline_went_away; other closes leave the layout alone)
 --- marks the running sessions at once, so a send in the same turn waits (see
@@ -19,9 +21,14 @@
 
 local M = {}
 
--- How long the agent has for each step: to redraw for the smaller size, then for its own
--- size before a paste. 150 ms was enough for Claude Code in a manual run.
+-- How long the agent has at least for each step: to redraw for the smaller size, then for its
+-- own size before a paste. 150 ms was enough for Claude Code in a manual run.
 M.REPAINT_MS = 150
+
+-- How long a step waits at most for the agent to answer a resize, for an agent that draws
+-- nothing on one. Both steps together stay under the time a send waits for a repaint
+-- (duet.send.delivery's grace_ms, 2000 ms).
+M.REPAINT_MAX_MS = 750
 
 ---A session's repaint: "pending" (marked, not started yet), "shrunk" (the pty is a
 ---row smaller), "settling" (back at its size, the agent redraws). `again`: another tab closed
@@ -91,6 +98,17 @@ local function resize(session, cols, rows)
   return ok
 end
 
+---The terminal buffer's changedtick, which only the job's output moves (a jobresize() does
+---not); nil once the buffer is gone.
+---@param buf integer
+---@return integer|nil
+local function changedtick(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then
+    return nil
+  end
+  return vim.api.nvim_buf_get_changedtick(buf)
+end
+
 local run, start
 
 ---End the repaint of `session`; run it again if another tab closed meanwhile.
@@ -116,6 +134,33 @@ local function after(session, ms, fn)
     if err or not session:is_running() then
       finish(session)
       return
+    end
+    fn()
+  end, { later = true, name = "repaint" })
+end
+
+---Wait for the agent to answer the resize just made: its terminal has changed since (it handled
+---the SIGWINCH and drew; a slow machine can take longer than REPAINT_MS for that) and REPAINT_MS
+---has passed, or REPAINT_MAX_MS has. Then call `fn`, unless the session is released first.
+---@param session duet.Session
+---@param fn fun()
+local function answered(session, fn)
+  local tick = changedtick(session.buf)
+  local since = vim.uv.now()
+  session:poll(M.REPAINT_MAX_MS, function()
+    local now = changedtick(session.buf)
+    return now ~= tick and vim.uv.now() - since >= M.REPAINT_MS
+  end, function(err, timed_out)
+    if err or not session:is_running() then
+      finish(session)
+      return
+    end
+    if timed_out then
+      require("duet.log").debug(
+        "session %s: repaint: no output %d ms after a resize: going on",
+        session.id,
+        M.REPAINT_MAX_MS
+      )
     end
     fn()
   end, { later = true, name = "repaint" })
@@ -164,13 +209,13 @@ run = function(session)
     return
   end
   active[session].phase = "shrunk"
-  after(session, M.REPAINT_MS, function()
+  answered(session, function()
     -- The size Neovim gives the terminal now: the user may have resized its window meanwhile.
     -- A terminal no window shows keeps the size it had.
     local now_cols, now_rows = M.window_size(session.buf)
     resize(session, now_cols or cols, now_rows or rows)
     active[session].phase = "settling"
-    after(session, M.REPAINT_MS, function()
+    answered(session, function()
       log.debug("session %s: repainted", session.id)
       finish(session)
     end)
