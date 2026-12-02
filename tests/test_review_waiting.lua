@@ -170,12 +170,10 @@ T["q without annotations answers approved, once, and the session no longer waits
     local id, fake = _G.request()
     local busy = require("duet.review.waiting").busy("s1")
     local first = fake:q("")
-    local poll = _G.settled(id)
-    -- Hooks run later answer nothing more: the request is settled and dropped.
+    -- Hooks run later, before the agent reads the answer, change nothing.
     fake.hooks.on_close()
     fake.hooks.on_discard()
-    local again = require("duet.broker").poll(id).result:find("unknown request", 1, true) ~= nil
-    return { busy, first, poll, fake.hooks.exclusive, _G.note(), again }
+    return { busy, first, _G.settled(id), fake.hooks.exclusive, _G.note() }
   ]])
   eq(got, {
     true,
@@ -183,7 +181,6 @@ T["q without annotations answers approved, once, and the session no longer waits
     { state = "done", result = "approved" },
     true,
     "[duet] review: the agent asked for a review: q submits, Q discards",
-    true,
   })
   eq(state(), { pending = {}, prompting = {} })
 end
@@ -280,12 +277,13 @@ T["q right after the agent cancels, before on_cancel runs, sends a prompt"] = fu
     assert(_G.wait(function()
       return not require("duet.review.waiting").busy("s1")
     end))
-    return { sent, fake.exclusive, note == _G.note() }
+    return { sent, fake.exclusive, note == _G.note(), require("duet.review.waiting").state() }
   ]])
   eq(got, {
     { vim.NIL, "review: the agent that asked for this review is gone" },
     false,
     true,
+    { pending = {}, prompting = {} },
   })
 end
 
@@ -361,6 +359,42 @@ T["the session's next request closes the review it no longer waits for, or super
     { vim.NIL, "review: superseded by a newer review of the agent" },
     { pending = { "s1" }, prompting = {} },
     true,
+  })
+end
+
+T["another review of the same changes in the way: rejected, the session free before the notice"] = function()
+  local got = child.lua([[
+    local ui = require("duet.review.ui")
+    local in_way = { exclusive = true }
+    ui.conflict = function()
+      return "review: an agent waits for a review of the same changes in tab 2: finish it first", in_way
+    end
+    -- The notice runs code: the session may ask again from it.
+    local busy_at_notice
+    local notify = vim.notify
+    vim.notify = function(...)
+      busy_at_notice = require("duet.review.waiting").busy("s1")
+      return notify(...)
+    end
+    local id = _G.request()
+    local exclusive = _G.settled(id)
+    vim.notify = notify
+    in_way.exclusive = false
+    local id2 = _G.request()
+    return { exclusive, busy_at_notice, _G.settled(id2), _G.note(), #_G.fakes }
+  ]])
+  eq(got, {
+    {
+      state = "error",
+      result = "wait_test: the user is reviewing the same changes for another agent; ask them to finish that review, then call again",
+    },
+    false,
+    {
+      state = "error",
+      result = "wait_test: the user has another review of the same changes open; ask them to close it, then call again",
+    },
+    "[duet] review: the agent's review could not open: an agent waits for a review of the same changes in tab 2: finish it first",
+    0,
   })
 end
 

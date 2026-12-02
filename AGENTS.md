@@ -369,9 +369,9 @@ the annotations stay in the store; for `O` the view stays too); once it takes th
 view of it is drawn again (`ui.redraw_store(store)`). `:Duet review` and the agent's review
 (`tools/request_review.lua`) differ only in their `on_submit`: `:Duet review`'s is `M.send_review` (a prompt to the
 current project's agent); the agent's review (any review an agent waits on: `review/waiting.lua`, see below) switches
-(`session:set_on_submit()`), once the agent stops waiting or
-after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
-exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
+(`session:set_on_submit()`), once the agent stops waiting or after an `O` with annotations, to
+`M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or exited: the send fails, the
+annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
 however the view goes; `description` is shown in the panel under the label. With `panel = false` (document and plan
 review) the view has no file panel: a header window across the top of the tab (`review/header.lua`) shows the label and the description, and `f`, `F`, `r`
@@ -393,10 +393,10 @@ now on; a cancel or the broker's timeout frees the session), `reject(req, err)` 
 `open(req, { name, source, answers, open })`: `open(hooks)` makes the review session from the owner's options plus
 `hooks` (`exclusive`, `guard_ms`, `on_submit`, `on_discard`, `on_close`), and `answers` are `approved`, `closed`,
 `no_store(err)` and optional `annotated(text)` (default the text); a request no longer pending opens nothing. It
-answers `req` once; once the agent stops waiting
-(cancel, timeout, or an `O` that handed annotations over) the review is no longer exclusive and `q` sends a prompt to
-the session that asked; that session's next review closes it, or supersedes one that cannot close. Tests read the
-state with `state()` (`{ pending, prompting }`, session ids).
+answers `req` once; once the agent stops waiting (cancel, timeout, or an `O` that handed annotations over) the review
+is no longer exclusive and `q` sends a prompt to the session that asked; that session's next review closes it, or
+supersedes one that cannot close. Tests read the state with `state()` (`{ pending, prompting }`, session ids; a
+review in `prompting` is still open).
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 

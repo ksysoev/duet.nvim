@@ -129,6 +129,10 @@ local function open(req, opts)
     session:set_exclusive(false)
     session:set_on_submit(send_prompt)
     session:clear_on_close()
+    if session.closed then
+      -- `q` came before the cancel's on_cancel: the review is gone, nothing to close later.
+      return
+    end
     prompting[req.session_id] = session
     session:on_end(function()
       if prompting[req.session_id] == session then
