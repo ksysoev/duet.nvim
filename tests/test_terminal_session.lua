@@ -550,8 +550,7 @@ T["session"]["a failed start in the command-line window leaves nothing behind on
     { how, e11 }
   )
   eq(result, { new = e11, err = e11 })
-  child.type_keys("<C-c>")
-  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  eq(th.leave_cmdwin(child), true)
   if not e11 then
     -- The new session is all that is left: a restart stopped and wiped the old one, an open
     -- added one next to it.
@@ -632,8 +631,7 @@ T["session"]["a stop in the command-line window forgets the buffer, then wipes i
   -- Where the command-line window allows the wipe, the stop wipes the buffer at once.
   local e11 = cmdwin_e11()
   eq(info, { ok = e11, err = e11, valid = e11, var = true, maps = 0, list = 0, dir = true })
-  child.type_keys("<C-c>")
-  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  eq(th.leave_cmdwin(child), true)
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
   eq(child.lua_get("{ list = #T.list(), stopped = wait(function() return not running(_G.job) end) }"), {
     list = 0,
@@ -681,8 +679,7 @@ T["session"]["a stop in the command-line window keeps your own mappings of the b
   end
   eq({ maps.left, maps.valid }, { true, true })
   eq(maps.after, { duet = 0, mine = { "n Z", "t <C-Z>" } })
-  child.type_keys("<C-c>")
-  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  eq(th.leave_cmdwin(child), true)
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
 end
 
@@ -705,8 +702,7 @@ T["session"]["a stop in the command-line window leaves no terminal state in the 
   -- window is then a normal one, so the terminal's window may be closed rather than kept:
   -- no window may keep the terminal's state.
   eq(child.lua_get("select(1, s:stop())"), e11 and vim.NIL or true)
-  child.type_keys("<C-c>")
-  eq(child.lua_get('wait(function() return vim.fn.getcmdwintype() == "" end)'), true)
+  eq(th.leave_cmdwin(child), true)
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
   if not e11 then
     eq(

@@ -247,7 +247,7 @@ T["exit"]["a clean exit in the command-line window closes the terminal once it i
   eq(child.fn.getcmdwintype(), ":")
   child.lua("vim.fn.chansend(s.job, '\\n'); wait(function() return s.exit_code ~= nil end); h.settle(50)")
   eq(child.lua_get("vim.api.nvim_buf_is_valid(s.buf)"), true)
-  child.type_keys("<C-c>")
+  eq(th.leave_cmdwin(child), true)
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
   eq(
     child.lua_get(
@@ -279,7 +279,7 @@ T["exit"]["a clean exit waits for a command-line window opened right after the f
   eq(child.fn.getcmdwintype(), ":")
   child.lua("h.settle(100)")
   eq(child.lua_get("{ buf = vim.api.nvim_buf_is_valid(s.buf), state = s:state() }"), { buf = true, state = "exited" })
-  child.type_keys("<C-c>")
+  eq(th.leave_cmdwin(child), true)
   child.lua("wait(function() return not vim.api.nvim_buf_is_valid(s.buf) end)")
   eq(
     child.lua_get(

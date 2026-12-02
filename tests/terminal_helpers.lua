@@ -58,4 +58,16 @@ function M.mode_becomes(child, want)
   return mode
 end
 
+-- Leave the command-line window as a user does, with `:quit`, and wait from here until it
+-- has closed (#273). Not <C-c>: typed, it sets got_int at once, and a vim.wait() that runs in
+-- the child before the key is read (a test's wait or duet's own) returns on it and takes the
+-- key, so the window stays open. Nor a wait in the child: it holds the typed keys back.
+---@return boolean closed
+function M.leave_cmdwin(child)
+  child.type_keys(":quit<CR>")
+  return vim.wait(h.timeout(), function()
+    return child.fn.getcmdwintype() == ""
+  end, 10)
+end
+
 return M

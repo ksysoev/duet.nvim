@@ -173,6 +173,28 @@ T["terminal text"]["joins lines and waits for a needle"] = function()
   eq(got, { "wrapped line here", true, true, false })
 end
 
+-- The command-line window -------------------------------------------------------
+
+T["leave_cmdwin()"] = MiniTest.new_set({ hooks = { pre_case = child.setup, post_once = child.stop } })
+
+-- #273: a <C-c> typed while a vim.wait() ran in the child ended that wait (-2) and was taken
+-- by it, so the command-line window stayed open.
+T["leave_cmdwin()"]["closes the window when a wait in the child runs as the keys come"] = function()
+  local th = dofile("tests/terminal_helpers.lua")
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  child.lua_notify("_G.waiting = true; _G.waited = { vim.wait(h.timeout(200), function() return false end, 10) }")
+  eq(
+    vim.wait(h.timeout(), function()
+      return child.lua_get("_G.waiting") == true
+    end, 10),
+    true
+  )
+  eq(th.leave_cmdwin(child), true)
+  -- The wait ran its time out: it took no key.
+  eq(child.lua_get("_G.waited"), { false, -1 })
+end
+
 -- Timeouts ----------------------------------------------------------------------
 
 local timeout_cases = {
