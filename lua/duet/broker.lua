@@ -208,10 +208,12 @@ local function result_of(kind, value)
   if type(code) ~= "number" or code % 1 ~= 0 or code < 0 or code > 255 then
     return nil, "a table with exit_code " .. vim.inspect(code)
   end
-  if value.stdout ~= nil and type(value.stdout) ~= "string" then
-    return nil, "a table with stdout " .. vim.inspect(value.stdout)
+  -- vim.NIL (JSON null) is no stdout, as a JSON null argument is none.
+  local stdout = value.stdout ~= vim.NIL and value.stdout or nil
+  if stdout ~= nil and type(stdout) ~= "string" then
+    return nil, "a table with stdout " .. vim.inspect(stdout)
   end
-  return { stdout = value.stdout, exit_code = code }
+  return { stdout = stdout, exit_code = code }
 end
 
 ---Settle the request with `value` as its result: a tool's text, or a hook's

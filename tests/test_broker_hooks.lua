@@ -156,6 +156,8 @@ T["submit()"]["settles the request from what the handler returns or throws"] = f
       { state = "done", result = { stdout = '{"ok":true}', exit_code = 2 } },
     },
     { "a code only", "return { exit_code = 0 }", { state = "done", result = { exit_code = 0 } } },
+    -- JSON null is none, as for a tool's arguments.
+    { "stdout vim.NIL", "return { stdout = vim.NIL, exit_code = 2 }", { state = "done", result = { exit_code = 2 } } },
     { "code 255", "return { exit_code = 255 }", { state = "done", result = { exit_code = 255 } } },
     {
       "other fields are dropped",

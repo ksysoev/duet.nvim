@@ -8,6 +8,7 @@
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
 local T, child = e.new_set()
@@ -77,6 +78,41 @@ T["a handler that returns at once; no payload; exit 0 with output, or a code wit
   eq(outcome(e.start_hook(child, "quick", "")), { code = 0, stdout = "line 1\nline 2\n", stderr = "" })
   eq(child.lua_get("_G.payloads.quick"), {})
   eq(outcome(e.start_hook(child, "block", "{}")), { code = 2, stdout = "", stderr = "" })
+end
+
+T["a payload with JSON nulls and empty objects and arrays reaches the handler"] = function()
+  register_hook("shape", "return { exit_code = 0 }")
+  local input = '{"a":null,"b":{},"c":[],"d":{"e":null,"f":[1,null,{}]},"g":"x"}'
+  eq(outcome(e.start_hook(child, "shape", input)), { code = 0, stdout = "", stderr = "" })
+  -- A JSON null is vim.NIL (as in a tool's arguments); an empty object or array an empty table.
+  eq(
+    child.lua_get([[(function(p)
+      return {
+        a = p.a == vim.NIL,
+        b = type(p.b) == "table" and next(p.b) == nil,
+        c = type(p.c) == "table" and next(p.c) == nil,
+        e = p.d.e == vim.NIL,
+        f = { p.d.f[1], p.d.f[2] == vim.NIL, type(p.d.f[3]) == "table" and next(p.d.f[3]) == nil, #p.d.f },
+        g = p.g,
+      }
+    end)(_G.payloads.shape)]]),
+    { a = true, b = true, c = true, e = true, f = { 1, true, true, 3 }, g = "x" }
+  )
+end
+
+T["an MCP tools/call of a hook's key is an unknown tool: the hook does not run"] = function()
+  register_hook("probe", "return { stdout = 'ran', exit_code = 0 }")
+  local bridge = e.start_bridge(child)
+  bridge:initialize()
+  bridge:request(1, "tools/call", { name = "hook:probe", arguments = {} })
+  eq(bridge:wait_response(1).error, { code = -32602, message = "broker: unknown tool: hook:probe" })
+  -- A ping answered after it: the bridge goes on, and nothing was submitted.
+  bridge:request(2, "ping")
+  bridge:wait_response(2)
+  h.settle(200)
+  eq(child.lua_get("_G.reqs.probe"), vim.NIL)
+  -- The control: the hook bridge runs it.
+  eq(outcome(e.start_hook(child, "probe", "{}")), { code = 0, stdout = "ran", stderr = "" })
 end
 
 T["no editor: without $NVIM or with a dead socket, the hook exits 0 with nothing on stdout"] = function()
@@ -153,8 +189,12 @@ T["the agent's environment reaches the editor: hook_command() run with it gets t
   e.cmd(child, "Duet")
   local session = assert(e.session(child))
   local env = e.wait_for_info(child).env
-  -- duet sets both in the agent's environment; the hooks it runs inherit it.
-  eq({ env.NVIM, env.DUET_SESSION }, { child.lua_get("vim.v.servername"), session.id })
+  -- duet sets them in the agent's environment; the hooks it runs inherit it, and log at the
+  -- editor's level.
+  eq(
+    { env.NVIM, env.DUET_SESSION, env.DUET_LOG_LEVEL },
+    { child.lua_get("vim.v.servername"), session.id, child.lua_get("require('duet.log').level_name()") }
+  )
   local hook = e.start_hook(child, nil, "{}", {
     command = child.lua_get("require('duet.launch').hook_command('probe')"),
     env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION },

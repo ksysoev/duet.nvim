@@ -720,10 +720,11 @@ Run `:checkhealth duet` to check:
 duet writes debug detail to `stdpath("log")/duet.log` (see |stdpath()|),
 filtered by |duet-config-log_level|. Set `$DUET_LOG_LEVEL` (for example
 `DUET_LOG_LEVEL=debug`) before starting Neovim to override the level; duet
-reads it once. The MCP bridge (|duet-bridge|) logs to the same file, at the
-editor's level as it is when the session starts, unless you set
-`DUET_LOG_LEVEL` in the agent's environment (|duet-config-agents-env|),
-which then sets the bridge's level alone.
+reads it once. The MCP bridge (|duet-bridge|) and the hook bridge
+(|duet-hook-bridge|) log to the same file, at the editor's level as it is
+when the session starts, unless you set `DUET_LOG_LEVEL` in the agent's
+environment (|duet-config-agents-env|), which then sets the bridges' level
+alone.
 
 ==============================================================================
 7. LUA API                                                          *duet-api*
@@ -1107,9 +1108,11 @@ capabilities allow it:
   prompt.
 See what a session got with |:Duet-info|.
 
-The agent itself runs with `NVIM` (the editor's socket) and `DUET_SESSION`
-(the session id) in its environment, so the hooks it runs inherit them: that
-is how a duet hook (|duet-hook-bridge|) reaches the editor.
+The agent itself runs with `NVIM` (the editor's socket), `DUET_SESSION`
+(the session id) and `DUET_LOG_LEVEL` (the bridge's level, above; unless the
+adapter sets it) in its environment, so the hooks it runs inherit them: that
+is how a duet hook (|duet-hook-bridge|) reaches the editor and logs at your
+level.
 
                                                 *duet.launch.hook_command()*
 require("duet.launch").hook_command({name})
@@ -2099,9 +2102,11 @@ require("duet.broker").register_hook({spec})
     another thing), `title`, `description`, `timeout_ms` (a function of it
     gets the payload) and `on_timeout` as for a tool, and `handler`, a
     `fun(payload: table, req)`: the hook's JSON payload (an empty table
-    for none) and the request. The handler returns, or settles `req`
+    for none; a JSON null in it is |vim.NIL|, an empty object or array an
+    empty table) and the request. The handler returns, or settles `req`
     with, the hook's result, a table:
-    - `stdout`     `string` (optional): what the hook writes to stdout.
+    - `stdout`     `string` (optional; |vim.NIL| is none): what the hook
+                   writes to stdout.
     - `exit_code`  `integer`, 0 to 255: the hook's exit code.
     Other fields are dropped. Anything else fails the request ("hook:<name>:
     the handler returned …"; `req:resolve()` raises as for a tool). A hook
@@ -2219,7 +2224,8 @@ until it is settled, first after 25 ms and then less often, up to every
 (`notifications/cancelled`) is withdrawn (|duet.broker.cancel()|) and gets
 no response. A request the editor cancels comes back as an error result,
 "cancelled: <reason>"; a failed or timed out one as an error result with its
-message; an unknown tool as a JSON-RPC error.
+message; an unknown tool as a JSON-RPC error. Hooks are not tools: a call
+named `hook:<name>` is an unknown tool, and the hook does not run.
 
 When the agent closes the bridge's stdin, the bridge exits 0, and the broker
 cancels its pending requests ("bridge gone"). When the editor goes away
@@ -2245,7 +2251,7 @@ is closed, submits it to the broker as the hook <name>
 (|duet.broker.register_hook()|), polls the request as the bridge polls a
 tool call, then writes the handler's `stdout` and exits with its
 `exit_code`. Its environment is the bridge's (|duet-bridge|): the agent's,
-which has `NVIM` and `DUET_SESSION` (|duet-launch|).
+which has `NVIM`, `DUET_SESSION` and `DUET_LOG_LEVEL` (|duet-launch|).
 
 It fails open: whatever goes wrong (no `NVIM` or `DUET_SESSION`, no editor,
 no hook name, a payload that is not a JSON object, an unknown hook, a

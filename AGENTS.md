@@ -118,8 +118,8 @@ lua/duet/
                            --   closed)
   watch.lua                -- auto checktime; queries of its state (is_active, watched_dirs, pending_dirs, …)
   launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
-                           --   (parts gated on capabilities), plan check, $NVIM and $DUET_SESSION, run dir files,
-                           --   argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
+                           --   (parts gated on capabilities), plan check, $NVIM, $DUET_SESSION and
+                           --   $DUET_LOG_LEVEL, run dir files, argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
                            --   hook_command (an adapter's command of a duet hook)
   broker.lua               -- MCP tool and prompt registry, agent hook registry, plus pending requests by id
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
@@ -231,7 +231,8 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
-0700) and adds `$NVIM` and `$DUET_SESSION` to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
+0700) and adds `$NVIM`, `$DUET_SESSION` and, unless the plan sets it, `$DUET_LOG_LEVEL` (the MCP bridge's level,
+below) to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
 gives an adapter `{ vim.v.progpath, "-l", <root>/bridge/hook.lua, name }`); the terminal only spawns the prepared plan. `jobstart()` passes `vim.NIL` on as
 "v:null", so a plan that unsets a variable the editor has is spawned with `clear_env` and the environment the job
 would inherit (`launch.job_env(env, vim.fn.environ())`: without `TERM`, `NVIM`, `COLUMNS` and the others Neovim sets
@@ -302,7 +303,7 @@ the built-in one. **Hooks** share the request lifecycle in a namespace of their 
 name, timeout and copy) and `unregister_hook(name)`; the hook bridge submits `"hook:<name>"` (an unknown one: `"broker:
 unknown hook: <name>"`, kind `"unknown"`), `list_tools()` does not list hooks, and `req.tool` is the submitted key,
 `req.kind` `"tool"` or `"hook"`. The kind checks the result: a tool's is a string, a hook's a table `{ stdout?: string,
-exit_code: integer 0..255 }` (copied, other fields dropped; `poll` gives it as the result); a handler that returns
+exit_code: integer 0..255 }` (`stdout = vim.NIL` is none; copied, other fields dropped; `poll` gives it as the result); a handler that returns
 another value fails the request (`"<key>: the handler returned …"`), and `resolve()` with one fails it, then raises.
 `builtin.lua`'s `hooks` are registered with the tools. `chan` is the
 bridge's RPC channel, a positive integer (Lua in the editor cannot see which channel called it, so the bridge
@@ -366,16 +367,18 @@ once. `call.transport_error(client, err, kind)` words an RPC failure: `"duet: th
 `mcp.lua` holds the stdio framing and the MCP glue: it reads stdin and writes stdout through luv pipes on fd 0/1
 (stdout: protocol lines only), handles each line on the main loop in order through `when_idle`, and keeps a `Call`
 per tool call by JSON-RPC id. A call whose submit (or a list, or a prompt) the editor does not answer in time gets
-the `isError` result `"duet: the editor is not responding"`; an unknown tool is a JSON-RPC INVALID_PARAMS error. The
+the `isError` result `"duet: the editor is not responding"`; an unknown tool is a JSON-RPC INVALID_PARAMS error, and
+so is a name with the hook prefix `"hook:"`, refused before any submit (hooks run through `hook.lua` only). The
 agent's cancel is `call:cancel`. stdin closed: exit 0 (the broker cancels its requests once the channel closes).
 Parent gone: each call in flight gets the `isError` result `"duet: the editor is gone"`, then exit 1.
 
 `hook.lua` (`nvim -l bridge/hook.lua <name>`, `launch.hook_command(name)`) reads its stdin to EOF with
-`io.stdin:read("a")` before it boots (the payload: a JSON object, or empty for none), boots with `fail_open`, submits
-`"hook:<name>"` through `call.submit`, and on the settle writes the result's `stdout` with `io.stdout` (flushed) and
-exits with its `exit_code`. Everything else fails open (exit 0, nothing on stdout or stderr, logged): no hook name,
-a payload that is not a JSON object, an unknown hook, an error, a cancel or timeout of the request, a result that is
-not a hook's, the parent gone (`client:on_close`).
+`io.stdin:read("*a")` (PUC Lua 5.1 too) before it boots (the payload: a JSON object, or empty for none; JSON null is
+`vim.NIL`), boots with `fail_open`, submits `"hook:<name>"` through `call.submit`, and on the settle writes the
+result's `stdout` with `io.stdout` (flushed) and exits with its `exit_code`. Everything else fails open (exit 0,
+nothing on stdout or stderr, logged): no hook name, a payload that is not a JSON object, an unknown hook, an error, a
+cancel or timeout of the request, a result that is not a hook's, the parent gone (`client:on_close`), and a throw of
+the script itself (its body runs under `xpcall`, the settle's work under `pcall`; exit with `cquit 0`).
 
 **Review source** (`duet.review.SourceLike`, the class in `review/ui.lua`; git's is `review/source.lua`'s
 `Source`): what a review shows. `root` (the store key's, and the review's directory in messages), `scope()` (what is
