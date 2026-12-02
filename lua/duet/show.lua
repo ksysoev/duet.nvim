@@ -109,29 +109,6 @@ local function check(opts)
   return nil
 end
 
----The buffer named `name`, if any (bufnr() would take it as a pattern).
----@param name string
----@return integer|nil
-local function buf_named(name)
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_get_name(buf) == name then
-      return buf
-    end
-  end
-  return nil
-end
-
----Lines of `content`; a final newline ends the last line rather than adding an empty one.
----@param content string
----@return string[]
-local function split_lines(content)
-  local lines = vim.split(content, "\n", { plain = true })
-  if #lines > 1 and lines[#lines] == "" then
-    lines[#lines] = nil
-  end
-  return lines
-end
-
 ---Whether `win` is the document window of its tab, still showing a document.
 ---@param win integer
 ---@return boolean
@@ -199,13 +176,7 @@ end
 ---@param lines string[]
 ---@param filetype string
 local function set_content(buf, lines, filetype)
-  vim.bo[buf].modifiable = true
-  local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
-  if not ok then
-    error(err, 0)
-  end
-  vim.bo[buf].modified = false
+  require("duet.buf").set_lines(buf, lines)
   if vim.bo[buf].filetype ~= filetype then
     vim.bo[buf].filetype = filetype
   end
@@ -221,7 +192,7 @@ end
 ---@return integer|nil buf
 ---@return string|nil err a new buffer that failed is wiped
 local function content_buffer(title, content, filetype, reuse)
-  local lines = split_lines(content)
+  local lines = require("duet.buf").lines(content)
   local buf = docs[title] ---@type integer|nil
   -- Unloaded (`:bdelete`), it has lost its lines, options and `q`: made again.
   if buf and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
@@ -236,23 +207,14 @@ local function content_buffer(title, content, filetype, reuse)
     end
     return buf
   end
-  buf = vim.api.nvim_create_buf(false, true)
+  buf = nil
   local ok, err = pcall(function()
-    vim.bo[buf].buftype = "nofile"
-    vim.bo[buf].bufhidden = "hide"
-    vim.bo[buf].swapfile = false
-    local name, n = PREFIX .. title, 1
-    while buf_named(name) do
-      n = n + 1
-      name = ("%s%s (%d)"):format(PREFIX, title, n)
-    end
-    vim.api.nvim_buf_set_name(buf, name)
-    set_content(buf, lines, filetype)
+    buf = require("duet.buf").scratch({ name = PREFIX .. title, lines = lines, filetype = filetype })
     map_q_content(buf)
   end)
   if not ok then
-    -- Left named, it would push the title's next buffer to "(2)".
-    if vim.api.nvim_buf_is_valid(buf) then
+    -- Left named, it would push the title's next buffer to "(2)". (scratch() wipes its own.)
+    if buf and vim.api.nvim_buf_is_valid(buf) then
       pcall(vim.api.nvim_buf_delete, buf, { force = true })
     end
     return nil, require("duet.util").error_line(("show: cannot show %s"):format(title), err)

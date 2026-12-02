@@ -2,7 +2,7 @@
 -- the review view, in a child Neovim on a fixture repository: where an annotation goes, the
 -- input float, editing and deleting, the "hunk" keyword, moving between annotations, the
 -- list, drawing them, and their lines following edits of the file's own buffer. The pure
--- helpers (wrap, mentions_hunk) are tested in process.
+-- helper mentions_hunk is tested in process (wrap, in test_buf.lua).
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -554,21 +554,6 @@ T["render"]["the panel counts the annotations as they change"] = function()
     child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 4, 5, false)[1]"),
     ">  M +2 -1 mod.lua  [1]"
   )
-end
-
-T["render"]["wrap() cuts at spaces, and a long word where it must"] = function()
-  local wrap = require("duet.review.annotate").wrap
-  eq(wrap("one two three four", 9), { "one two", "three", "four" })
-  eq(wrap("abcdefghij xy", 4), { "abcd", "efgh", "ij", "xy" })
-  eq(wrap("a\n\nb", 10), { "a", "", "b" })
-  eq(wrap("ééé ü", 4), { "ééé", "ü" })
-end
-
-T["render"]["wrap() keeps a line's indent on each of its pieces"] = function()
-  local wrap = require("duet.review.annotate").wrap
-  eq(wrap("top\n  indented text here", 10), { "top", "  indented", "  text", "  here" })
-  eq(wrap("\tx", 20), { "        x" })
-  eq(wrap("   ", 10), { "" })
 end
 
 T["render"]["mentions_hunk() is revdiff's whole word, in any case"] = function()

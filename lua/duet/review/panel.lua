@@ -47,73 +47,11 @@ local Panel = {}
 Panel.__index = Panel
 M.Panel = Panel
 
----The buffer named `name`, if any (bufnr() would take it as a pattern).
----@param name string
----@return integer|nil
-local function buf_named(name)
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_get_name(buf) == name then
-      return buf
-    end
-  end
-  return nil
-end
-
----Lines of the panel buffer, which is not modifiable otherwise.
----@param buf integer
----@param lines string[]
-local function set_lines(buf, lines)
-  vim.bo[buf].modifiable = true
-  local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].modified = false
-  if not ok then
-    error(err, 0)
-  end
-end
-
 ---The panel's width for the editor's width: a quarter of it, between PANEL_MIN and
 ---PANEL_WIDTH columns.
 ---@return integer
 local function panel_width()
   return math.max(PANEL_MIN, math.min(PANEL_WIDTH, math.floor(vim.o.columns / 4)))
-end
-
----`line` broken at spaces into rows of at most `width` display cells; a word longer than
----that is cut.
----@param line string
----@param width integer
----@return string[]
-local function wrap(line, width)
-  width = math.max(width, 1)
-  local rows, row = {}, ""
-  local function cut(word)
-    while vim.fn.strdisplaywidth(word) > width do
-      local chars = vim.fn.strchars(word)
-      local n = chars
-      while n > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(word, 0, n)) > width do
-        n = n - 1
-      end
-      rows[#rows + 1] = vim.fn.strcharpart(word, 0, n)
-      word = vim.fn.strcharpart(word, n)
-    end
-    return word
-  end
-  for word in line:gmatch("%S+") do
-    local joined = row == "" and word or (row .. " " .. word)
-    if vim.fn.strdisplaywidth(joined) <= width then
-      row = joined
-    else
-      if row ~= "" then
-        rows[#rows + 1] = row
-      end
-      row = cut(word)
-    end
-  end
-  if row ~= "" or #rows == 0 then
-    rows[#rows + 1] = row
-  end
-  return rows
 end
 
 ---A panel of the view in `opts.tab`, with its buffer; its window opens with show().
@@ -127,18 +65,7 @@ end
 
 ---@private
 function Panel:make_buffer()
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "hide"
-  vim.bo[buf].swapfile = false
-  local name, n = PANEL_NAME, 1
-  while buf_named(name) do
-    n = n + 1
-    name = ("%s (%d)"):format(PANEL_NAME, n)
-  end
-  vim.api.nvim_buf_set_name(buf, name)
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].filetype = "duet_review_files"
+  local buf = require("duet.buf").scratch({ name = PANEL_NAME, filetype = "duet_review_files" })
   self.buf = buf
   local ok, err = pcall(self.opts.on_buffer, buf)
   if not ok then
@@ -240,7 +167,7 @@ function Panel:render(follow)
     -- The panel does not wrap: the description is wrapped to its width, again on a resize.
     local width = self:width()
     for _, line in ipairs(vim.split(description, "\n", { plain = true })) do
-      for _, row in ipairs(wrap(line, width)) do
+      for _, row in ipairs(require("duet.buf").wrap(vim.trim(line), width)) do
         lines[#lines + 1] = row
         marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
       end
@@ -294,7 +221,7 @@ function Panel:render(follow)
       end
     end
   end
-  set_lines(buf, lines)
+  require("duet.buf").set_lines(buf, lines)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, m in ipairs(marks) do
     local row, col, end_col, group = m[1], m[2], m[3], m[4]

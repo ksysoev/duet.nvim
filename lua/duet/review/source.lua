@@ -785,14 +785,7 @@ local function to_lines(content)
   if content:sub(1, BINARY_PROBE):find("\0", 1, true) then
     return {}
   end
-  if content == "" then
-    return {}
-  end
-  local lines = vim.split(content, "\n", { plain = true })
-  if lines[#lines] == "" then
-    lines[#lines] = nil
-  end
-  return lines
+  return require("duet.buf").lines(content)
 end
 
 ---@param root string

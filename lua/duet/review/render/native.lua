@@ -33,32 +33,14 @@ local M = {}
 local Native = {}
 Native.__index = Native
 
----The buffer named `name`, if any (bufnr() would take it as a pattern).
----@param name string
----@return integer|nil
-local function buf_named(name)
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_get_name(buf) == name then
-      return buf
-    end
-  end
-  return nil
-end
-
 ---A read-only scratch buffer with `lines` and the filetype of `path`, wiped once hidden. It
 ---gets its name once it is shown (see name()), when the buffers it replaces are gone.
 ---@param path string
 ---@param lines string[]
 ---@return integer buf
 local function scratch(path, lines)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "wipe"
-  vim.bo[buf].swapfile = false
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
+  local buf = require("duet.buf").scratch({ lines = lines, bufhidden = "wipe" })
   vim.bo[buf].readonly = true
-  vim.bo[buf].modified = false
   local ok, ft = pcall(vim.filetype.match, { buf = buf, filename = path })
   if ok and ft then
     -- A filetype plugin that fails is no reason not to show the diff.
@@ -78,13 +60,7 @@ end
 ---@param label string
 ---@param path string
 local function name(buf, label, path)
-  local base = ("duet://review/%s/%s"):format(label, path)
-  local candidate, n = base, 1
-  while buf_named(candidate) do
-    n = n + 1
-    candidate = ("%s (%d)"):format(base, n)
-  end
-  vim.api.nvim_buf_set_name(buf, candidate)
+  require("duet.buf").set_unique_name(buf, ("duet://review/%s/%s"):format(label, path))
 end
 
 ---The buffer of the file at `path`, loaded.

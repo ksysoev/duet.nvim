@@ -24,18 +24,6 @@ local Header = {}
 Header.__index = Header
 M.Header = Header
 
----The buffer named `name`, if any (bufnr() would take it as a pattern).
----@param name string
----@return integer|nil
-local function buf_named(name)
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_get_name(buf) == name then
-      return buf
-    end
-  end
-  return nil
-end
-
 ---`s` on one line: its line breaks, and the blanks around them, as one space.
 ---@param s string
 ---@return string
@@ -74,18 +62,7 @@ end
 ---@return duet.review.Header
 function Header.new(opts)
   local self = setmetatable({ opts = opts }, Header)
-  local buf = vim.api.nvim_create_buf(false, true)
-  vim.bo[buf].buftype = "nofile"
-  vim.bo[buf].bufhidden = "hide"
-  vim.bo[buf].swapfile = false
-  local name, n = HEADER_NAME, 1
-  while buf_named(name) do
-    n = n + 1
-    name = ("%s (%d)"):format(HEADER_NAME, n)
-  end
-  vim.api.nvim_buf_set_name(buf, name)
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].filetype = "duet_review_header"
+  local buf = require("duet.buf").scratch({ name = HEADER_NAME, filetype = "duet_review_header" })
   self.buf = buf
   local ok, err = pcall(opts.on_buffer, buf)
   if not ok then
@@ -138,13 +115,7 @@ function Header:render()
     return
   end
   local lines, label_len = lines_of(self.opts.model())
-  vim.bo[buf].modifiable = true
-  local ok, err = pcall(vim.api.nvim_buf_set_lines, buf, 0, -1, false, lines)
-  vim.bo[buf].modifiable = false
-  vim.bo[buf].modified = false
-  if not ok then
-    error(err, 0)
-  end
+  require("duet.buf").set_lines(buf, lines)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, { end_col = label_len, hl_group = "DuetReviewHeader" })
   if #lines > 1 then
