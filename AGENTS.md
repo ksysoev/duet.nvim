@@ -148,7 +148,8 @@ bridge/                    -- the bridge processes, run with `nvim -l`
   mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio, tool calls submitted and polled
   hook.lua                 -- planned (M4, #23): hook entry point, run with `nvim -l`
 doc/duet.txt
-tests/                     -- unit and integration tests; tests/run.sh runs a suite
+tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
+                           --   shards, times); terminal_helpers.lua, links_helpers.lua: per-area child set-up
   captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
   e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
@@ -434,8 +435,17 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `mise run check` runs lint (with the type check) and both suites. The tasks use `nvim` on `PATH`, or
   `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
   the "Test" and "E2E" jobs, on Neovim stable, nightly and the minimum supported 0.11 on Linux and macOS.
+- **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
+  [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_SHARD=<k>/<n>` runs shard k of n:
+  the files split by line count, each in exactly one shard; CI's Test job runs 3 shards per cell.
+  `DUET_TEST_TIMES=1` prints each file's time and case count after the run (CI's Test job sets it). The logic is in
+  `tests/runner.lua`, tested by `tests/test_runner.lua`.
+- **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test
+  (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged; a sharding
+  unit is a file, so one huge file is the floor of a shard's time.
 - **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
-  instead of defining their own:
+  instead of defining their own. The child set-up several files of one area share lives next to it, in
+  `tests/terminal_helpers.lua` and `tests/links_helpers.lua` (functions that take the file's `child`):
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
     dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
     stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG

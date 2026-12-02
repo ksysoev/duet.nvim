@@ -37,7 +37,7 @@ jobs:
       - run: mise run lint
 
   test:
-    name: Test (${{ matrix.os }}, nvim ${{ matrix.nvim }})
+    name: Test (${{ matrix.os }}, nvim ${{ matrix.nvim }}, ${{ matrix.shard }}/3)
     needs: lint
     runs-on: ${{ matrix.os }}
     # A hung headless Neovim (e.g. at a prompt) would otherwise run until GitHub's 6-hour limit.
@@ -48,6 +48,8 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         # v0.11.x is the minimum supported version (see AGENTS.md).
         nvim: [stable, nightly, v0.11.7]
+        # The unit test files, split by size into 3 shards that run in parallel (tests/runner.lua).
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: rhysd/action-setup-vim@v1
@@ -65,6 +67,10 @@ jobs:
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
       - run: mise run test
+        env:
+          DUET_TEST_SHARD: ${{ matrix.shard }}/3
+          # Each file's time and case count, after the run.
+          DUET_TEST_TIMES: 1
 
   e2e:
     name: E2E (${{ matrix.os }}, nvim ${{ matrix.nvim }})
