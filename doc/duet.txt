@@ -528,8 +528,9 @@ plan ~
         `string` (default: `"prompt"`)
         What `q` without annotations answers: `"prompt"` gives no decision,
         so the agent asks you to approve the plan itself; `"allow"`
-        approves it, and the agent leaves plan mode at once. Read when a
-        plan opens.
+        answers that the plan is approved. Claude Code 2.1.332 still shows
+        its own approval dialog after an allow for ExitPlanMode, so with it
+        both values behave the same. Read when a plan opens.
                                                     *duet-config-plan-timeout*
     timeout ~
         `integer` (default: `3600`)
@@ -2598,7 +2599,8 @@ from the hook's input (`tool_input.plan`, else the file at
   the next plan opens again.
 - `q` without annotations gives no decision: Claude asks you to approve the
   plan as it does without duet. With |duet-config-plan-approve| `"allow"`,
-  it approves the plan instead.
+  duet answers allow instead, but Claude Code 2.1.332 still shows its
+  approval dialog for ExitPlanMode after an allow.
 - `Q`, or closing the tab, gives no decision, even with `"allow"`.
 - Past |duet-config-plan-timeout| Claude ends the hook and goes on without
   a decision; the review stays open and `q` sends the annotations as a prompt, as
