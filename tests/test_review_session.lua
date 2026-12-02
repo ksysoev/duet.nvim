@@ -779,4 +779,78 @@ T["store"]["no module but the view reads a view's store or annotator"] = functio
   eq(offenders, {})
 end
 
+T["source"] = MiniTest.new_set()
+
+T["source"]["a source that is not git: two versions of one file in memory, annotated and submitted"] = function()
+  child.lua([[
+    local function later(cb, ...)
+      local args = { ... }
+      vim.schedule(function()
+        cb(unpack(args))
+      end)
+    end
+    -- Only the methods of duet.review.SourceLike: no mode, refs, filter or side kinds.
+    local fake = {
+      root = vim.fn.getcwd(),
+      scope = function()
+        return "fake\nnotes.md"
+      end,
+      describe = function(_, cb)
+        later(cb, { label = "notes.md (draft)" })
+      end,
+      files = function(_, cb)
+        later(cb, { { path = "notes.md", status = "M", added = 1, removed = 1 } })
+      end,
+      old_lines = function(_, _, cb)
+        later(cb, { "one", "two", "three" })
+      end,
+      new_lines = function(_, _, cb)
+        later(cb, { "one", "TWO", "three" })
+      end,
+      labels = function()
+        return "before", "after"
+      end,
+      real_path = function()
+        return nil
+      end,
+    }
+    _G.s = assert(_G.session.ReviewSession.new({
+      source = fake,
+      on_submit = function(text, annotations, info)
+        table.insert(_G.calls, { text = text, n = #annotations, final = info.final })
+        return true
+      end,
+    }))
+    assert(_G.wait(function()
+      return _G.s.view.shown ~= nil and _G.s.view:status().label == "notes.md (draft)"
+    end), "the file is not shown")
+    local wins = _G.s.view.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.api.nvim_win_set_cursor(wins.new, { 2, 0 })
+  ]])
+  eq(
+    child.lua([[
+      local wins = _G.s.view.renderer:windows()
+      local old_buf, new_buf = vim.api.nvim_win_get_buf(wins.old), vim.api.nvim_win_get_buf(wins.new)
+      return {
+        old = vim.api.nvim_buf_get_lines(old_buf, 0, -1, false),
+        new = vim.api.nvim_buf_get_lines(new_buf, 0, -1, false),
+        names = { vim.api.nvim_buf_get_name(old_buf), vim.api.nvim_buf_get_name(new_buf) },
+        key = _G.s.view.store_key == require("duet.review.store").key(vim.fn.getcwd(), "fake\nnotes.md"),
+      }
+    ]]),
+    {
+      old = { "one", "two", "three" },
+      new = { "one", "TWO", "three" },
+      names = { "duet://review/before/notes.md", "duet://review/after/notes.md" },
+      key = true,
+    }
+  )
+  child.type_keys("a", "say why", "<C-s>")
+  eq(child.lua("return _G.s.view.store:count()"), 1)
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.calls"), { { text = "## notes.md:2 (+)\nsay why\n", n = 1, final = true } })
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
+end
+
 return T

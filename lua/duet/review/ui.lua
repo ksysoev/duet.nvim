@@ -20,6 +20,24 @@ local M = {}
 ---@field windows fun(self): { old: integer, new: integer }
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
 
+---What a review is of: the files and their two versions the view shows, read through methods
+---only, so the view and the review session do not depend on where they come from (git:
+---duet.review.Source). Every callback runs on the main loop, on a later turn.
+---@class duet.review.SourceLike
+---@field root string the project's root: the store key's, and the review's directory in messages
+---@field scope fun(self): string what is reviewed, for the store key (store.key(root, scope)):
+---the same scope finds the same saved annotations
+---@field describe fun(self, cb: fun(description: duet.review.Description|nil, err: string|nil)) the
+---review's label (its first line in the panel or header)
+---@field files fun(self, cb: fun(files: duet.review.File[]|nil, err: string|nil)) the files, in
+---review order
+---@field old_lines fun(self, file: duet.review.File, cb: fun(lines: string[]|nil, err: string|nil))
+---@field new_lines fun(self, file: duet.review.File, cb: fun(lines: string[]|nil, err: string|nil))
+---not read when real_path() gives a path
+---@field labels fun(self): string, string the labels of the old and the new side's buffers
+---@field real_path fun(self, file: duet.review.File): string|nil the file's own path, to show
+---its own buffer (editable) on the new side; nil: the new side is a scratch buffer of new_lines()
+
 ---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts).
 ---@alias duet.RendererFactory fun(opts: duet.review.NativeOpts): duet.Renderer
 
@@ -294,45 +312,9 @@ local function ensure_autocmds()
   })
 end
 
----What a review is of, for the key of its annotation store: the mode, the refs and the
----filter. The refs are as given, so a review of `main...HEAD` keeps its annotations as HEAD
----moves on, except in a range between two commits (`A B`, `A..B`): its lines mean something
----only in those commits, so it is keyed by the commits the refs resolved to, and a review of
----`HEAD~1 HEAD` after another commit does not show the last one's annotations.
----@param source duet.review.Source
----@return string
-local function scope_of(source)
-  local filter = source.filter or {}
-  local base, against = source.base or "", source.against or ""
-  if source.mode == "range" and not source.symmetric then
-    base, against = source.old.rev, source.new.rev
-  end
-  return table.concat({
-    "diff",
-    source.mode,
-    base,
-    against,
-    source.symmetric and "..." or "..",
-    source.untracked and "untracked" or "",
-    table.concat(filter.files or {}, "\31"),
-    table.concat(filter.include or {}, "\31"),
-    table.concat(filter.exclude or {}, "\31"),
-  }, "\n")
-end
-
----The label of a side's buffers: a short hash, `index` or `worktree`.
----@param side duet.review.Side
----@return string
-local function side_label(side)
-  if side.kind == "rev" then
-    return side.rev:sub(1, 7)
-  end
-  return side.kind
-end
-
 ---@class duet.review.View
 ---@field tab integer
----@field source duet.review.Source
+---@field source duet.review.SourceLike
 ---@field spec? duet.review.Spec
 ---@field renderer duet.Renderer
 ---@field files? duet.review.File[] nil until listed
@@ -484,11 +466,11 @@ function View:toggle_panel()
 end
 
 ---The key of the annotation store of a review of `source`, nil when it cannot be made.
----@param source duet.review.Source
+---@param source duet.review.SourceLike
 ---@return string|nil key
 ---@return string|nil err
 local function key_of(source)
-  local ok, key = pcall(require("duet.review.store").key, source.root, scope_of(source))
+  local ok, key = pcall(require("duet.review.store").key, source.root, source:scope())
   if not ok then
     return nil, tostring(key)
   end
@@ -497,7 +479,7 @@ end
 
 ---Open the store of the annotations of a review of `source` (one Store per key: a review of the
 ---same scope gets the same one), for ViewOpts.store. When it cannot be read, nil and why.
----@param source duet.review.Source
+---@param source duet.review.SourceLike
 ---@return duet.Store|nil store
 ---@return string|nil err
 function M.open_store(source)
@@ -725,23 +707,6 @@ function View:header_window()
   return self.header and self.header:window() or nil
 end
 
----The new side of `file` as the file's own buffer: its path, when `review.worktree_buffer` is
----on, the new side is the worktree and the file is a regular one there.
----@private
----@param file duet.review.File
----@return string|nil
-function View:real_path(file)
-  if not require("duet.config").get().review.worktree_buffer or self.source.new.kind ~= "worktree" then
-    return nil
-  end
-  if file.status == "D" or file.binary or file.submodule then
-    return nil
-  end
-  local path = vim.fs.joinpath(self.source.root, file.path)
-  local stat = vim.uv.fs_lstat(path)
-  return stat and stat.type == "file" and path or nil
-end
-
 ---Show the file at `index` in the renderer, once its contents are read. A file asked for
 ---later wins over one still being read: then `done` is not called.
 ---@param index integer
@@ -757,7 +722,7 @@ function View:open_file(index, done)
   -- The reads and the labels come from the same source, even if `R` replaces it meanwhile.
   local source = self.source
   self:render(true)
-  local real = self:real_path(file)
+  local real = source:real_path(file)
   local old, new
   local left, failed = real and 1 or 2, false
   local function got(which)
@@ -785,9 +750,10 @@ function View:open_file(index, done)
       if left > 0 then
         return
       end
+      local old_label, new_label = source:labels()
       local called, ok, open_err = pcall(self.renderer.open, self.renderer, file, old, new or {}, {
-        old_label = side_label(source.old),
-        new_label = side_label(source.new),
+        old_label = old_label,
+        new_label = new_label,
         real_path = real,
       })
       if not called then
@@ -1281,7 +1247,7 @@ end
 ---exclusive, or `exclusive` is asked for and such a view is open. nil when it can. open()
 ---checks it; an owner asks first to fail before it changes anything else. Views in `alongside`
 ---(unless exclusive) and superseded views (View:supersede()) are not in the way.
----@param source duet.review.Source
+---@param source duet.review.SourceLike
 ---@param exclusive boolean
 ---@param alongside? duet.review.View[] views that do not stand in the way of an exclusive one,
 ---e.g. those its owner closes or supersedes before it opens
@@ -1312,7 +1278,7 @@ end
 ---the diff's new side). The files and their contents load in the background. Fails, without
 ---a tab, when the view and an open view of the same annotation store cannot be open together
 ---(duet.review.ViewOpts.exclusive).
----@param source duet.review.Source
+---@param source duet.review.SourceLike
 ---@param opts? duet.review.ViewOpts
 ---@return duet.review.View|nil view
 ---@return string|nil err

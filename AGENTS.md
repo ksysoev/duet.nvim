@@ -127,7 +127,8 @@ lua/duet/
   tools/request_review.lua -- MCP tool request_review: a review session the call waits for, one per agent session
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
   show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
-  review/source.lua        -- git ranges → files and old/new contents (pure plumbing); repo_state() for the default
+  review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
+                           --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review;
                            --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
@@ -337,6 +338,17 @@ per tool call by JSON-RPC id. A call whose submit (or a list, or a prompt) the e
 the `isError` result `"duet: the editor is not responding"`; an unknown tool is a JSON-RPC INVALID_PARAMS error. The
 agent's cancel is `call:cancel`. stdin closed: exit 0 (the broker cancels its requests once the channel closes).
 Parent gone: each call in flight gets the `isError` result `"duet: the editor is gone"`, then exit 1.
+
+**Review source** (`duet.review.SourceLike`, the class in `review/ui.lua`; git's is `review/source.lua`'s
+`Source`): what a review shows. `root` (the store key's, and the review's directory in messages), `scope()` (what is
+reviewed: `store.key(root, scope)` names the annotation store, so a git source's scope stays byte-identical for saved
+stores), `describe(cb)` (`{ label }`; git adds `commits`, which the view does not read), `files(cb)`
+(`duet.review.File[]`, review order; the view and renderer read `path`, `status`, `added`, `removed` and the optional
+`old_path` and `binary`), `old_lines(file,
+cb)`, `new_lines(file, cb)`, `labels()` (the old and new side's buffer labels) and `real_path(file)` (the file's own
+path for an editable new side, or nil; git's: `review.worktree_buffer`, a worktree side, a regular file). Callbacks
+run on the main loop, on a later turn. The view (`review/ui.lua`) and the review session call these only and read no
+other field (no `mode`, refs, `filter` or side `kind`), so a document review (#22) is another source, not a branch.
 
 **Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`): made by a factory from `{ win,
 on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and

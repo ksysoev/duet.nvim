@@ -299,6 +299,60 @@ T["filters"]["select paths"] = function(_, spec, want)
   eq(paths(files_of(must_resolve(spec))), want)
 end
 
+-- The scope keys a review's annotation store: these strings are the ones saved stores were
+-- written under, so they must not change. `{v1}` and `{feature}` stand for those commits;
+-- US separates the paths of a filter.
+local US = string.char(31)
+T["scope()"] = MiniTest.new_set({
+  parametrize = {
+    { "working tree", {}, "diff\nuncommitted\n\n\n..\n\n\n\n" },
+    { "working tree with untracked files", { untracked = true }, "diff\nuncommitted\n\n\n..\nuntracked\n\n\n" },
+    { "staged", { staged = true }, "diff\nstaged\n\n\n..\n\n\n\n" },
+    { "staged, untracked asked for: not listed", { staged = true, untracked = true }, "diff\nstaged\n\n\n..\n\n\n\n" },
+    { "base vs worktree", { base = "v1" }, "diff\nbase\nv1\n\n..\n\n\n\n" },
+    { "base vs index", { base = "v1", staged = true }, "diff\nstaged\nv1\n\n..\n\n\n\n" },
+    {
+      "range of two refs: their commits",
+      { base = "v1", against = "feature" },
+      "diff\nrange\n{v1}\n{feature}\n..\n\n\n\n",
+    },
+    { "range A..B: their commits", { base = "v1..feature" }, "diff\nrange\n{v1}\n{feature}\n..\n\n\n\n" },
+    { "range A...B: the refs as given", { base = "main...feature" }, "diff\nrange\nmain\nfeature\n...\n\n\n\n" },
+    {
+      "with files and exclude",
+      { base = "v1", files = { "mod.txt", "add.txt" }, exclude = { "dir/a.txt" } },
+      "diff\nbase\nv1\n\n..\n\nmod.txt" .. US .. "add.txt\n\ndir/a.txt",
+    },
+    {
+      "with include and exclude, untracked",
+      { untracked = true, include = { "dir", "dirx" }, exclude = { "dir/a.txt", "dirx/b.txt" } },
+      "diff\nuncommitted\n\n\n..\nuntracked\n\ndir" .. US .. "dirx\ndir/a.txt" .. US .. "dirx/b.txt",
+    },
+  },
+})
+
+T["scope()"]["is unchanged for each mode"] = function(_, spec, want)
+  local root = fixture()
+  spec.cwd = root
+  local src = must_resolve(spec)
+  local commits = {
+    v1 = vim.trim(h.git(root, "rev-parse", "v1^{commit}")),
+    feature = vim.trim(h.git(root, "rev-parse", "feature")),
+  }
+  eq(src:scope(), (want:gsub("{(%w+)}", commits)))
+end
+
+T["labels()"] = MiniTest.new_set()
+
+T["labels()"]["a short hash, index or worktree"] = function()
+  local root = fixture()
+  local v1 = vim.trim(h.git(root, "rev-parse", "v1^{commit}")):sub(1, 7)
+  local feature = vim.trim(h.git(root, "rev-parse", "feature")):sub(1, 7)
+  eq({ must_resolve({ cwd = root, base = "v1" }):labels() }, { v1, "worktree" })
+  eq({ must_resolve({ cwd = root, base = "v1", staged = true }):labels() }, { v1, "index" })
+  eq({ must_resolve({ cwd = root, base = "v1..feature" }):labels() }, { v1, feature })
+end
+
 T["contents"] = MiniTest.new_set()
 
 T["contents"]["added, deleted, binary and renamed files"] = function()
