@@ -10,7 +10,8 @@ local calls = 0
 ---@alias duet.open.Outcome
 ---| "opened" the window shows the file
 ---| "left" `:edit` failed after leaving the window's buffer (e.g. in BufReadCmd): the
----window shows a buffer for the file, or its own empty one renamed
+---window shows a buffer for the file, or its own empty one renamed (the rollback puts
+---the window's own back)
 ---| "interrupted" not opened after an interrupt (CTRL-C, or Abort at the swap file's
 ---ATTENTION prompt)
 ---| "quit" not opened after an answer to the swap file's ATTENTION prompt (Quit)

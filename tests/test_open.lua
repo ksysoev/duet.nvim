@@ -186,8 +186,9 @@ T["open()"]["returns an error for a file that fails to open without a notificati
   eq(vim.startswith(got.buf, ("open: cannot open '%s/a.lua': "):format(root)), true)
   eq(got.reason ~= nil and got.reason:find("cannot read", 1, true) ~= nil, true)
   eq(got.buf, ("open: cannot open '%s/a.lua': %s"):format(root, got.reason))
-  -- `:edit` left the buffer before BufReadCmd failed, as without duet: the window stays.
+  -- `:edit` left the buffer before BufReadCmd failed: the window shows b.lua again (#282).
   eq(got.cur, code)
+  eq(rel(child.lua_get("vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...))", { code })), "b.lua")
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 1)
   eq(child.lua_get("_G.notes"), {})
 end

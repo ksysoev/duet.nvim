@@ -1644,12 +1644,16 @@ Abort at the swap file's |ATTENTION| prompt), Quit at that prompt, or an
 autocommand that closes the window during |:edit| is reported at once. A
 window where the file did not open, unless an autocommand closed it, is left
 as it was, with its '' mark and |alternate-file|, and no buffer is left for
-the file. Its |jumplist| is kept too when 'autowriteall' can't write the buffer. After
-Quit or Abort at the swap file's prompt, or an autocommand that aborts the
-edit once it leaves the buffer (e.g. in |BufWinLeave|), it has the jump, as
-without duet. A window that showed an empty buffer, which |:edit| reuses for
-the file, gets a new empty one after Quit or Abort. A split made for the file
-is closed, and the windows get back the sizes they had: a terminal split keeps
+the file: also when |:edit| failed once it had left the window's buffer (a
+|BufReadPre| or |BufReadCmd| autocommand that fails), the window shows its own
+buffer again rather than an empty one for the file. With 'nohidden', which
+unloaded that buffer, it is read again from its file. Its |jumplist| is kept
+too when 'autowriteall' can't write the buffer. After Quit or Abort at the
+swap file's prompt, or an autocommand that aborts the edit once it leaves the
+buffer (e.g. in |BufWinLeave|), it has the jump, as without duet. A window
+that showed an empty buffer, which |:edit| reuses for the file, gets a new
+empty one after Quit, Abort or such a failure. A split made for the file is
+closed, and the windows get back the sizes they had: a terminal split keeps
 its width or height, not taken for a size set by hand. When an autocommand
 opened or closed another window meanwhile, only the terminal splits get their
 width or height back, and the other windows are left as they are.
