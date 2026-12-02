@@ -609,6 +609,38 @@ T["bridge channel"]["closed: a call its timeout_ms failed is forgotten too"] = f
   wait_for("broker.poll(_G.id).result == 'broker: unknown request ' .. _G.id", 5000)
 end
 
+T["bridge channel"]["connected(): open or none is true; closed cancels the channel's requests at once"] = function()
+  local got = run([[
+    _G.reqs = {}
+    _G.tool("keep", "_G.reqs[req.id] = req")
+    local bridge = vim.fn.jobstart({ "cat" })
+    local id = broker.submit("s", "keep", {}, { chan = bridge })
+    local sibling = broker.submit("s", "keep", {}, { chan = bridge })
+    local plain = broker.submit("s", "keep")
+    assert(_G.wait(function() return #_G.ran == 3 end))
+    local out = { open = _G.reqs[id]:connected(), plain = _G.reqs[plain]:connected() }
+    vim.fn.jobstop(bridge)
+    vim.fn.jobwait({ bridge })
+    assert(_G.wait(function() return next(vim.api.nvim_get_chan_info(bridge)) == nil end))
+    -- Before the watch's next check: still pending.
+    out.before = broker.poll(id).state
+    out.closed = _G.reqs[id]:connected()
+    out.states = { _G.reqs[id].state, _G.reqs[sibling].state, _G.reqs[plain].state }
+    out.again = _G.reqs[id]:connected()
+    return out
+  ]])
+  eq(got, {
+    open = true,
+    plain = true,
+    before = "pending",
+    closed = false,
+    states = { "cancelled", "cancelled", "pending" },
+    again = false,
+  })
+  wait_for("#_G.cancelled == 2")
+  eq(run("return _G.cancelled"), { "bridge gone", "bridge gone" })
+end
+
 T["a built-in spec module that fails to load is reported on each use"] = function()
   local got = run([[
     package.loaded["duet.broker"] = nil

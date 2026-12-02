@@ -254,11 +254,11 @@ M.schema = {
   ["plan.enabled"] = { type = "boolean" },
   ["plan.approve"] = { type = one_of({ "prompt", "allow" }), desc = '"prompt" or "allow"' },
   ["plan.timeout"] = {
+    -- Seconds, written to the agent's settings as its hook timeout.
     type = function(v)
-      -- In ms (the broker's timeout) at most 2^31 - 1, as tool_timeout_ms.
-      return validate_count(v) and v > 0 and v <= 2147483
+      return validate_count(v) and v > 0
     end,
-    desc = "positive integer up to 2147483 (seconds)",
+    desc = "positive integer (seconds)",
   },
 }
 

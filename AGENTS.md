@@ -77,9 +77,10 @@ lua/duet/
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
-  agents/claude.lua        -- Claude Code adapter; its health warns about other ExitPlanMode hooks in Claude's
-                           --   settings (plan_hook_conflicts, pure; the files read only, in the user's and the
-                           --   project root's files, each read once)
+  agents/claude.lua        -- Claude Code adapter; no settings.json of its own when the user's args pass --settings;
+                           --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
+                           --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
+                           --   never written) and about a settings file it cannot read
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
@@ -291,7 +292,9 @@ kind a prompt handler returned as its third value, or nil, so the bridge can pic
 `vim.NIL`. A tool handler runs on the main loop, on the turn after `submit`; it returns the text, `nil, err`, or nothing
 and settles later with `req:resolve(text)`, `req:reject(err)` or, from the editor's side, `req:cancel(reason?)` (a
 throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"<tool>: failed"`), and reacts to
-`req:on_cancel(fn)`, which runs on the turn after the cancel, never inside it. `resolve()` with a non-string fails the
+`req:on_cancel(fn)`, which runs on the turn after the cancel, never inside it. `req:connected()` is pending with its channel open
+(or none); it finds a closed channel at once and cancels that channel's requests ("bridge gone"), before the watch
+(below) would. `resolve()` with a non-string fails the
 request, then raises. A second resolve, reject or cancel is ignored with a log warning. The bridge calls
 `submit(session_id, tool, args, { chan })` (an integer id at once), `poll(id)` (`{ state, result? }`: `pending`,
 `done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
@@ -455,7 +458,8 @@ now on; a cancel or the broker's timeout frees the session), `reject(req, err)` 
 `no_store(err)` and optional `annotated(text)` (default the text), each a tool's text or a hook's result
 (`duet.broker.HookResult`), given to `req:resolve()` as is; a request no longer pending opens nothing. It
 answers `req` once; once the agent stops waiting (cancel, timeout, or an `O` that handed annotations over) the review
-is no longer exclusive and `q` sends a prompt to the session that asked; that session's next review closes it, or
+is no longer exclusive and `q` sends a prompt to the session that asked (so does a `q` whose request is no longer
+`connected()`: its bridge went before the channel watch saw it); that session's next review closes it, or
 supersedes one that cannot close. Tests read the state with `state()` (`{ pending, prompting }`, session ids; a
 review in `prompting` is still open).
 

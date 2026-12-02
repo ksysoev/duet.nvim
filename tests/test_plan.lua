@@ -337,6 +337,42 @@ T["hook"]["the hook process gone (Claude's timeout): the review stays open, q se
   eq(got[1].state ~= "pending", true)
 end
 
+T["hook"]["q right after the hook's bridge went, before the channel watch: a prompt, not lost"] = function()
+  start()
+  local got = child.lua(
+    [[
+    local payload = ...
+    local broker = require("duet.broker")
+    -- A channel that stands for the hook bridge's: open at submit, closed before q.
+    local chan = vim.fn.jobstart({ "sleep", "30" })
+    local before = require("duet.review.session").current()
+    local id = assert(broker.submit(_G.s.id, "hook:plan_review", payload, { chan = chan }))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end))
+    local review = _G.review()
+    assert(review.view.store:add({ file = "plan.md", side = " ", start_line = 4, text = "which parser?" }))
+    vim.fn.jobstop(chan)
+    vim.fn.jobwait({ chan })
+    -- Freed on a later turn of the event loop, as a bridge's socket is once it closes.
+    assert(_G.wait(function()
+      return next(vim.api.nvim_get_chan_info(chan)) == nil
+    end, 1000))
+    -- The watch (every second) has usually not seen it yet, so q finds the request still pending.
+    -- Not asserted: a watch that ran in between gives the same outcome.
+    review:submit()
+    return { poll = broker.poll(id) }
+  ]],
+    { PAYLOAD }
+  )
+  -- Cancelled and dropped, not answered to a bridge that is gone.
+  eq(got.poll.state, "error")
+  eq(got.poll.result:find("unknown request", 1, true) ~= nil, true)
+  -- The annotations went to the agent as a prompt.
+  eq(child.lua_get("h.wait_for_text(_G.s.buf, 'which parser?')"), true)
+end
+
 T["hook"]["is a built-in hook, not a tool"] = function()
   start()
   local names = child.lua_get("vim.tbl_map(function(t) return t.name end, require('duet.broker').list_tools())")

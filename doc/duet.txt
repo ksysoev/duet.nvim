@@ -534,7 +534,7 @@ plan ~
     timeout ~
         `integer` (default: `3600`)
         How long the agent waits for the plan review, in seconds (Claude
-        Code's hook `timeout`; its own default is 600), up to 2147483.
+        Code's hook `timeout`; its own default is 600).
         Past it Claude ends the hook and goes on without a decision; the
         review stays open: `q` then sends the annotations as a prompt.
         duet sets no timeout of its own. Read when a session starts:
@@ -745,12 +745,14 @@ Run `:checkhealth duet` to check:
   PreToolUse hook whose matcher names `ExitPlanMode` (a list of names
   such as `Edit|ExitPlanMode`) or, as a regular expression, matches it,
   and for the revdiff-planning plugin enabled, in its settings
-  (`/settings.json`, default `~/.claude/settings.json`,
+  (`$CLAUDE_CONFIG_DIR/settings.json`, default `~/.claude/settings.json`,
   and the current project's root's `.claude/settings.json` and
   `.claude/settings.local.json`, each read once and never written)
   (|duet-plan|). A hook of every tool (no matcher, `""` or `"*"`), or one
   whose regular expression Vim cannot read, is listed as info: it may
-  run with duet's plan review.
+  run with duet's plan review. A settings file that exists but cannot be
+  read or is not valid JSON is a warning too. And a warning when
+  `agents.claude.args` passes `--settings`, which turns plan review off.
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -1153,7 +1155,8 @@ capabilities allow it:
   (|duet.launch.hook_command()| of `plan_review`) and
   |duet-config-plan-timeout|. For Claude Code, it is written to the
   session's `settings.json` as a PreToolUse hook of `ExitPlanMode` and
-  passed with `--settings`.
+  passed with `--settings`, unless |duet-config-agents-args| pass one
+  (|duet-plan|).
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
 See what a session got with |:Duet-info|.
@@ -2086,6 +2089,13 @@ A handler gets the request as its second argument, with these methods:
                          `"timeout"`). On a request cancelled already, `fn`
                          runs on the next turn.
   `req:pending()`        whether it is still pending.
+  `req:connected()`      whether its bridge is still there to take the
+                         result: pending, and its channel open (or none).
+                         A closed channel cancels the channel's requests
+                         at once ("bridge gone"), without waiting for the
+                         check above. Ask it before an answer the user
+                         would lose, e.g. annotations: an agent's review
+                         sends them as a prompt instead.
 `resolve`, `reject` and `cancel` return whether they settled the request: on
 one that is settled or cancelled already they do nothing and log a warning
 (|duet-log|). The request also has `id`, `session_id`, `tool` (what was
@@ -2600,6 +2610,13 @@ and a deny from any of them wins. Another `ExitPlanMode` hook of yours, or
 the revdiff-planning plugin, runs next to duet's: both review the plan.
 |duet-health| warns about them; disable one, or set
 |duet-config-plan-enabled| to `false`.
+
+Claude Code takes only the last `--settings` it is given. When
+|duet-config-agents-args| of `claude` pass `--settings` (or
+`--settings=<file>`), duet leaves its own `settings.json` out, so your file
+still applies, and plan review is off for that agent; |duet-health| warns.
+Move those settings to `.claude/settings.local.json` (or
+`~/.claude/settings.json`) and drop the flag to have both.
 
 Status line ~
                                                       *duet-review-statusline*

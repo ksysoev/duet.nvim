@@ -250,6 +250,34 @@ T["agents"]["a hook of every tool is info, not a warning; ~/.claude/settings.jso
   eq(has(report, "audit-all runs with duet's plan review"), false)
 end
 
+T["agents"]["warns that --settings in agents.claude.args turns plan review off"] = function()
+  local claude = { cmd = { fake_bin("9.9.9 (Claude Code)") }, args = { "--settings=/mine.json" } }
+  setup_child({ agents = { claude = claude } })
+  local warning = "WARNING plan review is off: agents.claude.args passes --settings"
+  eq(has(checkhealth(), warning), true)
+  setup_child({ agents = { claude = claude }, plan = { enabled = false } })
+  eq(has(checkhealth(), warning), false)
+  claude.args = { "--model", "opus" }
+  setup_child({ agents = { claude = claude } })
+  eq(has(checkhealth(), warning), false)
+end
+
+T["agents"]["warns about a settings file it cannot read, and claims no ok then"] = function()
+  local config_dir = assert(child.home, "the child has no home") .. "/claude-config"
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { config_dir })
+  vim.fn.mkdir(config_dir, "p")
+  vim.fn.writefile({ "{ not json" }, config_dir .. "/settings.json")
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+  local report = checkhealth()
+  eq(has(report, ("WARNING cannot read %s/settings.json: "):format(config_dir)), true)
+  eq(has(report, "no other ExitPlanMode hook found"), false)
+  -- A missing file is no warning.
+  vim.fn.delete(config_dir .. "/settings.json")
+  report = checkhealth()
+  eq(has(report, "cannot read"), false)
+  eq(has(report, "OK plan review: no other ExitPlanMode hook found"), true)
+end
+
 T["agents"]["reports an unknown default agent as an error"] = function()
   setup_child({ agent = "nope" })
   eq(has(checkhealth(), "ERROR agents: unknown agent 'nope' (available: claude)"), true)

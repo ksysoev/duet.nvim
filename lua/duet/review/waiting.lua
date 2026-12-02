@@ -197,7 +197,9 @@ local function open(req, opts)
     guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
     on_submit = function(text, annotations, info)
       ---@cast session -? -- set by now: the review is open
-      if not req:pending() then
+      -- connected(): a bridge gone since the last watch of its channel (e.g. a hook the agent
+      -- killed past its timeout) would get the answer nowhere; this cancels its request now.
+      if not req:connected() then
         -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
         done = true
         send_as_prompt()

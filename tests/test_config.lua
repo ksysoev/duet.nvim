@@ -225,6 +225,10 @@ T["validation error"] = MiniTest.new_set({
     { "tool timeout past 2^31 - 1", { tool_timeout_ms = 2147483648 }, "^tool_timeout_ms: expected positive" },
     { "huge tool timeout", { tool_timeout_ms = 1e15 }, "^tool_timeout_ms: expected positive integer up to" },
     { "system_prompt as true", { system_prompt = true }, "^system_prompt: expected string or false" },
+    { "zero plan timeout", { plan = { timeout = 0 } }, "^plan.timeout: expected positive integer %(seconds%)" },
+    { "fractional plan timeout", { plan = { timeout = 1.5 } }, "^plan.timeout: expected positive integer" },
+    { "plan approve unknown", { plan = { approve = "yes" } }, "^plan.approve: expected" },
+    { "plan enabled as a string", { plan = { enabled = "yes" } }, "^plan.enabled: expected" },
     { "prompts as a string", { prompts = "x" }, "^prompts: expected table of prompts" },
     { "prompt name with a space", { prompts = { ["write tests"] = "x" } }, "^prompts: expected table of prompts" },
     { "prompt name with a dot", { prompts = { ["a.b"] = "x" } }, "^prompts: expected table of prompts" },
@@ -249,6 +253,11 @@ T["validation error"]["%s"] = function(_, opts, pattern)
   eq(#capture.messages, 1)
   eq(capture.messages[1].level, vim.log.levels.ERROR)
   eq(vim.startswith(capture.messages[1].msg, "[duet] invalid config: "), true)
+end
+
+T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()
+  eq(config().setup({ plan = { timeout = 3000000 } }), true)
+  eq(config().get().plan.timeout, 3000000)
 end
 
 T["unknown keys"] = MiniTest.new_set({

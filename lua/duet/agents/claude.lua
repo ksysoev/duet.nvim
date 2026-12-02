@@ -4,6 +4,8 @@
 --- - MCP server: `--mcp-config <file>` with `{ mcpServers = { <name> = { type = "stdio", … } } }`.
 ---   The flag takes several values, so duet's flags come after the user's `args`.
 --- - Hooks: `--settings <file>`. Its hooks merge with the user's own hooks.
+---   Claude Code takes only the last `--settings` (2.1.332): with one in `args`, duet's is left
+---   out, so the user's applies and plan review is off (health() warns).
 ---   A hook `timeout` is in seconds.
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds. A stdio server's call is also dropped
@@ -140,6 +142,19 @@ local function settings_json(hook)
   }, hook.command)
 end
 
+---Whether `args` pass Claude Code a settings file (`--settings <file>` or `--settings=<file>`).
+---Claude Code takes only the last `--settings`, so duet's would drop the user's.
+---@param args string[]|nil
+---@return boolean
+local function passes_settings(args)
+  for _, arg in ipairs(args or {}) do
+    if arg == "--settings" or vim.startswith(arg, "--settings=") then
+      return true
+    end
+  end
+  return false
+end
+
 ---Build the command line, environment and files for a session. Pure: no I/O.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
@@ -163,7 +178,9 @@ function M:launch(spec)
     vim.list_extend(argv, { "--mcp-config", add_file("mcp.json", mcp_config(spec.mcp)) })
   end
   local plan_review = spec.hooks and spec.hooks.plan_review
-  if plan_review then
+  -- Claude Code takes only the last `--settings`: the user's own file in `args` wins, and
+  -- plan review is off (health() says so).
+  if plan_review and not passes_settings(self.args) then
     vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(plan_review)) })
   end
   if spec.system_prompt then
@@ -350,24 +367,39 @@ end
 local function check_plan_hooks()
   local warned = false
   for _, path in ipairs(settings_files()) do
-    local fd = io.open(path, "rb")
+    local shown = vim.fn.fnamemodify(path, ":~")
+    local fd, open_err = io.open(path, "rb")
+    local text, read_err
     if fd then
-      local text = fd:read("*a") or ""
+      text, read_err = fd:read("*a")
       fd:close()
-      local ok, settings = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
+    elseif vim.uv.fs_stat(path) then
+      read_err = open_err
+    end
+    local settings
+    if text then
+      local ok, decoded = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
       if ok then
-        for _, conflict in ipairs(M.plan_hook_conflicts(settings)) do
-          local msg = ("%s: %s"):format(vim.fn.fnamemodify(path, ":~"), conflict.text)
-          if conflict.level == "warn" then
-            warned = true
-            vim.health.warn(
-              msg .. ", and either one can send Claude back to planning",
-              { "Disable it, or set `plan.enabled = false` to leave plans to it" }
-            )
-          else
-            vim.health.info(msg)
-          end
-        end
+        settings = decoded
+      else
+        read_err = require("duet.util").error_message(decoded)
+      end
+    end
+    if read_err then
+      -- Its hooks may run, unseen: no "no other hook found" then. A missing file is fine.
+      warned = true
+      vim.health.warn(("cannot read %s: %s"):format(shown, read_err))
+    end
+    for _, conflict in ipairs(M.plan_hook_conflicts(settings)) do
+      local msg = ("%s: %s"):format(shown, conflict.text)
+      if conflict.level == "warn" then
+        warned = true
+        vim.health.warn(
+          msg .. ", and either one can send Claude back to planning",
+          { "Disable it, or set `plan.enabled = false` to leave plans to it" }
+        )
+      else
+        vim.health.info(msg)
       end
     end
   end
@@ -395,6 +427,14 @@ function M:health()
     vim.health.ok("claude version: " .. vim.trim(result.stdout or ""))
   end
   if require("duet.config").get().plan.enabled then
+    if passes_settings(self.args) then
+      vim.health.warn(
+        "plan review is off: agents.claude.args passes --settings, and Claude Code takes only the last --settings",
+        {
+          "Move those settings to .claude/settings.local.json or ~/.claude/settings.json and drop the flag, or set `plan.enabled = false`",
+        }
+      )
+    end
     check_plan_hooks()
   end
 end

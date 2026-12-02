@@ -83,6 +83,31 @@ local launch_cases = {
     env = {},
     files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 120) },
   },
+  -- Claude Code takes only the last --settings: the user's own file stays, duet's is left out.
+  {
+    name = "user args with --settings: no plan hook",
+    opts = { args = { "--settings", "/mine.json" } },
+    spec = { mcp = MCP, hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings", "/mine.json", "--mcp-config", MCP_PATH },
+    env = {},
+    files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
+  },
+  {
+    name = "user args with --settings=: no plan hook",
+    opts = { args = { "--settings=/mine.json" } },
+    spec = { hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings=/mine.json" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "user args with another flag: the plan hook",
+    opts = { args = { "--settings-extra", "x" } },
+    spec = { hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings-extra", "x", "--settings", SETTINGS_PATH },
+    env = {},
+    files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 3600) },
+  },
   {
     name = "empty hooks table",
     spec = { hooks = {} },
