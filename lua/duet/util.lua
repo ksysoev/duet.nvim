@@ -236,9 +236,6 @@ local code_history = {}
 -- How many windows code_history keeps per tab.
 local CODE_HISTORY_MAX = 20
 
--- Whether track_code_windows() runs: until it does, nothing is recorded.
-local tracking = false
-
 ---`wins` with `win` first, once, without closed windows, at most CODE_HISTORY_MAX.
 ---@param win integer
 ---@param wins? integer[]
@@ -272,7 +269,6 @@ end
 ---window is recorded at once.
 ---@param group integer augroup id
 function M.track_code_windows(group)
-  tracking = true
   vim.api.nvim_create_autocmd({ "WinEnter", "BufEnter" }, {
     group = group,
     desc = "duet: remember the tab's last code window",
@@ -305,19 +301,13 @@ function M.save_code_windows()
   return { tab = tab, wins = wins and vim.list_slice(wins) }
 end
 
----Put back what save_code_windows() saved, for its tab, with `first` (a window of that tab)
----as its last code window when track_code_windows() runs.
+---Put back what save_code_windows() saved, for its tab.
 ---@param saved duet.util.CodeWindows
----@param first? integer
-function M.restore_code_windows(saved, first)
+function M.restore_code_windows(saved)
   if not vim.api.nvim_tabpage_is_valid(saved.tab) then
     return
   end
-  if first and tracking and vim.api.nvim_win_is_valid(first) then
-    code_history[saved.tab] = with_first(first, saved.wins)
-  else
-    code_history[saved.tab] = saved.wins and vim.list_slice(saved.wins)
-  end
+  code_history[saved.tab] = saved.wins and vim.list_slice(saved.wins)
 end
 
 ---The current tab's last code window, as track_code_windows() recorded it: the most recent

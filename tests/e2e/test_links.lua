@@ -279,6 +279,42 @@ resolve["to a file whose BufReadPre errors gives one line, the error in duet.log
   eq(log:find("stack traceback:", 1, true) ~= nil, true)
 end
 
+resolve["to a file whose BufReadPre errors, from the float, leaves the code window as it was (#282)"] = function()
+  local child = resolve_child
+  e.write_file(child, "bad.lua", e.numbered(3))
+  e.edit(child, "a.lua", e.numbered(5))
+  local code = child.api.nvim_get_current_win()
+  child.lua([[
+    vim.api.nvim_create_autocmd("BufReadPre", {
+      pattern = "*/bad.lua",
+      callback = function()
+        error("bad file")
+      end,
+    })
+  ]])
+  e.open_agent(child, "see bad.lua:2 now", { terminal = { layout = "float" } })
+  e.normal_mode(child)
+  e.search(child, "bad.lua")
+  -- Typed without e.type, which fails on any error message.
+  child.api.nvim_input("gf")
+  eq(
+    h.wait(function()
+      return #e.notes(child) > 0
+    end),
+    true
+  )
+  eq(e.notes(child)[1].msg:find("[duet] links: cannot open 'bad.lua'", 1, true) ~= nil, true)
+  -- The code window shows a.lua again, not an empty read-only bad.lua, and no buffer is
+  -- left for bad.lua; the float is back.
+  eq(e.buffer_lines(child, "a.lua"), e.numbered(5))
+  eq(
+    child.lua_get("vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(...)), ':t')", { code }),
+    "a.lua"
+  )
+  eq(child.lua_get("vim.fn.bufnr(vim.fn.getcwd() .. '/bad.lua')"), -1)
+  eq({ e.session(child).visible, e.where(child).terminal }, { true, true })
+end
+
 resolve["to a directory opens it"] = function()
   local child = resolve_child
   e.write_file(child, "lua/dir/x.lua", { "x" })

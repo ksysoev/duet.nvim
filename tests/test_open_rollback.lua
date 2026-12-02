@@ -191,6 +191,41 @@ local outcome_cases = {
     ]],
     reason = "cannot read",
   },
+  -- #282: the code window shows its own buffer again, not an empty one for a.lua. Leaving
+  -- it adds a jump, as without duet: the jumplists are left out of the comparison.
+  {
+    name = "left: in a code window (#282)",
+    setup = [[
+      vim.cmd.edit("b.lua")
+      vim.cmd.edit("c.lua")
+      vim.cmd("normal! m'")
+      _G.unreadable()
+    ]],
+    reason = "cannot read",
+    jump_stays = true,
+  },
+  {
+    name = "left: in a code window, when BufReadPre fails (#282)",
+    setup = [[
+      vim.cmd.edit("c.lua")
+      vim.api.nvim_create_autocmd("BufReadPre", {
+        pattern = "*/a.lua",
+        callback = function() error("boom") end,
+      })
+    ]],
+    reason = "boom",
+    jump_stays = true,
+  },
+  {
+    name = "left: in a code window whose buffer 'nohidden' unloads (#282)",
+    setup = [[
+      vim.o.hidden = false
+      vim.cmd.edit("c.lua")
+      _G.unreadable()
+    ]],
+    reason = "cannot read",
+    jump_stays = true,
+  },
   {
     name = "left: in a start screen",
     -- Drawn, as start screens are, with c.lua as the alternate file and its context mark
@@ -268,7 +303,7 @@ T["a failed open leaves the editor as it was"]["and the last code window too"] =
   eq(got, { win = vim.NIL, last = true, entered = true })
 end
 
-T["a failed open leaves the editor as it was"]["but a window left with the file is the last code window"] = function()
+T["a failed open leaves the editor as it was"]["and the last code window when `:edit` left one (#282)"] = function()
   local got = child.lua([[
     local util = require("duet.util")
     util.track_code_windows(vim.api.nvim_create_augroup("test_track", {}))
@@ -282,12 +317,58 @@ T["a failed open leaves the editor as it was"]["but a window left with the file 
     vim.cmd("belowright new")
     _G.scratch()
     _G.unreadable()
-    -- top, the last code window, can't be left; `:edit` leaves bottom's buffer, then fails.
+    -- top, the last code window, can't be left; `:edit` leaves bottom's buffer, then fails:
+    -- bottom shows c.lua again, and top stays the last code window.
     local win = _G.open()
     local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(bottom)), ":t")
-    return { win = win, name = name, last = util.last_code_window() == bottom, top = top ~= bottom }
+    return { win = win, name = name, last = util.last_code_window() == top, bottom = top ~= bottom }
   ]])
-  eq(got, { win = vim.NIL, name = "a.lua", last = true, top = true })
+  eq(got, { win = vim.NIL, name = "c.lua", last = true, bottom = true })
+end
+
+T["a failed open leaves the editor as it was"]["but never empties the window's own file when reading it fails too (#282)"] = function()
+  -- 'nohidden' unloads c.lua when `:edit` leaves it; reading it again fails as reading
+  -- a.lua did. The window keeps the buffer `:edit` left, and c.lua is not left loaded
+  -- empty, where a write would empty the file.
+  local got = child.lua([[
+    vim.o.hidden = false
+    vim.cmd.edit("c.lua")
+    vim.api.nvim_create_autocmd("BufReadPre", {
+      pattern = "*",
+      callback = function() error("boom") end,
+    })
+    local win = _G.open()
+    local c = vim.fn.bufnr(vim.fn.getcwd() .. "/c.lua")
+    return {
+      win = win,
+      shown = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ":t"),
+      c_loaded = c ~= -1 and vim.api.nvim_buf_is_loaded(c),
+      file = vim.fn.readfile("c.lua"),
+    }
+  ]])
+  eq(got, { win = vim.NIL, shown = "a.lua", c_loaded = false, file = { "c" } })
+end
+
+T["a failed open leaves the editor as it was"]["and an empty code window `:edit` left empty (#282)"] = function()
+  -- `:edit` reuses the window's empty buffer, renamed for a.lua, then fails: the window
+  -- gets an empty buffer, and none is left for a.lua.
+  local got = child.lua([[
+    _G.unreadable()
+    local win = _G.open()
+    local buf = vim.api.nvim_get_current_buf()
+    local names = {}
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      table.insert(names, vim.api.nvim_buf_get_name(b))
+    end
+    return {
+      win = win,
+      name = vim.api.nvim_buf_get_name(buf),
+      lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      names = names,
+      wins = #vim.api.nvim_tabpage_list_wins(0),
+    }
+  ]])
+  eq(got, { win = vim.NIL, name = "", lines = { "" }, names = { "" }, wins = 1 })
 end
 
 T["a failed open leaves the editor as it was"]["and records no code window before tracking starts"] = function()
@@ -328,6 +409,47 @@ T["a floating terminal"]["is hidden once and shown again once across the attempt
   eq(child.lua_get("_G.calls"), { begin = 1, hide = 1, show = 1 })
   eq(child.lua_get("{ s:is_visible(), vim.api.nvim_get_current_win() }"), { true, cur })
   eq(child.lua_get("#vim.api.nvim_tabpage_list_wins(0)"), 3)
+end
+
+T["a floating terminal"]["comes back over the code window as it was when `:edit` left it (#282)"] = function()
+  child.lua([[
+    vim.cmd.edit("c.lua")
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    vim.api.nvim_create_autocmd("BufReadPre", {
+      pattern = "*/a.lua",
+      callback = function() error("boom") end,
+    })
+    h.fake_agent({ script = "cat" })
+    require("duet").setup({ agent = "fake", terminal = { auto_insert = false, layout = "float" } })
+    _G.s = assert(require("duet.terminal").open())
+    vim.cmd.stopinsert()
+  ]])
+  local code = child.lua_get("vim.fn.win_getid(vim.fn.winnr('#'))")
+  local term = child.lua_get("vim.api.nvim_get_current_win()")
+  eq(child.lua_get("_G.open({ from = s })"), vim.NIL)
+  eq(child.lua_get("_G.reason"):find("boom", 1, true) ~= nil, true)
+  local got = child.lua(
+    [[
+    local code = ...
+    local names = {}
+    for _, b in ipairs(vim.api.nvim_list_bufs()) do
+      local name = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(b), ":t")
+      if name:find("%.lua$") then
+        table.insert(names, name)
+      end
+    end
+    return {
+      code = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(code)), ":t"),
+      readonly = vim.bo[vim.api.nvim_win_get_buf(code)].readonly,
+      names = names,
+      visible = s:is_visible(),
+    }
+  ]],
+    { code }
+  )
+  eq(got, { code = "c.lua", readonly = false, names = { "c.lua" }, visible = true })
+  eq(child.lua_get("vim.api.nvim_get_current_win()") ~= code, true)
+  eq(term ~= code, true)
 end
 
 T["a floating terminal"]["that fails to hide leaves the window open() was called from current"] = function()

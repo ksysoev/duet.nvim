@@ -85,11 +85,8 @@ local function attempt(candidate, abs, jump)
   if outcome == "opened" then
     return win, outcome, nil, undo
   end
-  -- A code window where `:edit` failed after leaving its buffer keeps what it shows: a
-  -- buffer for the file, or its own empty one renamed, as without duet.
-  if outcome == "left" and (candidate.kind == "code" or candidate.kind == "shows") then
-    undo.win, undo.left = nil, win
-  end
+  -- A window where `:edit` failed after leaving its buffer ("left") shows its own again
+  -- too: the file did not open, and the buffer it left for it goes (#282).
   return nil, outcome, err, undo
 end
 
@@ -111,10 +108,9 @@ end
 ---Open `abs` in the first window plan.code_windows() gives where it opens, else in the
 ---one plan.fallback() gives, which is then current. The terminal of `from`, when it
 ---floats in the tab, is hidden first, and shown again when the file does not open. After
----each failed attempt the tab is put back as it was (see duet.open.txn); a code window
----where `:edit` failed after leaving its buffer keeps what it shows, as without duet.
----Only a code window where `:edit` failed without leaving its buffer (e.g.
----'autowriteall' could not write it) lets the next candidate be tried: a failure after
+---each failed attempt the tab is put back as it was (see duet.open.txn), a window where
+---`:edit` failed after leaving its buffer included. Only a code window where `:edit`
+---failed without leaving its buffer (e.g. 'autowriteall' could not write it) lets the next candidate be tried: a failure after
 ---`:edit` left the buffer is the file's, and an interrupt or an answer to the swap file's
 ---ATTENTION prompt is the user's, not to be asked again. A window an autocommand closed
 ---during `:edit` ends the open too: the next one could be closed the same way.

@@ -154,12 +154,22 @@ local function is_stray(self, buf, touched)
     and #vim.fn.win_findbuf(buf) == 0
 end
 
+---Whether `buf`, not loaded, is a file's that showing it again reads: 'nohidden' unloads
+---the buffer `:edit` leaves. Not a start screen's, which has no file.
+---@param self duet.open.Txn
+---@param buf integer
+---@return boolean
+local function reloads(self, buf)
+  if not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].buftype ~= "" then
+    return false
+  end
+  local name = vim.api.nvim_buf_get_name(buf)
+  return name ~= "" and name == self.bufs[buf]
+end
+
 ---@class duet.open.RollbackOpts
 ---@field win? integer the window the attempt opened the file in, to show its buffer again
----with its context mark and alternate file; nil for a split, which is closed, and for a
----code window where `:edit` failed after leaving its buffer, which keeps what it shows
----@field left? integer the code window where `:edit` failed after leaving its buffer: it
----keeps what it shows, and is the tab's last code window
+---with its context mark and alternate file; nil for a split, which is closed
 ---@field split? integer the split the attempt made, which is closed
 ---@field made? integer[] the buffers the attempt made, e.g. the empty one of its split
 ---@field split_failed? boolean the split failed: it may have left a window (and an empty
@@ -228,15 +238,36 @@ function Txn:rollback(opts)
   ---@cast win -?
   ---@cast state -?
   local restore = state ~= nil and vim.api.nvim_win_is_valid(win)
-  if restore and vim.api.nvim_win_get_buf(win) ~= state.buf then
-    touched[vim.api.nvim_win_get_buf(win)] = true
-    -- The buffer comes back if it is still loaded, e.g. a start screen. Most start
-    -- screens are wiped when left: the window then gets an empty buffer, as after the
-    -- start screen's own `:enew`, unless it shows one already (Quit or Abort at the swap
-    -- file's ATTENTION prompt leaves one in place of the empty buffer `:edit` reused).
-    if vim.api.nvim_buf_is_loaded(state.buf) then
-      pcall(vim.api.nvim_win_set_buf, win, state.buf)
-    elseif not is_blank(vim.api.nvim_win_get_buf(win)) then
+  if restore then
+    local shown = vim.api.nvim_win_get_buf(win)
+    if shown ~= state.buf then
+      touched[shown] = true
+      -- The buffer comes back if it is still loaded, e.g. a start screen, or a file's that
+      -- 'nohidden' unloaded when `:edit` left it, which is read again. Most start screens
+      -- are wiped when left: the window then gets an empty buffer, as after the start
+      -- screen's own `:enew`, unless it shows one already (Quit or Abort at the swap
+      -- file's ATTENTION prompt leaves one in place of the empty buffer `:edit` reused).
+      if vim.api.nvim_buf_is_loaded(state.buf) then
+        pcall(vim.api.nvim_win_set_buf, win, state.buf)
+      elseif reloads(self, state.buf) then
+        -- Read again, which runs the autocommands that may have made `:edit` fail. When
+        -- it fails too, the buffer is left empty: the window shows the one `:edit` left
+        -- instead, and the file's is unloaded, so a write can't empty the file.
+        if not pcall(vim.api.nvim_win_set_buf, win, state.buf) then
+          if vim.api.nvim_buf_is_valid(shown) and vim.api.nvim_win_get_buf(win) ~= shown then
+            pcall(vim.api.nvim_win_set_buf, win, shown)
+          end
+          if #vim.fn.win_findbuf(state.buf) == 0 then
+            pcall(vim.api.nvim_command, ("silent! %dbunload!"):format(state.buf))
+          end
+        end
+      elseif not is_blank(shown) then
+        pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+      end
+    elseif vim.api.nvim_buf_get_name(shown) ~= self.bufs[shown] then
+      -- `:edit` renamed the window's empty buffer for the file before it failed: the
+      -- window gets a new empty one, and the renamed one goes below.
+      touched[shown] = true
       pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
     end
   end
@@ -268,9 +299,8 @@ function Txn:rollback(opts)
     pcall(vim.api.nvim_set_current_win, cur)
   end
   -- The window the attempt entered is not where the user was: get_context and the next
-  -- open go on with the last code window from before, unless the window keeps the
-  -- buffer `:edit` left it with (`opts.left`).
-  util.restore_code_windows(self.code_windows, opts.left)
+  -- open go on with the last code window from before.
+  util.restore_code_windows(self.code_windows)
   -- After entering `cur`, which Neovim may enlarge ('winwidth'), and only after a split:
   -- an attempt in a code window makes or closes no window, and a resize an autocommand
   -- made then (a focus plugin's) is kept.
