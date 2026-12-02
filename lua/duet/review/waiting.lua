@@ -1,0 +1,275 @@
+---@brief A review an agent waits on: the broker request of its tool call stays pending until the
+--- user is done with the review, then it is answered exactly once. `q` answers with the
+--- annotations, `Q` or closing the tab with the owner's "closed" answer. One such review per agent
+--- session at a time. When the agent stops waiting (it cancelled the call, or it timed out), or
+--- after an `O` that handed annotations over, the review stays open and `q` sends the annotations
+--- as a prompt to the agent that asked, as |:Duet-review| does; that review closes when the same
+--- agent session asks for its next review.
+---
+--- The owner (a tool such as `request_review`) parses its arguments and resolves what to review;
+--- this module owns the state: which agent sessions wait (`busy`, `hold`), the review sessions
+--- they no longer wait for, and the answers. The owner gives the request, a function that opens
+--- the review session and the answers (duet.review.WaitingAnswers).
+
+local util = require("duet.util")
+local M = {}
+
+---@class duet.review.WaitingAnswers
+---@field approved string the answer of a `q` without annotations
+---@field closed string the answer of `Q`, or of the view going away without `q`
+---@field no_store fun(err: string): string the answer of a `q` in a review whose store failed to open
+---@field annotated? fun(text: string): string the answer of a `q` with annotations, from their revdiff text (default: the text)
+
+---@class duet.review.WaitingHooks what the review session the owner opens must be given
+---@field exclusive boolean
+---@field guard_ms integer
+---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
+---@field on_discard fun()
+---@field on_close fun()
+
+---@class duet.review.WaitingOpts
+---@field name string the tool's name, the prefix of the errors the request is rejected with
+---@field source duet.review.Source what the review shows, checked for a review of the same changes already open
+---@field answers duet.review.WaitingAnswers
+---@field open fun(hooks: duet.review.WaitingHooks): duet.review.ReviewSession|nil, string|nil opens the review session with `hooks` (duet.review.session.ReviewSession.new)
+
+-- The request of each agent session whose agent waits for a review, by session id.
+---@type table<string, integer>
+local pending = {}
+
+-- The review of each agent session that the agent no longer waits for and that is still open
+-- (`q` sends a prompt), by session id: the session's next review closes it.
+---@type table<string, duet.review.ReviewSession>
+local prompting = {}
+
+---The agent of `req`'s session no longer waits for its review.
+---@param req duet.broker.Request
+local function release(req)
+  if pending[req.session_id] == req.id then
+    pending[req.session_id] = nil
+  end
+end
+
+---Whether the agent of session `session_id` waits for a review: it may not ask for another.
+---@param session_id string
+---@return boolean
+function M.busy(session_id)
+  return pending[session_id] ~= nil
+end
+
+---Mark the agent of `req`'s session as waiting for a review, from now on (e.g. while the
+---changes to review are read): `busy()` is true until the request is answered or the agent stops
+---waiting. Call `open()` with the same request next, or `reject()`.
+---@param req duet.broker.Request
+function M.hold(req)
+  pending[req.session_id] = req.id
+  -- The agent may ask again once it stops waiting; cancelled before the review opens, nothing
+  -- opens. Past the agent's own timeout, the broker cancels the request with the reason
+  -- "timeout" (on_timeout "cancel"): the review stops waiting as after a cancel.
+  req:on_cancel(function()
+    release(req)
+  end)
+end
+
+---Reject `req` with `err` before its review opened: the agent no longer waits.
+---@param req duet.broker.Request
+---@param err string
+function M.reject(req, err)
+  release(req)
+  req:reject(err)
+end
+
+---Leave Terminal, Insert and Replace mode, so the review opens in Normal mode, also when the
+---user was typing in the agent's terminal.
+---@return boolean left the user was in one of them
+local function stop_insert()
+  local first = vim.api.nvim_get_mode().mode:sub(1, 1)
+  if first == "t" or first == "i" or first == "R" then
+    vim.cmd.stopinsert()
+    return true
+  end
+  return false
+end
+
+---Open the review and settle `req` once the user is done with it.
+---@param req duet.broker.Request
+---@param opts duet.review.WaitingOpts
+local function open(req, opts)
+  local session_mod = require("duet.review.session")
+  local answers = opts.answers
+  local done = false
+  local function finish(text)
+    if done then
+      return
+    end
+    done = true
+    release(req)
+    if req:pending() then
+      req:resolve(text)
+    end
+  end
+  local session
+  -- The agent of the session that asked: annotations sent as a prompt go there, never to
+  -- the agent of another project.
+  local send_prompt = session_mod.send_review_to(function()
+    local agent = require("duet.terminal").get(req.session_id)
+    if not agent then
+      return nil, "review: the agent that asked for this review is gone"
+    end
+    if not agent:is_running() then
+      return nil,
+        ("review: %s, which asked for this review, has exited: :Duet open shows its output"):format(agent.agent.name)
+    end
+    return agent
+  end)
+  ---The agent no longer waits: `q` and `O` send the annotations as a prompt from now on.
+  local function send_as_prompt()
+    ---@cast session -? -- the review is open once the agent stops waiting
+    -- Other reviews of the same changes may open from now on.
+    session:set_exclusive(false)
+    session:set_on_submit(send_prompt)
+    session:clear_on_close()
+    prompting[req.session_id] = session
+    session:on_end(function()
+      if prompting[req.session_id] == session then
+        prompting[req.session_id] = nil
+      end
+    end)
+  end
+  -- The session's earlier review, which the agent no longer waits for, goes: its `q` would
+  -- prompt an agent waiting for this one. Its annotations stay in the store (a review of the
+  -- same changes shows them). One that cannot close sends nothing any more.
+  local earlier = prompting[req.session_id] ---@type duet.review.ReviewSession|nil
+  if earlier and earlier.closed then
+    earlier = nil
+  end
+  -- Refused (another review of the same changes is open): fail before the earlier review goes
+  -- and the mode changes, so the user keeps both. The user learns why the agent's review did
+  -- not open; the agent, what to do.
+  local conflict, in_way = require("duet.review.ui").conflict(opts.source, true, earlier and { earlier.view } or nil)
+  if conflict then
+    -- Free the session before the message: a vim.notify that runs code may ask again.
+    release(req)
+    util.notify("review: the agent's review could not open: " .. conflict:gsub("^review: ", ""), vim.log.levels.WARN)
+    if in_way and in_way.exclusive then
+      M.reject(
+        req,
+        opts.name
+          .. ": the user is reviewing the same changes for another agent; ask them to finish that review, then call again"
+      )
+    else
+      M.reject(
+        req,
+        opts.name .. ": the user has another review of the same changes open; ask them to close it, then call again"
+      )
+    end
+    return
+  end
+  prompting[req.session_id] = nil
+  local earlier_note = ""
+  if earlier then
+    if earlier.view:close() then
+      earlier_note = " (the earlier one is closed)"
+    else
+      require("duet.log").warn("%s: cannot close the earlier review of session %s", opts.name, req.session_id)
+      earlier:set_on_submit(function()
+        return nil, "review: superseded by a newer review of the agent"
+      end)
+      -- It no longer keeps reviews of the same changes out, this one and later ones.
+      earlier.view:supersede()
+      earlier_note = " (the earlier one is superseded: its q sends nothing)"
+    end
+  end
+  -- Keys typed for the window the user was typing in must not submit the review.
+  local typing = stop_insert()
+  local err
+  session, err = opts.open({
+    exclusive = true,
+    guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
+    on_submit = function(text, annotations, info)
+      ---@cast session -? -- set by now: the review is open
+      if not req:pending() then
+        -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
+        done = true
+        send_as_prompt()
+        return send_prompt(text, annotations, info)
+      end
+      if not info.final and text == "" then
+        -- An `O` with nothing to hand over: the agent keeps waiting.
+        util.notify("review: no annotations, nothing sent")
+        return true
+      end
+      if text == "" then
+        local _, store_err = session.view:annotations()
+        if store_err then
+          finish(answers.no_store(store_err))
+          return true
+        end
+        finish(answers.approved)
+      else
+        finish(answers.annotated and answers.annotated(text) or text)
+      end
+      if not info.final then
+        send_as_prompt()
+        util.notify("review: annotations sent to the agent; q now sends further annotations as a prompt")
+      end
+      return true
+    end,
+    on_discard = function()
+      finish(answers.closed)
+    end,
+    on_close = function()
+      finish(answers.closed)
+    end,
+  })
+  if not session then
+    M.reject(req, opts.name .. ": " .. (err or "cannot open the review"):gsub("^review: ", ""))
+    return
+  end
+  req:on_cancel(function(reason)
+    if done then
+      return
+    end
+    done = true
+    if session.closed then
+      return
+    end
+    require("duet.log").debug("%s: request %d: the agent stopped waiting: %s", opts.name, req.id, reason)
+    send_as_prompt()
+    util.notify("review: the agent stopped waiting: q sends the annotations as a prompt", vim.log.levels.WARN)
+  end)
+  -- One line: a longer message would wait for Enter, which blocks the editor (and the bridge's
+  -- polls). The panel shows the description.
+  util.notify("review: the agent asked for a review" .. earlier_note .. ": q submits, Q discards")
+end
+
+---Open the review `req` waits for (after `hold(req)`), and answer `req` once the user is done with it (see the module's description).
+---Refused when another review of the same changes is open: `req` is rejected and nothing
+---changes. An error while opening rejects `req` too. When the agent stopped waiting meanwhile
+---(`req` is no longer pending), nothing opens and the session no longer waits.
+---@param req duet.broker.Request
+---@param opts duet.review.WaitingOpts
+function M.open(req, opts)
+  if not req:pending() then
+    release(req)
+    return
+  end
+  local ok, open_err = pcall(open, req, opts)
+  if not ok then
+    M.reject(req, util.error_line(opts.name, open_err))
+  end
+end
+
+---The agent sessions with a review the agent waits for, and with one it no longer waits for that
+---is still open (`q` sends a prompt), each sorted.
+---@return { pending: string[], prompting: string[] }
+function M.state()
+  local function keys(t)
+    local out = vim.tbl_keys(t)
+    table.sort(out)
+    return out
+  end
+  return { pending = keys(pending), prompting = keys(prompting) }
+end
+
+return M

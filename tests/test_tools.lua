@@ -311,10 +311,9 @@ T["request_review"]["an earlier review that cannot close sends nothing any more"
     local tabs = #vim.api.nvim_list_tabpages()
     -- The second stops waiting; the superseded review, still open, does not keep a third
     -- request of the same changes out.
-    local tool = require("duet.tools.request_review")
     require("duet.broker").cancel(second_id)
     assert(_G.wait(function()
-      return #tool._state().pending == 0
+      return #require("duet.review.waiting").state().pending == 0
     end))
     local third_id = _G.request()
     return {
@@ -341,15 +340,14 @@ T["request_review"]["a review the agent stopped waiting for is forgotten once it
   edit_then_open()
   child.lua(REVIEW_PRELUDE)
   local got = child.lua([[
-    local tool = require("duet.tools.request_review")
     local id = _G.request()
     local review = require("duet.review.session").current()
     assert(review.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "why one?" }))
     review:flush()
     assert(_G.poll_of(id).state == "done")
-    local before = tool._state()
+    local before = require("duet.review.waiting").state()
     review:discard()
-    return { before, tool._state() }
+    return { before, require("duet.review.waiting").state() }
   ]])
   local sid = child.lua_get("_G.s.id")
   eq(got, { { pending = {}, prompting = { sid } }, { pending = {}, prompting = {} } })
@@ -369,7 +367,7 @@ T["request_review"]["past tool_timeout_ms the review stops waiting, as after a c
       poll,
       _G.notes[#_G.notes].msg,
       require("duet.review.session").current() ~= nil,
-      require("duet.tools.request_review")._state().pending,
+      require("duet.review.waiting").state().pending,
     }
   ]])
   eq(got, {
