@@ -17,7 +17,7 @@ local M = {}
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
 ---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil nil outside the diff windows or on a side with no lines
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
----@field windows fun(self): { old: integer, new: integer }
+---@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document)
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
 
 ---What a review is of: the files and their two versions the view shows, read through methods

@@ -1,6 +1,6 @@
 -- Integration tests of the built-in tools open_file and get_context (issue #14), and of
--- request_review's errors (issue #21; its reviews are in tests/e2e/test_request_review.lua), through the
--- broker (submit, then poll) in a child Neovim, with no agent on the other end: a fake agent
+-- request_review's errors (issue #21; its reviews are in tests/e2e/test_request_review.lua) and of
+-- review_document (#22; also in tests/e2e/test_review_document.lua), through the broker (submit, then poll) in a child Neovim, with no agent on the other end: a fake agent
 -- (`cat`) runs in the terminal so the calls come from a real session. Also the pieces they
 -- rest on: the tab's last code window (duet.util) and the last selection (duet.context).
 
@@ -392,6 +392,157 @@ T["request_review"]["outside a git repository: an error, no review opens"] = fun
   eq(poll.state, "error")
   eq(vim.startswith(poll.result, "request_review: "), true)
   eq(#child.api.nvim_list_tabpages(), 1)
+end
+
+-- review_document -----------------------------------------------------------------------------
+
+T["review_document"] = MiniTest.new_set()
+
+T["review_document"]["errors"] = MiniTest.new_set({
+  parametrize = {
+    { "neither content nor path", { title = "t" }, "review_document: give exactly one of content and path" },
+    {
+      "both content and path",
+      { title = "t", content = "x", path = "a.lua" },
+      "review_document: give exactly one of content and path",
+    },
+    { "content without a title", { content = "x" }, "review_document: title is required with content" },
+    { "content with a blank title", { title = " ", content = "x" }, "review_document: title is required with content" },
+    { "a title of two lines", { title = "a\nb", content = "x" }, "review_document: title must be one line" },
+    { "a number title", { title = 1, content = "x" }, "review_document: title must be a string" },
+    { "a table content", { title = "t", content = { "x" } }, "review_document: content must be a string" },
+    { "an empty path", { path = "" }, "review_document: path must be a non-empty string" },
+    { "a directory", { path = "lua" }, "review_document: %s/lua is a directory, not a file" },
+    { "a missing file", { path = "nope.md" }, "review_document: no such file: %s/nope.md" },
+  },
+})
+
+T["review_document"]["errors"]["%s"] = function(_, args, want)
+  edit_then_open()
+  want = want:format(child.lua_get("_G.project"))
+  eq(child.lua_get("_G.call('review_document', ...)", { args }), { state = "error", result = want })
+  -- Nothing opened, and the next call is not refused as a second one.
+  eq(#child.api.nvim_list_tabpages(), 1)
+  eq(child.lua_get("_G.call('review_document', ...)", { args }).result, want)
+end
+
+-- In the child: `_G.review(args)`, which submits review_document from the session and waits for
+-- its review to show the document (returning the request id), and `_G.poll_of(id)`.
+local DOCUMENT_PRELUDE = [[
+  _G.review = function(args)
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(_G.s.id, "review_document", args))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review")
+    return id
+  end
+  _G.poll_of = function(id)
+    local poll
+    assert(_G.wait(function()
+      poll = require("duet.broker").poll(id)
+      return poll.state ~= "pending"
+    end))
+    return poll
+  end
+]]
+
+T["review_document"]["q answers with the annotations; an empty q approves; Q closes"] = function()
+  edit_then_open()
+  child.lua(DOCUMENT_PRELUDE)
+  local got = child.lua([[
+    local out = {}
+    local id = _G.review({ title = "plan.md", content = "# Plan\r\nstep one\r\nstep two\r\n" })
+    local review = require("duet.review.session").current()
+    local buf = vim.api.nvim_get_current_buf()
+    out.buffer = { vim.api.nvim_buf_get_name(buf), vim.api.nvim_buf_get_lines(buf, 0, -1, false) }
+    out.state = require("duet.review.waiting").state()
+    assert(review.view.store:add({ file = "plan.md", side = " ", start_line = 2, text = "which step?" }))
+    review:submit()
+    out.annotated = _G.poll_of(id)
+    id = _G.review({ title = "plan.md", content = "# Plan\nstep one\n" })
+    require("duet.review.session").current():submit()
+    out.approved = _G.poll_of(id)
+    id = _G.review({ title = "plan.md", content = "# Plan\nstep one\n" })
+    require("duet.review.session").current():discard()
+    out.closed = _G.poll_of(id)
+    return out
+  ]])
+  eq(got.buffer, { "duet://doc/plan.md", { "# Plan", "step one", "step two" } })
+  eq(got.state, { pending = { child.lua_get("_G.s.id") }, prompting = {} })
+  eq(got.annotated, { state = "done", result = "## plan.md:2 ( )\nwhich step?\n" })
+  eq(got.approved, { state = "done", result = "No annotations. The user approved the document." })
+  eq(got.closed, { state = "done", result = "The user closed the review without comments." })
+end
+
+T["review_document"]["a path relative to the project: its file, titled with the path"] = function()
+  edit_then_open()
+  child.lua(DOCUMENT_PRELUDE)
+  local got = child.lua([[
+    local id = _G.review({ path = "lua/b.lua" })
+    local buf = vim.api.nvim_get_current_buf()
+    local out = { vim.api.nvim_buf_get_name(buf), vim.bo[buf].filetype, vim.api.nvim_buf_get_lines(buf, 0, -1, false) }
+    local review = require("duet.review.session").current()
+    assert(review.view.store:add({ file = "lua/b.lua", file_level = true, text = "fine" }))
+    review:submit()
+    out[4] = _G.poll_of(id).result
+    return out
+  ]])
+  eq(got, { "duet://doc/lua/b.lua", "lua", { "local b = 1", "return b" }, "## lua/b.lua (file-level)\nfine\n" })
+end
+
+T["review_document"]["a second call while the agent waits is an error"] = function()
+  edit_then_open()
+  child.lua(DOCUMENT_PRELUDE)
+  local got = child.lua([[
+    local id = _G.review({ title = "plan.md", content = "x" })
+    local second = _G.call("review_document", { title = "other.md", content = "y" })
+    local third = _G.call("request_review")
+    require("duet.review.session").current():submit()
+    return { second, third, _G.poll_of(id), #vim.api.nvim_list_tabpages() }
+  ]])
+  eq(got, {
+    {
+      state = "error",
+      result = "review_document: a review is already open for this session; wait for the user to finish it",
+    },
+    {
+      state = "error",
+      result = "request_review: a review is already open for this session; wait for the user to finish it",
+    },
+    { state = "done", result = "No annotations. The user approved the document." },
+    1,
+  })
+end
+
+T["review_document"]["a cancelled call leaves the review open; q then sends the annotations as a prompt"] = function()
+  edit_then_open()
+  child.lua(DOCUMENT_PRELUDE)
+  child.lua([[
+    _G.id = _G.review({ title = "plan.md", content = "# Plan\nstep one\n" })
+    require("duet.broker").cancel(_G.id)
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.waiting').state().prompting[1] == _G.s.id")
+    end),
+    true
+  )
+  child.lua([[
+    local review = require("duet.review.session").current()
+    assert(review.view.store:add({ file = "plan.md", side = " ", start_line = 2, text = "which step?" }))
+    review:submit()
+  ]])
+  eq(child.lua_get([[_G.h.wait_for_text(_G.s.buf, "## plan.md:2 ( )")]]), true)
+end
+
+T["review_document"]["a call from a session duet does not know is an error"] = function()
+  edit_then_open()
+  eq(child.lua_get("_G.call('review_document', { title = 't', content = 'x' }, 'nope')"), {
+    state = "error",
+    result = "review_document: the agent's session is unknown to duet",
+  })
 end
 
 T["open_file"]["focus = true moves the focus to the file"] = function()

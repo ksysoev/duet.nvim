@@ -300,13 +300,6 @@ end
 
 T["new()"] = MiniTest.new_set()
 
-T["new()"]["a document is not supported yet"] = function()
-  eq(
-    child.lua([[return { _G.session.ReviewSession.new({ document = {}, on_submit = function() end }) }]]),
-    { vim.NIL, "review: document review is not supported yet" }
-  )
-end
-
 T["new()"][":Duet diff keeps q as close: its view has no session"] = function()
   child.lua("_G.open()")
   eq(child.lua("return _G.session.current() == _G.s"), true)

@@ -2,9 +2,10 @@
 --- The session maps `q` (submit: hand the annotations to `on_submit` and close), `Q` (discard
 --- them and close, after asking when there are some) and `O` (hand them over now and keep
 --- reviewing) on the view's panel and diff buffers. What submitting does is the owner's:
---- |:Duet-review| sends them to the agent as a prompt (send_review()); the agent's review
---- (duet.tools.request_review) answers its tool call. The annotations go out in the revdiff
---- format (duet.review.format).
+--- |:Duet-review| and |:Duet-annotate| send them to the agent as a prompt (send_review()); the
+--- agent's review (duet.tools.request_review, duet.tools.review_document) answers its tool call.
+--- The annotations go out in the revdiff format (duet.review.format). A session reviews a
+--- source, or a document (duet.review.document) without a diff.
 
 local util = require("duet.util")
 local M = {}
@@ -15,7 +16,8 @@ local M = {}
 
 ---@class duet.review.SessionOpts
 ---@field source? duet.review.SourceLike what to review
----@field document? table a document to review: not supported yet (#22)
+---@field document? duet.review.Document a document to review instead of `source`, without a diff
+---(|duet-review-document|): its source and renderer, and no file panel
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
@@ -55,8 +57,21 @@ local by_view = {}
 ---@return duet.review.ReviewSession|nil
 ---@return string|nil err
 function ReviewSession.new(opts)
-  if opts.document then
-    return nil, "review: document review is not supported yet"
+  local doc = opts.document
+  if doc then
+    local document = require("duet.review.document")
+    local doc_err = document.check(doc)
+    if doc_err then
+      return nil, "review: " .. doc_err
+    end
+    opts = vim.tbl_extend("force", opts, {
+      source = document.source(doc),
+      renderer = opts.renderer or require("duet.review.render.document").factory({
+        title = doc.title,
+        filetype = document.filetype(doc),
+      }),
+      panel = false,
+    })
   end
   if not opts.source then
     return nil, "review: nothing to review"
@@ -536,6 +551,47 @@ function M.cmd_review(args)
       end
     end)
   end)
+  return true
+end
+
+---`:Duet annotate [path]`: review a document (|duet-review-document|), the file at `path`
+---(relative to the current directory, or absolute), else what the code window's buffer holds.
+---`q` sends the annotations to the agent, as |:Duet-review| does. Errors are shown.
+---@param args string[]
+---@param opts? duet.CommandOpts
+---@return boolean|nil ok
+---@return string|nil err
+function M.cmd_annotate(args, opts)
+  -- The raw text, so a path may have spaces.
+  local path = vim.trim(opts and opts.rest or table.concat(args, " "))
+  local doc, reopen
+  if path ~= "" then
+    local lines, abs = require("duet.review.document").read(path, vim.fn.getcwd(), "annotate")
+    if not lines then
+      return nil, abs
+    end
+    ---@cast abs string
+    doc = { title = vim.fn.fnamemodify(abs, ":."), lines = lines }
+    reopen = "open it again with :Duet annotate " .. path
+  else
+    local win, found = util.code_window()
+    if not found then
+      return nil, "annotate: no buffer to annotate: give a path"
+    end
+    local buf = vim.api.nvim_win_get_buf(win)
+    local file = util.file_path(buf)
+    local ft = vim.bo[buf].filetype
+    doc = {
+      title = file and vim.fn.fnamemodify(file, ":.") or "untitled",
+      lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      filetype = ft ~= "" and ft or nil,
+    }
+    reopen = "open it again with :Duet annotate" .. (file and (" " .. doc.title) or "")
+  end
+  local _, err = ReviewSession.new({ document = doc, on_submit = M.send_review, reopen = reopen })
+  if err then
+    return nil, err
+  end
   return true
 end
 

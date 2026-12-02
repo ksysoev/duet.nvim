@@ -674,6 +674,21 @@ review ~
         :Duet review --worktree
         :Duet review main...HEAD --exclude=vendor
 <
+                                                              *:Duet-annotate*
+:Duet annotate [{path}]
+    Annotate a document, without a diff (|duet-review-document|): the file
+    at {path} (relative to the current directory, or absolute), or, without
+    {path}, the buffer of the code window as it is now (saved or not; a
+    buffer without a name is titled `untitled`). Then send your annotations
+    to the agent as |:Duet-review| does: `q` sends them and closes the
+    review, `Q` throws them away, `O` sends them and keeps the review open.
+    The title of the annotations is the path relative to the current
+    directory, e.g. `## docs/plan.md:12 ( )`. A missing file, a directory or
+    another file that is not a regular one is an error, and nothing opens.
+    <Tab> completes file names. >vim
+        :Duet annotate docs/plan.md
+        :Duet annotate
+<
 ==============================================================================
 5. HEALTH                                                        *duet-health*
 
@@ -1228,6 +1243,31 @@ The tools ~
                still reaches it, as a task notification, when you end the
                review.
 
+                                               *duet-tools-review_document*
+  `review_document` Ask you to annotate a document the agent wrote (a
+               plan, a spec, any text), and wait for your annotations: a
+               document review (|duet-review-document|) opens in a new tab,
+               as for `request_review`. Arguments:
+               - `title`: the document's name, one line, e.g. `plan.md`:
+                 the file name of its annotations and its buffer, and its
+                 filetype (else markdown). Required with `content`.
+               - `content`: the text to annotate; or
+               - `path`: a file to annotate instead, relative to the
+                 session's project root, or absolute. `title` defaults to
+                 the path as given.
+               Exactly one of `content` and `path`. The call waits as
+               `request_review`'s does, with the same keys, answers and
+               rules (one review per agent session, across both tools; a
+               cancel or |duet-config-tool_timeout_ms| leaves the review
+               open, and `q` then sends a prompt): `q` returns the
+               annotations, e.g. `## plan.md:12 ( )` for line 12,
+               `## plan.md:12-20 ( )` for a range and
+               `## plan.md (file-level)` for the whole document, or "No
+               annotations. The user approved the document." without any;
+               `Q`, or closing the tab, "The user closed the review without
+               comments." Errors: bad arguments, a missing file, a
+               directory, a session duet does not know.
+
 The prompt ~
                                                         *duet-prompts-review*
   `review`     "Call request_review for the current changes, apply every
@@ -1239,8 +1279,8 @@ The prompt ~
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
 selection", for longer content to read, or when you ask it to request your
-review. More tools come with upcoming features. Add your own with
-|duet.broker.register_tool()|.
+review or to have a document reviewed. More tools come with upcoming
+features. Add your own with |duet.broker.register_tool()|.
 
 Every message the bridge sends is valid UTF-8: invalid bytes in a result,
 such as those of a binary or `++bin` buffer that `get_context` reads,
@@ -2368,6 +2408,27 @@ On the file's own buffer, these are <LocalLeader>q, <LocalLeader>Q and
 annotations are removed from the store, and every review that shows them
 is drawn again.
 
+Documents ~
+                                                        *duet-review-document*
+A document review annotates a text without a diff: a plan, a spec, any
+file. |:Duet-annotate| opens one, and so does the agent with
+|duet-tools-review_document|. It is a review as above, in a new tab, with
+these differences:
+- No file panel: a header across the top of the tab shows the label,
+  `document: <title>`, and `? help`. `f`, `F`, `r` and <CR> are not mapped.
+- One window shows the document, a read-only scratch buffer named
+  `duet://doc/<title>` (` (2)`, … when the name is taken), with the
+  filetype of the title, else markdown (|:Duet-annotate| without a path:
+  the buffer's own).
+- Every line is a context line: `a` annotates it as `## <title>:N ( )`,
+  numbered as in the document, a selection as `## <title>:N-M ( )`, and
+  `A` the whole document as `## <title> (file-level)`. "hunk" in a text
+  means nothing special.
+- `q`, `Q` and `O` work as in |duet-review-session|.
+The annotations are saved by the title and a hash of the text: a review of
+the same title and text shows the ones left there, and one of a changed
+text starts without any.
+
 Status line ~
                                                       *duet-review-statusline*
 require("duet.review.session").statusline()
@@ -2394,7 +2455,8 @@ not depend on which one is in use. A renderer has:
                      side of a deleted one).
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
-  `windows()`          `{ old, new }`, the diff windows.
+  `windows()`          `{ old, new }`, the diff windows (the document
+                     renderer of |duet-review-document| has only `new`).
   `close()`            leave the windows without the review's buffers.
 
 Sources ~

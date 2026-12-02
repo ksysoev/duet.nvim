@@ -130,7 +130,8 @@ lua/duet/
   tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
   tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
   tools/request_review.lua -- MCP tool request_review: its arguments and the changes, a review on duet.review.waiting
-  tools/review_document.lua -- planned (M4, #22): MCP tool review_document
+  tools/review_document.lua -- MCP tool review_document: its arguments (content or a file), a document review on
+                           --   duet.review.waiting
   show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
                            --   swap file), one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
@@ -148,12 +149,15 @@ lua/duet/
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
                            --   holders, the buffer's own mappings saved and put back
+  review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
+                           --   hash of the text), filetype, read a file (BOM and dos line ends dropped); no UI
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer
+  review/render/document.lua -- the document renderer: one read-only window `duet://doc/<title>`, every line " "
   review/render/codediff.lua -- planned (M5, #27): codediff.nvim renderer
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
   review/session.lua       -- review session: q submit / Q discard / O flush over a view, on_submit; :Duet review
-                           --   (smart default, sends to the agent); statusline()
+                           --   (smart default, sends to the agent), :Duet annotate (a document); statusline()
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
   plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
@@ -363,13 +367,15 @@ stores), `describe(cb)` (`{ label }`; git adds `commits`, which the view does no
 cb)`, `new_lines(file, cb)`, `labels()` (the old and new side's buffer labels) and `real_path(file)` (the file's own
 path for an editable new side, or nil; git's: `review.worktree_buffer`, a worktree side, a regular file). Callbacks
 run on the main loop, on a later turn. The view (`review/ui.lua`) and the review session call these only and read no
-other field (no `mode`, refs, `filter` or side `kind`), so a document review (#22) is another source, not a branch.
+other field (no `mode`, refs, `filter` or side `kind`), so a document review is another source, not a branch
+(`review/document.lua`'s: one file, the title, with no old lines).
 
 **Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`): made by a factory from `{ win,
 on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and
 for a real buffer that leaves). `open(file, old, new, ctx)` (`ctx`: `old_label`, `new_label`, `real_path?`),
 `cursor_location() -> {side, line}` (from `review/diff.lua`'s hunks, context in new-file numbering; nil outside
-the diff windows and on a side with no lines), `goto(side, line)` (a Lua keyword: `r["goto"](r, side, line)`), `windows()`, `close()`.
+the diff windows and on a side with no lines), `goto(side, line)` (a Lua keyword: `r["goto"](r, side, line)`), `windows()`
+(`{ old?, new }`: the document renderer, `render/document.lua`, has no `old`), `close()`.
 Annotations must not depend on which renderer is in use.
 
 **Annotator** (`lua/duet/review/annotate.lua`): `Annotator.new(store, target)` works on a `duet.review.AnnotateTarget`
@@ -378,8 +384,8 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 "-" is drawn in old, "+" and " " in new), `files()` (review order, for `]a`/`[a`), `show(file, side?, line?, done?)`,
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
-**Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source, spec?, renderer?, description?,
-panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens the annotation store first
+**Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
+description?, panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
 `on_teardown`, the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
 `:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
@@ -400,7 +406,10 @@ annotations are kept). `on_close` runs once when the view goes away without `q` 
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
 however the view goes; `description` is shown in the panel under the label. With `panel = false` (document and plan
 review) the view has no file panel: a header window across the top of the tab (`review/header.lua`) shows the label and the description, and `f`, `F`, `r`
-and `<CR>` are not mapped. `document` is #22's. With `exclusive`
+and `<CR>` are not mapped. `document` (`{ title, lines, filetype?, root? }`, `duet.review.Document`) in place of
+`source` reviews a text without a diff: the session makes its source (`review/document.lua`) and renderer
+(`render/document.lua`, unless `renderer` is given) and sets `panel = false`, so `:Duet annotate` and the agent's
+`review_document` are owners like any other. With `exclusive`
 (the agent's review while it waits; `session:set_exclusive(false)` lifts it) no other view of the same annotation
 store (the same scope: refs and flags) opens, and it does not open next to one (`ui.open` fails naming the tab;
 `ui.conflict(source, exclusive, alongside?)` asks first and gives the view in the way, so a waited review fails,
@@ -411,7 +420,7 @@ handler that returns `""`, with one notice), mapped or not, that long after open
 agent's review taking the focus from typing: `review.key_guard_ms`).
 
 **Waiting review** (`lua/duet/review/waiting.lua`): the state machine of a review an agent waits on, for any tool or
-hook (`request_review` now; document review #22 and plan review #24 next). The owner parses its arguments and resolves
+hook (`request_review` and `review_document` now; plan review #24 next). The owner parses its arguments and resolves
 what to review; the module keeps which agent sessions wait (by session id, one at a time across owners) and the
 reviews they no longer wait for. `busy(session_id)` (the owner refuses a second request), `hold(req)` (waiting from
 now on; a cancel or the broker's timeout frees the session), `reject(req, err)` (before the review opens) and

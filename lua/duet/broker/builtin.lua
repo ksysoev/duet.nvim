@@ -1,7 +1,7 @@
 ---@brief The built-in MCP tools and prompts, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
---- (open_file #14, get_context #14, show #15, request_review #21, …), so loading this module
---- loads no feature. It registers nothing itself. See |duet-tools|.
+--- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, …), so
+--- loading this module loads no feature. It registers nothing itself. See |duet-tools|.
 
 local M = {}
 
@@ -166,6 +166,48 @@ M.tools = {
     on_timeout = "cancel",
     handler = function(args, req)
       return require("duet.tools.request_review").call(args, req)
+    end,
+  },
+
+  {
+    name = "review_document",
+    title = "Ask the user to annotate a document",
+    description = "Ask the user to review a document in their Neovim editor (a plan, a spec, a design, "
+      .. "any text you wrote), and wait for their annotations. Call it when the user asks you to "
+      .. "have a document reviewed, or to write one for their review. Give `title` and `content` "
+      .. "(the text, e.g. markdown), or `path` to review a file (relative to the project root, or "
+      .. "absolute; the title defaults to the path). The document opens read-only in a new tab and "
+      .. "the call blocks until the user submits it, which may take many minutes. Returns the "
+      .. "user's annotations in the revdiff format: each starts with a header line, `## title:12 ( )` "
+      .. "for line 12 of the document, `## title:12-20 ( )` for a range or `## title (file-level)` for the "
+      .. "whole document, followed by the comment. Apply every annotation (revise the document), then "
+      .. 'call review_document again with the new text, until it returns "No annotations. The user '
+      .. 'approved the document." A result of "The user closed the review without comments." means '
+      .. "they ended the review: stop and ask them how to go on. Only one review per session at a "
+      .. "time: a second call while one is open is an error.",
+    input_schema = {
+      type = "object",
+      properties = {
+        title = {
+          type = "string",
+          description = "The document's name, one line, e.g. plan.md: the file name of the annotations "
+            .. "(required with `content`; default with `path`: the path).",
+        },
+        content = { type = "string", description = "The text to review (give content or path, not both)." },
+        path = {
+          type = "string",
+          description = "A file to review instead: relative to the project root, or absolute.",
+        },
+      },
+    },
+    -- As request_review: past the agent's own timeout, the review stops waiting as after a
+    -- cancel (the review stays open and `q` sends a prompt).
+    timeout_ms = function()
+      return require("duet.config").get().tool_timeout_ms
+    end,
+    on_timeout = "cancel",
+    handler = function(args, req)
+      return require("duet.tools.review_document").call(args, req)
     end,
   },
 }

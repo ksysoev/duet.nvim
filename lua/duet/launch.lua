@@ -500,7 +500,11 @@ M.register_system_prompt(
     .. "old-file numbering) or `## path` (the whole file), then the comment. Apply every annotation, "
     .. 'then call `request_review` again, until it returns "No annotations. The user approved the '
     .. 'changes." When it returns "The user closed the review without comments.", stop and ask the '
-    .. "user how to go on."
+    .. "user how to go on. When the user asks you to have a document reviewed (a plan, a spec, any "
+    .. "text you wrote), call `review_document` with a `title` and the `content` (or the `path` of a "
+    .. "file): it works the same way, with annotations such as `## title:12 ( )` (line 12 of the "
+    .. 'document) or `## title:12-20 ( )`; revise the document and call it again until it returns "No '
+    .. 'annotations. The user approved the document."'
 )
 
 return M
