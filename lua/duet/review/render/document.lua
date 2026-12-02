@@ -51,8 +51,8 @@ function M.new(opts, doc)
   }, Renderer)
 end
 
----Open the window again when the user closed it (e.g. with `:q`), right of the tab's last
----window.
+---Open the window again when the user closed it (e.g. with `:q`), below the tab's last
+---window (the review's header, across the top of the tab).
 ---@private
 ---@return boolean|nil ok
 ---@return string|nil err
@@ -65,7 +65,7 @@ function Renderer:ensure_window()
   end
   local ok, err = pcall(function()
     local wins = vim.api.nvim_tabpage_list_wins(self.tab)
-    self.win = vim.api.nvim_open_win(placeholder(), false, { split = "right", win = wins[#wins] })
+    self.win = vim.api.nvim_open_win(placeholder(), false, { split = "below", win = wins[#wins] })
   end)
   if not ok then
     return nil, require("duet.util").error_line("review: cannot open the document's window again", err)

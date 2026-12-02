@@ -804,6 +804,11 @@ function View:open_file(index, done)
         if self.annotator then
           self.annotator:render()
         end
+        -- A renderer that opened its window again (closed with `:q`) took rows from the
+        -- header: it fits its lines again.
+        if self.header then
+          self.header:render()
+        end
       else
         -- The renderer still shows the file it showed: so does the panel.
         self.index = self:index_of(self.shown) or self.index

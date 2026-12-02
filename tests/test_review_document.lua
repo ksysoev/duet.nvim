@@ -321,6 +321,10 @@ T["session"]["a document window closed with :q opens again with R"] = function()
     end),
     true
   )
+  -- Below the header, with the rest of the tab: the command line keeps its height.
+  eq(child.lua_get("vim.o.cmdheight"), 1)
+  eq(child.lua_get("vim.api.nvim_win_get_height(_G.s.view.renderer:windows().new) > 5"), true)
+  eq(child.lua_get("vim.api.nvim_win_get_height(_G.s.view:header_window())"), 1)
 end
 
 return T

@@ -122,7 +122,9 @@ function Header:render()
     vim.api.nvim_buf_set_extmark(buf, ns, 1, 0, { end_row = #lines, end_col = 0, hl_group = "DuetReviewDescription" })
   end
   local win = self:window()
-  if win then
+  -- Alone in its tab (the review's other windows closed), its height is the editor's: setting
+  -- it would grow 'cmdheight' instead.
+  if win and #vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win)) > 1 then
     local rows = vim.api.nvim_win_text_height(win, {}).all
     local height = math.max(1, math.min(rows, math.floor(vim.o.lines / 4)))
     pcall(vim.api.nvim_win_set_height, win, height)

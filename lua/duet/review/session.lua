@@ -586,7 +586,8 @@ function M.cmd_annotate(args, opts)
       lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       filetype = ft ~= "" and ft or nil,
     }
-    reopen = "open it again with :Duet annotate" .. (file and (" " .. doc.title) or "")
+    -- The annotations are kept for the same text: the buffer's, not the file on disk.
+    reopen = "open it again with :Duet annotate in that buffer"
   end
   local _, err = ReviewSession.new({ document = doc, on_submit = M.send_review, reopen = reopen })
   if err then
