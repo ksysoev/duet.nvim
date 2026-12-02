@@ -742,8 +742,11 @@ tabs["a multi-line send in the turn the tab closes is submitted after the redraw
   local size = terminal_size(child)
   local events = e.events(child)
   local back = last_index(events, ("resized %dx%d"):format(size[1], size[2]))
-  eq(back > last_index(events, ("resized %dx%d"):format(size[1], size[2] - 1)), true)
-  eq(back > 0 and back < last_index(events, "submit"), true)
+  local smaller = last_index(events, ("resized %dx%d"):format(size[1], size[2] - 1))
+  if not (smaller > 0 and back > smaller and back < last_index(events, "submit")) then
+    -- Show the events: the agent's size back after the smaller one, both before the submit.
+    eq(events, "resized to the smaller size, then back, then submit")
+  end
   eq(errors(child), {})
 end
 
