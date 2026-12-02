@@ -130,8 +130,9 @@ M.tools = {
       .. "the whole file, followed by the comment. Apply every annotation, then call request_review "
       .. 'again, until it returns "No annotations. The user approved the changes." A result of '
       .. '"The user closed the review without comments." means they ended the review: stop and '
-      .. "ask them how to go on. Only one review per session at a time: a second call while "
-      .. "one is open is an error.",
+      .. "ask them how to go on. Only one review per session at a time, request_review and "
+      .. "review_document alike: a second call while you still wait for one is an error; after a "
+      .. "cancelled or timed-out call, a new call closes the earlier review.",
     input_schema = {
       type = "object",
       properties = {
@@ -184,7 +185,8 @@ M.tools = {
       .. 'call review_document again with the new text, until it returns "No annotations. The user '
       .. 'approved the document." A result of "The user closed the review without comments." means '
       .. "they ended the review: stop and ask them how to go on. Only one review per session at a "
-      .. "time: a second call while one is open is an error.",
+      .. "time, request_review and review_document alike: a second call while you still wait for "
+      .. "one is an error; after a cancelled or timed-out call, a new call closes the earlier review.",
     input_schema = {
       type = "object",
       properties = {

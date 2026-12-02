@@ -155,6 +155,24 @@ set[":Duet annotate without a path reviews the current buffer, as it is, with it
   eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## notes.lua:1 ( )\nunused\n" })
 end
 
+set[":Duet annotate after :cd into a directory of the project titles the file from the project's root"] = function()
+  h.git_repo(nil, { root = child.project })
+  e.write_file(child, "docs/plan.md", PLAN)
+  e.cmd(child, "cd docs")
+  e.cmd(child, "Duet annotate plan.md")
+  wait_review()
+  eq(shown(), { "docs/plan.md", "duet://doc/docs/plan.md", "markdown", "document: docs/plan.md  ? help" })
+  annotate("3G", "a", "which config?", "<C-s>")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## docs/plan.md:3 ( )\nwhich config?\n" })
+  wait_closed()
+  -- The current buffer's file is titled the same way.
+  e.cmd(child, "edit plan.md")
+  e.cmd(child, "Duet annotate")
+  wait_review()
+  eq(shown(), { "docs/plan.md", "duet://doc/docs/plan.md", "markdown", "document: docs/plan.md  ? help" })
+end
+
 set[":Duet annotate of a missing file is an error and opens nothing; Q discards"] = function()
   e.cmd(child, "Duet annotate nope.md")
   wait_note("annotate: no such file: ")

@@ -554,6 +554,14 @@ function M.cmd_review(args)
   return true
 end
 
+---The title of a file a document review shows: its path relative to the project's root
+---(terminal.root(), as the agent and the context name files), else its absolute path.
+---@param path string
+---@return string
+local function document_title(path)
+  return (util.relpath(path, require("duet.terminal").root()))
+end
+
 ---`:Duet annotate [path]`: review a document (|duet-review-document|), the file at `path`
 ---(relative to the current directory, or absolute), else what the code window's buffer holds.
 ---`q` sends the annotations to the agent, as |:Duet-review| does. Errors are shown.
@@ -571,7 +579,7 @@ function M.cmd_annotate(args, opts)
       return nil, abs
     end
     ---@cast abs string
-    doc = { title = vim.fn.fnamemodify(abs, ":."), lines = lines }
+    doc = { title = document_title(abs), lines = lines }
     reopen = "open it again with :Duet annotate " .. path
   else
     local win, found = util.code_window()
@@ -582,7 +590,7 @@ function M.cmd_annotate(args, opts)
     local file = util.file_path(buf)
     local ft = vim.bo[buf].filetype
     doc = {
-      title = file and vim.fn.fnamemodify(file, ":.") or "untitled",
+      title = file and document_title(file) or "untitled",
       lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       filetype = ft ~= "" and ft or nil,
     }

@@ -1309,10 +1309,13 @@ function M.conflict(source, exclusive, alongside)
     if not view.closed and not allowed and view.store_key == key and vim.api.nvim_tabpage_is_valid(tab) then
       local number = vim.api.nvim_tabpage_get_number(tab)
       if view.exclusive then
-        return ("review: an agent waits for a review of the same changes in tab %d: finish it first"):format(number),
+        return ("review: an agent waits for a review of the same changes or document in tab %d: finish it first"):format(
+          number
+        ),
           view
       elseif exclusive then
-        return ("review: the same changes are open for review in tab %d: close it first"):format(number), view
+        return ("review: the same changes or document are open for review in tab %d: close it first"):format(number),
+          view
       end
     end
   end

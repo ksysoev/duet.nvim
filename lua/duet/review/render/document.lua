@@ -52,7 +52,7 @@ function M.new(opts, doc)
 end
 
 ---Open the window again when the user closed it (e.g. with `:q`), below the tab's last
----window (the review's header, across the top of the tab).
+---non-floating window (the review's header, across the top of the tab).
 ---@private
 ---@return boolean|nil ok
 ---@return string|nil err
@@ -64,7 +64,10 @@ function Renderer:ensure_window()
     return nil, "review: the review's tab is gone"
   end
   local ok, err = pcall(function()
-    local wins = vim.api.nvim_tabpage_list_wins(self.tab)
+    local util = require("duet.util")
+    local wins = vim.tbl_filter(function(win)
+      return not util.is_float(win)
+    end, vim.api.nvim_tabpage_list_wins(self.tab))
     self.win = vim.api.nvim_open_win(placeholder(), false, { split = "below", win = wins[#wins] })
   end)
   if not ok then

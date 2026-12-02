@@ -402,7 +402,7 @@ T["another review of the same changes in the way: rejected, the session free bef
     local ui = require("duet.review.ui")
     local in_way = { exclusive = true }
     ui.conflict = function()
-      return "review: an agent waits for a review of the same changes in tab 2: finish it first", in_way
+      return "review: an agent waits for a review of the same changes or document in tab 2: finish it first", in_way
     end
     -- The notice runs code: the session may ask again from it.
     local busy_at_notice
@@ -422,14 +422,14 @@ T["another review of the same changes in the way: rejected, the session free bef
   eq(got, {
     {
       state = "error",
-      result = "wait_test: the user is reviewing the same changes for another agent; ask them to finish that review, then call again",
+      result = "wait_test: the user is reviewing the same changes or document for another agent; ask them to finish that review, then call again",
     },
     false,
     {
       state = "error",
-      result = "wait_test: the user has another review of the same changes open; ask them to close it, then call again",
+      result = "wait_test: the user has another review of the same changes or document open; ask them to close it, then call again",
     },
-    "[duet] review: the agent's review could not open: an agent waits for a review of the same changes in tab 2: finish it first",
+    "[duet] review: the agent's review could not open: an agent waits for a review of the same changes or document in tab 2: finish it first",
     0,
   })
 end

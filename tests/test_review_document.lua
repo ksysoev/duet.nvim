@@ -308,9 +308,24 @@ T["session"]["an empty document opens; a line cannot be annotated, the document 
   eq(child.lua_get("_G.calls[1].text"), "## empty.md (file-level)\nwrite something\n")
 end
 
-T["session"]["a document window closed with :q opens again with R"] = function()
+T["session"]["a document window closed with :q opens again with R"] = MiniTest.new_set({
+  parametrize = { { "alone" }, { "with a float open in the tab" } },
+})
+
+T["session"]["a document window closed with :q opens again with R"]["%s"] = function(case)
   child.lua("_G.open()")
-  child.lua("vim.api.nvim_win_close(_G.s.view.renderer:windows().new, true)")
+  if case ~= "alone" then
+    -- The tab's last window is a float: the window does not open next to it, and the header
+    -- is not alone in its tab.
+    child.lua([[
+      vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), false, {
+        relative = "editor", row = 5, col = 5, width = 20, height = 3,
+      })
+    ]])
+  end
+  child.lua("vim.api.nvim_set_current_win(_G.s.view.renderer:windows().new)")
+  child.type_keys(":q<CR>")
+  eq(child.lua_get("vim.api.nvim_win_is_valid(_G.s.view.renderer:windows().new)"), false)
   child.lua("vim.api.nvim_set_current_win(_G.s.view:header_window())")
   child.type_keys("R")
   eq(
@@ -322,6 +337,7 @@ T["session"]["a document window closed with :q opens again with R"] = function()
     true
   )
   -- Below the header, with the rest of the tab: the command line keeps its height.
+  eq(child.lua_get("require('duet.util').is_float(_G.s.view.renderer:windows().new)"), false)
   eq(child.lua_get("vim.o.cmdheight"), 1)
   eq(child.lua_get("vim.api.nvim_win_get_height(_G.s.view.renderer:windows().new) > 5"), true)
   eq(child.lua_get("vim.api.nvim_win_get_height(_G.s.view:header_window())"), 1)

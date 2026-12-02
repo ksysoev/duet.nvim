@@ -682,8 +682,10 @@ review ~
     buffer without a name is titled `untitled`). Then send your annotations
     to the agent as |:Duet-review| does: `q` sends them and closes the
     review, `Q` throws them away, `O` sends them and keeps the review open.
-    The title of the annotations is the path relative to the current
-    directory, e.g. `## docs/plan.md:12 ( )`. A missing file, a directory or
+    The title of the annotations is the file's path relative to the
+    project's root (the git root of the current directory, else the
+    directory), as the agent names files, e.g. `## docs/plan.md:12 ( )`, or
+    its absolute path outside it. A missing file, a directory or
     another file that is not a regular one is an error, and nothing opens.
     <Tab> completes file names. >vim
         :Duet annotate docs/plan.md
