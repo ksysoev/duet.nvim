@@ -1,0 +1,166 @@
+-- Acceptance tests of the hook bridge (issue #23): the command an agent runs for a hook,
+-- `nvim -l bridge/hook.lua <name>`, run as a real process with the child as its editor ($NVIM).
+-- The case is the agent: it writes the hook's JSON payload to the hook's stdin, closes it, and
+-- reads its stdout and exit code. Hooks are registered in the child with the public broker API
+-- (`register_hook`). A handler's result is the hook's stdout and exit code; anything that goes
+-- wrong fails open: exit 0, nothing on stdout or stderr. The agent's environment carries what a
+-- hook needs to reach the editor.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T, child = e.new_set()
+
+---In the child: register hook `name`, whose handler keeps its request in `_G.reqs[name]` and its
+---payload in `_G.payloads[name]`, records the reasons it was cancelled for in
+---`_G.cancelled[name]`, and runs `body` (Lua code with `payload` and `req`) for its return values.
+---@param name string
+---@param body? string
+---@param spec? table more fields of the hook's spec (e.g. timeout_ms)
+local function register_hook(name, body, spec)
+  child.lua(
+    [[
+    local name, body, spec = ...
+    body = body ~= vim.NIL and body or ""
+    _G.reqs, _G.payloads, _G.cancelled = _G.reqs or {}, _G.payloads or {}, _G.cancelled or {}
+    local run = assert(loadstring("local payload, req = ... " .. body))
+    require("duet.broker").register_hook(vim.tbl_extend("force", {
+      name = name,
+      handler = function(payload, req)
+        _G.reqs[name] = req
+        _G.payloads[name] = payload
+        req:on_cancel(function(reason)
+          _G.cancelled[name] = _G.cancelled[name] or {}
+          table.insert(_G.cancelled[name], reason)
+        end)
+        return run(payload, req)
+      end,
+    }, spec))
+  ]],
+    { name, body or vim.NIL, spec or vim.empty_dict() }
+  )
+end
+
+---Wait in the child until the handler of hook `name` has run.
+---@param name string
+local function wait_handler(name)
+  child.lua("_G.name = ...", { name })
+  eq(child.lua_get("_G.wait(function() return (_G.reqs or {})[_G.name] ~= nil end)"), true)
+end
+
+---The hook's exit code, stdout and stderr once it has exited.
+---@param hook duet.e2e.Bridge
+---@return table
+local function outcome(hook)
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+end
+
+-- What a hook that fails open gives the agent.
+local FAIL_OPEN = { code = 0, stdout = "", stderr = "" }
+
+T["a handler that resolves after 1 s: the hook writes its stdout and exits with its code"] = function()
+  register_hook("test", [[vim.defer_fn(function() req:resolve({ stdout = '{"ok":true}', exit_code = 2 }) end, 1000)]])
+  local started = vim.uv.hrtime()
+  local hook = e.start_hook(child, "test", '{"tool_name":"ExitPlanMode","tool_input":{"plan":"# Plan"}}')
+  eq(outcome(hook), { code = 2, stdout = '{"ok":true}', stderr = "" })
+  eq((vim.uv.hrtime() - started) / 1e6 >= 1000, true)
+  -- The handler got the payload, and the session the hook came from.
+  eq(child.lua_get("_G.payloads.test"), { tool_name = "ExitPlanMode", tool_input = { plan = "# Plan" } })
+  eq(child.lua_get("_G.reqs.test.session_id"), "test-session")
+end
+
+T["a handler that returns at once; no payload; exit 0 with output, or a code with none"] = function()
+  register_hook("quick", "return { stdout = 'line 1\\nline 2\\n', exit_code = 0 }")
+  register_hook("block", "return { exit_code = 2 }")
+  eq(outcome(e.start_hook(child, "quick", "")), { code = 0, stdout = "line 1\nline 2\n", stderr = "" })
+  eq(child.lua_get("_G.payloads.quick"), {})
+  eq(outcome(e.start_hook(child, "block", "{}")), { code = 2, stdout = "", stderr = "" })
+end
+
+T["no editor: without $NVIM or with a dead socket, the hook exits 0 with nothing on stdout"] = function()
+  local cases = {
+    { name = "no NVIM", env = { NVIM = "" } },
+    { name = "dead socket", env = { NVIM = child.home .. "/no.sock" } },
+    { name = "no DUET_SESSION", env = { DUET_SESSION = "" } },
+  }
+  for _, case in ipairs(cases) do
+    local hook = e.start_hook(child, "test", '{"a":1}', { env = case.env })
+    eq({ case.name, outcome(hook) }, { case.name, FAIL_OPEN })
+  end
+end
+
+T["fails open: an unknown hook, a failing handler, a bad payload, no hook name"] = function()
+  register_hook("reject", "vim.schedule(function() req:reject('no') end)")
+  register_hook("error", "return nil, 'it failed'")
+  register_hook("throw", "error('boom')")
+  register_hook("bad_result", "return { stdout = 'x', exit_code = 256 }")
+  register_hook("ok", "return { stdout = 'ok', exit_code = 0 }")
+  local cases = {
+    { name = "unknown hook", hook = "nope", input = "{}" },
+    { name = "a tool's name", hook = "duet_ping", input = "{}" },
+    { name = "rejected", hook = "reject", input = "{}" },
+    { name = "handler error", hook = "error", input = "{}" },
+    { name = "handler throws", hook = "throw", input = "{}" },
+    { name = "invalid result", hook = "bad_result", input = "{}" },
+    { name = "invalid JSON", hook = "ok", input = "{not json" },
+    { name = "not an object", hook = "ok", input = "[1,2]" },
+    { name = "no hook name", hook = nil, input = "{}" },
+    { name = "empty hook name", hook = "", input = "{}" },
+  }
+  for _, case in ipairs(cases) do
+    local hook = e.start_hook(child, case.hook, case.input)
+    eq({ case.name, outcome(hook) }, { case.name, FAIL_OPEN })
+  end
+  -- The control: the same payload handling with a valid one.
+  eq(outcome(e.start_hook(child, "ok", "{}")), { code = 0, stdout = "ok", stderr = "" })
+end
+
+T["fails open: the editor cancels the request, or it times out"] = function()
+  register_hook("cancel", "vim.defer_fn(function() req:cancel('the user closed it') end, 100)")
+  register_hook("slow", nil, { timeout_ms = 200 })
+  register_hook("slow_cancel", nil, { timeout_ms = 200, on_timeout = "cancel" })
+  for _, name in ipairs({ "cancel", "slow", "slow_cancel" }) do
+    eq({ name, outcome(e.start_hook(child, name, "{}")) }, { name, FAIL_OPEN })
+  end
+  eq(child.lua_get("_G.cancelled"), {
+    cancel = { "the user closed it" },
+    slow = { "timeout" },
+    slow_cancel = { "timeout" },
+  })
+end
+
+T["the editor is killed while the hook waits: the hook exits 0 with nothing on stdout"] = function()
+  register_hook("wait")
+  local hook = e.start_hook(child, "wait", "{}")
+  wait_handler("wait")
+  vim.uv.kill(child.lua_get("vim.fn.getpid()"), "sigkill")
+  eq(outcome(hook), FAIL_OPEN)
+end
+
+T["the hook is killed while it waits: the handler is told the bridge is gone"] = function()
+  register_hook("wait")
+  local hook = e.start_hook(child, "wait", "{}")
+  wait_handler("wait")
+  hook:kill()
+  eq(child.lua_get("_G.wait(function() return _G.cancelled.wait ~= nil end, 5000)"), true)
+  eq(child.lua_get("_G.cancelled.wait"), { "bridge gone" })
+end
+
+T["the agent's environment reaches the editor: hook_command() run with it gets to the handler"] = function()
+  register_hook("probe", "return { stdout = req.session_id, exit_code = 0 }")
+  e.cmd(child, "Duet")
+  local session = assert(e.session(child))
+  local env = e.wait_for_info(child).env
+  -- duet sets both in the agent's environment; the hooks it runs inherit it.
+  eq({ env.NVIM, env.DUET_SESSION }, { child.lua_get("vim.v.servername"), session.id })
+  local hook = e.start_hook(child, nil, "{}", {
+    command = child.lua_get("require('duet.launch').hook_command('probe')"),
+    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION },
+  })
+  eq(outcome(hook), { code = 0, stdout = session.id, stderr = "" })
+  eq(child.lua_get("_G.reqs.probe.session_id"), session.id)
+end
+
+return T

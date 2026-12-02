@@ -1107,6 +1107,16 @@ capabilities allow it:
   prompt.
 See what a session got with |:Duet-info|.
 
+The agent itself runs with `NVIM` (the editor's socket) and `DUET_SESSION`
+(the session id) in its environment, so the hooks it runs inherit them: that
+is how a duet hook (|duet-hook-bridge|) reaches the editor.
+
+                                                *duet.launch.hook_command()*
+require("duet.launch").hook_command({name})
+    The command of duet's hook {name}, for an adapter to give the agent as
+    a hook: `{ v:progpath, "-l", "<plugin>/bridge/hook.lua", name }`. It
+    runs the hook registered with |duet.broker.register_hook()|.
+
 A Neovim started from a Claude Code session (in its shell, or one of its
 commands) has that session's variables in its environment: `CLAUDECODE`,
 `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID` and others. The Claude adapter starts
@@ -1981,11 +1991,18 @@ result. The tool's handler runs on the main loop and settles the request when
 it can, e.g. once you have submitted a review. Register your own tools and
 prompts with the functions below; duet registers its built-in ones itself.
 
+Agent hooks work the same way: the hook bridge (|duet-hook-bridge|), which
+the agent runs for a hook, submits the hook's payload as a request of the
+hook (|duet.broker.register_hook()|) and waits for its result. Hooks and
+tools are apart: a hook is submitted as `"hook:<name>"`, and is not listed
+as a tool.
+
 Requests ~
                                                        *duet-broker-request*
 A request is in one of these states:
   `pending`    the handler has not settled it yet.
-  `done`       resolved; the result is the tool's text.
+  `done`       resolved; the result is the tool's text, or the hook's
+               `{ stdout?, exit_code }`.
   `error`      rejected, failed or timed out; the result is the message.
   `cancelled`  cancelled in the editor (`req:cancel()`), or timed out with
                `on_timeout = "cancel"`; the result is the reason
@@ -1999,10 +2016,12 @@ submitted without `chan` stays until it is polled after settling, or
 cancelled: a bridge should pass its channel.
 
 A handler gets the request as its second argument, with these methods:
-  `req:resolve({text})`  settle it with the string {text} as its result.
-                         Anything else is a programmer error: the request
-                         fails ("<tool>: resolve() needs a string, got a
-                         <type>") and the error is raised.
+  `req:resolve({text})`  settle it with the string {text} as its result
+                         (a hook's: a table, see
+                         |duet.broker.register_hook()|). Anything else is a
+                         programmer error: the request fails ("<tool>:
+                         resolve() needs a string, got a <type>") and the
+                         error is raised.
   `req:reject({err})`    fail it with {err} as its message: a string, or a
                          table with a string `message`; nil or a table
                          without one is "<tool>: failed".
@@ -2016,7 +2035,9 @@ A handler gets the request as its second argument, with these methods:
   `req:pending()`        whether it is still pending.
 `resolve`, `reject` and `cancel` return whether they settled the request: on
 one that is settled or cancelled already they do nothing and log a warning
-(|duet-log|). The request also has `id`, `session_id`, `tool` and `args`.
+(|duet-log|). The request also has `id`, `session_id`, `tool` (what was
+submitted: the tool's name, or `"hook:<name>"`), `kind` (`"tool"` or
+`"hook"`) and `args` (a hook's payload).
 
                                                  *duet.broker.register_tool()*
 require("duet.broker").register_tool({spec})
@@ -2068,7 +2089,40 @@ require("duet.broker").unregister_tool({name})
 
 require("duet.broker").list_tools()               *duet.broker.list_tools()*
     The tools, sorted by name: tables with `name`, `title`, `description`
-    and `input_schema`.
+    and `input_schema`. Hooks are not listed.
+
+                                                 *duet.broker.register_hook()*
+require("duet.broker").register_hook({spec})
+    Add an agent hook, or replace the one with the same name: the agent
+    runs it with |duet.launch.hook_command()| (|duet-hook-bridge|). {spec}
+    has `name` (the same rule as a tool's; a tool of the same name is
+    another thing), `title`, `description`, `timeout_ms` (a function of it
+    gets the payload) and `on_timeout` as for a tool, and `handler`, a
+    `fun(payload: table, req)`: the hook's JSON payload (an empty table
+    for none) and the request. The handler returns, or settles `req`
+    with, the hook's result, a table:
+    - `stdout`     `string` (optional): what the hook writes to stdout.
+    - `exit_code`  `integer`, 0 to 255: the hook's exit code.
+    Other fields are dropped. Anything else fails the request ("hook:<name>:
+    the handler returned …"; `req:resolve()` raises as for a tool). A hook
+    that fails, is cancelled or times out lets the agent go on: the hook
+    exits 0 and writes nothing. >lua
+        require("duet.broker").register_hook({
+          name = "confirm_stop",
+          handler = function(payload, req)
+            vim.ui.select({ "stop", "go on" }, { prompt = "Agent stops" },
+              function(choice)
+                if req:pending() then
+                  req:resolve({ exit_code = choice == "go on" and 2 or 0,
+                    stdout = choice == "go on" and "Go on." or nil })
+                end
+              end)
+          end,
+        })
+<
+                                               *duet.broker.unregister_hook()*
+require("duet.broker").unregister_hook({name})
+    Remove a hook. Its pending requests are left to run.
 
                                                *duet.broker.register_prompt()*
 require("duet.broker").register_prompt({spec})
@@ -2110,11 +2164,13 @@ These are what the bridge calls over RPC.
                                                         *duet.broker.submit()*
 require("duet.broker").submit({session_id}, {tool} [, {args} [, {opts}]])
     Submit a call of {tool} with {args} (a table) from the agent session
-    {session_id} ({args} may be `vim.NIL`, JSON null: none). {opts} may set
-    `chan`, the bridge's RPC channel id (a positive integer), so its
-    requests are cancelled when it goes away. Returns the request id, an
-    integer, or `nil`, "broker: unknown tool: <tool>" and `"unknown"`. The
-    handler runs after this returns.
+    {session_id} ({args} may be `vim.NIL`, JSON null: none). {tool}
+    `"hook:<name>"` is the hook {name}, with its payload as {args}. {opts}
+    may set `chan`, the bridge's RPC channel id (a positive integer), so
+    its requests are cancelled when it goes away. Returns the request id,
+    an integer, or `nil`, "broker: unknown tool: <tool>" (or "broker:
+    unknown hook: <name>") and `"unknown"`. The handler runs after this
+    returns.
 
 require("duet.broker").poll({id})                       *duet.broker.poll()*
     The request's state: `{ state = "pending" }`, or `{ state, result }`
@@ -2177,6 +2233,26 @@ again once it does, so a prompt or a long command in the editor does not end
 it; it ends when the editor goes away, the agent cancels it, or the tool's
 own timeout passes (counted in the editor, so not while it is stopped or
 blocked). The bridge goes on serving later calls.
+
+The hook bridge ~
+                                                          *duet-hook-bridge*
+The hook bridge is the command the agent runs for a duet hook
+(|duet.launch.hook_command()|): >sh
+    nvim -l <plugin>/bridge/hook.lua <name>
+<
+It reads the hook's JSON payload (an object, or nothing) on stdin until it
+is closed, submits it to the broker as the hook <name>
+(|duet.broker.register_hook()|), polls the request as the bridge polls a
+tool call, then writes the handler's `stdout` and exits with its
+`exit_code`. Its environment is the bridge's (|duet-bridge|): the agent's,
+which has `NVIM` and `DUET_SESSION` (|duet-launch|).
+
+It fails open: whatever goes wrong (no `NVIM` or `DUET_SESSION`, no editor,
+no hook name, a payload that is not a JSON object, an unknown hook, a
+handler that fails, a request cancelled or timed out, the editor gone while
+the hook waits) is logged (|duet-log|), and it exits 0 with nothing on
+stdout or stderr, so the agent goes on as without the hook. A hook process
+the agent kills cancels its request ("bridge gone").
 
 ==============================================================================
 15. REVIEW                                                       *duet-review*

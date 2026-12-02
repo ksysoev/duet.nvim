@@ -1,6 +1,6 @@
 -- One broker request a bridge waits for: submitted to `duet.broker` in the editor, then polled
 -- with backoff until it is settled. Shared by the bridges run with `nvim -l` (bridge/mcp.lua for
--- each tool call; the hook bridge of #23).
+-- each tool call; bridge/hook.lua for its hook).
 --
 -- `call.submit(process, tool, args, opts)` gives a `duet.bridge.Call`, or `nil, err, kind` when
 -- the request was not made. The call settles once with `opts.on_settle(result, err)`: the
@@ -40,7 +40,8 @@ function M.transport_error(client, err, kind)
   return "duet: " .. err
 end
 
----@alias duet.bridge.OnSettle fun(result?: string, err?: string)
+---A tool's text, or a hook's duet.broker.HookResult.
+---@alias duet.bridge.OnSettle fun(result?: string|duet.broker.HookResult, err?: string)
 
 ---@class duet.bridge.CallOpts
 ---@field label? string              -- names the call in the log (default: the request id)
@@ -64,7 +65,7 @@ function Call:current()
 end
 
 ---Settle the call with `on_settle(result, err)`, once.
----@param result? string
+---@param result? string|duet.broker.HookResult
 ---@param err? string
 function Call:settle(result, err)
   if self.done then

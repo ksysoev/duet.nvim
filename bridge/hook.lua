@@ -1,0 +1,130 @@
+-- duet's hook bridge, the command an agent runs for a hook: `nvim -l <plugin>/bridge/hook.lua <name>`
+-- (`duet.launch.hook_command(name)` gives it to adapters).
+--
+-- It reads the hook's JSON payload on stdin until EOF, submits it to `duet.broker` in the parent
+-- editor as the hook "hook:<name>" (over msgpack-RPC on the editor's socket, bridge/rpc.lua),
+-- polls the request until it is settled (bridge/call.lua), then writes the handler's `stdout` and
+-- exits with its `exit_code` (duet.broker.HookResult). The editor never waits for the hook: the
+-- handler settles its request when it can, e.g. once the user has acted. The process's start,
+-- main loop and exit are bridge/boot.lua's, with the fail-open policy.
+--
+-- Environment (the agent's, which duet sets up and its hooks inherit):
+--   NVIM            the editor's socket
+--   DUET_SESSION    the agent session the hook comes from
+--   DUET_LOG_LEVEL  the level of stdpath("log")/duet.log, where it logs as "bridge:<pid>"
+--   DUET_RPC_TIMEOUT_MS  how long the editor gets to answer each RPC call (default 5000)
+--
+-- Fail open: whatever goes wrong (no editor, no hook name, a payload that is not a JSON object,
+-- an unknown hook, a handler that fails, a request cancelled or timed out, the editor gone while
+-- the hook waits) is logged, and the process exits 0 with nothing on stdout, so the agent goes on
+-- as if there were no hook. stdout carries the handler's `stdout` only.
+
+-- <plugin>/bridge, absolute, so the bridge runs from any cwd.
+local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")))
+
+-- The payload first: the agent writes all of it and closes stdin, whether or not the editor is
+-- there. A blocking read is fine: the process does nothing else until it has it.
+-- selene: allow(incorrect_standard_library_use)
+local input, read_err = io.stdin:read("a")
+
+-- boot.lua next: it puts <plugin>/lua on package.path.
+local boot = dofile(dir .. "/boot.lua")
+local call = dofile(dir .. "/call.lua")
+local log = require("duet.log")
+
+local bridge = boot.start({ fail_open = true })
+local client = bridge.client
+
+-- `nvim -l` gives the script's arguments in `arg`.
+local name = arg and arg[1]
+if type(name) ~= "string" or name == "" then
+  bridge:fail("no hook name: run it as `nvim -l bridge/hook.lua <name>`")
+end
+---@cast name string
+local key = "hook:" .. name
+
+if input == nil then
+  bridge:fail(("%s: cannot read stdin: %s"):format(key, tostring(read_err)))
+end
+---@cast input string
+
+---The hook's payload: a JSON object, or none for empty input. Nil and why for anything else.
+---@param text string
+---@return table|nil payload
+---@return string|nil err
+local function decode(text)
+  if vim.trim(text) == "" then
+    return nil
+  end
+  local ok, payload = pcall(vim.json.decode, text)
+  if not ok then
+    return nil, ("the payload is not JSON: %s"):format(tostring(payload))
+  end
+  if type(payload) ~= "table" or vim.islist(payload) and next(payload) ~= nil then
+    return nil, ("the payload is not a JSON object: %s"):format(text:sub(1, 80))
+  end
+  return payload
+end
+
+local payload, decode_err = decode(input)
+if decode_err then
+  bridge:fail(("%s: %s"):format(key, decode_err))
+end
+
+---Write the hook's result and end with its exit code; a result that is not one fails open.
+---@param result any
+local function finish(result)
+  if type(result) ~= "table" or type(result.exit_code) ~= "number" then
+    log.error("bridge: %s: not a hook result: %s", key, vim.inspect(result))
+    bridge:shutdown(0, "not a hook result")
+    return
+  end
+  local stdout = result.stdout
+  if type(stdout) == "string" and stdout ~= "" then
+    -- selene: allow(incorrect_standard_library_use)
+    local ok, err = io.stdout:write(stdout)
+    if ok then
+      -- selene: allow(incorrect_standard_library_use)
+      ok, err = io.stdout:flush()
+    end
+    if not ok then
+      log.error("bridge: %s: cannot write to stdout: %s", key, tostring(err))
+      bridge:shutdown(0, "stdout write failed")
+      return
+    end
+  end
+  bridge:shutdown(result.exit_code, key .. " settled")
+end
+
+local c, err = call.submit(bridge, key, payload, {
+  label = key,
+  on_settle = function(result, settle_err)
+    if settle_err then
+      log.warn("bridge: %s: %s", key, settle_err)
+      bridge:shutdown(0, settle_err)
+      return
+    end
+    finish(result)
+  end,
+})
+if not c then
+  bridge:fail(("%s: %s"):format(key, tostring(err)))
+end
+
+-- The editor went away while the hook waits: the agent goes on.
+client:on_close(function()
+  if not bridge:finished() then
+    log.warn("bridge: %s: the editor is gone", key)
+    bridge:shutdown(0, "the editor is gone")
+  end
+end)
+
+log.debug(
+  "bridge: %s submitted in %d ms (session %s, editor %s)",
+  key,
+  (vim.uv.hrtime() - bridge.started) / 1e6,
+  bridge.session_id,
+  client.address
+)
+
+bridge:run()

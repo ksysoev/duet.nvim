@@ -293,13 +293,14 @@ local function spec_in_tmp()
   return { cwd = "/w", session_id = "s1", run_dir = vim.fs.joinpath(h.tmp_dir(), "s1") }
 end
 
-T["prepare()"]["writes the files and adds $NVIM to the adapter's env"] = function()
+T["prepare()"]["writes the files and adds $NVIM and $DUET_SESSION to the adapter's env"] = function()
   local spec = spec_in_tmp()
   local plan, err = launch().prepare(agent(), spec)
   eq(err, nil)
   eq(plan, {
     argv = { "fake" },
-    env = { FAKE = "1", NVIM = vim.v.servername },
+    -- The agent's hooks inherit both: they reach the editor through them (hook_command()).
+    env = { FAKE = "1", NVIM = vim.v.servername, DUET_SESSION = "s1" },
     files = { { path = spec.run_dir .. "/a.json", content = "a" } },
   })
   eq(vim.v.servername ~= "", true)
@@ -307,14 +308,14 @@ T["prepare()"]["writes the files and adds $NVIM to the adapter's env"] = functio
   eq(mode(spec.run_dir .. "/a.json"), tonumber("600", 8))
 end
 
-T["prepare()"]["$NVIM overrides the adapter's"] = function()
+T["prepare()"]["$NVIM and $DUET_SESSION override the adapter's"] = function()
   local plan = assert(launch().prepare(
     agent(nil, function()
-      return { argv = { "fake" }, env = { NVIM = "/elsewhere" } }
+      return { argv = { "fake" }, env = { NVIM = "/elsewhere", DUET_SESSION = "other" } }
     end),
     spec_in_tmp()
   ))
-  eq(plan.env, { NVIM = launch().servername() })
+  eq(plan.env, { NVIM = launch().servername(), DUET_SESSION = "s1" })
 end
 
 local prepare_errors = {
@@ -715,6 +716,18 @@ T["plugin_root()"]["stays the plugin's after a :cd, with a relative 'runtimepath
   eq(vim.startswith(got.source, "@./") or vim.startswith(got.source, "@lua/"), true)
   eq(got.root, repo)
   eq(got.bridge, repo .. "/bridge/mcp.lua")
+end
+
+-- hook_command() -------------------------------------------------------------
+
+T["hook_command()"] = MiniTest.new_set()
+
+T["hook_command()"]["runs the hook bridge with this Neovim, the hook's name its argument"] = function()
+  local script = vim.fs.normalize(vim.fn.getcwd()) .. "/bridge/hook.lua"
+  eq(launch().hook_path(), script)
+  eq(launch().hook_command("plan_review"), { vim.v.progpath, "-l", script, "plan_review" })
+  eq(vim.fn.filereadable(script), 1)
+  eq(pcall(launch().hook_command, nil), false)
 end
 
 -- remove() -------------------------------------------------------------------

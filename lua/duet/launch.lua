@@ -1,9 +1,11 @@
 ---@brief Launch planning: what the core gives an adapter and what it does with the answer.
 --- Builds the duet.LaunchSpec (optional parts only when the adapter's capabilities allow
 --- them), asks the adapter for its duet.LaunchPlan, checks it, writes its files (mode 0600)
---- into a new run dir (mode 0700) and adds `$NVIM` to its env. The terminal spawns the plan.
+--- into a new run dir (mode 0700) and adds `$NVIM` and `$DUET_SESSION` to its env, which the
+--- agent's hooks inherit. The terminal spawns the plan.
 --- M.options() gives what a session offers the agent: duet's MCP server (the bridge,
 --- `nvim -l <plugin>/bridge/mcp.lua`), the system prompt and the tool timeout.
+--- M.hook_command() gives an adapter the command of a duet hook (`bridge/hook.lua`).
 --- See |duet-agents| and |duet-launch|.
 
 local M = {}
@@ -67,6 +69,24 @@ end
 ---@return string[]
 function M.bridge_command()
   return { vim.v.progpath, "-l", M.bridge_path() }
+end
+
+---The hook bridge's script, `<root>/bridge/hook.lua`.
+---@return string
+function M.hook_path()
+  return vim.fs.joinpath(M.plugin_root(), "bridge", "hook.lua")
+end
+
+---The command an adapter configures for the agent's hook `name`: this Neovim as a Lua
+---interpreter, running the hook bridge, which submits the hook's payload (stdin) to the
+---broker's hook `name`, writes its stdout and exits with its code. It reaches the editor
+---through `$NVIM` and `$DUET_SESSION`, which the agent's env has (M.prepare) and its hooks
+---inherit.
+---@param name string a hook registered with duet.broker.register_hook()
+---@return string[]
+function M.hook_command(name)
+  vim.validate("name", name, "string")
+  return { vim.v.progpath, "-l", M.hook_path(), name }
 end
 
 -- Parts of the built-in system prompt, in the order they were first registered.
@@ -450,7 +470,8 @@ end
 ---On failure nothing is left behind.
 ---@param agent duet.Agent
 ---@param spec duet.LaunchSpec
----@return duet.LaunchPlan|nil plan ready to spawn; its env has `$NVIM`, the parent's address
+---@return duet.LaunchPlan|nil plan ready to spawn; its env has `$NVIM`, the parent's address,
+---  and `$DUET_SESSION`, the session id (for the hooks the agent runs: M.hook_command())
 ---@return string|nil err
 function M.prepare(agent, spec)
   local ok, result = pcall(agent.launch, agent, spec)
@@ -470,7 +491,7 @@ function M.prepare(agent, spec)
   if not written then
     return nil, write_err
   end
-  plan.env = vim.tbl_extend("force", plan.env, { NVIM = address })
+  plan.env = vim.tbl_extend("force", plan.env, { NVIM = address, DUET_SESSION = spec.session_id })
   return plan
 end
 
