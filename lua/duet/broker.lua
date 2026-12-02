@@ -1,8 +1,11 @@
----@brief The broker: MCP tools and prompts, and the tool requests the bridge has submitted.
---- The bridge (`bridge/mcp.lua`) lists tools and prompts here and runs a tool call in three
---- steps over RPC: `submit` gives it an id at once, `poll` tells it whether the request is
---- settled, and `cancel` withdraws it. A tool's handler runs on the main loop and settles its
---- request when it can, e.g. once the user has acted, so the editor never waits for it.
+---@brief The broker: MCP tools and prompts, agent hooks, and the requests the bridges have
+--- submitted. The MCP bridge (`bridge/mcp.lua`) lists tools and prompts here and runs a tool call
+--- in three steps over RPC: `submit` gives it an id at once, `poll` tells it whether the request
+--- is settled, and `cancel` withdraws it. The hook bridge (`bridge/hook.lua`) runs a hook the same
+--- way, submitted as "hook:<name>". Tools and hooks share that request lifecycle and differ in
+--- their registry and the result their handler gives: a tool's is a string, a hook's a
+--- duet.broker.HookResult. A handler runs on the main loop and settles its request when it can,
+--- e.g. once the user has acted, so the editor never waits for it.
 --- Nothing is registered when this module loads: the built-in tools and prompts, whose specs
 --- live in duet.broker.builtin with handlers that `require` their feature module only when
 --- they run, are registered the first time the registry is used (at the bottom of this file),
@@ -31,6 +34,27 @@ local WATCH_INTERVAL_MS = 1000
 ---fail, or nothing to settle `req` later with `req:resolve()` or `req:reject()`.
 ---@field handler fun(args: table, req: duet.broker.Request): string|nil, string|nil
 
+---@class duet.broker.HookSpec
+---@field name string                -- 1 to 128 of A-Z a-z 0-9 _ - . (as tool names)
+---@field title? string
+---@field description? string
+---As a tool's: an integer, or a function of the payload that returns one, or nil for none.
+---@field timeout_ms? integer|fun(payload: table): integer|nil
+---@field on_timeout? duet.broker.OnTimeout
+---Runs on the main loop, on the turn after `submit`, with the hook's JSON payload. Returns the
+---result, `nil, err` to fail, or nothing to settle `req` later with `req:resolve()` or
+---`req:reject()`. A hook that fails, is cancelled or times out lets the agent go on (the hook
+---bridge exits 0 with no output).
+---@field handler fun(payload: table, req: duet.broker.Request): duet.broker.HookResult|nil, string|nil
+
+---What a hook gives the agent: the hook process writes `stdout` (if any) and exits with
+---`exit_code`.
+---@class duet.broker.HookResult
+---@field stdout? string
+---@field exit_code integer          -- 0 to 255
+
+---@alias duet.broker.Kind "tool"|"hook"
+
 ---@class duet.broker.PromptSpec
 ---@field name string                -- 1 to 128 of A-Z a-z 0-9 _ - . (MCP tool names)
 ---@field title? string
@@ -46,7 +70,9 @@ local WATCH_INTERVAL_MS = 1000
 
 ---@class duet.broker.PollResult
 ---@field state duet.broker.State
----@field result? string             -- the text when done, the message on an error, the reason when cancelled
+---The result when done (a tool's text, a hook's duet.broker.HookResult), the message on an
+---error, the reason when cancelled.
+---@field result? string|duet.broker.HookResult
 
 ---What a failed `submit` or `get_prompt` was about, so the bridge can answer with the right
 ---JSON-RPC error: "unknown" (no such tool or prompt), "invalid_params" (a required prompt
@@ -61,11 +87,12 @@ local WATCH_INTERVAL_MS = 1000
 ---@class duet.broker.Request
 ---@field id integer
 ---@field session_id string
----@field tool string
----@field args table
+---@field tool string                -- what was submitted: a tool's name, or "hook:<name>"
+---@field kind duet.broker.Kind
+---@field args table                  -- a tool's arguments, or a hook's payload
 ---@field chan? integer
 ---@field state duet.broker.State
----@field result? string
+---@field result? string|duet.broker.HookResult
 ---@field cancel_reason? string      -- why it was cancelled, or "timeout"
 ---@field package cancel_fns fun(reason: string)[]
 ---@field package timeout? duet.Poll
@@ -74,6 +101,8 @@ Request.__index = Request
 
 ---@type table<string, duet.broker.ToolSpec>
 local tools = {}
+---@type table<string, duet.broker.HookSpec>
+local hooks = {}
 ---@type table<string, duet.broker.PromptSpec>
 local prompts = {}
 ---@type table<integer, duet.broker.Request>
@@ -87,14 +116,16 @@ local watch
 ---@param id integer
 ---@param session_id string
 ---@param tool string
+---@param kind duet.broker.Kind
 ---@param args table
 ---@param chan? integer
 ---@return duet.broker.Request
-function Request.new(id, session_id, tool, args, chan)
+function Request.new(id, session_id, tool, kind, args, chan)
   return setmetatable({
     id = id,
     session_id = session_id,
     tool = tool,
+    kind = kind,
     args = args,
     chan = chan,
     state = "pending",
@@ -135,7 +166,7 @@ end
 ---Settle the request, or log why it cannot be.
 ---@param req duet.broker.Request
 ---@param state duet.broker.State
----@param result string
+---@param result string|duet.broker.HookResult
 ---@param what string the call, for the log
 ---@return boolean settled
 local function settle(req, state, result, what)
@@ -150,19 +181,56 @@ local function settle(req, state, result, what)
   return true
 end
 
----Settle the request with `text` as its result. Ignored, with a log entry, when it is no
----longer pending. A `text` that is not a string is a programmer error: the request fails
----("<tool>: resolve() needs a string, got a <type>") so the bridge is not left waiting, and
----the error is raised.
----@param text string
+-- What each kind of request is settled with, for the error of a wrong one.
+local RESULT_NEEDS = {
+  tool = "a string",
+  hook = "{ stdout?, exit_code }",
+}
+
+---The result of a request of `kind` from `value`, or nil and what is wrong with it ("a
+---<type>", or for a hook's table the field that is wrong). A tool's is a string; a hook's a
+---table with an integer `exit_code` from 0 to 255 and an optional string `stdout`, copied.
+---@param kind duet.broker.Kind
+---@param value any
+---@return string|duet.broker.HookResult|nil result
+---@return string|nil why
+local function result_of(kind, value)
+  if kind == "tool" then
+    if type(value) ~= "string" then
+      return nil, "a " .. type(value)
+    end
+    return value
+  end
+  if type(value) ~= "table" then
+    return nil, "a " .. type(value)
+  end
+  local code = value.exit_code
+  if type(code) ~= "number" or code % 1 ~= 0 or code < 0 or code > 255 then
+    return nil, "a table with exit_code " .. vim.inspect(code)
+  end
+  -- vim.NIL (JSON null) is no stdout, as a JSON null argument is none.
+  local stdout = value.stdout ~= vim.NIL and value.stdout or nil
+  if stdout ~= nil and type(stdout) ~= "string" then
+    return nil, "a table with stdout " .. vim.inspect(stdout)
+  end
+  return { stdout = stdout, exit_code = code }
+end
+
+---Settle the request with `value` as its result: a tool's text, or a hook's
+---duet.broker.HookResult. Ignored, with a log entry, when it is no longer pending. A `value`
+---of the wrong kind is a programmer error: the request fails ("<tool>: resolve() needs a
+---string, got a <type>"; a hook's "needs { stdout?, exit_code }") so the bridge is not left
+---waiting, and the error is raised.
+---@param value string|duet.broker.HookResult
 ---@return boolean settled
-function Request:resolve(text)
-  if type(text) ~= "string" then
-    local msg = ("resolve() needs a string, got a %s"):format(type(text))
+function Request:resolve(value)
+  local result, why = result_of(self.kind, value)
+  if result == nil then
+    local msg = ("resolve() needs %s, got %s"):format(RESULT_NEEDS[self.kind], why)
     settle(self, "error", ("%s: %s"):format(self.tool, msg), "resolve")
     error("broker: " .. msg, 2)
   end
-  return settle(self, "done", text, "resolve")
+  return settle(self, "done", result, "resolve")
 end
 
 ---Fail the request with `err` as its message (a string, or a table with a string `message`;
@@ -257,7 +325,7 @@ end
 local MAX_NAME = 128
 
 ---@param spec table
----@param what string "tool" or "prompt"
+---@param what string "tool", "prompt" or "hook"
 local function validate_spec(spec, what)
   vim.validate("spec", spec, "table")
   vim.validate("spec.name", spec.name, "string")
@@ -276,20 +344,27 @@ local function valid_timeout(ms)
   return type(ms) == "number" and ms > 0 and ms % 1 == 0 and ms < math.huge
 end
 
+---Check a spec's `timeout_ms` and `on_timeout`.
+---@param spec table
+---@param what string "tool" or "hook"
+local function validate_timeout(spec, what)
+  vim.validate("spec.timeout_ms", spec.timeout_ms, { "number", "function" }, true)
+  if type(spec.timeout_ms) == "number" and not valid_timeout(spec.timeout_ms) then
+    error(("broker: %s %s: timeout_ms must be a positive integer"):format(what, spec.name), 3)
+  end
+  vim.validate("spec.on_timeout", spec.on_timeout, "string", true)
+  if spec.on_timeout and spec.on_timeout ~= "fail" and spec.on_timeout ~= "cancel" then
+    error(('broker: %s %s: on_timeout must be "fail" or "cancel"'):format(what, spec.name), 3)
+  end
+end
+
 ---Register an MCP tool. Registering an existing name replaces it.
 ---@param spec duet.broker.ToolSpec
 function M.register_tool(spec)
   load_builtin()
   validate_spec(spec, "tool")
   vim.validate("spec.input_schema", spec.input_schema, "table", true)
-  vim.validate("spec.timeout_ms", spec.timeout_ms, { "number", "function" }, true)
-  if type(spec.timeout_ms) == "number" and not valid_timeout(spec.timeout_ms) then
-    error(("broker: tool %s: timeout_ms must be a positive integer"):format(spec.name), 2)
-  end
-  vim.validate("spec.on_timeout", spec.on_timeout, "string", true)
-  if spec.on_timeout and spec.on_timeout ~= "fail" and spec.on_timeout ~= "cancel" then
-    error(('broker: tool %s: on_timeout must be "fail" or "cancel"'):format(spec.name), 2)
-  end
+  validate_timeout(spec, "tool")
   -- A copy, so the caller changing its table later changes nothing here.
   tools[spec.name] = {
     name = spec.name,
@@ -307,6 +382,31 @@ end
 function M.unregister_tool(name)
   load_builtin()
   tools[name] = nil
+end
+
+---Register an agent hook, run by the hook bridge (`nvim -l bridge/hook.lua <name>`) as
+---"hook:<name>". Its own namespace: a tool of the same name is another thing, and
+---`list_tools()` does not list hooks. Registering an existing name replaces it.
+---@param spec duet.broker.HookSpec
+function M.register_hook(spec)
+  load_builtin()
+  validate_spec(spec, "hook")
+  validate_timeout(spec, "hook")
+  hooks[spec.name] = {
+    name = spec.name,
+    title = spec.title,
+    description = spec.description,
+    timeout_ms = spec.timeout_ms,
+    on_timeout = spec.on_timeout or "fail",
+    handler = spec.handler,
+  }
+end
+
+---Remove a hook. Removing an unknown name does nothing. Its pending requests run on.
+---@param name string
+function M.unregister_hook(name)
+  load_builtin()
+  hooks[name] = nil
 end
 
 ---@param registry table<string, table>
@@ -484,21 +584,22 @@ end
 
 ---The timeout of a call of `spec` with `args`: the spec's number, or what its function returns
 ---(nil: none).
----@param spec duet.broker.ToolSpec
+---@param spec duet.broker.ToolSpec|duet.broker.HookSpec
 ---@param args table
+---@param key string what was submitted, for the error: the tool's name or "hook:<name>"
 ---@return integer|nil timeout_ms
 ---@return string|nil err why a function gave no valid timeout
-local function timeout_of(spec, args)
+local function timeout_of(spec, args, key)
   local timeout_ms = spec.timeout_ms
   if type(timeout_ms) ~= "function" then
     return timeout_ms
   end
   local ok, ms = pcall(timeout_ms, args)
   if not ok then
-    return nil, ("%s: timeout_ms failed: %s"):format(spec.name, error_text(ms) or "error")
+    return nil, ("%s: timeout_ms failed: %s"):format(key, error_text(ms) or "error")
   end
   if ms ~= nil and not valid_timeout(ms) then
-    return nil, ("%s: timeout_ms returned %s, not a positive integer"):format(spec.name, vim.inspect(ms))
+    return nil, ("%s: timeout_ms returned %s, not a positive integer"):format(key, vim.inspect(ms))
   end
   return ms
 end
@@ -526,7 +627,7 @@ local function start_timeout(req, timeout_ms, on_timeout)
 end
 
 ---@param req duet.broker.Request
----@param spec duet.broker.ToolSpec
+---@param spec duet.broker.ToolSpec|duet.broker.HookSpec
 local function run_handler(req, spec)
   if not req:pending() then
     return
@@ -540,25 +641,50 @@ local function run_handler(req, spec)
       req:reject(("%s: %s"):format(req.tool, error_text(result) or "failed"))
     end
   elseif result ~= nil then
-    if type(result) == "string" then
-      req:resolve(result)
+    local value, why = result_of(req.kind, result)
+    if value ~= nil then
+      req:resolve(value)
     else
-      req:reject(("%s: the handler returned a %s"):format(req.tool, type(result)))
+      req:reject(("%s: the handler returned %s"):format(req.tool, why))
     end
   elseif err ~= nil then
     req:reject(err)
   end
 end
 
----Submit a call of `tool`. The handler runs on the next event-loop turn; the id comes back
----at once.
+-- What a hook is submitted as: this prefix and its name.
+local HOOK_PREFIX = "hook:"
+
+---The spec and kind of what `key` names: "hook:<name>" a hook, anything else a tool. Nil and
+---the error when there is none.
+---@param key string
+---@return duet.broker.ToolSpec|duet.broker.HookSpec|nil spec
+---@return string kind_or_err the duet.broker.Kind, or the error
+local function lookup(key)
+  if vim.startswith(key, HOOK_PREFIX) then
+    local name = key:sub(#HOOK_PREFIX + 1)
+    local spec = hooks[name]
+    if not spec then
+      return nil, "broker: unknown hook: " .. name
+    end
+    return spec, "hook"
+  end
+  local spec = tools[key]
+  if not spec then
+    return nil, "broker: unknown tool: " .. key
+  end
+  return spec, "tool"
+end
+
+---Submit a call of `tool`, or of a hook as "hook:<name>" with its payload as `args`. The
+---handler runs on the next event-loop turn; the id comes back at once.
 ---@param session_id string the agent session the call comes from
----@param tool string
+---@param tool string a tool's name, or "hook:<name>"
 ---@param args? table
 ---@param opts? duet.broker.SubmitOpts
 ---@return integer|nil id
----@return string|nil err e.g. "broker: unknown tool: x"
----@return duet.broker.ErrorKind|nil kind "unknown" for an unknown tool
+---@return string|nil err e.g. "broker: unknown tool: x", "broker: unknown hook: x"
+---@return duet.broker.ErrorKind|nil kind "unknown" for an unknown tool or hook
 function M.submit(session_id, tool, args, opts)
   vim.validate("session_id", session_id, "string")
   vim.validate("tool", tool, "string")
@@ -573,18 +699,19 @@ function M.submit(session_id, tool, args, opts)
     error(("broker: opts.chan must be a positive integer, got %s"):format(opts.chan), 2)
   end
   load_builtin()
-  local spec = tools[tool]
+  local spec, kind = lookup(tool)
   if not spec then
-    return nil, "broker: unknown tool: " .. tool, "unknown"
+    return nil, kind, "unknown"
   end
+  ---@cast kind duet.broker.Kind
   last_id = last_id + 1
-  local req = Request.new(last_id, session_id, tool, args or {}, opts.chan)
+  local req = Request.new(last_id, session_id, tool, kind, args or {}, opts.chan)
   requests[req.id] = req
   log.debug("broker: request %d (%s) from session %s", req.id, tool, session_id)
   if req.chan then
     start_watch()
   end
-  local timeout_ms, timeout_err = timeout_of(spec, req.args)
+  local timeout_ms, timeout_err = timeout_of(spec, req.args, tool)
   if timeout_err then
     -- A programmer error in the spec: the call fails rather than wait with no timeout.
     log.error("broker: request %d: %s", req.id, timeout_err)
@@ -656,7 +783,7 @@ function M.cancel_channel(chan, reason)
   return #ids
 end
 
--- Built-in tools and prompts: their specs are in duet.broker.builtin, each with a handler that
+-- Built-in tools, prompts and hooks: their specs are in duet.broker.builtin, each with a handler that
 -- `require`s its feature module only when it runs. They are registered the first time the
 -- registry is used, before anything else touches it (a later registration of the same name
 -- replaces them).
@@ -674,6 +801,9 @@ function load_builtin()
     end
     for _, spec in ipairs(builtin.prompts) do
       M.register_prompt(spec)
+    end
+    for _, spec in ipairs(builtin.hooks or {}) do
+      M.register_hook(spec)
     end
   end)
   if not ok then

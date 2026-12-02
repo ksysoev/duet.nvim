@@ -1,5 +1,5 @@
 -- The start and end of a bridge process, shared by the bridges run with `nvim -l`
--- (bridge/mcp.lua, and the hook bridge of #23).
+-- (bridge/mcp.lua and bridge/hook.lua).
 --
 -- `boot.start(opts)` puts <plugin>/lua on `package.path`, tags the log `bridge:<pid>`, checks
 -- `$DUET_SESSION` and connects to the editor at `$NVIM` with the deadline of

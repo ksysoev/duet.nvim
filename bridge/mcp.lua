@@ -84,6 +84,9 @@ local function rpc_failure(err, kind)
   return kind == "timeout" and call.transport_error(client, err, kind) or err
 end
 
+-- What the broker submits a hook as (bridge/hook.lua): this prefix and the hook's name.
+local HOOK_PREFIX = "hook:"
+
 ---@type duet.mcp.ToolProvider
 local tools = {
   list = function()
@@ -95,6 +98,12 @@ local tools = {
   end,
 
   call = function(name, args, ctx, done)
+    -- The broker runs a hook when it is submitted as "hook:<name>"; the agent's MCP calls
+    -- reach tools only, so such a name is an unknown tool, refused before any submit.
+    if vim.startswith(name, HOOK_PREFIX) then
+      done(nil, protocol.rpc_error(protocol.errors.INVALID_PARAMS, "broker: unknown tool: " .. name))
+      return
+    end
     local key = id_key(ctx.id)
     local c, err, kind
     c, err, kind = call.submit(bridge, name, args, {

@@ -1,4 +1,4 @@
----@brief The built-in MCP tools and prompts, as specs that duet.broker registers the first time
+---@brief The built-in MCP tools, prompts and agent hooks, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
 --- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, …), so
 --- loading this module loads no feature. It registers nothing itself. See |duet-tools|.
@@ -226,5 +226,9 @@ M.prompts = {
     end,
   },
 }
+
+---Agent hooks, run by the hook bridge (`bridge/hook.lua`); none yet (plan review, #24, adds one).
+---@type duet.broker.HookSpec[]
+M.hooks = {}
 
 return M

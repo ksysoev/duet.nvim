@@ -953,6 +953,7 @@ local bridges = {}
 
 ---@class duet.e2e.Bridge           -- a bridge process (bridge/mcp.lua) the case talks MCP to
 ---@field proc vim.SystemObj
+---@field stdout string              -- what it wrote to stdout, as it came
 ---@field lines string[]             -- every line it wrote to stdout
 ---@field messages table[]           -- those lines decoded; a line that is not JSON is `{ raw = line }`
 ---@field stderr string
@@ -977,7 +978,7 @@ function E.start_bridge(child, opts)
     NVIM = address,
     DUET_SESSION = opts.session or "test-session",
   }, opts.env or {})
-  local bridge = setmetatable({ lines = {}, messages = {}, stderr = "" }, Bridge)
+  local bridge = setmetatable({ stdout = "", lines = {}, messages = {}, stderr = "" }, Bridge)
   local pending = ""
   bridge.proc = vim.system(opts.command or { vim.v.progpath, "-l", E.BRIDGE }, {
     stdin = true,
@@ -996,6 +997,7 @@ function E.start_bridge(child, opts)
         end
         return
       end
+      bridge.stdout = bridge.stdout .. data
       pending = pending .. data
       while pending:find("\n", 1, true) do
         local line, rest = pending:match("^([^\n]*)\n(.*)$")
@@ -1012,6 +1014,28 @@ function E.start_bridge(child, opts)
   end)
   table.insert(bridges, bridge)
   return bridge
+end
+
+---The hook bridge's script, absolute.
+E.HOOK = vim.fn.fnamemodify("bridge/hook.lua", ":p")
+
+---Run the hook bridge, `nvim -l bridge/hook.lua <name>`, as an agent runs a hook: with the
+---child (or `opts.address`) as its editor, `input` written to its stdin, which is then closed.
+---It is a `duet.e2e.Bridge` (`E.start_bridge`'s options): wait for it with `wait_exit()`, read
+---`stdout` and `stderr`; `E.new_set` kills it after the case if it still runs.
+---@param child? table the editor; may be nil with `opts.address`
+---@param name? string the hook; nil runs it without one
+---@param input? string the payload
+---@param opts? duet.e2e.BridgeOpts `command` replaces the whole command, name included
+---@return duet.e2e.Bridge
+function E.start_hook(child, name, input, opts)
+  local hook =
+    E.start_bridge(child, vim.tbl_extend("force", { command = { vim.v.progpath, "-l", E.HOOK, name } }, opts or {}))
+  if input then
+    hook.proc:write(input)
+  end
+  hook:close_stdin()
+  return hook
 end
 
 ---Kill every bridge still running (`E.new_set` does after each case).

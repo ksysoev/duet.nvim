@@ -287,19 +287,35 @@ end
 
 -- prepare() ------------------------------------------------------------------
 
-T["prepare()"] = MiniTest.new_set()
+local saved_level
+
+-- Each case may set $DUET_LOG_LEVEL before duet.log loads (it reads it once); put it back after.
+local level_hooks = {
+  pre_case = function()
+    saved_level = vim.env.DUET_LOG_LEVEL
+  end,
+  post_case = function()
+    vim.env.DUET_LOG_LEVEL = saved_level
+  end,
+}
+
+T["prepare()"] = MiniTest.new_set({ hooks = level_hooks })
 
 local function spec_in_tmp()
   return { cwd = "/w", session_id = "s1", run_dir = vim.fs.joinpath(h.tmp_dir(), "s1") }
 end
 
-T["prepare()"]["writes the files and adds $NVIM to the adapter's env"] = function()
+T["prepare()"]["writes the files and adds $NVIM, $DUET_SESSION and $DUET_LOG_LEVEL to the adapter's env"] = function()
+  vim.env.DUET_LOG_LEVEL = nil
+  require("duet.config").setup({ log_level = "warn" })
   local spec = spec_in_tmp()
   local plan, err = launch().prepare(agent(), spec)
   eq(err, nil)
   eq(plan, {
     argv = { "fake" },
-    env = { FAKE = "1", NVIM = vim.v.servername },
+    -- The agent's hooks inherit them: they reach the editor through them (hook_command()), and
+    -- log at the editor's level.
+    env = { FAKE = "1", NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
     files = { { path = spec.run_dir .. "/a.json", content = "a" } },
   })
   eq(vim.v.servername ~= "", true)
@@ -307,14 +323,33 @@ T["prepare()"]["writes the files and adds $NVIM to the adapter's env"] = functio
   eq(mode(spec.run_dir .. "/a.json"), tonumber("600", 8))
 end
 
-T["prepare()"]["$NVIM overrides the adapter's"] = function()
+T["prepare()"]["$NVIM and $DUET_SESSION override the adapter's"] = function()
   local plan = assert(launch().prepare(
     agent(nil, function()
-      return { argv = { "fake" }, env = { NVIM = "/elsewhere" } }
+      return { argv = { "fake" }, env = { NVIM = "/elsewhere", DUET_SESSION = "other" } }
     end),
     spec_in_tmp()
   ))
-  eq(plan.env, { NVIM = launch().servername() })
+  eq(plan.env, { NVIM = launch().servername(), DUET_SESSION = "s1", DUET_LOG_LEVEL = require("duet.log").level_name() })
+end
+
+T["prepare()"]["$DUET_LOG_LEVEL: the agent env's, else the editor's, unless the plan sets it"] = function()
+  vim.env.DUET_LOG_LEVEL = nil
+  require("duet.config").setup({ log_level = "info" })
+  local cases = {
+    { name = "the editor's level", env = nil, plan = {}, want = "info" },
+    { name = "agents.<name>.env's", env = { DUET_LOG_LEVEL = "trace" }, plan = {}, want = "trace" },
+    { name = "the plan's", env = { DUET_LOG_LEVEL = "trace" }, plan = { DUET_LOG_LEVEL = "error" }, want = "error" },
+    { name = "unset by the plan", env = nil, plan = { DUET_LOG_LEVEL = vim.NIL }, want = vim.NIL },
+  }
+  for _, case in ipairs(cases) do
+    local a = agent(nil, function()
+      return { argv = { "fake" }, env = case.plan }
+    end)
+    a.env = case.env
+    local plan = assert(launch().prepare(a, spec_in_tmp()))
+    eq({ case.name, plan.env.DUET_LOG_LEVEL }, { case.name, case.want })
+  end
 end
 
 local prepare_errors = {
@@ -372,18 +407,7 @@ end
 
 -- options() ------------------------------------------------------------------
 
-local saved_level
-
-T["options()"] = MiniTest.new_set({
-  hooks = {
-    pre_case = function()
-      saved_level = vim.env.DUET_LOG_LEVEL
-    end,
-    post_case = function()
-      vim.env.DUET_LOG_LEVEL = saved_level
-    end,
-  },
-})
+T["options()"] = MiniTest.new_set({ hooks = level_hooks })
 
 local EVERY = { mcp = true, plan_hook = true, system_prompt = true }
 
@@ -715,6 +739,18 @@ T["plugin_root()"]["stays the plugin's after a :cd, with a relative 'runtimepath
   eq(vim.startswith(got.source, "@./") or vim.startswith(got.source, "@lua/"), true)
   eq(got.root, repo)
   eq(got.bridge, repo .. "/bridge/mcp.lua")
+end
+
+-- hook_command() -------------------------------------------------------------
+
+T["hook_command()"] = MiniTest.new_set()
+
+T["hook_command()"]["runs the hook bridge with this Neovim, the hook's name its argument"] = function()
+  local script = vim.fs.normalize(vim.fn.getcwd()) .. "/bridge/hook.lua"
+  eq(launch().hook_path(), script)
+  eq(launch().hook_command("plan_review"), { vim.v.progpath, "-l", script, "plan_review" })
+  eq(vim.fn.filereadable(script), 1)
+  eq(pcall(launch().hook_command, nil), false)
 end
 
 -- remove() -------------------------------------------------------------------
