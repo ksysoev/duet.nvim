@@ -1,7 +1,7 @@
 -- Acceptance tests of stopping the agent right after starting it (issue #125). Neovim forks
 -- a terminal job's process, which keeps Neovim's signal handlers until it runs exec: a hangup
 -- then ends the editor ("Caught deadly signal 'SIGHUP'"). duet kills such a process with
--- SIGKILL instead (see duet.terminal.exec; tests/test_terminal.lua checks how each stop
+-- SIGKILL instead (see duet.terminal.exec; tests/test_terminal_session_exit.lua checks how each stop
 -- reaches the process). A wipe of the buffer hangs the process up before any later event, so
 -- duet waits for exec as the terminal leaves its window (#153). The child's jobstart() does
 -- not wait for exec here (`exec_wait = false`), unlike in the other e2e sets.
