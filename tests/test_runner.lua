@@ -167,6 +167,11 @@ T["assign()"]["files with no times at all land once each"] = function()
   eq(runner.assign({ "a", "b", "c" }, {}, 2), { { "a", "c" }, { "b" } })
 end
 
+T["assign()"]["a file with no time weighs the median of the files given, not of the others"] = function()
+  -- The others (an e2e file's 1000 s) would make "new" the heaviest; among a and new, it weighs 10.
+  eq(runner.assign({ "a", "new" }, { a = 10, ["e2e/x"] = 1000, ["e2e/y"] = 1000 }, 2), { { "a" }, { "new" } })
+end
+
 T["default_weight()"] = MiniTest.new_set()
 
 local default_cases = {
@@ -247,6 +252,25 @@ T["read_times()"]["a missing file is no times"] = function()
   eq(runner.read_times("tests/no-such-times.lua"), {})
 end
 
+T["timed()"] = MiniTest.new_set()
+
+T["timed()"]["reports even when the wrapped finish throws"] = function()
+  local got
+  local reporter = runner.timed({
+    finish = function()
+      error("boom", 0)
+    end,
+  }, function(times, err)
+    got = { times = times, err = err }
+  end, function()
+    return 0
+  end)
+  reporter.start({ { desc = { "a.lua", "one" } } })
+  reporter.update(1)
+  reporter.finish()
+  eq(got, { times = { ["a.lua"] = { seconds = 0, cases = 1 } }, err = "boom" })
+end
+
 T["format_times()"] = MiniTest.new_set()
 
 T["format_times()"]["slowest first, then the total"] = function()
@@ -268,8 +292,6 @@ end
 T["format_times()"]["no files"] = function()
   eq(runner.format_times({}), { "    0.00s     0  total (0 files)" })
 end
-
-T["timed()"] = MiniTest.new_set()
 
 T["timed()"]["charges the time between updates to the file of the case"] = function()
   local now = 0

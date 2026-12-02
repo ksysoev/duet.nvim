@@ -105,11 +105,15 @@ end
 ---keeps the files in their order in `files`.
 ---@param files string[]
 ---@param weight table<string, number> seconds per file (tests/times.lua); a file missing from
----it weighs default_weight(weight)
+---it weighs the default_weight() of the known times of `files` (so of one suite, not the others)
 ---@param n integer
 ---@return string[][] shards
 function M.assign(files, weight, n)
-  local known, default = weight, M.default_weight(weight)
+  local known, own = weight, {}
+  for _, file in ipairs(files) do
+    own[file] = known[file]
+  end
+  local default = M.default_weight(own)
   weight = setmetatable({}, {
     __index = function(_, file)
       return known[file] or default
@@ -169,10 +173,11 @@ function M.format_times(times)
 end
 
 ---Wrap a mini.test reporter so it also times each file: the time from one update to the next
----goes to the file of the case the first one was about. `report(times)` gets the times after
----the wrapped reporter's finish; the wrapper does not quit, so the caller does.
+---goes to the file of the case the first one was about. `report(times, err)` gets the times
+---after the wrapped reporter's finish, and the error that finish threw, if any: it always runs,
+---and the wrapper does not quit, so the caller does.
 ---@param reporter table a mini.test reporter (start, update, finish)
----@param report fun(times: table<string, { seconds: number, cases: integer }>)
+---@param report fun(times: table<string, { seconds: number, cases: integer }>, err?: string)
 ---@param clock? fun(): number seconds; default vim.uv.hrtime() in seconds
 ---@return table reporter
 function M.timed(reporter, report, clock)
@@ -208,10 +213,11 @@ function M.timed(reporter, report, clock)
     end,
     finish = function()
       charge(clock())
+      local ok, err = true, nil
       if reporter.finish then
-        reporter.finish()
+        ok, err = pcall(reporter.finish)
       end
-      report(times)
+      report(times, not ok and tostring(err) or nil)
     end,
   }
 end
@@ -299,8 +305,9 @@ local function write(text)
   io.flush()
 end
 
----Run the files tests/run.sh asks for (see the header) and quit with mini.test's status: 1 when
----a case failed, 2 when the arguments are wrong.
+---Run the files tests/run.sh asks for (see the header) and quit with its status: 0 when every
+---case passed (or the shard has no files); 1 when a case failed, or the report of times (or its
+---write) failed; 2 when the arguments or environment are wrong, or a test file fails to load.
 function M.main()
   local ok, err = pcall(function()
     local suite = vim.env.DUET_TEST_SUITE or "unit"
@@ -318,6 +325,11 @@ function M.main()
     if why then
       error(why, 0)
     end
+    local times
+    times, why = M.parse_times(vim.env.DUET_TEST_TIMES)
+    if why then
+      error(why, 0)
+    end
     if shard then
       files = M.assign(files, M.read_times(M.TIMES_FILE), shard.n)[shard.k]
       write(("shard %d/%d: %d files\n"):format(shard.k, shard.n, #files))
@@ -327,18 +339,17 @@ function M.main()
       end
     end
 
-    local times
-    times, why = M.parse_times(vim.env.DUET_TEST_TIMES)
-    if why then
-      error(why, 0)
-    end
     local reporter
     if times then
       local stdout = MiniTest.gen_reporter.stdout({ quit_on_finish = false })
-      reporter = M.timed(stdout, function(by_file)
+      reporter = M.timed(stdout, function(by_file, finish_err)
         local failed = vim.iter(MiniTest.current.all_cases or {}):any(function(case)
           return case.exec ~= nil and #case.exec.fails > 0
         end)
+        if finish_err then
+          vim.api.nvim_echo({ { "tests/run.sh: the reporter failed: " .. finish_err .. "\n" } }, true, { err = true })
+          failed = true
+        end
         -- The report must not keep the run from quitting: a failure here fails the run.
         local reported, report_err = pcall(function()
           write("\nTime per file (seconds, cases, file):\n" .. table.concat(M.format_times(by_file), "\n") .. "\n")
