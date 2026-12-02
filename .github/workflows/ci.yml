@@ -48,7 +48,7 @@ jobs:
         os: [ubuntu-latest, macos-latest]
         # v0.11.x is the minimum supported version (see AGENTS.md).
         nvim: [stable, nightly, v0.11.7]
-        # The unit test files, split by size into 3 shards that run in parallel (tests/runner.lua).
+        # The unit test files, split by their time (tests/times.lua) into 3 shards that run in parallel (tests/runner.lua).
         shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7

@@ -149,7 +149,7 @@ bridge/                    -- the bridge processes, run with `nvim -l`
   hook.lua                 -- planned (M4, #23): hook entry point, run with `nvim -l`
 doc/duet.txt
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
-                           --   shards, times); terminal_helpers.lua, links_helpers.lua: per-area child set-up
+                           --   shards, times; times.lua: each file's time, for the shards); terminal_helpers.lua, links_helpers.lua: per-area child set-up
   captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
   e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
@@ -437,9 +437,11 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   the "Test" and "E2E" jobs, on Neovim stable, nightly and the minimum supported 0.11 on Linux and macOS.
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_SHARD=<k>/<n>` runs shard k of n:
-  the files split by line count, each in exactly one shard; CI's Test job runs 3 shards per cell.
-  `DUET_TEST_TIMES=1` prints each file's time and case count after the run (CI's Test job sets it). The logic is in
-  `tests/runner.lua`, tested by `tests/test_runner.lua`.
+  the files split by their measured time in `tests/times.lua` (a file missing there weighs the median), each in
+  exactly one shard; CI's Test job runs 3 shards per cell. `tests/times.lua` only steers that balance, never which
+  cases run. `DUET_TEST_TIMES=1` prints each file's time and case count after the run (CI's Test job sets it);
+  `DUET_TEST_TIMES=tests/times.lua mise run test` (and `test:e2e`) also writes them there: refresh it when a file is
+  added or split, or the shards drift apart. The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
 - **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test
   (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged; a sharding
   unit is a file, so one huge file is the floor of a shard's time.

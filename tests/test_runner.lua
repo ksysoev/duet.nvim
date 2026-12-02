@@ -156,6 +156,56 @@ T["assign()"]["the result does not depend on the input order"] = function()
   eq(sorted, runner.assign(FILES, WEIGHT, 3))
 end
 
+T["assign()"]["a file with no time weighs the median"] = function()
+  -- Known: a 100, b 60, c 50, so "new" weighs 60 and comes after b (by path):
+  -- a → 1, b → 2, new → 3, c → 2 (the lowest index of the two at 60).
+  local files = { "a", "b", "c", "new" }
+  eq(runner.assign(files, { a = 100, b = 60, c = 50 }, 3), { { "a" }, { "b", "c" }, { "new" } })
+end
+
+T["assign()"]["files with no times at all land once each"] = function()
+  eq(runner.assign({ "a", "b", "c" }, {}, 2), { { "a", "c" }, { "b" } })
+end
+
+T["default_weight()"] = MiniTest.new_set()
+
+local default_cases = {
+  { name = "no times", weight = {}, want = 1 },
+  { name = "one time", weight = { a = 7 }, want = 7 },
+  { name = "odd count: the middle", weight = { a = 1, b = 9, c = 4 }, want = 4 },
+  { name = "even count: the lower middle", weight = { a = 1, b = 9, c = 4, d = 6 }, want = 4 },
+}
+
+for _, case in ipairs(default_cases) do
+  T["default_weight()"][case.name] = function()
+    eq(runner.default_weight(case.weight), case.want)
+  end
+end
+
+T["times_text()"] = MiniTest.new_set()
+
+T["times_text()"]["merges the run into the old times, sorted, and reads back"] = function()
+  local text = runner.times_text(
+    { ["tests/test_b.lua"] = 2, ["tests/test_c.lua"] = 3 },
+    { ["tests/test_a.lua"] = { seconds = 1.234 }, ["tests/test_b.lua"] = { seconds = 0.005 } }
+  )
+  local lines = vim.split(text, "\n", { trimempty = true })
+  eq(vim.list_slice(lines, #lines - 4), {
+    "return {",
+    '  ["tests/test_a.lua"] = 1.23,',
+    '  ["tests/test_b.lua"] = 0.01,',
+    '  ["tests/test_c.lua"] = 3.00,',
+    "}",
+  })
+  eq(assert(loadstring(text))(), { ["tests/test_a.lua"] = 1.23, ["tests/test_b.lua"] = 0.01, ["tests/test_c.lua"] = 3 })
+end
+
+T["read_times()"] = MiniTest.new_set()
+
+T["read_times()"]["a missing file is no times"] = function()
+  eq(runner.read_times("tests/no-such-times.lua"), {})
+end
+
 T["format_times()"] = MiniTest.new_set()
 
 T["format_times()"]["slowest first, then the total"] = function()

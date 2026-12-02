@@ -3,8 +3,9 @@
 #   mise run test    -- unit and integration tests
 #   mise run test:e2e -- acceptance tests (tests/e2e/)
 #   mise run test tests/test_send.lua …  -- only those files (test:e2e too)
-#     DUET_TEST_SHARD=<k>/<n> runs only shard k of n (files split by size), and
-#     DUET_TEST_TIMES=1 prints each file's time and case count (see tests/run.sh)
+#     DUET_TEST_SHARD=<k>/<n> runs only shard k of n (files split by their time in tests/times.lua),
+#     DUET_TEST_TIMES=1 prints each file's time and case count, and
+#     DUET_TEST_TIMES=tests/times.lua also writes them there (see tests/run.sh)
 #   mise run typecheck -- type check the LuaLS annotations (lua-language-server)
 #   mise run check   -- lint + test + test:e2e (pre-PR gate)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.

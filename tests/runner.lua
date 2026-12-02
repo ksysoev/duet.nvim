@@ -4,8 +4,11 @@
 -- its pure parts. tests/run.sh calls main(), which reads:
 --   DUET_TEST_SUITE  "unit" or "e2e"
 --   DUET_TEST_FILES  files to run instead of the whole suite, one per line
---   DUET_TEST_SHARD  "<k>/<n>": run only shard k of n (files split by size, see assign())
---   DUET_TEST_TIMES  "1": after the run, print each file's time and case count
+--   DUET_TEST_SHARD  "<k>/<n>": run only shard k of n (files split by their time in
+--                    tests/times.lua, see assign())
+--   DUET_TEST_TIMES  "1": after the run, print each file's time and case count; a path
+--                    (e.g. tests/times.lua): print it and also write the times there, over
+--                    the entries of the files that ran
 local MiniTest = require("mini.test")
 
 local M = {}
@@ -83,18 +86,38 @@ function M.parse_shard(value)
   return { k = k, n = n }
 end
 
+---The default weight of a file that has no time yet: the median of the known times (the
+---lower middle one for an even count), or 1 when none is known.
+---@param weight table<string, number>
+---@return number
+function M.default_weight(weight)
+  local known = vim.tbl_values(weight)
+  if #known == 0 then
+    return 1
+  end
+  table.sort(known)
+  return known[math.ceil(#known / 2)]
+end
+
 ---Split files into n shards of about the same weight: the heaviest file first (ties by path),
 ---each to the shard with the least weight so far (ties: the lowest index). Every file lands in
 ---exactly one shard; a shard may be empty when there are fewer files than shards. Each shard
 ---keeps the files in their order in `files`.
 ---@param files string[]
----@param weight table<string, number> e.g. line counts; a missing file weighs 0
+---@param weight table<string, number> seconds per file (tests/times.lua); a file missing from
+---it weighs default_weight(weight)
 ---@param n integer
 ---@return string[][] shards
 function M.assign(files, weight, n)
+  local known, default = weight, M.default_weight(weight)
+  weight = setmetatable({}, {
+    __index = function(_, file)
+      return known[file] or default
+    end,
+  })
   local order = vim.list_extend({}, files)
   table.sort(order, function(a, b)
-    local wa, wb = weight[a] or 0, weight[b] or 0
+    local wa, wb = weight[a], weight[b]
     if wa ~= wb then
       return wa > wb
     end
@@ -112,7 +135,7 @@ function M.assign(files, weight, n)
       end
     end
     shard_of[file] = best
-    totals[best] = totals[best] + (weight[file] or 0)
+    totals[best] = totals[best] + weight[file]
   end
   local shards = {}
   for i = 1, n do
@@ -193,11 +216,47 @@ function M.timed(reporter, report, clock)
   }
 end
 
----The number of lines of a file, its weight for assign().
----@param file string
----@return integer
-local function line_count(file)
-  return #vim.fn.readfile(file)
+M.TIMES_FILE = "tests/times.lua"
+
+local TIMES_HEADER = {
+  "-- Seconds each test file took in a run of its suite, written by tests/runner.lua. It only",
+  "-- steers how DUET_TEST_SHARD splits the files into shards of about the same time; it never",
+  "-- decides which cases run, and a file missing here gets the median time. Refresh it with",
+  "--   DUET_TEST_TIMES=tests/times.lua mise run test",
+  "--   DUET_TEST_TIMES=tests/times.lua mise run test:e2e",
+  "-- (each run updates the entries of the files it ran).",
+}
+
+---Read a times file: the table it returns, or an empty one when it is missing or broken.
+---@param path string
+---@return table<string, number>
+function M.read_times(path)
+  local ok, times = pcall(dofile, path)
+  if not ok or type(times) ~= "table" then
+    return {}
+  end
+  return times
+end
+
+---The text of a times file: `old` with the files in `times` replaced, sorted by path, seconds
+---rounded to hundredths.
+---@param old table<string, number>
+---@param times table<string, { seconds: number }>
+---@return string
+function M.times_text(old, times)
+  local merged = vim.deepcopy(old)
+  for file, t in pairs(times) do
+    merged[file] = math.floor(t.seconds * 100 + 0.5) / 100
+  end
+  local files = vim.tbl_keys(merged)
+  table.sort(files)
+  local lines = vim.list_extend({}, TIMES_HEADER)
+  lines[#lines + 1] = "return {"
+  for _, file in ipairs(files) do
+    lines[#lines + 1] = ("  [%q] = %.2f,"):format(file, merged[file])
+  end
+  lines[#lines + 1] = "}"
+  return table.concat(lines, "\n") .. "\n"
 end
 
 local function write(text)
@@ -225,11 +284,7 @@ function M.main()
       error(why, 0)
     end
     if shard then
-      local weight = {}
-      for _, file in ipairs(files) do
-        weight[file] = line_count(file)
-      end
-      files = M.assign(files, weight, shard.n)[shard.k]
+      files = M.assign(files, M.read_times(M.TIMES_FILE), shard.n)[shard.k]
       write(("shard %d/%d: %d files\n"):format(shard.k, shard.n, #files))
       if #files == 0 then
         vim.cmd("qall!")
@@ -243,6 +298,12 @@ function M.main()
       local stdout = MiniTest.gen_reporter.stdout({ quit_on_finish = false })
       reporter = M.timed(stdout, function(by_file)
         write("\nTime per file (seconds, cases, file):\n" .. table.concat(M.format_times(by_file), "\n") .. "\n")
+        if times ~= "1" then
+          local text = M.times_text(M.read_times(times), by_file)
+          if vim.fn.writefile(vim.split(text, "\n", { trimempty = true }), times) ~= 0 then
+            write("tests/run.sh: could not write " .. times .. "\n")
+          end
+        end
         local failed = vim.iter(MiniTest.current.all_cases or {}):any(function(case)
           return case.exec ~= nil and #case.exec.fails > 0
         end)
