@@ -37,7 +37,7 @@ local M = {}
 ---@field open fun(hooks: duet.review.WaitingHooks): duet.review.ReviewSession|nil, string|nil opens the review session with `hooks` (duet.review.session.ReviewSession.new)
 
 -- The request of each agent session whose agent waits for a review, by session id.
----@type table<string, integer>
+---@type table<string, duet.broker.Request>
 local pending = {}
 
 -- The review of each agent session that the agent no longer waits for and that is still open
@@ -48,16 +48,24 @@ local prompting = {}
 ---The agent of `req`'s session no longer waits for its review.
 ---@param req duet.broker.Request
 local function release(req)
-  if pending[req.session_id] == req.id then
+  if pending[req.session_id] == req then
     pending[req.session_id] = nil
   end
 end
 
 ---Whether the agent of session `session_id` waits for a review: it may not ask for another.
+---A request whose bridge is gone (`req:connected()`: e.g. the agent killed a hook past its
+---timeout, not yet seen by the channel watch) waits no more: it is cancelled now, its review
+---sends a prompt from then on, and the session may ask again.
 ---@param session_id string
 ---@return boolean
 function M.busy(session_id)
-  return pending[session_id] ~= nil
+  local req = pending[session_id]
+  if req and not req:connected() then
+    release(req)
+    return false
+  end
+  return req ~= nil
 end
 
 ---Mark the agent of `req`'s session as waiting for a review, from now on (e.g. while the
@@ -65,7 +73,7 @@ end
 ---waiting. Call `open()` with the same request next, or `reject()`.
 ---@param req duet.broker.Request
 function M.hold(req)
-  pending[req.session_id] = req.id
+  pending[req.session_id] = req
   -- The agent may ask again once it stops waiting; cancelled before the review opens, nothing
   -- opens. Past the agent's own timeout, the broker cancels the request with the reason
   -- "timeout" (on_timeout "cancel"): the review stops waiting as after a cancel.

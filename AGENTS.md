@@ -77,7 +77,7 @@ lua/duet/
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
-  agents/claude.lua        -- Claude Code adapter; no settings.json of its own when the user's args pass --settings;
+  agents/claude.lua        -- Claude Code adapter; no settings.json of its own when its cmd or args pass --settings;
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read
@@ -451,7 +451,8 @@ agent's review taking the focus from typing: `review.key_guard_ms`).
 **Waiting review** (`lua/duet/review/waiting.lua`): the state machine of a review an agent waits on, for any tool or
 hook (`request_review`, `review_document` and the hook `plan_review`). The owner parses its arguments and resolves
 what to review; the module keeps which agent sessions wait (by session id, one at a time across owners) and the
-reviews they no longer wait for. `busy(session_id)` (the owner refuses a second request), `hold(req)` (waiting from
+reviews they no longer wait for. `busy(session_id)` (the owner refuses a second request; a held request no longer `connected()` is cancelled
+there and the session is free), `hold(req)` (waiting from
 now on; a cancel or the broker's timeout frees the session), `reject(req, err)` (before the review opens) and
 `open(req, { name, source, answers, open })`: `open(hooks)` makes the review session from the owner's options plus
 `hooks` (`exclusive`, `guard_ms`, `on_submit`, `on_discard`, `on_close`), and `answers` are `approved`, `closed`,

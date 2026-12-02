@@ -250,19 +250,28 @@ T["agents"]["a hook of every tool is info, not a warning; ~/.claude/settings.jso
   eq(has(report, "audit-all runs with duet's plan review"), false)
 end
 
-T["agents"]["warns that --settings in agents.claude.args turns plan review off"] = function()
-  local claude = { cmd = { fake_bin("9.9.9 (Claude Code)") }, args = { "--settings=/mine.json" } }
-  setup_child({ agents = { claude = claude } })
-  local warning = "WARNING plan review is off: agents.claude.args passes --settings"
-  eq(has(checkhealth(), warning), true)
-  setup_child({ agents = { claude = claude }, plan = { enabled = false } })
-  eq(has(checkhealth(), warning), false)
-  claude.args = { "--model", "opus" }
-  setup_child({ agents = { claude = claude } })
-  eq(has(checkhealth(), warning), false)
+T["agents"]["warns that --settings in agents.claude.cmd or args turns plan review off, and checks no hooks"] = function()
+  local bin = fake_bin("9.9.9 (Claude Code)")
+  local warning = "WARNING plan review is off: agents.claude.cmd or args pass --settings"
+  local cases = {
+    { name = "args", claude = { cmd = { bin }, args = { "--settings=/mine.json" } }, warn = true },
+    { name = "a wrapper's cmd", claude = { cmd = { bin, "--settings", "/wrap.json" } }, warn = true },
+    { name = "plan review disabled", claude = { cmd = { bin }, args = { "--settings=/x" } }, plan = false },
+    { name = "other args", claude = { cmd = { bin }, args = { "--model", "opus" } } },
+  }
+  for _, case in ipairs(cases) do
+    setup_child({ agents = { claude = case.claude }, plan = { enabled = case.plan ~= false } })
+    local report = checkhealth()
+    -- Plan review off: no word about other hooks either.
+    local checked = has(report, "OK plan review: no other ExitPlanMode hook found")
+    eq(
+      { case.name, has(report, warning), checked },
+      { case.name, case.warn == true, not case.warn and case.plan ~= false }
+    )
+  end
 end
 
-T["agents"]["warns about a settings file it cannot read, and claims no ok then"] = function()
+T["agents"]["warns about a settings file it cannot read, and claims no ok then; a blank one is none"] = function()
   local config_dir = assert(child.home, "the child has no home") .. "/claude-config"
   child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { config_dir })
   vim.fn.mkdir(config_dir, "p")
@@ -271,11 +280,26 @@ T["agents"]["warns about a settings file it cannot read, and claims no ok then"]
   local report = checkhealth()
   eq(has(report, ("WARNING cannot read %s/settings.json: "):format(config_dir)), true)
   eq(has(report, "no other ExitPlanMode hook found"), false)
-  -- A missing file is no warning.
-  vim.fn.delete(config_dir .. "/settings.json")
-  report = checkhealth()
-  eq(has(report, "cannot read"), false)
-  eq(has(report, "OK plan review: no other ExitPlanMode hook found"), true)
+  -- A missing file is no warning, nor a blank one.
+  for _, content in ipairs({ false, { "", "  " } }) do
+    if content then
+      vim.fn.writefile(content, config_dir .. "/settings.json")
+    else
+      vim.fn.delete(config_dir .. "/settings.json")
+    end
+    report = checkhealth()
+    eq(has(report, "cannot read"), false)
+    eq(has(report, "OK plan review: no other ExitPlanMode hook found"), true)
+  end
+end
+
+T["agents"]["CLAUDE_CONFIG_DIR of agents.claude.env wins over the editor's"] = function()
+  local home = assert(child.home, "the child has no home")
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { home .. "/editor-dir" })
+  write_settings(home .. "/agent-dir/settings.json", PLAN_HOOK)
+  local claude = { cmd = { fake_bin("9.9.9 (Claude Code)") }, env = { CLAUDE_CONFIG_DIR = home .. "/agent-dir" } }
+  setup_child({ agents = { claude = claude } })
+  eq(has(checkhealth(), ('WARNING %s/agent-dir/settings.json: PreToolUse hook "ExitPlanMode"'):format(home)), true)
 end
 
 T["agents"]["reports an unknown default agent as an error"] = function()

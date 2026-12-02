@@ -4,7 +4,7 @@
 --- - MCP server: `--mcp-config <file>` with `{ mcpServers = { <name> = { type = "stdio", … } } }`.
 ---   The flag takes several values, so duet's flags come after the user's `args`.
 --- - Hooks: `--settings <file>`. Its hooks merge with the user's own hooks.
----   Claude Code takes only the last `--settings` (2.1.332): with one in `args`, duet's is left
+---   Claude Code takes only the last `--settings` (2.1.332): with one in `cmd` or `args`, duet's is left
 ---   out, so the user's applies and plan review is off (health() warns).
 ---   A hook `timeout` is in seconds.
 --- - System prompt: `--append-system-prompt <text>`.
@@ -142,14 +142,17 @@ local function settings_json(hook)
   }, hook.command)
 end
 
----Whether `args` pass Claude Code a settings file (`--settings <file>` or `--settings=<file>`).
----Claude Code takes only the last `--settings`, so duet's would drop the user's.
----@param args string[]|nil
+---Whether the agent's `cmd` (a wrapper such as `claude --settings x`) or `args` pass Claude Code a
+---settings file (`--settings <file>` or `--settings=<file>`). Claude Code takes only the last
+---`--settings`, so duet's would drop the user's.
+---@param agent { cmd: string[], args?: string[] }
 ---@return boolean
-local function passes_settings(args)
-  for _, arg in ipairs(args or {}) do
-    if arg == "--settings" or vim.startswith(arg, "--settings=") then
-      return true
+local function passes_settings(agent)
+  for _, list in ipairs({ agent.cmd or {}, agent.args or {} }) do
+    for _, arg in ipairs(list) do
+      if arg == "--settings" or vim.startswith(arg, "--settings=") then
+        return true
+      end
     end
   end
   return false
@@ -178,9 +181,9 @@ function M:launch(spec)
     vim.list_extend(argv, { "--mcp-config", add_file("mcp.json", mcp_config(spec.mcp)) })
   end
   local plan_review = spec.hooks and spec.hooks.plan_review
-  -- Claude Code takes only the last `--settings`: the user's own file in `args` wins, and
-  -- plan review is off (health() says so).
-  if plan_review and not passes_settings(self.args) then
+  -- Claude Code takes only the last `--settings`: the user's own file in `cmd` or `args` wins,
+  -- and plan review is off (health() says so).
+  if plan_review and not passes_settings(self) then
     vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(plan_review)) })
   end
   if spec.system_prompt then
@@ -252,7 +255,8 @@ end
 ---ExitPlanMode: "all" for none, "" and "*" (every tool); a matcher of only letters, digits,
 ---`_`, `-`, spaces, `,` and `|` names tools exactly (split on `|` and `,`): "match" when one is
 ---ExitPlanMode; another matcher is a JavaScript regular expression, unanchored, tried as a very
----magic Vim regex (best effort): "match" when it matches, "unknown" when Vim cannot compile it.
+---magic, case-sensitive Vim regex (best effort): "match" when it matches, "unknown" when Vim
+---cannot compile it or it has JavaScript-only syntax (`(?…)` groups, `\b`, `\B`).
 ---@param matcher any
 ---@return "all"|"match"|"unknown"|nil
 local function exit_plan_match(matcher)
@@ -270,7 +274,11 @@ local function exit_plan_match(matcher)
     end
     return nil
   end
-  local ok, regex = pcall(vim.regex, "\\v" .. matcher)
+  if matcher:find("(?", 1, true) or matcher:find("\\[bB]") then
+    return "unknown"
+  end
+  -- \C: whatever 'ignorecase' and 'smartcase' say, as JavaScript's.
+  local ok, regex = pcall(vim.regex, "\\v\\C" .. matcher)
   if not ok then
     return "unknown"
   end
@@ -339,9 +347,13 @@ end
 ---The settings files of Claude Code whose hooks merge with duet's, each once: the user's (in
 ---`$CLAUDE_CONFIG_DIR`, default `~/.claude`) and the project's, in the root a session of the
 ---current project runs Claude in (duet.terminal.root()).
+---@param env? table<string, any> the agent's own environment (`agents.claude.env`), over the editor's
 ---@return string[]
-local function settings_files()
-  local config_dir = vim.env.CLAUDE_CONFIG_DIR
+local function settings_files(env)
+  local config_dir = env and env.CLAUDE_CONFIG_DIR
+  if type(config_dir) ~= "string" or config_dir == "" then
+    config_dir = vim.env.CLAUDE_CONFIG_DIR
+  end
   if not config_dir or config_dir == "" then
     config_dir = vim.fs.joinpath(vim.uv.os_homedir() or vim.env.HOME or "~", ".claude")
   end
@@ -364,9 +376,10 @@ end
 
 ---Report other ExitPlanMode hooks in Claude Code's settings files (read only): they run with
 ---duet's plan review, and a deny from either keeps Claude in plan mode.
-local function check_plan_hooks()
+---@param env? table<string, any> the agent's own environment
+local function check_plan_hooks(env)
   local warned = false
-  for _, path in ipairs(settings_files()) do
+  for _, path in ipairs(settings_files(env)) do
     local shown = vim.fn.fnamemodify(path, ":~")
     local fd, open_err = io.open(path, "rb")
     local text, read_err
@@ -377,18 +390,19 @@ local function check_plan_hooks()
       read_err = open_err
     end
     local settings
-    if text then
+    -- A blank file has no settings, as a missing one.
+    if text and vim.trim(text) ~= "" then
       local ok, decoded = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
       if ok then
         settings = decoded
       else
-        read_err = require("duet.util").error_message(decoded)
+        read_err = decoded
       end
     end
     if read_err then
       -- Its hooks may run, unseen: no "no other hook found" then. A missing file is fine.
       warned = true
-      vim.health.warn(("cannot read %s: %s"):format(shown, read_err))
+      vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
     end
     for _, conflict in ipairs(M.plan_hook_conflicts(settings)) do
       local msg = ("%s: %s"):format(shown, conflict.text)
@@ -427,15 +441,17 @@ function M:health()
     vim.health.ok("claude version: " .. vim.trim(result.stdout or ""))
   end
   if require("duet.config").get().plan.enabled then
-    if passes_settings(self.args) then
+    if passes_settings(self) then
+      -- Plan review is off: no other hook to compare with.
       vim.health.warn(
-        "plan review is off: agents.claude.args passes --settings, and Claude Code takes only the last --settings",
+        "plan review is off: agents.claude.cmd or args pass --settings, and Claude Code takes only the last --settings",
         {
           "Move those settings to .claude/settings.local.json or ~/.claude/settings.json and drop the flag, or set `plan.enabled = false`",
         }
       )
+    else
+      check_plan_hooks(self.env)
     end
-    check_plan_hooks()
   end
 end
 

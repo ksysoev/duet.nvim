@@ -373,6 +373,40 @@ T["hook"]["q right after the hook's bridge went, before the channel watch: a pro
   eq(child.lua_get("h.wait_for_text(_G.s.buf, 'which parser?')"), true)
 end
 
+T["hook"]["the next plan right after the hook's bridge went: its review opens, not skipped as busy"] = function()
+  start()
+  local got = child.lua(
+    [[
+    local payload = ...
+    local broker = require("duet.broker")
+    local chan = vim.fn.jobstart({ "sleep", "30" })
+    local before = require("duet.review.session").current()
+    local first = assert(broker.submit(_G.s.id, "hook:plan_review", payload, { chan = chan }))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end))
+    local first_review = _G.review()
+    vim.fn.jobstop(chan)
+    vim.fn.jobwait({ chan })
+    assert(_G.wait(function()
+      return next(vim.api.nvim_get_chan_info(chan)) == nil
+    end, 1000))
+    -- Claude revised the plan and calls ExitPlanMode again, before the watch saw the old hook go.
+    local second = _G.hook(payload)
+    local out = { first = broker.poll(first), opened = _G.review() ~= first_review, second = broker.poll(second) }
+    _G.review():submit()
+    out.answered = _G.poll_of(second)
+    return out
+  ]],
+    { PAYLOAD }
+  )
+  eq(got.first.state, "error")
+  eq(got.opened, true)
+  eq(got.second, { state = "pending" })
+  eq(got.answered, { state = "done", result = { exit_code = 0 } })
+end
+
 T["hook"]["is a built-in hook, not a tool"] = function()
   start()
   local names = child.lua_get("vim.tbl_map(function(t) return t.name end, require('duet.broker').list_tools())")

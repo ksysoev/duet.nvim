@@ -745,14 +745,18 @@ Run `:checkhealth duet` to check:
   PreToolUse hook whose matcher names `ExitPlanMode` (a list of names
   such as `Edit|ExitPlanMode`) or, as a regular expression, matches it,
   and for the revdiff-planning plugin enabled, in its settings
-  (`$CLAUDE_CONFIG_DIR/settings.json`, default `~/.claude/settings.json`,
-  and the current project's root's `.claude/settings.json` and
+  (`$CLAUDE_CONFIG_DIR/settings.json`, with the variable of
+  |duet-config-agents-env| first, then your environment's, default
+  `~/.claude/settings.json`, and the current project's root's `.claude/settings.json` and
   `.claude/settings.local.json`, each read once and never written)
   (|duet-plan|). A hook of every tool (no matcher, `""` or `"*"`), or one
-  whose regular expression Vim cannot read, is listed as info: it may
-  run with duet's plan review. A settings file that exists but cannot be
-  read or is not valid JSON is a warning too. And a warning when
-  `agents.claude.args` passes `--settings`, which turns plan review off.
+  whose regular expression Vim cannot read (or that uses JavaScript-only
+  syntax such as `(?:…)` or `\b`), is listed as info: it may run with
+  duet's plan review. Regular expressions are matched case-sensitively.
+  A settings file that exists but cannot be read or is not valid JSON is a
+  warning too (a blank one has no settings). When `agents.claude.cmd` or
+  `args` pass `--settings`, which turns plan review off, that is the one
+  warning, and no settings file is checked.
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2612,8 +2616,9 @@ the revdiff-planning plugin, runs next to duet's: both review the plan.
 |duet-config-plan-enabled| to `false`.
 
 Claude Code takes only the last `--settings` it is given. When
-|duet-config-agents-args| of `claude` pass `--settings` (or
-`--settings=<file>`), duet leaves its own `settings.json` out, so your file
+|duet-config-agents-cmd| or |duet-config-agents-args| of `claude` pass
+`--settings` (or `--settings=<file>`), for example a wrapper command, duet
+leaves its own `settings.json` out, so your file
 still applies, and plan review is off for that agent; |duet-health| warns.
 Move those settings to `.claude/settings.local.json` (or
 `~/.claude/settings.json`) and drop the flag to have both.

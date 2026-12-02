@@ -101,6 +101,14 @@ local launch_cases = {
     files = {},
   },
   {
+    name = "a cmd with --settings (a wrapper): no plan hook",
+    opts = { cmd = { "claude", "--settings", "/wrap.json" } },
+    spec = { hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings", "/wrap.json" },
+    env = {},
+    files = {},
+  },
+  {
     name = "user args with another flag: the plan hook",
     opts = { args = { "--settings-extra", "x" } },
     spec = { hooks = { plan_review = HOOK } },
@@ -356,6 +364,19 @@ local conflict_cases = {
   { name = "a regex that matches, unanchored", matcher = "Plan.ode", want = { hook("warn", "Plan.ode", RUNS) } },
   { name = "a regex that does not match", matcher = "Bash.*", want = {} },
   { name = "a regex Vim cannot compile", matcher = "(", want = { hook("info", "(", UNKNOWN) } },
+  -- JavaScript's regexes are case-sensitive: so is the check, whatever 'ignorecase' says.
+  { name = "a regex of another case, with 'ignorecase'", matcher = "exitplan.*", ignorecase = true, want = {} },
+  {
+    name = "a regex with a (?: group: JavaScript only",
+    matcher = "(?:Exit)PlanMode",
+    want = { hook("info", "(?:Exit)PlanMode", UNKNOWN) },
+  },
+  {
+    name = "a regex with \\b: JavaScript only",
+    matcher = "\\bExit.*",
+    -- %q doubles the backslash.
+    want = { { level = "info", text = 'PreToolUse hook "\\\\bExit.*": c ' .. UNKNOWN } },
+  },
   {
     name = "another event",
     settings = { hooks = { PostToolUse = { { matcher = "ExitPlanMode", hooks = { { command = "c" } } } } } },
@@ -376,7 +397,11 @@ local conflict_cases = {
 for _, case in ipairs(conflict_cases) do
   T["plan_hook_conflicts()"][case.name] = function()
     local settings = case.settings or pre_tool_use(case.matcher, "c")
-    eq(require("duet.agents.claude").plan_hook_conflicts(settings), case.want)
+    local ignorecase, smartcase = vim.o.ignorecase, vim.o.smartcase
+    vim.o.ignorecase, vim.o.smartcase = case.ignorecase or false, false
+    local got = require("duet.agents.claude").plan_hook_conflicts(settings)
+    vim.o.ignorecase, vim.o.smartcase = ignorecase, smartcase
+    eq(got, case.want)
   end
 end
 
