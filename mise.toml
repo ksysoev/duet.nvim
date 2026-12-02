@@ -2,6 +2,9 @@
 #   mise run fmt     -- format with StyLua
 #   mise run test    -- unit and integration tests
 #   mise run test:e2e -- acceptance tests (tests/e2e/)
+#   mise run test tests/test_send.lua …  -- only those files (test:e2e too)
+#     DUET_TEST_SHARD=<k>/<n> runs only shard k of n (files split by size), and
+#     DUET_TEST_TIMES=1 prints each file's time and case count (see tests/run.sh)
 #   mise run typecheck -- type check the LuaLS annotations (lua-language-server)
 #   mise run check   -- lint + test + test:e2e (pre-PR gate)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
@@ -19,12 +22,12 @@ run = "${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c
 [tasks.test]
 description = "Run the unit and integration tests (tests/**/test_*.lua but tests/e2e/) headless"
 depends = ["deps"]
-run = "sh tests/run.sh '**/test_*.lua' e2e"
+run = "sh tests/run.sh unit"
 
 [tasks."test:e2e"]
 description = "Run the acceptance tests (tests/e2e/) headless"
 depends = ["deps"]
-run = "sh tests/run.sh 'e2e/**/test_*.lua'"
+run = "sh tests/run.sh e2e"
 
 [tasks.typecheck]
 description = "Type check with lua-language-server at Warning level (.luarc.json)"
