@@ -2364,10 +2364,37 @@ not depend on which one is in use. A renderer has:
   `windows()`          `{ old, new }`, the diff windows.
   `close()`            leave the windows without the review's buffers.
 
+Sources ~
+                                                     *duet.review.SourceLike*
+What a review shows comes from its source: a resolved git diff source
+(`require("duet.review.source").resolve()`) or any table with these. The
+view reads nothing else of it. Callbacks run on the main loop, on a later
+turn.
+  `root`               the project's root, for the annotation store and
+                     messages.
+  `scope()`            what is reviewed, a string: with `root`, it names the
+                     annotation store, so the same scope finds the same
+                     saved annotations.
+  `describe(cb)`       `cb({ label })` or `cb(nil, err)`: the review's label
+                     (a git source adds `commits`, which the view does not
+                     read).
+  `files(cb)`          `cb(files)` or `cb(nil, err)`, in review order: each
+                     `{ path, status, added, removed }` (`status` one of
+                     `"A"`, `"M"`, `"D"`, `"R"`), optionally `old_path` (a
+                     rename's old path) and `binary` (shown as such, no
+                     lines).
+  `old_lines(file, cb)`, `new_lines(file, cb)`
+                     `cb(lines)` or `cb(nil, err)`: the file's two versions.
+  `labels()`           the labels of the old and the new side's buffers.
+  `real_path(file)`    the file's own path, to show its own (editable)
+                     buffer on the new side instead of `new_lines()`, or
+                     `nil`.
+
                                                          *duet.review.ui.open()*
 require("duet.review.ui").open({source}, {opts})
-    Open a review of {source}, a resolved diff source
-    (`require("duet.review.source").resolve()`), in a new tab. {opts}:
+    Open a review of {source} (|duet.review.SourceLike|), e.g. a resolved
+    diff source (`require("duet.review.source").resolve()`), in a new tab.
+    {opts}:
     `renderer`, a function that makes the renderer from
     `{ win, on_buffer, on_release }`; `spec`, the spec {source} came from,
     which `R` resolves again; `keys`, more Normal-mode keys

@@ -14,7 +14,7 @@ local M = {}
 ---@field session duet.review.ReviewSession
 
 ---@class duet.review.SessionOpts
----@field source? duet.review.Source what to review
+---@field source? duet.review.SourceLike what to review
 ---@field document? table a document to review: not supported yet (#22)
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field renderer? duet.RendererFactory default: the native renderer

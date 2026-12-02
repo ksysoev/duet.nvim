@@ -48,14 +48,17 @@ local M = {}
 
 ---@class duet.review.Description
 ---@field label string e.g. `"main...HEAD (3 commits)"`
----@field commits duet.review.Commit[] the commits in range, newest first
+---@field commits? duet.review.Commit[] the commits in range, newest first (the git source's;
+---the view reads only `label`)
 ---@field truncated? true more than `MAX_COMMITS` commits: the list stops there
 
 ---@class duet.review.Side
 ---@field kind "rev"|"index"|"worktree"
 ---@field rev? string commit or tree hash, for kind `"rev"`
 
----@class duet.review.Source
+---A git source of a review (duet.review.SourceLike). Its other fields are git's: only this
+---module reads them; the view and the review session call the interface's methods.
+---@class duet.review.Source: duet.review.SourceLike
 ---@field root string repository root
 ---@field mode "uncommitted"|"staged"|"base"|"range"
 ---@field old duet.review.Side always kind `"rev"`
@@ -882,6 +885,65 @@ function Source:new_lines(file, cb)
     end
     return to_lines(content)
   end, cb)
+end
+
+---What a review is of, for the key of its annotation store: the mode, the refs and the
+---filter. The refs are as given, so a review of `main...HEAD` keeps its annotations as HEAD
+---moves on, except in a range between two commits (`A B`, `A..B`): its lines mean something
+---only in those commits, so it is keyed by the commits the refs resolved to, and a review of
+---`HEAD~1 HEAD` after another commit does not show the last one's annotations. Saved
+---annotations are found by it: keep it byte-identical.
+---@return string
+function Source:scope()
+  local filter = self.filter or {}
+  local base, against = self.base or "", self.against or ""
+  if self.mode == "range" and not self.symmetric then
+    base, against = self.old.rev, self.new.rev
+  end
+  return table.concat({
+    "diff",
+    self.mode,
+    base,
+    against,
+    self.symmetric and "..." or "..",
+    self.untracked and "untracked" or "",
+    table.concat(filter.files or {}, "\31"),
+    table.concat(filter.include or {}, "\31"),
+    table.concat(filter.exclude or {}, "\31"),
+  }, "\n")
+end
+
+---The label of a side's buffers: a short hash, `index` or `worktree`.
+---@param side duet.review.Side
+---@return string
+local function side_label(side)
+  if side.kind == "rev" then
+    return side.rev:sub(1, 7)
+  end
+  return side.kind
+end
+
+---The labels of the old and the new side's buffers: a short hash, `index` or `worktree`.
+---@return string old
+---@return string new
+function Source:labels()
+  return side_label(self.old), side_label(self.new)
+end
+
+---The file's own path, to show its own buffer on the new side: when `review.worktree_buffer`
+---is on, the new side is the worktree and the file is a regular one there. Nil otherwise.
+---@param file duet.review.File
+---@return string|nil
+function Source:real_path(file)
+  if not require("duet.config").get().review.worktree_buffer or self.new.kind ~= "worktree" then
+    return nil
+  end
+  if file.status == "D" or file.binary or file.submodule then
+    return nil
+  end
+  local path = vim.fs.joinpath(self.root, file.path)
+  local stat = vim.uv.fs_lstat(path)
+  return stat and stat.type == "file" and path or nil
 end
 
 ---@param n integer
