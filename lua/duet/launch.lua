@@ -270,21 +270,6 @@ local function is_inside(path, dir)
   return inside and rel ~= "."
 end
 
----Create `dir` and its parents with mode 0700.
----@param dir string
----@return boolean|nil ok
----@return string|nil err why not (mkdir() throws E739 rather than returning 0)
-local function mkdir(dir)
-  local ok, result = pcall(vim.fn.mkdir, dir, "p", 448)
-  if not ok then
-    return nil, (tostring(result):gsub("^Vim:", ""))
-  end
-  if result == 0 then
-    return nil, "mkdir failed"
-  end
-  return true
-end
-
 ---@class duet.LaunchOpts
 ---@field cwd string working directory of the agent
 ---@field session_id string duet session id, also the name of its run dir
@@ -425,7 +410,7 @@ end
 ---@return string|nil err
 function M.write(run_dir, files)
   local existed = vim.uv.fs_stat(run_dir) ~= nil
-  local made, mkdir_err = mkdir(run_dir)
+  local made, mkdir_err = require("duet.util").mkdir_private(run_dir)
   if not made then
     return nil, ("launch: cannot create run dir %s: %s"):format(run_dir, mkdir_err)
   end
@@ -436,7 +421,7 @@ function M.write(run_dir, files)
     return nil, msg
   end
   for _, file in ipairs(files) do
-    local dir_ok, dir_err = mkdir(vim.fs.dirname(file.path))
+    local dir_ok, dir_err = require("duet.util").mkdir_private(vim.fs.dirname(file.path))
     if not dir_ok then
       return fail(("launch: cannot write %s: %s"):format(file.path, dir_err))
     end

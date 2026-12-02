@@ -4,6 +4,53 @@ local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
 
+T["mkdir_private()"] = MiniTest.new_set()
+
+local function mode_of(path)
+  return string.format("%o", vim.uv.fs_stat(path).mode % 512)
+end
+
+T["mkdir_private()"]["creates nested directories with mode 0700"] = function()
+  local base = h.tmp_dir()
+  local dir = base .. "/a/b/c"
+  eq({ require("duet.util").mkdir_private(dir) }, { true })
+  eq({ mode_of(base .. "/a"), mode_of(base .. "/a/b"), mode_of(dir) }, { "700", "700", "700" })
+end
+
+T["mkdir_private()"]["succeeds when the directory exists"] = function()
+  local dir = h.tmp_dir()
+  vim.uv.fs_chmod(dir, tonumber("755", 8))
+  eq({ require("duet.util").mkdir_private(dir) }, { true })
+  -- Left as it was.
+  eq(mode_of(dir), "755")
+end
+
+T["mkdir_private()"]["fails with the reason and the path"] = function()
+  local base = h.tmp_dir()
+  vim.fn.writefile({}, base .. "/file")
+  local locked = base .. "/locked"
+  vim.fn.mkdir(locked)
+  vim.uv.fs_chmod(locked, tonumber("500", 8))
+  local cases = {
+    { name = "a file in the way", dir = base .. "/file", err = "mkdir: ENOTDIR: not a directory: " .. base .. "/file" },
+    {
+      name = "a file in the way of a parent",
+      dir = base .. "/file/sub",
+      err = "mkdir: ENOTDIR: not a directory: " .. base .. "/file",
+    },
+    {
+      name = "no permission",
+      dir = locked .. "/sub/dir",
+      err = "mkdir: EACCES: permission denied: " .. locked .. "/sub",
+    },
+  }
+  for _, case in ipairs(cases) do
+    local ok, err = require("duet.util").mkdir_private(case.dir)
+    eq({ case.name, ok, err }, { case.name, nil, case.err })
+  end
+  vim.uv.fs_chmod(locked, tonumber("700", 8))
+end
+
 T["git_root()"] = MiniTest.new_set()
 
 T["git_root()"]["finds the repository root"] = function()

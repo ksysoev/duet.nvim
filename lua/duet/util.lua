@@ -61,6 +61,39 @@ function M.error_line(context, err)
   return ("%s: %s"):format(context, line)
 end
 
+---Create the directory `dir` and its missing parents with mode 0700 (less the umask); one
+---that exists is left as it is. Only vim.uv, so it works in fast events and in the bridge
+---processes (duet.log uses it).
+---@param dir string
+---@return true|nil ok
+---@return string|nil err why not, e.g. "mkdir: EACCES: permission denied: <dir>"
+function M.mkdir_private(dir)
+  local stat = vim.uv.fs_stat(dir)
+  if stat then
+    if stat.type == "directory" then
+      return true
+    end
+    return nil, ("mkdir: ENOTDIR: not a directory: %s"):format(dir)
+  end
+  local parent = vim.fs.dirname(dir)
+  if parent and parent ~= dir then
+    local ok, err = M.mkdir_private(parent)
+    if not ok then
+      return nil, err
+    end
+  end
+  local ok, err, name = vim.uv.fs_mkdir(dir, 448) -- 0700
+  if ok then
+    return true
+  end
+  -- Made by someone else meanwhile.
+  local now = name == "EEXIST" and vim.uv.fs_stat(dir)
+  if now and now.type == "directory" then
+    return true
+  end
+  return nil, "mkdir: " .. tostring(err)
+end
+
 ---Find the git root that contains `path`.
 ---Uses only the filesystem (no git subprocess), so it handles worktrees and
 ---submodules, where `.git` is a file. With a string path it is safe in fast events;

@@ -67,8 +67,9 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab,
-                           --   restore_focus (back to a window and its mode after a tool moved the focus); file logger
+  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, a private directory (mkdir_private, uv-based), poll
+                           --   (cancellable timer check), recent code windows per tab, restore_focus (back to a window and its mode after
+                           --   a tool moved the focus); file logger
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
@@ -308,7 +309,8 @@ poll is sent before), so a blocked editor (a prompt, a `:!` command) does not en
 withdraws the request with `notify`; a connect that times out exits 1. Its main loop is `vim.wait()` in rounds of `0x7fffffff` ms under `nvim -l` (`math.huge` does not fit every build's int). stdin closed:
 exit 0 (the broker cancels its requests once the channel closes). Parent gone: each call in flight gets the `isError`
 result `"duet: the editor is gone"`, then exit 1. It exits with `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` it requires only `duet.log` (tag `bridge:<pid>`), which loads `duet.config` for the level when
-`$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level).
+`$DUET_LOG_LEVEL` is unset (no `setup()` runs there, so that is the default level), and `duet.util` to create the log
+directory when it is missing (`util.mkdir_private`, mode 0700).
 
 **Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`): made by a factory from `{ win,
 on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and
