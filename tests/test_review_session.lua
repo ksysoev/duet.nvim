@@ -113,16 +113,16 @@ T["flush"] = MiniTest.new_set()
 
 T["flush"]["hands them over, clears them and keeps the view open"] = function()
   child.lua("_G.open()")
-  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.s.view.panel_buf, 3, 4, false)[1]"), "   M +1 -1 mod.lua  [1]")
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.s.view:panel_buffer(), 3, 4, false)[1]"), "   M +1 -1 mod.lua  [1]")
   child.lua("_G.s:flush()")
   eq(child.lua_get("_G.calls"), { { text = "## mod.lua:2 (+)\nrename\n", n = 1, final = false } })
   eq(child.lua("return _G.state()"), { open = true, closed = false, count = 0, tabs = 2 })
-  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.s.view.panel_buf, 3, 4, false)[1]"), "   M +1 -1 mod.lua")
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(_G.s.view:panel_buffer(), 3, 4, false)[1]"), "   M +1 -1 mod.lua")
 end
 
 T["flush"]["another view of the same annotations drops their counts too"] = function()
   child.lua("_G.open(); _G.first = _G.s; _G.open()")
-  local row = "vim.api.nvim_buf_get_lines(_G.first.view.panel_buf, 3, 4, false)[1]"
+  local row = "vim.api.nvim_buf_get_lines(_G.first.view:panel_buffer(), 3, 4, false)[1]"
   child.lua("_G.first.view:render()")
   eq(child.lua_get(row), "   M +1 -1 mod.lua  [1]")
   child.lua("_G.s:flush()")
@@ -646,6 +646,69 @@ T[":Duet review"]["the hint to open the review again names its repository when t
       .. _G.s.view.source.root .. ")"]]
     )
   )
+end
+
+T["panel = false"] = MiniTest.new_set()
+
+T["panel = false"]["no panel: the label and description in the header, a annotates, q submits"] = function()
+  child.lua([[_G.open({ panel = false, description = "Renamed b.\nWhy: 100% clarity.\n" })]])
+  local got = child.lua([[
+    local wins = _G.s.view.renderer:windows()
+    local panels = vim.tbl_filter(function(win)
+      return vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "duet_review_files"
+    end, vim.api.nvim_tabpage_list_wins(0))
+    local named = vim.tbl_filter(function(buf)
+      return vim.startswith(vim.api.nvim_buf_get_name(buf), "duet://review/files")
+    end, vim.api.nvim_list_bufs())
+    local header = _G.s.view:header_window()
+    local buf = vim.api.nvim_win_get_buf(header)
+    _G.wait(function()
+      return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]:find("HEAD~1", 1, true) ~= nil
+    end)
+    local layout = vim.fn.winlayout()
+    return {
+      panels = #panels,
+      named = #named,
+      panel_window = _G.s.view:panel_window() == nil,
+      focus = vim.api.nvim_get_current_win() == wins.new,
+      header = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      top = layout[1] == "col" and layout[2][1][2] == header,
+      winbar = { vim.wo[wins.old].winbar, vim.wo[wins.new].winbar },
+      shown = _G.s.view.shown,
+    }
+  ]])
+  eq(got, {
+    panels = 0,
+    named = 0,
+    panel_window = true,
+    focus = true,
+    header = { "HEAD~1..HEAD (1 commit)  ? help", "Renamed b.", "Why: 100% clarity." },
+    top = true,
+    winbar = { "", "" },
+    shown = "add.txt",
+  })
+  -- The panel's keys are not mapped, nor in the help; the others are.
+  eq(
+    child.lua([[
+      local mapped = {}
+      for _, lhs in ipairs({ "f", "F", "r", "<CR>" }) do
+        if vim.fn.maparg(lhs, "n", false, true).buffer == 1 then
+          mapped[#mapped + 1] = lhs
+        end
+      end
+      local help = vim.tbl_filter(function(line)
+        return line:match("^  [fFr] ") or line:match("^  <CR> ")
+      end, _G.s.view:help())
+      return { mapped, help, vim.fn.maparg("R", "n", false, true).buffer }
+    ]]),
+    { {}, {}, 1 }
+  )
+  child.lua("_G.s.view.store:clear()")
+  child.type_keys("a", "looks good", "<C-s>")
+  eq(child.lua("return _G.s.view.store:count()"), 1)
+  child.type_keys("q")
+  eq(child.lua_get("_G.calls"), { { text = "## add.txt:1 (+)\nlooks good\n", n = 1, final = true } })
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
 end
 
 return T

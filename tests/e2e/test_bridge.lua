@@ -199,6 +199,22 @@ T["a bridge started without $NVIM or $DUET_SESSION, or with a dead socket, exits
   end
 end
 
+T["a fail-open bridge (bridge/boot.lua) that cannot start exits 0 with nothing on stdout"] = function()
+  local command = { vim.v.progpath, "-l", vim.fn.fnamemodify("tests/e2e/fixtures/open_bridge.lua", ":p") }
+  local cases = {
+    { name = "no NVIM", env = { NVIM = "" }, lines = {} },
+    { name = "no DUET_SESSION", env = { DUET_SESSION = "" }, lines = {} },
+    { name = "dead socket", env = { NVIM = child.home .. "/no.sock" }, lines = {} },
+    -- The control: the same bridge with an editor gets past its start.
+    { name = "connected", env = {}, lines = { "connected" } },
+  }
+  for _, case in ipairs(cases) do
+    local bridge = e.start_bridge(child, { command = command, env = case.env })
+    local code = bridge:wait_exit()
+    eq({ case.name, code, bridge.lines, bridge.stderr }, { case.name, 0, case.lines, "" })
+  end
+end
+
 -- The deadline of each RPC call ($DUET_RPC_TIMEOUT_MS) in the cases with an editor that does
 -- not answer.
 local DEADLINE_MS = 500

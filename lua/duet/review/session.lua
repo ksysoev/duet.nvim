@@ -25,6 +25,7 @@ local M = {}
 ---@field on_close? fun() called once when the view goes away without `q` or `Q`, e.g. its tab
 ---closed with `:tabclose` (not after a `q` whose `on_submit` failed, nor when new() fails)
 ---@field description? string shown in the view's panel, under the label (see duet.review.ViewOpts)
+---@field panel? boolean false: the view has no file panel (see duet.review.ViewOpts.panel)
 ---@field reopen? string how to open the review again, for messages (default "open the review again")
 ---@field exclusive? boolean no other review of the same annotation store opens with this one
 ---(see duet.review.ViewOpts.exclusive; set_exclusive() changes it)
@@ -72,6 +73,7 @@ function ReviewSession.new(opts)
     spec = opts.spec,
     renderer = opts.renderer,
     description = opts.description,
+    panel = opts.panel,
     exclusive = opts.exclusive,
     guard_ms = opts.guard_ms,
     keys = {
