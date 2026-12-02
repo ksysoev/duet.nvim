@@ -457,12 +457,16 @@ T["swap_file()"]["a killed Neovim's swap file: found with changes, else loaded a
     local clean = killed("real/g.txt", false)
     local B = require("duet.buf")
     local found_dirty = B.swap_file(dirty) ~= nil
-    local found_clean = B.swap_file(clean) ~= nil
+    local found = B.swap_file(clean)
+    -- What Neovim keeps in the swap file, shown when the case fails.
+    local info = found and vim.inspect({ vim.fn.swapinfo(found), vim.uv.os_gethostname() })
     local buf = B.load_file(clean)
-    vim.api.nvim_buf_delete(buf, {})
+    if buf then
+      vim.api.nvim_buf_delete(buf, {})
+    end
     return {
       dirty = found_dirty,
-      clean = found_clean,
+      clean = info or false,
       loaded = buf ~= nil,
       left = #vim.tbl_filter(function(name)
         return name:find("g.txt", 1, true) ~= nil

@@ -151,9 +151,12 @@ local function asks(name, file)
   if mine and theirs and (mine.dev ~= theirs.dev or mine.ino ~= theirs.ino) then
     return false
   end
-  if info.dirty ~= 0 or (info.host and info.host ~= vim.uv.os_gethostname()) then
+  -- Neovim keeps the host name in 39 bytes, and compares it ignoring case.
+  local host = (vim.uv.os_gethostname() or ""):sub(1, 39):lower()
+  if info.dirty ~= 0 or (info.host or ""):sub(1, 39):lower() ~= host then
     return true
   end
+  -- swapinfo() gives pid 0 when its process no longer runs.
   local pid = tonumber(info.pid) or 0
   if pid <= 0 then
     return false
