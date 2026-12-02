@@ -217,7 +217,8 @@ local function write(text)
 end
 
 ---Run the files tests/run.sh asks for (see the header) and quit with its status: 0 when every
----case passed; 1 when a case failed, or the report of times (or its write) failed; 2 when the arguments or environment are wrong, or a test file fails to load.
+---case passed; 1 when a case failed, or the report of times (or its write) failed; 2 when the
+---arguments or environment are wrong, or a test file fails to load.
 function M.main()
   local ok, err = pcall(function()
     local suite = vim.env.DUET_TEST_SUITE or "unit"
