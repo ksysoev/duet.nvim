@@ -1249,4 +1249,37 @@ T["commands"]["complete agent names"] = function()
   eq(child.fn.getcompletion("Duet toggle fake ", "cmdline"), {})
 end
 
+T["session"]["write sends to the agent, then fails with the session's wording"] = function()
+  fake("fake", CAT, {})
+  child.lua("_G.s = assert(T.open())")
+  eq(child.lua_get("{ s:write('hello-write\\n') }"), { true })
+  eq(child.lua_get("h.wait_for_text(s.buf, 'hello-write')"), true)
+  child.lua("s:stop()")
+  eq(child.lua_get("{ s:write('more\\n') }"), { vim.NIL, "terminal: fake was stopped" })
+end
+
+T["session"]["a restorable hide brings back the float beside a split, or shows the session"] = function()
+  fake("fake", CAT, {}, { terminal = { layout = "right" } })
+  local info = child.lua([[
+    local s = assert(T.open())
+    local split = s:window()
+    local config = { relative = "editor", row = 2, col = 3, width = 30, height = 8 }
+    local float = vim.api.nvim_open_win(s.buf, false, config)
+    local restore = assert(s:hide_restorable(float))
+    local gone = not vim.api.nvim_win_is_valid(float)
+    local again = assert(restore())
+    local got = vim.api.nvim_win_get_config(again)
+    local floated = { got.relative, got.row, got.col, got.width, got.height, vim.api.nvim_win_is_valid(split) }
+    -- The only window: back through show(), with the configured layout.
+    vim.api.nvim_win_close(again, true)
+    local restore_split = assert(s:hide_restorable(split))
+    local hidden = not s:is_visible()
+    local shown = assert(restore_split())
+    return { gone = gone, floated = floated, hidden = hidden, layout = T.layout_of(shown) }
+  ]])
+  eq(info.gone, true)
+  eq(info.floated, { "editor", 2, 3, 30, 8, true })
+  eq({ info.hidden, info.layout }, { true, "right" })
+end
+
 return T
