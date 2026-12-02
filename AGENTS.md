@@ -126,7 +126,7 @@ lua/duet/
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
   tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
   tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
-  tools/request_review.lua -- MCP tool request_review: a review session the call waits for, one per agent session
+  tools/request_review.lua -- MCP tool request_review: its arguments and the changes, a review on duet.review.waiting
   tools/review_document.lua -- planned (M4, #22): MCP tool review_document
   show.lua                 -- documents shown: scratch buffers or read-only files, one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
@@ -150,6 +150,8 @@ lua/duet/
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
   review/session.lua       -- review session: q submit / Q discard / O flush over a view, on_submit; :Duet review
                            --   (smart default, sends to the agent); statusline()
+  review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
+                           --   answers), a prompt once the agent stops waiting; state() for tests
   plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
   history.lua              -- planned (M5, #26): review history and resume
 bridge/                    -- the bridge processes, run with `nvim -l`
@@ -384,21 +386,35 @@ view without such a key leaves them to what they were). `q` closes the view firs
 the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and every
 view of it is drawn again (`ui.redraw_store(store)`). `:Duet review` and the agent's review
 (`tools/request_review.lua`) differ only in their `on_submit`: `:Duet review`'s is `M.send_review` (a prompt to the
-current project's agent); the agent's review switches (`session:set_on_submit()`), once the agent stops waiting or
-after an `O` with annotations, to `M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or
-exited: the send fails, the annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
+current project's agent); the agent's review (any review an agent waits on: `review/waiting.lua`, see below) switches
+(`session:set_on_submit()`), once the agent stops waiting or after an `O` with annotations, to
+`M.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or exited: the send fails, the
+annotations are kept). `on_close` runs once when the view goes away without `q` or `Q`
 (e.g. `:tabclose`; not when `new()` fails), so a waiting agent is always answered; `session:on_end(fn)` runs once
 however the view goes; `description` is shown in the panel under the label. With `panel = false` (document and plan
 review) the view has no file panel: a header window across the top of the tab (`review/header.lua`) shows the label and the description, and `f`, `F`, `r`
 and `<CR>` are not mapped. `document` is #22's. With `exclusive`
 (the agent's review while it waits; `session:set_exclusive(false)` lifts it) no other view of the same annotation
 store (the same scope: refs and flags) opens, and it does not open next to one (`ui.open` fails naming the tab;
-`ui.conflict(source, exclusive, alongside?)` asks first and gives the view in the way, so `request_review` fails,
+`ui.conflict(source, exclusive, alongside?)` asks first and gives the view in the way, so a waited review fails,
 telling the user, before it closes or supersedes the earlier review (`alongside`) or leaves Terminal mode). A view
 that could not close when a newer review of its agent opened is superseded (`view:supersede()`) and stands in no
 one's way. `guard_ms` (a `ui.open` option) swallows every key typed while the view's tab is current (a `vim.on_key`
 handler that returns `""`, with one notice), mapped or not, that long after opening, and goes with the view (the
 agent's review taking the focus from typing: `review.key_guard_ms`).
+
+**Waiting review** (`lua/duet/review/waiting.lua`): the state machine of a review an agent waits on, for any tool or
+hook (`request_review` now; document review #22 and plan review #24 next). The owner parses its arguments and resolves
+what to review; the module keeps which agent sessions wait (by session id, one at a time across owners) and the
+reviews they no longer wait for. `busy(session_id)` (the owner refuses a second request), `hold(req)` (waiting from
+now on; a cancel or the broker's timeout frees the session), `reject(req, err)` (before the review opens) and
+`open(req, { name, source, answers, open })`: `open(hooks)` makes the review session from the owner's options plus
+`hooks` (`exclusive`, `guard_ms`, `on_submit`, `on_discard`, `on_close`), and `answers` are `approved`, `closed`,
+`no_store(err)` and optional `annotated(text)` (default the text); a request no longer pending opens nothing. It
+answers `req` once; once the agent stops waiting (cancel, timeout, or an `O` that handed annotations over) the review
+is no longer exclusive and `q` sends a prompt to the session that asked; that session's next review closes it, or
+supersedes one that cannot close. Tests read the state with `state()` (`{ pending, prompting }`, session ids; a
+review in `prompting` is still open).
 
 **Annotation format** (revdiff-compatible, `review/format.lua`):
 
