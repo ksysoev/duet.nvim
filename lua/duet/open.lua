@@ -130,7 +130,10 @@ local function open_in_window(abs, jump, from)
   local plan = require("duet.open.plan")
   local before = vim.api.nvim_get_current_win()
   local snap = facts.snapshot(from)
-  local hidden, float_config, duet_float
+  -- Shows the floating terminal again after it was hidden (see Session:hide_restorable).
+  local restore
+  -- The floating terminal is shown in another window of the tab too, which stays.
+  local shown_elsewhere = false
   -- When the floating terminal was current: the previous window before it was hidden.
   local entered_from
   ---A snapshot as util.code_window() (get_context) saw the tab while the floating terminal
@@ -148,32 +151,29 @@ local function open_in_window(abs, jump, from)
     ---@cast from -? -- the snapshot has a terminal window only for `from`
     -- Shown in a split too: Session:show() would not bring the float back after a failure,
     -- and the split the file may open in goes on the other side of the terminal's split.
-    if from:window() ~= snap.from_win then
-      float_config = vim.api.nvim_win_get_config(snap.from_win)
-      duet_float = require("duet.terminal").layout_of(snap.from_win) == "float"
-    end
+    shown_elsewhere = from:window() ~= snap.from_win
     -- Closing the float, when it is current, enters a window: its previous one, else the
     -- tab's first. The user did not choose it, so it does not become the last code window,
     -- and the plan is made as util.code_window() (get_context) saw the tab before.
     local util = require("duet.util")
     local history = before == snap.from_win and util.save_code_windows()
     -- The float, which may not be the session's first window: it is shown in a split too.
-    local ok, err = from:hide(snap.from_win)
+    local err
+    restore, err = from:hide_restorable(snap.from_win)
     if history then
       util.restore_code_windows(history)
       entered_from = { previous = snap.previous }
     end
-    if not ok then
+    if not restore then
       -- Closing the float may have entered another window before it failed.
       if vim.api.nvim_win_is_valid(before) then
         pcall(vim.api.nvim_set_current_win, before)
       end
       return nil, err, true
     end
-    hidden = from
     -- Without `from` unless it is still shown: its window is gone, and the split is made
     -- from the current one.
-    snap = snapshot(float_config and from or nil)
+    snap = snapshot(shown_elsewhere and from or nil)
   end
   local tx = require("duet.open.txn").begin(abs)
   local target = facts.target(abs)
@@ -198,7 +198,8 @@ local function open_in_window(abs, jump, from)
   if fallback then
     -- Planned now, from the windows as the failed attempts left them (their autocommands
     -- may have closed a start screen, or the window to split).
-    local candidate = plan.fallback(tx.rolled_back and snapshot((not hidden or float_config) and from or nil) or snap)
+    local candidate =
+      plan.fallback(tx.rolled_back and snapshot((not restore or shown_elsewhere) and from or nil) or snap)
     local win, undo
     win, _, err, undo = attempt(candidate, abs, jump)
     if win then
@@ -206,25 +207,11 @@ local function open_in_window(abs, jump, from)
     end
     tx:rollback(undo)
   end
-  if hidden then
+  if restore then
     -- Entering the window runs autocommands, which may fail too: open() still returns
     -- its error rather than raising one. The window the request came from, unless it was
     -- the floating terminal, now closed.
-    local win
-    if float_config and hidden:is_visible() then
-      -- The float as it was: duet's own layout only for one duet opened.
-      local ok, float = pcall(vim.api.nvim_open_win, hidden.buf, false, float_config)
-      if ok then
-        if duet_float then
-          require("duet.terminal.layout").adopt(float)
-        end
-        win = float
-      else
-        require("duet.log").warn("open: cannot show the floating terminal again: %s", float)
-      end
-    else
-      win = hidden:show()
-    end
+    local win = restore()
     if vim.api.nvim_win_is_valid(before) then
       pcall(vim.api.nvim_set_current_win, before)
     elseif win then

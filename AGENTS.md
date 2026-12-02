@@ -234,7 +234,7 @@ screen (the pty height read once; the screen's rows when the height is known, ne
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
 adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
 the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
-ready state and logs the last `reason` (debug) on a timeout; `poll(ms, check, cb, opts?)` checks every 50 ms, from
+ready state, and on a timeout the last `reason` (also logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
 `pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
 turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
@@ -246,8 +246,11 @@ redrawn (`terminal/repaint.lua`); the delivery's ready step waits for it, at mos
 **Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
 lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_ready`) and gives `"starting"`,
 `"running"`, `"exited"` (not seen since), `"exited_seen"` or `"released"`, with the exit code and how it got there;
-`session:is_running()` is `starting` or `running`. Other code asks these (the job id is still read as a channel
-handle). `lifecycle.decide(request, state, visible)` (pure) says what `open`, `toggle`, `ensure` and `send` do in each
+`session:is_running()` is `starting` or `running`. Other code asks these, and writes to the agent with
+`session:write(data)` (fails with `ended()`'s wording once the agent no longer runs), never `nvim_chan_send` on
+`session.job`. `session:hide_restorable(win)` hides a window and gives a function that shows it again (a float the
+session is also shown beside comes back with its own config, else through `show()`), so no module outside
+`duet.terminal` reads or sets a terminal window's config or calls the layout module. `lifecycle.decide(request, state, visible)` (pure) says what `open`, `toggle`, `ensure` and `send` do in each
 state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the old session in the same step that
 registers the new one, so a lookup by agent and project never finds both. Every wipe of a terminal polls libuv
 twice first (fast events only, no wait), so the writes the agent takes in complete: wiped with a write pending, the

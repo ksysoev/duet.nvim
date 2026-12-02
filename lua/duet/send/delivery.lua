@@ -125,24 +125,6 @@ function Delivery:go(step, ...)
   self[step](self, ...)
 end
 
----@param data string
----@return boolean|nil ok
----@return string|nil err
-function Delivery:write(data)
-  local session = self.session
-  if not session:is_running() then
-    -- Stopped by duet (stop, restart) while it ran, though its job may still be ending.
-    local _, detail = session:state()
-    local how = detail.stopped and "was stopped" or "exited"
-    return nil, ("send: %s %s"):format(session.agent.name, how)
-  end
-  local ok, err = pcall(vim.api.nvim_chan_send, session.job, data)
-  if not ok then
-    return nil, ("send: cannot write to %s: %s"):format(session.agent.name, err)
-  end
-  return true
-end
-
 ---Show the session if it is hidden, without moving the cursor, so the user sees what
 ---the agent is asking.
 function Delivery:reveal()
@@ -229,7 +211,7 @@ function Delivery:ready()
   end
   self:reveal()
   local timeout_ms = require("duet.config").get().send.ready_timeout_ms
-  session:when_ready(timeout_ms, function(ready_err, timed_out, ready_state)
+  session:when_ready(timeout_ms, function(ready_err, timed_out, ready_state, reason)
     local blind = ready_err
       and timed_out
       and require("duet.config").get().send.on_ready_timeout == "send"
@@ -239,7 +221,7 @@ function Delivery:ready()
         "session %s: never ready for input after %d ms (%s): sending anyway (send.on_ready_timeout)",
         session.id,
         timeout_ms,
-        session.last_reason or "no reason given"
+        reason or "no reason given"
       )
       if not warned[session] then
         warned[session] = true
@@ -301,7 +283,7 @@ function Delivery:paste(ready_state)
     end
     return
   end
-  local ok, err = self:write(data)
+  local ok, err = self.session:write(data)
   if not ok then
     self:finish(err)
     return
@@ -373,7 +355,7 @@ function Delivery:enter(timed_out)
     require("duet.log").debug("session %s: the paste did not show in the input", session.id)
   end
   self.box_at_enter = self:box_of(self.last)
-  local ok, err = self:write(require("duet.send").SUBMIT)
+  local ok, err = self.session:write(require("duet.send").SUBMIT)
   if not ok then
     self:finish(err)
     return

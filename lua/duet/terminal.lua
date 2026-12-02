@@ -32,7 +32,6 @@ local windows = require("duet.terminal.windows")
 ---  duet.terminal.exec_guard): its pending state and the hidden start float
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
----@field last_reason string|nil why the adapter said the agent was not ready on the last read, for the log
 ---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
 ---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
 ---  has not landed yet (see start_insert())
@@ -589,7 +588,7 @@ end
 ---height read once, see duet.terminal.screen) and one adapter call (`read_screen`, see
 ---duet.agents.read_screen). An adapter without it can't tell anything from the screen: the
 ---agent is ready whenever it runs, and the screen is not read. Records whether the agent has
----been ready, and why it is not, for the log (see Session:when_ready).
+---been ready.
 ---@return duet.ScreenState|nil state
 ---@return string|nil err the agent is gone, or the adapter's read_screen failed
 function Session:read()
@@ -600,7 +599,6 @@ function Session:read()
   local agent = self.agent
   if not agent.read_screen then
     self.seen_ready = true
-    self.last_reason = nil
     return { ready = true }
   end
   local snapshot = require("duet.terminal.screen").snapshot(self)
@@ -612,7 +610,6 @@ function Session:read()
   if state.ready then
     self.seen_ready = true
   end
-  self.last_reason = not state.ready and state.reason or nil
   return state
 end
 
@@ -695,17 +692,21 @@ end
 ---Call `cb` once the agent's TUI accepts input (see Session:read), with the read that found
 ---it ready, so the caller need not read the screen again. Polls without blocking (`opts` as
 ---for Session:poll); `cb` gets an error after `timeout_ms` (with `timed_out` set), or if
----the job exits or is stopped first. On a timeout, the log gets (at debug level) why the
----adapter last said it was not ready, and the size of the screen it read.
+---the job exits or is stopped first. On a timeout, `cb` also gets why the adapter last said
+---the agent was not ready (`reason`, nil when it gave none), and the log gets it (at debug
+---level) with the size of the screen it read.
 ---@param timeout_ms integer
----@param cb fun(err?: string, timed_out?: boolean, state?: duet.ScreenState)
+---@param cb fun(err?: string, timed_out?: boolean, state?: duet.ScreenState, reason?: string)
 ---@param opts? duet.PollOpts
 ---@return duet.Poll poll cancelling it means `cb` is never called
 function Session:when_ready(timeout_ms, cb, opts)
-  local last
+  local last, reason
   return self:poll(timeout_ms, function()
     local state, err = self:read()
     last = state
+    if state then
+      reason = not state.ready and state.reason or nil
+    end
     return state and state.ready, err
   end, function(err, timed_out)
     if timed_out then
@@ -714,7 +715,7 @@ function Session:when_ready(timeout_ms, cb, opts)
         "session %s: not ready for input after %d ms: %s (screen: %d rows, %d lines)",
         self.id,
         timeout_ms,
-        self.last_reason or "no reason given",
+        reason or "no reason given",
         screen.rows,
         screen.lines
       )
@@ -723,8 +724,24 @@ function Session:when_ready(timeout_ms, cb, opts)
         timeout_ms
       )
     end
-    cb(err, timed_out, not err and last or nil)
+    cb(err, timed_out, not err and last or nil, timed_out and reason or nil)
   end, opts)
+end
+
+---Write `data` to the agent's terminal job, as typed input.
+---@param data string
+---@return boolean|nil ok
+---@return string|nil err the agent no longer runs (see Session:ended), or the write failed
+function Session:write(data)
+  local ended = self:ended()
+  if ended then
+    return nil, ended
+  end
+  local ok, err = pcall(vim.api.nvim_chan_send, self.job, data)
+  if not ok then
+    return nil, require("duet.util").error_line(("terminal: cannot write to %s"):format(self.agent.name), err)
+  end
+  return true
 end
 
 ---Show the session in the current tab, hiding any other duet session there. Focus does not move.
@@ -788,6 +805,41 @@ function Session:hide(win)
     return nil, require("duet.util").error_line(("terminal: cannot hide %s"):format(self.agent.name), err)
   end
   return true
+end
+
+---Hide one of the session's windows, as Session:hide does, and give back a function that
+---shows it again: a float that is not the session's only window in the tab is opened again
+---as it was (with duet's float layout only when duet gave it one), since Session:show() would
+---find the other window; any other window, or that float once the session is no longer shown
+---in the tab, comes back through Session:show(). The restore does not move the focus.
+---@param win integer the window to hide
+---@return (fun(): integer|nil, string|nil)|nil restore gives the window shown again, or nil and why
+---@return string|nil err as for Session:hide
+function Session:hide_restorable(win)
+  local float_config, duet_float
+  if vim.api.nvim_win_is_valid(win) and require("duet.util").is_float(win) and self:window() ~= win then
+    float_config = vim.api.nvim_win_get_config(win)
+    duet_float = layout.of(win) == "float"
+  end
+  local ok, err = self:hide(win)
+  if not ok then
+    return nil, err
+  end
+  return function()
+    if not (float_config and self:is_visible()) then
+      return self:show()
+    end
+    local opened, float = pcall(vim.api.nvim_open_win, self.buf, false, float_config)
+    if not opened then
+      local msg = require("duet.util").error_line("terminal: cannot show the floating terminal again", float)
+      require("duet.log").warn("%s", msg)
+      return nil, msg
+    end
+    if duet_float then
+      layout.adopt(float)
+    end
+    return float
+  end
 end
 
 ---Show the session if it is hidden in the current tab, hide it otherwise.
