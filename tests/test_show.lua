@@ -1019,6 +1019,105 @@ T["closed without q 2"]["a content document closed with :q stays listed and reop
   eq(got, { same = true, lines = { "text" } })
 end
 
+-- Issue #291 -------------------------------------------------------------------
+
+-- The agent's terminal in a split on the right, focused; `_G.code` shows what the command
+-- given makes of it (a start screen, an explorer, …).
+local MAIN_AREA = [[
+  local setup = ...
+  vim.api.nvim_set_current_win(_G.code)
+  vim.cmd.enew()
+  vim.cmd(setup)
+  _G.main = vim.api.nvim_get_current_buf()
+  h.fake_agent({ script = "cat" })
+  require("duet").setup({ agent = "fake" })
+  _G.s = assert(require("duet.terminal").open())
+  _G.term = _G.s:window()
+  _G.width = vim.api.nvim_win_get_width(_G.term)
+  -- The windows of the tab, left to right: "doc", "term", "main" (`_G.code`, a code
+  -- window) or the filetype.
+  _G.row = function()
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      local buf = vim.api.nvim_win_get_buf(win)
+      out[#out + 1] = _G.S.is_document_window(win) and "doc"
+        or win == _G.term and "term"
+        or (win == _G.code and require("duet.util").is_code_window(win)) and "main"
+        or vim.bo[buf].filetype
+    end
+    return out
+  end
+]]
+
+T["main area"] = MiniTest.new_set()
+
+T["main area"]["a start screen's window takes the document; q puts the start screen back"] = function()
+  child.lua(MAIN_AREA, { "setlocal buftype=nofile | call setline(1, 'Welcome') | setfiletype alpha" })
+  local got = child.lua([[
+    local buf = assert(_G.show({ title = "Doc", content = "x" }))
+    return {
+      row = _G.row(),
+      in_screen = vim.api.nvim_win_get_buf(_G.code) == buf,
+      width = vim.api.nvim_win_get_width(_G.term) == _G.width,
+      focus = vim.api.nvim_get_current_win() == _G.term,
+    }
+  ]])
+  eq(got, { row = { "doc", "term" }, in_screen = true, width = true, focus = true })
+  child.lua([[vim.api.nvim_set_current_win(_G.code)]])
+  child.type_keys("q")
+  eq(
+    child.lua_get("{ _G.row(), vim.api.nvim_win_get_buf(_G.code) == _G.main, _G.S.is_document_window(_G.code) }"),
+    { { "alpha", "term" }, true, false }
+  )
+end
+
+T["main area"]["a start screen wiped when left gives an empty buffer on q"] = function()
+  child.lua(MAIN_AREA, { "setlocal buftype=nofile bufhidden=wipe | setfiletype snacks_dashboard" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(child.lua_get("{ _G.row(), vim.api.nvim_buf_is_valid(_G.main) }"), { { "doc", "term" }, false })
+  child.lua([[assert(_G.S.close())]])
+  eq(
+    child.lua_get([[{ _G.row(), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(_G.code)) }]]),
+    { { "main", "term" }, "" }
+  )
+end
+
+T["main area"]["a start screen not in links.replace_filetypes is kept: the document splits from it"] = function()
+  child.lua(MAIN_AREA, { "setlocal buftype=nofile | setfiletype alpha" })
+  child.lua([[
+    require("duet").setup({ agent = "fake", links = { replace_filetypes = {} } })
+    assert(_G.show({ title = "Doc", content = "x" }))
+  ]])
+  eq(child.lua_get("_G.row()"), { "alpha", "doc", "term" })
+end
+
+T["main area"]["a modified start screen is kept"] = function()
+  child.lua(MAIN_AREA, { "call setline(1, 'typed') | setfiletype alpha" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(child.lua_get("_G.row()"), { "main", "doc", "term" })
+end
+
+T["main area"]["with an explorer and the terminal, the document splits from the explorer"] = function()
+  child.lua(MAIN_AREA, { "setlocal buftype=nofile winfixwidth | setfiletype neo-tree" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(child.lua_get("{ _G.row(), vim.api.nvim_get_current_win() == _G.term }"), { { "neo-tree", "doc", "term" }, true })
+end
+
+T["main area"]["with the terminal alone, the document goes on the side away from it"] = function()
+  child.lua(MAIN_AREA, { "setfiletype text" })
+  child.lua([[
+    vim.api.nvim_win_close(_G.code, true)
+    assert(_G.show({ title = "Doc", content = "x" }))
+  ]])
+  eq(child.lua_get("_G.row()"), { "doc", "term" })
+end
+
+T["main area"]["with a code window, the document splits from it as before"] = function()
+  child.lua(MAIN_AREA, { "edit a.lua" })
+  child.lua([[assert(_G.show({ title = "Doc", content = "x" }))]])
+  eq(child.lua_get("{ _G.row(), vim.api.nvim_get_current_win() == _G.term }"), { { "main", "doc", "term" }, true })
+end
+
 -- The tool ---------------------------------------------------------------------
 
 T["tool"] = MiniTest.new_set()

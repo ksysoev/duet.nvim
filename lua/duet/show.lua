@@ -50,6 +50,11 @@ local history = {}
 ---@type table<integer, { readonly: boolean }>
 local loaded_readonly = {}
 
+-- The document windows that took a start screen's place, with the start screen's buffer:
+-- closing one puts that buffer (or an empty one) back rather than closing the main area.
+---@type table<integer, integer>
+local replaced = {}
+
 -- The document floats show opened, laid out again when the editor is resized.
 ---@type table<integer, true>
 local floats = {}
@@ -426,21 +431,47 @@ local function hide_floating_terminals()
   return had_focus
 end
 
----A window to split for the "split" layout: the code window, else the tab's first window
----that does not float.
+---A window to split for the "split" layout, and the side the document goes on: the code
+---window; else, of the windows that do not float and are not a terminal or a review's diff
+---window, the current one, the previous one, else the widest (e.g. a file explorer), so the
+---document goes next to the main area and not next to the agent; else the terminal, with the
+---document on the side away from it.
+---@param snap duet.open.Snapshot the current tab (duet.open.facts)
 ---@return integer win
-local function split_from()
+---@return "left"|"right"|"above" side
+local function split_from(snap)
   local util = require("duet.util")
-  local win = util.code_window()
-  if not util.is_float(win) then
-    return win
+  local win, found = util.code_window()
+  if found and not util.is_float(win) then
+    return win, "right"
   end
-  for _, id in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if not util.is_float(id) then
-      return id
+  local by_win = {}
+  for _, facts in ipairs(snap.wins) do
+    by_win[facts.win] = facts
+  end
+  local function usable(facts)
+    return facts ~= nil and not facts.float and not facts.terminal and not facts.review
+  end
+  for _, id in ipairs({ snap.current, snap.previous }) do
+    if usable(by_win[id]) then
+      return id, "right"
     end
   end
-  return win
+  local best
+  for _, facts in ipairs(snap.wins) do
+    if usable(facts) and (not best or facts.width > best.width) then
+      best = facts
+    end
+  end
+  if best then
+    return best.win, "right"
+  end
+  for _, facts in ipairs(snap.wins) do
+    if not facts.float then
+      return facts.win, require("duet.open.plan").split_side(facts.layout)
+    end
+  end
+  return win, "right"
 end
 
 ---Open a new tab showing `buf`, without leaving the empty buffer `:tabnew` makes. When
@@ -473,6 +504,32 @@ local function open_tab(buf)
   end
   doc_tab = vim.api.nvim_get_current_tabpage()
   return win
+end
+
+---Show `buf` for the "split" layout, in the main editing area: in a start screen's window
+---(duet.open.plan's start_screen()), which closing the document gives back, else in a split
+---(see split_from()). Raises when it cannot.
+---@param buf integer
+---@return integer win
+local function open_split(buf)
+  local snap = require("duet.open.facts").snapshot()
+  local screen = require("duet.open.plan").start_screen(snap)
+  if not screen then
+    local from, side = split_from(snap)
+    return vim.api.nvim_open_win(buf, false, { split = side, win = from })
+  end
+  local old = vim.api.nvim_win_get_buf(screen)
+  vim.api.nvim_win_set_buf(screen, buf)
+  if not vim.api.nvim_win_is_valid(screen) then
+    error("the start screen's window closed", 0)
+  end
+  for id in pairs(replaced) do
+    if not vim.api.nvim_win_is_valid(id) then
+      replaced[id] = nil
+    end
+  end
+  replaced[screen] = old
+  return screen
 end
 
 ---Show `buf` in the document window: the current tab's, else one the layout opens.
@@ -535,7 +592,7 @@ local function place(buf, title)
   elseif cfg.layout == "tab" then
     ok, result = pcall(open_tab, buf)
   else
-    ok, result = pcall(vim.api.nvim_open_win, buf, false, { split = "right", win = split_from() })
+    ok, result = pcall(open_split, buf)
   end
   if not ok then
     return nil, util.error_line(("show: cannot open a window for %s"):format(title), result)
@@ -703,10 +760,23 @@ function M.close(win)
   local buf = vim.api.nvim_win_get_buf(win)
   -- Another tab's document window may show the same file: it stays read-only there.
   local elsewhere = in_doc_window(buf)
-  local ok, err = pcall(vim.api.nvim_win_close, win, false)
-  -- The last window (E444), or the last one but floats (E5601): it shows an empty buffer.
-  if not ok and (tostring(err):find("E444", 1, true) or tostring(err):find("E5601", 1, true)) then
-    ok, err = pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+  local screen = was_doc and replaced[win] or nil
+  local ok, err
+  if screen then
+    -- It took a start screen's place: the window stays, with the start screen again, or
+    -- an empty buffer once that is gone (e.g. 'bufhidden' "wipe").
+    if vim.api.nvim_buf_is_valid(screen) and vim.api.nvim_buf_is_loaded(screen) then
+      ok, err = pcall(vim.api.nvim_win_set_buf, win, screen)
+    end
+    if not ok then
+      ok, err = pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+    end
+  else
+    ok, err = pcall(vim.api.nvim_win_close, win, false)
+    -- The last window (E444), or the last one but floats (E5601): it shows an empty buffer.
+    if not ok and (tostring(err):find("E444", 1, true) or tostring(err):find("E5601", 1, true)) then
+      ok, err = pcall(vim.api.nvim_win_call, win, vim.cmd.enew)
+    end
   end
   if not ok then
     -- Still the document window.
@@ -715,6 +785,7 @@ function M.close(win)
     end
     return nil, require("duet.util").error_line("show: cannot close the document", err)
   end
+  replaced[win] = nil
   if not elsewhere then
     let_go(buf)
   end

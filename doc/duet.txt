@@ -344,7 +344,9 @@ links ~
         `"ministarter", "startify" }`)
         Filetypes of start screens that a file link opens in place of, when
         no window shows a file, instead of opening a split. See
-        |duet-links|. An empty list turns this off.
+        |duet-links|. A document the agent shows takes a start screen's
+        window too (|duet-config-show-layout|). An empty list turns this
+        off.
 
                                                            *duet-config-watch*
 watch ~
@@ -442,9 +444,15 @@ show ~
     layout ~
         `"split"|"float"|"tab"` (default: `"split"`)
         Where a tab's document window opens, the first time one is shown
-        there: `"split"`, a vertical split right of the code window (a
-        floating agent terminal is hidden first, and the focus goes to the
-        document if the terminal had it); `"float"`, a floating window
+        there: `"split"`, in the main editing area, where links and
+        `open_file` open files: a start screen's window takes the document
+        (the rule of |duet-config-links-replace_filetypes|), else a vertical
+        split right of the code window, else right of a window that is not
+        a terminal, float or review (e.g. a file explorer), never right of
+        the agent's terminal (with only the terminal, the document goes on
+        the side away from it). A floating agent terminal is hidden first,
+        and the focus goes to the document if the terminal had it.
+        `"float"`, a floating window
         with the title, which takes the focus and is laid out again when
         the editor is resized; `"tab"`, a new tab, which takes the focus (the
         next documents go in that tab while its document window lives).
@@ -795,7 +803,9 @@ require("duet").show({opts})                                    *duet.show()*
     there. The document window is not a code window: links, `open_file`
     and the context (|duet.context.editor()|) leave it alone. `q` in Normal mode closes it (in a file duet loaded, only in the
     document window; elsewhere `q` records a macro as usual). In the last
-    window of the editor, an empty buffer takes its place instead; when
+    window of the editor, an empty buffer takes its place instead. A
+    document that took a start screen's window gives the window back: the
+    start screen again, or an empty buffer once that is gone. When
     the window cannot be closed (e.g. a changed file with 'nohidden'), `q`
     says why. If the focus cannot move to the document (e.g. from the
     command-line window), it is still shown. Returns
@@ -1138,8 +1148,11 @@ The tools ~
                file, shown read-only; relative to the session's project
                root), `filetype`, `reuse` and `focus`. The same title
                replaces the document. The focus stays where it was, as
-               for `open_file`, unless `focus` is true, the document
-               floats or opens a tab (|duet-config-show-layout|), or a
+               for `open_file`. The document goes in the main editing
+               area (a start screen's window, else a split next to the
+               code, never right of the agent's terminal: see
+               |duet-config-show-layout|). The focus moves only when
+               `focus` is true, the document floats or opens a tab, or a
                floating agent terminal that had the focus is hidden for
                it. Returns "shown"
                at once; errors: bad arguments, "no such file", a
