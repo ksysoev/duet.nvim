@@ -69,8 +69,6 @@ local function facts_of(snap, win)
   return nil
 end
 
----Whether the terminal of the request floats in the tab: it is hidden first, so the file
----is not opened under it.
 ---The side of a terminal's window that a split made from it goes on: away from where the
 ---terminal is laid out (left of a terminal on the right, …), "left" for another layout.
 ---@param layout? string terminal.layout_of()
@@ -79,6 +77,8 @@ function M.split_side(layout)
   return SPLIT_FROM[layout] or "left"
 end
 
+---Whether the terminal of the request floats in the tab: it is hidden first, so the file
+---is not opened under it.
 ---@param snap duet.open.Snapshot
 ---@return boolean
 function M.hides(snap)

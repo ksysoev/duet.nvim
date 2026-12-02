@@ -447,9 +447,9 @@ show ~
         there: `"split"`, in the main editing area, where links and
         `open_file` open files: a start screen's window takes the document
         (the rule of |duet-config-links-replace_filetypes|), else a vertical
-        split right of the code window, else right of a window that is not
-        a terminal, float or review (e.g. a file explorer), never right of
-        the agent's terminal (with only the terminal, the document goes on
+        split right of the code window, else right of the widest window
+        that is not a terminal, float, review, list or help (e.g. a file
+        explorer), never right of the agent's terminal (with only the terminal, the document goes on
         the side away from it). A floating agent terminal is hidden first,
         and the focus goes to the document if the terminal had it.
         `"float"`, a floating window

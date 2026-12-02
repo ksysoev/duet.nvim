@@ -431,35 +431,34 @@ local function hide_floating_terminals()
   return had_focus
 end
 
+-- Buffer types of windows a document never splits from: across the bottom (a list) or
+-- not the user's code (help).
+local NOT_SPLIT_FROM = { quickfix = true, help = true, prompt = true }
+
 ---A window to split for the "split" layout, and the side the document goes on: the code
----window; else, of the windows that do not float and are not a terminal or a review's diff
----window, the current one, the previous one, else the widest (e.g. a file explorer), so the
----document goes next to the main area and not next to the agent; else the terminal, with the
----document on the side away from it.
+---window that is not a review's diff window; else the widest window that does not float
+---and is not a terminal, a review's diff window, a list or help (e.g. a file explorer), so
+---the document goes next to the main area and not next to the agent; else the terminal,
+---with the document on the side away from it.
 ---@param snap duet.open.Snapshot the current tab (duet.open.facts)
 ---@return integer win
 ---@return "left"|"right"|"above" side
 local function split_from(snap)
   local util = require("duet.util")
-  local win, found = util.code_window()
+  local review = package.loaded["duet.review.ui"]
+  local win, found = util.code_window(function(id)
+    return review == nil or not review.is_review_window(id)
+  end)
   if found and not util.is_float(win) then
     return win, "right"
   end
-  local by_win = {}
-  for _, facts in ipairs(snap.wins) do
-    by_win[facts.win] = facts
-  end
-  local function usable(facts)
-    return facts ~= nil and not facts.float and not facts.terminal and not facts.review
-  end
-  for _, id in ipairs({ snap.current, snap.previous }) do
-    if usable(by_win[id]) then
-      return id, "right"
-    end
-  end
   local best
   for _, facts in ipairs(snap.wins) do
-    if usable(facts) and (not best or facts.width > best.width) then
+    local usable = not facts.float
+      and not facts.terminal
+      and not facts.review
+      and not NOT_SPLIT_FROM[vim.bo[vim.api.nvim_win_get_buf(facts.win)].buftype]
+    if usable and (not best or facts.width > best.width) then
       best = facts
     end
   end
@@ -506,6 +505,28 @@ local function open_tab(buf)
   return win
 end
 
+-- The window options a start screen may set for its look, given their global values when a
+-- document takes its window.
+local START_SCREEN_OPTIONS = {
+  "number",
+  "relativenumber",
+  "list",
+  "signcolumn",
+  "foldcolumn",
+  "statuscolumn",
+  "cursorline",
+  "cursorcolumn",
+  "colorcolumn",
+  "winhighlight",
+  "winbar",
+  "spell",
+  "foldenable",
+  "conceallevel",
+  "fillchars",
+  "sidescrolloff",
+  "scrolloff",
+}
+
 ---Show `buf` for the "split" layout, in the main editing area: in a start screen's window
 ---(duet.open.plan's start_screen()), which closing the document gives back, else in a split
 ---(see split_from()). Raises when it cannot.
@@ -522,6 +543,12 @@ local function open_split(buf)
   vim.api.nvim_win_set_buf(screen, buf)
   if not vim.api.nvim_win_is_valid(screen) then
     error("the start screen's window closed", 0)
+  end
+  -- A start screen sets the look of its window (no numbers, its own highlights, …): the
+  -- document gets the editor's.
+  for _, name in ipairs(START_SCREEN_OPTIONS) do
+    local value = vim.api.nvim_get_option_value(name, { scope = "global" })
+    pcall(vim.api.nvim_set_option_value, name, value, { win = screen, scope = "local" })
   end
   for id in pairs(replaced) do
     if not vim.api.nvim_win_is_valid(id) then
