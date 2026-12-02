@@ -9,7 +9,7 @@
 # Environment (see tests/runner.lua):
 #   DUET_TEST_SHARD=<k>/<n>  run only shard k of n, the files split by time (tests/times.lua)
 #   DUET_TEST_TIMES=1        after the run, print each file's time and case count
-#   DUET_TEST_TIMES=<path>   print them and write them to <path> (tests/times.lua refreshes it)
+#   DUET_TEST_TIMES=<x>.lua  print them and write them to <x>.lua (tests/times.lua refreshes it)
 #
 # The runner gets its own XDG dirs, so in-process tests leave the real stdpath()s alone
 # (child Neovims are isolated by tests/helpers.lua).

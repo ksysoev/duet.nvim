@@ -200,6 +200,47 @@ T["times_text()"]["merges the run into the old times, sorted, and reads back"] =
   eq(assert(loadstring(text))(), { ["tests/test_a.lua"] = 1.23, ["tests/test_b.lua"] = 0.01, ["tests/test_c.lua"] = 3 })
 end
 
+T["parse_times()"] = MiniTest.new_set()
+
+local parse_times_cases = {
+  { name = "unset", value = nil, want = nil },
+  { name = "empty", value = "", want = nil },
+  { name = "zero", value = "0", want = nil },
+  { name = "one prints", value = "1", want = {} },
+  { name = "a .lua path writes too", value = "tests/times.lua", want = { path = "tests/times.lua" } },
+  { name = "another value", value = "yes", err = "DUET_TEST_TIMES must be 1, 0 or a path ending in .lua, not 'yes'" },
+  { name = "a path not ending in .lua", value = "times.txt", err = true },
+}
+
+for _, case in ipairs(parse_times_cases) do
+  T["parse_times()"][case.name] = function()
+    local times, err = runner.parse_times(case.value)
+    eq(times, case.want)
+    if case.err == true then
+      eq(type(err), "string")
+    else
+      eq(err, case.err)
+    end
+  end
+end
+
+T["write_times()"] = MiniTest.new_set()
+
+T["write_times()"]["writes over the old entries"] = function()
+  local path = vim.fs.joinpath(vim.fn.tempname(), "times.lua")
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  vim.fn.writefile({ "return { ['tests/test_a.lua'] = 5, ['tests/test_b.lua'] = 2 }" }, path)
+  eq({ runner.write_times(path, { ["tests/test_a.lua"] = { seconds = 1 } }) }, { true })
+  eq(runner.read_times(path), { ["tests/test_a.lua"] = 1, ["tests/test_b.lua"] = 2 })
+  vim.fn.delete(vim.fs.dirname(path), "rf")
+end
+
+T["write_times()"]["reports a path it cannot write"] = function()
+  local ok, err = runner.write_times("/nonexistent/dir/times.lua", { ["tests/test_a.lua"] = { seconds = 1 } })
+  eq(ok, nil)
+  eq(vim.startswith(assert(err, "no error"), "could not write /nonexistent/dir/times.lua: "), true)
+end
+
 T["read_times()"] = MiniTest.new_set()
 
 T["read_times()"]["a missing file is no times"] = function()

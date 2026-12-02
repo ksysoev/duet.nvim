@@ -6,9 +6,9 @@
 --   DUET_TEST_FILES  files to run instead of the whole suite, one per line
 --   DUET_TEST_SHARD  "<k>/<n>": run only shard k of n (files split by their time in
 --                    tests/times.lua, see assign())
---   DUET_TEST_TIMES  "1": after the run, print each file's time and case count; a path
---                    (e.g. tests/times.lua): print it and also write the times there, over
---                    the entries of the files that ran
+--   DUET_TEST_TIMES  "1": after the run, print each file's time and case count; a path that
+--                    ends in .lua (e.g. tests/times.lua): print them and also write them there,
+--                    over the entries of the files that ran; "" or "0": off
 local MiniTest = require("mini.test")
 
 local M = {}
@@ -259,6 +259,41 @@ function M.times_text(old, times)
   return table.concat(lines, "\n") .. "\n"
 end
 
+---Parse DUET_TEST_TIMES.
+---@param value? string
+---@return { path?: string }? times nil when off; `path` when the times are written there too
+---@return string? err
+function M.parse_times(value)
+  if value == nil or value == "" or value == "0" then
+    return nil
+  end
+  if value == "1" then
+    return {}
+  end
+  if value:match("%.lua$") then
+    return { path = value }
+  end
+  return nil, ("DUET_TEST_TIMES must be 1, 0 or a path ending in .lua, not '%s'"):format(value)
+end
+
+---Write the times of a run into the times file at `path`, over its entries for those files.
+---@param path string
+---@param times table<string, { seconds: number }>
+---@return boolean? ok
+---@return string? err
+function M.write_times(path, times)
+  local ok, err = pcall(function()
+    local text = M.times_text(M.read_times(path), times)
+    if vim.fn.writefile(vim.split(text, "\n", { trimempty = true }), path) ~= 0 then
+      error("writefile failed", 0)
+    end
+  end)
+  if not ok then
+    return nil, ("could not write %s: %s"):format(path, tostring(err))
+  end
+  return true
+end
+
 local function write(text)
   io.write(text)
   io.flush()
@@ -292,21 +327,32 @@ function M.main()
       end
     end
 
-    local times = vim.env.DUET_TEST_TIMES
+    local times
+    times, why = M.parse_times(vim.env.DUET_TEST_TIMES)
+    if why then
+      error(why, 0)
+    end
     local reporter
-    if times ~= nil and times ~= "" and times ~= "0" then
+    if times then
       local stdout = MiniTest.gen_reporter.stdout({ quit_on_finish = false })
       reporter = M.timed(stdout, function(by_file)
-        write("\nTime per file (seconds, cases, file):\n" .. table.concat(M.format_times(by_file), "\n") .. "\n")
-        if times ~= "1" then
-          local text = M.times_text(M.read_times(times), by_file)
-          if vim.fn.writefile(vim.split(text, "\n", { trimempty = true }), times) ~= 0 then
-            write("tests/run.sh: could not write " .. times .. "\n")
-          end
-        end
         local failed = vim.iter(MiniTest.current.all_cases or {}):any(function(case)
           return case.exec ~= nil and #case.exec.fails > 0
         end)
+        -- The report must not keep the run from quitting: a failure here fails the run.
+        local reported, report_err = pcall(function()
+          write("\nTime per file (seconds, cases, file):\n" .. table.concat(M.format_times(by_file), "\n") .. "\n")
+          if times.path then
+            local written, write_err = M.write_times(times.path, by_file)
+            if not written then
+              error(write_err, 0)
+            end
+          end
+        end)
+        if not reported then
+          vim.api.nvim_echo({ { "tests/run.sh: " .. tostring(report_err) .. "\n" } }, true, { err = true })
+          failed = true
+        end
         vim.cmd(("silent! %dcquit"):format(failed and 1 or 0))
       end)
     end
