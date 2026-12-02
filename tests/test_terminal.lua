@@ -739,7 +739,7 @@ local function stop_agent(action, pending)
     wait(function() return text(s.id):find("started", 1, true) ~= nil end)
     if not pending then
       -- The real watch has seen the trap's shell run.
-      assert(wait(function() return not s.exec_pending end), "the watch did not see exec")
+      assert(wait(function() return not s.exec_guard:pending() end), "the watch did not see exec")
     end
     local pid = vim.fn.jobpid(s.job)
     if action == "stop" then
@@ -806,7 +806,7 @@ T["stop"]["hangs up an agent that ran exec before the watch looked"] = function(
     while not vim.uv.fs_stat(ready) and vim.uv.hrtime() < deadline do
       vim.uv.sleep(5) -- wait-ok: the event loop must not run here
     end
-    local pending = s.exec_pending
+    local pending = s.exec_guard:pending()
     local pid = vim.fn.jobpid(s.job)
     s:stop()
     return { pending = pending, pid = pid }
@@ -850,13 +850,14 @@ local function leave_window(action)
     end
     local pid = vim.fn.jobpid(s.job)
     assert(real_wait(pid, { timeout_ms = timeout_ms }) == "exec", "the agent did not run exec")
+    if action == "wipe, not pending" then
+      -- The real wait sees exec: the guard is no longer pending.
+      s.exec_guard:settle(s.job)
+    end
     local waited = {}
     exec.wait = function(p)
       waited[#waited + 1] = p
       return ({ ["hide, timeout"] = "timeout", ["hide, unknown"] = "unknown" })[action] or "exec"
-    end
-    if action == "wipe, not pending" then
-      s.exec_pending = false
     end
     local job = s.job
     if action == "stop" then
@@ -871,7 +872,7 @@ local function leave_window(action)
     return {
       waited = waited,
       pid = pid,
-      pending = s.exec_pending,
+      pending = s.exec_guard:pending(),
       running = running(job),
       buf_valid = vim.api.nvim_buf_is_valid(s.buf),
     }
@@ -979,7 +980,7 @@ T["watch timeout"]["keeps the agent pending: a stop waits briefly, then hangs up
     local s = assert(T.open())
     wait(function() return text(s.id):find("started", 1, true) ~= nil end)
     assert(wait(function() return _G.reported end), "the watch did not report")
-    local pending = s.exec_pending
+    local pending = s.exec_guard:pending()
     local pid = vim.fn.jobpid(s.job)
     s:stop()
     return { pending = pending, pid = pid, waits = waits }
@@ -1009,7 +1010,7 @@ T["watch timeout"]["an unknown result counts as exec'd"] = function()
     exec.watch = function(_, cb) vim.schedule(function() cb("unknown"); _G.reported = true end) end
     local s = assert(T.open())
     assert(wait(function() return _G.reported end), "the watch did not report")
-    return s.exec_pending
+    return s.exec_guard:pending()
   ]])
   eq(r, false)
   local log = table.concat(child.lua_get("vim.fn.readfile(require('duet.log').path())"), "\n")
@@ -1027,7 +1028,7 @@ T["watch timeout"]["a later hide waits for exec and ends the pending state"] = f
     exec.check = function() return nil end
     local s = assert(T.open())
     assert(wait(function() return _G.reported end), "the watch did not report")
-    local before = s.exec_pending
+    local before = s.exec_guard:pending()
     local pid = vim.fn.jobpid(s.job)
     assert(real_wait(pid, { timeout_ms = timeout_ms }) == "exec", "the agent did not run exec")
     local waited = {}
@@ -1036,7 +1037,7 @@ T["watch timeout"]["a later hide waits for exec and ends the pending state"] = f
       return "exec"
     end
     assert(s:hide())
-    return { before = before, waited = waited, pid = pid, after = s.exec_pending, running = running(s.job) }
+    return { before = before, waited = waited, pid = pid, after = s.exec_guard:pending(), running = running(s.job) }
   ]],
     { h.timeout(5000) }
   )
@@ -2407,12 +2408,12 @@ T["hidden start"]["a float that can't be closed yet never counts as shown, and c
   -- Refused on later turns too, until it can be closed.
   eq(child.lua_get("wait(function() return false end, 300)"), false)
   eq(
-    child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible(), s.start_float == float }"),
+    child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible(), s.exec_guard:float() == float }"),
     { true, false, true }
   )
   child.lua("_G.refuse = false")
   eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
-  eq(child.lua_get("s.start_float"), vim.NIL)
+  eq(child.lua_get("s.exec_guard:float()"), vim.NIL)
 end
 
 -- A show whose close of the float is refused, then a hide before exec: the float is the
@@ -2425,7 +2426,7 @@ T["hidden start"]["a float left as the only window before exec stays until the w
   eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s:is_visible() }"), { true, false })
   child.lua("report('exec')")
   eq(child.lua_get("#vim.fn.win_findbuf(s.buf)"), 0)
-  eq(child.lua_get("{ s.start_float, running(s.job) }"), { vim.NIL, true })
+  eq(child.lua_get("{ s.exec_guard:float(), running(s.job) }"), { vim.NIL, true })
 end
 
 -- A timeout keeps the agent pending (#167), but no later report comes: the float still
@@ -2433,10 +2434,10 @@ end
 T["hidden start"]["a watch timeout still closes the float, later if it must"] = function()
   refused_float()
   child.lua("report('timeout')")
-  eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s.exec_pending }"), { true, true })
+  eq(child.lua_get("{ vim.api.nvim_win_is_valid(float), s.exec_guard:pending() }"), { true, true })
   child.lua("_G.refuse = false")
   eq(child.lua_get("wait(function() return #vim.fn.win_findbuf(s.buf) == 0 end)"), true)
-  eq(child.lua_get("{ s.start_float, s.exec_pending, running(s.job) }"), { vim.NIL, true, true })
+  eq(child.lua_get("{ s.exec_guard:float(), s.exec_guard:pending(), running(s.job) }"), { vim.NIL, true, true })
 end
 
 T["hidden start"]["drops the float when the session is stopped"] = function()
