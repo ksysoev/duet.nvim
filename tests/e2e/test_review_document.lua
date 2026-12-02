@@ -10,7 +10,8 @@ local e = dofile("tests/e2e/helpers.lua")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local HEADER = "Please address these review comments. Line refs: (+) new file, (-) old file."
+local HEADER =
+  "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 local APPROVED = "No annotations. The user approved the document."
 local CLOSED = "The user closed the review without comments."
 local PLAN = { "# Plan", "", "1. Read the config", "2. Parse it", "3. Write the cache", "Done." }
