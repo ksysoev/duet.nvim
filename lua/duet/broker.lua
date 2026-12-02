@@ -538,6 +538,27 @@ local function chan_open(chan)
   return next(vim.api.nvim_get_chan_info(chan)) ~= nil
 end
 
+---Whether the bridge that submitted the request is still there to take its result: true for a
+---pending request without a channel, or whose channel is open. Its channel closed (e.g. the
+---agent killed a hook past its timeout), the channel's requests are cancelled now ("bridge
+---gone"), as the channel watch would do within a second, and it is false; so is a request no
+---longer pending. A failed check counts as open, as for the watch.
+---@return boolean
+function Request:connected()
+  if not self:pending() then
+    return false
+  end
+  if not self.chan then
+    return true
+  end
+  local ok, open = pcall(chan_open, self.chan)
+  if not ok or open then
+    return true
+  end
+  M.cancel_channel(self.chan, "bridge gone")
+  return false
+end
+
 ---@return boolean
 local function any_chan()
   for _, req in pairs(requests) do

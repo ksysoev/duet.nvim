@@ -83,6 +83,39 @@ local launch_cases = {
     env = {},
     files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 120) },
   },
+  -- Claude Code takes only the last --settings: the user's own file stays, duet's is left out.
+  {
+    name = "user args with --settings: no plan hook",
+    opts = { args = { "--settings", "/mine.json" } },
+    spec = { mcp = MCP, hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings", "/mine.json", "--mcp-config", MCP_PATH },
+    env = {},
+    files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
+  },
+  {
+    name = "user args with --settings=: no plan hook",
+    opts = { args = { "--settings=/mine.json" } },
+    spec = { hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings=/mine.json" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "a cmd with --settings (a wrapper): no plan hook",
+    opts = { cmd = { "claude", "--settings", "/wrap.json" } },
+    spec = { hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings", "/wrap.json" },
+    env = {},
+    files = {},
+  },
+  {
+    name = "user args with another flag: the plan hook",
+    opts = { args = { "--settings-extra", "x" } },
+    spec = { hooks = { plan_review = HOOK } },
+    argv = { "claude", "--settings-extra", "x", "--settings", SETTINGS_PATH },
+    env = {},
+    files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 3600) },
+  },
   {
     name = "empty hooks table",
     spec = { hooks = {} },
@@ -289,6 +322,87 @@ T["launch()"]["requires run_dir"] = function()
     ---@diagnostic disable-next-line: missing-fields -- no run_dir, on purpose
     claude():launch({ cwd = "/w", session_id = "s" })
   end)
+end
+
+T["plan_hook_conflicts()"] = MiniTest.new_set()
+
+---A settings table with one PreToolUse entry of `matcher` running `command`.
+local function pre_tool_use(matcher, command)
+  return { hooks = { PreToolUse = { { matcher = matcher, hooks = { { type = "command", command = command } } } } } }
+end
+
+local RUNS = "runs with duet's plan review"
+local EVERY = "runs for every tool, ExitPlanMode too: a deny from it wins over duet's plan review"
+local UNKNOWN = "has a matcher duet cannot check: if it matches ExitPlanMode, it runs with duet's plan review"
+
+---What plan_hook_conflicts() gives for the hook `c` of `matcher`.
+local function hook(level, matcher, says)
+  return { level = level, text = ('PreToolUse hook "%s": c %s'):format(matcher, says) }
+end
+
+local conflict_cases = {
+  { name = "not a table", settings = "x", want = {} },
+  { name = "no hooks", settings = { model = "opus" }, want = {} },
+  { name = "ExitPlanMode", matcher = "ExitPlanMode", want = { hook("warn", "ExitPlanMode", RUNS) } },
+  { name = "a list with it", matcher = "Edit|ExitPlanMode", want = { hook("warn", "Edit|ExitPlanMode", RUNS) } },
+  {
+    name = "a list with , and spaces",
+    matcher = "Edit, ExitPlanMode",
+    want = { hook("warn", "Edit, ExitPlanMode", RUNS) },
+  },
+  { name = "a name that only contains it", matcher = "ExitPlanModeX", want = {} },
+  { name = "a list with a name that contains it", matcher = "Edit|MyExitPlanMode", want = {} },
+  { name = "other tools", matcher = "Edit|Write", want = {} },
+  { name = "every tool: *", matcher = "*", want = { hook("info", "*", EVERY) } },
+  { name = "every tool: empty", matcher = "", want = { hook("info", "", EVERY) } },
+  {
+    name = "every tool: no matcher",
+    settings = { hooks = { PreToolUse = { { hooks = { { type = "command", command = "c" } } } } } },
+    want = { hook("info", "", EVERY) },
+  },
+  { name = "a regex that matches", matcher = "Exit.*", want = { hook("warn", "Exit.*", RUNS) } },
+  { name = "a regex that matches, unanchored", matcher = "Plan.ode", want = { hook("warn", "Plan.ode", RUNS) } },
+  { name = "a regex that does not match", matcher = "Bash.*", want = {} },
+  { name = "a regex Vim cannot compile", matcher = "(", want = { hook("info", "(", UNKNOWN) } },
+  -- JavaScript's regexes are case-sensitive: so is the check, whatever 'ignorecase' says.
+  { name = "a regex of another case, with 'ignorecase'", matcher = "exitplan.*", ignorecase = true, want = {} },
+  {
+    name = "a regex with a (?: group: JavaScript only",
+    matcher = "(?:Exit)PlanMode",
+    want = { hook("info", "(?:Exit)PlanMode", UNKNOWN) },
+  },
+  {
+    name = "a regex with \\b: JavaScript only",
+    matcher = "\\bExit.*",
+    -- %q doubles the backslash.
+    want = { { level = "info", text = 'PreToolUse hook "\\\\bExit.*": c ' .. UNKNOWN } },
+  },
+  {
+    name = "another event",
+    settings = { hooks = { PostToolUse = { { matcher = "ExitPlanMode", hooks = { { command = "c" } } } } } },
+    want = {},
+  },
+  {
+    name = "the revdiff-planning plugin, enabled",
+    settings = { enabledPlugins = { ["revdiff-planning@umputun"] = true, ["revdiff@umputun"] = true } },
+    want = { { level = "warn", text = "plugin revdiff-planning@umputun " .. RUNS } },
+  },
+  {
+    name = "the revdiff-planning plugin, disabled",
+    settings = { enabledPlugins = { ["revdiff-planning@umputun"] = false } },
+    want = {},
+  },
+}
+
+for _, case in ipairs(conflict_cases) do
+  T["plan_hook_conflicts()"][case.name] = function()
+    local settings = case.settings or pre_tool_use(case.matcher, "c")
+    local ignorecase, smartcase = vim.o.ignorecase, vim.o.smartcase
+    vim.o.ignorecase, vim.o.smartcase = case.ignorecase or false, false
+    local got = require("duet.agents.claude").plan_hook_conflicts(settings)
+    vim.o.ignorecase, vim.o.smartcase = ignorecase, smartcase
+    eq(got, case.want)
+  end
 end
 
 T["format_ref()"] = MiniTest.new_set({

@@ -77,7 +77,10 @@ lua/duet/
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
-  agents/claude.lua        -- Claude Code adapter
+  agents/claude.lua        -- Claude Code adapter; no settings.json of its own when its cmd or args pass --settings;
+                           --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
+                           --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
+                           --   never written) and about a settings file it cannot read
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
@@ -125,8 +128,8 @@ lua/duet/
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
                            --   specs on the registry's first use
   broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
-                           --   request_review; the prompt review; no hook yet), handlers that require their module
-                           --   when they run
+                           --   request_review; the prompt review; the hook plan_review), handlers that require
+                           --   their module when they run
   tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
                            --   type spec), session (the call's session and root, strict or with a fallback)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
@@ -163,7 +166,9 @@ lua/duet/
                            --   (smart default, sends to the agent), :Duet annotate (a document); statusline()
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
-  plan.lua                 -- planned (M4, #24): plan review through the agent's plan hook
+  plan.lua                 -- plan review: the hook plan_review's handler (a Claude PreToolUse payload of
+                           --   ExitPlanMode → a document review on duet.review.waiting → deny with the annotations,
+                           --   no decision, or allow with plan.approve); result, deny, plan_text (pure)
   history.lua              -- planned (M5, #26): review history and resume
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
@@ -239,8 +244,8 @@ would inherit (`launch.job_env(env, vim.fn.environ())`: without `TERM`, `NVIM`, 
 or drops for a terminal job, and `COLORTERM=truecolor` with `'termguicolors'`). The Claude adapter unsets the variables an outer Claude Code session sets
 (`CLAUDECODE`, `CLAUDE_PID`, …: its `SESSION_ENV`) unless the user sets them in `agents.claude.env`. What a session
 offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
-env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `tool_timeout_ms`
-(config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
+env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `hooks.plan_review = { command = launch.hook_command("plan_review"), timeout_s = plan.timeout }`
+while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist). The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
@@ -287,7 +292,9 @@ kind a prompt handler returned as its third value, or nil, so the bridge can pic
 `vim.NIL`. A tool handler runs on the main loop, on the turn after `submit`; it returns the text, `nil, err`, or nothing
 and settles later with `req:resolve(text)`, `req:reject(err)` or, from the editor's side, `req:cancel(reason?)` (a
 throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"<tool>: failed"`), and reacts to
-`req:on_cancel(fn)`, which runs on the turn after the cancel, never inside it. `resolve()` with a non-string fails the
+`req:on_cancel(fn)`, which runs on the turn after the cancel, never inside it. `req:connected()` is pending with its channel open
+(or none); it finds a closed channel at once and cancels that channel's requests ("bridge gone"), before the watch
+(below) would. `resolve()` with a non-string fails the
 request, then raises. A second resolve, reject or cancel is ignored with a log warning. The bridge calls
 `submit(session_id, tool, args, { chan })` (an integer id at once), `poll(id)` (`{ state, result? }`: `pending`,
 `done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
@@ -442,15 +449,18 @@ handler that returns `""`, with one notice), mapped or not, that long after open
 agent's review taking the focus from typing: `review.key_guard_ms`).
 
 **Waiting review** (`lua/duet/review/waiting.lua`): the state machine of a review an agent waits on, for any tool or
-hook (`request_review` and `review_document` now; plan review #24 next). The owner parses its arguments and resolves
+hook (`request_review`, `review_document` and the hook `plan_review`). The owner parses its arguments and resolves
 what to review; the module keeps which agent sessions wait (by session id, one at a time across owners) and the
-reviews they no longer wait for. `busy(session_id)` (the owner refuses a second request), `hold(req)` (waiting from
+reviews they no longer wait for. `busy(session_id)` (the owner refuses a second request; a held request no longer `connected()` is cancelled
+there and the session is free), `hold(req)` (waiting from
 now on; a cancel or the broker's timeout frees the session), `reject(req, err)` (before the review opens) and
 `open(req, { name, source, answers, open })`: `open(hooks)` makes the review session from the owner's options plus
 `hooks` (`exclusive`, `guard_ms`, `on_submit`, `on_discard`, `on_close`), and `answers` are `approved`, `closed`,
-`no_store(err)` and optional `annotated(text)` (default the text); a request no longer pending opens nothing. It
+`no_store(err)` and optional `annotated(text)` (default the text), each a tool's text or a hook's result
+(`duet.broker.HookResult`), given to `req:resolve()` as is; a request no longer pending opens nothing. It
 answers `req` once; once the agent stops waiting (cancel, timeout, or an `O` that handed annotations over) the review
-is no longer exclusive and `q` sends a prompt to the session that asked; that session's next review closes it, or
+is no longer exclusive and `q` sends a prompt to the session that asked (so does a `q` whose request is no longer
+`connected()`: its bridge went before the channel watch saw it); that session's next review closes it, or
 supersedes one that cannot close. Tests read the state with `state()` (`{ pending, prompting }`, session ids; a
 review in `prompting` is still open).
 
@@ -512,8 +522,9 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   Read options with `config.get()` at call time rather than caching them. Some options set something up when a session
   starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
   mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends),
-  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), and `tool_timeout_ms`,
-  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts). Their vimdoc entries say
+  `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), `tool_timeout_ms`,
+  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
+  `plan.timeout` (the plan hook and its timeout in the agent's settings, written when its session starts). Their vimdoc entries say
   so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.

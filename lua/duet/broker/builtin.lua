@@ -1,7 +1,7 @@
 ---@brief The built-in MCP tools, prompts and agent hooks, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
---- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, …), so
---- loading this module loads no feature. It registers nothing itself. See |duet-tools|.
+--- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, the hook
+--- plan_review #24, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
 
 local M = {}
 
@@ -227,8 +227,21 @@ M.prompts = {
   },
 }
 
----Agent hooks, run by the hook bridge (`bridge/hook.lua`); none yet (plan review, #24, adds one).
+---Agent hooks, run by the hook bridge (`bridge/hook.lua`, launch.hook_command()).
 ---@type duet.broker.HookSpec[]
-M.hooks = {}
+M.hooks = {
+  {
+    name = "plan_review",
+    title = "Plan review",
+    description = "The agent's plan, before it leaves plan mode, opens as a document review; the "
+      .. "annotations deny the tool call (the agent's plan hook: capabilities.plan_hook).",
+    -- No timeout of its own: the agent's hook timeout (plan.timeout, set in the session's
+    -- settings when it starts) kills the hook process, the broker cancels the request ("bridge
+    -- gone"), and the review stops waiting: it stays open and `q` sends a prompt.
+    handler = function(payload, req)
+      return require("duet.plan").call(payload, req)
+    end,
+  },
+}
 
 return M

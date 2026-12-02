@@ -17,6 +17,7 @@ local M = {}
 ---@field watch table reloading buffers when files change on disk
 ---@field show table documents the agent shows
 ---@field review table review options
+---@field plan table plan review options
 
 ---@type duet.Config
 M.defaults = {
@@ -64,6 +65,12 @@ M.defaults = {
     annotation_sign = "»",
     header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
     key_guard_ms = 1000,
+  },
+  plan = {
+    enabled = true,
+    approve = "prompt",
+    -- In seconds: how long the agent waits for the plan review (its hook timeout).
+    timeout = 3600,
   },
 }
 
@@ -243,6 +250,16 @@ M.schema = {
   },
   ["review.header"] = { type = "string" },
   ["review.key_guard_ms"] = { type = validate_count, desc = "non-negative integer" },
+  plan = { type = "table" },
+  ["plan.enabled"] = { type = "boolean" },
+  ["plan.approve"] = { type = one_of({ "prompt", "allow" }), desc = '"prompt" or "allow"' },
+  ["plan.timeout"] = {
+    -- Seconds, written to the agent's settings as its hook timeout.
+    type = function(v)
+      return validate_count(v) and v > 0
+    end,
+    desc = "positive integer (seconds)",
+  },
 }
 
 ---@type duet.Config|nil

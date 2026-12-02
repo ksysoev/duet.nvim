@@ -4,6 +4,8 @@
 --- - MCP server: `--mcp-config <file>` with `{ mcpServers = { <name> = { type = "stdio", … } } }`.
 ---   The flag takes several values, so duet's flags come after the user's `args`.
 --- - Hooks: `--settings <file>`. Its hooks merge with the user's own hooks.
+---   Claude Code takes only the last `--settings` (2.1.332): with one in `cmd` or `args`, duet's is left
+---   out, so the user's applies and plan review is off (health() warns).
 ---   A hook `timeout` is in seconds.
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds. A stdio server's call is also dropped
@@ -121,7 +123,7 @@ end
 
 ---@param hook duet.HookSpec
 ---@return string
-local function settings(hook)
+local function settings_json(hook)
   return json_file("settings.json", {
     hooks = {
       PreToolUse = {
@@ -138,6 +140,22 @@ local function settings(hook)
       },
     },
   }, hook.command)
+end
+
+---Whether the agent's `cmd` (a wrapper such as `claude --settings x`) or `args` pass Claude Code a
+---settings file (`--settings <file>` or `--settings=<file>`). Claude Code takes only the last
+---`--settings`, so duet's would drop the user's.
+---@param agent { cmd: string[], args?: string[] }
+---@return boolean
+local function passes_settings(agent)
+  for _, list in ipairs({ agent.cmd or {}, agent.args or {} }) do
+    for _, arg in ipairs(list) do
+      if arg == "--settings" or vim.startswith(arg, "--settings=") then
+        return true
+      end
+    end
+  end
+  return false
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.
@@ -163,8 +181,10 @@ function M:launch(spec)
     vim.list_extend(argv, { "--mcp-config", add_file("mcp.json", mcp_config(spec.mcp)) })
   end
   local plan_review = spec.hooks and spec.hooks.plan_review
-  if plan_review then
-    vim.list_extend(argv, { "--settings", add_file("settings.json", settings(plan_review)) })
+  -- Claude Code takes only the last `--settings`: the user's own file in `cmd` or `args` wins,
+  -- and plan review is off (health() says so).
+  if plan_review and not passes_settings(self) then
+    vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(plan_review)) })
   end
   if spec.system_prompt then
     vim.list_extend(argv, { "--append-system-prompt", spec.system_prompt })
@@ -231,9 +251,181 @@ function M:read_screen(lines)
   return { ready = true, input = screen.box_text(lines, parsed.box) }
 end
 
+---How a PreToolUse `matcher` (https://code.claude.com/docs/en/hooks) applies to the tool
+---ExitPlanMode: "all" for none, "" and "*" (every tool); a matcher of only letters, digits,
+---`_`, `-`, spaces, `,` and `|` names tools exactly (split on `|` and `,`): "match" when one is
+---ExitPlanMode; another matcher is a JavaScript regular expression, unanchored, tried as a very
+---magic, case-sensitive Vim regex (best effort): "match" when it matches, "unknown" when Vim
+---cannot compile it or it has JavaScript-only syntax (`(?…)` groups, `\b`, `\B`).
+---@param matcher any
+---@return "all"|"match"|"unknown"|nil
+local function exit_plan_match(matcher)
+  if matcher == nil or matcher == vim.NIL or matcher == "" or matcher == "*" then
+    return "all"
+  end
+  if type(matcher) ~= "string" then
+    return nil
+  end
+  if matcher:match("^[%w_%-%s,|]+$") then
+    for name in matcher:gmatch("[^|,]+") do
+      if vim.trim(name) == "ExitPlanMode" then
+        return "match"
+      end
+    end
+    return nil
+  end
+  if matcher:find("(?", 1, true) or matcher:find("\\[bB]") then
+    return "unknown"
+  end
+  -- \C: whatever 'ignorecase' and 'smartcase' say, as JavaScript's.
+  local ok, regex = pcall(vim.regex, "\\v\\C" .. matcher)
+  if not ok then
+    return "unknown"
+  end
+  return regex:match_str("ExitPlanMode") ~= nil and "match" or nil
+end
+
+---@class duet.claude.PlanHookConflict
+---@field level "warn"|"info" warn: it runs with duet's plan review; info: it may (every tool, or a matcher duet cannot check)
+---@field text string e.g. `PreToolUse hook "ExitPlanMode": revdiff-plan-review runs with duet's plan review`
+
+-- What each kind of match says after the hook.
+local MATCH_TEXT = {
+  match = { "warn", "runs with duet's plan review" },
+  all = { "info", "runs for every tool, ExitPlanMode too: a deny from it wins over duet's plan review" },
+  unknown = { "info", "has a matcher duet cannot check: if it matches ExitPlanMode, it runs with duet's plan review" },
+}
+
+---What in a Claude Code settings table runs, or may run, with duet's plan review: a PreToolUse
+---hook whose matcher names or matches ExitPlanMode, or the revdiff-planning plugin enabled
+---(warn); a hook of every tool, or one whose matcher duet cannot check (info). Pure.
+---@param settings any a settings file's decoded JSON
+---@return duet.claude.PlanHookConflict[]
+function M.plan_hook_conflicts(settings)
+  local found = {}
+  if type(settings) ~= "table" then
+    return found
+  end
+  local hooks = type(settings.hooks) == "table" and settings.hooks.PreToolUse or nil
+  if type(hooks) == "table" then
+    for _, entry in ipairs(hooks) do
+      local kind = type(entry) == "table" and exit_plan_match(entry.matcher) or nil
+      if kind then
+        local commands = {}
+        for _, hook in ipairs(type(entry.hooks) == "table" and entry.hooks or {}) do
+          if type(hook) == "table" then
+            local what = hook.command or hook.url or hook.prompt or hook.type
+            commands[#commands + 1] = type(what) == "string" and what or "?"
+          end
+        end
+        if #commands > 0 then
+          local matcher = type(entry.matcher) == "string" and entry.matcher or ""
+          local level, says = MATCH_TEXT[kind][1], MATCH_TEXT[kind][2]
+          found[#found + 1] = {
+            level = level,
+            text = ("PreToolUse hook %q: %s %s"):format(matcher, table.concat(commands, ", "), says),
+          }
+        end
+      end
+    end
+  end
+  if type(settings.enabledPlugins) == "table" then
+    local names = {}
+    for name, on in pairs(settings.enabledPlugins) do
+      if on == true and type(name) == "string" and name:find("revdiff-planning", 1, true) then
+        names[#names + 1] = name
+      end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      found[#found + 1] = { level = "warn", text = ("plugin %s runs with duet's plan review"):format(name) }
+    end
+  end
+  return found
+end
+
+---The settings files of Claude Code whose hooks merge with duet's, each once: the user's (in
+---`$CLAUDE_CONFIG_DIR`, default `~/.claude`) and the project's, in the root a session of the
+---current project runs Claude in (duet.terminal.root()).
+---@param env? table<string, any> the agent's own environment (`agents.claude.env`), over the editor's
+---@return string[]
+local function settings_files(env)
+  local config_dir = env and env.CLAUDE_CONFIG_DIR
+  if type(config_dir) ~= "string" or config_dir == "" then
+    config_dir = vim.env.CLAUDE_CONFIG_DIR
+  end
+  if not config_dir or config_dir == "" then
+    config_dir = vim.fs.joinpath(vim.uv.os_homedir() or vim.env.HOME or "~", ".claude")
+  end
+  local root = require("duet.terminal").root()
+  local files, seen = {}, {}
+  for _, path in ipairs({
+    vim.fs.joinpath(config_dir, "settings.json"),
+    vim.fs.joinpath(root, ".claude", "settings.json"),
+    vim.fs.joinpath(root, ".claude", "settings.local.json"),
+  }) do
+    -- The project's file is the user's own when the root is the home directory.
+    local key = vim.uv.fs_realpath(path) or vim.fs.normalize(path)
+    if not seen[key] then
+      seen[key] = true
+      files[#files + 1] = path
+    end
+  end
+  return files
+end
+
+---Report other ExitPlanMode hooks in Claude Code's settings files (read only): they run with
+---duet's plan review, and a deny from either keeps Claude in plan mode.
+---@param env? table<string, any> the agent's own environment
+local function check_plan_hooks(env)
+  local warned = false
+  for _, path in ipairs(settings_files(env)) do
+    local shown = vim.fn.fnamemodify(path, ":~")
+    local fd, open_err = io.open(path, "rb")
+    local text, read_err
+    if fd then
+      text, read_err = fd:read("*a")
+      fd:close()
+    elseif vim.uv.fs_stat(path) then
+      read_err = open_err
+    end
+    local settings
+    -- A blank file has no settings, as a missing one.
+    if text and vim.trim(text) ~= "" then
+      local ok, decoded = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
+      if ok then
+        settings = decoded
+      else
+        read_err = decoded
+      end
+    end
+    if read_err then
+      -- Its hooks may run, unseen: no "no other hook found" then. A missing file is fine.
+      warned = true
+      vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
+    end
+    for _, conflict in ipairs(M.plan_hook_conflicts(settings)) do
+      local msg = ("%s: %s"):format(shown, conflict.text)
+      if conflict.level == "warn" then
+        warned = true
+        vim.health.warn(
+          msg .. ", and either one can send Claude back to planning",
+          { "Disable it, or set `plan.enabled = false` to leave plans to it" }
+        )
+      else
+        vim.health.info(msg)
+      end
+    end
+  end
+  if not warned then
+    vim.health.ok("plan review: no other ExitPlanMode hook found")
+  end
+end
+
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` or
 ---`env FOO=1 claude` report the agent's version, not the wrapper's) plus `--version`,
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
+---With `plan.enabled`, also warns about other ExitPlanMode hooks in Claude Code's settings.
 function M:health()
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
   local label = shell_join(argv)
@@ -247,6 +439,19 @@ function M:health()
     vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
   else
     vim.health.ok("claude version: " .. vim.trim(result.stdout or ""))
+  end
+  if require("duet.config").get().plan.enabled then
+    if passes_settings(self) then
+      -- Plan review is off: no other hook to compare with.
+      vim.health.warn(
+        "plan review is off: agents.claude.cmd or args pass --settings, and Claude Code takes only the last --settings",
+        {
+          "Move those settings to .claude/settings.local.json or ~/.claude/settings.json and drop the flag, or set `plan.enabled = false`",
+        }
+      )
+    else
+      check_plan_hooks(self.env)
+    end
   end
 end
 

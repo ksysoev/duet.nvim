@@ -6,19 +6,22 @@
 --- as a prompt to the agent that asked, as |:Duet-review| does; that review closes when the same
 --- agent session asks for its next review.
 ---
---- The owner (a tool such as `request_review`) parses its arguments and resolves what to review;
---- this module owns the state: which agent sessions wait (`busy`, `hold`), the review sessions
---- they no longer wait for, and the answers. The owner gives the request, a function that opens
---- the review session and the answers (duet.review.WaitingAnswers).
+--- The owner (a tool such as `request_review`, or a hook such as `plan_review`) parses its
+--- arguments and resolves what to review; this module owns the state: which agent sessions wait
+--- (`busy`, `hold`), the review sessions they no longer wait for, and the answers. The owner gives
+--- the request, a function that opens the review session and the answers
+--- (duet.review.WaitingAnswers): a tool's text, or a hook's duet.broker.HookResult.
 
 local util = require("duet.util")
 local M = {}
 
----@class duet.review.WaitingAnswers
----@field approved string the answer of a `q` without annotations
----@field closed string the answer of `Q`, or of the view going away without `q`
----@field no_store fun(err: string): string the answer of a `q` in a review whose store failed to open
----@field annotated? fun(text: string): string the answer of a `q` with annotations, from their revdiff text (default: the text)
+---@alias duet.review.WaitingAnswer string|duet.broker.HookResult a tool's answer, or a hook's
+
+---@class duet.review.WaitingAnswers what `req` is resolved with: a tool's text, or a hook's result
+---@field approved duet.review.WaitingAnswer the answer of a `q` without annotations
+---@field closed duet.review.WaitingAnswer the answer of `Q`, or of the view going away without `q`
+---@field no_store fun(err: string): duet.review.WaitingAnswer the answer of a `q` in a review whose store failed to open
+---@field annotated? fun(text: string): duet.review.WaitingAnswer the answer of a `q` with annotations, from their revdiff text (default: the text)
 
 ---@class duet.review.WaitingHooks what the review session the owner opens must be given
 ---@field exclusive boolean
@@ -34,7 +37,7 @@ local M = {}
 ---@field open fun(hooks: duet.review.WaitingHooks): duet.review.ReviewSession|nil, string|nil opens the review session with `hooks` (duet.review.session.ReviewSession.new)
 
 -- The request of each agent session whose agent waits for a review, by session id.
----@type table<string, integer>
+---@type table<string, duet.broker.Request>
 local pending = {}
 
 -- The review of each agent session that the agent no longer waits for and that is still open
@@ -45,16 +48,24 @@ local prompting = {}
 ---The agent of `req`'s session no longer waits for its review.
 ---@param req duet.broker.Request
 local function release(req)
-  if pending[req.session_id] == req.id then
+  if pending[req.session_id] == req then
     pending[req.session_id] = nil
   end
 end
 
 ---Whether the agent of session `session_id` waits for a review: it may not ask for another.
+---A request whose bridge is gone (`req:connected()`: e.g. the agent killed a hook past its
+---timeout, not yet seen by the channel watch) waits no more: it is cancelled now, its review
+---sends a prompt from then on, and the session may ask again.
 ---@param session_id string
 ---@return boolean
 function M.busy(session_id)
-  return pending[session_id] ~= nil
+  local req = pending[session_id]
+  if req and not req:connected() then
+    release(req)
+    return false
+  end
+  return req ~= nil
 end
 
 ---Mark the agent of `req`'s session as waiting for a review, from now on (e.g. while the
@@ -62,7 +73,7 @@ end
 ---waiting. Call `open()` with the same request next, or `reject()`.
 ---@param req duet.broker.Request
 function M.hold(req)
-  pending[req.session_id] = req.id
+  pending[req.session_id] = req
   -- The agent may ask again once it stops waiting; cancelled before the review opens, nothing
   -- opens. Past the agent's own timeout, the broker cancels the request with the reason
   -- "timeout" (on_timeout "cancel"): the review stops waiting as after a cancel.
@@ -98,14 +109,15 @@ local function open(req, opts)
   local session_mod = require("duet.review.session")
   local answers = opts.answers
   local done = false
-  local function finish(text)
+  ---@param answer duet.review.WaitingAnswer
+  local function finish(answer)
     if done then
       return
     end
     done = true
     release(req)
     if req:pending() then
-      req:resolve(text)
+      req:resolve(answer)
     end
   end
   local session
@@ -193,7 +205,9 @@ local function open(req, opts)
     guard_ms = typing and require("duet.config").get().review.key_guard_ms or 0,
     on_submit = function(text, annotations, info)
       ---@cast session -? -- set by now: the review is open
-      if not req:pending() then
+      -- connected(): a bridge gone since the last watch of its channel (e.g. a hook the agent
+      -- killed past its timeout) would get the answer nowhere; this cancels its request now.
+      if not req:connected() then
         -- Cancelled, its on_cancel not run yet (it runs on the next turn): a prompt, as after it.
         done = true
         send_as_prompt()
