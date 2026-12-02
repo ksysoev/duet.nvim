@@ -8,6 +8,7 @@
 --- file's own buffer is edited, their new lines are written back to the store.
 
 local format = require("duet.review.format")
+local util = require("duet.util")
 
 local M = {}
 
@@ -29,12 +30,6 @@ local HUNK = "%f[%w_]hunk%f[^%w_]"
 
 -- Makes each annotator's augroup unique.
 local count = 0
-
----@param msg string
----@param level? integer
-local function notify(msg, level)
-  require("duet.util").notify(msg, level)
-end
 
 ---The buffer named `name`, if any (bufnr() would take it as a pattern).
 ---@param name string
@@ -226,7 +221,7 @@ end
 function Annotator:with_cursor(fn)
   local all = self:under_cursor()
   if #all == 0 then
-    return notify("review: no annotation here", vim.log.levels.WARN)
+    return util.notify("review: no annotation here", vim.log.levels.WARN)
   end
   if #all == 1 then
     return fn(all[1])
@@ -420,7 +415,7 @@ function Annotator:save(at, text)
   end
   local saved, err = self.store:add(input)
   if not saved then
-    notify("review: " .. tostring(err), vim.log.levels.ERROR)
+    util.notify(util.error_line("review", err), vim.log.levels.ERROR)
     return
   end
   self:saved(saved.id)
@@ -462,7 +457,7 @@ function Annotator:save_edit(a, text)
   end
   local saved, err = self.store:update(a.id, fields)
   if not saved then
-    notify("review: " .. tostring(err), vim.log.levels.ERROR)
+    util.notify(util.error_line("review", err), vim.log.levels.ERROR)
     return
   end
   self:saved(saved.id)
@@ -485,7 +480,7 @@ end
 function Annotator:add_line()
   local file, loc = self.target.file(), self.target.location()
   if not file or not loc then
-    return notify("review: no line here", vim.log.levels.WARN)
+    return util.notify("review: no line here", vim.log.levels.WARN)
   end
   self:input_at({ file = file, side = loc.side, start_line = loc.line })
 end
@@ -501,10 +496,10 @@ function Annotator:add_range(first, last)
   local file = self.target.file()
   local a, b = self.target.location(first), self.target.location(last)
   if not file or not a or not b then
-    return notify("review: no line here", vim.log.levels.WARN)
+    return util.notify("review: no line here", vim.log.levels.WARN)
   end
   if (a.side == "-") ~= (b.side == "-") then
-    return notify("review: a range must not mix removed and other lines", vim.log.levels.ERROR)
+    return util.notify("review: a range must not mix removed and other lines", vim.log.levels.ERROR)
   end
   local side = (a.side == "+" or b.side == "+") and "+" or a.side
   local start, stop = math.min(a.line, b.line), math.max(a.line, b.line)
@@ -522,7 +517,7 @@ end
 function Annotator:add_file()
   local file = self.target.file()
   if not file then
-    return notify("review: no file here", vim.log.levels.WARN)
+    return util.notify("review: no file here", vim.log.levels.WARN)
   end
   self:input_at({ file = file, file_level = true })
 end
@@ -593,7 +588,7 @@ function Annotator:next(step)
     end
   end
   if #all == 0 then
-    return notify("review: no annotations")
+    return util.notify("review: no annotations")
   end
   local function before(a, b)
     if a.file ~= b.file then
@@ -639,7 +634,7 @@ end
 function Annotator:list()
   local all = self.store:list()
   if #all == 0 then
-    return notify("review: no annotations")
+    return util.notify("review: no annotations")
   end
   local files = {}
   for _, path in ipairs(self.target.files()) do
@@ -655,7 +650,7 @@ function Annotator:list()
       return
     end
     if not files[a.file] then
-      return notify(("review: %s is not in this review"):format(a.file), vim.log.levels.WARN)
+      return util.notify(("review: %s is not in this review"):format(a.file), vim.log.levels.WARN)
     end
     self:show(a)
   end)
@@ -751,7 +746,7 @@ function Annotator:sync(buf)
     end
   end
   if new > 0 then
-    notify(
+    util.notify(
       ("review: %d annotation(s) cannot move onto the line of another one: saved at their old lines"):format(new),
       vim.log.levels.WARN
     )

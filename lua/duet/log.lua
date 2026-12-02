@@ -1,6 +1,7 @@
 ---@brief File logger writing to stdpath("log")/duet.log.
 --- Shared with the bridge processes (`nvim -l bridge/*.lua`), so it must not depend on
---- UI code or other duet modules at load time, and it never writes to stdout.
+--- UI code or other duet modules at load time (duet.util is required only to create a
+--- missing log directory), and it never writes to stdout.
 --- The level comes from $DUET_LOG_LEVEL, else `config.log_level`, else "warn".
 
 local M = {}
@@ -63,18 +64,6 @@ local function format(fmt, ...)
   return msg
 end
 
--- vim.fn.mkdir() is not allowed in fast events; vim.uv.fs_mkdir is.
-local function mkdir_p(dir)
-  if vim.uv.fs_stat(dir) then
-    return
-  end
-  local parent = vim.fs.dirname(dir)
-  if parent and parent ~= dir then
-    mkdir_p(parent)
-  end
-  vim.uv.fs_mkdir(dir, 493) -- 0755
-end
-
 local function write(level, fmt, ...)
   if level < current_level() then
     return
@@ -84,7 +73,11 @@ local function write(level, fmt, ...)
   -- One write per line in append mode, so lines from several processes don't interleave.
   local f = io.open(log_path, "a")
   if not f then
-    mkdir_p(log_dir)
+    -- Only here, so the bridge loads duet.util only when the log dir is missing; uv-based, so
+    -- it works in fast events too. A log call never throws.
+    pcall(function()
+      require("duet.util").mkdir_private(log_dir)
+    end)
     f = io.open(log_path, "a")
   end
   if f then

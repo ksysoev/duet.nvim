@@ -67,8 +67,10 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, poll (cancellable timer check), recent code windows per tab,
-                           --   restore_focus (back to a window and its mode after a tool moved the focus); file logger
+  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, a private directory
+                           --   (mkdir_private, uv-based), poll (cancellable timer check), recent code windows per
+                           --   tab, restore_focus (back to a window and its mode after a tool moved the focus);
+                           --   file logger
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
@@ -317,7 +319,8 @@ hook) logs it and exits 0 with no output. `process:run{ on_end?, flush? }` is th
 `process:finished()`); then `on_end`, the `flush` pipe shut down (1 s at most), the client closed, and the exit with
 `cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` a bridge
 requires only `duet.log`, which loads `duet.config` for the level when `$DUET_LOG_LEVEL` is unset (no `setup()` runs
-there, so that is the default level). `call.submit(process, tool, args, { label?, on_settle })` submits a broker
+there, so that is the default level), and `duet.util` to create the log directory when it is missing
+(`util.mkdir_private`, mode 0700). `call.submit(process, tool, args, { label?, on_settle })` submits a broker
 request and polls it on its own (25 ms, doubling to 200 ms, each poll through `when_idle`) until it settles once with
 `on_settle(result?, err?)` (`"cancelled: <reason>"` for a request the editor cancelled); it fails with `nil, err,
 kind` (`"transport"`, or the broker's kind, `"unknown"` for no such tool). A poll that times out keeps its request,
@@ -436,7 +439,7 @@ byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
-  at load time. `$DUET_LOG_LEVEL` overrides `log_level`.
+  at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene and lua-language-server and defines
   the tasks. Run `mise trust && mise install` once.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
