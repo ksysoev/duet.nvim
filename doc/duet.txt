@@ -1139,7 +1139,8 @@ Fields:
                   `{ path = string }` for a file that holds it (absolute,
                   or relative to the project), which duet reads. Return
                   `nil` and a message (`"plan: …"`) when the input has no
-                  plan: the hook then gives no decision. Must be pure.
+                  plan (a blank `text` counts as none): the hook then
+                  gives no decision. Must be pure.
                   Claude Code's adapter reads `tool_input.plan`, else
                   `tool_input.planFilePath`.
 - `plan_decision` (required with `plan_hook`) `fun(self, decision?,

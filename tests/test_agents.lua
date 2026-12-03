@@ -257,6 +257,12 @@ for _, case in ipairs(submit_text_cases) do
   end
 end
 
+T["register()"]["rejects a truthy plan_hook without read_plan and plan_decision"] = function()
+  MiniTest.expect.error(function()
+    agents().register(fake("x", { capabilities = { mcp = false, plan_hook = 1, system_prompt = false } }))
+  end)
+end
+
 T["register()"]["takes plan_hook with read_plan and plan_decision"] = function()
   agents().register(fake("x", {
     capabilities = { mcp = false, plan_hook = true, system_prompt = false },
@@ -284,6 +290,11 @@ local read_plan_cases = {
     name = "nil without an error",
     agent = plan_reader(nil),
     want = { nil, "plan: x found no plan in the payload" },
+  },
+  {
+    name = "a blank text and no path",
+    agent = plan_reader({ text = " \n" }),
+    want = { nil, "plan: x read_plan returned neither a text nor a path" },
   },
   {
     name = "neither a text nor a path",

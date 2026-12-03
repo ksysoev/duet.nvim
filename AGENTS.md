@@ -240,7 +240,7 @@ These blocks restate the annotations in `lua/duet/agents/init.lua`, field by fie
 `register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
 that names `read_screen`, and one with `capabilities.plan_hook` but without `read_plan` and `plan_decision`. The core
 calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
-gives neither a non-empty `text` nor `path`) and `agents.plan_decision(agent, decision?, reason?)` (an adapter that
+gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?)` (an adapter that
 throws or gives no hook result: `{ exit_code = 0 }`, logged), so the hook's payload and answer stay in the adapter's
 format and `plan.lua` knows neither.
 

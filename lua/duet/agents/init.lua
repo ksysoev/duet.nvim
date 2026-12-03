@@ -102,7 +102,8 @@ function M.register(adapter)
   vim.validate("adapter.submit_text", adapter.submit_text, "function", true)
   vim.validate("adapter.health", adapter.health, "function", true)
   -- An agent that runs the plan hook must read its payload and answer it.
-  local plan_hook = adapter.capabilities.plan_hook == true
+  -- Truthy, as duet.launch gates the hook.
+  local plan_hook = not not adapter.capabilities.plan_hook
   vim.validate("adapter.read_plan", adapter.read_plan, "function", not plan_hook)
   vim.validate("adapter.plan_decision", adapter.plan_decision, "function", not plan_hook)
   if adapter.name == "" then
@@ -239,7 +240,7 @@ function M.read_screen(agent, lines)
 end
 
 ---The plan in a payload of the hook `plan_review`: the adapter's `read_plan`. Fails for an adapter
----without it, one that fails or returns neither a non-empty `text` nor a non-empty `path`.
+---without it, one that fails or returns neither a non-blank `text` nor a non-empty `path`.
 ---@param agent duet.Agent
 ---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
 ---@return duet.HookPlan|nil plan `{ text }` or `{ path }`
@@ -255,7 +256,7 @@ function M.read_plan(agent, payload)
     return nil, type(err) == "string" and err or ("plan: %s found no plan in the payload"):format(agent.name)
   elseif type(result) ~= "table" then
     return nil, ("plan: %s read_plan returned %s, not a table"):format(agent.name, type(result))
-  elseif type(result.text) == "string" and result.text ~= "" then
+  elseif type(result.text) == "string" and vim.trim(result.text) ~= "" then
     return { text = result.text }
   elseif type(result.path) == "string" and result.path ~= "" then
     return { path = result.path }

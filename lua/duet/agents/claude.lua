@@ -255,7 +255,7 @@ function M:read_screen(lines)
   return { ready = true, input = screen.box_text(lines, parsed.box) }
 end
 
----JSON null (`vim.NIL`) as nil.
+---JSON null (`vim.NIL`) as nil. Not duet.tools.common's `arg`: an adapter does not load the tools layer.
 local function arg(v)
   if v == vim.NIL then
     return nil

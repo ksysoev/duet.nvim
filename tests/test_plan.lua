@@ -423,6 +423,21 @@ T["hook"]["reads and answers in the format of the session's agent"] = function()
   eq(got[2], { state = "done", result = { exit_code = 0, stdout = "deny: " .. reason } })
 end
 
+T["hook"]["no decision and no review for an agent that cannot read a plan"] = function()
+  start()
+  local got = child.lua(
+    [[
+    -- An agent without plan_hook (so without read_plan) whose hook runs anyway.
+    h.fake_agent({ name = "plain", script = "cat" })
+    local plain = assert(require("duet.terminal").open("plain"))
+    local poll = _G.poll_of(_G.hook(..., plain.id))
+    return { poll, #vim.api.nvim_list_tabpages() }
+  ]],
+    { PAYLOAD }
+  )
+  eq(got, { { state = "done", result = { exit_code = 0 } }, 1 })
+end
+
 T["hook"]["is a built-in hook, not a tool"] = function()
   start()
   local names = child.lua_get("vim.tbl_map(function(t) return t.name end, require('duet.broker').list_tools())")
