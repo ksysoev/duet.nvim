@@ -7,6 +7,10 @@
 ---   Claude Code takes only the last `--settings` (2.1.332): with one in `cmd` or `args`, duet's is left
 ---   out, so the user's applies and plan review is off (health() warns).
 ---   A hook `timeout` is in seconds.
+--- - Plan hook: a PreToolUse hook of ExitPlanMode. Its input carries the plan in `tool_input.plan`
+---   (or a file in `tool_input.planFilePath`), and it answers with one line of JSON on stdout,
+---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
+---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds. A stdio server's call is also dropped
 ---   after `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` ms without progress (30 min by default, capped at
@@ -249,6 +253,54 @@ function M:read_screen(lines)
     return { ready = false, reason = parsed.reason }
   end
   return { ready = true, input = screen.box_text(lines, parsed.box) }
+end
+
+---JSON null (`vim.NIL`) as nil.
+local function arg(v)
+  if v == vim.NIL then
+    return nil
+  end
+  return v
+end
+
+---The plan in the PreToolUse input of ExitPlanMode: `tool_input.plan` when it is not blank, else
+---the file at `tool_input.planFilePath`.
+---@param payload any the hook's input
+---@return duet.HookPlan|nil
+---@return string|nil err "plan: …"
+function M:read_plan(payload)
+  payload = arg(payload)
+  local input = type(payload) == "table" and arg(payload.tool_input) or nil
+  if type(input) ~= "table" then
+    return nil, "plan: no tool_input in the payload"
+  end
+  local plan, path = arg(input.plan), arg(input.planFilePath)
+  if type(plan) == "string" and vim.trim(plan) ~= "" then
+    return { text = plan }
+  end
+  if type(path) == "string" and path ~= "" then
+    return { path = path }
+  end
+  return nil, "plan: no plan in the payload"
+end
+
+---The PreToolUse hook's result: no decision (exit 0, no output) for nil, else `decision` with
+---`reason`, as one line of JSON on stdout.
+---@param decision? "allow"|"deny"
+---@param reason? string
+---@return duet.broker.HookResult
+function M:plan_decision(decision, reason)
+  if not decision then
+    return { exit_code = 0 }
+  end
+  local output = {
+    hookSpecificOutput = {
+      hookEventName = "PreToolUse",
+      permissionDecision = decision,
+      permissionDecisionReason = reason,
+    },
+  }
+  return { exit_code = 0, stdout = utf8.encode(output) }
 end
 
 ---How a PreToolUse `matcher` (https://code.claude.com/docs/en/hooks) applies to the tool
