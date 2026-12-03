@@ -1,0 +1,300 @@
+-- Integration tests of an owner's outline in the review view (issue #338), duet.review.ui and
+-- duet.review.panel, in a child Neovim on a fixture repository: the panel draws the owner's
+-- entries in place of the files, `<CR>` on one shows its file at its line, set_current() and
+-- set_outline() change them, and set_description() draws a new description in the panel or,
+-- without one, in the header.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+-- Commit 1: a.lua (a b c), b.lua (l1 … l10). Commit 2 (HEAD): b becomes B in a.lua, l8 becomes
+-- L8 in b.lua. So `HEAD~1 HEAD` lists a.lua and b.lua, each `M +1 -1`.
+local function fixture()
+  local lines = {}
+  for i = 1, 10 do
+    lines[i] = "l" .. i
+  end
+  local before = table.concat(lines, "\n") .. "\n"
+  return h.git_repo({
+    { files = { ["a.lua"] = "a\nb\nc\n", ["b.lua"] = before }, message = "initial" },
+    { files = { ["a.lua"] = "a\nB\nc\n", ["b.lua"] = (before:gsub("l8", "L8")) }, message = "change" },
+  })
+end
+
+-- In the child: `_G.open(opts)` opens a review of `HEAD~1 HEAD` in `_G.v` with `opts` and
+-- waits for its first file; `_G.outline()` is an outline of an entry in a.lua and one at line 3
+-- of b.lua (not its change, line 8, where the diff opens), whose on_select records its calls in
+-- `_G.selected`.
+local PRELUDE = [[
+  local root = ...
+  vim.cmd.cd(root)
+  _G.ui = require("duet.review.ui")
+  _G.spec = { base = "HEAD~1", against = "HEAD" }
+  local source = require("duet.review.source")
+  _G.source = function()
+    return assert(source.wait(function(cb)
+      source.resolve(_G.spec, cb)
+    end))
+  end
+  _G.selected = {}
+  _G.outline = function()
+    return {
+      entries = {
+        { label = "intro", file = "a.lua" },
+        { label = "step", file = "b.lua", line = 3, indent = 1, marks = "•" },
+      },
+      current = 1,
+      on_select = function(index)
+        table.insert(_G.selected, index)
+      end,
+    }
+  end
+  _G.open = function(opts)
+    _G.v = assert(_G.ui.open(_G.source(), vim.tbl_extend("force", { spec = _G.spec }, opts or {})))
+    assert(_G.wait(function()
+      return _G.v.shown ~= nil and _G.v:status().label ~= "loading…"
+    end), "no file shown")
+  end
+  _G.panel_lines = function()
+    return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 0, -1, false)
+  end
+  _G.panel_cursor = function()
+    return vim.api.nvim_win_get_cursor(_G.v:panel_window())[1]
+  end
+  -- `<CR>` on row `row` of the panel.
+  _G.enter = function(row)
+    vim.api.nvim_set_current_win(_G.v:panel_window())
+    vim.api.nvim_win_set_cursor(0, { row, 0 })
+    vim.api.nvim_input("<CR>")
+  end
+]]
+
+local root
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      root = fixture()
+      child.lua(PRELUDE, { root })
+    end,
+    post_case = function()
+      child.stop()
+      if root then
+        vim.fn.delete(root, "rf")
+      end
+    end,
+  },
+})
+
+local LABEL = "HEAD~1..HEAD (1 commit)"
+
+T["outline"] = MiniTest.new_set()
+
+T["outline"]["the panel draws the owner's entries: marks padded, the indent, > on the current one"] = function()
+  child.lua("_G.open({ outline = _G.outline() })")
+  eq(child.lua("return _G.panel_lines()"), { LABEL, "? help", ">  intro", " •   step" })
+  eq(child.lua("return _G.panel_cursor()"), 3)
+end
+
+T["outline"]["<CR> on an entry shows its file at its line and makes it current"] = function()
+  child.lua("_G.open({ outline = _G.outline() })")
+  child.lua("_G.enter(4)")
+  child.lua([[assert(_G.wait(function()
+    local win = _G.v.renderer:windows().new
+    return _G.v.shown == "b.lua"
+      and vim.api.nvim_get_current_win() == win
+      and vim.api.nvim_win_get_cursor(win)[1] == 3
+  end), "b.lua not shown at line 3")]])
+  eq(
+    child.lua([[
+    local win = _G.v.renderer:windows().new
+    return {
+      shown = _G.v.shown,
+      focus = vim.api.nvim_get_current_win() == win,
+      line = vim.api.nvim_win_get_cursor(win)[1],
+      text = vim.api.nvim_get_current_line(),
+      panel = _G.panel_lines(),
+      selected = _G.selected,
+    }
+  ]]),
+    {
+      shown = "b.lua",
+      focus = true,
+      line = 3,
+      text = "l3",
+      panel = { LABEL, "? help", "   intro", ">•   step" },
+      selected = { 2 },
+    }
+  )
+end
+
+T["outline"]["<CR> on the shown file's entry goes to its line at once"] = function()
+  child.lua("_G.open({ outline = _G.outline() })")
+  child.lua("_G.v:open_file(2)")
+  child.lua([[assert(_G.wait(function() return _G.v.shown == "b.lua" end), "b.lua not shown")]])
+  child.lua("_G.enter(4)")
+  child.lua([[assert(_G.wait(function() return #_G.selected == 1 end), "not selected")]])
+  eq(
+    child.lua([[
+    local win = _G.v.renderer:windows().new
+    return { vim.api.nvim_get_current_win() == win, vim.api.nvim_win_get_cursor(win)[1] }
+  ]]),
+    { true, 3 }
+  )
+end
+
+T["outline"]["<CR> on an entry of the old side goes to its line there"] = function()
+  child.lua([[
+    local outline = _G.outline()
+    outline.entries[2].side = "-"
+    outline.entries[2].line = 5
+    _G.open({ outline = outline })
+  ]])
+  child.lua("_G.enter(4)")
+  child.lua([[assert(_G.wait(function()
+    local win = _G.v.renderer:windows().old
+    return _G.v.shown == "b.lua"
+      and vim.api.nvim_get_current_win() == win
+      and vim.api.nvim_win_get_cursor(win)[1] == 5
+  end), "b.lua not shown at line 5 of the old side")]])
+  eq(child.lua("return vim.api.nvim_get_current_line()"), "l5")
+end
+
+T["outline"]["<CR> on an entry whose file is not in the review says so"] = function()
+  child.lua([[
+    local outline = _G.outline()
+    outline.entries[2].file = "gone.lua"
+    _G.open({ outline = outline })
+  ]])
+  child.lua("_G.enter(4)")
+  child.lua("assert(_G.wait(function() return #_G.notes > 0 end), 'no notice')")
+  eq(child.lua("return { _G.notes[#_G.notes].msg, _G.notes[#_G.notes].level, _G.selected, _G.v.shown }"), {
+    "[duet] review: gone.lua is not in the review",
+    vim.log.levels.ERROR,
+    {},
+    "a.lua",
+  })
+end
+
+T["outline"]["<CR> on an entry before the files are listed warns, and shows nothing"] = function()
+  child.lua([[
+    local src = _G.source()
+    -- The files never come.
+    src.files = function() end
+    _G.v = assert(_G.ui.open(src, { spec = _G.spec, outline = _G.outline() }))
+    assert(_G.wait(function() return _G.v:status().label ~= "loading…" end), "not described")
+  ]])
+  eq(child.lua("return _G.panel_lines()"), { LABEL, "? help", "loading files…", ">  intro", " •   step" })
+  child.lua("_G.enter(5)")
+  child.lua("assert(_G.wait(function() return #_G.notes > 0 end), 'no notice')")
+  eq(child.lua("return { _G.notes[#_G.notes].msg, _G.notes[#_G.notes].level, _G.selected, _G.v.shown == nil }"), {
+    "[duet] review: the files are not listed yet",
+    vim.log.levels.WARN,
+    {},
+    true,
+  })
+end
+
+T["files"] = MiniTest.new_set()
+
+T["files"]["a reviewed file's row: status, +N and -M over the reviewed highlight"] = function()
+  child.lua("_G.open()")
+  child.lua("_G.v.reviewed['a.lua'] = true; _G.v:render()")
+  eq(child.lua("return _G.panel_lines()[3]"), ">✓ M +1 -1 a.lua")
+  eq(
+    child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v:panel_window())
+    local ns = vim.api.nvim_get_namespaces()["duet.review"]
+    local out = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { 2, 0 }, { 2, -1 }, { details = true })) do
+      local d = m[4]
+      out[#out + 1] = { m[3], d.end_row, d.end_col, d.hl_group, d.priority }
+    end
+    table.sort(out, function(a, b) return a[1] < b[1] end)
+    return out
+  ]]),
+    {
+      { 0, 3, 0, "DuetReviewReviewed", 100 },
+      { 5, 2, 6, "DuetReviewModified", 110 },
+      { 7, 2, 9, "DuetReviewAdded", 110 },
+      { 10, 2, 12, "DuetReviewDeleted", 110 },
+    }
+  )
+end
+
+T["outline"]["set_current moves the > and the cursor; set_outline(nil) lists the files again"] = function()
+  child.lua("_G.open({ outline = _G.outline() })")
+  child.lua("_G.v:set_current(2)")
+  eq(child.lua("return { _G.panel_lines(), _G.panel_cursor() }"), {
+    { LABEL, "? help", "   intro", ">•   step" },
+    4,
+  })
+  child.lua("_G.v:set_outline(nil)")
+  eq(child.lua("return _G.panel_lines()"), { LABEL, "? help", ">  M +1 -1 a.lua", "   M +1 -1 b.lua" })
+  -- Without an owner's outline, set_current changes nothing.
+  child.lua("_G.v:set_current(2)")
+  eq(child.lua("return _G.panel_lines()[3]"), ">  M +1 -1 a.lua")
+  child.lua("_G.v:set_outline(_G.outline())")
+  eq(child.lua("return _G.panel_lines()"), { LABEL, "? help", ">  intro", " •   step" })
+end
+
+T["outline"]["a review session passes its outline to the view"] = function()
+  child.lua([[
+    _G.s = assert(require("duet.review.session").ReviewSession.new({
+      source = _G.source(),
+      spec = _G.spec,
+      outline = _G.outline(),
+      on_submit = function()
+        return true
+      end,
+    }))
+    _G.v = _G.s.view
+    assert(_G.wait(function() return _G.v.shown ~= nil end), "no file shown")
+  ]])
+  eq(child.lua("return _G.panel_lines()"), { LABEL, "? help", ">  intro", " •   step" })
+end
+
+T["description"] = MiniTest.new_set()
+
+T["description"]["set_description draws the new text"] = function()
+  child.lua("_G.open({ description = 'first' })")
+  eq(child.lua("return _G.panel_lines()[2]"), "first")
+  child.lua("_G.v:set_description('second\\nthird')")
+  eq(child.lua("return { _G.panel_lines()[2], _G.panel_lines()[3], _G.panel_lines()[4] }"), {
+    "second",
+    "third",
+    "? help",
+  })
+  child.lua("_G.v:set_description(nil)")
+  eq(child.lua("return _G.panel_lines()[2]"), "? help")
+end
+
+T["description"]["a new description keeps the panel's cursor on its entry"] = function()
+  child.lua("_G.open({ description = 'one', outline = _G.outline() })")
+  child.lua("vim.api.nvim_set_current_win(_G.v:panel_window()); vim.api.nvim_win_set_cursor(0, { 5, 0 })")
+  eq(child.lua("return vim.api.nvim_get_current_line()"), " •   step")
+  child.lua("_G.v:set_description('one\\ntwo\\nthree')")
+  eq(child.lua("return { _G.panel_cursor(), vim.api.nvim_get_current_line() }"), { 7, " •   step" })
+  child.lua("_G.v:set_description(nil)")
+  eq(child.lua("return { _G.panel_cursor(), vim.api.nvim_get_current_line() }"), { 4, " •   step" })
+end
+
+T["description"]["without a panel,set_description draws it in the header, and an outline is ignored"] = function()
+  child.lua("_G.open({ panel = false, outline = _G.outline() })")
+  child.lua("_G.v:set_description('step one\\nstep two')")
+  eq(
+    child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v:header_window())
+    return vim.api.nvim_buf_get_lines(buf, 1, -1, false)
+  ]]),
+    { "step one", "step two" }
+  )
+  -- The header fits its height to its lines: the label's and the description's two.
+  eq(child.lua([[return vim.api.nvim_win_get_height(_G.v:header_window())]]), 3)
+end
+
+return T

@@ -45,6 +45,8 @@ local M = {}
 ---an error: then the view and the annotations are kept
 ---@field description? string shown in the view's panel, under the label (see duet.review.ViewOpts)
 ---@field panel? boolean false: the view has no file panel (see duet.review.ViewOpts.panel)
+---@field outline? duet.review.Outline listed in the panel in place of the files (see
+---duet.review.ViewOpts.outline; View:set_outline() changes it)
 ---@field reopen? string how to open the review again, for messages (default "open the review again")
 ---@field exclusive? boolean no other review of the same annotation store opens with this one
 ---(see duet.review.ViewOpts.exclusive; set_exclusive() changes it)
@@ -119,6 +121,7 @@ function ReviewSession.new(opts)
     renderer = opts.renderer,
     description = opts.description,
     panel = opts.panel,
+    outline = opts.outline,
     exclusive = opts.exclusive,
     guard_ms = opts.guard_ms,
     keys = {

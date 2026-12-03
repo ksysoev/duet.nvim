@@ -170,8 +170,11 @@ lua/duet/
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line, hunk_end (pure)
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
-  review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model
-  review/header.lua        -- the header of a review without a panel: a window across the top of its tab
+  review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
+                           --   the state line, then an outline (entries with a label, marks, an indent, a file
+                           --   and an optional side and line); the file list is one, built by the view
+  review/header.lua        -- the header of a review without a panel: a window across the top of its tab; the
+                           --   state line and the description, which the owner sets with view:set_description()
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
                            --   holders, the buffer's own mappings saved and put back
   review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
@@ -473,13 +476,21 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
-description?, panel?, on_submit, exclusive?, guard_ms?, agent? }` opens the annotation store first
+description?, panel?, outline?, on_submit, exclusive?, guard_ms?, agent? }` opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
 `on_teardown`, the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
 `:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
 `view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
 since: `Store:restore(list)`, which gives how many it skipped), `view:root()`, `view:title()` and `view:describe(cb)` (the title once the source has described itself).
+The panel lists an outline (`duet.review.Outline`: `entries`, `current?`, `on_select?`; each `duet.review.OutlineEntry`
+has a `label`, `marks?`, `indent?`, `highlights?`, `line_hl?`, the `file` it targets and an optional `side` (default
+`"+"`) and `line`); the file list is the one the view builds. An owner gives its own with `outline` (a `ui.open` and
+`ReviewSession.new` option; ignored with `panel = false`) and changes it with `view:set_outline(outline?)` (nil: the
+files again) and `view:set_current(index?)`; `<CR>` on an entry makes it current, asks the view to show its file at
+its line (that happens once the file is read; a file not in the review: an error; files not listed yet: a warning)
+and then calls `on_select(index)` at once. `view:set_description(text?)` changes the
+description at any time, in the panel or the header.
 `on_submit` is the one decider of what becomes of the annotations; owners hear the rest through events:
 `session:on(event, fn)` (an unknown event is a programmer error; gives `off()`, which stops `fn` at once, also
 during an emit), each listener under pcall (an error is shown and logged), in the order added: `handed` (`{ final,
