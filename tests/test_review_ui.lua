@@ -1,7 +1,10 @@
 -- Integration tests of the review view (issue #18), duet.review.ui and the native renderer, in
 -- a child Neovim on a fixture repository: the tab and its windows, the file panel, moving
 -- through the files, where the cursor is in the diff (cursor_location), goto, reviewed marks
--- and the filter, reload, the file's own buffer on the worktree side, and closing.
+-- and the filter, reload, the file's own buffer on the worktree side, and closing. The
+-- renderer contract (cursor_location, location_at, hunk_end, goto, the first change) runs for
+-- each renderer (issue #27): the codediff cases are skipped when the child cannot load
+-- codediff.nvim (see $DUET_TEST_CODEDIFF in tests/minimal_init.lua).
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -53,7 +56,9 @@ local PRELUDE = [[
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    _G.v = assert(_G.ui.open(src, { spec = spec }))
+    -- _G.renderer: the renderer of the case (see use()), else review.renderer's.
+    local renderer = _G.renderer and assert(require("duet.review.render").resolve(_G.renderer))
+    _G.v = assert(_G.ui.open(src, { spec = spec, renderer = renderer }))
     assert(_G.wait(function()
       return _G.v.shown ~= nil
     end), "no file shown")
@@ -120,6 +125,19 @@ local function short(rev)
 end
 
 local RANGE = { base = "HEAD~1", against = "HEAD" }
+
+-- The renderers the contract cases run against, the first parameter of each.
+local RENDERERS = { { "native" }, { "codediff" } }
+
+---Open the case's reviews with the renderer `name`. A codediff case is skipped when the child
+---cannot load codediff.nvim, and fails then when $DUET_TEST_CODEDIFF says it is there.
+---@param name string
+local function use(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+end
 
 -- Criterion 1 ------------------------------------------------------------------
 
@@ -299,7 +317,11 @@ end
 -- work.lua: old x y z, new x Y z w (the worktree: the new side is the file's own buffer).
 T["cursor_location"] = MiniTest.new_set()
 
-T["cursor_location"]["lines"] = MiniTest.new_set({
+-- Each renderer, then each line: the codediff renderer shows work.lua's new side as a copy, at
+-- the same places.
+T["cursor_location"]["lines"] = MiniTest.new_set({ parametrize = RENDERERS })
+
+T["cursor_location"]["lines"]["of"] = MiniTest.new_set({
   parametrize = {
     { "scratch: new, context", "mod.lua", "new", 1, { side = " ", line = 1 } },
     { "scratch: new, changed", "mod.lua", "new", 2, { side = "+", line = 2 } },
@@ -320,7 +342,8 @@ T["cursor_location"]["lines"] = MiniTest.new_set({
   },
 })
 
-T["cursor_location"]["lines"]["%s"] = function(_, path, window, line, want)
+T["cursor_location"]["lines"]["of"]["%s"] = function(renderer, _, path, window, line, want)
+  use(renderer)
   local spec = path == "work.lua" and {} or RANGE
   child.lua("_G.open(...)", { spec })
   child.lua(
@@ -352,7 +375,9 @@ T["cursor_location"]["follows edits of the file's own buffer"] = function()
   eq(child.lua("return _G.location('old', 3)"), { side = " ", line = 4 })
 end
 
-T["goto"] = MiniTest.new_set({
+T["goto"] = MiniTest.new_set({ parametrize = RENDERERS })
+
+T["goto"]["side"] = MiniTest.new_set({
   parametrize = {
     { "- goes to the old window", "-", 2, "old", 2 },
     { "+ goes to the new window", "+", 6, "new", 6 },
@@ -361,7 +386,8 @@ T["goto"] = MiniTest.new_set({
   },
 })
 
-T["goto"]["%s"] = function(_, side, line, window, want_line)
+T["goto"]["side"]["%s"] = function(renderer, _, side, line, window, want_line)
+  use(renderer)
   child.lua("_G.open(...)", { RANGE })
   child.lua("_G.v:open_file(3)")
   child.lua("_G.shown('mod.lua')")
@@ -383,14 +409,23 @@ end
 
 -- Each case opens a file, moves both diff windows' cursors to its last line, and shows it again
 -- with `R` (mod.lua: the first change is b → B, line 2 on both sides; work.lua: y → Y).
-T["first change"] = MiniTest.new_set({
+T["first change"] = MiniTest.new_set({ parametrize = RENDERERS })
+
+T["first change"]["of"] = MiniTest.new_set({
   parametrize = {
     { "a scratch file", RANGE, 3, "mod.lua" },
     { "the file's own buffer on the new side", {}, 1, "work.lua" },
   },
 })
 
-T["first change"]["%s: both cursors go to it on open, and again after R"] = function(_, spec, index, path)
+T["first change"]["of"]["%s: both cursors go to it on open, and again after R"] = function(
+  renderer,
+  _,
+  spec,
+  index,
+  path
+)
+  use(renderer)
   child.lua("_G.open(...)", { spec })
   child.lua("_G.v:open_file(...)", { index })
   child.lua("_G.shown(...)", { path })
@@ -413,6 +448,153 @@ T["first change"]["%s: both cursors go to it on open, and again after R"] = func
     end)
   ]])
   eq(child.lua(cursors), { 2, 2 })
+end
+
+-- location_at and hunk_end: any row of either window, the cursor and the focus left alone.
+T["location_at"] = MiniTest.new_set({ parametrize = RENDERERS })
+
+T["location_at"]["a row of either window, without moving the cursor"] = function(renderer)
+  use(renderer)
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      local wins = r:windows()
+      local function state()
+        return {
+          vim.api.nvim_get_current_win(),
+          vim.api.nvim_win_get_cursor(wins.old),
+          vim.api.nvim_win_get_cursor(wins.new),
+          vim.api.nvim_win_call(wins.new, vim.fn.winsaveview),
+        }
+      end
+      local before = state()
+      local got = {
+        r:location_at(wins.old, 2),
+        r:location_at(wins.old, 6),
+        r:location_at(wins.new, 1),
+        r:location_at(wins.new, 6),
+        r:location_at(wins.new, 99) or "none",
+        r:location_at(_G.v:panel_window(), 2) or "none",
+      }
+      got[#got + 1] = vim.deep_equal(before, state())
+      return got
+    ]]),
+    {
+      { side = "-", line = 2 },
+      { side = " ", line = 7 },
+      { side = " ", line = 1 },
+      { side = "+", line = 6 },
+      "none",
+      "none",
+      true,
+    }
+  )
+end
+
+T["location_at"]["an added file's old side has no lines"] = function(renderer)
+  use(renderer)
+  child.lua("_G.open(...)", { RANGE })
+  eq(child.lua("return _G.shown('add.txt')"), "add.txt")
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      local wins = r:windows()
+      return { r:location_at(wins.old, 1) or "none", r:location_at(wins.new, 1) }
+    ]]),
+    { "none", { side = "+", line = 1 } }
+  )
+end
+
+T["location_at"]["hunk_end gives the last line of a change, in the side's numbering"] = function(renderer)
+  use(renderer)
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      return { r:hunk_end("+", 2), r:hunk_end("-", 2), r:hunk_end("+", 6), r:hunk_end("+", 3) or "none" }
+    ]]),
+    { 2, 2, 6, "none" }
+  )
+end
+
+T["renderer capabilities"] = MiniTest.new_set()
+
+T["renderer capabilities"]["real_buffer = false: the new side is read from the source, no real_path"] = function()
+  child.lua([[
+    _G.ctxs = {}
+    local native = require("duet.review.render.native")
+    _G.factory = function(opts)
+      local r = native.new(opts)
+      r.capabilities = { real_buffer = false }
+      local open = r.open
+      function r:open(file, old, new, ctx)
+        _G.ctxs[#_G.ctxs + 1] = ctx.real_path or "none"
+        return open(self, file, old, new, ctx)
+      end
+      return r
+    end
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb) source.resolve({}, cb) end))
+    _G.v = assert(_G.ui.open(src, { spec = {}, renderer = _G.factory }))
+  ]])
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local new = child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
+    return {
+      name = vim.api.nvim_buf_get_name(buf),
+      lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
+      buftype = vim.bo[buf].buftype,
+    }
+  ]])
+  eq(new, { name = "duet://review/worktree/work.lua", lines = { "x", "Y", "z", "w" }, buftype = "nofile" })
+  eq(child.lua("return _G.ctxs"), { "none" })
+end
+
+T["renderer capabilities"]["codediff: the worktree's new side is a read-only copy"] = function()
+  use("codediff")
+  child.lua("_G.open({})")
+  local new = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local buf = vim.api.nvim_win_get_buf(wins.new)
+    return {
+      name = vim.api.nvim_buf_get_name(buf),
+      modifiable = vim.bo[buf].modifiable,
+      diff = vim.wo[wins.new].diff,
+      scrollbind = { vim.wo[wins.old].scrollbind, vim.wo[wins.new].scrollbind },
+    }
+  ]])
+  eq(new, { name = "duet://review/worktree/work.lua", modifiable = false, diff = false, scrollbind = { true, true } })
+end
+
+T["renderer capabilities"]["codediff: ]c and [c go to the next and previous change of the window's side"] = function()
+  use("codediff")
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua([[
+      local wins = _G.v.renderer:windows()
+      local rows = {}
+      for _, step in ipairs({ { wins.new, 1, "]c" }, { wins.new, nil, "]c" }, { wins.new, nil, "]c" },
+        { wins.new, nil, "[c" }, { wins.old, 1, "2]c" } }) do
+        vim.api.nvim_set_current_win(step[1])
+        if step[2] then
+          vim.api.nvim_win_set_cursor(step[1], { step[2], 0 })
+        end
+        vim.cmd("normal " .. step[3])
+        rows[#rows + 1] = vim.api.nvim_win_get_cursor(step[1])[1]
+      end
+      return rows
+    ]]),
+    -- New: B (2), f (6), no more; back to 2. Old: b (2), then the line f goes after (5) is no
+    -- change of the old side's, but where it is shown: 6, the line after.
+    { 2, 6, 6, 2, 6 }
+  )
 end
 
 T["reviewed"] = MiniTest.new_set()
@@ -1137,6 +1319,7 @@ T["no panel"]["a renderer without windows before its first file: the focus goes 
         function r:windows() return self.wins end
         function r:open() self.wins = { old = opts.win, new = opts.win }; return true end
         function r:cursor_location() return nil end
+        function r:location_at() return nil end
         function r:close() return true end
         return r
       end,

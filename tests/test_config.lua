@@ -65,6 +65,7 @@ local merge_cases = {
       })
       eq(c.review, {
         a = { b = 1 },
+        renderer = "native",
         worktree_buffer = true,
         annotation_sign = "»",
         header = HEADER,
@@ -142,6 +143,7 @@ local merge_cases = {
     check = function(c)
       eq(c.review, {
         b = 2,
+        renderer = "native",
         worktree_buffer = true,
         annotation_sign = "»",
         header = HEADER,
@@ -223,6 +225,7 @@ T["validation error"] = MiniTest.new_set({
     },
     { "close_on_exit unknown", { terminal = { close_on_exit = "yes" } }, "^terminal.close_on_exit: expected" },
     { "close_on_exit as a boolean", { terminal = { close_on_exit = true } }, "^terminal.close_on_exit: expected" },
+    { "review.renderer unknown", { review = { renderer = "fancy" } }, "^review.renderer: expected" },
     { "unknown key action", { terminal = { keys = { ["<C-x>"] = "nope" } } }, "^terminal.keys.<C%-x>: expected" },
     { "negative submit delay", { send = { submit_delay_ms = -1 } }, "^send.submit_delay_ms: expected" },
     { "fractional ready timeout", { send = { ready_timeout_ms = 1.5 } }, "^send.ready_timeout_ms: expected" },

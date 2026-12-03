@@ -9,6 +9,8 @@ local diff = require("duet.review.diff")
 
 local M = {}
 
+---What a renderer's factory is given (|duet.RendererFactory|). A factory may lay out the
+---windows it needs from `win`, e.g. split it.
 ---@class duet.review.NativeOpts
 ---@field win integer the window to take over: it becomes the old side, and the new side is split right of it
 ---@field on_buffer? fun(buf: integer, real: boolean) called for each buffer shown, e.g. to map keys
@@ -17,21 +19,27 @@ local M = {}
 ---@class duet.review.OpenCtx
 ---@field old_label string names the old side's buffer, e.g. a short commit hash
 ---@field new_label string names the new side's buffer: a short hash, `index` or `worktree`
----@field real_path? string show this file's own buffer on the new side
+---@field real_path? string show this file's own buffer on the new side (only given to a
+---renderer whose `capabilities.real_buffer` is not false)
 
 ---@class duet.review.Native: duet.Renderer
----@field private opts duet.review.NativeOpts
----@field private tab integer the tab of the windows
----@field private old_win integer
----@field private new_win integer
----@field private old_buf? integer
----@field private new_buf? integer
----@field private real? boolean the new side is a real buffer
----@field private old_lines string[]
----@field private new_lines string[] the new side's lines, when it is a scratch buffer
----@field private cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer }
+---@field protected opts duet.review.NativeOpts
+---@field protected tab integer the tab of the windows
+---@field protected old_win integer
+---@field protected new_win integer
+---@field protected old_buf? integer
+---@field protected new_buf? integer
+---@field protected real? boolean the new side is a real buffer
+---@field protected old_lines string[]
+---@field protected new_lines string[] the new side's lines, when it is a scratch buffer
+---@field protected cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer }
 local Native = {}
 Native.__index = Native
+Native.capabilities = { real_buffer = true }
+
+-- The class, for a renderer of two windows that shows the diff another way
+-- (duet.review.render.codediff): it overrides show(), unshow(), reshow() and hunks().
+M.Native = Native
 
 ---A read-only scratch buffer with `lines` and the filetype of `path`, wiped once hidden. It
 ---gets its name once it is shown (see name()), when the buffers it replaces are gone.
@@ -125,11 +133,13 @@ local function win_cmd(win, cmd)
   end
 end
 
----A native renderer in `opts.win`, split into the old window (left) and the new one (right),
----both showing what `opts.win` shows until a file is opened.
+---A renderer of class `class` (Native, or a class built on it) in `opts.win`, split into the
+---old window (left) and the new one (right), both showing what `opts.win` shows until a file
+---is opened.
+---@param class table
 ---@param opts duet.review.NativeOpts
 ---@return duet.review.Native
-function M.new(opts)
+function M.make(class, opts)
   local old_win = opts.win
   local new_win = vim.api.nvim_open_win(vim.api.nvim_win_get_buf(old_win), false, { split = "right", win = old_win })
   return setmetatable({
@@ -139,11 +149,49 @@ function M.new(opts)
     new_win = new_win,
     old_lines = {},
     new_lines = {},
-  }, Native)
+  }, class)
+end
+
+---A native renderer in `opts.win` (see make()).
+---@param opts duet.review.NativeOpts
+---@return duet.review.Native
+function M.new(opts)
+  return M.make(Native, opts)
+end
+
+---Put the windows in diff mode, and both cursors on the first change. Called by open() once
+---the windows show the file's buffers; an error fails the open.
+---@protected
+function Native:show()
+  win_cmd(self.old_win, "diffthis")
+  win_cmd(self.new_win, "diffthis")
+  -- Both windows to the first change: the old one would stay where it was (e.g. after `R`).
+  local first = self:hunks()[1]
+  for _, side in ipairs({ { self.old_win, 1 }, { self.new_win, 3 } }) do
+    local win = side[1]
+    local line = first and math.max(first[side[2]], 1) or 1
+    line = math.min(line, vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)))
+    vim.api.nvim_win_set_cursor(win, { line, 0 })
+    win_cmd(win, "normal! zv")
+  end
+end
+
+---Take the diff off a window (before another file is shown in it, and on close()).
+---@protected
+---@param win integer
+function Native:unshow(win)
+  win_cmd(win, "diffoff")
+end
+
+---Show the diff of the buffers shown before again, after a failed open().
+---@protected
+function Native:reshow()
+  win_cmd(self.old_win, "diffthis")
+  win_cmd(self.new_win, "diffthis")
 end
 
 ---Whether `win` is a valid window of the renderer's tab.
----@private
+---@protected
 ---@param win integer
 ---@return boolean
 function Native:valid(win)
@@ -152,7 +200,7 @@ end
 
 ---Open the diff windows the user closed again (e.g. with `:q`), next to the one left, or
 ---right of the tab's last window when both are gone. They show an empty buffer.
----@private
+---@protected
 ---@return boolean|nil ok
 ---@return string|nil err
 function Native:ensure_windows()
@@ -184,7 +232,7 @@ end
 
 ---Let go of buffers no longer shown: the scratch ones are wiped (if hiding them has not
 ---already), a real one is given to `on_release` and kept.
----@private
+---@protected
 ---@param old? integer
 ---@param new? integer
 ---@param real? boolean
@@ -244,7 +292,7 @@ function Native:open(file, old_lines, new_lines, ctx)
     return nil, win_err
   end
   local new_buf, real = nil, false
-  if ctx.real_path then
+  if ctx.real_path and self.capabilities.real_buffer ~= false then
     local err
     new_buf, err = real_buffer(ctx.real_path)
     if not new_buf then
@@ -267,31 +315,21 @@ function Native:open(file, old_lines, new_lines, ctx)
   local shown = { [self.old_win] = vim.api.nvim_win_get_buf(self.old_win) }
   shown[self.new_win] = vim.api.nvim_win_get_buf(self.new_win)
   local held = hold({ self.old_win, self.new_win })
-  win_cmd(self.old_win, "diffoff")
-  win_cmd(self.new_win, "diffoff")
+  self:unshow(self.old_win)
+  self:unshow(self.new_win)
   local ok, err = pcall(function()
     -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37).
     vim.api.nvim_win_set_buf(self.new_win, new_buf)
     vim.api.nvim_win_set_buf(self.old_win, old_buf)
     self.new_buf, self.real = new_buf, real
     self.old_lines, self.new_lines, self.cache = old_lines, real and {} or new_lines, nil
-    win_cmd(self.old_win, "diffthis")
-    win_cmd(self.new_win, "diffthis")
-    -- Both windows to the first change: the old one would stay where it was (e.g. after `R`).
-    local first = self:hunks()[1]
-    for _, side in ipairs({ { self.old_win, old_buf, 1 }, { self.new_win, new_buf, 3 } }) do
-      local win, buf = side[1], side[2]
-      local line = first and math.max(first[side[3]], 1) or 1
-      line = math.min(line, vim.api.nvim_buf_line_count(buf))
-      vim.api.nvim_win_set_cursor(win, { line, 0 })
-      win_cmd(win, "normal! zv")
-    end
+    self:show()
   end)
   if not ok then
     self.new_buf, self.real = prev.new_buf, prev.real
     self.old_lines, self.new_lines, self.cache = prev.old_lines, prev.new_lines, prev.cache
     for _, win in ipairs({ self.new_win, self.old_win }) do
-      pcall(win_cmd, win, "diffoff")
+      pcall(self.unshow, self, win)
       if vim.api.nvim_buf_is_valid(shown[win]) then
         pcall(vim.api.nvim_win_set_buf, win, shown[win])
       end
@@ -303,8 +341,7 @@ function Native:open(file, old_lines, new_lines, ctx)
     end
     release(held)
     if prev.new_buf then
-      pcall(win_cmd, self.old_win, "diffthis")
-      pcall(win_cmd, self.new_win, "diffthis")
+      pcall(self.reshow, self)
     end
     return nil, require("duet.util").error_line(("review: cannot show %s"):format(file.path), err)
   end
@@ -331,7 +368,7 @@ function Native:open(file, old_lines, new_lines, ctx)
 end
 
 ---The hunks between the two sides as they are now (a real buffer may have been edited).
----@private
+---@protected
 ---@return duet.review.Hunk[]
 function Native:hunks()
   if not self.new_buf or not vim.api.nvim_buf_is_valid(self.new_buf) then
@@ -362,11 +399,13 @@ function Native:hunks()
   return hunks
 end
 
----Where the cursor is in the review: its side and line (see duet.review.diff), or nil when
----the current window is neither diff window, or its side has no lines.
+---Where row `row` of window `win` is in the review: its side and line (see
+---duet.review.diff), or nil when `win` is neither diff window, or its side has no lines. The
+---cursor does not move.
+---@param win integer
+---@param row integer
 ---@return { side: duet.Side, line: integer }|nil
-function Native:cursor_location()
-  local win = vim.api.nvim_get_current_win()
+function Native:location_at(win, row)
   local window = (win == self.old_win and "old") or (win == self.new_win and "new") or nil
   if not window or not self.new_buf then
     return nil
@@ -374,7 +413,22 @@ function Native:cursor_location()
   local hunks = self:hunks()
   -- An added file's old side, or a deleted file's new side, has no lines.
   local count = window == "old" and #self.old_lines or (self.cache and self.cache.new_count or 0)
-  return diff.locate(hunks, window, vim.api.nvim_win_get_cursor(win)[1], count)
+  return diff.locate(hunks, window, row, count)
+end
+
+---Where the cursor is in the review: location_at() of the current window's cursor.
+---@return { side: duet.Side, line: integer }|nil
+function Native:cursor_location()
+  local win = vim.api.nvim_get_current_win()
+  return self:location_at(win, vim.api.nvim_win_get_cursor(win)[1])
+end
+
+---The last line of the change `line` of `side` is in (see duet.review.diff.hunk_end()).
+---@param side duet.Side
+---@param line integer
+---@return integer|nil
+function Native:hunk_end(side, line)
+  return diff.hunk_end(self:hunks(), side, line)
 end
 
 ---Move the cursor to `line` of `side`: the old window for `"-"`, the new one otherwise.
@@ -419,8 +473,8 @@ function Native:close()
       end
     end
   end
-  win_cmd(self.old_win, "diffoff")
-  win_cmd(self.new_win, "diffoff")
+  self:unshow(self.old_win)
+  self:unshow(self.new_win)
   local old, new, real = self.old_buf, self.new_buf, self.real
   self.old_buf, self.new_buf, self.real, self.cache = nil, nil, nil, nil
   self:drop(old, new, real)

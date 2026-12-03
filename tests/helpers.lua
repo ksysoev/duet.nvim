@@ -190,6 +190,21 @@ function H.run(cmd, cwd, env)
   return result.stdout or ""
 end
 
+---For a case of the codediff renderer: skip it when the child cannot load codediff.nvim, or
+---fail it when $DUET_TEST_CODEDIFF names a checkout (tests/minimal_init.lua puts it on
+---'runtimepath'), so a broken install does not pass as skipped.
+---@param child table MiniTest child Neovim
+function H.require_codediff(child)
+  local got = child.lua("return { require('duet.review.render.codediff').load() }")
+  if got[1] then
+    return
+  end
+  if (vim.env.DUET_TEST_CODEDIFF or "") ~= "" then
+    error("codediff.nvim does not load from $DUET_TEST_CODEDIFF: " .. tostring(got[2]), 2)
+  end
+  require("mini.test").skip("codediff.nvim is not installed (set DUET_TEST_CODEDIFF, see tests/minimal_init.lua)")
+end
+
 ---Run git in `root` (commit signing off) and fail the test on a non-zero exit.
 ---@param root string
 ---@param ... string arguments
