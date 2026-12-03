@@ -1,0 +1,28 @@
+name: the welcome screen
+version: 0.173.0
+source: variant
+note: Built from Codex's snapshot codex_tui__onboarding__welcome__tests__welcome_logo_160x48.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: false
+reason: no composer on screen: the sign-in screen
+screen:
+|                         ⢀⣀⣠⣤⣤⣤⣤⣤⣤⣀⣀
+|                     ⢀⣤⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⡀
+|                  ⢀⣠⣾⣿⣿⣿⣿⡿⠟⠛⠋⠉⠉⠙⠛⠛⠿⣿⣿⣿⣿⣿⣷⡄
+|                 ⣠⣾⣿⣿⣿⠿⠋            ⠉⠛⣿⣿⣿⣿⣷⡀
+|                ⣰⣿⣿⣿⡟⠁                 ⠹⣿⣿⣿⣿⡄
+|               ⣼⣿⣿⣿⠟   ⣀⣤⡀              ⠈⢿⣿⣿⣷⡀
+|              ⢠⣿⣿⣿⡟    ⣿⣿⣿⣄              ⠘⣿⣿⣿⣧
+|              ⢸⣿⣿⣿⠁    ⠙⣿⣿⣿⣆              ⢿⣿⣿⣿
+|              ⢾⣿⣿⣿      ⢸⣿⣿⣿⠆             ⢸⣿⣿⣿⠆
+|              ⣾⣿⣿⣿     ⣠⣿⣿⣿⠏  ⢀⣀⣀⣀⣀⣀⣀⡀    ⢸⣿⣿⣿
+|              ⠸⣿⣿⣿⡆   ⢰⣿⣿⣿⠇   ⣿⣿⣿⣿⣿⣿⣿⣿⡆  ⢀⣿⣿⣿⡟
+|               ⢻⣿⣿⣿⣄   ⠉⠛⠁    ⠙⠛⠛⠛⠛⠛⠛⠋  ⢀⣼⣿⣿⣿⠃
+|               ⠈⢻⣿⣿⣿⣦⡀                 ⣠⣾⣿⣿⣿⠇
+|                 ⠻⣿⣿⣿⣿⣤⣀            ⢀⣠⣾⣿⣿⣿⡿⠃
+|                  ⠈⠻⣿⣿⣿⣿⣷⣶⣤⣄⣀⣀⣀⢀⣀⣠⣤⣴⣿⣿⣿⣿⣿⠛
+|                     ⠙⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠋
+|                        ⠉⠙⠛⠿⠿⠿⠿⠿⠿⠿⠛⠋⠁
+|
+|
+|
+|  Welcome to Codex, OpenAI's command-line coding agent

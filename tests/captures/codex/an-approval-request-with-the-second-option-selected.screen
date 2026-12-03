@@ -1,0 +1,20 @@
+name: an approval request with the second option selected
+version: 0.173.0
+source: variant
+size: 80x14
+note: Modelled on approval_modal_exec.snap after Down: the selected row is the second.
+ready: false
+reason: a dialog is open: 2. Yes, and don't ask again for commands that start with `echo hello world` (p)
+screen:
+|
+|
+|  Would you like to run the following command?
+|
+|  $ echo hello world
+|
+|
+|  1. Yes, proceed (y)
+|› 2. Yes, and don't ask again for commands that start with `echo hello world` (p)
+|  3. No, and tell Codex what to do differently (esc)
+|
+|  Press enter to confirm or esc to cancel

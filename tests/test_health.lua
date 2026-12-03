@@ -304,12 +304,12 @@ end
 
 T["agents"]["reports an unknown default agent as an error"] = function()
   setup_child({ agent = "nope" })
-  eq(has(checkhealth(), "ERROR agents: unknown agent 'nope' (available: claude)"), true)
+  eq(has(checkhealth(), "ERROR agents: unknown agent 'nope' (available: claude, codex)"), true)
 end
 
 T["agents"]["warns about overrides for an unknown agent"] = function()
   setup_child({ agents = { claude = { cmd = { fake_bin("1.0") } }, nope = { args = {} } } })
-  eq(has(checkhealth(), "WARNING agents: unknown agent 'nope' (available: claude)"), true)
+  eq(has(checkhealth(), "WARNING agents: unknown agent 'nope' (available: claude, codex)"), true)
 end
 
 T["agents"]["lists features a registered agent lacks"] = function()

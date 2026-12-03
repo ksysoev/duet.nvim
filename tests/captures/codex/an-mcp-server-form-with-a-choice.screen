@@ -1,0 +1,23 @@
+name: an MCP server's form with a choice
+version: 0.173.0
+source: variant
+size: 120x15
+note: Built from Codex's snapshot codex_tui__bottom_pane__mcp_server_elicitation__tests__mcp_server_elicitation_boolean_form.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: false
+reason: a dialog is open: 1. True
+screen:
+|
+|  Field 1/1 (1 required unanswered)
+|  Server: server-1 (environment env-b)
+|
+|  Allow this request?
+|
+|  Confirm
+|  Approve the pending action.
+|  › 1. True
+|    2. False
+|
+|
+|
+|
+|  enter to submit | f6 to decline | esc to cancel

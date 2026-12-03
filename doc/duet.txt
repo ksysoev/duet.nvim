@@ -138,7 +138,8 @@ log_level ~
                                                            *duet-config-agent*
 agent ~
     `string` (default: `"claude"`)
-    Name of the agent adapter used by default.
+    Name of the agent adapter used by default: `"claude"`, `"codex"`
+    (|duet-agents|) or one you registered.
 
                                                           *duet-config-agents*
 agents ~
@@ -1165,12 +1166,57 @@ duet only talks to adapters. Built-in adapters:
 
   `claude`  Claude Code (https://code.claude.com). Supports the MCP server,
             plan review and the system prompt.
+  `codex`   OpenAI Codex CLI (https://github.com/openai/codex). Supports the
+            MCP server and the system prompt; not plan review
+            (|duet-agents-codex|).
 
 duet never changes an agent's own configuration files. For Claude Code, it
 writes a per-session `mcp.json` and `settings.json` and passes them with
 `--mcp-config` and `--settings`. Claude Code merges those with your own
 settings, so hooks you configured yourself (for example another
 `ExitPlanMode` hook) still run.
+
+Codex                                                      *duet-agents-codex*
+
+Use Codex for one session with `:Duet toggle codex` (|:Duet-toggle|), or for
+every session with `agent = "codex"` (|duet-config-agent|). A Claude Code
+session and a Codex session of one project can run side by side; each send
+goes to the session shown (|duet-send|).
+
+duet passes everything to `codex` as `-c key=value` overrides (TOML values)
+on its command line, after |duet-config-agents-args|, and writes no file:
+- `mcp_servers.duet.command`, `.args` and `.env`: duet's MCP server
+  (|duet-launch|), with `.default_tools_approval_mode = "approve"`, so its
+  tools run without asking first, `.tool_timeout_sec`:
+  |duet-config-tool_timeout_ms| in whole seconds, rounded up, and
+  `.env_vars`: the `XDG_*` variables, `NVIM_APPNAME`, `VIMRUNTIME`,
+  `NVIM_LOG_FILE` and `DUET_RPC_TIMEOUT_MS`, which Codex otherwise leaves
+  out of the server's environment (the bridge needs them to run and log as
+  the editor does), and `.startup_timeout_sec = 30`: the bridge connects to
+  the editor before it answers Codex, which waits 10 s by default;
+- `developer_instructions`: the system prompt (|duet-config-system_prompt|).
+  A `-c` value replaces the one in your configuration: a
+  `developer_instructions` you set in `~/.codex/config.toml` or a profile
+  does not apply to sessions duet starts. To keep yours, set
+  `system_prompt = false` (Codex then gets no duet prompt), or put your
+  instructions in an `AGENTS.md`, which Codex reads as well.
+The rest of your `~/.codex/config.toml` stays as it is and applies.
+
+Plan review (|duet-plan|) is not supported: Codex runs hooks only from a
+configuration you trust, and duet does not write one. `:checkhealth duet`
+says so. File references (|duet-context|) are plain paths, `path (line 10)`
+or `path (lines 10-20)`: an `@` in Codex's composer opens its file search.
+duet reads Codex's composer (the `›` row and the rows below it) to tell when
+it is ready; while it shows an approval request, the folder-trust question
+or the sign-in screen, sends wait. Sign in to Codex (`codex login`) before
+you use it from duet.
+
+A Neovim started from a Codex session has that session's variables
+(`CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED`, `CODEX_SESSION_ID`,
+`CODEX_THREAD_ID`, `CODEX_TOOL_CALL_ID`) in its environment. The Codex
+adapter starts `codex` without them, unless you set one in
+|duet-config-agents-env|. Its configuration variables, such as `CODEX_HOME`,
+are passed on.
 
 Writing an adapter                                       *duet-agents-adapter*
 
@@ -1279,6 +1325,36 @@ The returned plan (a `duet.LaunchPlan`) has `argv`, and optionally `env`
 for the agent) and `files`, a list of `{ path, content }`. duet writes the files with mode 0600 before it
 starts the agent. Every path must be inside `spec.run_dir`.
 
+Steps to a new adapter, as the built-in ones (`lua/duet/agents/claude.lua`,
+`lua/duet/agents/codex.lua`) do it:
+1. Capabilities: set each one only when the agent really does it, per run
+   and without changing its own configuration (Codex has no `plan_hook`:
+   its hooks need a configuration the user trusts). duet leaves out what
+   is `false`, and the rest of duet keeps working.
+2. `launch`: pure. Put duet's flags after `self.cmd` and `self.args`, pass
+   everything per session (flags, or files in `spec.run_dir`), and throw
+   (`error(msg, 0)`) for a value the agent's format can't hold as it is,
+   such as a path that is not UTF-8 in JSON or TOML: duet reports it.
+3. The outer session: an agent that sets variables in the commands it runs
+   (its session id, its sandbox) would see them again in a Neovim started
+   from it. Unset them in `env` with |vim.NIL|, unless the user's
+   `self.env` sets them, and leave its configuration variables alone.
+4. `read_screen`: build it from the agent's real screens, kept as capture
+   files (`tests/captures/<agent>/*.screen`): the prompt ready, typed and
+   pasted text, a busy agent, each dialog, the start-up and sign-in screens.
+   Not ready whenever input would go to a dialog. Keep the parsing in a
+   pure module of its own.
+5. `format_ref` in the form the agent reads (an `@` mention, or a plain path
+   where `@` opens a picker), `submit_text` only if Enter after some text
+   does not submit it.
+6. `health`: the agent's version (its `cmd` and `--version`, with a timeout)
+   and checks of its own (Claude Code's: other plan hooks). Capabilities it
+   lacks need no report: `:checkhealth duet` lists them for every adapter.
+7. Tests: unit tests of `launch` (table-driven: flags, escaping, env, no
+   I/O), `format_ref` and `read_screen` over every capture; then a mode of
+   the fake agent that draws the agent's screens (`tests/e2e/fixtures/`), so
+   acceptance tests run the real adapter from `:Duet`.
+
 What a session gives the agent                                   *duet-launch*
 
 Each session offers the agent these, each only when its adapter's
@@ -1290,7 +1366,8 @@ capabilities allow it:
   `DUET_LOG_LEVEL` (the editor's log level, or the one in
   |duet-config-agents-env|) in its environment. For Claude
   Code, it is written to the session's `mcp.json` and passed with
-  `--mcp-config`; `/mcp` in Claude Code then lists `duet`.
+  `--mcp-config`; `/mcp` in Claude Code then lists `duet`. For Codex, it is
+  passed with `-c mcp_servers.duet.…` (|duet-agents-codex|).
 - `tool_timeout_ms`: |duet-config-tool_timeout_ms|.
 - `hooks.plan_review` (`plan_hook`): the plan hook of |duet-plan|, while
   |duet-config-plan-enabled|: the hook bridge's command

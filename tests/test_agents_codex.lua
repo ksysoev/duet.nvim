@@ -1,0 +1,482 @@
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local captures = dofile("tests/captures/load.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = h.reset_modules,
+  },
+})
+
+local RUN = "/run/duet/s1"
+
+local function codex()
+  return assert(require("duet.agents").get("codex"))
+end
+
+local function spec(extra)
+  return vim.tbl_extend("force", { cwd = "/work", session_id = "s1", run_dir = RUN }, extra or {})
+end
+
+local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
+
+local ENV_VARS = 'mcp_servers.duet.env_vars=["XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", '
+  .. '"XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "NVIM_APPNAME", "VIMRUNTIME", "NVIM_LOG_FILE", "DUET_RPC_TIMEOUT_MS"]'
+
+---The `-c` overrides of duet's MCP server `duet` for MCP above, with `extra` between env and the
+---approval mode (the tool timeout).
+local function mcp_flags(extra)
+  local flags = {
+    "-c",
+    'mcp_servers.duet.command="/bin/nvim"',
+    "-c",
+    'mcp_servers.duet.args=["-l", "/p/bridge/mcp.lua"]',
+    "-c",
+    'mcp_servers.duet.env={ NVIM = "/s.sock" }',
+    "-c",
+    ENV_VARS,
+    "-c",
+    "mcp_servers.duet.startup_timeout_sec=30",
+  }
+  vim.list_extend(flags, extra or {})
+  return vim.list_extend(flags, { "-c", 'mcp_servers.duet.default_tools_approval_mode="approve"' })
+end
+
+---The plan's env without the outer session's variables it unsets.
+local function set_env(env)
+  local out = {}
+  for name, value in pairs(env) do
+    if value ~= vim.NIL then
+      out[name] = value
+    end
+  end
+  return out
+end
+
+---The names the plan's env unsets, sorted.
+local function unset_env(env)
+  local names = {}
+  for name, value in pairs(env) do
+    if value == vim.NIL then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  return names
+end
+
+T["launch()"] = MiniTest.new_set()
+
+local launch_cases = {
+  { name = "minimal spec", spec = {}, argv = { "codex" } },
+  { name = "mcp server", spec = { mcp = MCP }, argv = vim.list_extend({ "codex" }, mcp_flags()) },
+  {
+    name = "mcp server with a tool timeout in whole seconds",
+    spec = { mcp = MCP, tool_timeout_ms = 3600000 },
+    argv = vim.list_extend({ "codex" }, mcp_flags({ "-c", "mcp_servers.duet.tool_timeout_sec=3600" })),
+  },
+  {
+    name = "a tool timeout rounded up to the next second",
+    spec = { mcp = MCP, tool_timeout_ms = 1001 },
+    argv = vim.list_extend({ "codex" }, mcp_flags({ "-c", "mcp_servers.duet.tool_timeout_sec=2" })),
+  },
+  {
+    name = "a large tool timeout, in digits",
+    spec = { mcp = MCP, tool_timeout_ms = 1e15 },
+    argv = vim.list_extend({ "codex" }, mcp_flags({ "-c", "mcp_servers.duet.tool_timeout_sec=1000000000000" })),
+  },
+  { name = "a tool timeout without mcp: nothing", spec = { tool_timeout_ms = 1000 }, argv = { "codex" } },
+  {
+    name = "an mcp server with an empty env",
+    spec = { mcp = vim.tbl_extend("force", MCP, { env = {} }) },
+    argv = {
+      "codex",
+      "-c",
+      'mcp_servers.duet.command="/bin/nvim"',
+      "-c",
+      'mcp_servers.duet.args=["-l", "/p/bridge/mcp.lua"]',
+      "-c",
+      "mcp_servers.duet.env={}",
+      "-c",
+      ENV_VARS,
+      "-c",
+      "mcp_servers.duet.startup_timeout_sec=30",
+      "-c",
+      'mcp_servers.duet.default_tools_approval_mode="approve"',
+    },
+  },
+  {
+    name = "system prompt",
+    spec = { system_prompt = 'Use duet.\nCall "open_file".' },
+    argv = { "codex", "-c", [[developer_instructions="Use duet.\nCall \"open_file\"."]] },
+  },
+  {
+    name = "everything, with user args after cmd and before duet's flags",
+    opts = { args = { "--model", "o3" }, env = { EXTRA = "1" } },
+    spec = {
+      mcp = MCP,
+      hooks = { plan_review = { command = { "hook" } } },
+      system_prompt = "hi",
+      tool_timeout_ms = 1000,
+    },
+    argv = vim.list_extend(
+      vim.list_extend({ "codex", "--model", "o3" }, mcp_flags({ "-c", "mcp_servers.duet.tool_timeout_sec=1" })),
+      { "-c", 'developer_instructions="hi"' }
+    ),
+    env = { EXTRA = "1" },
+  },
+  {
+    name = "a wrapper cmd",
+    opts = { cmd = { "npx", "@openai/codex" } },
+    spec = { system_prompt = "hi" },
+    argv = { "npx", "@openai/codex", "-c", 'developer_instructions="hi"' },
+  },
+}
+
+for _, case in ipairs(launch_cases) do
+  T["launch()"][case.name] = function()
+    require("duet.config").setup({ agents = { codex = case.opts } })
+    local plan = codex():launch(spec(case.spec))
+    eq(plan.argv, case.argv)
+    eq(set_env(plan.env), case.env or {})
+    eq(plan.files, {})
+  end
+end
+
+T["launch()"]["session variables"] = MiniTest.new_set()
+
+local session_env_cases = {
+  { name = "are all unset", set = {}, kept = {} },
+  {
+    name = "are kept where the user sets them in agents.codex.env",
+    opts = { env = { CODEX_SANDBOX = "seatbelt" } },
+    set = { CODEX_SANDBOX = "seatbelt" },
+    kept = { CODEX_SANDBOX = true },
+  },
+  {
+    name = "leave the user's configuration variables",
+    opts = { env = { CODEX_HOME = "/cfg", CODEX_API_KEY = "k" } },
+    set = { CODEX_HOME = "/cfg", CODEX_API_KEY = "k" },
+    kept = {},
+  },
+}
+
+for _, case in ipairs(session_env_cases) do
+  T["launch()"]["session variables"][case.name] = function()
+    require("duet.config").setup({ agents = { codex = case.opts } })
+    local plan = codex():launch(spec())
+    eq(set_env(plan.env), case.set)
+    local want = vim.tbl_filter(function(name)
+      return not case.kept[name]
+    end, require("duet.agents.codex").SESSION_ENV)
+    table.sort(want)
+    eq(unset_env(plan.env), want)
+  end
+end
+
+T["launch()"]["escapes TOML strings, keys and env values"] = function()
+  local mcp = {
+    name = "duet",
+    command = { "/My Neovim/nvim", "-l", 'C:\\x\\"q".lua' },
+    env = { NVIM = "/tmp/a\tb.sock", ["A B"] = "1", ["Ü"] = "x" },
+  }
+  local argv = codex():launch(spec({ mcp = mcp, system_prompt = "bell\7 del\127 nl\n cr\r" })).argv
+  eq(argv[3], 'mcp_servers.duet.command="/My Neovim/nvim"')
+  eq(argv[5], 'mcp_servers.duet.args=["-l", "C:\\\\x\\\\\\"q\\".lua"]')
+  eq(argv[7], 'mcp_servers.duet.env={ "A B" = "1", NVIM = "/tmp/a\\tb.sock", "Ü" = "x" }')
+  eq(argv[#argv], 'developer_instructions="bell\\u0007 del\\u007F nl\\n cr\\r"')
+end
+
+-- Codex splits a -c key on ".", quoted or not: a name that is not one bare part is refused.
+T["launch()"]["refuses an MCP server name that is not a bare key"] = MiniTest.new_set({
+  parametrize = { { "my duet" }, { "a.b" }, { "" }, { "caf\195\169" } },
+})
+
+T["launch()"]["refuses an MCP server name that is not a bare key"]["works"] = function(name)
+  local ok, err = pcall(codex().launch, codex(), spec({ mcp = vim.tbl_extend("force", MCP, { name = name }) }))
+  eq(ok, false)
+  eq(err, ("codex: the MCP server name '%s' is not a bare TOML key (A-Za-z0-9_-)"):format(name))
+end
+
+T["toml"] = MiniTest.new_set()
+
+local toml_cases = {
+  { "a plain string", "string", "abc", '"abc"' },
+  { "an empty string", "string", "", '""' },
+  { "quotes and backslashes", "string", [[a"b\c]], [["a\"b\\c"]] },
+  { "short escapes", "string", "\b\t\n\f\r", [["\b\t\n\f\r"]] },
+  { "other control characters", "string", "\0\1\27\127", [["\u0000\u0001\u001B\u007F"]] },
+  { "UTF-8 as it is", "string", "café ✓", '"café ✓"' },
+  { "a bare key", "key", "mcp_servers-1", "mcp_servers-1" },
+  { "a key with a dot", "key", "a.b", '"a.b"' },
+  { "an empty key", "key", "", '""' },
+  { "an empty array", "array", {}, "[]" },
+  { "an array", "array", { "a", 'b"' }, [=[["a", "b\""]]=] },
+  { "an empty table", "table", {}, "{}" },
+  { "a table, keys sorted", "table", { b = "2", a = "1" }, '{ a = "1", b = "2" }' },
+}
+
+for _, case in ipairs(toml_cases) do
+  T["toml"][case[1]] = function()
+    eq(require("duet.agents.codex").toml[case[2]](case[3]), case[4])
+  end
+end
+
+-- Codex reads TOML: every value duet writes must parse back to what was given.
+T["toml"]["parses back with vim's TOML-compatible JSON subset"] = function()
+  -- A TOML basic string with only these escapes is also a JSON string.
+  local text = 'x"y\\z\n\t\1é'
+  eq(vim.json.decode(require("duet.agents.codex").toml.string(text)), text)
+end
+
+T["launch()"]["refuses a value that is not UTF-8"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a bridge path",
+      { mcp = vim.tbl_extend("force", MCP, { command = { "/bin/nvim", "-l", "/caf\233/bridge/mcp.lua" } }) },
+      "codex: cannot pass mcp_servers.duet.args: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which a -c value must be",
+    },
+    {
+      "the command",
+      { mcp = vim.tbl_extend("force", MCP, { command = { "/x\128/nvim" } }) },
+      "codex: cannot pass mcp_servers.duet.command: '/x\239\191\189/nvim' is not valid UTF-8, which a -c value must be",
+    },
+    {
+      "an env value",
+      { mcp = vim.tbl_extend("force", MCP, { env = { NVIM = "/tmp/\255.sock" } }) },
+      "codex: cannot pass mcp_servers.duet.env: '/tmp/\239\191\189.sock' is not valid UTF-8, which a -c value must be",
+    },
+    {
+      "the system prompt",
+      { system_prompt = "bad \255" },
+      "codex: cannot pass developer_instructions: 'bad \239\191\189' is not valid UTF-8, which a -c value must be",
+    },
+  },
+})
+
+T["launch()"]["refuses a value that is not UTF-8"]["works"] = function(_, extra, want)
+  local ok, err = pcall(codex().launch, codex(), spec(extra))
+  eq(ok, false)
+  eq(err, want)
+  -- duet.launch reports it, and writes nothing.
+  local run_dir = vim.fs.joinpath(require("duet.launch").run_root(), "utf8-" .. vim.fn.rand())
+  local plan, perr =
+    require("duet.launch").prepare(codex(), vim.tbl_extend("force", spec(extra), { run_dir = run_dir }))
+  eq(plan, nil)
+  eq(perr, "launch: adapter error: " .. want)
+  eq(vim.uv.fs_stat(run_dir), nil)
+end
+
+T["launch()"]["does no I/O"] = function()
+  local run_dir = vim.fn.tempname()
+  codex():launch({ cwd = "/w", session_id = "s", run_dir = run_dir, mcp = MCP, system_prompt = "x" })
+  eq(vim.uv.fs_stat(run_dir), nil)
+end
+
+T["launch()"]["requires run_dir"] = function()
+  MiniTest.expect.error(function()
+    ---@diagnostic disable-next-line: missing-fields -- no run_dir, on purpose
+    codex():launch({ cwd = "/w", session_id = "s" })
+  end)
+end
+
+T["launch()"]["gets what duet.launch offers a Codex session"] = function()
+  local launch = require("duet.launch")
+  local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
+  eq(s.hooks, nil)
+  eq(s.mcp ~= nil, true)
+  eq(type(s.tool_timeout_ms), "number")
+  eq(type(s.system_prompt), "string")
+end
+
+T["format_ref()"] = MiniTest.new_set({
+  parametrize = {
+    { "file", { path = "src/a.lua" }, "src/a.lua" },
+    { "one line", { path = "src/a.lua", range = { 7, 7 } }, "src/a.lua (line 7)" },
+    { "lines", { path = "src/a.lua", range = { 10, 20 } }, "src/a.lua (lines 10-20)" },
+    { "absolute path", { path = "/tmp/x.lua" }, "/tmp/x.lua" },
+    { "path with a space", { path = "docs/my notes.md", range = { 3, 5 } }, "docs/my notes.md (lines 3-5)" },
+  },
+})
+
+T["format_ref()"]["works"] = function(_, args, want)
+  eq(codex():format_ref(args.path, args.range), want)
+end
+
+T["format_ref()"]["is what a {file} placeholder gives"] = function()
+  local ctx = { agent = codex(), cwd = "/work" }
+  eq(require("duet.context").ref(ctx, "/work/src/a.lua", { 2, 4 }), "src/a.lua (lines 2-4)")
+end
+
+T["submit_text()"] = MiniTest.new_set()
+
+T["submit_text()"]["is not defined: a trailing backslash is sent as it is"] = function()
+  eq(codex().submit_text, nil)
+  eq(require("duet.agents").submit_text(codex(), [[C:\tmp\]]), [[C:\tmp\]])
+end
+
+-- Every capture: read_screen gives the input it shows, or why it is not ready.
+T["read_screen()"] = MiniTest.new_set()
+
+for _, capture in ipairs(captures.all("codex")) do
+  T["read_screen()"][capture.name] = function()
+    local want = capture.ready and { ready = true, input = capture.input } or { ready = false, reason = capture.reason }
+    eq(codex():read_screen(capture.lines), want)
+  end
+end
+
+local P = "\226\128\186" -- ›
+
+T["parse()"] = MiniTest.new_set()
+
+local parse_cases = {
+  { name = "no lines", lines = {}, want = { reason = "no composer on screen: no › row" } },
+  { name = "only blank lines", lines = { "", "  ", "" }, want = { reason = "no composer on screen: no › row" } },
+  { name = "a bare chevron, its space trimmed", lines = { P }, want = { first = 1, last = 1 } },
+  {
+    name = "a chevron without a space is not a prompt",
+    lines = { P .. "x" },
+    want = { reason = "no composer on screen: no › row" },
+  },
+  {
+    name = "an ASCII > is not a prompt",
+    lines = { "> 1. Sign in" },
+    want = { reason = "no composer on screen: no › row" },
+  },
+  {
+    name = "blank rows below the footer",
+    lines = { P .. " hi", "", "  ? for shortcuts", "", "" },
+    want = { first = 1, last = 1 },
+  },
+  {
+    name = "continuation rows without a footer run to the bottom",
+    lines = { P .. " a", "  b", "  c" },
+    want = { first = 1, last = 3 },
+  },
+  {
+    name = "continuation rows, a blank row, then the footer",
+    lines = { P .. " a", "  b", "", "  ? for shortcuts" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "a numbered row with a hint below is a dialog",
+    lines = { P .. " 1. Yes", "", "  enter continue · esc skip" },
+    want = { reason = "a dialog is open: 1. Yes" },
+  },
+  {
+    name = "a numbered row alone is input",
+    lines = { P .. " 1. Yes", "", "  ? for shortcuts" },
+    want = { first = 1, last = 1 },
+  },
+  {
+    name = "a numbered row with options but the composer footer is input",
+    lines = { P .. " 1. a", "  2. b", "", "  esc again to edit previous message   100% context left" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "the last option selected, another option above",
+    lines = { "  1. Yes", P .. " 2. No" },
+    want = { reason = "a dialog is open: 2. No" },
+  },
+  {
+    name = "a typed numbered list above the model and folder line is input",
+    lines = { P .. " 1. a", "  2. b", "", "  gpt-5 high · ~/dev/x" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "a typed numbered list above a Windows folder line is input",
+    lines = { P .. " 1. a", "  2. b", "", "  gpt-5 · C:\\dev" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "an indented prompt row with an `enter to submit` hint below is a dialog",
+    lines = { "  " .. P .. " Type your answer", "", "  enter to submit answer | esc to interrupt" },
+    want = { reason = "a dialog is open: Type your answer" },
+  },
+  {
+    name = "typed hint words below a first-column prompt, no footer, are input",
+    lines = { P .. " Type your answer", "", "  enter to submit answer | esc to interrupt" },
+    want = { first = 1, last = 3 },
+  },
+  {
+    name = "an indented prompt row with its hint off screen is a dialog, not the older prompt above",
+    lines = { P .. " run the order tool", "", "  Field 1/5", "  amount", "", "  " .. P .. " 4" },
+    want = { reason = "a dialog is open: 4" },
+  },
+  {
+    name = "a numbered option alone, no footer, is a dialog",
+    lines = { P .. " 1. Read Only (current)  Codex can read", "                          files" },
+    want = { reason = "a dialog is open: 1. Read Only (current)  Codex can read" },
+  },
+  {
+    name = "a numbered option with a hint below is a dialog",
+    lines = { P .. " 2. No", "", "  Press enter to confirm" },
+    want = { reason = "a dialog is open: 2. No" },
+  },
+  {
+    name = "an indented prompt row above a hint is a dialog",
+    lines = { P .. " old", "", "  Field 1/1", "  " .. P .. " 4", "", "  enter to submit | esc to cancel" },
+    want = { reason = "a dialog is open: 4" },
+  },
+  {
+    name = "an indented prompt row without a hint is a typed line",
+    lines = { P .. " a", "  " .. P .. " b", "", "  ? for shortcuts" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "dialog words typed on the composer row, no footer",
+    lines = { P .. " how to submit, esc to cancel" },
+    want = { first = 1, last = 1 },
+  },
+  {
+    name = "a running task's `esc to interrupt` below is not a hint",
+    lines = { P .. " hi", "", "  esc to interrupt" },
+    want = { first = 1, last = 3 },
+  },
+  {
+    name = "a bottom group without a footer row is input",
+    lines = { P .. " a", "", "  b" },
+    want = { first = 1, last = 3 },
+  },
+  {
+    name = "output in the first column below the last prompt",
+    lines = { P .. " old", "• reply" },
+    want = { reason = "no composer on screen: newer output below the last › row" },
+  },
+}
+
+for _, case in ipairs(parse_cases) do
+  T["parse()"][case.name] = function()
+    eq(require("duet.agents.codex.screen").parse(case.lines), case.want)
+  end
+end
+
+T["health()"] = MiniTest.new_set()
+
+T["health()"]["reports the version only (duet.agents reports plan review)"] = function()
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local script = dir .. "/codex"
+  vim.fn.writefile({ "#!/bin/sh", 'echo "codex-cli 9.9.9"' }, script)
+  vim.uv.fs_chmod(script, tonumber("755", 8))
+  require("duet.config").setup({ agents = { codex = { cmd = { script } } } })
+  local reports = {}
+  local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info }
+  for kind in pairs(saved) do
+    vim.health[kind] = function(msg)
+      reports[#reports + 1] = kind .. ": " .. msg
+    end
+  end
+  local ok, err = pcall(codex().health, codex())
+  for kind, fn in pairs(saved) do
+    vim.health[kind] = fn
+  end
+  vim.fn.delete(dir, "rf")
+  eq({ ok, err }, { true, nil })
+  eq(reports, {
+    "ok: codex version: codex-cli 9.9.9",
+  })
+end
+
+return T

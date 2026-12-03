@@ -1,0 +1,14 @@
+name: a slash command popup above the composer
+version: 0.173.0
+source: variant
+size: 80x5
+note: Built from Codex's snapshot codex_tui__chatwidget__tests__feedback_command_suggestion.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+note: The popup's selected row starts with › too: the composer is the last › row.
+ready: true
+input: 3
+screen:
+|› /feedback  send logs to maintainers or save a ZIP
+|
+|› /feedback
+|
+|  GPT-5.6-Sol default · /tmp/project

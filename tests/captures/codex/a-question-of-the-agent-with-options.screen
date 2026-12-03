@@ -1,0 +1,17 @@
+name: a question of the agent with options
+version: 0.173.0
+source: variant
+size: 120x9
+note: Built from Codex's snapshot codex_tui__bottom_pane__request_user_input__tests__request_user_input_multi_question_first.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: false
+reason: a dialog is open: 1. Option 1  First choice.
+screen:
+|
+|  Question 1/2 (2 unanswered)
+|  Choose an option.
+|
+|  › 1. Option 1  First choice.
+|    2. Option 2  Second choice.
+|    3. Option 3  Third choice.
+|
+|  tab to add notes | enter to submit answer | ←/→ to navigate questions | esc to interrupt

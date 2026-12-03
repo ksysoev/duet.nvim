@@ -1,0 +1,17 @@
+name: a question of the agent with a text field
+version: 0.173.0
+source: variant
+size: 120x9
+note: Built from Codex's snapshot codex_tui__bottom_pane__request_user_input__tests__request_user_input_freeform.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: false
+reason: a dialog is open: Type your answer (optional)
+screen:
+|
+|  Question 1/1 (1 unanswered)
+|  Share details.
+|
+|  › Type your answer (optional)
+|
+|
+|
+|  enter to submit answer | esc to interrupt

@@ -1,0 +1,13 @@
+name: a typed numbered list is input, not a dialog
+version: 0.173.0
+source: variant
+size: 100x6
+note: Modelled on footer_collapse_queue_full.snap with a numbered list typed in the composer.
+ready: true
+input: 2-3
+screen:
+|
+|› 1. Read the plan
+|  2. Write the tests
+|
+|  tab to queue message                                                               98% context left
