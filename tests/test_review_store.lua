@@ -251,6 +251,16 @@ local invalid_cases = {
     input = { file = "a", file_level = true, start_line = 3, text = "x" },
     err = "no side or lines",
   },
+  {
+    name = "file-level not a boolean",
+    input = { file = "a", file_level = 1, text = "x" },
+    err = "bad file_level 1",
+  },
+  {
+    name = "file-level a string",
+    input = { file = "a", file_level = "true", side = "+", start_line = 1, text = "x" },
+    err = "must be a boolean",
+  },
 }
 
 for _, case in ipairs(invalid_cases) do
