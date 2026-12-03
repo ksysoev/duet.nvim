@@ -204,7 +204,7 @@ local timeout, timeout_child = e.new_set({
 })
 T["while a question is never answered"] = timeout
 
-timeout["a send times out with an error"] = function()
+timeout["a send times out with an error that says why"] = function()
   local child = timeout_child
   e.cmd(child, "Duet")
   e.wait_for_event(child, "dialog")
@@ -217,6 +217,14 @@ timeout["a send times out with an error"] = function()
     end)]]),
     true
   )
+  -- The adapter's reason, before the hint (#319).
+  local shown = errors(child)
+  eq(#shown, 1)
+  local prefix = "[duet] terminal: claude is not ready for input after 500 ms: no input box on screen: "
+  local hint = " (answer its prompt in the terminal, then try again)"
+  eq(vim.startswith(shown[1].msg, prefix), true)
+  eq(vim.endswith(shown[1].msg, hint), true)
+  eq(#shown[1].msg > #prefix + #hint, true)
   eq(e.prompts(child), {})
   eq(e.record(child), "")
 end
@@ -560,7 +568,7 @@ blind["delivers the sends to an agent whose screen never reads ready"] = functio
   eq(e.record(child), sent("one") .. sent("two"))
   eq(e.notes(child), {
     {
-      msg = "[duet] send: claude never read as ready: sending without waiting (send.on_ready_timeout)",
+      msg = "[duet] send: claude never read as ready (cannot read the screen): sending without waiting (send.on_ready_timeout)",
       level = vim.log.levels.WARN,
     },
   })
@@ -584,7 +592,7 @@ starts_blind["a send that starts the agent waits ready_timeout_ms, then is deliv
   eq(e.record(child), sent("hello"))
   eq(e.notes(child), {
     {
-      msg = "[duet] send: claude never read as ready: sending without waiting (send.on_ready_timeout)",
+      msg = "[duet] send: claude never read as ready (cannot read the screen): sending without waiting (send.on_ready_timeout)",
       level = vim.log.levels.WARN,
     },
   })

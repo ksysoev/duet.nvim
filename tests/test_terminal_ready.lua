@@ -363,6 +363,35 @@ T["readiness"]["a timeout logs the adapter's last reason"] = function()
   )
 end
 
+-- #319: the error says why the agent is not ready, when the adapter said; else as before.
+T["readiness"]["a timeout's error names the adapter's last reason"] = MiniTest.new_set({
+  parametrize = { { "dialog open", ": dialog open" }, { vim.NIL, "" } },
+})
+
+T["readiness"]["a timeout's error names the adapter's last reason"]["%s"] = function(reason, want)
+  ready_agent(([[
+    return {
+      read_screen = function()
+        return { ready = false, reason = %s }
+      end,
+    }
+  ]]):format(reason ~= vim.NIL and vim.inspect(reason) or "nil"))
+  child.lua([[
+    _G.result = nil
+    s:when_ready(100, function(err, timed_out, _, reason)
+      _G.result = { err = err, timed_out = timed_out, reason = reason or vim.NIL }
+    end)
+  ]])
+  eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
+  eq(child.lua_get("_G.result"), {
+    err = "terminal: screen is not ready for input after 100 ms"
+      .. want
+      .. " (answer its prompt in the terminal, then try again)",
+    timed_out = true,
+    reason = reason,
+  })
+end
+
 T["readiness"]["stopping with a pending when_ready closes its timer and says why"] = MiniTest.new_set({
   parametrize = { { "stop" }, { "restart" } },
 })
