@@ -44,7 +44,8 @@ end
 local T = MiniTest.new_set()
 
 -- Each case: base, mine, theirs (nil: the file was removed), next ids (default 2); the result
--- as `{ id, line, text }`, its next id (default 2) and counts (added, changed, removed, conflicts).
+-- as `{ id, line, text }`, its next id (default 2) and counts (added, changed, removed,
+-- conflicts, dropped).
 local cases = {
   {
     name = "nothing changed",
@@ -52,7 +53,7 @@ local cases = {
     mine = { ann(1, 1, "x") },
     theirs = { ann(1, 1, "x") },
     want = { { 1, 1, "x" } },
-    counts = { 0, 0, 0, 0 },
+    counts = { 0, 0, 0, 0, 0 },
   },
   {
     name = "rule 1: theirs deleted, mine unchanged: removed",
@@ -63,7 +64,7 @@ local cases = {
     theirs_next = 3,
     want = { { 2, 2, "y" } },
     next = 3,
-    counts = { 0, 0, 1, 0 },
+    counts = { 0, 0, 1, 0, 0 },
   },
   {
     name = "rule 1: theirs deleted, mine changed: mine kept, a conflict",
@@ -71,7 +72,7 @@ local cases = {
     mine = { ann(1, 1, "mine") },
     theirs = {},
     want = { { 1, 1, "mine" } },
-    counts = { 0, 0, 0, 1 },
+    counts = { 0, 0, 0, 1, 0 },
   },
   {
     name = "rule 1: both deleted",
@@ -79,7 +80,7 @@ local cases = {
     mine = {},
     theirs = {},
     want = {},
-    counts = { 0, 0, 0, 0 },
+    counts = { 0, 0, 0, 0, 0 },
   },
   {
     name = "rule 2: theirs changed text and lines, mine unchanged: taken",
@@ -87,7 +88,7 @@ local cases = {
     mine = { ann(1, 1, "x") },
     theirs = { ann(1, 3, "theirs", { end_line = 5 }) },
     want = { { 1, 3, "theirs" } },
-    counts = { 0, 1, 0, 0 },
+    counts = { 0, 1, 0, 0, 0 },
   },
   {
     name = "rule 2: theirs moved onto a place mine holds: mine kept, a conflict",
@@ -97,15 +98,96 @@ local cases = {
     next_id = 3,
     want = { { 1, 1, "x" }, { 2, 3, "new here" } },
     next = 3,
-    counts = { 0, 0, 0, 1 },
+    counts = { 0, 0, 0, 1, 0 },
   },
   {
-    name = "rule 2: theirs changed, mine deleted: stays deleted, a conflict",
+    name = "rule 2: theirs changed, mine deleted: stays deleted, counted as dropped",
     base = { ann(1, 1, "x") },
     mine = {},
     theirs = { ann(1, 1, "theirs") },
     want = {},
-    counts = { 0, 0, 0, 1 },
+    counts = { 0, 0, 0, 0, 1 },
+  },
+  {
+    name = "text and position apart: text changed here, moved there: both taken",
+    base = { ann(1, 1, "x") },
+    mine = { ann(1, 1, "mine") },
+    theirs = { ann(1, 4, "x", { end_line = 6 }) },
+    want = { { 1, 4, "mine" } },
+    counts = { 0, 1, 0, 0, 0 },
+  },
+  {
+    name = "text and position apart: moved here, text changed there: both taken",
+    base = { ann(1, 1, "x") },
+    mine = { ann(1, 3, "x") },
+    theirs = { ann(1, 1, "theirs") },
+    want = { { 1, 3, "theirs" } },
+    counts = { 0, 1, 0, 0, 0 },
+  },
+  {
+    name = "text and position apart: both moved differently: mine's position, a conflict",
+    base = { ann(1, 1, "x") },
+    mine = { ann(1, 3, "x") },
+    theirs = { ann(1, 5, "theirs") },
+    want = { { 1, 3, "theirs" } },
+    counts = { 0, 1, 0, 1, 0 },
+  },
+  {
+    name = "places: a chained shift down (lines added above) is no conflict",
+    base = { ann(1, 10, "a"), ann(2, 11, "b") },
+    mine = { ann(1, 10, "a"), ann(2, 11, "b") },
+    theirs = { ann(1, 11, "a"), ann(2, 12, "b") },
+    next_id = 3,
+    theirs_next = 3,
+    want = { { 1, 11, "a" }, { 2, 12, "b" } },
+    next = 3,
+    counts = { 0, 2, 0, 0, 0 },
+  },
+  {
+    name = "places: a chained shift up (lines deleted above) is no conflict",
+    base = { ann(1, 10, "a"), ann(2, 11, "b") },
+    mine = { ann(1, 10, "a"), ann(2, 11, "b") },
+    theirs = { ann(1, 9, "a"), ann(2, 10, "b") },
+    next_id = 3,
+    theirs_next = 3,
+    want = { { 1, 9, "a" }, { 2, 10, "b" } },
+    next = 3,
+    counts = { 0, 2, 0, 0, 0 },
+  },
+  {
+    name = "places: two annotations swapped there is no conflict",
+    base = { ann(1, 10, "a"), ann(2, 11, "b") },
+    mine = { ann(1, 10, "a"), ann(2, 11, "b") },
+    theirs = { ann(1, 11, "a"), ann(2, 10, "b") },
+    next_id = 3,
+    theirs_next = 3,
+    want = { { 1, 11, "a" }, { 2, 10, "b" } },
+    next = 3,
+    counts = { 0, 2, 0, 0, 0 },
+  },
+  {
+    name = "places: a shift there and a new annotation on the freed line: all taken",
+    base = { ann(1, 10, "a"), ann(2, 11, "b") },
+    mine = { ann(1, 10, "a"), ann(2, 11, "b") },
+    theirs = { ann(1, 11, "a"), ann(2, 12, "b"), ann(3, 10, "c") },
+    next_id = 3,
+    theirs_next = 4,
+    want = { { 1, 11, "a" }, { 2, 12, "b" }, { 4, 10, "c" } },
+    next = 5,
+    counts = { 1, 2, 0, 0, 0 },
+  },
+  {
+    name = "places: a move back that frees a place lets nothing new in over mine",
+    -- Theirs moves a onto 12, which mine's new annotation holds: a goes back to 10, so c (new
+    -- there, at 10) is left out.
+    base = { ann(1, 10, "a") },
+    mine = { ann(1, 10, "a"), ann(2, 12, "mine") },
+    theirs = { ann(1, 12, "a"), ann(3, 10, "c") },
+    next_id = 3,
+    theirs_next = 4,
+    want = { { 1, 10, "a" }, { 2, 12, "mine" } },
+    next = 4,
+    counts = { 0, 0, 0, 2, 0 },
   },
   {
     name = "rule 2: both changed: mine kept, a conflict",
@@ -113,7 +195,7 @@ local cases = {
     mine = { ann(1, 1, "mine") },
     theirs = { ann(1, 1, "theirs") },
     want = { { 1, 1, "mine" } },
-    counts = { 0, 0, 0, 1 },
+    counts = { 0, 0, 0, 1, 0 },
   },
   {
     name = "rule 2: both made the same change: no conflict",
@@ -121,7 +203,7 @@ local cases = {
     mine = { ann(1, 1, "same") },
     theirs = { ann(1, 1, "same") },
     want = { { 1, 1, "same" } },
-    counts = { 0, 0, 0, 0 },
+    counts = { 0, 0, 0, 0, 0 },
   },
   {
     name = "rule 3: mine changed, theirs did not: mine",
@@ -129,7 +211,7 @@ local cases = {
     mine = { ann(1, 2, "mine") },
     theirs = { ann(1, 1, "x") },
     want = { { 1, 2, "mine" } },
-    counts = { 0, 0, 0, 0 },
+    counts = { 0, 0, 0, 0, 0 },
   },
   {
     name = "rules 4 and 5: new on both sides, both kept, theirs after mine with a fresh id",
@@ -139,7 +221,7 @@ local cases = {
     theirs_next = 3,
     want = { { 1, 1, "mine" }, { 3, 2, "theirs" } },
     next = 4,
-    counts = { 1, 0, 0, 0 },
+    counts = { 1, 0, 0, 0, 0 },
   },
   {
     name = "rule 5: theirs new get fresh ids after every id given out, theirs' too",
@@ -149,7 +231,7 @@ local cases = {
     theirs_next = 5,
     want = { { 1, 1, "mine" }, { 5, 2, "theirs" }, { 6, 4, "four" } },
     next = 7,
-    counts = { 2, 0, 0, 0 },
+    counts = { 2, 0, 0, 0, 0 },
   },
   {
     name = "rule 5: theirs new at a place mine holds: mine kept, a conflict",
@@ -157,7 +239,7 @@ local cases = {
     mine = { ann(1, 1, "mine") },
     theirs = { ann(1, 1, "theirs", { uid = "t1" }) },
     want = { { 1, 1, "mine" } },
-    counts = { 0, 0, 0, 1 },
+    counts = { 0, 0, 0, 1, 0 },
   },
   {
     name = "rule 5: the same new annotation on both sides: no conflict",
@@ -167,7 +249,7 @@ local cases = {
     theirs_next = 4,
     want = { { 1, 1, "same" } },
     next = 4,
-    counts = { 0, 0, 0, 0 },
+    counts = { 0, 0, 0, 0, 0 },
   },
   {
     name = "rule 5: theirs moved off a place, a new one there: both taken",
@@ -177,7 +259,7 @@ local cases = {
     theirs_next = 3,
     want = { { 1, 2, "x" }, { 3, 1, "new there" } },
     next = 4,
-    counts = { 1, 1, 0, 0 },
+    counts = { 1, 1, 0, 0, 0 },
   },
   {
     name = "identity by uid: the same id with another uid is another annotation",
@@ -186,7 +268,7 @@ local cases = {
     theirs = { ann(1, 2, "other", { uid = "other" }) },
     want = { { 2, 2, "other" } },
     next = 3,
-    counts = { 1, 0, 1, 0 },
+    counts = { 1, 0, 1, 0, 0 },
   },
   {
     name = "identity by uid: another id there, mine keeps its id",
@@ -196,7 +278,7 @@ local cases = {
     theirs_next = 8,
     want = { { 1, 1, "theirs" } },
     next = 8,
-    counts = { 0, 1, 0, 0 },
+    counts = { 0, 1, 0, 0, 0 },
   },
   {
     name = "identity by uid: created in the same second at the same id, both kept",
@@ -205,7 +287,7 @@ local cases = {
     theirs = { ann(1, 5, "two", { uid = "b" }) },
     want = { { 1, 1, "one" }, { 2, 5, "two" } },
     next = 3,
-    counts = { 1, 0, 0, 0 },
+    counts = { 1, 0, 0, 0, 0 },
   },
   {
     name = "mine's ids never change, whatever ids theirs hold",
@@ -216,7 +298,7 @@ local cases = {
     theirs_next = 7,
     want = { { 5, 1, "x" }, { 6, 2, "new here" }, { 7, 3, "theirs" } },
     next = 8,
-    counts = { 1, 0, 0, 0 },
+    counts = { 1, 0, 0, 0, 0 },
   },
   {
     name = "theirs removed (nil): mine unchanged removed, mine new kept",
@@ -226,7 +308,7 @@ local cases = {
     next_id = 3,
     want = { { 2, 2, "new here" } },
     next = 3,
-    counts = { 0, 0, 1, 0 },
+    counts = { 0, 0, 1, 0, 0 },
   },
   {
     name = "rule 6: next id from theirs when higher",
@@ -237,7 +319,7 @@ local cases = {
     theirs_next = 9,
     want = {},
     next = 9,
-    counts = { 0, 0, 0, 0 },
+    counts = { 0, 0, 0, 0, 0 },
   },
   {
     name = "file-level annotations: one place per file",
@@ -247,7 +329,7 @@ local cases = {
     theirs_next = 3,
     want = { { 1, nil, "mine" } },
     next = 3,
-    counts = { 0, 0, 0, 1 },
+    counts = { 0, 0, 0, 1, 0 },
   },
 }
 
@@ -261,7 +343,7 @@ for _, case in ipairs(cases) do
     local got = merge.merge(base, mine, theirs, case.next_id or 2)
     eq(brief(got.items), case.want)
     eq(got.next_id, case.next or 2)
-    eq({ got.added, got.changed, got.removed, got.conflicts }, case.counts)
+    eq({ got.added, got.changed, got.removed, got.conflicts, got.dropped }, case.counts)
     -- The inputs are left alone, and the result holds copies.
     eq({ base, mine, theirs }, before)
     for _, a in ipairs(got.items) do
@@ -287,6 +369,18 @@ T["merge()"]["a copy renumbered here is known by its uid: theirs' later delete i
     merge.merge(by_uid(theirs.annotations), first.items, { annotations = { ann(1, 1, "mine") }, next_id = 2 }, 3)
   eq(brief(second.items), { { 1, 1, "mine" } })
   eq(second.removed, 1)
+end
+
+T["merge()"]["lines added above there, and a new annotation on them: both editors end the same"] = function()
+  -- Editor A (unchanged since base) takes in B's save; B then takes in A's.
+  local base = by_uid({ ann(1, 10, "a"), ann(2, 11, "b") })
+  local b_file = { ann(1, 11, "a"), ann(2, 12, "b"), ann(3, 10, "c") }
+  local a = merge.merge(base, { ann(1, 10, "a"), ann(2, 11, "b") }, { annotations = b_file, next_id = 4 }, 3)
+  eq(a.conflicts, 0)
+  local b = merge.merge(by_uid(b_file), b_file, { annotations = a.items, next_id = a.next_id }, 4)
+  eq(merge.same_content(a.items, b.items), true)
+  eq(merge.same_content(b.items, b_file), true)
+  eq({ b.added, b.changed, b.removed, b.conflicts, b.dropped }, { 0, 0, 0, 0, 0 })
 end
 
 T["same_content()"] = MiniTest.new_set()

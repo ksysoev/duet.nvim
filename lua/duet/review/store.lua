@@ -211,7 +211,7 @@ end
 ---Write `content` to `path` with mode 0600, through a temporary file renamed over it.
 ---@param path string
 ---@param content string
----@return boolean|nil ok
+---@return uv.fs_stat.result|nil stat the written file's, taken before the rename; nil on failure
 ---@return string|nil err
 local function write_atomic(path, content)
   local made, mkdir_err = require("duet.util").mkdir_private(vim.fs.dirname(path))
@@ -232,6 +232,10 @@ local function write_atomic(path, content)
   if not write_err and not synced then
     write_err = sync_err
   end
+  local stat, stat_err = vim.uv.fs_fstat(fd)
+  if not write_err and not stat then
+    write_err = stat_err
+  end
   vim.uv.fs_close(fd)
   if write_err then
     vim.uv.fs_unlink(tmp)
@@ -242,7 +246,7 @@ local function write_atomic(path, content)
     vim.uv.fs_unlink(tmp)
     return nil, rename_err
   end
-  return true
+  return stat
 end
 
 ---Read and check a saved store.
@@ -430,16 +434,36 @@ local function differs_from(items, theirs)
   return not merge.same_content(items, theirs.annotations)
 end
 
+---Show (and log) a warning, unless Neovim exits: a message would only hold it up then.
+---@param msg string
+local function warn(msg)
+  log.warn("%s", msg)
+  if not exiting then
+    require("duet.util").notify(msg, vim.log.levels.WARN)
+  end
+end
+
 ---Take in what another editor saved in the store's file since this store last read or wrote it.
 ---When the file's signature (mtime, size, inode) is unchanged, nothing is read. Otherwise its
 ---annotations are merged with this store's (duet.review.store.merge): a change made on one side
 ---is taken, and when both changed one annotation (or annotated one place), this store's version
----is kept, with one warning. A merge whose result is not what the file holds leaves the store
----with unsaved changes; one that took something from the file runs the on_merge() callbacks.
+---is kept, with a warning; so is one deleted here that the other editor changed. A merge whose
+---result is not what the file holds leaves the store with unsaved changes; one that took
+---something from the file runs the on_merge() callbacks.
 ---@return boolean|nil ok
 ---@return string|nil err the file changed and cannot be read: the store is left as it was, and
 ---  must not overwrite the file
 function Store:refresh()
+  return self:sync(false)
+end
+
+---refresh(), for clear() too (`clearing`: the annotations this store held were just removed, and
+---a warning says so).
+---@private
+---@param clearing boolean
+---@return boolean|nil ok
+---@return string|nil err
+function Store:sync(clearing)
   if same_signature(signature(vim.uv.fs_stat(self.file)), self.sig) then
     return true
   end
@@ -464,23 +488,36 @@ function Store:refresh()
     hook_exit()
   end
   log.debug(
-    "store: %s changed on disk: added %d, changed %d, removed %d, conflicts %d",
+    "store: %s changed on disk: added %d, changed %d, removed %d, conflicts %d, dropped %d",
     self.file,
     result.added,
     result.changed,
     result.removed,
-    result.conflicts
+    result.conflicts,
+    result.dropped
   )
   if result.conflicts > 0 then
-    local msg = ("review: %d annotation(s) changed both in this editor and in another one: this editor's version kept (%s)"):format(
-      result.conflicts,
-      self.file
+    warn(
+      ("review: %d annotation(s) changed both in this editor and in another one: this editor's version kept (%s)"):format(
+        result.conflicts,
+        self.file
+      )
     )
-    log.warn("%s", msg)
-    -- While Neovim exits, a message would only hold it up.
-    if not exiting then
-      require("duet.util").notify(msg, vim.log.levels.WARN)
-    end
+  end
+  if result.dropped > 0 and clearing then
+    warn(
+      ("review: %d removed annotation(s) had been changed in another editor: those changes are removed too (%s)"):format(
+        result.dropped,
+        self.file
+      )
+    )
+  elseif result.dropped > 0 then
+    warn(
+      ("review: %d annotation(s) deleted in this editor had been changed in another one: still deleted (%s)"):format(
+        result.dropped,
+        self.file
+      )
+    )
   end
   if result.added + result.changed + result.removed > 0 then
     vim.schedule(function()
@@ -513,11 +550,13 @@ function Store:write()
     next_id = self.next_id,
     annotations = self.items,
   })
-  local ok, err = write_atomic(self.file, content)
-  if not ok then
+  local stat, err = write_atomic(self.file, content)
+  if not stat then
     return nil, ("store: cannot write %s: %s"):format(self.file, err)
   end
-  self.sig, self.base = signature(vim.uv.fs_stat(self.file)), by_uid_copy(self.items)
+  -- The written file's own stat, not the path's now: a save by another editor right after the
+  -- rename is not taken for this one.
+  self.sig, self.base = signature(stat), by_uid_copy(self.items)
   return true
 end
 
@@ -817,7 +856,7 @@ function Store:clear()
   if self.timer then
     self.timer:stop()
   end
-  local refreshed, refresh_err = self:refresh()
+  local refreshed, refresh_err = self:sync(true)
   if not refreshed then
     dirty[self] = true
     hook_exit()

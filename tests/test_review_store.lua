@@ -961,6 +961,64 @@ T["another editor"]["clear() does not remove a changed file that cannot be read"
   eq(got[5], false)
 end
 
+local dropped_cases = {
+  {
+    name = "a delete",
+    act = "s:delete(a.id); assert(s:flush())",
+    want = "review: 1 annotation(s) deleted in this editor had been changed in another one: still deleted",
+  },
+  {
+    name = "clear()",
+    act = "assert(s:clear())",
+    want = "review: 1 removed annotation(s) had been changed in another editor: those changes are removed too",
+  },
+}
+
+for _, case in ipairs(dropped_cases) do
+  T["another editor"]["removed here, changed there: the warning says so: " .. case.name] = function()
+    local got = lua(
+      [[
+      local act = ...
+      _G.s = open("drop")
+      _G.a = s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+      assert(s:flush())
+      other_save("drop", function(data)
+        data.annotations[1].text = "theirs"
+      end)
+      assert(loadstring(act))()
+      return { #notes, notes[1] and notes[1].msg or "", saved("drop") or false }
+    ]],
+      case.act
+    )
+    eq(got[1], 1)
+    eq(got[2]:find(case.want, 1, true) ~= nil, true)
+    eq(got[2]:find("version kept", 1, true), nil)
+  end
+end
+
+T["another editor"]["a save right after this editor's rename is not taken for its own"] = function()
+  local got = lua([[
+    local s = open("race")
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    -- The other editor saves just after this editor's write renamed its file into place.
+    local rename = vim.uv.fs_rename
+    vim.uv.fs_rename = function(from, to)
+      local ok, err = rename(from, to)
+      vim.uv.fs_rename = rename
+      other_save("race", function(data)
+        table.insert(data.annotations, theirs(9, 5, "theirs"))
+        data.next_id = 10
+      end)
+      return ok, err
+    end
+    assert(s:flush())
+    s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })
+    assert(s:flush())
+    return saved("race")
+  ]])
+  eq(got, { "x", "y", "theirs" })
+end
+
 T["another editor"]["an unchanged file is not read again"] = function()
   local got = lua([[
     local s = open("same")

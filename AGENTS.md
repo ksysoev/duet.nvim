@@ -153,7 +153,8 @@ lua/duet/
                            --   before a save, a clear and a reopen (refresh, on_merge); each annotation saved
                            --   with a uid (the same in every editor), ids local to each editor
   review/store/merge.lua   -- three-way merge of two editors' annotations by uid against the last synced
-                           --   version; this editor's wins a conflict, its ids never change; place_key (pure)
+                           --   version (text and position apart, places checked on the merged set); this
+                           --   editor's wins a conflict, its ids never change; place_key (pure)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure);
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)

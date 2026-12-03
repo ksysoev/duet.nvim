@@ -4,9 +4,10 @@
 ---
 --- An annotation is the same in two versions when its `uid` is (saved with it, never changed);
 --- ids are local to each editor: mine keep theirs, and one new in theirs gets a fresh id here.
---- Its text, start line and end line may change. A change made on one side only is taken; when
---- both sides changed an annotation (or annotated one place), this editor's version is kept
---- and counted as a conflict.
+--- Its text and its position (start and end line) are merged apart: a change made on one side
+--- only is taken, and when both sides changed the same one differently, this editor's is kept
+--- (a conflict). Places are checked on the merged set: only where two annotations end up at one
+--- place is a move taken from theirs undone (or an annotation new in theirs left out).
 
 local M = {}
 
@@ -18,9 +19,11 @@ local M = {}
 ---@field items duet.Annotation[] copies: mine's order, then the ones new in theirs
 ---@field next_id integer
 ---@field added integer annotations taken from theirs that were new there
----@field changed integer annotations whose text or lines were taken from theirs
+---@field changed integer annotations whose text or position was taken from theirs
 ---@field removed integer annotations removed as theirs deleted them
----@field conflicts integer annotations both sides changed: mine kept (or left deleted)
+---@field conflicts integer annotations both sides changed (or one place annotated on both):
+---  this editor's version kept
+---@field dropped integer annotations deleted here that theirs changed: left deleted
 
 ---The place of an annotation as a key (revdiff's file, line and type): two annotations with the
 ---same key are on the same place, and a new one there replaces the old one.
@@ -34,12 +37,35 @@ function M.place_key(a)
   return table.concat({ a.file, tostring(a.side), tostring(a.start_line) }, "\0")
 end
 
----Whether the text or lines of `a` and `b` differ.
+---@param a duet.Annotation
+---@param b duet.Annotation
+---@return boolean
+local function same_position(a, b)
+  return a.start_line == b.start_line and a.end_line == b.end_line
+end
+
+---Whether the text or position of `a` and `b` differ.
 ---@param a duet.Annotation
 ---@param b duet.Annotation
 ---@return boolean
 local function differs(a, b)
-  return a.text ~= b.text or a.start_line ~= b.start_line or a.end_line ~= b.end_line
+  return a.text ~= b.text or not same_position(a, b)
+end
+
+---One field group of a three-way merge: which side's value the result takes.
+---@param mine_same_base boolean mine did not change it
+---@param theirs_same_base boolean theirs did not change it
+---@param theirs_same_mine boolean both hold the same value
+---@return "mine"|"theirs" take
+---@return boolean conflict both changed it to different values
+local function pick(mine_same_base, theirs_same_base, theirs_same_mine)
+  if theirs_same_base or theirs_same_mine then
+    return "mine", false
+  end
+  if mine_same_base then
+    return "theirs", false
+  end
+  return "mine", true
 end
 
 ---Merge `mine` and `theirs` against `base`. The inputs are not changed.
@@ -50,35 +76,43 @@ end
 ---@return duet.review.MergeResult
 function M.merge(base, mine, theirs, next_id)
   theirs = theirs or { annotations = {}, next_id = 1 }
-  local result = { items = {}, added = 0, changed = 0, removed = 0, conflicts = 0 }
+  local result = { items = {}, added = 0, changed = 0, removed = 0, conflicts = 0, dropped = 0 }
   local theirs_by_uid = {}
   for _, t in ipairs(theirs.annotations) do
     theirs_by_uid[t.uid] = t
   end
+  local conflict = {} -- uids counted as conflicts
+  -- Per merged record: `moved` = mine's position, while it holds one taken from theirs.
+  local moved, took_text = {}, {}
 
-  -- Mine, without what theirs deleted; theirs' changes wait until every kept place is known.
-  local kept, pending, mine_uids = {}, {}, {}
+  -- 1. Each of mine, merged with theirs' version.
+  local kept, mine_uids = {}, {}
   for _, m in ipairs(mine) do
     mine_uids[m.uid] = true
     local b, t = base[m.uid], theirs_by_uid[m.uid]
-    local copy = vim.deepcopy(m)
+    local a = vim.deepcopy(m)
     if not b then
-      kept[#kept + 1] = copy
+      kept[#kept + 1] = a
     elseif not t then
       if differs(b, m) then
-        result.conflicts = result.conflicts + 1
-        kept[#kept + 1] = copy
+        conflict[m.uid] = true
+        kept[#kept + 1] = a
       else
         result.removed = result.removed + 1
       end
     else
-      kept[#kept + 1] = copy
-      if differs(b, t) and differs(m, t) then
-        if differs(b, m) then
-          result.conflicts = result.conflicts + 1
-        else
-          pending[#pending + 1] = { item = copy, theirs = t }
-        end
+      kept[#kept + 1] = a
+      local text, text_conflict = pick(m.text == b.text, t.text == b.text, t.text == m.text)
+      local pos, pos_conflict = pick(same_position(m, b), same_position(t, b), same_position(t, m))
+      if text_conflict or pos_conflict then
+        conflict[m.uid] = true
+      end
+      if text == "theirs" then
+        a.text, took_text[a] = t.text, true
+      end
+      if pos == "theirs" then
+        moved[a] = { m.start_line, m.end_line }
+        a.start_line, a.end_line = t.start_line, t.end_line
       end
     end
   end
@@ -87,59 +121,92 @@ function M.merge(base, mine, theirs, next_id)
   for uid, b in pairs(base) do
     local t = theirs_by_uid[uid]
     if not mine_uids[uid] and t and differs(b, t) then
-      result.conflicts = result.conflicts + 1
+      result.dropped = result.dropped + 1
     end
   end
 
-  local by_place = {}
-  local new_id = math.max(next_id, theirs.next_id)
-  for _, a in ipairs(kept) do
-    by_place[M.place_key(a)] = a
-    new_id = math.max(new_id, a.id + 1)
+  -- 2. New in theirs.
+  local added, new = {}, {}
+  for _, t in ipairs(theirs.annotations) do
+    if not base[t.uid] and not mine_uids[t.uid] then
+      local a = vim.deepcopy(t)
+      added[#added + 1] = a
+      new[a] = true
+    end
   end
 
-  for _, p in ipairs(pending) do
-    local a, t = p.item, p.theirs
-    local old_key, new_key = M.place_key(a), M.place_key(t)
-    local there = by_place[new_key]
-    if there and there ~= a then
-      result.conflicts = result.conflicts + 1
-    else
-      a.text, a.start_line, a.end_line = t.text, t.start_line, t.end_line
-      if by_place[old_key] == a then
-        by_place[old_key] = nil
+  -- 3. Places, on the merged set. A record at its own place here (mine's position) stays; one
+  -- moved by theirs onto it goes back to mine's position, which may free or take another
+  -- place, so this runs until nothing changes. One new in theirs where another stays is left
+  -- out.
+  local function own(a)
+    return not new[a] and not moved[a]
+  end
+  local gone = {}
+  local settled = false
+  while not settled do
+    settled = true
+    local at = {}
+    for _, list in ipairs({ kept, added }) do
+      for _, a in ipairs(list) do
+        if not gone[a] then
+          local key = M.place_key(a)
+          at[key] = at[key] or {}
+          table.insert(at[key], a)
+        end
       end
-      by_place[new_key] = a
+    end
+    for _, here in pairs(at) do
+      if #here > 1 then
+        local stay = here[1]
+        for _, a in ipairs(here) do
+          if own(a) then
+            stay = a
+            break
+          end
+        end
+        for _, a in ipairs(here) do
+          if a ~= stay then
+            settled = false
+            if moved[a] then
+              a.start_line, a.end_line = moved[a][1], moved[a][2]
+              moved[a] = nil
+              conflict[a.uid] = true
+            else
+              gone[a] = true
+              -- The same annotation made on both sides is no conflict.
+              if a.text ~= stay.text or a.end_line ~= stay.end_line then
+                conflict[a.uid] = true
+              end
+            end
+          end
+        end
+        if not settled then
+          break
+        end
+      end
+    end
+  end
+
+  local new_id = math.max(next_id, theirs.next_id)
+  for _, a in ipairs(kept) do
+    new_id = math.max(new_id, a.id + 1)
+    result.items[#result.items + 1] = a
+    if took_text[a] or moved[a] then
       result.changed = result.changed + 1
     end
   end
-
-  -- New in theirs: after mine, each with a fresh id (never one this store gave out).
-  local added = {}
-  for _, t in ipairs(theirs.annotations) do
-    if not base[t.uid] and not mine_uids[t.uid] then
-      local key = M.place_key(t)
-      local there = by_place[key]
-      if there then
-        if there.text ~= t.text or there.end_line ~= t.end_line then
-          result.conflicts = result.conflicts + 1
-        end
-      else
-        local a = vim.deepcopy(t)
-        a.id = new_id
-        new_id = new_id + 1
-        added[#added + 1] = a
-        by_place[key] = a
-        result.added = result.added + 1
-      end
+  -- After mine, each with a fresh id (never one this store gave out).
+  for _, a in ipairs(added) do
+    if not gone[a] then
+      a.id = new_id
+      new_id = new_id + 1
+      result.items[#result.items + 1] = a
+      result.added = result.added + 1
     end
   end
-
-  for _, a in ipairs(kept) do
-    result.items[#result.items + 1] = a
-  end
-  for _, a in ipairs(added) do
-    result.items[#result.items + 1] = a
+  for _ in pairs(conflict) do
+    result.conflicts = result.conflicts + 1
   end
   result.next_id = new_id
   return result
