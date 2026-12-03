@@ -2641,13 +2641,18 @@ revdiff's format, exactly as they were handed over: >
     ## lua/a.lua:12 (+)
     rename this
 <
-`scope` is the review's label, `agent` the agent the annotations went to
-(`none` when none is known), and `outcome` one of:
+`scope` is the review's label (its scope in duet's words before the label
+has loaded), `agent` the agent the annotations went to (`none` when none is
+known), and `outcome` how the key handed them over:
   `submit`   `q`, the annotations taken
   `flush`    `O`, the annotations taken
-  `failed`   `q` or `O` whose send (or answer) failed: the annotations stay
-           in the review, so a later `q` saves another entry
+  `failed`   `q` or `O` that could not hand them over (e.g. no agent to
+           send to): the annotations stay in the review, so a later `q`
+           saves another entry
   `discard`  `Q` with annotations
+The outcome is saved when the key is pressed. A send that fails after that
+(the agent exits before it takes the prompt) puts the annotations back in
+the review, to resume, and the entry keeps `submit` or `flush`.
 A review without annotations saves nothing. |:Duet-history| shows a saved
 review, and `:Duet history resend` sends one to the agent again. Files
 older than |duet-config-history-keep_days| days are removed;

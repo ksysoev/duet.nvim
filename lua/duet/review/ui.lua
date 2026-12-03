@@ -615,6 +615,17 @@ function View:root()
   return self.source.root
 end
 
+---What the view reviews, in words: the source's label, or before the source has described
+---itself, its scope on one line (control characters as spaces), e.g. for the review history.
+---@return string
+function View:title()
+  if self.label then
+    return self.label
+  end
+  local scope = vim.trim((self.source:scope():gsub("%c+", " ")))
+  return scope ~= "" and scope or "review"
+end
+
 ---Where lines are in the view, for its annotator.
 ---@private
 ---@return duet.review.AnnotateTarget

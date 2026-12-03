@@ -146,6 +146,47 @@ T["list()"]["gives the project's entries, newest first, without unreadable files
   eq(got, { "3", "2", "1" })
 end
 
+-- Files of one second, all with the same modification time: the -N suffix record() gives a
+-- name taken orders them, numerically (no suffix is 1).
+local order_cases = {
+  {
+    name = "no suffix, -2, -3",
+    files = { "20261203-101500-s.md", "20261203-101500-s-3.md", "20261203-101500-s-2.md" },
+    want = { "20261203-101500-s-3.md", "20261203-101500-s-2.md", "20261203-101500-s.md" },
+  },
+  {
+    name = "-10 after -9",
+    files = { "20261203-101500-s-9.md", "20261203-101500-s-10.md", "20261203-101500-s.md" },
+    want = { "20261203-101500-s-10.md", "20261203-101500-s-9.md", "20261203-101500-s.md" },
+  },
+  {
+    name = "a later second first, whatever its suffix",
+    files = { "20261203-101500-s-5.md", "20261203-101501-s.md" },
+    want = { "20261203-101501-s.md", "20261203-101500-s-5.md" },
+  },
+}
+
+for _, case in ipairs(order_cases) do
+  T["list()"]["within one second, by the -N suffix: " .. case.name] = function()
+    local got = lua(
+      [[
+      local files = ...
+      local dir = H.repo_dir("/p/proj")
+      vim.fn.mkdir(dir, "p")
+      local t = os.time()
+      for _, name in ipairs(files) do
+        local path = dir .. "/" .. name
+        vim.fn.writefile({ "---", "scope: s", "---", "", name }, path)
+        assert(vim.uv.fs_utime(path, t, t))
+      end
+      return vim.tbl_map(function(e) return vim.fs.basename(e.path) end, H.list("/p/proj"))
+    ]],
+      case.files
+    )
+    eq(got, case.want)
+  end
+end
+
 T["list()"]["is empty for a project without history"] = function()
   eq(lua("return H.list('/p/none')"), {})
 end
@@ -182,6 +223,16 @@ T["prune()"]["record() prunes after writing"] = function()
     return vim.uv.fs_stat(old) ~= nil
   ]])
   eq(got, false)
+end
+
+T["prune()"]["a prune that throws does not fail record(): the entry is saved, the error logged"] = function()
+  local got = lua([[
+    H.prune = function() error("boom") end
+    local path, err = H.record({ root = "/p/a", scope = "s", outcome = "submit", text = "t" })
+    local log = table.concat(vim.fn.readfile(require("duet.log").path()), "\n")
+    return { path ~= nil and vim.uv.fs_stat(path) ~= nil, err, log:find("history: pruning failed", 1, true) ~= nil }
+  ]])
+  eq(got, { true, vim.NIL, true })
 end
 
 T["prune()"]["keep_days = 0 removes nothing"] = function()

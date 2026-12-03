@@ -10,6 +10,9 @@ local util = require("duet.util")
 
 local M = {}
 
+---How the annotations were handed over (`q`, `O`, `Q`), as that step ended: `failed` when the
+---owner's on_submit refused them. A send that fails later (the agent exits before it takes the
+---prompt) puts them back in the review, and its entry keeps `submit` or `flush`.
 ---@alias duet.history.Outcome "submit"|"flush"|"discard"|"failed"
 
 ---@class duet.history.Record what record() saves
@@ -137,7 +140,11 @@ function M.record(entry)
     path = vim.fs.joinpath(dir, base .. (n == 1 and "" or ("-" .. n)) .. ".md")
     local ok, err, code = create(path, content)
     if ok then
-      M.prune()
+      -- The entry is saved: a prune that fails is logged, not the record's failure.
+      local pruned, prune_err = pcall(M.prune)
+      if not pruned then
+        log.warn("history: pruning failed: %s", prune_err)
+      end
       return path
     end
     if code ~= "EEXIST" then
@@ -213,12 +220,22 @@ function M.list(root)
   local items = {}
   for _, name in ipairs(files_of(dir)) do
     local path = vim.fs.joinpath(dir, name)
-    -- The name starts with the time, to the second; within a second, the later file.
-    items[#items + 1] = { name = name, time = name:sub(1, 15), mtime = mtime(path) or 0, path = path }
+    -- The name starts with the time, to the second; within a second, the higher -N suffix
+    -- (record() gives -2, -3, … to a name taken), then the later file.
+    items[#items + 1] = {
+      name = name,
+      time = name:sub(1, 15),
+      n = tonumber(name:match("%-(%d+)%.md$")) or 1,
+      mtime = mtime(path) or 0,
+      path = path,
+    }
   end
   table.sort(items, function(a, b)
     if a.time ~= b.time then
       return a.time > b.time
+    end
+    if a.n ~= b.n then
+      return a.n > b.n
     end
     if a.mtime ~= b.mtime then
       return a.mtime > b.mtime

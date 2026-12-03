@@ -202,7 +202,7 @@ function ReviewSession:record(outcome, text)
     end
     return require("duet.history").record({
       root = self.view:root(),
-      scope = self.view:status().label,
+      scope = self.view:title(),
       agent = agent,
       outcome = outcome,
       text = text,
@@ -543,8 +543,8 @@ end
 
 ---Open a review session the user asked for (|:Duet-review|, |:Duet-annotate|). When its
 ---annotation store holds saved annotations and no view of it is open, ask first: resume them,
----or start fresh (the store cleared); cancelled, nothing opens. Errors after the question are
----shown.
+---or start fresh (the store cleared, unless a view of it opened while the question was up);
+---cancelled, nothing opens. Errors after the question are shown.
 ---@param opts duet.review.SessionOpts
 ---@return boolean|nil ok
 ---@return string|nil err the session could not open (only when nothing was asked)
@@ -577,7 +577,10 @@ local function open_resumable(opts)
     if not choice then
       return
     end
-    if choice == "fresh" then
+    if choice == "fresh" and ui.store_in_view(store) then
+      -- A review of the same store opened while the question was up: its annotations stay.
+      util.notify("review: the annotations are open in another review and were kept", vim.log.levels.WARN)
+    elseif choice == "fresh" then
       local cleared, clear_err = store:clear()
       if not cleared then
         return util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.ERROR)

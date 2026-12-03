@@ -407,6 +407,24 @@ T["new()"]["a long description is wrapped to the panel's width, again when it is
   check()
 end
 
+T["new()"]["title() is the scope on one line until the label has loaded, then the label"] = function()
+  local got = child.lua([[
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    _G.s = assert(_G.session.ReviewSession.new({ source = src, spec = spec, on_submit = function() return true end }))
+    -- Before the source has described itself: what history would save as the scope.
+    local before = _G.s.view:title()
+    _G.wait(function() return _G.s.view:status().label ~= "loading…" end)
+    return { before = before, after = _G.s.view:title() }
+  ]])
+  -- The scope names the resolved commits.
+  eq(got.before:match("^diff range %x+ %x+ %.%.$") ~= nil, true)
+  eq(got.after, "HEAD~1..HEAD (1 commit)")
+end
+
 T["statusline()"] = MiniTest.new_set()
 
 T["statusline()"]["the label, the file of how many and the annotations; empty outside a review"] = function()
@@ -632,6 +650,33 @@ T[":Duet review"]["a send that throws does not hold up the sends after it"] = fu
   eq(child.lua_get("_G.asked"), "Resume 1 annotation")
   child.lua("_G.s:flush(); _G.ready()")
   eq(#child.lua_get("_G.sent"), 2)
+end
+
+T[":Duet review"]["Start fresh keeps the annotations a review opened while the question was up shows"] = function()
+  review_with([[function() return true end]])
+  -- Closed with its tab: the annotation stays in the store.
+  child.lua("vim.cmd.tabclose()")
+  child.lua([[vim.ui.select = function(items, opts, cb)
+    _G.asked = opts.format_item(items[1])
+    _G.answer_with = cb
+  end]])
+  child.lua([[vim.cmd("Duet review HEAD~1 HEAD")]])
+  child.lua("_G.wait(function() return _G.asked ~= nil end)")
+  eq(child.lua_get("_G.asked"), "Resume 1 annotation")
+  -- While the question is up, a view of the same store opens.
+  child.lua([[
+    vim.cmd("Duet diff HEAD~1 HEAD")
+    assert(_G.wait(function() return require("duet.review.ui").store_in_view(_G.store) end))
+    _G.answer_with("fresh")
+  ]])
+  eq(child.lua_get("_G.store:count()"), 1)
+  eq(
+    child.lua(
+      "return #vim.tbl_filter(function(n) return n.msg:find('open in another review and were kept', 1, true) "
+        .. "~= nil end, _G.notes)"
+    ),
+    1
+  )
 end
 
 T[":Duet review"]["the hint to open the review again names its repository when the cwd is elsewhere"] = function()
