@@ -662,7 +662,13 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
 
   `mise run check` runs lint (with the type check) and both suites. The tasks use `nvim` on `PATH`, or
   `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
-  the "Test" and "E2E" jobs, on Neovim stable, nightly and the minimum supported 0.11 on Linux and macOS.
+  the "Test" and "E2E" jobs, alongside "Lint & format" (not after it), in one of two matrices. A PR runs ubuntu ×
+  {v0.11.7, stable, nightly} and macOS × stable. The full matrix, ubuntu and macOS × {v0.11.7, stable, nightly}, runs
+  on every push to main, daily (a schedule on main), on a manual run (`workflow_dispatch`) and on a PR with the
+  `ci:full` label (when it is added, and on each push while it is there; label a PR that touches macOS- or
+  version-specific code). Nightly cells run but are not required checks: the required ones are Lint & format, and
+  Test and E2E on ubuntu v0.11.7, ubuntu stable and macOS stable. A newer push cancels a PR's run; a run on main is
+  never cancelled.
 - **codediff.nvim** (the optional renderer's dependency): `mise run deps:codediff` clones v4.0.8 into
   `.tests/codediff.nvim` and installs its library. Run its cases with
   `DUET_TEST_CODEDIFF=$PWD/.tests/codediff.nvim VSCODE_DIFF_NO_AUTO_INSTALL=1 mise run test` (and `test:e2e`):
