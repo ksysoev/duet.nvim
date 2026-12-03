@@ -58,8 +58,12 @@ end
 
 ---The `review` section of |:checkhealth| duet: the renderer reviews use, and codediff.nvim's
 ---version when it is the one, or an error when it is named and cannot be used. It does not
----load codediff's diff module.
+---load codediff's diff module. It checks codediff's library again (a review does not, once it
+---found it missing: see duet.review.render.codediff.refresh()).
 function M.health()
+  if configured() ~= "native" then
+    require("duet.review.render.codediff").refresh()
+  end
   local name, why = M.active()
   if name == "native" then
     vim.health.ok(("renderer: native (%s)"):format(why))

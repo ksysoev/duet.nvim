@@ -635,6 +635,58 @@ T["renderer capabilities"]["codediff: 'wrap' and 'scrollbind' are set for its wi
   )
 end
 
+T["renderer capabilities"]["codediff: after a failed open, the windows scroll together from their baseline"] = function()
+  use("codediff")
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      local wins = r:windows()
+      -- Out of step, as a failed open() can leave them: the old window scrolled on its own.
+      for _, win in ipairs({ wins.old, wins.new }) do
+        vim.api.nvim_set_option_value("scrollbind", false, { scope = "local", win = win })
+      end
+      vim.api.nvim_win_call(wins.old, function()
+        vim.api.nvim_win_set_cursor(0, { 4, 0 })
+        vim.cmd("normal! zt")
+      end)
+      r:reshow()
+      local function top(win)
+        return vim.fn.getwininfo(win)[1].topline
+      end
+      return {
+        { top(wins.old), top(wins.new) },
+        vim.api.nvim_win_get_cursor(wins.old)[1],
+        { vim.wo[wins.old].scrollbind, vim.wo[wins.new].scrollbind },
+      }
+    ]]),
+    { { 1, 1 }, 4, { true, true } }
+  )
+end
+
+T["renderer capabilities"]["codediff: an added or a deleted file has no filler lines on its empty side"] = function()
+  use("codediff")
+  child.lua("_G.open(...)", { RANGE })
+  local function fillers()
+    return child.lua([[
+      local out = {}
+      for side, win in pairs(_G.v.renderer:windows()) do
+        local marks = vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), -1, 0, -1, { details = true })
+        out[side] = #vim.tbl_filter(function(mark)
+          return mark[4].virt_lines ~= nil
+        end, marks)
+      end
+      return out
+    ]])
+  end
+  eq(fillers(), { old = 0, new = 0 })
+  child.lua("_G.v:open_file(2)")
+  eq(child.lua("return _G.shown('del.txt')"), "del.txt")
+  eq(fillers(), { old = 0, new = 0 })
+end
+
 T["renderer capabilities"]["codediff: no hunks once the new side's buffer is gone"] = function()
   use("codediff")
   child.lua("_G.open(...)", { RANGE })

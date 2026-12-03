@@ -49,7 +49,9 @@ local M = {}
 ---@field real_path fun(self, file: duet.review.File): string|nil the file's own path, to show
 ---its own buffer (editable) on the new side; nil: the new side is a scratch buffer of new_lines()
 
----Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts).
+---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts). It may
+---throw (the codediff renderer's, when codediff cannot load), and so may the renderer's open():
+---the view calls both under pcall, a failure fails the open.
 ---@alias duet.RendererFactory fun(opts: duet.review.NativeOpts): duet.Renderer
 
 ---@class duet.review.ViewOpts

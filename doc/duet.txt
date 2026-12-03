@@ -2872,8 +2872,12 @@ The diff is drawn by a renderer, chosen by |duet-config-review-renderer|:
   the file's own buffer. duet never lets codediff download its diff library
   (that would freeze the editor): while it is missing or out of date, run
   `:CodeDiff install` (a review fails to open with `"codediff"`, and is
-  native with `"auto"`). A library that fails to load is tried again when
-  the next review opens. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
+  native with `"auto"`), then `:checkhealth duet` or restart Neovim: once
+  found missing, the library is not checked again until then. A library
+  that fails to load is tried again when the next review opens. An added
+  or a deleted file is highlighted as a whole, as codediff does it (with
+  its `diff.highlight_added_deleted_files`), with no filler lines on the
+  empty side. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
   codediff.nvim is fine: duet requires one of its modules, so the plugin
   manager loads it. Its inline layout, explorer and folding are not used.
 Annotations do not depend on which one is in use: the sides and lines are
@@ -2911,7 +2915,9 @@ A renderer has:
                      gives no `real_path` and reads the new side with
                      `new_lines()`.
 Its factory is given `{ win, on_buffer, on_release }` and may lay out the
-windows it needs from `win`, e.g. split it.
+windows it needs from `win`, e.g. split it. The factory and `open()` may
+throw: the view calls them under `pcall`, and an error fails the review's
+open or the file's.
 
 Sources ~
                                                      *duet.review.SourceLike*

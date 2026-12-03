@@ -435,11 +435,20 @@ end
 ---annotation store holds saved annotations and no view of it is open, ask first: resume them,
 ---or start fresh (once the review has opened, they are cleared and then saved in the history
 ---as `discard`, unless a view of it opened while the question was up: a review that cannot open
----keeps them); cancelled, nothing opens. Errors after the question are shown.
+---keeps them); cancelled, nothing opens. Errors after the question are shown. The renderer
+---`review.renderer` names is resolved first: one that cannot load fails without asking.
 ---@param opts duet.review.SessionOpts
 ---@return boolean|nil ok
 ---@return string|nil err the session could not open (only when nothing was asked)
 local function open_resumable(opts)
+  if not opts.renderer and not opts.document then
+    -- The renderer review.renderer names, before the question: one that cannot load fails now.
+    local factory, renderer_err = require("duet.review.render").resolve()
+    if not factory then
+      return nil, renderer_err
+    end
+    opts = vim.tbl_extend("force", opts, { renderer = factory }) --[[@as duet.review.SessionOpts]]
+  end
   local source = opts.source
   if not source and opts.document then
     local document = require("duet.review.document")

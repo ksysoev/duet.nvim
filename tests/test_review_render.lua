@@ -173,7 +173,7 @@ end
 -- yet, the only one (a real one from $DUET_TEST_CODEDIFF is taken off): its diff module fails
 -- to load (no library) unless `_G.lib_ok`, counting its tries in `_G.diff_loads` and keeping
 -- $VSCODE_DIFF_NO_AUTO_INSTALL in `_G.auto_env`; its installer's needs_update() is
--- `_G.needs_update`.
+-- `_G.needs_update`, its calls counted in `_G.update_checks`.
 local FAKE = [[
   local dir = ...
   for _, path in ipairs(vim.opt.runtimepath:get()) do
@@ -192,7 +192,10 @@ local FAKE = [[
     "return {}",
   })
   write("lua/codediff/core/installer/libvscode_diff.lua", {
-    "return { needs_update = function() return _G.needs_update == true end }",
+    "return { needs_update = function()",
+    "  _G.update_checks = (_G.update_checks or 0) + 1",
+    "  return _G.needs_update == true",
+    "end }",
   })
   for _, rel in ipairs({ "ui/core", "ui/highlights", "config" }) do
     write("lua/codediff/" .. rel .. ".lua", { "return {}" })
@@ -202,7 +205,8 @@ local FAKE = [[
 ]]
 
 local NO_LIBRARY = "cannot load codediff.core.diff: no library"
-local NEEDS_INSTALL = "codediff.nvim's diff library is missing or out of date: run :CodeDiff install"
+local NEEDS_INSTALL =
+  "codediff.nvim's diff library is missing or out of date: run :CodeDiff install, then :checkhealth duet"
 local NO_FFI = "codediff.nvim needs LuaJIT's ffi, which this Neovim does not have"
 
 T["load"] = MiniTest.new_set({
@@ -239,8 +243,14 @@ T["load"]["a library to install: not loaded (codediff's installer would block), 
     'review.renderer is "auto" and ' .. NEEDS_INSTALL,
   })
   eq(child.lua("return _G.resolve()"), { "native", vim.NIL, "native" })
-  -- Once installed, the next review loads it.
+  -- Checked once: the verdict is kept for the next reviews (on Linux the check runs ldconfig).
+  eq(child.lua("return _G.update_checks"), 1)
+  -- Installed: the reviews still do not check, until :checkhealth duet; then the next loads it.
   child.lua("_G.needs_update = false")
+  eq(child.lua("return { require('duet.review.render.codediff').load() }"), { false, NEEDS_INSTALL })
+  eq(child.lua("return _G.update_checks"), 1)
+  child.cmd("checkhealth duet")
+  child.cmd("bwipeout!")
   eq(child.lua("return { require('duet.review.render.codediff').load() }"), { true })
   eq(child.lua("return { require('duet.review.render').active() }"), {
     "codediff",

@@ -29,7 +29,7 @@ local mods
 local failure
 
 -- Why load() does not load codediff when its installer says its library needs an update.
-local LIBRARY = "codediff.nvim's diff library is missing or out of date: run :CodeDiff install"
+local LIBRARY = "codediff.nvim's diff library is missing or out of date: run :CodeDiff install, then :checkhealth duet"
 
 -- codediff's modules load() requires, the diff module (which loads the library) first.
 local MODULES = {
@@ -42,8 +42,12 @@ local MODULES = {
 -- The renderers made, for the names of their augroups.
 local made = 0
 
+---Whether the last check found codediff's library missing (see library_missing()): kept for
+---the Neovim session, so each review does not check again (on Linux it runs `ldconfig -p`).
+local missing = false
+
 ---@class duet.review.Codediff: duet.review.Native
----@field private result? table codediff's diff of the file shown
+---@field protected cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer, result?: table } with codediff's diff of the file shown
 ---@field private augroup? integer its ColorScheme autocmd, while it shows a file
 ---@field package id integer its number, for the augroup's name
 ---@field private saved? table<integer, table<string, boolean>> each window's own options before show()
@@ -76,15 +80,26 @@ function M.installed()
 end
 
 ---Whether codediff's installer says its diff library is missing or out of date
----(`needs_update()`: its library files, and libgomp on Linux). False when it cannot tell.
+---(`needs_update()`: its library files, and libgomp on Linux). False when it cannot tell. A
+---missing library is not checked again until refresh().
 ---@return boolean
 local function library_missing()
+  if missing then
+    return true
+  end
   local ok, installer = pcall(require, "codediff.core.installer.libvscode_diff")
   if not ok or type(installer) ~= "table" or type(installer.needs_update) ~= "function" then
     return false
   end
   local checked, needs = pcall(installer.needs_update)
-  return checked and needs == true
+  missing = checked and needs == true
+  return missing
+end
+
+---Check codediff's library again on the next load() or usable(), once it was found missing
+---(|:checkhealth| does: `:CodeDiff install`, then `:checkhealth duet`, and reviews use it).
+function M.refresh()
+  missing = false
 end
 
 ---Require codediff's modules with `$VSCODE_DIFF_NO_AUTO_INSTALL` set, so its diff module never
@@ -116,7 +131,8 @@ end
 
 ---Load codediff.nvim's modules, once. It never downloads codediff's library: when codediff's
 ---installer says it is missing or out of date, it fails without loading (`:CodeDiff install`
----gets it). A failure is tried again on the next call.
+---gets it; that verdict is kept until refresh()). Another failure is tried again on the next
+---call.
 ---@return boolean ok
 ---@return string|nil why not
 function M.load()
@@ -189,7 +205,8 @@ function M.hunks(changes)
 end
 
 ---A codediff renderer in `opts.win`, split into the old window (left) and the new one (right).
----It fails when codediff.nvim cannot be loaded (see load()).
+---It throws when codediff.nvim cannot be loaded (see load()): the view calls its factory under
+---pcall, and resolve() loads codediff before.
 ---@param opts duet.review.NativeOpts
 ---@return duet.review.Codediff
 function M.new(opts)
@@ -239,7 +256,8 @@ local function define_highlights(m)
   end
 end
 
----The hunks of the file shown, from codediff's diff (computed once per open()).
+---The hunks of the file shown, from codediff's diff (computed once per open(), in show(): a
+---diff that fails throws there, which fails the open()).
 ---@protected
 ---@return duet.review.Hunk[]
 function Codediff:hunks()
@@ -269,10 +287,17 @@ function Codediff:hunks()
           },
         },
         moves = {},
+        -- The side shown as a whole (see show()).
+        whole = old_n == 0 and "modified" or "original",
       }
     end
-    self.result = result
-    self.cache = { new = 0, diffopt = "", hunks = M.hunks(result.changes), new_count = #self.new_lines }
+    self.cache = {
+      new = 0,
+      diffopt = "",
+      hunks = M.hunks(result.changes),
+      new_count = #self.new_lines,
+      result = result,
+    }
   end
   return self.cache.hunks
 end
@@ -321,9 +346,71 @@ function Codediff:map_jumps(buf, kind)
   end
 end
 
+---Put the cursor of `win` on `line`, within its buffer.
+---@param win integer
+---@param line integer
+local function set_cursor(win, line)
+  local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(line, count)), 0 })
+end
+
+---The lines of the first change, where show() puts the cursors, and whether they are the
+---windows' baseline: a change at the top that only adds or removes lines gives the line after
+---it on each side, where the fillers above are seen; else the baseline is the first lines.
+---@private
+---@return integer old_line
+---@return integer new_line
+---@return boolean anchored
+function Codediff:first_change()
+  local result = self.cache and self.cache.result
+  local first = result and result.changes and result.changes[1]
+  if not first then
+    return 1, 1, false
+  end
+  local old_line, new_line = first.original.start_line, first.modified.start_line
+  -- The side without lines in the change has a line after it (not an added or a deleted file,
+  -- whose change is every line of the other side: there, line 1).
+  local old_after = first.original.start_line >= first.original.end_line and first.original.end_line <= #self.old_lines
+  local new_after = first.modified.start_line >= first.modified.end_line and first.modified.end_line <= #self.new_lines
+  if (old_line == 1 or new_line == 1) and (old_after or new_after) then
+    return first.original.end_line, first.modified.end_line, true
+  end
+  return old_line, new_line, false
+end
+
+---Scroll the windows together from their baseline (see first_change()), then put their
+---cursors on `old_line` and `new_line`.
+---@private
+---@param old_line integer
+---@param new_line integer
+function Codediff:bind(old_line, new_line)
+  local base_old, base_new, anchored = self:first_change()
+  set_local(self.old_win, "scrollbind", false)
+  set_local(self.new_win, "scrollbind", false)
+  if anchored then
+    set_cursor(self.old_win, base_old)
+    set_cursor(self.new_win, base_new)
+  else
+    -- The windows' baseline is their first lines.
+    set_cursor(self.old_win, 1)
+    set_cursor(self.new_win, 1)
+  end
+  set_local(self.old_win, "scrollbind", true)
+  set_local(self.new_win, "scrollbind", true)
+  if anchored then
+    vim.api.nvim_win_call(self.new_win, function()
+      vim.cmd("syncbind")
+    end)
+  end
+  set_cursor(self.old_win, old_line)
+  set_cursor(self.new_win, new_line)
+end
+
 ---Draw codediff's highlights and fillers in the windows, scroll them together, and put both
 ---cursors on the first change (as codediff does: a change at the top that only adds or removes
----lines puts them on the first line after it, where the fillers above are seen).
+---lines puts them on the first line after it, where the fillers above are seen). An added or
+---a deleted file has its side highlighted as a whole (codediff's whole-file rendering) and no
+---fillers on the empty side.
 ---@protected
 function Codediff:show()
   self:hunks()
@@ -340,52 +427,24 @@ function Codediff:show()
     })
   end
   local old_buf, new_buf = vim.api.nvim_win_get_buf(self.old_win), vim.api.nvim_win_get_buf(self.new_win)
-  m.core.render_diff(old_buf, new_buf, self.old_lines, self.new_lines, self.result)
+  local result = assert(self.cache and self.cache.result, "no diff")
+  if result.whole then
+    -- An added or a deleted file: render_diff() would put every filler above the empty side's
+    -- one line, where none is seen.
+    m.core.render_whole_file(result.whole == "original" and old_buf or new_buf, result.whole)
+  else
+    m.core.render_diff(old_buf, new_buf, self.old_lines, self.new_lines, result)
+  end
   self:map_jumps(old_buf, "old")
   self:map_jumps(new_buf, "new")
   for _, win in ipairs({ self.old_win, self.new_win }) do
     self:save_options(win)
     set_local(win, "diff", false)
-    set_local(win, "scrollbind", false)
     set_local(win, "cursorbind", false)
     set_local(win, "wrap", false)
   end
-  local first = self.result.changes and self.result.changes[1]
-  local old_line, new_line, anchored = 1, 1, false
-  if first then
-    old_line, new_line = first.original.start_line, first.modified.start_line
-    -- The side without lines in the change has a line after it (not an added or a deleted
-    -- file, whose change is every line of the other side: there, line 1).
-    local old_after = first.original.start_line >= first.original.end_line
-      and first.original.end_line <= #self.old_lines
-    local new_after = first.modified.start_line >= first.modified.end_line
-      and first.modified.end_line <= #self.new_lines
-    if (old_line == 1 or new_line == 1) and (old_after or new_after) then
-      old_line, new_line, anchored = first.original.end_line, first.modified.end_line, true
-    end
-  end
-  local cursors = { [self.old_win] = old_line, [self.new_win] = new_line }
-  local function set(win, line)
-    local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
-    vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(line, count)), 0 })
-  end
-  if not anchored then
-    -- The windows' baseline is their first lines.
-    set(self.old_win, 1)
-    set(self.new_win, 1)
-  else
-    set(self.old_win, old_line)
-    set(self.new_win, new_line)
-  end
-  set_local(self.old_win, "scrollbind", true)
-  set_local(self.new_win, "scrollbind", true)
-  if anchored then
-    vim.api.nvim_win_call(self.new_win, function()
-      vim.cmd("syncbind")
-    end)
-  end
-  for win, line in pairs(cursors) do
-    set(win, line)
+  self:bind(self:first_change())
+  for _, win in ipairs({ self.old_win, self.new_win }) do
     vim.api.nvim_win_call(win, function()
       vim.cmd("normal! zv")
     end)
@@ -422,16 +481,19 @@ function Codediff:close()
   return ok, err
 end
 
----Scroll the windows together again, after a failed open().
+---Scroll the windows together again after a failed open(), from their baseline as show()
+---does; the cursors stay where they are.
 ---@protected
 function Codediff:reshow()
-  for _, win in ipairs({ self.old_win, self.new_win }) do
-    if vim.api.nvim_win_is_valid(win) then
-      self:save_options(win)
-      set_local(win, "wrap", false)
-      set_local(win, "scrollbind", true)
-    end
+  if not vim.api.nvim_win_is_valid(self.old_win) or not vim.api.nvim_win_is_valid(self.new_win) then
+    return
   end
+  for _, win in ipairs({ self.old_win, self.new_win }) do
+    self:save_options(win)
+    set_local(win, "wrap", false)
+  end
+  self:hunks()
+  self:bind(vim.api.nvim_win_get_cursor(self.old_win)[1], vim.api.nvim_win_get_cursor(self.new_win)[1])
 end
 
 return M
