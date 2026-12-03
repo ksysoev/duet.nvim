@@ -35,6 +35,7 @@ local bridge
 
 ---Make a set whose cases start in the project, with `config` given to setup().
 ---@param config? table
+---@return table set
 local function new_set(config)
   local set, own
   set, own = e.new_set({

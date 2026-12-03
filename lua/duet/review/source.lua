@@ -86,7 +86,7 @@ local READ_CHUNK = 65536
 -- never inside the call, and `body` starts on a later turn too, so `cb` never runs inside the
 -- call that started it. A throw in `body` is logged and gives `cb(nil, "source: internal error: …")`.
 
----@param body fun(): any, any
+---@param body async fun(): any, any
 ---@param cb fun(value: any, err: any)
 local function async(body, cb)
   local co = coroutine.create(body)
@@ -106,6 +106,8 @@ local function async(body, cb)
 end
 
 ---@param start fun(resume: fun(...))
+---@return any ... the values `resume` got
+---@async
 local function await(start)
   return coroutine.yield(start)
 end
@@ -179,6 +181,7 @@ end
 ---@return string|nil stdout
 ---@return string|nil err
 ---@return integer|nil code
+---@async
 local function run_git(root, args, opts)
   return await(function(resume)
     git(root, args, opts, resume)
@@ -187,8 +190,10 @@ end
 
 ---A libuv fs call inside `async`: returns its result, or nil and the error.
 ---@param name string e.g. "fs_lstat"
+---@param ... any its arguments, before the callback
 ---@return any result
 ---@return string|nil err
+---@async
 local function fs(name, ...)
   local args = vim.F.pack_len(...)
   return await(function(resume)
@@ -253,6 +258,7 @@ end
 ---@return string|nil hash
 ---@return string|nil err
 ---@return boolean|nil missing
+---@async
 local function verify(root, ref)
   local invalid = ("source: invalid ref '%s'"):format(ref)
   if ref == "" or ref:sub(1, 1) == "-" then
@@ -271,6 +277,7 @@ end
 ---@param root string
 ---@return string|nil name
 ---@return string|nil err
+---@async
 local function default_branch(root)
   local candidates = {}
   local origin = run_git(root, { "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD" })
@@ -358,6 +365,7 @@ end
 ---@param root string
 ---@return string|nil hash
 ---@return string|nil err
+---@async
 local function empty_tree(root)
   local out, err = run_git(root, { "hash-object", "-t", "tree", "--stdin" }, { stdin = "" })
   return out and vim.trim(out), err
@@ -386,6 +394,7 @@ end
 ---file that no longer exists (a deleted one) still resolves. Nil when nothing above it exists.
 ---@param path string absolute and normalized
 ---@return string|nil
+---@async
 local function real_path(path)
   local rest = {}
   while true do
@@ -410,6 +419,7 @@ end
 ---@param list string[]
 ---@return string[]|nil
 ---@return string|nil err
+---@async
 local function repo_relative(root, list)
   local out = {}
   for _, path in ipairs(list) do
@@ -435,7 +445,8 @@ end
 function M.resolve(spec, cb)
   -- The current directory now, not when the body runs on a later turn.
   local current = vim.fn.getcwd()
-  async(function()
+  ---@async
+  local function body()
     local err = validate(spec)
     if err then
       return nil, err
@@ -537,7 +548,8 @@ function M.resolve(spec, cb)
     end
     self.untracked = spec.untracked == true and self.new.kind == "worktree"
     return self
-  end, cb)
+  end
+  async(body, cb)
 end
 
 ---The revisions `git diff` compares.
@@ -674,6 +686,7 @@ end
 ---@param paths string[]
 ---@return string|nil index path of the temporary index
 ---@return string|nil err
+---@async
 local function untracked_index(root, paths)
   local real, err = run_git(root, { "rev-parse", "--git-path", "index" })
   if not real then
@@ -718,7 +731,8 @@ end
 ---The changed files, sorted by path; `cb(files)` or `cb(nil, err)`, on the main loop.
 ---@param cb fun(files: duet.review.File[]|nil, err: string|nil)
 function Source:files(cb)
-  async(function()
+  ---@async
+  local function body()
     local index, untracked = nil, {}
     if self.untracked then
       local out, err = run_git(self.root, { "ls-files", "--others", "--exclude-standard", "-z" })
@@ -776,7 +790,8 @@ function Source:files(cb)
       return x.path < y.path
     end)
     return files
-  end, cb)
+  end
+  async(body, cb)
 end
 
 ---Lines of `content`; `{}` for a binary one. Each side decides on its own content, so the
@@ -795,6 +810,7 @@ end
 ---@param filters? boolean in worktree form (eol conversion, smudge filters), as checked out
 ---@return string|nil content
 ---@return string|nil err
+---@async
 local function blob(root, object, filters)
   return run_git(root, { "cat-file", filters and "--filters" or "blob", object })
 end
@@ -803,6 +819,7 @@ end
 ---@param path string
 ---@return string|nil content
 ---@return string|nil err
+---@async
 local function read_worktree(path)
   local stat, err = fs("fs_lstat", path)
   if not stat then
@@ -839,7 +856,8 @@ end
 ---@param file duet.review.File
 ---@param cb fun(lines: string[]|nil, err: string|nil)
 function Source:old_lines(file, cb)
-  async(function()
+  ---@async
+  local function body()
     if file.status == "A" or file.binary or file.submodule then
       return {}
     end
@@ -849,7 +867,8 @@ function Source:old_lines(file, cb)
       return nil, err
     end
     return to_lines(content)
-  end, cb)
+  end
+  async(body, cb)
 end
 
 ---The file's lines on the new side; `{}` for a deleted, binary or submodule file, and for an
@@ -857,7 +876,8 @@ end
 ---@param file duet.review.File
 ---@param cb fun(lines: string[]|nil, err: string|nil)
 function Source:new_lines(file, cb)
-  async(function()
+  ---@async
+  local function body()
     if file.status == "D" or file.binary or file.submodule then
       return {}
     end
@@ -879,7 +899,8 @@ function Source:new_lines(file, cb)
       return nil, err
     end
     return to_lines(content)
-  end, cb)
+  end
+  async(body, cb)
 end
 
 ---What a review is of, for the key of its annotation store: the mode, the refs and the
@@ -951,7 +972,8 @@ end
 ---A label for the review and the commits in range; `cb(description)` or `cb(nil, err)`.
 ---@param cb fun(description: duet.review.Description|nil, err: string|nil)
 function Source:describe(cb)
-  async(function()
+  ---@async
+  local function body()
     local range, label
     if self.mode == "uncommitted" then
       return { label = "uncommitted changes", commits = {} }
@@ -989,7 +1011,8 @@ function Source:describe(cb)
       commits = commits,
       truncated = truncated,
     }
-  end, cb)
+  end
+  async(body, cb)
 end
 
 ---@class duet.review.RepoState
@@ -1008,7 +1031,8 @@ end
 ---@param cb fun(state: duet.review.RepoState|nil, err: string|nil)
 function M.repo_state(cwd, opts, cb)
   opts = opts or {}
-  async(function()
+  ---@async
+  local function body()
     local not_repo = "source: not a git repository: " .. cwd
     if vim.fn.isdirectory(cwd) ~= 1 then
       return nil, not_repo
@@ -1083,14 +1107,16 @@ function M.repo_state(cwd, opts, cb)
       has_parent = parent ~= nil,
       at_default = at_default,
     }
-  end, cb)
+  end
+  async(body, cb)
 end
 
 ---Wait for an asynchronous call (tests only): `start(cb)` is called with a callback, and the
 ---values it gets are returned, or nil and `"source: timed out after N ms"`.
 ---@param start fun(cb: fun(...))
 ---@param timeout_ms? integer default 10000
----@return any ...
+---@return any first the first value, or nil on a timeout
+---@return any ... the others, or the error on a timeout
 function M.wait(start, timeout_ms)
   timeout_ms = timeout_ms or 10000
   local result

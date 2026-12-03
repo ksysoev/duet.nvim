@@ -77,13 +77,11 @@ function Renderer:ensure_window()
 end
 
 ---Show the document: `new_lines` in a read-only scratch buffer, the cursor on its first line.
----@param _ duet.review.File
----@param _old string[]
+---The file, the old lines (none) and the context are not used.
 ---@param new_lines string[]
----@param _ctx duet.review.OpenCtx
 ---@return boolean|nil ok
 ---@return string|nil err
-function Renderer:open(_, _old, new_lines, _ctx)
+function Renderer:open(_, _, new_lines, _)
   local win_ok, win_err = self:ensure_window()
   if not win_ok then
     return nil, win_err

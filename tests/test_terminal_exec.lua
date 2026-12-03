@@ -28,6 +28,8 @@ if vim.uv.fs_stat("/proc/self/cmdline") then
 end
 
 ---Watch `pid` and wait for the result.
+---@param pid integer
+---@param opts? duet.ExecWatchOpts
 ---@return string|nil result, boolean early whether cb ran before watch() returned
 local function watch(pid, opts)
   local result
@@ -197,6 +199,8 @@ T["watch on ps output"]["a process with no command line is still watched"] = fun
 end
 
 ---Run exec.wait() and time it.
+---@param pid integer
+---@param opts? duet.ExecWaitOpts
 ---@return string result, number elapsed_ms
 local function timed_wait(pid, opts)
   local start = vim.uv.hrtime()

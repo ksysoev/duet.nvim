@@ -70,7 +70,7 @@ depends = ["deps"]
 run = "sh tests/run.sh e2e"
 
 [tasks.typecheck]
-description = "Type check with lua-language-server at Warning level (.luarc.json)"
+description = "Type check with lua-language-server at Hint level, opt-in groups on (.luarc.json)"
 # .luarc.json loads the Neovim runtime from $VIMRUNTIME, so take it from the nvim the tests
 # use, and mini.test from .tests/ (deps). Its logs go to .luals/, outside the .tests/ that CI caches.
 depends = ["deps"]
@@ -78,7 +78,7 @@ run = """
 VIMRUNTIME=$(${DUET_NVIM_BIN:-nvim} --clean --headless +'lua io.stdout:write(vim.env.VIMRUNTIME)' +qa) || exit 1
 [ -n "$VIMRUNTIME" ] || { echo "typecheck: could not read VIMRUNTIME from nvim" >&2; exit 1; }
 export VIMRUNTIME
-lua-language-server --check=. --checklevel=Warning --check_format=pretty --logpath=.luals
+lua-language-server --check=. --checklevel=Hint --check_format=pretty --logpath=.luals
 """
 
 [tasks.lint]

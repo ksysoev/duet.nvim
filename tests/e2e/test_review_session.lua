@@ -30,6 +30,7 @@ local child
 ---`agent_env` to the agent.
 ---@param config? table
 ---@param agent_env? table<string, string>
+---@return table set
 local function new_set(config, agent_env)
   local set, own
   set, own = e.new_set({

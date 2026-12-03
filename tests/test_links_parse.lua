@@ -10,6 +10,7 @@ local T = MiniTest.new_set()
 ---@param s integer
 ---@param e integer
 ---@param extra? table line, end_line, col
+---@return table
 local function link(path, s, e, extra)
   return vim.tbl_extend("force", { path = path, s = s, e = e }, extra or {})
 end
@@ -133,6 +134,7 @@ end
 ---@param s integer
 ---@param e integer
 ---@param extra? table line, end_line, col, tail
+---@return table
 local function found(path, row, s, e, extra)
   return vim.tbl_extend("force", link(path, s, e, extra), { row = row, abs = "/r/" .. path })
 end

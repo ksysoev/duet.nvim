@@ -16,6 +16,7 @@ local M = {}
 ---@param a vim.Diagnostic
 ---@param b vim.Diagnostic
 ---@param paths table<integer, string>
+---@return boolean
 local function before(a, b, paths)
   if a.severity ~= b.severity then
     return a.severity < b.severity

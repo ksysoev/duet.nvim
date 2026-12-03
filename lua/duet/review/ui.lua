@@ -633,7 +633,8 @@ end
 ---@param cb fun(title: string)
 function View:describe(cb)
   if self.described then
-    return cb(self.described)
+    cb(self.described)
+    return
   end
   self.source:describe(function(description)
     cb(description and description.label or self:title())

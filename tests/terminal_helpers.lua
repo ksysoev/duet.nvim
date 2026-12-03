@@ -63,6 +63,7 @@ end
 -- runs in the child before the key is read returns on it and takes the key, so the window
 -- stays open. (Not `:quit` either: where the window allows a stop to close the terminal's
 -- window, from Neovim 0.13, it can be the last one, and `:quit` there quits Neovim.)
+---@param child table MiniTest child Neovim
 ---@return boolean closed
 function M.leave_cmdwin(child)
   child.type_keys("<C-c>")

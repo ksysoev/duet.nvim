@@ -65,6 +65,7 @@ end
 
 ---Show `file` in the current window, with 'winfixbuf' set when `pinned`. Returns the
 ---window.
+---@param child table MiniTest child Neovim
 ---@param file string
 ---@param pinned? boolean
 ---@return integer
