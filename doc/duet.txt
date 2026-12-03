@@ -36,7 +36,8 @@ It pairs you and the agent in three loops:
   shows you documents and reads what you are looking at.
 - Review: annotate a diff or a document line by line and hand the
   annotations to the agent (|duet-review|); the agent can ask for a review
-  and wait for it, and its plans open as a review (|duet-plan|).
+  and wait for it, and with Claude Code its plans open as a review
+  (|duet-plan|).
 
 This plugin is a work in progress. See the roadmap:
 https://github.com/ksysoev/duet.nvim/issues/1
@@ -947,7 +948,7 @@ history ~
 5. KEYMAPS                                                      *duet-keymaps*
 
 duet maps no global keys, except the click that opens file links
-(|duet-links-mouse|), which it maps in Normal mode while an agent runs: map
+(|duet-links-mouse|), mapped in Normal mode once an agent has started: map
 the commands you use yourself (see |duet-installation| for an example).
 Other keys are mapped only in duet's own buffers.
 This is an overview; the links lead to the details.
@@ -969,7 +970,8 @@ Shown documents ~
 Review tab ~
 In the file panel and the scratch diff buffers (|duet-review|):
   <Tab> <S-Tab>   the next or previous file.
-  ]c [c           the next or previous change.
+  ]c [c           the next or previous change (Vim's own, in the diff
+                  windows: |]c|).
   <CR>            open the file under the cursor (in the panel).
   f               hide or show the file panel.
   r               mark the file reviewed, or not.
@@ -2094,7 +2096,7 @@ Mappings, for example: >lua
       require("duet").ask("fix")
     end)
     -- Pick a prompt.
-    vim.keymap.set({ "n", "x" }, "<leader>ap", ":Duet ask<CR>")
+    vim.keymap.set({ "n", "x" }, "<leader>ak", "<Cmd>Duet ask<CR>")
 <
 ==============================================================================
 13. FILE LINKS                                                    *duet-links*

@@ -17,17 +17,6 @@ local function help_tags()
   return tags
 end
 
----Help tag of a `config.schema` key: `*` segments dropped (they are documented at the map
----they belong to), the rest joined with `-`.
----@param key string e.g. "agents.*.cmd"
----@return string e.g. "duet-config-agents-cmd"
-local function config_tag(key)
-  local parts = vim.tbl_filter(function(part)
-    return part ~= "*"
-  end, vim.split(key, ".", { plain = true }))
-  return "duet-config-" .. table.concat(parts, "-")
-end
-
 ---The Lua value of the `Defaults: >lua` block in doc/duet.txt.
 ---@param lines string[] lines of doc/duet.txt
 ---@return any|nil value
@@ -118,9 +107,11 @@ local function chapters(lines)
     if n then
       contents[#contents + 1] = { tonumber(n), title:lower(), tag }
     end
-    n, title, tag = line:match("^(%d+)%. (%u[%u ]-)%s+%*([^*]+)%*")
-    if n and i > 1 and lines[i - 1]:match("^=+$") then
-      headings[#headings + 1] = { tonumber(n), title:lower(), tag }
+    if i > 1 and lines[i - 1]:match("^=+$") and not vim.startswith(line, "CONTENTS") then
+      n, title, tag = line:match("^(%d+)%. (%u[%u ]-)%s+%*([^*]+)%*")
+      -- A rule followed by anything else is a chapter this parser can't read: kept as is,
+      -- so the comparison with CONTENTS fails rather than skipping it.
+      headings[#headings + 1] = n and { tonumber(n), title:lower(), tag } or { line }
     end
   end
   return contents, headings
@@ -218,7 +209,7 @@ T["every config.schema key has a help tag"] = function()
   local keys = vim.tbl_keys(require("duet.config").schema)
   table.sort(keys)
   for _, key in ipairs(keys) do
-    local tag = config_tag(key)
+    local tag = h.config_tag(key)
     eq({ key, tag, tags[tag] == true }, { key, tag, true })
   end
 end

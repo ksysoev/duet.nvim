@@ -12,17 +12,6 @@ local eq = MiniTest.expect.equality
 
 local T, child = e.new_set({ bare = true })
 
----Help tag of a `config.schema` key, as tests/test_doc.lua names it: `*` segments dropped,
----the rest joined with `-`.
----@param key string
----@return string
-local function config_tag(key)
-  local parts = vim.tbl_filter(function(part)
-    return part ~= "*"
-  end, vim.split(key, ".", { plain = true }))
-  return "duet-config-" .. table.concat(parts, "-")
-end
-
 ---The fenced blocks of the README section `heading` (up to the next `## ` heading), in order:
 ---`{ lang, lines }`.
 ---@param heading string e.g. "## Quick start"
@@ -83,7 +72,7 @@ T[":help duet works for every command and option"] = function()
   local keys = vim.tbl_keys(require("duet.config").schema)
   table.sort(keys)
   for _, key in ipairs(keys) do
-    tags[#tags + 1] = config_tag(key)
+    tags[#tags + 1] = h.config_tag(key)
   end
 
   -- Each `:help <tag>` opens duet.txt with the cursor on the line of `*<tag>*`.
