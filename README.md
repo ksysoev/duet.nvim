@@ -1,5 +1,7 @@
 # duet.nvim
 
+[![codecov](https://codecov.io/gh/ksysoev/duet.nvim/graph/badge.svg)](https://codecov.io/gh/ksysoev/duet.nvim)
+
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
 <img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://github.com/user-attachments/assets/c9ed14d9-d2ad-46b1-b33b-1ab6337e657a" />
