@@ -2,9 +2,10 @@
 --
 -- Every process the tests run collects its own: the test runner and each child Neovim
 -- (tests/minimal_init.lua calls start()), and each bridge process (bridge/boot.lua calls
--- start()). Each writes its own stats file under .tests/coverage/stats/ on VimLeavePre: luacov
--- does not lock a shared stats file, and `qa!` and `cquit` bypass os.exit(), where luacov would
--- save. A process that is killed loses its stats.
+-- start()). Each writes its own stats file under .tests/coverage/stats/ on VimLeave: luacov does
+-- not lock a shared stats file, and `qa!` and `cquit` bypass os.exit(), where luacov would save.
+-- VimLeave runs after every VimLeavePre handler, so duet's exit work is counted too. A process
+-- that is killed loses its stats.
 --
 -- `mise run coverage` (tests/coverage.sh) runs both suites so, then `nvim -l tests/linecov.lua
 -- report` merges the stats files and writes, under .tests/coverage/:
@@ -68,7 +69,7 @@ function M.include_patterns(root)
 end
 
 ---Start collecting in this process when DUET_COVERAGE=1, saving to a stats file of its own on
----VimLeavePre. Without DUET_COVERAGE=1 it does nothing and loads nothing. It never writes to
+---VimLeave. Without DUET_COVERAGE=1 it does nothing and loads nothing. It never writes to
 ---stdout (a bridge's stdout is the protocol's).
 ---@return boolean? started true when collecting (or already), false when coverage is off
 ---@return string? err why it could not start, e.g. luacov is not installed
@@ -104,9 +105,14 @@ function M.start()
   if not started then
     return nil, "coverage: luacov failed to start: " .. tostring(err)
   end
-  vim.api.nvim_create_autocmd("VimLeavePre", {
+  vim.api.nvim_create_autocmd("VimLeave", {
     desc = "duet tests: save the line coverage stats",
     callback = function()
+      -- Only on a real exit: a test's `doautocmd VimLeave` would end the collecting (luacov
+      -- saves once).
+      if vim.v.exiting == vim.NIL then
+        return
+      end
       -- Silent even when the save fails: a bridge must not write to stderr when it fails open.
       pcall(runner.shutdown)
     end,

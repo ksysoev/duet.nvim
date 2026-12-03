@@ -621,9 +621,10 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   tasks install none of it. `DUET_COVERAGE=1` turns coverage on in every process the tests run: the runner and each
   child Neovim (`tests/minimal_init.lua`) and each bridge (a guarded hook at the top of `bridge/boot.lua`, silent on
   stdout). Without it nothing is loaded and no stats file is written. Each process saves its own stats file under
-  `.tests/coverage/stats/` on `VimLeavePre` (a killed process loses its stats), and `nvim -l tests/linecov.lua
+  `.tests/coverage/stats/` on `VimLeave`, after duet's own exit handlers (a killed process loses its stats), and `nvim -l tests/linecov.lua
   report` merges them (`tests/coverage.sh`). Only `lua/`, `bridge/` and `plugin/` count, a file no process loaded
-  with no hits; the first lines of `bridge/mcp.lua` and `bridge/hook.lua`, before `boot.lua` loads, are not seen.
+  with no hits; the lines a bridge runs before the hook in `boot.lua` (the first lines of `bridge/mcp.lua`, `bridge/hook.lua`
+  and `bridge/boot.lua`) are never counted.
   The line hook makes a run about 1.4 times slower than a normal one, so `test` and `check` leave it off.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
