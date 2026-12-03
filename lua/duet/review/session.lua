@@ -373,7 +373,7 @@ function ReviewSession:discard()
     clear(self.view)
     self:emit("discarded", {
       text = require("duet.review.format").format(annotations),
-      annotations = annotations,
+      annotations = vim.deepcopy(annotations),
     })
   end
   if count == 0 then

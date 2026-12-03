@@ -323,7 +323,7 @@ T["the agent cancels: the review stays and q sends a prompt to the agent that as
     local st = require("duet.review.waiting").state()
     -- The agent's session "s1" does not exist: the prompt cannot be sent.
     local sent = fake:q("## a.lua:1 (+)\nwhy?\n")
-    return { note, st, #fake.listeners.closed == 0, sent, require("duet.review.waiting").state() }
+    return { note, st, #fake.listeners.closed + #fake.listeners.discarded == 0, sent, require("duet.review.waiting").state() }
   ]])
   eq(got, {
     "[duet] review: the agent stopped waiting: q sends the annotations as a prompt",

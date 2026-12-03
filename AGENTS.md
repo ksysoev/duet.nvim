@@ -450,7 +450,7 @@ store is cleared; on `q` it comes after `ended`, as the view closes first; a cop
 the view and cleared the store; after `ended` too), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
 `new()` fails) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
 the session adds in `new()`: each hand-over with annotations is saved in the review history (`duet.history.record`,
-unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh), as
+unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh, which records it directly: no event), as
 the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the label, or the source's scope
 while it loads or when describe failed; Start fresh waits for the label) as the scope and the name `agent()` gives (an
 option: `:Duet review` and `:Duet annotate` give the current agent's, `review/waiting.lua`'s hooks the asking
@@ -471,7 +471,7 @@ current project's agent); the agent's review (any review an agent waits on: `rev
 (`session:set_on_submit()`), once the agent stops waiting or after an `O` with annotations, to
 `deliver.send_review_to(agent_of)`, the same prompt to the session that asked only (gone or exited: the send fails,
 the annotations are kept). The waiting review answers on `discarded` and `closed`, so a waiting agent is always
-answered, and stops listening to `closed` once the agent no longer waits; `description` is shown in the panel under the label. With `panel = false` (document and plan
+answered, and stops listening to both once the agent no longer waits; `description` is shown in the panel under the label. With `panel = false` (document and plan
 review) the view has no file panel: a header window across the top of the tab (`review/header.lua`) shows the label and the description, and `f`, `F`, `r`
 and `<CR>` are not mapped. `document` (`{ title, lines, filetype?, root? }`, `duet.review.Document`) in place of
 `source` reviews a text without a diff: the session makes its source (`review/document.lua`) and renderer

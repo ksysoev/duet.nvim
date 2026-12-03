@@ -493,7 +493,10 @@ function Store:update(id, fields)
   current.text = normalize(new.text)
   current.start_line, current.end_line = new.start_line, new.end_line
   if old_key ~= new_key then
-    self.by_place[old_key], self.by_place[new_key] = nil, current
+    if self.by_place[old_key] == current then
+      self.by_place[old_key] = nil
+    end
+    self.by_place[new_key] = current
   end
   self:changed()
   return (vim.deepcopy(current))
@@ -513,7 +516,11 @@ function Store:delete(id)
       break
     end
   end
-  self.by_id[id], self.by_place[place_key(a)] = nil, nil
+  self.by_id[id] = nil
+  local key = place_key(a)
+  if self.by_place[key] == a then
+    self.by_place[key] = nil
+  end
   self:changed()
   return true
 end

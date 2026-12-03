@@ -127,8 +127,9 @@ local function open(req, opts)
   -- Taken now, for the review history: the session may be released before the review ends.
   local asked_name = agent_name()
   local session
-  -- Stops the "closed" listener: once the agent no longer waits, nothing answers a closed view.
-  local off_closed
+  -- Stop the "discarded" and "closed" listeners: once the agent no longer waits, nothing
+  -- answers a discarded or closed view.
+  local off_discarded, off_closed
   -- The agent of the session that asked: annotations sent as a prompt go there, never to
   -- the agent of another project.
   local send_prompt = require("duet.review.deliver").send_review_to(function()
@@ -149,6 +150,7 @@ local function open(req, opts)
     session:set_exclusive(false)
     session:set_on_submit(send_prompt)
     if off_closed then
+      off_discarded()
       off_closed()
     end
     if session.closed then
@@ -253,7 +255,7 @@ local function open(req, opts)
     return
   end
   -- `Q`, or the view gone without `q` or `Q`: the "closed" answer.
-  session:on("discarded", function()
+  off_discarded = session:on("discarded", function()
     finish(answers.closed)
   end)
   off_closed = session:on("closed", function()
