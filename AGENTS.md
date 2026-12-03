@@ -159,7 +159,7 @@ lua/duet/
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure);
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
-  review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
+  review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line, hunk_end (pure)
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model
@@ -168,9 +168,13 @@ lua/duet/
                            --   holders, the buffer's own mappings saved and put back
   review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
                            --   hash of the text), filetype, read a file (BOM and dos line ends dropped); no UI
-  review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer
+  review/render/init.lua   -- review.renderer → a factory (resolve: auto falls back to native), active(), health
+  review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer; its class (make()) for others
+  review/render/codediff.lua -- the codediff.nvim renderer, on the native class: codediff's diff and highlights,
+                           --   scrollbind, scratch new side; installed() (on 'runtimepath', after requiring
+                           --   codediff.version so a plugin manager loads it; not its diff module), load(),
+                           --   usable() (no load), refresh() (check the library again), hunks(changes) (pure)
   review/render/document.lua -- the document renderer: one read-only window `duet://doc/<title>`, every line " "
-  review/render/codediff.lua -- planned (M5, #27): codediff.nvim renderer
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
   review/session.lua       -- review session: q submit / Q discard / O flush over a view, on_submit; events
@@ -431,11 +435,23 @@ other field (no `mode`, refs, `filter` or side `kind`), so a document review is 
 
 **Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`): made by a factory from `{ win,
 on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and
-for a real buffer that leaves). `open(file, old, new, ctx)` (`ctx`: `old_label`, `new_label`, `real_path?`),
-`cursor_location() -> {side, line}` (from `review/diff.lua`'s hunks, context in new-file numbering; nil outside
-the diff windows and on a side with no lines), `goto(side, line)` (a Lua keyword: `r["goto"](r, side, line)`), `windows()`
-(`{ old?, new }`: the document renderer, `render/document.lua`, has no `old`), `close()`.
-Annotations must not depend on which renderer is in use.
+for a real buffer that leaves); a factory may lay out its own windows from `win`. `open(file, old, new, ctx)`
+(`ctx`: `old_label`, `new_label`, `real_path?`), `location_at(win, row) -> {side, line}` (from
+`review/diff.lua`'s hunks, context in new-file numbering; no cursor move; nil for a window not its own and on a side
+with no lines; optional: without it the view moves the cursor there for `cursor_location()` and back),
+`cursor_location()` (location_at of the current window's cursor), optional `hunk_end(side, line)`
+(`diff.hunk_end` over its hunks; without it the view walks `location_at` rows), `goto(side, line)` (a Lua keyword:
+`r["goto"](r, side, line)`), `windows()` (`{ old?, new }`: the document renderer, `render/document.lua`, has no
+`old`), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
+gives no `real_path` and reads `source:new_lines()`. `review.renderer` (`native`, `codediff`, `auto`) picks the
+factory through `review/render/init.lua`'s `resolve()`; `ui.open` fails with `nil, err` when the one named cannot
+load, and `:Duet review` resolves it before its resume question. A factory and `open()` may throw: the view calls
+them under `pcall`. The codediff renderer (`render/codediff.lua`) subclasses the native class: it replaces `show`/`unshow`/`reshow`
+and `hunks` (codediff's changes as `diff` hunks, so sides and lines are the native ones), and never `require`s
+codediff before a review opens with it; it never lets codediff's installer run (a blocking download): with the library
+missing or out of date (`needs_update()`, a verdict kept until `refresh()`, which `:checkhealth` calls) it fails
+without requiring, and it requires with `$VSCODE_DIFF_NO_AUTO_INSTALL` set. Annotations must not depend on
+which renderer is in use.
 
 **Annotator** (`lua/duet/review/annotate.lua`): `Annotator.new(store, target)` works on a `duet.review.AnnotateTarget`
 the view gives, never on the renderer or `review/ui.lua`, so a document review can reuse it: `file()` (the file shown),
@@ -610,6 +626,13 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   `mise run check` runs lint (with the type check) and both suites. The tasks use `nvim` on `PATH`, or
   `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
   the "Test" and "E2E" jobs, on Neovim stable, nightly and the minimum supported 0.11 on Linux and macOS.
+- **codediff.nvim** (the optional renderer's dependency): `mise run deps:codediff` clones v4.0.8 into
+  `.tests/codediff.nvim` and installs its library. Run its cases with
+  `DUET_TEST_CODEDIFF=$PWD/.tests/codediff.nvim VSCODE_DIFF_NO_AUTO_INSTALL=1 mise run test` (and `test:e2e`):
+  `tests/minimal_init.lua` adds it to 'runtimepath' (children inherit the variable), and the second variable keeps
+  codediff from downloading. Without them those cases are skipped. The renderer contract cases in
+  `tests/test_review_ui.lua` run for each renderer (`RENDERERS`, `use()`). CI runs them in one Test and one E2E job
+  (ubuntu, stable).
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
   and case count after the run (CI's Test jobs set it); a path ending in `.lua` writes them there as well, as a Lua

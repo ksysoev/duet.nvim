@@ -104,6 +104,40 @@ T["locate"]["%s"] = function(_, old, new, window, line, want)
   eq(got == nil and vim.NIL or got, want)
 end
 
+-- Hunks given as is: hunk_end and the codediff conversion do not depend on the diff.
+-- 2-3 changed into 2-4; a line added after old 6 (new 8); old 9-10 removed (after new 10).
+local HUNKS = { { 2, 2, 2, 3 }, { 6, 0, 8, 1 }, { 9, 2, 10, 0 } }
+-- Two changes that touch on each side: new 2-3 then 4, old 2 then 3-4.
+local TOUCHING = { { 2, 1, 2, 2 }, { 3, 2, 4, 1 } }
+
+T["hunk_end"] = MiniTest.new_set({
+  parametrize = {
+    { "+: the first line of a change", HUNKS, "+", 2, 4 },
+    { "+: the last line of a change", HUNKS, "+", 4, 4 },
+    { "+: an added line", HUNKS, "+", 8, 8 },
+    { "+: a context line is in no change", HUNKS, "+", 5, vim.NIL },
+    { "+: removed lines have no new lines", HUNKS, "+", 10, vim.NIL },
+    { "-: a changed line, old numbering", HUNKS, "-", 2, 3 },
+    { "-: removed lines", HUNKS, "-", 9, 10 },
+    { "-: the line an addition goes after is context", HUNKS, "-", 6, vim.NIL },
+    { "context: never a change", HUNKS, " ", 2, vim.NIL },
+    { "+: changes that touch are one run", TOUCHING, "+", 2, 4 },
+    { "-: changes that touch are one run", TOUCHING, "-", 2, 4 },
+    { "-: from the second of them", TOUCHING, "-", 3, 4 },
+    { "no hunks", {}, "+", 1, vim.NIL },
+  },
+})
+
+T["hunk_end"]["%s"] = function(_, hunks, side, line, want)
+  local got = diff.hunk_end(hunks, side, line)
+  eq(got == nil and vim.NIL or got, want)
+end
+
+T["hunk_end"]["follows the hunks of two versions"] = function()
+  local hunks = diff.hunks({ "h1", "h2", "h3", "h4" }, { "h1", "H2", "H3", "h4" }, OPTS)
+  eq({ diff.hunk_end(hunks, "+", 2), diff.hunk_end(hunks, "-", 3), diff.hunk_end(hunks, "+", 4) }, { 3, 3, nil })
+end
+
 T["position"] = MiniTest.new_set({
   parametrize = {
     { "- is in the old window", "-", 4, { "old", 4 } },

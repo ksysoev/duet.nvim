@@ -430,4 +430,29 @@ T["review.worktree_buffer"]["the new side of a worktree file, %s"] = function(
   eq({ name, got[2] }, { want_name, want_modifiable })
 end
 
+-- The renderer (issue #27) ------------------------------------------------------------------
+
+T[":checkhealth duet reports the renderer reviews use"] = function()
+  local function report()
+    e.cmd(child, "checkhealth duet")
+    return table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  end
+  local function expect(needle)
+    local text = report()
+    if not text:find(needle, 1, true) then
+      error(("the report does not have %q:\n%s"):format(needle, text), 2)
+    end
+  end
+  expect('OK renderer: native (review.renderer is "native")')
+  e.setup(child, { review = { renderer = "auto" } })
+  if child.lua("return require('duet.review.render.codediff').installed()") then
+    local version = child.lua("return require('duet.review.render.codediff').version()")
+    expect(('OK renderer: codediff %s (review.renderer is "auto" and codediff.nvim is installed)'):format(version))
+  else
+    expect(
+      "OK renderer: native (review.renderer is \"auto\" and codediff.nvim is not installed (not on 'runtimepath'))"
+    )
+  end
+end
+
 return T

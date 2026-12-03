@@ -461,4 +461,83 @@ T["on the file's own buffer, <LocalLeader>a annotates and editing moves the anno
   e.wait_for_screen(child, "» on Y")
 end
 
+-- Renderers (issue #27) -----------------------------------------------------------------
+
+---The rows of the annotation signs in the old and the new window, and whether they are in
+---diff mode (the native renderer) or not (codediff).
+---@return table
+local function marks()
+  return child.lua([[
+    local view = require("duet.review.ui").current()
+    local wins = view.renderer:windows()
+    local out = { diff = vim.wo[wins.new].diff }
+    for kind, win in pairs({ old = wins.old, new = wins.new }) do
+      local rows = {}
+      local buf = vim.api.nvim_win_get_buf(win)
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, view.annotator.ns, 0, -1, { details = true })) do
+        if m[4].sign_text then
+          rows[#rows + 1] = m[2] + 1
+        end
+      end
+      table.sort(rows)
+      out[kind] = rows
+    end
+    return out
+  ]])
+end
+
+---The annotations of the current review (see annotations()), by text.
+---@return table[]
+local function by_text()
+  local list = annotations()
+  table.sort(list, function(a, b)
+    return a[5] < b[5]
+  end)
+  return list
+end
+
+T["an annotation made with one renderer is at the same place with the other"] = function()
+  h.require_codediff(child)
+  -- The native renderer (the default): an added line, a removed one, and a context line of the
+  -- old window, which is in new-file numbering.
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "6G", "a")
+  save("on f")
+  e.type(child, "<C-w>h", "2G", "a")
+  save("on b")
+  e.type(child, "6G", "a")
+  save("on g")
+  local want = {
+    { "mod.lua", "-", 2, false, "on b" },
+    { "mod.lua", "+", 6, false, "on f" },
+    { "mod.lua", " ", 7, false, "on g" },
+  }
+  eq(by_text(), want)
+  eq(marks(), { diff = true, old = { 2 }, new = { 6, 7 } })
+  e.type(child, "q")
+
+  -- codediff: the same places, and ]a goes to each.
+  e.setup(child, { review = { renderer = "codediff" } })
+  open("HEAD~1 HEAD", "mod.lua")
+  eq(by_text(), want)
+  eq(marks(), { diff = false, old = { 2 }, new = { 6, 7 } })
+  e.type(child, "gg", "]a")
+  wait_where({ "mod.lua", "old", 2 })
+  e.type(child, "]a")
+  wait_where({ "mod.lua", "new", 6 })
+  e.type(child, "]a")
+  wait_where({ "mod.lua", "new", 7 })
+  -- One more, on a context line of the new window.
+  e.type(child, "3G", "a")
+  save("on c")
+  e.type(child, "q")
+
+  -- Native again.
+  e.setup(child, { review = { renderer = "native" } })
+  open("HEAD~1 HEAD", "mod.lua")
+  table.insert(want, 2, { "mod.lua", " ", 3, false, "on c" })
+  eq(by_text(), want)
+  eq(marks(), { diff = true, old = { 2 }, new = { 3, 6, 7 } })
+end
+
 return T
