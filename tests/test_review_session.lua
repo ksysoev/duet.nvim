@@ -109,6 +109,21 @@ T["submit"]["an on_submit of O that fails or throws keeps the view and the annot
   eq(child.lua_get("_G.notes[#_G.notes].level"), vim.log.levels.ERROR)
 end
 
+T["submit"]["an on_submit that throws: one line shown, the full error logged"] = function()
+  child.lua([[_G.open({ on_submit = function()
+    error("boom\nstack traceback:\n\t/p/x.lua:7: in function 'on_submit'", 0)
+  end })]])
+  child.lua("_G.s:submit()")
+  eq(child.lua("return _G.state()"), { open = false, closed = true, count = 1, tabs = 1 })
+  eq(child.lua_get("_G.notes[#_G.notes]"), {
+    msg = "[duet] review: submitting failed: boom; the annotations are kept: open the review again",
+    level = vim.log.levels.ERROR,
+  })
+  local logged = table.concat(child.lua_get("vim.fn.readfile(require('duet.log').path())"), "\n")
+  eq(logged:find("review: submitting failed: boom", 1, true) ~= nil, true)
+  eq(logged:find("stack traceback", 1, true) ~= nil, true)
+end
+
 T["flush"] = MiniTest.new_set()
 
 T["flush"]["hands them over, clears them and keeps the view open"] = function()
@@ -696,7 +711,7 @@ T[":Duet review"]["a send that throws does not hold up the sends after it"] = fu
     require("duet").send = function(text, opts)
       if _G.throws > 0 then
         _G.throws = _G.throws - 1
-        error("boom")
+        error("boom\nstack traceback:\n\t/p/x.lua:7: in function 'send'", 0)
       end
       return send(text, opts)
     end
@@ -709,7 +724,13 @@ T[":Duet review"]["a send that throws does not hold up the sends after it"] = fu
   -- The first one failed: its annotation is put back, and said so.
   child.lua("_G.wait(function() return _G.store:count() > 0 end)")
   eq(child.lua_get("vim.tbl_map(function(a) return a.text end, _G.store:list())"), { "rename" })
-  eq(child.lua("return #vim.tbl_filter(function(n) return n.msg:find('boom', 1, true) ~= nil end, _G.notes)") > 0, true)
+  -- One line of the error (#309), the full error in the log.
+  local booms = child.lua_get("vim.tbl_filter(function(n) return n.msg:find('boom', 1, true) ~= nil end, _G.notes)")
+  eq(#booms, 1)
+  eq(booms[1].msg:find("[duet] review: sending the annotations failed: review: boom; ", 1, true), 1)
+  eq(booms[1].msg:find("\n", 1, true), nil)
+  local logged = table.concat(child.lua_get("vim.fn.readfile(require('duet.log').path())"), "\n")
+  eq(logged:find("stack traceback", 1, true) ~= nil, true)
   -- The queue is free: the next O goes once its agent is ready.
   child.lua("_G.s = nil")
   -- The review's store holds the annotation put back: it asks first, and resumes it.

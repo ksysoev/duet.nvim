@@ -121,7 +121,7 @@ local function send_annotations(text, annotations, info, agent_of)
   local function send(done)
     local called, ok, send_err = pcall(require("duet").send, prompt, opts)
     if not called then
-      ok, send_err = nil, "review: " .. tostring(ok)
+      ok, send_err = nil, util.error_line("review", ok)
     end
     -- The next send may go as soon as this one is queued (or failed).
     done()
