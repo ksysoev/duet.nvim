@@ -485,7 +485,8 @@ end
 T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
   local reports = health_reports({
     -- The adapter's env reaches both checks.
-    'if [ "$1 $2" = "login status" ]; then echo "Logged in using $CODEX_FAKE_HOW"; exit 0; fi',
+    -- codex-cli 0.173.0 prints its status on stderr.
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using $CODEX_FAKE_HOW" >&2; exit 0; fi',
     'echo "codex-cli $CODEX_FAKE_VERSION"',
   }, { CODEX_FAKE_HOW = "ChatGPT", CODEX_FAKE_VERSION = "9.9.9" })
   eq(reports, {
@@ -543,6 +544,16 @@ local auth_cases = {
     name = "signed in: the method",
     result = { code = 0, stdout = "Logged in using ChatGPT\n", stderr = "" },
     want = { level = "ok", message = "codex: signed in (ChatGPT)" },
+  },
+  {
+    name = "signed in, the status on stderr (codex-cli 0.173.0)",
+    result = { code = 0, stdout = "", stderr = "Logged in using ChatGPT\n" },
+    want = { level = "ok", message = "codex: signed in (ChatGPT)" },
+  },
+  {
+    name = "signed in with an API key on stderr: the key left out",
+    result = { code = 0, stdout = "", stderr = "Logged in using an API key - sk-proj-***ABCDE\n" },
+    want = { level = "ok", message = "codex: signed in (an API key)" },
   },
   {
     name = "signed in with an API key: the key left out",

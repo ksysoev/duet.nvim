@@ -244,9 +244,10 @@ local function first_line(text)
 end
 
 ---Say whether Codex is signed in, from what `codex login status` gave (codex-cli 0.173.0:
----"Logged in using ChatGPT" on stdout and exit 0, or "Not logged in" on stderr and exit 1). Signed
----in only when stdout's first line starts with "Logged in"; shows the method only (letters,
----digits and spaces), never what follows it (an API key's ` - sk-…`) or other output. Pure.
+---"Logged in using ChatGPT" and exit 0, or "Not logged in" and exit 1, both on stderr; stdout is
+---read too). Signed in only when the first line of stdout, else of stderr, starts with "Logged
+---in"; shows the method only (letters, digits and spaces), never what follows it (an API key's
+---` - sk-…`) or other output. Pure.
 ---@param result vim.SystemCompleted|string what the command gave, or why it could not run
 ---@return duet.agents.AuthReport
 function M.auth_report(result)
@@ -268,11 +269,18 @@ function M.auth_report(result)
     local detail = first_line(result.stderr)
     return unknown(("`codex login status` exited with %d%s"):format(result.code, detail and (": " .. detail) or ""))
   end
-  local stdout = first_line(result.stdout) or ""
-  if not vim.startswith(stdout, "Logged in") then
+  -- codex-cli 0.173.0 prints its status on stderr.
+  local status
+  for _, line in ipairs({ first_line(result.stdout) or "", first_line(result.stderr) or "" }) do
+    if vim.startswith(line, "Logged in") then
+      status = line
+      break
+    end
+  end
+  if not status then
     return unknown("`codex login status` did not say")
   end
-  local method = stdout:match("^Logged in using (.-) %- ") or stdout:match("^Logged in using (.+)$")
+  local method = status:match("^Logged in using (.-) %- ") or status:match("^Logged in using (.+)$")
   method = method and vim.trim(method)
   if method and (method == "" or method:find("[^%w ]")) then
     method = nil
