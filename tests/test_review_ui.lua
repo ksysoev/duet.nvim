@@ -450,6 +450,29 @@ T["first change"]["of"]["%s: both cursors go to it on open, and again after R"] 
   eq(child.lua(cursors), { 2, 2 })
 end
 
+T["first change"]["of an added and a deleted file: both cursors on line 1"] = function(renderer)
+  use(renderer)
+  local repo = h.git_repo({
+    { files = { ["gone.txt"] = "1\n2\n3\n" }, message = "initial" },
+    { files = { ["gone.txt"] = false, ["new.txt"] = "x\ny\nz\n" }, message = "change" },
+  })
+  child.lua("vim.cmd.cd(...)", { repo })
+  child.lua("_G.open(...)", { RANGE })
+  eq(child.lua("return vim.tbl_map(function(f) return f.status .. ' ' .. f.path end, _G.v.files)"), {
+    "D gone.txt",
+    "A new.txt",
+  })
+  local cursors = [[
+    _G.v:open_file(...)
+    _G.shown(({ "gone.txt", "new.txt" })[...])
+    local wins = _G.v.renderer:windows()
+    return { vim.api.nvim_win_get_cursor(wins.old)[1], vim.api.nvim_win_get_cursor(wins.new)[1] }
+  ]]
+  local got = { child.lua(cursors, { 1 }), child.lua(cursors, { 2 }) }
+  vim.fn.delete(repo, "rf")
+  eq(got, { { 1, 1 }, { 1, 1 } })
+end
+
 -- location_at and hunk_end: any row of either window, the cursor and the focus left alone.
 T["location_at"] = MiniTest.new_set({ parametrize = RENDERERS })
 
@@ -553,6 +576,25 @@ T["renderer capabilities"]["real_buffer = false: the new side is read from the s
   ]])
   eq(new, { name = "duet://review/worktree/work.lua", lines = { "x", "Y", "z", "w" }, buftype = "nofile" })
   eq(child.lua("return _G.ctxs"), { "none" })
+end
+
+T["renderer capabilities"]["codediff: its highlights are defined again after :colorscheme, until the review closes"] = function()
+  use("codediff")
+  -- As without its plugin/ script, which defines them again on :colorscheme.
+  child.lua("vim.api.nvim_clear_autocmds({ event = 'ColorScheme' })")
+  child.lua("_G.open(...)", { RANGE })
+  local defined = "return next(vim.api.nvim_get_hl(0, { name = 'CodeDiffLineInsert' })) ~= nil"
+  eq(child.lua(defined), true)
+  child.cmd("colorscheme default")
+  eq(child.lua(defined), true)
+  local ours = [[
+    return #vim.tbl_filter(function(au)
+      return (au.group_name or ""):find("^duet%.review%.codediff") ~= nil
+    end, vim.api.nvim_get_autocmds({ event = "ColorScheme" }))
+  ]]
+  eq(child.lua(ours), 1)
+  child.lua("_G.v:close()")
+  eq(child.lua(ours), 0)
 end
 
 T["renderer capabilities"]["codediff: the worktree's new side is a read-only copy"] = function()

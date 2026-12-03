@@ -68,7 +68,7 @@ function M.health()
   end
   if not codediff.installed() then
     vim.health.error(("renderer: codediff, not available (%s)"):format(why), {
-      'Install codediff.nvim (esmuellert/codediff.nvim), or set review.renderer to "native" or "auto"',
+      'Install codediff.nvim (esmuellert/codediff.nvim) in a Neovim built with LuaJIT, or set review.renderer to "native" or "auto"',
     })
     return
   end

@@ -163,6 +163,80 @@ T["health"]["%s"] = function(_, name, installed, want)
   end
 end
 
+-- In the child: a fake codediff.nvim in directory `...` (`_G.fake_dir`), not on 'runtimepath'
+-- yet, the only one (a real one from $DUET_TEST_CODEDIFF is taken off): its diff module fails
+-- to load (no library), counting its tries in `_G.diff_loads`.
+local FAKE = [[
+  local dir = ...
+  for _, path in ipairs(vim.opt.runtimepath:get()) do
+    if #vim.fn.glob(path .. "/lua/codediff", true, true) > 0 then
+      vim.opt.runtimepath:remove(path)
+    end
+  end
+  local function write(rel, lines)
+    vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. rel), "p")
+    vim.fn.writefile(lines, dir .. "/" .. rel)
+  end
+  write("lua/codediff/core/diff.lua", { "_G.diff_loads = (_G.diff_loads or 0) + 1", "error('no library', 0)" })
+  for _, rel in ipairs({ "ui/core", "ui/highlights", "config" }) do
+    write("lua/codediff/" .. rel .. ".lua", { "return {}" })
+  end
+  write("lua/codediff/version.lua", { "return { VERSION = '4.0.8' }" })
+  _G.fake_dir = dir
+]]
+
+local NO_LIBRARY = "cannot load codediff.core.diff: no library"
+local NO_FFI = "codediff.nvim needs LuaJIT's ffi, which this Neovim does not have"
+
+T["load"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.lua(FAKE, { child.home .. "/fake-plugin" })
+    end,
+  },
+})
+
+T["load"]["a failure is not tried again until codediff's library files change"] = function()
+  child.lua("vim.opt.runtimepath:prepend(_G.fake_dir)")
+  local got = child.lua([[
+    local codediff = require("duet.review.render.codediff")
+    local first = { codediff.load() }
+    local second = { codediff.load() }
+    local loads = _G.diff_loads
+    vim.fn.writefile({}, _G.fake_dir .. "/libvscode_diff_4.0.8.so")
+    local third = { codediff.load() }
+    return { first, second, loads, third, _G.diff_loads }
+  ]])
+  eq(got, { { false, NO_LIBRARY }, { false, NO_LIBRARY }, 1, { false, NO_LIBRARY }, 2 })
+end
+
+T["load"]["a lazy-loaded codediff.nvim is installed: requiring one of its modules loads it"] = function()
+  local got = child.lua([[
+    -- What lazy.nvim's loader does: the plugin goes on 'runtimepath' once one of its modules
+    -- is required.
+    table.insert(package.loaders, 2, function(name)
+      if name:find("^codediff%.") and not vim.o.runtimepath:find(_G.fake_dir, 1, true) then
+        vim.opt.runtimepath:prepend(_G.fake_dir)
+      end
+      return "\n\tnot the lazy loader's"
+    end)
+    return { require("duet.review.render.codediff").installed() }
+  ]])
+  eq(got, { true })
+end
+
+T["load"]["without LuaJIT's ffi: not installed, and auto is native"] = function()
+  child.lua("vim.opt.runtimepath:prepend(_G.fake_dir)")
+  child.lua("package.loaded.ffi = nil; package.preload.ffi = nil")
+  child.lua("require('duet').setup({ review = { renderer = 'auto' } })")
+  eq(child.lua("return { require('duet.review.render.codediff').installed() }"), { false, NO_FFI })
+  eq(child.lua("return { require('duet.review.render').active() }"), {
+    "native",
+    'review.renderer is "auto" and ' .. NO_FFI,
+  })
+  eq(child.lua("return _G.resolve()"), { "native", vim.NIL, "native" })
+end
+
 ---A codediff change: original lines [o1, o2), modified [m1, m2).
 local function change(o1, o2, m1, m2)
   return { original = { start_line = o1, end_line = o2 }, modified = { start_line = m1, end_line = m2 } }

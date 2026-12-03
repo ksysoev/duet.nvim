@@ -24,24 +24,60 @@ local MODULE = "lua/codediff/core/diff.lua"
 ---@type table<string, any>|nil
 local mods
 
+---Why codediff.nvim last failed to load, and its library files then (see libraries()): load()
+---tries again only once they change (e.g. after `:CodeDiff install`), not on each review,
+---since each try may download the library.
+---@type { why: string, libs: string }|nil
+local failure
+
+-- The renderers made, for the names of their augroups.
+local made = 0
+
 ---@class duet.review.Codediff: duet.review.Native
 ---@field private result? table codediff's diff of the file shown
+---@field private augroup? integer its ColorScheme autocmd, while it shows a file
+---@field package id integer its number, for the augroup's name
 local Codediff = setmetatable({}, { __index = native.Native })
 Codediff.__index = Codediff
 Codediff.capabilities = { real_buffer = false }
 
----Whether codediff.nvim is installed (on 'runtimepath'), without loading it.
+---The file of codediff's diff module on 'runtimepath', nil when it is not there.
+---@return string|nil
+local function module_file()
+  return vim.api.nvim_get_runtime_file(MODULE, false)[1]
+end
+
+---The library files (`libvscode_diff*`) in codediff.nvim's directory, one per line.
+---@return string
+local function libraries()
+  local file = module_file()
+  if not file then
+    return ""
+  end
+  return vim.fn.glob(vim.fn.fnamemodify(file, ":h:h:h:h") .. "/libvscode_diff*", true)
+end
+
+---Whether codediff.nvim is installed (on 'runtimepath') and can run here (it needs LuaJIT's
+---ffi), without loading its diff module. A plugin manager that adds it to 'runtimepath' when
+---one of its modules is required (lazy.nvim) is asked to, with its smallest module.
 ---@return boolean installed
 ---@return string|nil why not
 function M.installed()
-  if #vim.api.nvim_get_runtime_file(MODULE, false) > 0 then
-    return true
+  if not module_file() then
+    pcall(require, "codediff.version")
+    if not module_file() then
+      return false, "codediff.nvim is not installed (not on 'runtimepath')"
+    end
   end
-  return false, "codediff.nvim is not installed (not on 'runtimepath')"
+  if not pcall(require, "ffi") then
+    return false, "codediff.nvim needs LuaJIT's ffi, which this Neovim does not have"
+  end
+  return true
 end
 
 ---Load codediff.nvim's modules, once. Loading its diff module may download its library
----(codediff's own installer), unless `$VSCODE_DIFF_NO_AUTO_INSTALL` is set.
+---(codediff's own installer), unless `$VSCODE_DIFF_NO_AUTO_INSTALL` is set. After a failure
+---it gives the same error without trying again, until codediff's library files change.
 ---@return boolean ok
 ---@return string|nil why not
 function M.load()
@@ -52,6 +88,9 @@ function M.load()
   if not installed then
     return false, why
   end
+  if failure and failure.libs == libraries() then
+    return false, failure.why
+  end
   local loaded = {}
   for key, name in pairs({
     diff = "codediff.core.diff",
@@ -61,11 +100,15 @@ function M.load()
   }) do
     local ok, mod = pcall(require, name)
     if not ok then
-      return false, require("duet.util").error_line(("cannot load %s"):format(name), mod)
+      -- LuaJIT keeps a marker of the failed load: a later require would not try again.
+      package.loaded[name] = nil
+      failure = { why = require("duet.util").error_line(("cannot load %s"):format(name), mod), libs = libraries() }
+      return false, failure.why
     end
     loaded[key] = mod
   end
   mods = loaded
+  failure = nil
   return true
 end
 
@@ -108,7 +151,19 @@ function M.new(opts)
   if not ok then
     error("review: the codediff renderer: " .. why, 0)
   end
-  return native.make(Codediff, opts) --[[@as duet.review.Codediff]]
+  made = made + 1
+  local self = native.make(Codediff, opts) --[[@as duet.review.Codediff]]
+  self.id = made
+  return self
+end
+
+---Define codediff's highlights when they are missing: its plugin/ script defines them, and
+---again on :colorscheme, but does not run with --noplugin.
+---@param m table<string, any> codediff's modules
+local function define_highlights(m)
+  if next(vim.api.nvim_get_hl(0, { name = "CodeDiffLineInsert" })) == nil then
+    m.highlights.setup()
+  end
 end
 
 ---The hunks of the file shown, from codediff's diff (computed once per open()).
@@ -200,9 +255,16 @@ end
 function Codediff:show()
   self:hunks()
   local m = assert(mods, "codediff is not loaded")
-  -- Its plugin/ script defines them, and again on :colorscheme; not run with --noplugin.
-  if next(vim.api.nvim_get_hl(0, { name = "CodeDiffLineInsert" })) == nil then
-    m.highlights.setup()
+  define_highlights(m)
+  if not self.augroup then
+    -- A :colorscheme clears them; defined again while the review shows a file.
+    self.augroup = vim.api.nvim_create_augroup(("duet.review.codediff.%d"):format(self.id), { clear = true })
+    vim.api.nvim_create_autocmd("ColorScheme", {
+      group = self.augroup,
+      callback = function()
+        define_highlights(m)
+      end,
+    })
   end
   local old_buf, new_buf = vim.api.nvim_win_get_buf(self.old_win), vim.api.nvim_win_get_buf(self.new_win)
   m.core.render_diff(old_buf, new_buf, self.old_lines, self.new_lines, self.result)
@@ -218,9 +280,13 @@ function Codediff:show()
   local old_line, new_line, anchored = 1, 1, false
   if first then
     old_line, new_line = first.original.start_line, first.modified.start_line
-    local old_empty = first.original.start_line >= first.original.end_line
-    local new_empty = first.modified.start_line >= first.modified.end_line
-    if (old_line == 1 or new_line == 1) and (old_empty or new_empty) then
+    -- The side without lines in the change has a line after it (not an added or a deleted
+    -- file, whose change is every line of the other side: there, line 1).
+    local old_after = first.original.start_line >= first.original.end_line
+      and first.original.end_line <= #self.old_lines
+    local new_after = first.modified.start_line >= first.modified.end_line
+      and first.modified.end_line <= #self.new_lines
+    if (old_line == 1 or new_line == 1) and (old_after or new_after) then
       old_line, new_line, anchored = first.original.end_line, first.modified.end_line, true
     end
   end
@@ -260,6 +326,19 @@ function Codediff:unshow(win)
     vim.wo[win].scrollbind = false
     vim.wo[win].wrap = vim.go.wrap
   end
+end
+
+---Leave the windows (duet.review.Native's close()), and stop defining codediff's highlights
+---on :colorscheme.
+---@return boolean|nil ok
+---@return string|nil err
+function Codediff:close()
+  local ok, err = native.Native.close(self)
+  if ok and self.augroup then
+    pcall(vim.api.nvim_del_augroup_by_id, self.augroup)
+    self.augroup = nil
+  end
+  return ok, err
 end
 
 ---Scroll the windows together again, after a failed open().

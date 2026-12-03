@@ -2869,8 +2869,11 @@ The diff is drawn by a renderer, chosen by |duet-config-review-renderer|:
   `max_computation_time_ms`, `ignore_trim_whitespace`, `compute_moves`;
   the `CodeDiff*` groups). The new side is always a read-only copy, never
   the file's own buffer. codediff downloads its diff library the first time
-  it loads (`:CodeDiff install`). Its inline layout, explorer and folding
-  are not used.
+  it loads (`:CodeDiff install`); when that fails, duet does not try again
+  until its library files change (e.g. after `:CodeDiff install`) or in a
+  new Neovim. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
+  codediff.nvim is fine: duet requires one of its modules, so the plugin
+  manager loads it. Its inline layout, explorer and folding are not used.
 Annotations do not depend on which one is in use: the sides and lines are
 the same, so an annotation made with one shows at the same place with the
 other.
@@ -2887,7 +2890,9 @@ A renderer has:
                      with the line in new-file numbering. `nil` for a
                      window not its own, and in the window of a side with
                      no lines (the old side of an added file, the new side
-                     of a deleted one).
+                     of a deleted one). Optional: without it, the view
+                     moves the cursor to the row for `cursor_location()`
+                     and back.
   `cursor_location()`  `location_at()` of the current window's cursor.
   `hunk_end(side, line)`  optional: the last line of the change {line} of
                      {side} is in, in that side's numbering (an annotation

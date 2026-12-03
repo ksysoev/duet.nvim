@@ -50,7 +50,8 @@ local PRELUDE = [[
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    _G.v = assert(_G.ui.open(src, { spec = spec }))
+    -- _G.renderer: a factory of the case, else review.renderer's.
+    _G.v = assert(_G.ui.open(src, { spec = spec, renderer = _G.renderer }))
     assert(_G.wait(function()
       return _G.v.shown ~= nil
     end), "no file shown")
@@ -389,6 +390,32 @@ T["hunk"]["a selection keeps its range"] = function()
   open(RANGE, "hunk.lua")
   annotate("new", 2, { "V", "j", "a" }, "this hunk")
   eq(child.lua("return _G.list()"), { { "hunk.lua", "+", 2, 3, "this hunk" } })
+end
+
+T["hunk"]["a renderer without location_at and hunk_end: a selection and the word still work"] = function()
+  -- A renderer of the contract before location_at: the native one without either method.
+  child.lua([[
+    _G.renderer = function(opts)
+      local r = require("duet.review.render.native").new(opts)
+      return setmetatable({ location_at = false, hunk_end = false }, {
+        __index = function(_, key)
+          local value = r[key]
+          if type(value) == "function" then
+            return function(_, ...)
+              return value(r, ...)
+            end
+          end
+          return value
+        end,
+      })
+    end
+  ]])
+  open(RANGE, "hunk.lua")
+  annotate("new", 2, { "V", "j", "a" }, "two lines")
+  annotate("old", 3, { "a" }, "this hunk")
+  eq(child.lua("return _G.list()"), { { "hunk.lua", "+", 2, 3, "two lines" }, { "hunk.lua", "-", 3, 4, "this hunk" } })
+  -- The rows were read without moving the cursor for good.
+  eq(child.lua("return { _G.focus(), vim.api.nvim_win_get_cursor(0) }"), { "old", { 3, 0 } })
 end
 
 -- Moving between annotations ---------------------------------------------------------------

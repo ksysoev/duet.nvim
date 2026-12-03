@@ -39,7 +39,7 @@ local M = {}
 ---@field document? duet.review.Document a document to review instead of `source`, without a diff
 ---(|duet-review-document|): its source and renderer, and no file panel
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
----@field renderer? duet.RendererFactory default: the native renderer
+---@field renderer? duet.RendererFactory default: the one `review.renderer` names
 ---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---takes the annotations (`text` is their revdiff format, "" for none); returns true, or nil and
 ---an error: then the view and the annotations are kept

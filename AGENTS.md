@@ -436,7 +436,8 @@ on_buffer, on_release }` (the window to take over; callbacks for each buffer sho
 for a real buffer that leaves); a factory may lay out its own windows from `win`. `open(file, old, new, ctx)`
 (`ctx`: `old_label`, `new_label`, `real_path?`), `location_at(win, row) -> {side, line}` (from
 `review/diff.lua`'s hunks, context in new-file numbering; no cursor move; nil for a window not its own and on a side
-with no lines), `cursor_location()` (location_at of the current window's cursor), optional `hunk_end(side, line)`
+with no lines; optional: without it the view moves the cursor there for `cursor_location()` and back),
+`cursor_location()` (location_at of the current window's cursor), optional `hunk_end(side, line)`
 (`diff.hunk_end` over its hunks; without it the view walks `location_at` rows), `goto(side, line)` (a Lua keyword:
 `r["goto"](r, side, line)`), `windows()` (`{ old?, new }`: the document renderer, `render/document.lua`, has no
 `old`), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
