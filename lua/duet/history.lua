@@ -54,12 +54,13 @@ local function slug(text, max, fallback)
 end
 
 ---The directory of the history of the project at `root`: a slug of its name and a hash of the
----root, so projects of the same name do not mix. The root is normalized (trailing slashes
----dropped, not resolved), as review stores' keys are (duet.review.store.key()).
+---root, so projects of the same name do not mix. The root is resolved (symlinks followed, e.g.
+---`/tmp` and `/private/tmp` on macOS, so a review saved under git's top level is listed from
+---the editor's root), else, when it does not exist, normalized (trailing slashes dropped).
 ---@param root string
 ---@return string
 function M.repo_dir(root)
-  root = vim.fs.normalize(root)
+  root = vim.uv.fs_realpath(root) or vim.fs.normalize(root)
   if root ~= "/" then
     root = root:gsub("/+$", "")
   end
@@ -212,8 +213,10 @@ local function mtime(path)
   return stat and (stat.mtime.sec + stat.mtime.nsec / 1e9) or nil
 end
 
----The saved reviews of the project at `root`, newest first. Files that cannot be read are left
----out (logged).
+---The saved reviews of the project at `root`, newest first: by modification time, so a clock
+---set back (e.g. at the end of daylight saving time) does not put new entries below old ones,
+---then, for the same time, by the time in the name, the higher ~N suffix and the name. Files
+---that cannot be read are left out (logged).
 ---@param root string
 ---@return duet.history.Entry[]
 function M.list(root)
@@ -221,8 +224,8 @@ function M.list(root)
   local items = {}
   for _, name in ipairs(files_of(dir)) do
     local path = vim.fs.joinpath(dir, name)
-    -- The name starts with the time, to the second; within a second, the higher ~N suffix
-    -- (record() gives ~2, ~3, … to a name taken), then the later file.
+    -- The name starts with the local time, to the second; record() gives ~2, ~3, … to a name
+    -- taken.
     items[#items + 1] = {
       name = name,
       time = name:sub(1, 15),
@@ -232,14 +235,14 @@ function M.list(root)
     }
   end
   table.sort(items, function(a, b)
+    if a.mtime ~= b.mtime then
+      return a.mtime > b.mtime
+    end
     if a.time ~= b.time then
       return a.time > b.time
     end
     if a.n ~= b.n then
       return a.n > b.n
-    end
-    if a.mtime ~= b.mtime then
-      return a.mtime > b.mtime
     end
     return a.name > b.name
   end)
@@ -337,7 +340,8 @@ function M.show(entry)
 end
 
 ---Send a saved review's text to the agent again, as a review is sent: the `review.header`
----option, a blank line and the text.
+---option, a blank line and the text. A text left pasted but not submitted (the agent is asking
+---something) is a warning: Enter in its input box sends it.
 ---@param entry duet.history.Entry
 function M.resend(entry)
   if entry.text == "" then
@@ -346,8 +350,13 @@ function M.resend(entry)
   end
   local prompt = require("duet.review.session").review_prompt(entry.text)
   local ok, err = require("duet").send(prompt, {
-    on_done = function(send_err)
-      if send_err then
+    on_done = function(send_err, send_info)
+      if send_err and send_info and send_info.pasted then
+        util.notify(
+          ("history: %s; the review is in the agent's input box: press Enter there to send it"):format(send_err),
+          vim.log.levels.WARN
+        )
+      elseif send_err then
         util.notify("history: sending the review failed: " .. send_err, vim.log.levels.ERROR)
       end
     end,

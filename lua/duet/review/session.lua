@@ -191,7 +191,8 @@ end
 ---@private
 ---@param outcome duet.history.Outcome
 ---@param text string their revdiff text
-function ReviewSession:record(outcome, text)
+---@param scope? string what was reviewed (default the view's title())
+function ReviewSession:record(outcome, text, scope)
   if text == "" or not require("duet.config").get().history.enabled then
     return
   end
@@ -202,7 +203,7 @@ function ReviewSession:record(outcome, text)
     end
     return require("duet.history").record({
       root = self.view:root(),
-      scope = self.view:title(),
+      scope = scope or self.view:title(),
       agent = agent,
       outcome = outcome,
       text = text,
@@ -216,13 +217,20 @@ function ReviewSession:record(outcome, text)
   end
 end
 
----Start the review without the annotations saved in its store: they are saved in the history
----as `discard`, then cleared (every view of them is drawn again).
+---Start the review without the annotations saved in its store: they are cleared (every view of
+---them is drawn again) and, once that worked, saved in the history as `discard`, with the
+---review's label as the scope once the source has described itself.
 ---@package
 function ReviewSession:start_fresh()
-  local annotations = self.view:annotations() or {}
-  self:record("discard", require("duet.review.format").format(annotations))
-  clear(self.view)
+  local text = require("duet.review.format").format(self.view:annotations() or {})
+  local cleared, clear_err = self.view:clear_annotations()
+  if not cleared then
+    util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
+    return
+  end
+  self.view:describe(function(label)
+    self:record("discard", text, label)
+  end)
 end
 
 ---Hand the annotations to `on_submit`; once it takes them, the store is cleared. With
@@ -552,8 +560,8 @@ end
 
 ---Open a review session the user asked for (|:Duet-review|, |:Duet-annotate|). When its
 ---annotation store holds saved annotations and no view of it is open, ask first: resume them,
----or start fresh (once the review has opened, they are saved in the history as `discard` and
----cleared, unless a view of it opened while the question was up: a review that cannot open
+---or start fresh (once the review has opened, they are cleared and then saved in the history
+---as `discard`, unless a view of it opened while the question was up: a review that cannot open
 ---keeps them); cancelled, nothing opens. Errors after the question are shown.
 ---@param opts duet.review.SessionOpts
 ---@return boolean|nil ok

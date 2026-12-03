@@ -174,8 +174,9 @@ lua/duet/
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
                            --   result, deny, approved, plan_text
   history.lua              -- review history: each review handed over saved as a revdiff markdown file (front
-                           --   matter: scope, agent, outcome) under stdpath("state")/duet/history/<repo>/,
-                           --   pruned by mtime (history.keep_days); list, read; :Duet history [resend]
+                           --   matter: scope, agent, outcome) under stdpath("state")/duet/history/<repo>/ (the
+                           --   root resolved), pruned by mtime (history.keep_days); list (newest mtime first),
+                           --   read; :Duet history [resend]
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
   rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
@@ -436,15 +437,16 @@ description?, panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms?, 
 `:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
 `view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
-since) and `view:root()`. Each hand-over with annotations is saved in the review history (`duet.history.record`,
-unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard`
-(`Q`, or Start fresh), as the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the
-label, or the source's scope while it loads or when describe failed) as the scope and the name `agent()` gives (an
+since), `view:root()`, `view:title()` and `view:describe(cb)` (the title once the source has described itself).
+Each hand-over with annotations is saved in the review history (`duet.history.record`, unless `history.enabled` is
+false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh), as
+the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the label, or the source's scope
+while it loads or when describe failed; Start fresh waits for the label) as the scope and the name `agent()` gives (an
 option: `:Duet review` and `:Duet annotate` give the current agent's, `review/waiting.lua`'s hooks the asking
 session's, taken when the review opens). `:Duet review` and `:Duet annotate` open through `open_resumable`: a store
 with saved annotations and no open view of it asks "Resume N annotations" / "Start fresh" first (Start fresh: the
-session opens, then `session:start_fresh()` records them as `discard` and clears them; a failed open, or a view of
-the store opened meanwhile, keeps them), cancel opens nothing; the agent's
+session opens, then `session:start_fresh()` clears them and, once that worked, records them as `discard` with the
+label `view:describe(cb)` gives; a failed open, or a view of the store opened meanwhile, keeps them), cancel opens nothing; the agent's
 reviews and `:Duet diff` never ask (`ui.store_in_view(store)` tells an open view). It maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a

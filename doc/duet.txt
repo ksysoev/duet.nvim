@@ -680,7 +680,7 @@ history ~
 :Duet history resend
     Pick a past review of the current project (the git root of the current
     directory, else the directory) with |vim.ui.select()|, the most recent
-    first, and show its file read-only, as |duet.show()| does
+    (last modified) first, and show its file read-only, as |duet.show()| does
     (|duet-review-history|). With `resend`, send the picked review's
     annotations to the agent again instead, as |:Duet-review| sends them:
     |duet-config-review-header|, a blank line, then the annotations. It
@@ -2620,8 +2620,9 @@ When |:Duet-review| or |:Duet-annotate| opens a review whose store holds
 annotations left from before (e.g. a review closed with its tab, or a send
 that failed), you choose first with |vim.ui.select()|: "Resume N
 annotations" opens the review with them, "Start fresh" opens it empty
-(the annotations are saved in the history as `discard`, then removed; a
-review that cannot open keeps them), and cancelling opens nothing. There is no question when no
+(the annotations are removed, then saved in the history as `discard`
+with the review's label as the scope; a review that cannot open, or a
+removal that fails, saves nothing and keeps them), and cancelling opens nothing. There is no question when no
 annotations are saved, when a review of the same store is already open, for
 |:Duet-diff|, or for a review the agent asks for (|duet-tools-request_review|,
 |duet-tools-review_document|, |duet-plan|): those show the saved
@@ -2630,7 +2631,8 @@ annotations as they are.
 History ~
                                                          *duet-review-history*
 Each review handed over with annotations is saved as a markdown file under
-`stdpath("state")/duet/history/<project>-<hash>/` (mode 0600), named after
+`stdpath("state")/duet/history/<project>-<hash>/` (the hash of the
+project's root with symlinks resolved; mode 0600), named after
 its time and scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`
 (`~2`, `~3`, … before `.md` when that name is taken). The
 file starts with a front matter, then a blank line and the annotations in
@@ -2663,7 +2665,10 @@ The outcome is saved when the key is pressed. A send that fails after that
 (the agent exits before it takes the prompt) puts the annotations back in
 the review, to resume, and the entry keeps `submit` or `flush`.
 A review without annotations saves nothing. |:Duet-history| shows a saved
-review, and `:Duet history resend` sends one to the agent again. Files
+review, the newest first (by the file's modification time, so a clock set
+back does not put new reviews below older ones), and `:Duet history
+resend` sends one to the agent again; a resend left in the agent's input
+box (it is asking something) says so: Enter there sends it. Files
 older than |duet-config-history-keep_days| days are removed;
 |duet-config-history-enabled| `false` saves none.
 

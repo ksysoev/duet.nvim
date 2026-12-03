@@ -629,6 +629,18 @@ function View:title()
   return scope ~= "" and scope or "review"
 end
 
+---Call `cb` with the view's title() once the source has described itself (at once when it
+---has): the source's label, else, when it cannot describe itself, its scope.
+---@param cb fun(title: string)
+function View:describe(cb)
+  if self.described then
+    return cb(self.described)
+  end
+  self.source:describe(function(description)
+    cb(description and description.label or self:title())
+  end)
+end
+
 ---Where lines are in the view, for its annotator.
 ---@private
 ---@return duet.review.AnnotateTarget

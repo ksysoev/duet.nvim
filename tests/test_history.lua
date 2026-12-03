@@ -142,18 +142,24 @@ T["list()"] = MiniTest.new_set()
 T["list()"]["gives the project's entries, newest first, without unreadable files or other projects"] = function()
   local got = lua([[
     local base = os.time({ year = 2026, month = 12, day = 3, hour = 10, min = 0, sec = 0 })
-    H.record({ root = "/p/proj", scope = "one", outcome = "submit", text = "1", time = base })
-    H.record({ root = "/p/proj", scope = "three", outcome = "submit", text = "3", time = base + 120 })
-    H.record({ root = "/p/proj", scope = "two", outcome = "discard", text = "2", time = base + 60 })
-    H.record({ root = "/p/other", scope = "x", outcome = "submit", text = "x", time = base })
+    -- Each file modified when its entry was saved.
+    local function record(entry)
+      local path = assert(H.record(entry))
+      assert(vim.uv.fs_utime(path, entry.time, entry.time))
+    end
+    record({ root = "/p/proj", scope = "one", outcome = "submit", text = "1", time = base })
+    record({ root = "/p/proj", scope = "three", outcome = "submit", text = "3", time = base + 120 })
+    record({ root = "/p/proj", scope = "two", outcome = "discard", text = "2", time = base + 60 })
+    record({ root = "/p/other", scope = "x", outcome = "submit", text = "x", time = base })
     vim.fn.writefile({ "garbage" }, H.repo_dir("/p/proj") .. "/20261203-110000-bad.md")
     return vim.tbl_map(function(e) return e.text end, H.list("/p/proj"))
   ]])
   eq(got, { "3", "2", "1" })
 end
 
--- Files of one second, all with the same modification time: the ~N suffix record() gives a
--- name taken orders them, numerically (no suffix is 1); a scope's own -N is not a suffix.
+-- The modification time orders the files, newest first (`mtimes`: seconds after a base, per
+-- file; default all the same). For the same one, the time in the name, then the ~N suffix
+-- record() gives a name taken, numerically (no suffix is 1); a scope's own -N is not a suffix.
 local order_cases = {
   {
     name = "no suffix, ~2, ~3",
@@ -175,27 +181,64 @@ local order_cases = {
     files = { "20261203-101500-s~5.md", "20261203-101501-s.md" },
     want = { "20261203-101501-s.md", "20261203-101500-s~5.md" },
   },
+  {
+    name = "the clock set back: the file modified last first, whatever its name says",
+    files = { "20261025-023000-old.md", "20261025-021000-new.md" },
+    mtimes = { 0, 1800 },
+    want = { "20261025-021000-new.md", "20261025-023000-old.md" },
+  },
+  {
+    name = "a file of an earlier second modified later comes first",
+    files = { "20261203-101501-s.md", "20261203-101500-s~5.md" },
+    mtimes = { 0, 1 },
+    want = { "20261203-101500-s~5.md", "20261203-101501-s.md" },
+  },
 }
 
 for _, case in ipairs(order_cases) do
-  T["list()"]["within one second, by the ~N suffix: " .. case.name] = function()
+  T["list()"]["order: " .. case.name] = function()
     local got = lua(
       [[
-      local files = ...
+      local files, mtimes = ...
       local dir = H.repo_dir("/p/proj")
       vim.fn.mkdir(dir, "p")
-      local t = os.time()
-      for _, name in ipairs(files) do
+      local t = os.time() - 7200
+      for i, name in ipairs(files) do
         local path = dir .. "/" .. name
         vim.fn.writefile({ "---", "scope: s", "---", "", name }, path)
-        assert(vim.uv.fs_utime(path, t, t))
+        local m = t + (mtimes and mtimes[i] or 0)
+        assert(vim.uv.fs_utime(path, m, m))
       end
       return vim.tbl_map(function(e) return vim.fs.basename(e.path) end, H.list("/p/proj"))
     ]],
-      case.files
+      case.files,
+      case.mtimes
     )
     eq(got, case.want)
   end
+end
+
+T["list()"]["a review saved under a symlinked root is listed under the real one, and the other way round"] = function()
+  local got = lua([[
+    local base = vim.fn.tempname()
+    local real = base .. "-real/proj"
+    vim.fn.mkdir(real, "p")
+    local link = base .. "-link"
+    assert(vim.uv.fs_symlink(base .. "-real", link))
+    H.record({ root = link .. "/proj", scope = "via link", outcome = "submit", text = "1" })
+    H.record({ root = real .. "/", scope = "via real", outcome = "submit", text = "2" })
+    local function scopes(root)
+      local out = vim.tbl_map(function(e) return e.scope end, H.list(root))
+      table.sort(out)
+      return out
+    end
+    return {
+      same = H.repo_dir(link .. "/proj") == H.repo_dir(real),
+      real = scopes(real),
+      link = scopes(link .. "/proj/"),
+    }
+  ]])
+  eq(got, { same = true, real = { "via link", "via real" }, link = { "via link", "via real" } })
 end
 
 T["list()"]["is empty for a project without history"] = function()
@@ -271,6 +314,45 @@ T["cmd_history()"]["completes resend as the first word only"] = function()
     {},
     {},
   })
+end
+
+-- resend() -------------------------------------------------------------------------
+
+T["resend()"] = MiniTest.new_set()
+
+local resend_cases = {
+  {
+    name = "a send left pasted but not submitted: a warning, Enter in the input box sends it",
+    info = { pasted = true },
+    msg = "[duet] history: send: claude is asking something; the review is in the agent's input box: "
+      .. "press Enter there to send it",
+    level = vim.log.levels.WARN,
+  },
+  {
+    name = "a send that fails: an error",
+    msg = "[duet] history: sending the review failed: send: claude is asking something",
+    level = vim.log.levels.ERROR,
+  },
+}
+
+for _, case in ipairs(resend_cases) do
+  T["resend()"][case.name] = function()
+    local got = lua(
+      [[
+      local info = ...
+      require("duet").send = function(text, opts)
+        _G.sent = text
+        opts.on_done("send: claude is asking something", info)
+        return true
+      end
+      H.resend({ path = "/x.md", scope = "s", agent = "claude", outcome = "submit", date = "", text = "## a:1 (+)\nx\n" })
+      local last = _G.notes[#_G.notes]
+      return { sent = _G.sent ~= nil, msg = last.msg, level = last.level }
+    ]],
+      case.info
+    )
+    eq(got, { sent = true, msg = case.msg, level = case.level })
+  end
 end
 
 T["cmd_history()"]["an unknown argument is an error"] = function()

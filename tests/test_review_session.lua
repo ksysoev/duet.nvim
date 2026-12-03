@@ -740,10 +740,29 @@ T[":Duet review"]["Start fresh saves the annotations as discard once the review 
   ]])
   eq(child.lua_get("_G.store:count()"), 0)
   eq(child.lua_get("_G.session.current().view:annotations()"), {})
+  child.lua("_G.wait(function() return #_G.history() > 0 end)")
   local entries = child.lua_get("_G.history()")
   eq(#entries, 1)
   eq(entries[1][1], "discard")
+  -- The review's label, as the entries of q and O have, not its scope before it loaded.
+  eq(entries[1][2], "HEAD~1..HEAD (1 commit)")
   eq(entries[1][3], "## mod.lua:2 (+)\nrename\n")
+end
+
+T[":Duet review"]["Start fresh whose clear fails keeps the annotations and saves nothing"] = function()
+  child.lua([[
+    _G.open()
+    _G.s.view.clear_annotations = function()
+      return nil, "review: cannot clear: boom"
+    end
+    _G.s:start_fresh()
+  ]])
+  -- Let a describe() the session might wait for come back.
+  child.lua("_G.wait(function() return _G.s.view:status().label ~= 'loading…' end)")
+  h.settle(100)
+  eq(child.lua_get("_G.s.view.store:count()"), 1)
+  eq(child.lua_get("#require('duet.history').list(_G.s.view:root())"), 0)
+  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] review: cannot clear: boom")
 end
 
 T[":Duet review"]["the hint to open the review again names its repository when the cwd is elsewhere"] = function()
