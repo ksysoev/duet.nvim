@@ -1776,8 +1776,8 @@ screen, not a dialog (see |duet-config-send-ready_timeout_ms|). Text never
 goes into a dialog, such as a permission prompt, where <Enter> would answer
 it, nor while a dialog is drawn above the input prompt, as Claude Code's
 "Teach auto mode about your environment?" is after a turn: answer it in the
-terminal and the send goes in. If the agent's terminal is hidden while it asks something, duet shows
-it, without moving the cursor.
+terminal and a send still waiting goes in. If the agent's terminal is
+hidden while it asks something, duet shows it, without moving the cursor.
 
 Claude Code marks a dialog's selected choice with `❯`, with only spaces,
 borders or other symbols before it. A custom `statusLine` may hold a `❯`

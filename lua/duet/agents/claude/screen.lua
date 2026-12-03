@@ -280,11 +280,13 @@ end
 ---tests/captures/claude/real-2.1.332-teach-auto-mode-dialog.screen) between the output and
 ---a live box, so the box alone does not say the TUI takes input. Read from the top rule up,
 ---the dialog is a block of blank and indented rows (its text and choices start after one
----or two spaces) bounded by a rule above it, or by the top of the screen when that rule
----has scrolled off. A non-blank row in the first column (output `⏺ …`, a spinner, a
----prompt in the transcript) ends the block without a bound: the rows below it are output,
----so a `❯` among them (`  ❯ npm test`) is not a choice. The slash-command menu's selected
----entry above a box that holds a slash command is not a dialog's choice (see not_footer).
+---or two spaces) under a plain rule as wide as the box's (the dialog's top rule). A
+---non-blank row in the first column (output `⏺ …`, a spinner, a prompt in the transcript)
+---ends the block without a dialog: the rows below it are output, so a `❯` among them
+---(`  ❯ npm test`) is not a choice. So does the top of the screen: output whose first row
+---has scrolled off can't be told from a dialog whose rule has, and a send that waits for
+---nothing would never go in. The slash-command menu's selected entry above a box that
+---holds a slash command is not a dialog's choice (see not_footer).
 ---@param lines duet.claude.Line[]
 ---@param top integer the box's top rule
 ---@param prompt duet.claude.Line the box's first row
@@ -294,14 +296,16 @@ local function dialog_above(lines, top, prompt)
   for k = top - 1, 1, -1 do
     local line = lines[k]
     if line.kind == "rule" then
-      return choice
+      local box = lines[top]
+      local plain = line.label == nil and box.width <= line.width and line.width <= (box.max_width or box.width)
+      return plain and choice or nil
     elseif line.kind ~= "blank" and line.indent == 0 then
       return nil
     elseif not choice and line.kind == "choice" and not (line.menu and prompt.command) then
       choice = k
     end
   end
-  return choice
+  return nil
 end
 
 ---Whether a closing rule `width` wide can close a box under the top rule `rule`: the width
