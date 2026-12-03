@@ -378,7 +378,7 @@ end
 function View:model()
   local counts = {}
   if self.store then
-    for _, a in ipairs(self.store:list()) do
+    for a in self.store:each() do
       counts[a.file] = (counts[a.file] or 0) + 1
     end
   end
@@ -567,13 +567,6 @@ function View:clear_annotations()
   return true
 end
 
----The place of an annotation: a new one there replaces it (see duet.Store.add()).
----@param a duet.Annotation
----@return string
-local function place(a)
-  return table.concat({ a.file, tostring(a.file_level), a.side or "", tostring(a.start_line or "") }, "\0")
-end
-
 ---Put `annotations` back into the review's store (closed or not), e.g. after sending them
 ---failed, but not at a place annotated again since: the newer one stays. Every view of the
 ---store is drawn again. nil and why when the review has no store.
@@ -585,28 +578,7 @@ function View:restore_annotations(annotations)
   if not store then
     return nil, self.store_error or "no store"
   end
-  local taken, skipped = {}, 0
-  for _, a in ipairs(store:list()) do
-    taken[place(a)] = true
-  end
-  for _, a in ipairs(annotations) do
-    local _, err
-    if taken[place(a)] then
-      skipped = skipped + 1
-    else
-      _, err = store:add({
-        file = a.file,
-        file_level = a.file_level,
-        side = a.side,
-        start_line = a.start_line,
-        end_line = a.end_line,
-        text = a.text,
-      })
-    end
-    if err then
-      require("duet.log").warn("review: cannot put back an annotation: %s", err)
-    end
-  end
+  local skipped = store:restore(annotations)
   M.redraw_store(store)
   return skipped
 end

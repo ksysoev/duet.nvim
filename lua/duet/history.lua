@@ -348,7 +348,7 @@ function M.resend(entry)
     util.notify("history: that review has no annotations, nothing sent")
     return
   end
-  local prompt = require("duet.review.session").review_prompt(entry.text)
+  local prompt = require("duet.review.deliver").review_prompt(entry.text)
   local ok, err = require("duet").send(prompt, {
     on_done = function(send_err, send_info)
       if send_err and send_info and send_info.pasted then

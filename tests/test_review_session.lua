@@ -261,17 +261,17 @@ end
 T["discard"] = MiniTest.new_set()
 
 T["discard"]["without annotations closes at once"] = function()
-  child.lua("_G.open({ on_discard = function() _G.discarded = true end })")
+  child.lua("_G.open(); _G.s:on('discarded', function(e) _G.discarded = e.text end)")
   child.lua("_G.s.view.store:clear()")
   child.lua("vim.ui.select = function() error('asked') end")
   child.lua("_G.s:discard()")
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
-  eq(child.lua_get("_G.discarded"), true)
+  eq(child.lua_get("_G.discarded"), "")
   eq(child.lua_get("_G.calls"), {})
 end
 
 T["discard"]["with annotations asks; keep reviewing keeps them, Discard clears them"] = function()
-  child.lua("_G.open({ on_discard = function() _G.discarded = true end })")
+  child.lua("_G.open(); _G.s:on('discarded', function(e) _G.discarded = e.text end)")
   child.lua([[
     vim.ui.select = function(items, opts, cb)
       _G.asked = { items = items, prompt = opts.prompt }
@@ -285,12 +285,12 @@ T["discard"]["with annotations asks; keep reviewing keeps them, Discard clears t
   eq(child.lua("return _G.state()"), { open = true, closed = false, count = 1, tabs = 2 })
   child.lua("_G.choice = 'Discard'; _G.s:discard()")
   eq(child.lua("return _G.state()"), { open = false, closed = true, count = 0, tabs = 1 })
-  eq(child.lua_get("_G.discarded"), true)
+  eq(child.lua_get("_G.discarded"), "## mod.lua:2 (+)\nrename\n")
   eq(child.lua_get("_G.calls"), {})
 end
 
 T["discard"]["a view that cannot close keeps its annotations"] = function()
-  child.lua("_G.open({ on_discard = function() _G.discarded = true end })")
+  child.lua("_G.open(); _G.s:on('discarded', function(e) _G.discarded = e.text end)")
   child.lua("vim.ui.select = function(_, _, cb) cb('Discard') end")
   child.lua("_G.s.view.close = function() return nil, 'E37' end")
   child.lua("_G.s:discard()")
@@ -309,34 +309,83 @@ T["new()"][":Duet diff keeps q as close: its view has no session"] = function()
   eq(child.lua("return vim.fn.maparg('q', 'n', false, true).desc"), "duet: close the review")
 end
 
-T["on_close"] = MiniTest.new_set()
+T["events"] = MiniTest.new_set()
 
-T["on_close"]["runs once when the tab is closed another way, never after q or Q"] = function()
-  local closes = "_G.closes = 0; _G.open({ on_close = function() _G.closes = _G.closes + 1 end })"
-  child.lua(closes)
+-- In the child: `_G.listen()` records every event of `_G.s` in `_G.events`, in order: the
+-- event's name, and for "handed" its final, ok, text and err.
+local LISTEN = [[
+  _G.events = {}
+  _G.listen = function()
+    for _, name in ipairs({ "handed", "discarded", "closed", "ended" }) do
+      _G.s:on(name, function(e)
+        local entry = { name }
+        if name == "handed" then
+          entry = { name, e.final, e.ok, e.text, e.err }
+        end
+        table.insert(_G.events, entry)
+      end)
+    end
+  end
+]]
+
+T["events"]["closed and ended when the tab is closed another way; no closed after q or Q"] = function()
+  child.lua(LISTEN)
+  child.lua("_G.open(); _G.listen()")
   child.cmd("tabclose")
-  eq({ child.lua_get("_G.closes"), child.lua_get("_G.s.closed") }, { 1, true })
-  child.lua(closes)
+  eq({ child.lua_get("_G.events"), child.lua_get("_G.s.closed") }, { { { "closed" }, { "ended" } }, true })
+  child.lua("_G.events = {}; _G.open(); _G.listen()")
   child.lua("_G.s:submit()")
-  eq(child.lua_get("_G.closes"), 0)
-  child.lua(closes)
+  eq(child.lua_get("_G.events"), { { "ended" }, { "handed", true, true, "## mod.lua:2 (+)\nrename\n" } })
+  child.lua("_G.events = {}; _G.open(); _G.listen()")
   child.lua("_G.s.view.store:clear(); _G.s:discard()")
-  eq({ child.lua_get("_G.closes"), child.lua_get("_G.s.closed") }, { 0, true })
-  -- Cleared by its owner: not called.
-  child.lua(closes)
-  child.lua("_G.s:clear_on_close()")
-  child.cmd("tabclose")
-  eq(child.lua_get("_G.closes"), 0)
+  eq({ child.lua_get("_G.events"), child.lua_get("_G.s.closed") }, { { { "ended" }, { "discarded" } }, true })
 end
 
-T["on_close"]["not called when the view fails to open: new() returns the error"] = function()
+T["events"]["handed tells each O and q and its outcome"] = function()
+  child.lua(LISTEN)
+  child.lua("_G.open(); _G.listen()")
+  child.lua("_G.answer = { nil, 'no agent' }; _G.s:flush()")
+  child.lua("_G.answer = { true }; _G.s:flush()")
+  child.lua("_G.s:submit()")
+  eq(child.lua_get("_G.events"), {
+    { "handed", false, false, "## mod.lua:2 (+)\nrename\n", "no agent" },
+    { "handed", false, true, "## mod.lua:2 (+)\nrename\n" },
+    { "ended" },
+    { "handed", true, true, "" },
+  })
+end
+
+T["events"]["off() stops a listener; one that throws is logged and the others still run"] = function()
+  child.lua("_G.open()")
+  local got = child.lua([[
+    local seen = {}
+    local twice = function() table.insert(seen, "twice") end
+    -- The same function added twice: off() stops one of them.
+    _G.s:on("closed", twice)
+    local off_twice = _G.s:on("closed", twice)
+    off_twice()
+    local off = _G.s:on("closed", function() table.insert(seen, "first") end)
+    local off_later
+    -- Stopped by an earlier listener of the same event: it does not run.
+    _G.s:on("closed", function() off_later() end)
+    _G.s:on("closed", function() error("boom", 0) end)
+    off_later = _G.s:on("closed", function() table.insert(seen, "stopped") end)
+    _G.s:on("closed", function() table.insert(seen, "last") end)
+    off()
+    vim.cmd("tabclose")
+    return { seen, _G.s.closed, _G.notes[#_G.notes].msg }
+  ]])
+  eq(got, { { "twice", "last" }, true, "[duet] review: a closed listener failed: boom" })
+  eq(child.lua("return (pcall(_G.s.on, _G.s, 'nope', function() end))"), false)
+end
+
+T["new()"]["a view that fails to open: new() returns the error"] = function()
   local got = child.lua([[
     local spec = { base = "HEAD~1", against = "HEAD" }
     local source = require("duet.review.source")
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    local closes = 0
     local s, err = _G.session.ReviewSession.new({
       source = src,
       spec = spec,
@@ -345,14 +394,13 @@ T["on_close"]["not called when the view fails to open: new() returns the error"]
         return { windows = function() error("no windows") end, close = function() return true end }
       end,
       on_submit = function() return true end,
-      on_close = function() closes = closes + 1 end,
     })
-    return { s == nil, err:find("no windows", 1, true) ~= nil, closes, #vim.api.nvim_list_tabpages() }
+    return { s == nil, err:find("no windows", 1, true) ~= nil, #vim.api.nvim_list_tabpages() }
   ]])
-  eq(got, { true, true, 0, 1 })
+  eq(got, { true, true, 1 })
 end
 
-T["on_close"]["set_on_submit() changes what q does"] = function()
+T["events"]["set_on_submit() changes what q does"] = function()
   child.lua("_G.open()")
   child.lua([[_G.s:set_on_submit(function(text) _G.other = text; return true end)]])
   child.lua("_G.s:submit()")

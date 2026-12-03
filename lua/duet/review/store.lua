@@ -130,15 +130,16 @@ local function normalize(text)
   return (utf8.repair(text):gsub("\r\n", "\n"):gsub("\r$", ""):gsub("\n+$", ""))
 end
 
----Whether two annotations are on the same place (revdiff's file, line and type).
----@param a duet.Annotation
----@param b duet.AnnotationPlace
----@return boolean
-local function same_place(a, b)
-  return a.file == b.file
-    and a.file_level == (b.file_level == true)
-    and a.side == b.side
-    and a.start_line == b.start_line
+---The place of an annotation as a key (revdiff's file, line and type): two annotations with the
+---same key are on the same place, and a new one there replaces the old one.
+---@param a duet.AnnotationPlace
+---@return string
+local function place_key(a)
+  -- `== true`, as the record keeps it (add()), so a lookup and the record agree.
+  if a.file_level == true then
+    return a.file .. "\0file"
+  end
+  return table.concat({ a.file, tostring(a.side), tostring(a.start_line) }, "\0")
 end
 
 ---Flush every store with unsaved changes, once Neovim exits.
@@ -261,7 +262,9 @@ end
 ---@field key string
 ---@field private file string
 ---@field private debounce_ms integer
----@field private items duet.Annotation[]
+---@field private items duet.Annotation[] in the order they were added (the saved order)
+---@field private by_id table<integer, duet.Annotation> the same records, by id
+---@field private by_place table<string, duet.Annotation> the same records, by place_key()
 ---@field private next_id integer
 ---@field private timer? uv.uv_timer_t
 ---@field private warned boolean
@@ -288,6 +291,8 @@ function Store.new(key, opts)
     file = vim.fs.joinpath(M.dir(), key .. ".json"),
     debounce_ms = opts.debounce_ms or DEFAULT_DEBOUNCE_MS,
     items = {},
+    by_id = {},
+    by_place = {},
     next_id = 1,
     warned = false,
   }, Store)
@@ -297,6 +302,9 @@ function Store.new(key, opts)
   end
   if data then
     self.items, self.next_id = data.annotations, data.next_id
+    for _, a in ipairs(self.items) do
+      self.by_id[a.id], self.by_place[place_key(a)] = a, a
+    end
     if #data.dropped > 0 then
       local msg = ("store: %s: left out %d annotation(s) on files whose names are not valid UTF-8: %s"):format(
         self.file,
@@ -400,18 +408,6 @@ function Store:close()
   return ok, err
 end
 
----@private
----@param id integer
----@return integer|nil index
-function Store:index(id)
-  for i, a in ipairs(self.items) do
-    if a.id == id then
-      return i
-    end
-  end
-  return nil
-end
-
 ---Add an annotation. One already at the same place (file, side and start line, or the
 ---file for a file-level one) is replaced, as in revdiff: its text and end line change,
 ---its id stays.
@@ -427,12 +423,11 @@ function Store:add(input)
     return nil, err
   end
   local text = normalize(input.text)
-  for _, a in ipairs(self.items) do
-    if same_place(a, input) then
-      a.text, a.end_line = text, input.end_line
-      self:changed()
-      return (vim.deepcopy(a))
-    end
+  local existing = self.by_place[place_key(input)]
+  if existing then
+    existing.text, existing.end_line = text, input.end_line
+    self:changed()
+    return (vim.deepcopy(existing))
   end
   ---@type duet.Annotation
   local a = {
@@ -447,6 +442,7 @@ function Store:add(input)
   }
   self.next_id = self.next_id + 1
   self.items[#self.items + 1] = a
+  self.by_id[a.id], self.by_place[place_key(a)] = a, a
   self:changed()
   return (vim.deepcopy(a))
 end
@@ -459,8 +455,8 @@ end
 ---@return duet.Annotation|nil annotation a copy
 ---@return string|nil err no such annotation, bad fields, or another annotation at the new place
 function Store:update(id, fields)
-  local i = self:index(id)
-  if not i then
+  local current = self.by_id[id]
+  if not current then
     return nil, ("store: no annotation %s"):format(vim.inspect(id))
   end
   if type(fields) ~= "table" then
@@ -471,7 +467,8 @@ function Store:update(id, fields)
       return nil, ("store: cannot update field '%s'"):format(tostring(name))
     end
   end
-  local new = vim.deepcopy(self.items[i])
+  -- Checked on a copy: a bad change leaves the annotation as it was.
+  local new = vim.deepcopy(current)
   if fields.text ~= nil then
     new.text = fields.text
   end
@@ -487,26 +484,43 @@ function Store:update(id, fields)
   if err then
     return nil, err
   end
-  for j, a in ipairs(self.items) do
-    if j ~= i and same_place(a, new) then
-      return nil, ("store: another annotation is at %s:%d"):format(new.file, new.start_line)
-    end
+  local old_key, new_key = place_key(current), place_key(new)
+  local there = self.by_place[new_key]
+  if there and there ~= current then
+    return nil, ("store: another annotation is at %s:%d"):format(new.file, new.start_line)
   end
-  new.text = normalize(new.text)
-  self.items[i] = new
+  -- Changed in place, so the list, the index and its saved order stay as they are.
+  current.text = normalize(new.text)
+  current.start_line, current.end_line = new.start_line, new.end_line
+  if old_key ~= new_key then
+    if self.by_place[old_key] == current then
+      self.by_place[old_key] = nil
+    end
+    self.by_place[new_key] = current
+  end
   self:changed()
-  return (vim.deepcopy(new))
+  return (vim.deepcopy(current))
 end
 
 ---Delete an annotation.
 ---@param id integer
 ---@return boolean deleted false when there is no such annotation
 function Store:delete(id)
-  local i = self:index(id)
-  if not i then
+  local a = self.by_id[id]
+  if not a then
     return false
   end
-  table.remove(self.items, i)
+  for i, b in ipairs(self.items) do
+    if b == a then
+      table.remove(self.items, i)
+      break
+    end
+  end
+  self.by_id[id] = nil
+  local key = place_key(a)
+  if self.by_place[key] == a then
+    self.by_place[key] = nil
+  end
   self:changed()
   return true
 end
@@ -514,8 +528,76 @@ end
 ---@param id integer
 ---@return duet.Annotation|nil annotation a copy
 function Store:get(id)
-  local i = self:index(id)
-  return i and vim.deepcopy(self.items[i]) or nil
+  local a = self.by_id[id]
+  return a and vim.deepcopy(a) or nil
+end
+
+---The annotation with `id` as the store holds it, without a copy: for reads in a loop (e.g.
+---each anchor on every edit). Read-only: change it through update().
+---@param id integer
+---@return duet.Annotation|nil annotation not a copy
+function Store:find(id)
+  return self.by_id[id]
+end
+
+---The annotation at `place` (the same file, side and start line, or the file's file-level one):
+---the one add() at `place` would replace.
+---@param place duet.AnnotationPlace
+---@return duet.Annotation|nil annotation a copy
+function Store:at(place)
+  local a = type(place) == "table" and type(place.file) == "string" and self.by_place[place_key(place)]
+  return a and vim.deepcopy(a) or nil
+end
+
+---Iterate over the annotations as the store holds them, without copies or sorting (in the
+---order they were added): for reads in a loop, e.g. counts. Read-only: change them through
+---update(), and not while iterating.
+---@param file? string only those of this file
+---@return fun(): duet.Annotation|nil
+function Store:each(file)
+  local i = 0
+  local items = self.items
+  return function()
+    while true do
+      i = i + 1
+      local a = items[i]
+      if a == nil or file == nil or a.file == file then
+        return a
+      end
+    end
+  end
+end
+
+---Put `annotations` back (e.g. after sending them failed), each with its place, range and text,
+---but not at a place that holds an annotation now: the newer one stays. A put-back annotation
+---gets a new id. One that cannot be added (a bad place) is logged and left out.
+---@param annotations duet.AnnotationInput[]
+---@return integer skipped how many were left out for a place taken
+function Store:restore(annotations)
+  local taken, skipped = {}, 0
+  for key in pairs(self.by_place) do
+    taken[key] = true
+  end
+  for _, a in ipairs(annotations) do
+    if type(a) ~= "table" then
+      log.warn("store: cannot put back an annotation: not a table: %s", vim.inspect(a))
+    elseif type(a.file) == "string" and taken[place_key(a)] then
+      skipped = skipped + 1
+    else
+      local _, err = self:add({
+        file = a.file,
+        file_level = a.file_level,
+        side = a.side,
+        start_line = a.start_line,
+        end_line = a.end_line,
+        text = a.text,
+      })
+      if err then
+        log.warn("store: cannot put back an annotation: %s", err)
+      end
+    end
+  end
+  return skipped
 end
 
 ---The annotations, sorted as format() writes them.
@@ -523,10 +605,8 @@ end
 ---@return duet.Annotation[] copies
 function Store:list(file)
   local out = {}
-  for _, a in ipairs(self.items) do
-    if file == nil or a.file == file then
-      out[#out + 1] = vim.deepcopy(a)
-    end
+  for a in self:each(file) do
+    out[#out + 1] = vim.deepcopy(a)
   end
   return format.sorted(out)
 end
@@ -553,7 +633,7 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 function Store:clear()
-  self.items = {}
+  self.items, self.by_id, self.by_place = {}, {}, {}
   if self.timer then
     self.timer:stop()
   end

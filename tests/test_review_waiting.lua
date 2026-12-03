@@ -20,16 +20,24 @@ local PRELUDE = [[
 
   -- A fake duet.review.ReviewSession: the calls waiting makes, and the user's actions on it.
   local function new_fake(hooks)
-    local fake = { closed = false, hooks = hooks, on_submit = hooks.on_submit, on_close = hooks.on_close, end_fns = {} }
+    local fake = {
+      closed = false,
+      hooks = hooks,
+      on_submit = hooks.on_submit,
+      listeners = { handed = {}, discarded = {}, closed = {}, ended = {} },
+    }
     fake.exclusive = hooks.exclusive
-    local function teardown(with_close)
-      fake.closed = true
-      if with_close and fake.on_close then
-        fake.on_close()
-      end
-      for _, fn in ipairs(fake.end_fns) do
+    function fake:emit(event)
+      for _, fn in ipairs(vim.list_extend({}, self.listeners[event])) do
         fn()
       end
+    end
+    local function teardown(with_close)
+      fake.closed = true
+      if with_close then
+        fake:emit("closed")
+      end
+      fake:emit("ended")
     end
     fake.view = {
       annotations = function()
@@ -55,11 +63,17 @@ local PRELUDE = [[
     function fake:set_on_submit(fn)
       self.on_submit = fn
     end
-    function fake:clear_on_close()
-      self.on_close = nil
-    end
-    function fake:on_end(fn)
-      table.insert(self.end_fns, fn)
+    function fake:on(event, fn)
+      local list = assert(self.listeners[event], event)
+      table.insert(list, fn)
+      return function()
+        for i, f in ipairs(list) do
+          if f == fn then
+            table.remove(list, i)
+            return
+          end
+        end
+      end
     end
     -- The annotations of a revdiff text: one per header, enough for on_submit.
     local function annotations_of(text)
@@ -78,12 +92,12 @@ local PRELUDE = [[
     function fake:O(text)
       return { self.on_submit(text, annotations_of(text), { final = false, session = self }) }
     end
-    -- `Q`: the view closes, then on_discard.
+    -- `Q`: the view closes, then "discarded".
     function fake:Q()
       teardown(false)
-      self.hooks.on_discard()
+      self:emit("discarded")
     end
-    -- The tab closed: on_close.
+    -- The tab closed: "closed".
     function fake:close_tab()
       teardown(true)
     end
@@ -205,9 +219,9 @@ T["q without annotations answers approved, once, and the session no longer waits
     local id, fake = _G.request()
     local busy = require("duet.review.waiting").busy("s1")
     local first = fake:q("")
-    -- Hooks run later, before the agent reads the answer, change nothing.
-    fake.hooks.on_close()
-    fake.hooks.on_discard()
+    -- Events later, before the agent reads the answer, change nothing.
+    fake:emit("closed")
+    fake:emit("discarded")
     return { busy, first, _G.settled(id), fake.hooks.exclusive, _G.note() }
   ]])
   eq(got, {
@@ -309,7 +323,7 @@ T["the agent cancels: the review stays and q sends a prompt to the agent that as
     local st = require("duet.review.waiting").state()
     -- The agent's session "s1" does not exist: the prompt cannot be sent.
     local sent = fake:q("## a.lua:1 (+)\nwhy?\n")
-    return { note, st, fake.on_close == nil, sent, require("duet.review.waiting").state() }
+    return { note, st, #fake.listeners.closed + #fake.listeners.discarded == 0, sent, require("duet.review.waiting").state() }
   ]])
   eq(got, {
     "[duet] review: the agent stopped waiting: q sends the annotations as a prompt",
