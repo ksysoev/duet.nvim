@@ -83,7 +83,7 @@ lua/duet/
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read; the sign-in
-                           --   (`auth status`: auth_report, pure; the method, never the account)
+                           --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only)
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value

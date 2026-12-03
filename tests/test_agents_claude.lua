@@ -871,9 +871,14 @@ local auth_cases = {
     },
   },
   {
-    name = "not JSON, exit 0",
-    result = { code = 0, stdout = "\n  Signed in  \n", stderr = "" },
-    want = { level = "info", message = NOT_TOLD .. "`claude auth status` gave no JSON: Signed in" },
+    name = "not JSON, exit 0: stdout not shown",
+    result = { code = 0, stdout = "\n  Signed in as a@b.example  \n", stderr = "" },
+    want = { level = "info", message = NOT_TOLD .. "`claude auth status` gave no JSON" },
+  },
+  {
+    name = "a failure with stdout only: stdout not shown",
+    result = { code = 2, stdout = "Account: a@b.example\n", stderr = "" },
+    want = { level = "info", message = NOT_TOLD .. "`claude auth status` exited with 2" },
   },
   {
     name = "a timeout",
@@ -891,6 +896,28 @@ for _, case in ipairs(auth_cases) do
   T["auth_report()"][case.name] = function()
     eq(require("duet.agents.claude").auth_report(case.result), case.want)
   end
+end
+
+-- `claude auth status` came with Claude Code 2.1.40.
+T["has_auth_status()"] = MiniTest.new_set({
+  parametrize = {
+    { "the first release with it", "2.1.40 (Claude Code)\n", true },
+    { "the release before", "2.1.39 (Claude Code)\n", false },
+    { "a later patch", "2.1.332 (Claude Code)", true },
+    { "a later minor", "2.2.0 (Claude Code)", true },
+    { "a later major", "3.0.0", true },
+    { "an earlier minor, higher patch", "2.0.99 (Claude Code)", false },
+    { "an earlier major", "1.9.99", false },
+    { "the first version in the output", "claude 2.1.39 (built with node 22.1.0)", false },
+    { "no version", "Claude Code", vim.NIL },
+    { "two numbers only", "2.1 (Claude Code)", vim.NIL },
+    { "nothing", "", vim.NIL },
+  },
+})
+
+T["has_auth_status()"]["%s"] = function(_, output, want)
+  local got = require("duet.agents.claude").has_auth_status(output)
+  eq(got == nil and vim.NIL or got, want)
 end
 
 return T

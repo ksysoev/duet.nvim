@@ -517,18 +517,40 @@ function M.auth_report(result)
     -- Other JSON may name the account: none of it is shown.
     return unknown("`claude auth status` gave no loggedIn")
   end
-  local detail = first_line(result.stderr) or first_line(result.stdout)
+  -- Never its stdout, which may name the account: the exit code and stderr's first line.
   if result.code ~= 0 then
+    local detail = first_line(result.stderr)
     return unknown(("`claude auth status` exited with %d%s"):format(result.code, detail and (": " .. detail) or ""))
   end
-  return unknown("`claude auth status` gave no JSON" .. (detail and (": " .. detail) or ""))
+  return unknown("`claude auth status` gave no JSON")
+end
+
+-- The first Claude Code release with `claude auth status`.
+M.AUTH_STATUS_SINCE = { 2, 1, 40 }
+
+---Whether the Claude Code of `--version`'s output has `claude auth status`
+---(M.AUTH_STATUS_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---@param output string|nil what `claude --version` printed
+---@return boolean|nil has true or false, nil when the output has no version
+function M.has_auth_status(output)
+  local major, minor, patch = (output or ""):match("(%d+)%.(%d+)%.(%d+)")
+  if not major then
+    return nil
+  end
+  local version = { tonumber(major), tonumber(minor), tonumber(patch) }
+  for i, since in ipairs(M.AUTH_STATUS_SINCE) do
+    if version[i] ~= since then
+      return version[i] > since
+    end
+  end
+  return true
 end
 
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` or
 ---`env FOO=1 claude` report the agent's version, not the wrapper's) plus `--version`,
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
----Then, once that worked, whether Claude Code is signed in: `cmd` plus `auth status` (see
----M.auth_report). Both run in the environment a session's agent gets: the editor's without
+---Then, once that worked and the version has it (M.has_auth_status), whether Claude Code is
+---signed in: `cmd` plus `auth status` (see M.auth_report). Both run in the environment a session's agent gets: the editor's without
 ---M.SESSION_ENV (unless `env` sets them), with `env`. With `plan.enabled`, also warns about
 ---other ExitPlanMode hooks in Claude Code's settings.
 function M:health()
@@ -549,17 +571,28 @@ function M:health()
   local label = shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
   local ok, result = run({ "--version" })
   local version_ok = false
+  ---@type string|nil
+  local version_out
   if not ok then
     vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
   elseif result.code ~= 0 then
     local detail = vim.trim(result.stderr or "")
     vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
   else
-    version_ok = true
+    version_ok, version_out = true, result.stdout
     vim.health.ok("claude version: " .. vim.trim(result.stdout or ""))
   end
   -- A CLI that fails to say its version would fail this as well: one warning is enough.
-  if version_ok then
+  local has_auth = version_ok and M.has_auth_status(version_out)
+  if version_ok and has_auth == nil then
+    vim.health.info("sign-in not checked: cannot read the version")
+  elseif version_ok and not has_auth then
+    vim.health.info(
+      ("sign-in not checked: `claude auth status` needs Claude Code %s or later"):format(
+        table.concat(M.AUTH_STATUS_SINCE, ".")
+      )
+    )
+  elseif has_auth then
     local auth_ok, auth = run({ "auth", "status" })
     local report = M.auth_report(auth_ok and auth or tostring(auth))
     vim.health[report.level](report.message, report.advice)

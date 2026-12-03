@@ -494,6 +494,26 @@ T["health()"]["reports the version and the sign-in (duet.agents reports plan rev
   })
 end
 
+-- Both checks run in the environment the agent gets: without an outer Codex session's
+-- variables, unless agents.codex.env sets them.
+T["health()"]["runs its checks without an outer session's variables"] = function()
+  local saved = { CODEX_SANDBOX = vim.env.CODEX_SANDBOX, CODEX_THREAD_ID = vim.env.CODEX_THREAD_ID }
+  vim.env.CODEX_SANDBOX = "seatbelt"
+  vim.env.CODEX_THREAD_ID = "outer"
+  local ok, reports = pcall(health_reports, {
+    -- Each check prints what it saw: `-` for an unset variable.
+    'seen="${CODEX_SANDBOX:--}/${CODEX_THREAD_ID:--}"',
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using $seen"; exit 0; fi',
+    'echo "codex-cli $seen"',
+  }, { CODEX_THREAD_ID = "mine" })
+  for name, value in pairs(saved) do
+    vim.env[name] = value
+  end
+  eq(ok, true)
+  -- "-/mine" has a "/" and a "-": not a method duet shows.
+  eq(reports, { "ok: codex version: codex-cli -/mine", "ok: codex: signed in" })
+end
+
 T["health()"]["checks no sign-in when the version check fails"] = function()
   local reports = health_reports({
     'if [ "$1 $2" = "login status" ]; then echo "Not logged in" >&2; exit 1; fi',
@@ -530,9 +550,24 @@ local auth_cases = {
     want = { level = "ok", message = "codex: signed in (an API key)" },
   },
   {
-    name = "other text, exit 0: signed in, the text left out",
-    result = { code = 0, stdout = "Authenticated as someone@example.com\n", stderr = "" },
+    name = "signed in, a method with other characters: left out",
+    result = { code = 0, stdout = "Logged in using someone@example.com\n", stderr = "" },
     want = { level = "ok", message = "codex: signed in" },
+  },
+  {
+    name = "signed in, no method",
+    result = { code = 0, stdout = "Logged in\n", stderr = "" },
+    want = { level = "ok", message = "codex: signed in" },
+  },
+  {
+    name = "other text, exit 0: cannot tell, the text not shown",
+    result = { code = 0, stdout = "Authenticated as someone@example.com\n", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` did not say" },
+  },
+  {
+    name = "a failure with stdout only: stdout not shown",
+    result = { code = 1, stdout = "Account: someone@example.com\n", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` exited with 1" },
   },
   {
     name = "not signed in, on stderr",
@@ -555,7 +590,7 @@ local auth_cases = {
   {
     name = "exit 0, no output",
     result = { code = 0, stdout = "", stderr = "" },
-    want = { level = "info", message = UNKNOWN .. "`codex login status` printed nothing" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` did not say" },
   },
   {
     name = "a timeout",

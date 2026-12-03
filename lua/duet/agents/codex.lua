@@ -244,8 +244,9 @@ local function first_line(text)
 end
 
 ---Say whether Codex is signed in, from what `codex login status` gave (codex-cli 0.173.0:
----"Logged in using ChatGPT" on stdout and exit 0, or "Not logged in" on stderr and exit 1). Shows
----the method only: what follows it (an API key's ` - sk-…`) is left out. Pure.
+---"Logged in using ChatGPT" on stdout and exit 0, or "Not logged in" on stderr and exit 1). Signed
+---in only when stdout's first line starts with "Logged in"; shows the method only (letters,
+---digits and spaces), never what follows it (an API key's ` - sk-…`) or other output. Pure.
 ---@param result vim.SystemCompleted|string what the command gave, or why it could not run
 ---@return duet.agents.AuthReport
 function M.auth_report(result)
@@ -262,31 +263,41 @@ function M.auth_report(result)
   if output:find("Not logged in", 1, true) then
     return { level = "warn", message = "codex: not signed in", advice = { "Run `codex login`" } }
   end
-  local stdout = first_line(result.stdout)
-  if result.code == 0 and stdout then
-    local method = stdout:match("^Logged in using (.-)%s+%- ") or stdout:match("^Logged in using (.+)$")
-    return { level = "ok", message = "codex: signed in" .. (method and (" (" .. method .. ")") or "") }
-  end
-  local detail = first_line(result.stderr) or stdout
+  -- Never its other stdout, which may name the account: the exit code and stderr's first line.
   if result.code ~= 0 then
+    local detail = first_line(result.stderr)
     return unknown(("`codex login status` exited with %d%s"):format(result.code, detail and (": " .. detail) or ""))
   end
-  return unknown("`codex login status` printed nothing")
+  local stdout = first_line(result.stdout) or ""
+  if not vim.startswith(stdout, "Logged in") then
+    return unknown("`codex login status` did not say")
+  end
+  local method = stdout:match("^Logged in using (.-) %- ") or stdout:match("^Logged in using (.+)$")
+  method = method and vim.trim(method)
+  if method and (method == "" or method:find("[^%w ]")) then
+    method = nil
+  end
+  return { level = "ok", message = "codex: signed in" .. (method and (" (" .. method .. ")") or "") }
 end
 
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` report the
 ---agent's version, not the wrapper's) plus `--version`, with a short timeout. The user's
 ---`args` are left out: they don't affect the version. Then, once that worked, whether Codex
----is signed in: `cmd` plus `login status` (see M.auth_report). Both run with the adapter's
----`env`. (duet.agents reports that plan review is off.)
+---is signed in: `cmd` plus `login status` (see M.auth_report). Both run in the environment
+---a session's agent gets: the editor's without M.SESSION_ENV (unless `env` sets them), with `env`. (duet.agents reports that plan review is off.)
 function M:health()
+  local env = vim.fn.environ()
+  for _, name in ipairs(M.SESSION_ENV) do
+    env[name] = nil
+  end
+  env = vim.tbl_extend("force", env, self.env or {})
   ---@param extra string[]
   ---@return boolean ok
   ---@return vim.SystemCompleted|string result
   local function run(extra)
     local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
     return pcall(function()
-      return vim.system(argv, { text = true, env = self.env }):wait(3000)
+      return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000)
     end)
   end
   local label = table.concat(vim.tbl_map(shell_quote, vim.list_extend(vim.deepcopy(self.cmd), { "--version" })), " ")

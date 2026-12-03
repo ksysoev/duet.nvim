@@ -207,7 +207,33 @@ end
 
 T["agents"]["says when it cannot tell whether claude is signed in"] = function()
   setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
-  eq(has(checkhealth(), "could not tell whether claude is signed in: `claude auth status` gave no JSON: 9.9.9"), true)
+  local report = checkhealth()
+  eq(has(report, "could not tell whether claude is signed in: `claude auth status` gave no JSON"), true)
+  -- Its stdout is not shown (it may name the account).
+  eq(has(report, "gave no JSON:"), false)
+end
+
+-- `claude auth status` came with 2.1.40: an older claude does not get it.
+T["agents"]["checks no sign-in with a Claude Code older than 2.1.40, or a version it cannot read"] = function()
+  local dir = h.tmp_dir()
+  local cases = {
+    {
+      version = "2.1.39 (Claude Code)",
+      want = "sign-in not checked: `claude auth status` needs Claude Code 2.1.40 or later",
+    },
+    { version = "Claude Code", want = "sign-in not checked: cannot read the version" },
+  }
+  for i, case in ipairs(cases) do
+    local args = ("%s/args-%d"):format(dir, i)
+    local bin = script({
+      ('echo "$*" >> %s'):format(args),
+      ("echo '%s'"):format(case.version),
+    })
+    setup_child({ agents = { claude = { cmd = { bin } } } })
+    local report = checkhealth()
+    eq({ case.version, has(report, case.want), has(report, "signed in:") }, { case.version, true, false })
+    eq(vim.fn.readfile(args), { "--version" })
+  end
 end
 
 -- Both checks run in the environment the agent gets: without an outer Claude Code session's
