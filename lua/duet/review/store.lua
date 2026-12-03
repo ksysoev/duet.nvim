@@ -572,7 +572,9 @@ function Store:restore(annotations)
     taken[key] = true
   end
   for _, a in ipairs(annotations) do
-    if type(a) == "table" and type(a.file) == "string" and taken[place_key(a)] then
+    if type(a) ~= "table" then
+      log.warn("store: cannot put back an annotation: not a table: %s", vim.inspect(a))
+    elseif type(a.file) == "string" and taken[place_key(a)] then
       skipped = skipped + 1
     else
       local _, err = self:add({

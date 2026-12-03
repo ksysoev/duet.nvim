@@ -446,8 +446,8 @@ since: `Store:restore(list)`, which gives how many it skipped), `view:root()`, `
 `session:on(event, fn)` (an unknown event is a programmer error; gives `off()`, which stops `fn` at once, also
 during an emit), each listener under pcall (an error is shown and logged), in the order added: `handed` (`{ final,
 ok, err?, text, annotations }`, after an `O`, or a `q` that closed the view, once `on_submit` has decided, before the
-store is cleared; on `q` it comes after `ended`, as the view closes first), `discarded` (`{ text, annotations }`, after `Q` closed
-the view and cleared the store), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
+store is cleared; on `q` it comes after `ended`, as the view closes first; a copy of the annotations), `discarded` (`{ text, annotations }`, after `Q` closed
+the view and cleared the store; after `ended` too), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
 `new()` fails) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
 the session adds in `new()`: each hand-over with annotations is saved in the review history (`duet.history.record`,
 unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh), as

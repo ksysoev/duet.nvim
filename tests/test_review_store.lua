@@ -341,7 +341,7 @@ T["model"]["restore() puts annotations back, not over a place annotated since"] 
     -- Annotated again since: this one stays.
     s:add({ file = "b.go", side = "-", start_line = 1, text = "newer" })
     local skipped = s:restore(handed)
-    local bad = s:restore({ { file = "", side = "+", start_line = 1, text = "x" } })
+    local bad = s:restore({ { file = "", side = "+", start_line = 1, text = "x" }, 42 })
     return { skipped, bad, require("duet.review.format").format(s:list()) }
   ]])
   eq(got, {

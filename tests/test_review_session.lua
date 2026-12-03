@@ -359,6 +359,11 @@ T["events"]["off() stops a listener; one that throws is logged and the others st
   child.lua("_G.open()")
   local got = child.lua([[
     local seen = {}
+    local twice = function() table.insert(seen, "twice") end
+    -- The same function added twice: off() stops one of them.
+    _G.s:on("closed", twice)
+    local off_twice = _G.s:on("closed", twice)
+    off_twice()
     local off = _G.s:on("closed", function() table.insert(seen, "first") end)
     local off_later
     -- Stopped by an earlier listener of the same event: it does not run.
@@ -370,7 +375,7 @@ T["events"]["off() stops a listener; one that throws is logged and the others st
     vim.cmd("tabclose")
     return { seen, _G.s.closed, _G.notes[#_G.notes].msg }
   ]])
-  eq(got, { { "last" }, true, "[duet] review: a closed listener failed: boom" })
+  eq(got, { { "twice", "last" }, true, "[duet] review: a closed listener failed: boom" })
   eq(child.lua("return (pcall(_G.s.on, _G.s, 'nope', function() end))"), false)
 end
 

@@ -16,7 +16,8 @@ local M = {}
 ---| "handed" # `q` or `O` gave the annotations to `on_submit`: duet.review.HandedEvent
 ---| "discarded" # `Q` closed the view and cleared the annotations: duet.review.DiscardedEvent
 ---| "closed" # the view went away without `q` or `Q`, e.g. its tab closed with `:tabclose`
----| "ended" # the view went away, however it did (after "closed")
+---| "ended" # the view went away, however it did (after "closed"); on `q` and `Q` it comes before
+---"handed" and "discarded", since the view closes first: not the last event
 
 ---@class duet.review.HandedEvent
 ---@field final boolean `q` (the view is closed), not `O`
@@ -57,7 +58,7 @@ local M = {}
 ---@field view duet.review.View
 ---@field closed boolean the view is closed: the session ignores further calls
 ---@field private on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
----@field private listeners table<duet.review.SessionEvent, fun(event?: table)[]>
+---@field private listeners table<duet.review.SessionEvent, { fn: fun(event?: table) }[]> one entry per on()
 ---@field package ended? boolean `q` or `Q` closes the view: "closed" is not emitted
 ---@field private agent_of? fun(): string|nil
 ---@field reopen string how to open the review again, for messages
@@ -190,10 +191,12 @@ function ReviewSession:on(event, fn)
   local list = self.listeners[event]
   assert(list, ("review: no session event %s"):format(vim.inspect(event)))
   vim.validate("fn", fn, "function")
-  table.insert(list, fn)
+  -- An entry of its own, so off() stops this registration only, also of a function added twice.
+  local entry = { fn = fn }
+  table.insert(list, entry)
   return function()
-    for i, f in ipairs(list) do
-      if f == fn then
+    for i, e in ipairs(list) do
+      if e == entry then
         table.remove(list, i)
         return
       end
@@ -210,9 +213,9 @@ function ReviewSession:emit(event, data)
   local list = self.listeners[event]
   -- A copy: a listener may stop listening (or add one) while they run. One stopped by an
   -- earlier listener of this event does not run; one added does not run this time.
-  for _, fn in ipairs(vim.list_extend({}, list)) do
-    if vim.tbl_contains(list, fn) then
-      local ok, err = pcall(fn, data)
+  for _, entry in ipairs(vim.list_extend({}, list)) do
+    if vim.tbl_contains(list, entry) then
+      local ok, err = pcall(entry.fn, data)
       if not ok then
         local line = util.error_line(("review: a %s listener failed"):format(event), err)
         require("duet.log").error("%s", line)
@@ -301,7 +304,14 @@ function ReviewSession:hand_over(final)
   if not called then
     ok, err = nil, "review: submitting failed: " .. tostring(ok)
   end
-  self:emit("handed", { final = final, ok = ok and true or false, err = err, text = text, annotations = annotations })
+  -- A copy of the annotations: the send keeps `annotations` to put them back after a failure.
+  self:emit("handed", {
+    final = final,
+    ok = ok and true or false,
+    err = err,
+    text = text,
+    annotations = vim.deepcopy(annotations),
+  })
   if not ok then
     local kept = final and #annotations > 0 and ("; the annotations are kept: " .. self:reopen_hint()) or ""
     util.notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
