@@ -3,6 +3,17 @@
 -- It does not run tests; `mise run test` calls MiniTest.run() itself.
 
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
+
+-- Line coverage, only with DUET_COVERAGE=1 (`mise run coverage`, tests/linecov.lua): started
+-- first, so it counts the plugin from its first line. Without it, nothing is loaded.
+if vim.env.DUET_COVERAGE == "1" then
+  local started, err = dofile(root .. "/tests/linecov.lua").start()
+  if not started then
+    vim.api.nvim_echo({ { "minimal_init: " .. tostring(err) } }, true, { err = true })
+    vim.cmd("cquit 1")
+  end
+end
+
 local mini_path = root .. "/.tests/mini.nvim"
 
 if not vim.uv.fs_stat(mini_path) then

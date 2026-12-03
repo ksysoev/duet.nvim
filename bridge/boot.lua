@@ -17,6 +17,15 @@ local script = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:
 local root = vim.fs.dirname(vim.fs.dirname(script))
 package.path = ("%s/lua/?.lua;%s/lua/?/init.lua;%s"):format(root, root, package.path)
 
+-- Line coverage of the test runs, only with DUET_COVERAGE=1 (`mise run coverage`, see
+-- tests/linecov.lua). Without it, nothing is loaded. It writes nothing to stdout, and a failure
+-- to start leaves the bridge as it is.
+if os.getenv("DUET_COVERAGE") == "1" then
+  pcall(function()
+    dofile(root .. "/tests/linecov.lua").start()
+  end)
+end
+
 local rpc = dofile(root .. "/bridge/rpc.lua")
 -- The one duet module a bridge requires. With $DUET_LOG_LEVEL unset, it loads duet.config for
 -- the level, which is then the default one: setup() never runs here.
