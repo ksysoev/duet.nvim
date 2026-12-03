@@ -25,8 +25,9 @@ local function fixture()
 end
 
 -- In the child: `_G.open(opts)` opens a review of `HEAD~1 HEAD` in `_G.v` with `opts` and
--- waits for its first file; `_G.outline()` is an outline of an entry in a.lua and one at line 8
--- of b.lua, whose on_select records its calls in `_G.selected`.
+-- waits for its first file; `_G.outline()` is an outline of an entry in a.lua and one at line 3
+-- of b.lua (not its change, line 8, where the diff opens), whose on_select records its calls in
+-- `_G.selected`.
 local PRELUDE = [[
   local root = ...
   vim.cmd.cd(root)
@@ -43,7 +44,7 @@ local PRELUDE = [[
     return {
       entries = {
         { label = "intro", file = "a.lua" },
-        { label = "step", file = "b.lua", line = 8, indent = 1, marks = "•" },
+        { label = "step", file = "b.lua", line = 3, indent = 1, marks = "•" },
       },
       current = 1,
       on_select = function(index)
@@ -106,8 +107,8 @@ T["outline"]["<CR> on an entry shows its file at its line and makes it current"]
     local win = _G.v.renderer:windows().new
     return _G.v.shown == "b.lua"
       and vim.api.nvim_get_current_win() == win
-      and vim.api.nvim_win_get_cursor(win)[1] == 8
-  end), "b.lua not shown at line 8")]])
+      and vim.api.nvim_win_get_cursor(win)[1] == 3
+  end), "b.lua not shown at line 3")]])
   eq(
     child.lua([[
     local win = _G.v.renderer:windows().new
@@ -123,8 +124,8 @@ T["outline"]["<CR> on an entry shows its file at its line and makes it current"]
     {
       shown = "b.lua",
       focus = true,
-      line = 8,
-      text = "L8",
+      line = 3,
+      text = "l3",
       panel = { LABEL, "? help", "   intro", ">•   step" },
       selected = { 2 },
     }
@@ -142,8 +143,25 @@ T["outline"]["<CR> on the shown file's entry goes to its line at once"] = functi
     local win = _G.v.renderer:windows().new
     return { vim.api.nvim_get_current_win() == win, vim.api.nvim_win_get_cursor(win)[1] }
   ]]),
-    { true, 8 }
+    { true, 3 }
   )
+end
+
+T["outline"]["<CR> on an entry of the old side goes to its line there"] = function()
+  child.lua([[
+    local outline = _G.outline()
+    outline.entries[2].side = "-"
+    outline.entries[2].line = 5
+    _G.open({ outline = outline })
+  ]])
+  child.lua("_G.enter(4)")
+  child.lua([[assert(_G.wait(function()
+    local win = _G.v.renderer:windows().old
+    return _G.v.shown == "b.lua"
+      and vim.api.nvim_get_current_win() == win
+      and vim.api.nvim_win_get_cursor(win)[1] == 5
+  end), "b.lua not shown at line 5 of the old side")]])
+  eq(child.lua("return vim.api.nvim_get_current_line()"), "l5")
 end
 
 T["outline"]["<CR> on an entry whose file is not in the review says so"] = function()
@@ -255,7 +273,17 @@ T["description"]["set_description draws the new text"] = function()
   eq(child.lua("return _G.panel_lines()[2]"), "? help")
 end
 
-T["description"]["without a panel, set_description draws it in the header, and an outline is ignored"] = function()
+T["description"]["a new description keeps the panel's cursor on its entry"] = function()
+  child.lua("_G.open({ description = 'one', outline = _G.outline() })")
+  child.lua("vim.api.nvim_set_current_win(_G.v:panel_window()); vim.api.nvim_win_set_cursor(0, { 5, 0 })")
+  eq(child.lua("return vim.api.nvim_get_current_line()"), " •   step")
+  child.lua("_G.v:set_description('one\\ntwo\\nthree')")
+  eq(child.lua("return { _G.panel_cursor(), vim.api.nvim_get_current_line() }"), { 7, " •   step" })
+  child.lua("_G.v:set_description(nil)")
+  eq(child.lua("return { _G.panel_cursor(), vim.api.nvim_get_current_line() }"), { 4, " •   step" })
+end
+
+T["description"]["without a panel,set_description draws it in the header, and an outline is ignored"] = function()
   child.lua("_G.open({ panel = false, outline = _G.outline() })")
   child.lua("_G.v:set_description('step one\\nstep two')")
   eq(

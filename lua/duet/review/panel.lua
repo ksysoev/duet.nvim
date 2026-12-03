@@ -168,7 +168,8 @@ function Panel:fit()
   end
 end
 
----Draw the panel from the view's model. With `follow`, its cursor goes to the current entry.
+---Draw the panel from the view's model. With `follow`, its cursor goes to the current entry;
+---without, a cursor on an entry stays on that entry (by its index in the outline).
 ---@param follow? boolean
 function Panel:render(follow)
   local buf = self.buf
@@ -190,8 +191,14 @@ function Panel:render(follow)
     end
   end
   lines[#lines + 1] = "? help" .. (model.filter and "  [unreviewed]" or "")
+  -- Without `follow`, the cursor stays on the entry it is on, though the rows above it change
+  -- (e.g. a new description).
+  local kept
+  if not follow and self:shown() then
+    kept = self.rows[vim.api.nvim_win_get_cursor(self.win)[1]]
+  end
   self.rows = {}
-  local current_row
+  local current_row, kept_row
   if model.state then
     lines[#lines + 1] = model.state
   end
@@ -211,6 +218,9 @@ function Panel:render(follow)
     lines[#lines + 1] = prefix .. entry.label
     local row = #lines - 1
     self.rows[#lines] = i
+    if i == kept then
+      kept_row = #lines
+    end
     if i == model.current then
       current_row = #lines
     end
@@ -233,8 +243,9 @@ function Panel:render(follow)
       priority = m[5] or 110,
     })
   end
-  if follow and current_row and self:shown() then
-    vim.api.nvim_win_set_cursor(self.win, { current_row, 0 })
+  local row = follow and current_row or kept_row
+  if row and self:shown() then
+    vim.api.nvim_win_set_cursor(self.win, { row, 0 })
   end
 end
 
