@@ -302,7 +302,7 @@ function ReviewSession:hand_over(final)
   end
   local called, ok, err = pcall(self.on_submit, text, annotations, { final = final, session = self })
   if not called then
-    ok, err = nil, "review: submitting failed: " .. tostring(ok)
+    ok, err = nil, util.error_line("review: submitting failed", ok)
   end
   -- A copy of the annotations: the send keeps `annotations` to put them back after a failure.
   self:emit("handed", {
