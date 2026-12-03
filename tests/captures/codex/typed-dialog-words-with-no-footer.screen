@@ -1,0 +1,11 @@
+name: typed dialog words with no footer on screen
+version: 0.173.0
+source: variant
+size: 60x4
+note: Modelled on blockquote_paste.snap with the footer off screen: a typed input whose last paragraph says what a dialog's hint says.
+ready: true
+input: 1-3
+screen:
+|› Explain this hint:
+|
+|  enter to submit answer | esc to cancel

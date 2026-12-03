@@ -150,12 +150,16 @@ local function no_prompt_reason(lines)
 end
 
 ---Parse the screen: the live composer (its first and last rows), or why there is none.
----The last prompt row is a dialog's when the bottom group below it has a hint row and no footer
----row (an indented `›` counts only then: else it is a typed line, skipped), or when it is a
----numbered option (`› N. …`) next to another (`  N. …`) with no footer row below.
----Otherwise it is the composer, unless something in the first column is below it. Its input
----runs to the last non-blank row above the footer: the bottom group of rows after a blank row,
----when that group has a footer row (see is_footer); else to the bottom.
+---The last prompt row (`›`, indented or not) decides:
+--- - indented with no footer row below: a dialog's (a question or a form; its hint may be off
+---   screen). Indented with a footer row below, it is a typed line of the input: the composer is
+---   the last first-column prompt row above it;
+--- - a numbered option (`› N. …`) with no footer row below, and a hint row below it or another
+---   option (`  N. …`) next to it: a dialog's (an approval, the trust question, a selection);
+--- - else the composer, unless something in the first column is below it. Hint words in other
+---   rows below it are a typed input's, not a dialog's.
+---The input runs to the last non-blank row above the footer: the bottom group of rows after a
+---blank row, when that group has a footer row (see is_footer); else to the bottom.
 ---@param lines string[]
 ---@return duet.codex.Screen
 function M.parse(lines)
@@ -166,41 +170,37 @@ function M.parse(lines)
       break
     end
   end
-  -- The bottom group: the last rows, up to a blank row. A dialog's hint is its last row(s),
-  -- there, where the composer has its footer instead: not in a typed input above it.
-  local group = bottom
-  while group > 0 and not blank(lines[group]) do
-    group = group - 1
-  end
-  local function hinted(from)
-    return hint_in(lines, from, bottom) and not footer_in(lines, from, bottom)
-  end
-  local first, text, indented
+  local first, text
   for i = bottom, 1, -1 do
-    local t, ind = prompt_of(lines[i])
-    -- An indented `›` is a dialog's (above its hint), or a typed line of the input: skipped.
-    if t and (not ind or hinted(math.max(group, i) + 1)) then
-      first, text, indented = i, t, ind
+    local t, indented = prompt_of(lines[i])
+    if t and not indented then
+      first, text = i, t
       break
+    elseif t and not footer_in(lines, i + 1, bottom) then
+      return { reason = "a dialog is open: " .. vim.trim(t) }
     end
   end
   if not first then
     return { reason = no_prompt_reason(lines) }
   end
   ---@cast text string
-  group = math.max(group, first)
-  local dialog = "a dialog is open: " .. vim.trim(text)
-  if indented or hinted(group + 1) then
-    return { reason = dialog }
-  end
   for k = first + 1, bottom do
     if not lines[k]:match("^%s") and not blank(lines[k]) then
       return { reason = NO_COMPOSER .. "newer output below the last " .. M.PROMPT .. " row" }
     end
   end
   local footer = footer_in(lines, first + 1, bottom)
-  if text:match("^%d+%. %S") and not footer and (is_option(lines[first - 1]) or is_option(lines[first + 1])) then
-    return { reason = dialog }
+  if
+    text:match("^%d+%. %S")
+    and not footer
+    and (hint_in(lines, first + 1, bottom) or is_option(lines[first - 1]) or is_option(lines[first + 1]))
+  then
+    return { reason = "a dialog is open: " .. vim.trim(text) }
+  end
+  -- The bottom group: the last rows, up to a blank row, unless that run reaches the composer.
+  local group = bottom
+  while group > first and not blank(lines[group]) do
+    group = group - 1
   end
   local last = bottom
   if group > first and footer_in(lines, group + 1, bottom) then

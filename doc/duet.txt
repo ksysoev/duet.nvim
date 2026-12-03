@@ -1157,12 +1157,17 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   (|duet-launch|), with `.default_tools_approval_mode = "approve"`, so its
   tools run without asking first, `.tool_timeout_sec`:
   |duet-config-tool_timeout_ms| in whole seconds, rounded up, and
-  `.env_vars`: the `XDG_*` variables, `NVIM_APPNAME` and
-  `DUET_RPC_TIMEOUT_MS`, which Codex otherwise leaves out of the server's
-  environment (the bridge needs them to log where the editor does);
-- `developer_instructions`: the system prompt (|duet-config-system_prompt|),
-  which Codex adds to its own instructions.
-Your `~/.codex/config.toml` stays as it is and applies too.
+  `.env_vars`: the `XDG_*` variables, `NVIM_APPNAME`, `VIMRUNTIME`,
+  `NVIM_LOG_FILE` and `DUET_RPC_TIMEOUT_MS`, which Codex otherwise leaves
+  out of the server's environment (the bridge needs them to run and log as
+  the editor does);
+- `developer_instructions`: the system prompt (|duet-config-system_prompt|).
+  A `-c` value replaces the one in your configuration: a
+  `developer_instructions` you set in `~/.codex/config.toml` or a profile
+  does not apply to sessions duet starts. To keep yours, set
+  `system_prompt = false` (Codex then gets no duet prompt), or put your
+  instructions in an `AGENTS.md`, which Codex reads as well.
+The rest of your `~/.codex/config.toml` stays as it is and applies.
 
 Plan review (|duet-plan|) is not supported: Codex runs hooks only from a
 configuration you trust, and duet does not write one. `:checkhealth duet`

@@ -79,7 +79,14 @@ open["opens Codex with duet's MCP server, the tool timeout and the instructions"
   eq(env:find("NVIM = ", 1, true) ~= nil, true)
   -- The editor's variables the bridge needs, which Codex leaves out of its defaults.
   local env_vars = override(args, "mcp_servers.duet.env_vars") or ""
-  for _, name in ipairs({ "XDG_STATE_HOME", "XDG_CONFIG_HOME", "NVIM_APPNAME", "DUET_RPC_TIMEOUT_MS" }) do
+  for _, name in ipairs({
+    "XDG_STATE_HOME",
+    "XDG_CONFIG_HOME",
+    "NVIM_APPNAME",
+    "VIMRUNTIME",
+    "NVIM_LOG_FILE",
+    "DUET_RPC_TIMEOUT_MS",
+  }) do
     eq({ name, env_vars:find(quoted(name), 1, true) ~= nil }, { name, true })
   end
   -- 90.5 s, in whole seconds rounded up.
@@ -162,7 +169,52 @@ both["run at once in one project, and each takes its own sends"] = function()
   e.cmd(child, "Duet send again codex")
   eq(e.wait_for_prompts(child, 2, nil, "codex"), { "to codex", "again codex" })
   eq(e.prompts(child), { "to claude" })
+  eq(e.record(child, "codex"), sent("to codex") .. sent("again codex"))
   eq(running(child), { "claude", "codex" })
+  eq(e.notes(child), {})
+end
+
+both["leave Codex's own files in a failed case's artifacts"] = function()
+  local child = both_child
+  e.open_claude(child)
+  e.open_codex(child, "codex")
+  e.cmd(child, "Duet send to codex")
+  e.wait_for_prompts(child, 1, nil, "codex")
+  local saved = vim.env.DUET_E2E_ARTIFACTS
+  vim.env.DUET_E2E_ARTIFACTS = vim.fn.tempname()
+  local ok, dir = pcall(e.dump, child, { desc = { "dump" }, exec = { fails = { "boom" } } })
+  vim.env.DUET_E2E_ARTIFACTS = saved
+  assert(ok, dir)
+  local function read(name)
+    local file = io.open(vim.fs.joinpath(dir, name), "rb")
+    local text = file and file:read("*a")
+    if file then
+      file:close()
+    end
+    return text
+  end
+  eq(read("fake_agent.codex.record"), sent("to codex"))
+  eq(read("fake_agent.codex.prompts"), '"to codex"\n')
+  eq((read("fake_agent.codex.events") or ""):find("submit", 1, true) ~= nil, true)
+  vim.fn.delete(dir, "rf")
+end
+
+-- A paste summary: Codex counts characters, not bytes. -------------------------------------
+local paste, paste_child = e.new_set({ codex = true })
+T["a long paste to Codex"] = paste
+
+paste["is summarized past 1000 characters, not 1000 bytes"] = function()
+  local child = paste_child
+  e.open_codex(child)
+  -- 600 characters, 1200 bytes: shown as typed.
+  e.cmd(child, "Duet! send " .. ("é"):rep(600))
+  e.wait_for_terminal(child, PROMPT .. ("é"):rep(50))
+  eq(e.input_box(child):find("[Pasted Content", 1, true), nil)
+  e.cmd(child, "Duet send done")
+  e.wait_for_prompts(child, 1)
+  -- 1001 characters: a summary with that count.
+  e.cmd(child, "Duet! send " .. ("é"):rep(1001))
+  wait_for_box(child, PROMPT .. "[Pasted Content 1001 chars]")
   eq(e.notes(child), {})
 end
 

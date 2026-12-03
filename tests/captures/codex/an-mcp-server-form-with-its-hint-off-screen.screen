@@ -1,0 +1,18 @@
+name: an MCP server's form with its hint off screen, below an earlier prompt
+version: 0.173.0
+source: variant
+size: 80x10
+note: Modelled on numeric_form_validation.snap with the rows below the field cut off and the transcript's prompt above: the older › row is not the composer.
+ready: false
+reason: a dialog is open: 4
+screen:
+|› Place the order
+|
+|  Field 1/5 (2 required unanswered)
+|  Server: server-1
+|
+|  Complete your order
+|
+|  amount
+|
+|  › 4

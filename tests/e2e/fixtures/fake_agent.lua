@@ -1013,12 +1013,14 @@ if codex then
   keys.escape = function(_) end
 
   keys.paste = function(pasted)
-    if #pasted > PASTE_LONG then
+    -- Characters, as Codex counts them: UTF-8 lead bytes (cells() counts the same way).
+    local chars = cells(pasted)
+    if chars > PASTE_LONG then
       paste_count = paste_count + 1
-      local summary = ("[Pasted Content %d chars]"):format(#pasted)
+      local summary = ("[Pasted Content %d chars]"):format(chars)
       -- Two pastes of one size: told apart by a count, which Codex does not show.
       if pastes[summary] then
-        summary = ("[Pasted Content %d chars #%d]"):format(#pasted, paste_count)
+        summary = ("[Pasted Content %d chars #%d]"):format(chars, paste_count)
       end
       pastes[summary] = pasted
       pasted = summary

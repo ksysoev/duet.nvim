@@ -527,9 +527,10 @@ end
 
 ---Every byte the fake agent has read so far ("" before it read any).
 ---@param child table
+---@param name? string the agent whose record (see `E.record_path`)
 ---@return string
-function E.record(child)
-  local file = io.open(E.record_path(child), "rb")
+function E.record(child, name)
+  local file = io.open(E.record_path(child, name), "rb")
   if not file then
     return ""
   end
@@ -1261,7 +1262,8 @@ end
 ---Leave what the case saw in its artifacts directory: `screen.txt` (the child's screen),
 ---`terminal.txt` (every terminal buffer), `duet.log`, `notes.txt` (notifications),
 ---`messages.txt` (`:messages`), `record.bin` (bytes the fake agent read) and `fails.txt`
----(the case's errors), and `state.txt` (whether the child answered). Each piece that can't be
+---(the case's errors), and `state.txt` (whether the child answered), plus a Codex beside Claude's
+---`fake_agent.codex.record`, `.events` and `.prompts` when it has them. Each piece that can't be
 ---read says so in its file: of a child that is gone or blocked, only what the runner reads
 ---itself is there (`fails.txt`, `record.bin` and `duet.log`).
 ---@param child table
@@ -1279,6 +1281,21 @@ function E.dump(child, case, errors)
   dump(vim.fs.joinpath(dir, "record.bin"), function()
     return E.record(child)
   end)
+  -- A second agent's own files (Codex beside Claude), copied as they are when it has them.
+  for _, path in ipairs({
+    E.record_path(child, "codex"),
+    E.events_path(child, "codex"),
+    E.prompts_path(child, "codex"),
+  }) do
+    if vim.uv.fs_stat(path) then
+      dump(vim.fs.joinpath(dir, vim.fs.basename(path)), function()
+        local file = assert(io.open(path, "rb"))
+        local text = file:read("*a")
+        file:close()
+        return text
+      end)
+    end
+  end
   local state, note = dump_state(child)
   dump(vim.fs.joinpath(dir, "state.txt"), function()
     return state .. (note and (": " .. note) or "") .. "\n"

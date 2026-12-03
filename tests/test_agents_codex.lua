@@ -22,7 +22,7 @@ end
 local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
 
 local ENV_VARS = 'mcp_servers.duet.env_vars=["XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", '
-  .. '"XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "NVIM_APPNAME", "DUET_RPC_TIMEOUT_MS"]'
+  .. '"XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "NVIM_APPNAME", "VIMRUNTIME", "NVIM_LOG_FILE", "DUET_RPC_TIMEOUT_MS"]'
 
 ---The `-c` overrides of duet's MCP server `duet` for MCP above, with `extra` between env and the
 ---approval mode (the tool timeout).
@@ -386,9 +386,24 @@ local parse_cases = {
     want = { first = 1, last = 2 },
   },
   {
-    name = "a prompt row with an `enter to submit` hint below is a dialog",
-    lines = { P .. " Type your answer", "", "  enter to submit answer | esc to interrupt" },
+    name = "an indented prompt row with an `enter to submit` hint below is a dialog",
+    lines = { "  " .. P .. " Type your answer", "", "  enter to submit answer | esc to interrupt" },
     want = { reason = "a dialog is open: Type your answer" },
+  },
+  {
+    name = "typed hint words below a first-column prompt, no footer, are input",
+    lines = { P .. " Type your answer", "", "  enter to submit answer | esc to interrupt" },
+    want = { first = 1, last = 3 },
+  },
+  {
+    name = "an indented prompt row with its hint off screen is a dialog, not the older prompt above",
+    lines = { P .. " run the order tool", "", "  Field 1/5", "  amount", "", "  " .. P .. " 4" },
+    want = { reason = "a dialog is open: 4" },
+  },
+  {
+    name = "a numbered option with a hint below is a dialog",
+    lines = { P .. " 2. No", "", "  Press enter to confirm" },
+    want = { reason = "a dialog is open: 2. No" },
   },
   {
     name = "an indented prompt row above a hint is a dialog",

@@ -16,7 +16,9 @@
 ---   that is not a bare key (`A-Za-z0-9_-`) is refused.
 --- From Codex's docs (https://learn.chatgpt.com/docs/config-file/config-reference,
 --- https://learn.chatgpt.com/docs/extend/mcp) and source (github.com/openai/codex):
---- - System prompt: `developer_instructions`, added to Codex's own instructions.
+--- - System prompt: `developer_instructions`. A `-c` value replaces the one in the user's config.toml
+---   or profile (no key appends to it): with duet's prompt, theirs does not apply; they keep it with
+---   `system_prompt = false` or by moving it to AGENTS.md (see |duet-agents-codex|).
 --- - Hooks: Codex runs hooks only from a config the user trusts, so there is no plan hook
 ---   (capabilities.plan_hook is false) and plan review is not offered.
 --- - The TUI (codex-rs/tui): bracketed paste goes into the composer as it is, Enter submits,
@@ -48,8 +50,9 @@ M.SESSION_ENV = {
 }
 
 -- The editor's variables the bridge (`nvim -l bridge/mcp.lua`) needs beyond Codex's defaults:
--- Neovim's stdpaths (the bridge logs to stdpath("log"), with `$NVIM_APPNAME` in the path) and
--- duet's RPC deadline. Codex passes on the ones that are set.
+-- Neovim's stdpaths (the bridge logs to stdpath("log"), with `$NVIM_APPNAME` in the path), its
+-- runtime (`$VIMRUNTIME`) and log file (`$NVIM_LOG_FILE`), and duet's RPC deadline. Codex passes on
+-- the ones that are set.
 M.BRIDGE_ENV_VARS = {
   "XDG_STATE_HOME",
   "XDG_CONFIG_HOME",
@@ -57,6 +60,8 @@ M.BRIDGE_ENV_VARS = {
   "XDG_CACHE_HOME",
   "XDG_RUNTIME_DIR",
   "NVIM_APPNAME",
+  "VIMRUNTIME",
+  "NVIM_LOG_FILE",
   "DUET_RPC_TIMEOUT_MS",
 }
 
