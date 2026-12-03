@@ -171,7 +171,8 @@ lua/duet/
   review/render/init.lua   -- review.renderer → a factory (resolve: auto falls back to native), active(), health
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer; its class (make()) for others
   review/render/codediff.lua -- the codediff.nvim renderer, on the native class: codediff's diff and highlights,
-                           --   scrollbind, scratch new side; installed() (rtp only), load(), hunks(changes) (pure)
+                           --   scrollbind, scratch new side; installed() (rtp only), load(), usable() (no
+                           --   load), hunks(changes) (pure)
   review/render/document.lua -- the document renderer: one read-only window `duet://doc/<title>`, every line " "
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
@@ -445,7 +446,9 @@ gives no `real_path` and reads `source:new_lines()`. `review.renderer` (`native`
 factory through `review/render/init.lua`'s `resolve()`; `ui.open` fails with `nil, err` when the one named cannot
 load. The codediff renderer (`render/codediff.lua`) subclasses the native class: it replaces `show`/`unshow`/`reshow`
 and `hunks` (codediff's changes as `diff` hunks, so sides and lines are the native ones), and never `require`s
-codediff before a review opens with it (its diff module may download a library). Annotations must not depend on
+codediff before a review opens with it; it never lets codediff's installer run (a blocking download): with the library
+missing or out of date (`needs_update()`) it fails without requiring, and it requires with
+`$VSCODE_DIFF_NO_AUTO_INSTALL` set. Annotations must not depend on
 which renderer is in use.
 
 **Annotator** (`lua/duet/review/annotate.lua`): `Annotator.new(store, target)` works on a `duet.review.AnnotateTarget`

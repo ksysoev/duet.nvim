@@ -36,8 +36,9 @@ function M.resolve(name)
   return native.new, nil, "native"
 end
 
----The renderer a review opened now would use, without loading codediff.nvim: its name, and
----why (for |:checkhealth|).
+---The renderer a review opened now would use, without loading codediff.nvim's diff module: its
+---name, and why (for |:checkhealth|). codediff cannot be used when it is not installed, when
+---its diff library is missing or out of date, or when the last try to load it failed.
 ---@return "native"|"codediff" name
 ---@return string why
 function M.active()
@@ -45,8 +46,8 @@ function M.active()
   if name == "native" then
     return "native", 'review.renderer is "native"'
   end
-  local installed, why = require("duet.review.render.codediff").installed()
-  if installed then
+  local usable, why = require("duet.review.render.codediff").usable()
+  if usable then
     return "codediff", ('review.renderer is "%s" and codediff.nvim is installed'):format(name)
   end
   if name == "codediff" then
@@ -56,35 +57,23 @@ function M.active()
 end
 
 ---The `review` section of |:checkhealth| duet: the renderer reviews use, and codediff.nvim's
----version and library when it is the one. It does not load codediff's diff module (which may
----download its library).
+---version when it is the one, or an error when it is named and cannot be used. It does not
+---load codediff's diff module.
 function M.health()
   local name, why = M.active()
-  local configured_name = configured()
-  local codediff = require("duet.review.render.codediff")
   if name == "native" then
     vim.health.ok(("renderer: native (%s)"):format(why))
     return
   end
-  if not codediff.installed() then
+  local codediff = require("duet.review.render.codediff")
+  if not codediff.usable() then
     vim.health.error(("renderer: codediff, not available (%s)"):format(why), {
-      'Install codediff.nvim (esmuellert/codediff.nvim) in a Neovim built with LuaJIT, or set review.renderer to "native" or "auto"',
+      "Install codediff.nvim (esmuellert/codediff.nvim) in a Neovim built with LuaJIT and its diff library"
+        .. ' (:CodeDiff install), or set review.renderer to "native" or "auto"',
     })
     return
   end
   vim.health.ok(("renderer: codediff %s (%s)"):format(codediff.version() or "(version unknown)", why))
-  local ok, installer = pcall(require, "codediff.core.installer.libvscode_diff")
-  if ok and type(installer) == "table" and type(installer.needs_update) == "function" then
-    local checked, needs = pcall(installer.needs_update)
-    if checked and needs then
-      local fallback = configured_name == "auto" and " (else the native renderer)" or ""
-      vim.health.warn(
-        "codediff.nvim's diff library is missing or out of date: codediff downloads it when the first review opens"
-          .. fallback,
-        { "Run :CodeDiff install" }
-      )
-    end
-  end
 end
 
 return M

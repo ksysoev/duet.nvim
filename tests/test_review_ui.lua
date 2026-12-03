@@ -613,6 +613,44 @@ T["renderer capabilities"]["codediff: the worktree's new side is a read-only cop
   eq(new, { name = "duet://review/worktree/work.lua", modifiable = false, diff = false, scrollbind = { true, true } })
 end
 
+T["renderer capabilities"]["codediff: 'wrap' and 'scrollbind' are set for its windows only, and put back"] = function()
+  use("codediff")
+  child.o.wrap = true
+  child.lua("_G.open(...)", { RANGE })
+  -- The next file shown from a diff window: options of the current window set as :set would
+  -- set the global ones too.
+  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua([[
+      local wins = _G.v.renderer:windows()
+      local shown = { vim.wo[wins.new].wrap, vim.wo[wins.new].scrollbind }
+      -- The global values, which other windows take, stay.
+      local global = { vim.go.wrap, vim.go.scrollbind }
+      _G.v.renderer:unshow(wins.new)
+      return { shown, global, { vim.wo[wins.new].wrap, vim.wo[wins.new].scrollbind } }
+    ]]),
+    { { false, true }, { true, false }, { true, false } }
+  )
+end
+
+T["renderer capabilities"]["codediff: no hunks once the new side's buffer is gone"] = function()
+  use("codediff")
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      local before = #r:hunks()
+      vim.api.nvim_buf_delete(r.new_buf, { force = true })
+      return { before, r:hunks() }
+    ]]),
+    { 2, {} }
+  )
+end
+
 T["renderer capabilities"]["codediff: ]c and [c go to the next and previous change of the window's side"] = function()
   use("codediff")
   child.lua("_G.open(...)", { RANGE })

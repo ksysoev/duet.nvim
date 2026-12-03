@@ -28,6 +28,12 @@ local PRELUDE = [[
         end
         return false, installed and "cannot load codediff.core.diff: no library" or "codediff.nvim is not installed (not on 'runtimepath')"
       end,
+      usable = function()
+        if installed then
+          return true
+        end
+        return false, "codediff.nvim is not installed (not on 'runtimepath')"
+      end,
       version = function()
         return installed and "4.0.8" or nil
       end,
@@ -165,7 +171,9 @@ end
 
 -- In the child: a fake codediff.nvim in directory `...` (`_G.fake_dir`), not on 'runtimepath'
 -- yet, the only one (a real one from $DUET_TEST_CODEDIFF is taken off): its diff module fails
--- to load (no library), counting its tries in `_G.diff_loads`.
+-- to load (no library) unless `_G.lib_ok`, counting its tries in `_G.diff_loads` and keeping
+-- $VSCODE_DIFF_NO_AUTO_INSTALL in `_G.auto_env`; its installer's needs_update() is
+-- `_G.needs_update`.
 local FAKE = [[
   local dir = ...
   for _, path in ipairs(vim.opt.runtimepath:get()) do
@@ -177,7 +185,15 @@ local FAKE = [[
     vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. rel), "p")
     vim.fn.writefile(lines, dir .. "/" .. rel)
   end
-  write("lua/codediff/core/diff.lua", { "_G.diff_loads = (_G.diff_loads or 0) + 1", "error('no library', 0)" })
+  write("lua/codediff/core/diff.lua", {
+    "_G.diff_loads = (_G.diff_loads or 0) + 1",
+    "_G.auto_env = vim.env.VSCODE_DIFF_NO_AUTO_INSTALL or vim.NIL",
+    "if not _G.lib_ok then error('no library', 0) end",
+    "return {}",
+  })
+  write("lua/codediff/core/installer/libvscode_diff.lua", {
+    "return { needs_update = function() return _G.needs_update == true end }",
+  })
   for _, rel in ipairs({ "ui/core", "ui/highlights", "config" }) do
     write("lua/codediff/" .. rel .. ".lua", { "return {}" })
   end
@@ -186,6 +202,7 @@ local FAKE = [[
 ]]
 
 local NO_LIBRARY = "cannot load codediff.core.diff: no library"
+local NEEDS_INSTALL = "codediff.nvim's diff library is missing or out of date: run :CodeDiff install"
 local NO_FFI = "codediff.nvim needs LuaJIT's ffi, which this Neovim does not have"
 
 T["load"] = MiniTest.new_set({
@@ -196,18 +213,79 @@ T["load"] = MiniTest.new_set({
   },
 })
 
-T["load"]["a failure is not tried again until codediff's library files change"] = function()
+T["load"]["a failure is tried again on the next load"] = function()
   child.lua("vim.opt.runtimepath:prepend(_G.fake_dir)")
   local got = child.lua([[
     local codediff = require("duet.review.render.codediff")
     local first = { codediff.load() }
+    local usable = { codediff.usable() }
+    _G.lib_ok = true
     local second = { codediff.load() }
-    local loads = _G.diff_loads
-    vim.fn.writefile({}, _G.fake_dir .. "/libvscode_diff_4.0.8.so")
-    local third = { codediff.load() }
-    return { first, second, loads, third, _G.diff_loads }
+    return { first, usable, second, { codediff.usable() }, _G.diff_loads }
   ]])
-  eq(got, { { false, NO_LIBRARY }, { false, NO_LIBRARY }, 1, { false, NO_LIBRARY }, 2 })
+  eq(got, { { false, NO_LIBRARY }, { false, NO_LIBRARY }, { true }, { true }, 2 })
+end
+
+T["load"]["a library to install: not loaded (codediff's installer would block), and auto is native"] = function()
+  child.lua("vim.opt.runtimepath:prepend(_G.fake_dir)")
+  child.lua("_G.needs_update = true; _G.lib_ok = true")
+  child.lua("require('duet').setup({ review = { renderer = 'auto' } })")
+  eq(
+    child.lua("return { { require('duet.review.render.codediff').load() }, _G.diff_loads or 0 }"),
+    { { false, NEEDS_INSTALL }, 0 }
+  )
+  eq(child.lua("return { require('duet.review.render').active() }"), {
+    "native",
+    'review.renderer is "auto" and ' .. NEEDS_INSTALL,
+  })
+  eq(child.lua("return _G.resolve()"), { "native", vim.NIL, "native" })
+  -- Once installed, the next review loads it.
+  child.lua("_G.needs_update = false")
+  eq(child.lua("return { require('duet.review.render.codediff').load() }"), { true })
+  eq(child.lua("return { require('duet.review.render').active() }"), {
+    "codediff",
+    'review.renderer is "auto" and codediff.nvim is installed',
+  })
+end
+
+T["load"]["codediff's modules load with $VSCODE_DIFF_NO_AUTO_INSTALL set, put back after"] = function()
+  child.lua("vim.opt.runtimepath:prepend(_G.fake_dir)")
+  child.lua("_G.lib_ok = true")
+  eq(
+    child.lua([[
+      vim.env.VSCODE_DIFF_NO_AUTO_INSTALL = nil
+      local unset = { require("duet.review.render.codediff").load() }
+      local after_unset = vim.env.VSCODE_DIFF_NO_AUTO_INSTALL or vim.NIL
+      package.loaded["duet.review.render.codediff"] = nil
+      package.loaded["codediff.core.diff"] = nil
+      vim.env.VSCODE_DIFF_NO_AUTO_INSTALL = "0"
+      local set = { require("duet.review.render.codediff").load() }
+      return { unset, after_unset, set, vim.env.VSCODE_DIFF_NO_AUTO_INSTALL, _G.auto_env }
+    ]]),
+    { { true }, vim.NIL, { true }, "0", "1" }
+  )
+end
+
+T["load"]["health: a failed load or a library to install is an error with codediff, native with auto"] = function()
+  child.lua("vim.opt.runtimepath:prepend(_G.fake_dir)")
+  local function report()
+    child.cmd("checkhealth duet")
+    local text = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+    child.cmd("bwipeout!")
+    return text
+  end
+  local function expect(text, want)
+    if not text:find(want, 1, true) then
+      error(("the report does not have %q:\n%s"):format(want, text), 2)
+    end
+  end
+  child.lua("require('duet').setup({ review = { renderer = 'codediff' } })")
+  child.lua("require('duet.review.render.codediff').load()")
+  expect(report(), 'ERROR renderer: codediff, not available (review.renderer is "codediff", but ' .. NO_LIBRARY .. ")")
+  child.lua("require('duet').setup({ review = { renderer = 'auto' } })")
+  expect(report(), 'OK renderer: native (review.renderer is "auto" and ' .. NO_LIBRARY .. ")")
+  child.lua("_G.needs_update = true")
+  expect(report(), 'OK renderer: native (review.renderer is "auto" and ' .. NEEDS_INSTALL .. ")")
 end
 
 T["load"]["a lazy-loaded codediff.nvim is installed: requiring one of its modules loads it"] = function()

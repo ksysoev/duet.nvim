@@ -24,11 +24,20 @@ local MODULE = "lua/codediff/core/diff.lua"
 ---@type table<string, any>|nil
 local mods
 
----Why codediff.nvim last failed to load, and its library files then (see libraries()): load()
----tries again only once they change (e.g. after `:CodeDiff install`), not on each review,
----since each try may download the library.
----@type { why: string, libs: string }|nil
+---Why the last load() failed to load codediff's modules (nil before a try, and after a load).
+---@type string|nil
 local failure
+
+-- Why load() does not load codediff when its installer says its library needs an update.
+local LIBRARY = "codediff.nvim's diff library is missing or out of date: run :CodeDiff install"
+
+-- codediff's modules load() requires, the diff module (which loads the library) first.
+local MODULES = {
+  { "diff", "codediff.core.diff" },
+  { "core", "codediff.ui.core" },
+  { "highlights", "codediff.ui.highlights" },
+  { "config", "codediff.config" },
+}
 
 -- The renderers made, for the names of their augroups.
 local made = 0
@@ -37,6 +46,7 @@ local made = 0
 ---@field private result? table codediff's diff of the file shown
 ---@field private augroup? integer its ColorScheme autocmd, while it shows a file
 ---@field package id integer its number, for the augroup's name
+---@field private saved? table<integer, table<string, boolean>> each window's own options before show()
 local Codediff = setmetatable({}, { __index = native.Native })
 Codediff.__index = Codediff
 Codediff.capabilities = { real_buffer = false }
@@ -45,16 +55,6 @@ Codediff.capabilities = { real_buffer = false }
 ---@return string|nil
 local function module_file()
   return vim.api.nvim_get_runtime_file(MODULE, false)[1]
-end
-
----The library files (`libvscode_diff*`) in codediff.nvim's directory, one per line.
----@return string
-local function libraries()
-  local file = module_file()
-  if not file then
-    return ""
-  end
-  return vim.fn.glob(vim.fn.fnamemodify(file, ":h:h:h:h") .. "/libvscode_diff*", true)
 end
 
 ---Whether codediff.nvim is installed (on 'runtimepath') and can run here (it needs LuaJIT's
@@ -75,9 +75,48 @@ function M.installed()
   return true
 end
 
----Load codediff.nvim's modules, once. Loading its diff module may download its library
----(codediff's own installer), unless `$VSCODE_DIFF_NO_AUTO_INSTALL` is set. After a failure
----it gives the same error without trying again, until codediff's library files change.
+---Whether codediff's installer says its diff library is missing or out of date
+---(`needs_update()`: its library files, and libgomp on Linux). False when it cannot tell.
+---@return boolean
+local function library_missing()
+  local ok, installer = pcall(require, "codediff.core.installer.libvscode_diff")
+  if not ok or type(installer) ~= "table" or type(installer.needs_update) ~= "function" then
+    return false
+  end
+  local checked, needs = pcall(installer.needs_update)
+  return checked and needs == true
+end
+
+---Require codediff's modules with `$VSCODE_DIFF_NO_AUTO_INSTALL` set, so its diff module never
+---runs codediff's installer (a download that blocks the editor); the variable is restored.
+---@return table<string, any>|nil mods
+---@return string|nil why not
+local function require_modules()
+  local env = vim.env.VSCODE_DIFF_NO_AUTO_INSTALL
+  vim.env.VSCODE_DIFF_NO_AUTO_INSTALL = "1"
+  local loaded, why = {}, nil
+  for _, mod in ipairs(MODULES) do
+    local ok, got = pcall(require, mod[2])
+    if not ok then
+      -- LuaJIT keeps a marker of each failed load: a later require would not try again.
+      for name, value in pairs(package.loaded) do
+        if type(name) == "string" and name:find("^codediff%.") and type(value) ~= "table" then
+          package.loaded[name] = nil
+        end
+      end
+      package.loaded[mod[2]] = nil
+      loaded, why = nil, require("duet.util").error_line(("cannot load %s"):format(mod[2]), got)
+      break
+    end
+    loaded[mod[1]] = got
+  end
+  vim.env.VSCODE_DIFF_NO_AUTO_INSTALL = env
+  return loaded, why
+end
+
+---Load codediff.nvim's modules, once. It never downloads codediff's library: when codediff's
+---installer says it is missing or out of date, it fails without loading (`:CodeDiff install`
+---gets it). A failure is tried again on the next call.
 ---@return boolean ok
 ---@return string|nil why not
 function M.load()
@@ -88,27 +127,34 @@ function M.load()
   if not installed then
     return false, why
   end
-  if failure and failure.libs == libraries() then
-    return false, failure.why
+  if library_missing() then
+    return false, LIBRARY
   end
-  local loaded = {}
-  for key, name in pairs({
-    diff = "codediff.core.diff",
-    core = "codediff.ui.core",
-    highlights = "codediff.ui.highlights",
-    config = "codediff.config",
-  }) do
-    local ok, mod = pcall(require, name)
-    if not ok then
-      -- LuaJIT keeps a marker of the failed load: a later require would not try again.
-      package.loaded[name] = nil
-      failure = { why = require("duet.util").error_line(("cannot load %s"):format(name), mod), libs = libraries() }
-      return false, failure.why
-    end
-    loaded[key] = mod
+  mods, failure = require_modules()
+  if not mods then
+    return false, failure
   end
-  mods = loaded
-  failure = nil
+  return true
+end
+
+---Whether a review could use codediff now, without loading its diff module: it is installed,
+---its library is there, and the last load() did not fail.
+---@return boolean usable
+---@return string|nil why not
+function M.usable()
+  local installed, why = M.installed()
+  if not installed then
+    return false, why
+  end
+  if mods then
+    return true
+  end
+  if library_missing() then
+    return false, LIBRARY
+  end
+  if failure then
+    return false, failure
+  end
   return true
 end
 
@@ -157,6 +203,33 @@ function M.new(opts)
   return self
 end
 
+-- The window options show() sets, which unshow() puts back.
+local WIN_OPTS = { "scrollbind", "cursorbind", "wrap" }
+
+---Set window option `name` of `win` for that window only (as :setlocal), never the global
+---value a window split from it would take.
+---@param win integer
+---@param name string
+---@param value boolean
+local function set_local(win, name, value)
+  vim.api.nvim_set_option_value(name, value, { scope = "local", win = win })
+end
+
+---Keep the window options of `win` that show() sets, once until unshow() puts them back.
+---@private
+---@param win integer
+function Codediff:save_options(win)
+  self.saved = self.saved or {}
+  if self.saved[win] then
+    return
+  end
+  local values = {}
+  for _, name in ipairs(WIN_OPTS) do
+    values[name] = vim.api.nvim_get_option_value(name, { scope = "local", win = win })
+  end
+  self.saved[win] = values
+end
+
 ---Define codediff's highlights when they are missing: its plugin/ script defines them, and
 ---again on :colorscheme, but does not run with --noplugin.
 ---@param m table<string, any> codediff's modules
@@ -170,7 +243,7 @@ end
 ---@protected
 ---@return duet.review.Hunk[]
 function Codediff:hunks()
-  if not self.new_buf then
+  if not self.new_buf or not vim.api.nvim_buf_is_valid(self.new_buf) then
     return {}
   end
   if not self.cache then
@@ -271,10 +344,11 @@ function Codediff:show()
   self:map_jumps(old_buf, "old")
   self:map_jumps(new_buf, "new")
   for _, win in ipairs({ self.old_win, self.new_win }) do
-    vim.wo[win].diff = false
-    vim.wo[win].scrollbind = false
-    vim.wo[win].cursorbind = false
-    vim.wo[win].wrap = false
+    self:save_options(win)
+    set_local(win, "diff", false)
+    set_local(win, "scrollbind", false)
+    set_local(win, "cursorbind", false)
+    set_local(win, "wrap", false)
   end
   local first = self.result.changes and self.result.changes[1]
   local old_line, new_line, anchored = 1, 1, false
@@ -303,8 +377,8 @@ function Codediff:show()
     set(self.old_win, old_line)
     set(self.new_win, new_line)
   end
-  vim.wo[self.old_win].scrollbind = true
-  vim.wo[self.new_win].scrollbind = true
+  set_local(self.old_win, "scrollbind", true)
+  set_local(self.new_win, "scrollbind", true)
   if anchored then
     vim.api.nvim_win_call(self.new_win, function()
       vim.cmd("syncbind")
@@ -318,13 +392,20 @@ function Codediff:show()
   end
 end
 
----Stop scrolling `win` with the other window; its 'wrap' is the global value again.
+---Stop scrolling `win` with the other window: its 'scrollbind', 'cursorbind' and 'wrap' are
+---what they were before show().
 ---@protected
 ---@param win integer
 function Codediff:unshow(win)
+  local values = self.saved and self.saved[win]
+  if not values then
+    return
+  end
+  self.saved[win] = nil
   if vim.api.nvim_win_is_valid(win) then
-    vim.wo[win].scrollbind = false
-    vim.wo[win].wrap = vim.go.wrap
+    for _, name in ipairs(WIN_OPTS) do
+      set_local(win, name, values[name])
+    end
   end
 end
 
@@ -346,8 +427,9 @@ end
 function Codediff:reshow()
   for _, win in ipairs({ self.old_win, self.new_win }) do
     if vim.api.nvim_win_is_valid(win) then
-      vim.wo[win].wrap = false
-      vim.wo[win].scrollbind = true
+      self:save_options(win)
+      set_local(win, "wrap", false)
+      set_local(win, "scrollbind", true)
     end
   end
 end

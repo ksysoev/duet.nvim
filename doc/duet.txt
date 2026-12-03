@@ -828,8 +828,9 @@ Run `:checkhealth duet` to check:
 - your configuration (invalid values and unknown options),
 - the location of the log file,
 - the renderer reviews use (|duet-config-review-renderer|) and why; with
-  codediff, its version, an error when it is not installed, and a warning
-  when its diff library is missing or out of date,
+  codediff, its version, or why it cannot be used (not installed, its diff
+  library missing or out of date, or a failed load): an error when
+  review.renderer is `"codediff"`, the native renderer with `"auto"`,
 - that the MCP bridge's script, `bridge/mcp.lua`, can be read
   (|duet-bridge|),
 - that 'mouse' lets the terminal get clicks when a key opens links with one,
@@ -2868,10 +2869,11 @@ The diff is drawn by a renderer, chosen by |duet-config-review-renderer|:
   and highlights are codediff's (`require("codediff").setup({ diff = … })`:
   `max_computation_time_ms`, `ignore_trim_whitespace`, `compute_moves`;
   the `CodeDiff*` groups). The new side is always a read-only copy, never
-  the file's own buffer. codediff downloads its diff library the first time
-  it loads (`:CodeDiff install`); when that fails, duet does not try again
-  until its library files change (e.g. after `:CodeDiff install`) or in a
-  new Neovim. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
+  the file's own buffer. duet never lets codediff download its diff library
+  (that would freeze the editor): while it is missing or out of date, run
+  `:CodeDiff install` (a review fails to open with `"codediff"`, and is
+  native with `"auto"`). A library that fails to load is tried again when
+  the next review opens. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
   codediff.nvim is fine: duet requires one of its modules, so the plugin
   manager loads it. Its inline layout, explorer and folding are not used.
 Annotations do not depend on which one is in use: the sides and lines are
