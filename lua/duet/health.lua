@@ -96,5 +96,8 @@ end)
 M.register("watch", function()
   require("duet.watch").health()
 end)
+M.register("review", function()
+  require("duet.review.render").health()
+end)
 
 return M

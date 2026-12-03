@@ -348,6 +348,10 @@ local function watch_report()
   local section
   for _, line in ipairs(child.api.nvim_buf_get_lines(0, 0, -1, false)) do
     if line:match("^%S.* ~$") then
+      -- Up to the next section's header.
+      if section then
+        break
+      end
       section = line == "watch ~" and {} or nil
     elseif section then
       section[#section + 1] = line

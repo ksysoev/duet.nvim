@@ -62,6 +62,7 @@ M.defaults = {
     float = { width = 0.8, height = 0.8, border = "rounded" },
   },
   review = {
+    renderer = "native",
     worktree_buffer = true,
     annotation_sign = "»",
     header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
@@ -261,6 +262,10 @@ M.schema = {
   ["show.float.height"] = { type = validate_size, desc = "positive number" },
   ["show.float.border"] = { type = validate_border, desc = "border name or list of 1, 2, 4 or 8 strings" },
   review = { type = "table" },
+  ["review.renderer"] = {
+    type = one_of({ "native", "codediff", "auto" }),
+    desc = '"native", "codediff" or "auto"',
+  },
   ["review.worktree_buffer"] = { type = "boolean" },
   ["review.annotation_sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.header"] = { type = "string" },

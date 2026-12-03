@@ -64,6 +64,16 @@ jobs:
           path: .tests
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
+      # The codediff renderer's cases run in one job of each suite (skipped in the others):
+      # codediff.nvim and its library, outside the cached .tests/ (see AGENTS.md, Testing).
+      - name: Install codediff.nvim
+        if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
+        env:
+          DUET_CODEDIFF_DIR: ${{ runner.temp }}/codediff.nvim
+        run: |
+          mise run deps:codediff
+          echo "DUET_TEST_CODEDIFF=$DUET_CODEDIFF_DIR" >> "$GITHUB_ENV"
+          echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
       - run: mise run test
         env:
           # Each file's time and case count, after the run.
@@ -98,6 +108,16 @@ jobs:
           path: .tests
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
+      # The codediff renderer's cases run in one job of each suite (skipped in the others):
+      # codediff.nvim and its library, outside the cached .tests/ (see AGENTS.md, Testing).
+      - name: Install codediff.nvim
+        if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
+        env:
+          DUET_CODEDIFF_DIR: ${{ runner.temp }}/codediff.nvim
+        run: |
+          mise run deps:codediff
+          echo "DUET_TEST_CODEDIFF=$DUET_CODEDIFF_DIR" >> "$GITHUB_ENV"
+          echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
       - run: mise run test:e2e
         env:
           DUET_E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts

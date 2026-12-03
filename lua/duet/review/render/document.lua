@@ -129,13 +129,22 @@ end
 ---@return { side: duet.Side, line: integer }|nil
 function Renderer:cursor_location()
   local win = vim.api.nvim_get_current_win()
+  return self:location_at(win, vim.api.nvim_win_get_cursor(win)[1])
+end
+
+---Line `row` of the document's window, a context line (`" "`); nil for another window, a row
+---past the document's lines, or a document with no lines. The cursor does not move.
+---@param win integer
+---@param row integer
+---@return { side: duet.Side, line: integer }|nil
+function Renderer:location_at(win, row)
   if win ~= self.win or not self.buf or vim.api.nvim_win_get_buf(win) ~= self.buf then
     return nil
   end
-  if self.count == 0 then
+  if self.count == 0 or row < 1 or row > self.count then
     return nil
   end
-  return { side = " ", line = vim.api.nvim_win_get_cursor(win)[1] }
+  return { side = " ", line = row }
 end
 
 ---Move the cursor to `line` of the document (every side is the document's).

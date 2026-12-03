@@ -121,6 +121,9 @@ return {
       case = "tests/e2e/test_show.lua: show.layout = 'float': the document floats with its title and takes the focus",
     },
     review = { reason = "a table of the review.* options, each listed here" },
+    ["review.renderer"] = {
+      case = "tests/e2e/test_review_annotate.lua: an annotation made with one renderer is at the same place with the other",
+    },
     ["review.worktree_buffer"] = {
       case = "tests/e2e/test_review.lua: the new side of a worktree file, %s",
     },
@@ -197,5 +200,6 @@ return {
     agents = { case = "tests/e2e/test_core.lua: :checkhealth duet reports a missing agent command as an error" },
     links = { case = "tests/e2e/test_links.lua: with 'mouse' set to %q" },
     watch = { case = "tests/e2e/test_watch.lua: shows the mode and how many directories are watched" },
+    review = { case = "tests/e2e/test_review.lua: :checkhealth duet reports the renderer reviews use" },
   },
 }

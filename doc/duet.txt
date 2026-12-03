@@ -104,6 +104,7 @@ Defaults: >lua
         float = { width = 0.8, height = 0.8, border = "rounded" },
       },
       review = {
+        renderer = "native",
         worktree_buffer = true,
         annotation_sign = "»",
         header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
@@ -486,6 +487,15 @@ review ~
     `table`
     Options of the review view (|duet-review|). Read each time a file of a
     review opens.
+                                                 *duet-config-review-renderer*
+    renderer ~
+        `"native"`, `"codediff"` or `"auto"` (default: `"native"`)
+        What draws the diff (|duet-review-renderers|), read when a review
+        opens. `"native"`: Neovim's diff mode. `"codediff"`: codediff.nvim's
+        VSCode-style line and character highlights; a review fails to open
+        when codediff.nvim cannot be loaded. `"auto"`: codediff when it is
+        installed and loads, else native. `:checkhealth duet` says which
+        one reviews use (|duet-health|).
                                           *duet-config-review-worktree_buffer*
     worktree_buffer ~
         `boolean` (default: `true`)
@@ -495,7 +505,8 @@ review ~
         stay right. `false`: a read-only scratch buffer, as for the other
         sides. A deleted, binary or submodule file, or a symlink, always
         gets a scratch buffer, and so does a file whose buffer cannot be
-        loaded (see |duet-review|, "The diff").
+        loaded (see |duet-review|, "The diff"), and every file with the
+        codediff renderer (|duet-config-review-renderer|).
                                           *duet-config-review-annotation_sign*
     annotation_sign ~
         `string` (default: `"»"`)
@@ -817,6 +828,10 @@ Run `:checkhealth duet` to check:
 - that `git` is on your PATH (needed for reviews),
 - your configuration (invalid values and unknown options),
 - the location of the log file,
+- the renderer reviews use (|duet-config-review-renderer|) and why; with
+  codediff, its version, or why it cannot be used (not installed, its diff
+  library missing or out of date, or a failed load): an error when
+  review.renderer is `"codediff"`, the native renderer with `"auto"`,
 - that the MCP bridge's script, `bridge/mcp.lua`, can be read
   (|duet-bridge|),
 - that 'mouse' lets the terminal get clicks when a key opens links with one,
@@ -2569,11 +2584,16 @@ shown, also again after `R`, the cursors of both sides start at its first
 change. A second review of the same diff names its buffers with
 ` (2)`.
 
+With the codediff renderer (|duet-review-renderers|), both sides are
+read-only scratch buffers, also for the worktree, highlighted by
+codediff.nvim instead of diff mode.
+
 Keys ~
 In the panel and the scratch diff buffers:
   <Tab> <S-Tab>   the next or previous file, wrapping around (skipping the
                   reviewed files while `F` is on).
-  ]c [c           the next or previous change (Neovim's |]c|).
+  ]c [c           the next or previous change (Neovim's |]c|; the
+                  codediff renderer maps its own).
   <CR>            in the panel: open the file under the cursor, and move
                   the cursor to its diff.
   f               hide or show the file panel.
@@ -2916,24 +2936,65 @@ require("duet.review.session").statusline()
         vim.o.statusline = "%{%v:lua.require'duet.review.session'.statusline()%} %=%l:%c"
 <
 Renderers ~
+                                                      *duet-review-renderers*
+The diff is drawn by a renderer, chosen by |duet-config-review-renderer|:
+- native (the default): Neovim's diff mode, two windows side by side.
+- codediff: codediff.nvim (https://github.com/esmuellert/codediff.nvim,
+  v4.0.8 or later, an optional plugin you install yourself), VSCode's diff:
+  line and character highlights, filler lines where the other side has
+  lines, the windows scrolled together ('scrollbind'). Its diff options
+  and highlights are codediff's (`require("codediff").setup({ diff = … })`:
+  `max_computation_time_ms`, `ignore_trim_whitespace`, `compute_moves`;
+  the `CodeDiff*` groups). The new side is always a read-only copy, never
+  the file's own buffer. duet never lets codediff download its diff library
+  (that would freeze the editor): while it is missing or out of date, run
+  `:CodeDiff install` (a review fails to open with `"codediff"`, and is
+  native with `"auto"`), then `:checkhealth duet` or restart Neovim: once
+  found missing, the library is not checked again until then. A library
+  that fails to load is tried again when the next review opens. An added
+  or a deleted file is highlighted as a whole, as codediff does it (with
+  its `diff.highlight_added_deleted_files`), with no filler lines on the
+  empty side. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
+  codediff.nvim is fine: duet requires one of its modules, so the plugin
+  manager loads it. Its inline layout, explorer and folding are not used.
+Annotations do not depend on which one is in use: the sides and lines are
+the same, so an annotation made with one shows at the same place with the
+other.
+
                                                               *duet.Renderer*
-The diff is drawn by a renderer, the native one by default. Annotations do
-not depend on which one is in use. A renderer has:
+A renderer has:
   `open(file, old_lines, new_lines, ctx)`  show a file; `ctx` has
                      `old_label`, `new_label` and, for the file's own
                      buffer, `real_path`. Returns true or `nil, err`.
-  `cursor_location()`  `{ side, line }` of the cursor: in the new window
-                     `"+"` on an added or changed line, else `" "`; in the
-                     old window `"-"` on a removed or changed line, else
-                     `" "` with the line in new-file numbering. `nil`
-                     outside the diff windows, and in the window of a side
-                     with no lines (the old side of an added file, the new
-                     side of a deleted one).
+  `location_at(win, row)`  `{ side, line }` of row {row} of window {win},
+                     without moving the cursor: in the new window `"+"` on
+                     an added or changed line, else `" "`; in the old
+                     window `"-"` on a removed or changed line, else `" "`
+                     with the line in new-file numbering. `nil` for a
+                     window not its own, and in the window of a side with
+                     no lines (the old side of an added file, the new side
+                     of a deleted one). Optional: without it, the view
+                     moves the cursor to the row for `cursor_location()`
+                     and back.
+  `cursor_location()`  `location_at()` of the current window's cursor.
+  `hunk_end(side, line)`  optional: the last line of the change {line} of
+                     {side} is in, in that side's numbering (an annotation
+                     with the word "hunk"). Without it, the view walks the
+                     rows with `location_at()`.
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
-  `windows()`          `{ old, new }`, the diff windows (the document
-                     renderer of |duet-review-document| has only `new`).
+  `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`
+                     (the document renderer of |duet-review-document| has
+                     only `new`).
   `close()`            leave the windows without the review's buffers.
+  `capabilities`       optional: `{ real_buffer = false }` for a renderer
+                     that cannot show the file's own buffer: the view then
+                     gives no `real_path` and reads the new side with
+                     `new_lines()`.
+Its factory is given `{ win, on_buffer, on_release }` and may lay out the
+windows it needs from `win`, e.g. split it. The factory and `open()` may
+throw: the view calls them under `pcall`, and an error fails the review's
+open or the file's.
 
 Sources ~
                                                      *duet.review.SourceLike*
@@ -2967,7 +3028,8 @@ require("duet.review.ui").open({source}, {opts})
     diff source (`require("duet.review.source").resolve()`), in a new tab.
     {opts}:
     `renderer`, a function that makes the renderer from
-    `{ win, on_buffer, on_release }`; `spec`, the spec {source} came from,
+    `{ win, on_buffer, on_release }` (default: the one
+    |duet-config-review-renderer| names); `spec`, the spec {source} came from,
     which `R` resolves again; `keys`, more Normal-mode keys
     `{ lhs, desc, run(view) }` mapped over the view's own ones (`?` lists
     them); `on_teardown(view)`, called once when the review ends. Returns

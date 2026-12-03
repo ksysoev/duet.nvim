@@ -140,6 +140,39 @@ function M.locate(hunks, window, line, count)
   return { side = " ", line = line + offset }
 end
 
+---The last line of the change `line` of `side` is in: for `"+"` the run of added or changed
+---lines in new-file numbering, for `"-"` the run of removed or changed lines in old-file
+---numbering, across hunks that touch. Nil when `line` is not in a change of `side` (a context
+---line `" "` is in none).
+---@param hunks duet.review.Hunk[]
+---@param side duet.Side
+---@param line integer
+---@return integer|nil
+function M.hunk_end(hunks, side, line)
+  if side == " " then
+    return nil
+  end
+  -- The range of a hunk on the side: old for "-", new for "+".
+  local s, c = 3, 4
+  if side == "-" then
+    s, c = 1, 2
+  end
+  local last
+  for _, hunk in ipairs(hunks) do
+    local start, count = hunk[s], hunk[c]
+    if count > 0 then
+      local holds = not last and line >= start and line < start + count
+      local touches = last ~= nil and start == last + 1
+      if holds or touches then
+        last = start + count - 1
+      elseif last then
+        break
+      end
+    end
+  end
+  return last
+end
+
 ---The window and line where a place of the review is shown: `"-"` in the old window, `"+"`
 ---and `" "` in the new one, at the same line.
 ---@param side duet.Side

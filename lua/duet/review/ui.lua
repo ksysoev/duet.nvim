@@ -12,13 +12,24 @@
 local M = {}
 
 ---A renderer shows one file of the review at a time, its old and new versions, and says
----where the cursor is in it. Annotations do not depend on which renderer is in use.
+---where a line of its windows is in it. Annotations do not depend on which renderer is in
+---use: duet.review.render.native (diff mode), duet.review.render.codediff and, for a
+---document, duet.review.render.document. Its factory may lay out its own windows from the
+---window it is given (duet.review.NativeOpts).
 ---@class duet.Renderer
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
----@field cursor_location fun(self): { side: duet.Side, line: integer }|nil nil outside the diff windows or on a side with no lines
+---@field location_at? fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines; without it the view moves the cursor there for cursor_location() and back
+---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil location_at() of the current window's cursor
+---@field hunk_end? fun(self, side: duet.Side, line: integer): integer|nil the last line of the change `line` of `side` is in (the "hunk" keyword); without it the view walks location_at() rows
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
 ---@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document)
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
+---@field capabilities? duet.RendererCapabilities
+
+---What a renderer can do.
+---@class duet.RendererCapabilities
+---@field real_buffer? boolean it can show the file's own buffer on the new side (`ctx.real_path`);
+---false: the view reads the new side with `source:new_lines()` (default true)
 
 ---What a review is of: the files and their two versions the view shows, read through methods
 ---only, so the view and the review session do not depend on where they come from (git:
@@ -38,11 +49,14 @@ local M = {}
 ---@field real_path fun(self, file: duet.review.File): string|nil the file's own path, to show
 ---its own buffer (editable) on the new side; nil: the new side is a scratch buffer of new_lines()
 
----Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts).
+---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts). It may
+---throw (the codediff renderer's, when codediff cannot load), and so may the renderer's open():
+---the view calls both under pcall, a failure fails the open.
 ---@alias duet.RendererFactory fun(opts: duet.review.NativeOpts): duet.Renderer
 
 ---@class duet.review.ViewOpts
----@field renderer? duet.RendererFactory default: the native renderer
+---@field renderer? duet.RendererFactory default: the one `review.renderer` names
+---(duet.review.render.resolve())
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field description? string shown in the panel under the label, one row per line
 ---@field panel? boolean false: no file panel; the label and the description are shown in a
@@ -630,18 +644,31 @@ end
 ---@private
 ---@return duet.review.AnnotateTarget
 function View:annotate_target()
+  ---Where row `row` of `win` is: the renderer's location_at(), else (a renderer without it)
+  ---its cursor_location() with the cursor moved there and back.
+  ---@param win integer
+  ---@param row integer
+  ---@return { side: duet.Side, line: integer }|nil
+  local function location_at(win, row)
+    local renderer = self.renderer
+    if renderer.location_at then
+      return renderer:location_at(win, row)
+    end
+    return vim.api.nvim_win_call(win, function()
+      local saved = vim.fn.winsaveview()
+      local ok, loc = pcall(function()
+        vim.api.nvim_win_set_cursor(win, { row, 0 })
+        return renderer:cursor_location()
+      end)
+      vim.fn.winrestview(saved)
+      return ok and loc or nil
+    end)
+  end
   local function location(row)
     if not row then
       return self.renderer:cursor_location()
     end
-    local win = vim.api.nvim_get_current_win()
-    local saved = vim.fn.winsaveview()
-    local ok, loc = pcall(function()
-      vim.api.nvim_win_set_cursor(win, { row, 0 })
-      return self.renderer:cursor_location()
-    end)
-    vim.fn.winrestview(saved)
-    return ok and loc or nil
+    return location_at(vim.api.nvim_get_current_win(), row)
   end
   local function go(side, line, done)
     local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
@@ -680,21 +707,22 @@ function View:annotate_target()
       end)
     end,
     hunk_end = function(side, line)
+      if self.renderer.hunk_end then
+        return self.renderer:hunk_end(side, line)
+      end
       local win = self.renderer:windows()[side == "-" and "old" or "new"]
       if not win or not vim.api.nvim_win_is_valid(win) then
         return nil
       end
-      return vim.api.nvim_win_call(win, function()
-        local last
-        for row = line, vim.api.nvim_buf_line_count(0) do
-          local loc = location(row)
-          if not loc or loc.side ~= side then
-            break
-          end
-          last = loc.line
+      local last
+      for row = line, vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)) do
+        local loc = location_at(win, row)
+        if not loc or loc.side ~= side then
+          break
         end
-        return last
-      end)
+        last = loc.line
+      end
+      return last
     end,
     changed = function()
       self:render()
@@ -766,7 +794,10 @@ function View:open_file(index, done)
   -- The reads and the labels come from the same source, even if `R` replaces it meanwhile.
   local source = self.source
   self:render(true)
-  local real = source:real_path(file)
+  -- The file's own buffer, unless the renderer cannot show it: then a copy, as for a source
+  -- without one.
+  local caps = self.renderer.capabilities
+  local real = (not caps or caps.real_buffer ~= false) and source:real_path(file) or nil
   local old, new
   local left, failed = real and 1 or 2, false
   local function got(which)
@@ -1348,6 +1379,14 @@ function M.open(source, opts)
   if conflict_err then
     return nil, conflict_err
   end
+  local factory = opts.renderer
+  if not factory then
+    local resolve_err
+    factory, resolve_err = require("duet.review.render").resolve()
+    if not factory then
+      return nil, resolve_err
+    end
+  end
   ensure_autocmds()
   define_highlights()
   local prev_tab = vim.api.nvim_get_current_tabpage()
@@ -1394,7 +1433,6 @@ function M.open(source, opts)
         end,
       })
     end
-    local factory = opts.renderer or require("duet.review.render.native").new
     self.renderer = factory({
       win = win,
       on_buffer = function(buf, real)

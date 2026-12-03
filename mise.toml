@@ -19,6 +19,20 @@ lua-language-server = "3.19.2"
 description = "Clone test dependencies (mini.nvim) into .tests/"
 run = "${DUET_NVIM_BIN:-nvim} --headless --noplugin -u tests/minimal_init.lua -c 'qa!'"
 
+[tasks."deps:codediff"]
+description = "Clone codediff.nvim v4.0.8 into .tests/ and install its library (the codediff renderer's tests)"
+# Then: DUET_TEST_CODEDIFF=$PWD/.tests/codediff.nvim VSCODE_DIFF_NO_AUTO_INSTALL=1 mise run test
+# (tests/minimal_init.lua). DUET_CODEDIFF_DIR clones elsewhere (CI: $RUNNER_TEMP).
+run = """
+dir=${DUET_CODEDIFF_DIR:-.tests/codediff.nvim}
+if [ ! -d "$dir" ]; then
+  git -c advice.detachedHead=false clone --quiet --depth 1 --branch v4.0.8 https://github.com/esmuellert/codediff.nvim "$dir" || exit 1
+fi
+${DUET_NVIM_BIN:-nvim} --headless --clean --cmd "set rtp^=$dir" \
+  -c 'lua local ok, err = require("codediff.core.installer.libvscode_diff").install({ silent = true }) if not ok then io.stderr:write("codediff: ", tostring(err), "\\n") vim.cmd("cquit 1") end' \
+  -c 'qa!'
+"""
+
 [tasks.test]
 description = "Run the unit and integration tests (tests/**/test_*.lua but tests/e2e/) headless"
 depends = ["deps"]
