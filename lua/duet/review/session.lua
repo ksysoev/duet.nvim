@@ -34,6 +34,8 @@ local M = {}
 ---@field guard_ms? integer for this long after opening, every key typed in the review's tab
 ---(`q`, `Q`, `O`, the view's own and any other) is ignored, with one notice, e.g. keys typed for
 ---the window the review took the focus from (0 or nil: none; duet.review.ViewOpts.guard_ms)
+---@field agent? fun(): string|nil the name of the agent the annotations go to, for the review
+---history (|duet-review-history|; nil: "none")
 
 ---@class duet.review.ReviewSession
 ---@field view duet.review.View
@@ -43,6 +45,7 @@ local M = {}
 ---@field package on_close? fun()
 ---@field package end_fns fun()[]
 ---@field package ended? boolean `q` or `Q` closes the view: on_close is not called
+---@field private agent_of? fun(): string|nil
 ---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession
@@ -81,6 +84,7 @@ function ReviewSession.new(opts)
     on_submit = opts.on_submit,
     on_discard = opts.on_discard,
     on_close = opts.on_close,
+    agent_of = opts.agent,
     end_fns = {},
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
@@ -182,6 +186,53 @@ local function clear(view)
   end
 end
 
+---Save the annotations handed over in the review history (duet.history), unless there are none
+---or `history.enabled` is false. A failure is logged and shown, never raised.
+---@private
+---@param outcome duet.history.Outcome
+---@param text string their revdiff text
+---@param scope? string what was reviewed (default the view's title())
+function ReviewSession:record(outcome, text, scope)
+  if text == "" or not require("duet.config").get().history.enabled then
+    return
+  end
+  local ok, path, err = pcall(function()
+    local agent
+    if self.agent_of then
+      agent = self.agent_of()
+    end
+    return require("duet.history").record({
+      root = self.view:root(),
+      scope = scope or self.view:title(),
+      agent = agent,
+      outcome = outcome,
+      text = text,
+    })
+  end)
+  if not ok or not path then
+    local line = ok and (err or "history: cannot save the review")
+      or util.error_line("history: cannot save the review", path)
+    require("duet.log").warn("%s", line)
+    util.notify(line, vim.log.levels.WARN)
+  end
+end
+
+---Start the review without the annotations saved in its store: they are cleared (every view of
+---them is drawn again) and, once that worked, saved in the history as `discard`, with the
+---review's label as the scope once the source has described itself.
+---@package
+function ReviewSession:start_fresh()
+  local text = require("duet.review.format").format(self.view:annotations() or {})
+  local cleared, clear_err = self.view:clear_annotations()
+  if not cleared then
+    util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
+    return
+  end
+  self.view:describe(function(label)
+    self:record("discard", text, label)
+  end)
+end
+
 ---Hand the annotations to `on_submit`; once it takes them, the store is cleared. With
 ---`final`, the view closes first, so what `on_submit` shows (e.g. the agent's terminal, when
 ---it starts) is in the tab the user goes back to.
@@ -205,6 +256,7 @@ function ReviewSession:hand_over(final)
   if not called then
     ok, err = nil, "review: submitting failed: " .. tostring(ok)
   end
+  self:record(ok and (final and "submit" or "flush") or "failed", text)
   if not ok then
     local kept = final and #annotations > 0 and ("; the annotations are kept: " .. self:reopen_hint()) or ""
     util.notify((err or "review: submitting failed") .. kept, vim.log.levels.ERROR)
@@ -255,12 +307,15 @@ function ReviewSession:discard()
     if self.closed then
       return
     end
+    -- Before the view closes, synced with the edits of the file's own buffer.
+    local annotations = self.view:annotations() or {}
     -- Closed first: a review that cannot close (close() says why) keeps its annotations.
     self.ended = true
     if not self.view:close() then
       self.ended = false
       return
     end
+    self:record("discard", require("duet.review.format").format(annotations))
     clear(self.view)
     if self.on_discard then
       self.on_discard()
@@ -344,6 +399,15 @@ local function in_order(step)
   end
 end
 
+---The prompt annotations are sent as: the `review.header` option, a blank line and `text`
+---(their revdiff format); `text` alone when the header is empty.
+---@param text string
+---@return string
+function M.review_prompt(text)
+  local header = require("duet.config").get().review.header
+  return (header and header ~= "") and (header .. "\n\n" .. text) or text
+end
+
 ---Send the annotations to the agent as a prompt: the `review.header` option, a blank line
 ---and their revdiff format. Without annotations nothing is sent. For `O` (not final), the
 ---agent starts hidden when it does not run, so the review's tab is not split. When the send
@@ -370,8 +434,7 @@ local function send_annotations(text, annotations, info, agent_of)
       return nil, agent_err or "review: no agent to send the annotations to"
     end
   end
-  local header = require("duet.config").get().review.header
-  local prompt = (header and header ~= "") and (header .. "\n\n" .. text) or text
+  local prompt = M.review_prompt(text)
   local session = info.session
   local view = session.view
   local n = #annotations
@@ -487,6 +550,70 @@ function M.send_review_to(agent_of)
   end
 end
 
+---The name of the agent `:Duet review` and `:Duet annotate` send to: the current tab's, else
+---the default one (duet.send starts it).
+---@return string
+local function target_agent()
+  local session = require("duet.terminal").target()
+  return session and session.agent.name or require("duet.config").get().agent
+end
+
+---Open a review session the user asked for (|:Duet-review|, |:Duet-annotate|). When its
+---annotation store holds saved annotations and no view of it is open, ask first: resume them,
+---or start fresh (once the review has opened, they are cleared and then saved in the history
+---as `discard`, unless a view of it opened while the question was up: a review that cannot open
+---keeps them); cancelled, nothing opens. Errors after the question are shown.
+---@param opts duet.review.SessionOpts
+---@return boolean|nil ok
+---@return string|nil err the session could not open (only when nothing was asked)
+local function open_resumable(opts)
+  local source = opts.source
+  if not source and opts.document then
+    local document = require("duet.review.document")
+    -- A document that does not pass is new()'s to report.
+    if not document.check(opts.document) then
+      source = document.source(opts.document)
+    end
+  end
+  local ui = require("duet.review.ui")
+  local store = source and ui.open_store(source)
+  local count = store and store:count() or 0
+  if not store or count == 0 or ui.store_in_view(store) then
+    local _, err = ReviewSession.new(opts)
+    if err then
+      return nil, err
+    end
+    return true
+  end
+  local resume = ("Resume %d annotation%s"):format(count, count == 1 and "" or "s")
+  vim.ui.select({ "resume", "fresh" }, {
+    prompt = ("This review has %d saved annotation%s:"):format(count, count == 1 and "" or "s"),
+    format_item = function(item)
+      return item == "resume" and resume or "Start fresh"
+    end,
+  }, function(choice)
+    if not choice then
+      return
+    end
+    -- Checked before the session opens (its own view holds the store then).
+    local fresh = choice == "fresh"
+    if fresh and ui.store_in_view(store) then
+      -- A review of the same store opened while the question was up: its annotations stay.
+      util.notify("review: the annotations are open in another review and were kept", vim.log.levels.WARN)
+      fresh = false
+    end
+    local session, err = ReviewSession.new(opts)
+    if not session then
+      -- Nothing opened: the annotations stay, to resume or start fresh next time.
+      return util.notify(err or "review: cannot open the review", vim.log.levels.ERROR)
+    end
+    if fresh then
+      session:start_fresh()
+    end
+  end)
+  return true
+end
+
 ---Resolve `spec` and open its review session, which sends the annotations to the agent.
 ---@param spec duet.review.Spec
 local function start(spec)
@@ -494,10 +621,11 @@ local function start(spec)
     if not source then
       return util.notify(err or "review: cannot resolve the review", vim.log.levels.ERROR)
     end
-    local _, open_err = ReviewSession.new({
+    local _, open_err = open_resumable({
       source = source,
       spec = spec,
       on_submit = M.send_review,
+      agent = target_agent,
       reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
     })
     if open_err then
@@ -597,11 +725,7 @@ function M.cmd_annotate(args, opts)
     -- The annotations are kept for the same text: the buffer's, not the file on disk.
     reopen = "open it again with :Duet annotate in that buffer"
   end
-  local _, err = ReviewSession.new({ document = doc, on_submit = M.send_review, reopen = reopen })
-  if err then
-    return nil, err
-  end
-  return true
+  return open_resumable({ document = doc, on_submit = M.send_review, agent = target_agent, reopen = reopen })
 end
 
 return M

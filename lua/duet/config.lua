@@ -18,6 +18,7 @@ local M = {}
 ---@field show table documents the agent shows
 ---@field review table review options
 ---@field plan table plan review options
+---@field history table review history options
 
 ---@type duet.Config
 M.defaults = {
@@ -71,6 +72,11 @@ M.defaults = {
     approve = "prompt",
     -- In seconds: how long the agent waits for the plan review (its hook timeout).
     timeout = 3600,
+  },
+  history = {
+    enabled = true,
+    -- In days: older history files are removed (0: never).
+    keep_days = 30,
   },
 }
 
@@ -260,6 +266,9 @@ M.schema = {
     end,
     desc = "positive integer (seconds)",
   },
+  history = { type = "table" },
+  ["history.enabled"] = { type = "boolean" },
+  ["history.keep_days"] = { type = validate_count, desc = "non-negative integer (days; 0: never prune)" },
 }
 
 ---@type duet.Config|nil

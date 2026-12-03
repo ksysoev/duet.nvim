@@ -75,11 +75,18 @@ local function wait_review()
   end
 end
 
----`:Duet review <args>` and show `path` in the new window.
+---`:Duet review <args>` and show `path` in the new window. With `resume`, the review's store
+---holds that many saved annotations: answer the question that comes first with Resume.
 ---@param args string
 ---@param path string
-local function open(args, path)
+---@param resume? integer
+local function open(args, path, resume)
   e.cmd(child, "Duet review " .. args)
+  if resume then
+    -- The default vim.ui.select asks with a numbered list.
+    e.wait_for_screen(child, ("Resume %d annotation"):format(resume))
+    e.type(child, "1<CR>")
+  end
   wait_review()
   e.search(child, path)
   e.type(child, "<CR>")
@@ -269,7 +276,7 @@ main[":Duet diff keeps q as close: nothing is sent and the annotations stay"] = 
   e.type(child, "q")
   wait_closed()
   eq(e.session(child), nil)
-  open("HEAD~1 HEAD", "mod.lua")
+  open("HEAD~1 HEAD", "mod.lua", 1)
   eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
 end
 
@@ -323,7 +330,7 @@ main["on main, a review of the last commit does not show the annotations left on
   eq(annotations(), {})
   e.cmd(child, "tabclose")
   -- Back on the commit annotated, its review shows them again.
-  open("HEAD~2 HEAD~1", "mod.lua")
+  open("HEAD~2 HEAD~1", "mod.lua", 1)
   eq(annotations(), { { "mod.lua", "+", 2, "left over" } })
 end
 
@@ -337,7 +344,7 @@ main["a review of main...HEAD keeps its annotations after another commit on the 
   eq(where(), nil)
   e.write_file(child, "mod.lua", { "a", "B", "C", "d", "e", "f", "g" })
   h.commit(child.project, "more")
-  open("main...HEAD", "work.lua")
+  open("main...HEAD", "work.lua", 1)
   eq(annotations(), { { "work.lua", "+", 2, "kept" } })
 end
 
@@ -420,7 +427,7 @@ asking["q puts the annotations back when the box never showed them"] = function(
   eq(notified("in its input box"), false)
   eq(e.prompts(child), {})
   -- Put back: the next review of the same diff shows them.
-  open("HEAD~1 HEAD", "mod.lua")
+  open("HEAD~1 HEAD", "mod.lua", 1)
   eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
 end
 

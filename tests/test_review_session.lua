@@ -407,6 +407,47 @@ T["new()"]["a long description is wrapped to the panel's width, again when it is
   check()
 end
 
+T["new()"]["title() is the scope on one line until the label has loaded, then the label"] = function()
+  local got = child.lua([[
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    _G.s = assert(_G.session.ReviewSession.new({ source = src, spec = spec, on_submit = function() return true end }))
+    -- Before the source has described itself: what history would save as the scope.
+    local before = _G.s.view:title()
+    _G.wait(function() return _G.s.view:status().label ~= "loading…" end)
+    return { before = before, after = _G.s.view:title() }
+  ]])
+  -- The scope names the resolved commits.
+  eq(got.before:match("^diff range %x+ %x+ %.%.$") ~= nil, true)
+  eq(got.after, "HEAD~1..HEAD (1 commit)")
+end
+
+T["new()"]["title() is the scope when the source could not describe itself, not the error"] = function()
+  local got = child.lua([[
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    -- The same source, but describe() fails.
+    local failing = setmetatable({
+      describe = function(_, cb)
+        vim.schedule(function()
+          cb(nil, "git: boom")
+        end)
+      end,
+    }, { __index = src })
+    _G.s = assert(_G.session.ReviewSession.new({ source = failing, spec = spec, on_submit = function() return true end }))
+    _G.wait(function() return _G.s.view:status().label ~= "loading…" end)
+    return { label = _G.s.view:status().label, title = _G.s.view:title(), scope = src:scope() }
+  ]])
+  eq(got.label, "error: git: boom")
+  eq(got.title, vim.trim((got.scope:gsub("%c+", " "))))
+end
+
 T["statusline()"] = MiniTest.new_set()
 
 T["statusline()"]["the label, the file of how many and the annotations; empty outside a review"] = function()
@@ -623,9 +664,105 @@ T[":Duet review"]["a send that throws does not hold up the sends after it"] = fu
   eq(child.lua("return #vim.tbl_filter(function(n) return n.msg:find('boom', 1, true) ~= nil end, _G.notes)") > 0, true)
   -- The queue is free: the next O goes once its agent is ready.
   child.lua("_G.s = nil")
+  -- The review's store holds the annotation put back: it asks first, and resumes it.
+  child.lua([[vim.ui.select = function(items, opts, cb)
+    _G.asked = opts.format_item(items[1])
+    cb(items[1])
+  end]])
   review_with([[require("duet").send]])
+  eq(child.lua_get("_G.asked"), "Resume 1 annotation")
   child.lua("_G.s:flush(); _G.ready()")
   eq(#child.lua_get("_G.sent"), 2)
+end
+
+T[":Duet review"]["Start fresh keeps the annotations a review opened while the question was up shows"] = function()
+  review_with([[function() return true end]])
+  -- Closed with its tab: the annotation stays in the store.
+  child.lua("vim.cmd.tabclose()")
+  child.lua([[vim.ui.select = function(items, opts, cb)
+    _G.asked = opts.format_item(items[1])
+    _G.answer_with = cb
+  end]])
+  child.lua([[vim.cmd("Duet review HEAD~1 HEAD")]])
+  child.lua("_G.wait(function() return _G.asked ~= nil end)")
+  eq(child.lua_get("_G.asked"), "Resume 1 annotation")
+  -- While the question is up, a view of the same store opens.
+  child.lua([[
+    vim.cmd("Duet diff HEAD~1 HEAD")
+    assert(_G.wait(function() return require("duet.review.ui").store_in_view(_G.store) end))
+    _G.answer_with("fresh")
+  ]])
+  eq(child.lua_get("_G.store:count()"), 1)
+  eq(
+    child.lua(
+      "return #vim.tbl_filter(function(n) return n.msg:find('open in another review and were kept', 1, true) "
+        .. "~= nil end, _G.notes)"
+    ),
+    1
+  )
+end
+
+T[":Duet review"]["Start fresh saves the annotations as discard once the review opens; a failed open keeps them"] = function()
+  review_with([[function() return true end]])
+  child.lua("_G.root = _G.s.view:root()")
+  child.lua("vim.cmd.tabclose()")
+  child.lua([[
+    vim.ui.select = function(items, _, cb)
+      cb(items[2])
+    end
+    _G.history = function()
+      return vim.tbl_map(function(e)
+        return { e.outcome, e.scope, e.text }
+      end, require("duet.history").list(_G.root))
+    end
+    -- The review cannot open: nothing is cleared or saved.
+    local ui = require("duet.review.ui")
+    _G.real_open = ui.open
+    ui.open = function()
+      return nil, "review: boom"
+    end
+    vim.cmd("Duet review HEAD~1 HEAD")
+    assert(_G.wait(function()
+      return #vim.tbl_filter(function(n) return n.msg:find("review: boom", 1, true) ~= nil end, _G.notes) > 0
+    end))
+  ]])
+  eq(child.lua_get("_G.store:count()"), 1)
+  eq(child.lua_get("_G.history()"), {})
+  eq(child.lua_get("#vim.api.nvim_list_tabpages()"), 1)
+  -- It opens: the annotations are saved as discard, then cleared.
+  child.lua([[
+    require("duet.review.ui").open = _G.real_open
+    vim.cmd("Duet review HEAD~1 HEAD")
+    assert(_G.wait(function()
+      local s = _G.session.current()
+      return s ~= nil and s ~= _G.s and s.view.shown ~= nil
+    end))
+  ]])
+  eq(child.lua_get("_G.store:count()"), 0)
+  eq(child.lua_get("_G.session.current().view:annotations()"), {})
+  child.lua("_G.wait(function() return #_G.history() > 0 end)")
+  local entries = child.lua_get("_G.history()")
+  eq(#entries, 1)
+  eq(entries[1][1], "discard")
+  -- The review's label, as the entries of q and O have, not its scope before it loaded.
+  eq(entries[1][2], "HEAD~1..HEAD (1 commit)")
+  eq(entries[1][3], "## mod.lua:2 (+)\nrename\n")
+end
+
+T[":Duet review"]["Start fresh whose clear fails keeps the annotations and saves nothing"] = function()
+  child.lua([[
+    _G.open()
+    _G.s.view.clear_annotations = function()
+      return nil, "review: cannot clear: boom"
+    end
+    _G.s:start_fresh()
+  ]])
+  -- Let a describe() the session might wait for come back.
+  child.lua("_G.wait(function() return _G.s.view:status().label ~= 'loading…' end)")
+  h.settle(100)
+  eq(child.lua_get("_G.s.view.store:count()"), 1)
+  eq(child.lua_get("#require('duet.history').list(_G.s.view:root())"), 0)
+  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] review: cannot clear: boom")
 end
 
 T[":Duet review"]["the hint to open the review again names its repository when the cwd is elsewhere"] = function()
