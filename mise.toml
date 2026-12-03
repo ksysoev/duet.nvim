@@ -6,6 +6,7 @@
 #     DUET_TEST_TIMES=1 prints each file's time and case count, and
 #     DUET_TEST_TIMES=<file>.lua also writes them there (see tests/run.sh)
 #   mise run typecheck -- type check the LuaLS annotations (lua-language-server)
+#   mise run lint:workflows -- lint .github/ (actionlint, zizmor); part of lint
 #   mise run check   -- lint + test + test:e2e (pre-PR gate)
 #   mise run std     -- regenerate selene's Neovim std (nvim.yml) on a bump of the pinned Neovim
 #   mise run coverage -- both suites with line coverage (DUET_COVERAGE=1): writes
@@ -20,6 +21,10 @@
 stylua = "2.6.0"
 "aqua:Kampfkarren/selene" = "0.33.0"
 lua-language-server = "3.19.2"
+# The GitHub workflow linters (mise run lint): actionlint (syntax, expressions, needs) and
+# zizmor (security: template injection, unpinned actions, permissions).
+actionlint = "1.7.12"
+zizmor = "1.33.1"
 
 [tasks.deps]
 description = "Clone test dependencies (mini.nvim) into .tests/"
@@ -83,8 +88,16 @@ lua-language-server --check=. --checklevel=Hint --check_format=pretty --logpath=
 """
 
 [tasks.lint]
-description = "Check formatting (StyLua), lint (selene) and types (lua-language-server)"
-run = ["stylua --check .", "selene .", { task = "typecheck" }]
+description = "Check formatting (StyLua), lint (selene), types (lua-language-server) and the GitHub workflows"
+run = ["stylua --check .", "selene .", { task = "typecheck" }, { task = "lint:workflows" }]
+
+[tasks."lint:workflows"]
+description = "Lint .github/ with actionlint (syntax, expressions) and zizmor (security)"
+# actionlint runs shellcheck and pyflakes on `run:` scripts when it finds them on PATH, so its
+# result would depend on the machine: both are off (shellcheck is not part of lint). zizmor runs
+# its offline audits only, the same with or without a GitHub token, and fails on any finding;
+# an ignored one has its reason in zizmor.yml or inline (`# zizmor: ignore[<audit>]`).
+run = ["actionlint -shellcheck= -pyflakes=", "zizmor --offline --no-progress ."]
 
 [tasks.std]
 description = "Regenerate selene's Neovim std (nvim.yml) with the pinned Neovim (scripts/selene_std.lua)"
