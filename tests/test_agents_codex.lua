@@ -484,14 +484,23 @@ end
 
 T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
   local reports = health_reports({
-    -- The adapter's env reaches the check.
+    -- The adapter's env reaches both checks.
     'if [ "$1 $2" = "login status" ]; then echo "Logged in using $CODEX_FAKE_HOW"; exit 0; fi',
-    'echo "codex-cli 9.9.9"',
-  }, { CODEX_FAKE_HOW = "ChatGPT" })
+    'echo "codex-cli $CODEX_FAKE_VERSION"',
+  }, { CODEX_FAKE_HOW = "ChatGPT", CODEX_FAKE_VERSION = "9.9.9" })
   eq(reports, {
     "ok: codex version: codex-cli 9.9.9",
-    "ok: codex: Logged in using ChatGPT",
+    "ok: codex: signed in (ChatGPT)",
   })
+end
+
+T["health()"]["checks no sign-in when the version check fails"] = function()
+  local reports = health_reports({
+    'if [ "$1 $2" = "login status" ]; then echo "Not logged in" >&2; exit 1; fi',
+    "echo boom >&2; exit 3",
+  })
+  eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/codex %-%-version exited with 3: boom$") ~= nil, true)
 end
 
 T["health()"]["warns when codex is not signed in"] = function()
@@ -511,9 +520,19 @@ T["auth_report()"] = MiniTest.new_set()
 local UNKNOWN = "could not tell whether codex is signed in: "
 local auth_cases = {
   {
-    name = "signed in: the first line",
+    name = "signed in: the method",
     result = { code = 0, stdout = "Logged in using ChatGPT\n", stderr = "" },
-    want = { level = "ok", message = "codex: Logged in using ChatGPT" },
+    want = { level = "ok", message = "codex: signed in (ChatGPT)" },
+  },
+  {
+    name = "signed in with an API key: the key left out",
+    result = { code = 0, stdout = "Logged in using an API key - sk-proj-***ABCDE\n", stderr = "" },
+    want = { level = "ok", message = "codex: signed in (an API key)" },
+  },
+  {
+    name = "other text, exit 0: signed in, the text left out",
+    result = { code = 0, stdout = "Authenticated as someone@example.com\n", stderr = "" },
+    want = { level = "ok", message = "codex: signed in" },
   },
   {
     name = "not signed in, on stderr",

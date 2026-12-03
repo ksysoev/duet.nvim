@@ -67,8 +67,8 @@ lua/duet/
   config.lua               -- defaults, merge, validation
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, one line of a caught error, paths, git root, a private directory
-                           --   (mkdir_private, uv-based), poll (cancellable timer check), recent code windows per
+  util.lua  log.lua        -- notify, one line of a caught error, shorten (a reason in a message), paths, git
+                           --   root, a private directory (mkdir_private, uv-based), poll (cancellable timer check), recent code windows per
                            --   tab, restore_focus (back to a window and its mode after a tool moved the focus);
                            --   file logger
   buf.lua                  -- duet's own buffers: a unique name (`name (2)`, …), a scratch buffer, the lines of

@@ -244,7 +244,8 @@ local function first_line(text)
 end
 
 ---Say whether Codex is signed in, from what `codex login status` gave (codex-cli 0.173.0:
----"Logged in using ChatGPT" on stdout and exit 0, or "Not logged in" on stderr and exit 1). Pure.
+---"Logged in using ChatGPT" on stdout and exit 0, or "Not logged in" on stderr and exit 1). Shows
+---the method only: what follows it (an API key's ` - sk-…`) is left out. Pure.
 ---@param result vim.SystemCompleted|string what the command gave, or why it could not run
 ---@return duet.agents.AuthReport
 function M.auth_report(result)
@@ -263,7 +264,8 @@ function M.auth_report(result)
   end
   local stdout = first_line(result.stdout)
   if result.code == 0 and stdout then
-    return { level = "ok", message = "codex: " .. stdout }
+    local method = stdout:match("^Logged in using (.-)%s+%- ") or stdout:match("^Logged in using (.+)$")
+    return { level = "ok", message = "codex: signed in" .. (method and (" (" .. method .. ")") or "") }
   end
   local detail = first_line(result.stderr) or stdout
   if result.code ~= 0 then
@@ -274,29 +276,37 @@ end
 
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` report the
 ---agent's version, not the wrapper's) plus `--version`, with a short timeout. The user's
----`args` are left out: they don't affect the version. Then whether Codex is signed in: `cmd`
----plus `login status`, with the adapter's `env` (see M.auth_report). (duet.agents reports
----that plan review is off.)
+---`args` are left out: they don't affect the version. Then, once that worked, whether Codex
+---is signed in: `cmd` plus `login status` (see M.auth_report). Both run with the adapter's
+---`env`. (duet.agents reports that plan review is off.)
 function M:health()
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
-  local ok, result = pcall(function()
-    return vim.system(argv, { text = true }):wait(3000)
-  end)
+  ---@param extra string[]
+  ---@return boolean ok
+  ---@return vim.SystemCompleted|string result
+  local function run(extra)
+    local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
+    return pcall(function()
+      return vim.system(argv, { text = true, env = self.env }):wait(3000)
+    end)
+  end
+  local label = table.concat(vim.tbl_map(shell_quote, vim.list_extend(vim.deepcopy(self.cmd), { "--version" })), " ")
+  local ok, result = run({ "--version" })
+  local version_ok = false
   if not ok then
     vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
   elseif result.code ~= 0 then
     local detail = vim.trim(result.stderr or "")
     vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
   else
+    version_ok = true
     vim.health.ok("codex version: " .. vim.trim(result.stdout or ""))
   end
-  local auth_ok, auth = pcall(function()
-    local auth_argv = vim.list_extend(vim.deepcopy(self.cmd), { "login", "status" })
-    return vim.system(auth_argv, { text = true, env = self.env }):wait(3000)
-  end)
-  local report = M.auth_report(auth_ok and auth or tostring(auth))
-  vim.health[report.level](report.message, report.advice)
+  -- A CLI that fails to say its version would fail this as well: one warning is enough.
+  if version_ok then
+    local auth_ok, auth = run({ "login", "status" })
+    local report = M.auth_report(auth_ok and auth or tostring(auth))
+    vim.health[report.level](report.message, report.advice)
+  end
 end
 
 return M

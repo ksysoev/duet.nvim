@@ -225,10 +225,11 @@ function Delivery:ready()
       )
       if not warned[session] then
         warned[session] = true
-        require("duet.util").notify(
+        local util = require("duet.util")
+        util.notify(
           ("send: %s never read as ready%s: sending without waiting (send.on_ready_timeout)"):format(
             session.agent.name,
-            reason and (" (" .. reason .. ")") or ""
+            reason and (" (" .. util.shorten(reason, util.REASON_CHARS) .. ")") or ""
           ),
           vim.log.levels.WARN
         )

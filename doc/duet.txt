@@ -858,10 +858,12 @@ Run `:checkhealth duet` to check:
   its command can be found (on your PATH, or at the path you set) and
   which file it resolves to, its version (for Claude Code, from
   `claude --version`), whether it is signed in, and which duet features it
-  does not support. Claude Code's sign-in comes from `claude auth status`
-  (its sign-in method only, never the account), Codex's from
-  `codex login status`, each run with its `cmd` and |duet-config-agents-env|
-  and a timeout: a warning when it is not signed in (sign in with
+  does not support. Claude Code's sign-in comes from `claude auth status`,
+  Codex's from `codex login status`, each run with its `cmd`,
+  |duet-config-agents-env| and a timeout (Claude Code's checks also
+  without an outer Claude Code session's variables, as its agent runs),
+  once the version check worked. It shows the sign-in method only, never
+  the account or a key: a warning when it is not signed in (sign in with
   `claude auth login` or `codex login`), info when duet cannot tell (an
   older CLI without the command, or no answer in time). For
   Claude Code, while |duet-config-plan-enabled|, a warning for each other
@@ -1828,9 +1830,9 @@ Troubleshooting                                    *duet-send-troubleshooting*
 
 A send that times out says why the agent is not ready, when its adapter
 can tell: "not ready for input after N ms: <reason>", such as a dialog on
-screen or no input box. A sign-in screen keeps the agent from ever being
-ready: `:checkhealth duet` (|duet-health|) says whether Claude Code or Codex
-is signed in.
+screen or no input box (a long one cut; the log has it whole). A sign-in
+screen keeps the agent from ever being ready: `:checkhealth duet`
+(|duet-health|) says whether Claude Code or Codex is signed in.
 
 If every send fails with "not ready for input after N ms" while the agent
 shows its input prompt, the adapter can't read the agent's screen: an

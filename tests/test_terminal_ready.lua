@@ -365,7 +365,12 @@ end
 
 -- #319: the error says why the agent is not ready, when the adapter said; else as before.
 T["readiness"]["a timeout's error names the adapter's last reason"] = MiniTest.new_set({
-  parametrize = { { "dialog open", ": dialog open" }, { vim.NIL, "" } },
+  parametrize = {
+    { "dialog open", ": dialog open" },
+    { vim.NIL, "" },
+    -- A long one is cut in the error (cb gets it whole).
+    { ("é"):rep(150), ": " .. ("é"):rep(99) .. "…" },
+  },
 })
 
 T["readiness"]["a timeout's error names the adapter's last reason"]["%s"] = function(reason, want)

@@ -722,7 +722,7 @@ function Session:when_ready(timeout_ms, cb, opts)
       err = ("terminal: %s is not ready for input after %d ms%s (answer its prompt in the terminal, then try again)"):format(
         self.agent.name,
         timeout_ms,
-        reason and (": " .. reason) or ""
+        reason and (": " .. require("duet.util").shorten(reason, require("duet.util").REASON_CHARS)) or ""
       )
     end
     cb(err, timed_out, not err and last or nil, timed_out and reason or nil)

@@ -527,29 +527,43 @@ end
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` or
 ---`env FOO=1 claude` report the agent's version, not the wrapper's) plus `--version`,
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
----Then whether Claude Code is signed in: `cmd` plus `auth status`, with the adapter's `env`
----(see M.auth_report). With `plan.enabled`, also warns about other ExitPlanMode hooks in
----Claude Code's settings.
+---Then, once that worked, whether Claude Code is signed in: `cmd` plus `auth status` (see
+---M.auth_report). Both run in the environment a session's agent gets: the editor's without
+---M.SESSION_ENV (unless `env` sets them), with `env`. With `plan.enabled`, also warns about
+---other ExitPlanMode hooks in Claude Code's settings.
 function M:health()
-  local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = shell_join(argv)
-  local ok, result = pcall(function()
-    return vim.system(argv, { text = true }):wait(3000)
-  end)
+  local env = vim.fn.environ()
+  for _, name in ipairs(M.SESSION_ENV) do
+    env[name] = nil
+  end
+  env = vim.tbl_extend("force", env, self.env or {})
+  ---@param extra string[]
+  ---@return boolean ok
+  ---@return vim.SystemCompleted|string result
+  local function run(extra)
+    local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
+    return pcall(function()
+      return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000)
+    end)
+  end
+  local label = shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))
+  local ok, result = run({ "--version" })
+  local version_ok = false
   if not ok then
     vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
   elseif result.code ~= 0 then
     local detail = vim.trim(result.stderr or "")
     vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
   else
+    version_ok = true
     vim.health.ok("claude version: " .. vim.trim(result.stdout or ""))
   end
-  local auth_ok, auth = pcall(function()
-    local auth_argv = vim.list_extend(vim.deepcopy(self.cmd), { "auth", "status" })
-    return vim.system(auth_argv, { text = true, env = self.env }):wait(3000)
-  end)
-  local report = M.auth_report(auth_ok and auth or tostring(auth))
-  vim.health[report.level](report.message, report.advice)
+  -- A CLI that fails to say its version would fail this as well: one warning is enough.
+  if version_ok then
+    local auth_ok, auth = run({ "auth", "status" })
+    local report = M.auth_report(auth_ok and auth or tostring(auth))
+    vim.health[report.level](report.message, report.advice)
+  end
   if require("duet.config").get().plan.enabled then
     if passes_settings(self) then
       -- Plan review is off: no other hook to compare with.
