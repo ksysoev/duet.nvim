@@ -162,7 +162,10 @@ end
 T["agents"]["warns when --version fails"] = function()
   local bin = fake_bin("boom", 3)
   setup_child({ agents = { claude = { cmd = { bin } } } })
-  eq(has(checkhealth(), ("WARNING %s --version exited with 3"):format(bin)), true)
+  local report = checkhealth()
+  eq(has(report, ("WARNING %s --version exited with 3"):format(bin)), true)
+  -- The sign-in is not checked then: one warning is enough.
+  eq(has(report, "signed in"), false)
 end
 
 T["agents"]["runs the whole cmd for the version, without args"] = function()
@@ -175,6 +178,87 @@ T["agents"]["runs the whole cmd for the version, without args"] = function()
   })
   setup_child({ agents = { claude = { cmd = { bin, "wrapped" }, args = { "--model", "opus" } } } })
   eq(has(checkhealth(), "OK claude version: 9.9.9 (Claude Code)"), true)
+end
+
+-- #319: `claude auth status` (JSON), run as the agent runs: the whole cmd, with its env.
+T["agents"]["says whether claude is signed in, never the account"] = function()
+  local bin = script({
+    'if [ "$1" = wrapped ] && [ "$2 $3" = "auth status" ] && [ "$#" -eq 3 ]; then',
+    [[  printf '{"loggedIn":%s,"authMethod":"claude.ai","email":"someone@example.com"}\n' "$FAKE_LOGGED_IN"]],
+    '  [ "$FAKE_LOGGED_IN" = true ]; exit $?',
+    "fi",
+    "echo '9.9.9 (Claude Code)'",
+  })
+  local cases = {
+    { logged_in = "true", want = "OK claude: signed in (claude.ai)" },
+    { logged_in = "false", want = "WARNING claude: not signed in" },
+  }
+  for _, case in ipairs(cases) do
+    setup_child({
+      agents = { claude = { cmd = { bin, "wrapped" }, args = { "--x" }, env = { FAKE_LOGGED_IN = case.logged_in } } },
+    })
+    local report = checkhealth()
+    eq({ case.logged_in, has(report, case.want), has(report, "example.com") }, { case.logged_in, true, false })
+    if case.logged_in == "false" then
+      eq(has(report, "Run `claude auth login`"), true)
+    end
+  end
+end
+
+T["agents"]["says when it cannot tell whether claude is signed in"] = function()
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+  local report = checkhealth()
+  eq(has(report, "could not tell whether claude is signed in: `claude auth status` gave no JSON"), true)
+  -- Its stdout is not shown (it may name the account).
+  eq(has(report, "gave no JSON:"), false)
+end
+
+-- `claude auth status` came with 2.1.40: an older claude does not get it.
+T["agents"]["checks no sign-in with a Claude Code older than 2.1.40, or a version it cannot read"] = function()
+  local dir = h.tmp_dir()
+  local cases = {
+    {
+      version = "2.1.39 (Claude Code)",
+      want = "sign-in not checked: `claude auth status` needs Claude Code 2.1.40 or later",
+    },
+    { version = "Claude Code", want = "sign-in not checked: cannot read the version" },
+  }
+  for i, case in ipairs(cases) do
+    local args = ("%s/args-%d"):format(dir, i)
+    local bin = script({
+      ('echo "$*" >> %s'):format(args),
+      ("echo '%s'"):format(case.version),
+    })
+    setup_child({ agents = { claude = { cmd = { bin } } } })
+    local report = checkhealth()
+    eq({ case.version, has(report, case.want), has(report, "signed in:") }, { case.version, true, false })
+    eq(vim.fn.readfile(args), { "--version" })
+  end
+end
+
+-- Both checks run in the environment the agent gets: without an outer Claude Code session's
+-- variables, unless agents.claude.env sets them, and with agents.claude.env.
+T["agents"]["runs its checks without an outer session's variables, with agents.claude.env"] = function()
+  local dir = h.tmp_dir()
+  local bin = script({
+    ('env > %s/env-"$1"'):format(dir),
+    "if [ \"$1\" = auth ]; then echo '{\"loggedIn\":true}'; else echo '9.9.9 (Claude Code)'; fi",
+  })
+  child.lua("vim.env.CLAUDECODE = '1'; vim.env.CLAUDE_PID = '42'; vim.env.DUET_KEPT = 'yes'")
+  setup_child({ agents = { claude = { cmd = { bin }, env = { CLAUDE_PID = "7", DUET_ADDED = "here" } } } })
+  local report = checkhealth()
+  eq(has(report, "OK claude version: 9.9.9 (Claude Code)"), true)
+  eq(has(report, "OK claude: signed in"), true)
+  for _, name in ipairs({ "--version", "auth" }) do
+    local env = {}
+    for _, line in ipairs(vim.fn.readfile(dir .. "/env-" .. name)) do
+      local key, value = line:match("^([%w_]+)=(.*)$")
+      if key then
+        env[key] = value
+      end
+    end
+    eq({ name, env.CLAUDECODE, env.CLAUDE_PID, env.DUET_KEPT, env.DUET_ADDED }, { name, nil, "7", "yes", "here" })
+  end
 end
 
 ---Write `settings` as JSON to `path` in the child (its directory made).

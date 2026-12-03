@@ -61,7 +61,14 @@ local M = {}
 ---@class duet.ScreenState
 ---@field ready boolean the TUI accepts input: its input prompt is on screen, not a dialog
 ---@field input? string the input box as shown, nil if none (or the adapter can't read it)
----@field reason? string why it is not ready, for the log
+---@field reason? string why it is not ready, for the log and the error of a send that times out
+
+---Whether an agent's CLI is signed in, as a built-in adapter's health() reports it: the
+---vim.health function to call (`level`), its message and its advice.
+---@class duet.agents.AuthReport
+---@field level "ok"|"warn"|"info"
+---@field message string
+---@field advice? string[]
 
 ---Built-in adapters, loaded on first use.
 ---@type table<string, string>

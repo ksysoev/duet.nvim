@@ -334,6 +334,19 @@ T["error_message()"]["%s"] = function(_, err, want)
   eq(require("duet.util").error_message(err), want)
 end
 
+T["shorten()"] = MiniTest.new_set({
+  parametrize = {
+    { "short enough", "abc", 3, "abc" },
+    { "cut, with …", "abcdef", 4, "abc…" },
+    { "characters, not bytes", "äöüßé", 3, "äö…" },
+    { "empty", "", 1, "" },
+  },
+})
+
+T["shorten()"]["%s"] = function(_, text, max, want)
+  eq(require("duet.util").shorten(text, max), want)
+end
+
 T["error_line()"] = MiniTest.new_set({
   parametrize = {
     {

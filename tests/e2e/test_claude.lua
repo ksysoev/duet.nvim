@@ -204,7 +204,7 @@ local timeout, timeout_child = e.new_set({
 })
 T["while a question is never answered"] = timeout
 
-timeout["a send times out with an error"] = function()
+timeout["a send times out with an error that says why"] = function()
   local child = timeout_child
   e.cmd(child, "Duet")
   e.wait_for_event(child, "dialog")
@@ -217,6 +217,14 @@ timeout["a send times out with an error"] = function()
     end)]]),
     true
   )
+  -- The adapter's reason, before the hint (#319).
+  local shown = errors(child)
+  eq(#shown, 1)
+  local prefix = "[duet] terminal: claude is not ready for input after 500 ms: no input box on screen: "
+  local hint = " (answer its prompt in the terminal, then try again)"
+  eq(vim.startswith(shown[1].msg, prefix), true)
+  eq(vim.endswith(shown[1].msg, hint), true)
+  eq(#shown[1].msg > #prefix + #hint, true)
   eq(e.prompts(child), {})
   eq(e.record(child), "")
 end
@@ -530,15 +538,19 @@ local BLIND_TIMEOUT_MS = h.timeout(1000)
 ---Register the Claude adapter again, as |duet-send-troubleshooting| shows, with a
 ---`read_screen` that never finds the agent ready, whatever it shows.
 ---@param child table
-local function break_screen_reading(child)
-  child.lua([[
-    local claude = require("duet.agents.claude")
+---@param why? string the reason it gives, default "cannot read the screen"
+local function break_screen_reading(child, why)
+  child.lua(
+    [[
+    local claude, reason = require("duet.agents.claude"), ...
     require("duet.agents").register(vim.tbl_extend("force", claude, {
       read_screen = function()
-        return { ready = false, reason = "cannot read the screen" }
+        return { ready = false, reason = reason }
       end,
     }))
-  ]])
+  ]],
+    { why or "cannot read the screen" }
+  )
 end
 
 local blind, blind_child = e.new_set({
@@ -549,7 +561,9 @@ T["send.on_ready_timeout send"] = blind
 
 blind["delivers the sends to an agent whose screen never reads ready"] = function()
   local child = blind_child
-  break_screen_reading(child)
+  -- A long reason is cut in the warning (#319).
+  local long_reason = "cannot read the screen: " .. ("x"):rep(100)
+  break_screen_reading(child, long_reason)
   e.open_claude(child)
   local t0 = vim.uv.hrtime()
   e.cmd(child, "Duet send one")
@@ -560,7 +574,9 @@ blind["delivers the sends to an agent whose screen never reads ready"] = functio
   eq(e.record(child), sent("one") .. sent("two"))
   eq(e.notes(child), {
     {
-      msg = "[duet] send: claude never read as ready: sending without waiting (send.on_ready_timeout)",
+      msg = ("[duet] send: claude never read as ready (%s…): sending without waiting (send.on_ready_timeout)"):format(
+        long_reason:sub(1, 99)
+      ),
       level = vim.log.levels.WARN,
     },
   })
@@ -584,7 +600,7 @@ starts_blind["a send that starts the agent waits ready_timeout_ms, then is deliv
   eq(e.record(child), sent("hello"))
   eq(e.notes(child), {
     {
-      msg = "[duet] send: claude never read as ready: sending without waiting (send.on_ready_timeout)",
+      msg = "[duet] send: claude never read as ready (cannot read the screen): sending without waiting (send.on_ready_timeout)",
       level = vim.log.levels.WARN,
     },
   })

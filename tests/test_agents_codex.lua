@@ -454,13 +454,18 @@ end
 
 T["health()"] = MiniTest.new_set()
 
-T["health()"]["reports the version only (duet.agents reports plan review)"] = function()
+---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the
+---adapter's `env`; give its reports as "<kind>: <message>".
+---@param lines string[]
+---@param env? table<string, string>
+---@return string[]
+local function health_reports(lines, env)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   local script = dir .. "/codex"
-  vim.fn.writefile({ "#!/bin/sh", 'echo "codex-cli 9.9.9"' }, script)
+  vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
-  require("duet.config").setup({ agents = { codex = { cmd = { script } } } })
+  require("duet.config").setup({ agents = { codex = { cmd = { script }, env = env } } })
   local reports = {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info }
   for kind in pairs(saved) do
@@ -474,9 +479,146 @@ T["health()"]["reports the version only (duet.agents reports plan review)"] = fu
   end
   vim.fn.delete(dir, "rf")
   eq({ ok, err }, { true, nil })
+  return reports
+end
+
+T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
+  local reports = health_reports({
+    -- The adapter's env reaches both checks.
+    -- codex-cli 0.173.0 prints its status on stderr.
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using $CODEX_FAKE_HOW" >&2; exit 0; fi',
+    'echo "codex-cli $CODEX_FAKE_VERSION"',
+  }, { CODEX_FAKE_HOW = "ChatGPT", CODEX_FAKE_VERSION = "9.9.9" })
   eq(reports, {
     "ok: codex version: codex-cli 9.9.9",
+    "ok: codex: signed in (ChatGPT)",
   })
+end
+
+-- Both checks run in the environment the agent gets: without an outer Codex session's
+-- variables, unless agents.codex.env sets them.
+T["health()"]["runs its checks without an outer session's variables"] = function()
+  local saved = { CODEX_SANDBOX = vim.env.CODEX_SANDBOX, CODEX_THREAD_ID = vim.env.CODEX_THREAD_ID }
+  vim.env.CODEX_SANDBOX = "seatbelt"
+  vim.env.CODEX_THREAD_ID = "outer"
+  local ok, reports = pcall(health_reports, {
+    -- Each check prints what it saw: `-` for an unset variable.
+    'seen="${CODEX_SANDBOX:--}/${CODEX_THREAD_ID:--}"',
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using $seen"; exit 0; fi',
+    'echo "codex-cli $seen"',
+  }, { CODEX_THREAD_ID = "mine" })
+  for name, value in pairs(saved) do
+    vim.env[name] = value
+  end
+  eq(ok, true)
+  -- "-/mine" has a "/" and a "-": not a method duet shows.
+  eq(reports, { "ok: codex version: codex-cli -/mine", "ok: codex: signed in" })
+end
+
+T["health()"]["checks no sign-in when the version check fails"] = function()
+  local reports = health_reports({
+    'if [ "$1 $2" = "login status" ]; then echo "Not logged in" >&2; exit 1; fi',
+    "echo boom >&2; exit 3",
+  })
+  eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/codex %-%-version exited with 3: boom$") ~= nil, true)
+end
+
+T["health()"]["warns when codex is not signed in"] = function()
+  local reports = health_reports({
+    'if [ "$1 $2" = "login status" ]; then echo "Not logged in" >&2; exit 1; fi',
+    'echo "codex-cli 9.9.9"',
+  })
+  eq(reports, {
+    "ok: codex version: codex-cli 9.9.9",
+    "warn: codex: not signed in",
+  })
+end
+
+-- #319: whether Codex is signed in, from `codex login status` (codex-cli 0.173.0).
+T["auth_report()"] = MiniTest.new_set()
+
+local UNKNOWN = "could not tell whether codex is signed in: "
+local auth_cases = {
+  {
+    name = "signed in: the method",
+    result = { code = 0, stdout = "Logged in using ChatGPT\n", stderr = "" },
+    want = { level = "ok", message = "codex: signed in (ChatGPT)" },
+  },
+  {
+    name = "signed in, the status on stderr (codex-cli 0.173.0)",
+    result = { code = 0, stdout = "", stderr = "Logged in using ChatGPT\n" },
+    want = { level = "ok", message = "codex: signed in (ChatGPT)" },
+  },
+  {
+    name = "signed in with an API key on stderr: the key left out",
+    result = { code = 0, stdout = "", stderr = "Logged in using an API key - sk-proj-***ABCDE\n" },
+    want = { level = "ok", message = "codex: signed in (an API key)" },
+  },
+  {
+    name = "signed in with an API key: the key left out",
+    result = { code = 0, stdout = "Logged in using an API key - sk-proj-***ABCDE\n", stderr = "" },
+    want = { level = "ok", message = "codex: signed in (an API key)" },
+  },
+  {
+    name = "signed in, a method with other characters: left out",
+    result = { code = 0, stdout = "Logged in using someone@example.com\n", stderr = "" },
+    want = { level = "ok", message = "codex: signed in" },
+  },
+  {
+    name = "signed in, no method",
+    result = { code = 0, stdout = "Logged in\n", stderr = "" },
+    want = { level = "ok", message = "codex: signed in" },
+  },
+  {
+    name = "other text, exit 0: cannot tell, the text not shown",
+    result = { code = 0, stdout = "Authenticated as someone@example.com\n", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` did not say" },
+  },
+  {
+    name = "a failure with stdout only: stdout not shown",
+    result = { code = 1, stdout = "Account: someone@example.com\n", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` exited with 1" },
+  },
+  {
+    name = "not signed in, on stderr",
+    result = { code = 1, stdout = "", stderr = "Not logged in\n" },
+    want = { level = "warn", message = "codex: not signed in", advice = { "Run `codex login`" } },
+  },
+  {
+    name = "not signed in, on stdout",
+    result = { code = 0, stdout = "Not logged in\n", stderr = "" },
+    want = { level = "warn", message = "codex: not signed in", advice = { "Run `codex login`" } },
+  },
+  {
+    name = "an old CLI without the subcommand",
+    result = { code = 2, stdout = "", stderr = "error: unrecognized subcommand 'status'\n\nUsage: …\n" },
+    want = {
+      level = "info",
+      message = UNKNOWN .. "`codex login status` exited with 2: error: unrecognized subcommand 'status'",
+    },
+  },
+  {
+    name = "exit 0, no output",
+    result = { code = 0, stdout = "", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` did not say" },
+  },
+  {
+    name = "a timeout",
+    result = { code = 124, signal = 9, stdout = "", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` did not answer in time" },
+  },
+  {
+    name = "the command could not run",
+    result = "ENOENT: no such file or directory",
+    want = { level = "info", message = UNKNOWN .. "ENOENT: no such file or directory" },
+  },
+}
+
+for _, case in ipairs(auth_cases) do
+  T["auth_report()"][case.name] = function()
+    eq(require("duet.agents.codex").auth_report(case.result), case.want)
+  end
 end
 
 return T

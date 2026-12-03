@@ -413,12 +413,16 @@ bare_set["loads no duet module, in the project at the screen size"] = function()
   eq({ bare_child.o.columns, bare_child.o.lines }, { e.COLUMNS, e.LINES })
 end
 
-bare_set["claude_on_path puts a claude on PATH that answers --version"] = function()
+bare_set["claude_on_path puts a claude on PATH that answers --version and auth status"] = function()
   local path = e.claude_on_path(bare_child)
   eq(bare_child.fn.exepath("claude"), path)
   eq(
     bare_child.lua_get("vim.system({ 'claude', '--version' }, { text = true }):wait().stdout"),
     e.CLAUDE_VERSION .. "\n"
+  )
+  eq(
+    bare_child.lua_get("vim.system({ 'claude', 'auth', 'status' }, { text = true }):wait().stdout"),
+    e.CLAUDE_AUTH_STATUS .. "\n"
   )
   eq(bare_child.lua_get("vim.env.FAKE_AGENT_MODE"), "claude")
 end

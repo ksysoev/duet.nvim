@@ -61,6 +61,22 @@ function M.error_line(context, err)
   return ("%s: %s"):format(context, line)
 end
 
+---The most characters of an adapter's reason a message shows (see shorten()); the log
+---keeps it whole.
+M.REASON_CHARS = 100
+
+---`text` cut to at most `max` characters (not bytes), the last of them "…" when it was
+---longer, e.g. a reason in a notification. Pure.
+---@param text string
+---@param max integer at least 1
+---@return string
+function M.shorten(text, max)
+  if vim.fn.strchars(text) <= max then
+    return text
+  end
+  return vim.fn.strcharpart(text, 0, max - 1) .. "…"
+end
+
 ---Create the directory `dir` and its missing parents with mode 0700 (less the umask); one
 ---that exists is left as it is. Only vim.uv, so it works in fast events and in the bridge
 ---processes (duet.log uses it).

@@ -693,8 +693,8 @@ end
 ---it ready, so the caller need not read the screen again. Polls without blocking (`opts` as
 ---for Session:poll); `cb` gets an error after `timeout_ms` (with `timed_out` set), or if
 ---the job exits or is stopped first. On a timeout, `cb` also gets why the adapter last said
----the agent was not ready (`reason`, nil when it gave none), and the log gets it (at debug
----level) with the size of the screen it read.
+---the agent was not ready (`reason`, nil when it gave none), which the error names too, and
+---the log gets it (at debug level) with the size of the screen it read.
 ---@param timeout_ms integer
 ---@param cb fun(err?: string, timed_out?: boolean, state?: duet.ScreenState, reason?: string)
 ---@param opts? duet.PollOpts
@@ -719,9 +719,10 @@ function Session:when_ready(timeout_ms, cb, opts)
         screen.rows,
         screen.lines
       )
-      err = ("terminal: %s is not ready for input after %d ms (answer its prompt in the terminal, then try again)"):format(
+      err = ("terminal: %s is not ready for input after %d ms%s (answer its prompt in the terminal, then try again)"):format(
         self.agent.name,
-        timeout_ms
+        timeout_ms,
+        reason and (": " .. require("duet.util").shorten(reason, require("duet.util").REASON_CHARS)) or ""
       )
     end
     cb(err, timed_out, not err and last or nil, timed_out and reason or nil)

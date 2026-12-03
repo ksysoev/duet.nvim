@@ -857,7 +857,17 @@ Run `:checkhealth duet` to check:
 - for the default agent and every agent under |duet-config-agents|: that
   its command can be found (on your PATH, or at the path you set) and
   which file it resolves to, its version (for Claude Code, from
-  `claude --version`), and which duet features it does not support. For
+  `claude --version`), whether it is signed in, and which duet features it
+  does not support. Claude Code's sign-in comes from `claude auth status`
+  (Claude Code 2.1.40 and later; with an older version, or one duet
+  cannot read, it says the sign-in was not checked), Codex's from
+  `codex login status`, each run with its `cmd`, |duet-config-agents-env|
+  and a timeout, without an outer agent session's variables (as the agent
+  runs), once the version check worked. It shows the sign-in method only,
+  never the account, a key or other output of the command: a warning when
+  it is not signed in (sign in with `claude auth login` or `codex login`),
+  info when duet cannot tell (an older CLI without the command, an answer
+  it does not know, or no answer in time). For
   Claude Code, while |duet-config-plan-enabled|, a warning for each other
   PreToolUse hook whose matcher names `ExitPlanMode` (a list of names
   such as `Edit|ExitPlanMode`) or, as a regular expression, matches it,
@@ -1347,8 +1357,10 @@ Steps to a new adapter, as the built-in ones (`lua/duet/agents/claude.lua`,
 5. `format_ref` in the form the agent reads (an `@` mention, or a plain path
    where `@` opens a picker), `submit_text` only if Enter after some text
    does not submit it.
-6. `health`: the agent's version (its `cmd` and `--version`, with a timeout)
-   and checks of its own (Claude Code's: other plan hooks). Capabilities it
+6. `health`: the agent's version (its `cmd` and `--version`, with a timeout),
+   whether it is signed in (the CLI's own status command, with the agent's
+   `env` and a timeout; never the account) and checks of its own (Claude
+   Code's: other plan hooks). Capabilities it
    lacks need no report: `:checkhealth duet` lists them for every adapter.
 7. Tests: unit tests of `launch` (table-driven: flags, escaping, env, no
    I/O), `format_ref` and `read_screen` over every capture; then a mode of
@@ -1818,11 +1830,17 @@ agent, so its last output isn't lost; send again to restart it.
 
 Troubleshooting                                    *duet-send-troubleshooting*
 
+A send that times out says why the agent is not ready, when its adapter
+can tell: "not ready for input after N ms: <reason>", such as a dialog on
+screen or no input box (a long one cut; the log has it whole). A sign-in
+screen keeps the agent from ever being ready: `:checkhealth duet`
+(|duet-health|) says whether Claude Code or Codex is signed in.
+
 If every send fails with "not ready for input after N ms" while the agent
 shows its input prompt, the adapter can't read the agent's screen: an
-update of the agent may have changed how it draws it. The log
-(|duet-log|, at `"debug"` level) has the reason the adapter gave. Report
-it, with the agent's version. Until the adapter is fixed, either:
+update of the agent may have changed how it draws it. The error, and the
+log (|duet-log|, at `"debug"` level), have the reason the adapter gave.
+Report it, with the agent's version. Until the adapter is fixed, either:
 
 - Send without waiting for the agent to read as ready: >lua
     require("duet").setup({
