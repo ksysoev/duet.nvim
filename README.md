@@ -86,8 +86,9 @@ Open the agent:
 :Duet
 ```
 
-Claude Code opens in a split on the right (in a new folder it first asks whether you trust it). Talk to it there as
-usual. `<C-q>` leaves Terminal mode, and `:Duet` hides it and shows it again. Send it context from the editor:
+Claude Code opens in a split on the right (in a new folder it first asks whether you trust it: choose "Yes, I trust
+this folder", not the first option). Talk to it there as usual. `<C-q>` leaves Terminal mode, and `:Duet` hides it and
+shows it again. Send it context from the editor:
 
 ```vim
 :Duet send Explain {file}
