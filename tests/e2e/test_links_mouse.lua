@@ -280,7 +280,11 @@ end
 ---@param act fun()
 ---@return string
 local function builtin_errmsg(child, act)
-  child.o.mousetime = 1 -- the click after it, at the same place, is not a double click
+  -- The click after it, at the same place, is not a double click (#331). Neovim counts a
+  -- press as the next click of the last one when it comes less than 'mousetime' ms after
+  -- it: with 1, the few RPC calls between the two can take less, then duet replays
+  -- <C-2-LeftMouse>, which gives no E11. With 0 no press is ever counted so.
+  child.o.mousetime = 0
   -- Kept in the child: the mapping's callback can't come over RPC.
   child.lua([[_G.saved_click = vim.fn.maparg("<C-LeftMouse>", "n", false, true)]])
   eq(child.lua_get("_G.saved_click.desc"), "duet: open the file link clicked")
