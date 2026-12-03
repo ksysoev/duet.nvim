@@ -7,6 +7,7 @@
 #     DUET_TEST_TIMES=<file>.lua also writes them there (see tests/run.sh)
 #   mise run typecheck -- type check the LuaLS annotations (lua-language-server)
 #   mise run check   -- lint + test + test:e2e (pre-PR gate)
+#   mise run std     -- regenerate selene's Neovim std (nvim.yml) on a bump of the pinned Neovim
 #   mise run coverage -- both suites with line coverage (DUET_COVERAGE=1): writes
 #     .tests/coverage/lcov.info and summary.txt (tests/coverage.sh, tests/linecov.lua).
 #     DUET_COVERAGE=1 on `mise run test` (or test:e2e) collects the stats alone, once
@@ -17,7 +18,7 @@
 
 [tools]
 stylua = "2.6.0"
-"aqua:Kampfkarren/selene" = "0.32.0"
+"aqua:Kampfkarren/selene" = "0.33.0"
 lua-language-server = "3.19.2"
 
 [tasks.deps]
@@ -84,6 +85,12 @@ lua-language-server --check=. --checklevel=Hint --check_format=pretty --logpath=
 [tasks.lint]
 description = "Check formatting (StyLua), lint (selene) and types (lua-language-server)"
 run = ["stylua --check .", "selene .", { task = "typecheck" }]
+
+[tasks.std]
+description = "Regenerate selene's Neovim std (nvim.yml) with the pinned Neovim (scripts/selene_std.lua)"
+# The pin is the Neovim CI's lint job installs (.github/workflows/ci.yml) and PIN in the script:
+# the script refuses another version, so set DUET_NVIM_BIN to that nvim when yours differs.
+run = "${DUET_NVIM_BIN:-nvim} --clean -l scripts/selene_std.lua nvim.yml"
 
 [tasks.fmt]
 description = "Format all Lua with StyLua"

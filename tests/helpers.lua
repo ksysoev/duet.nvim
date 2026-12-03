@@ -46,8 +46,10 @@ end
 function H.capture_notify()
   local original = vim.notify
   local capture = { messages = {} }
+  -- selene: allow(incorrect_standard_library_use) -- the recorder replaces vim.notify
   vim.notify = recorder(capture.messages)
   function capture.restore()
+    -- selene: allow(incorrect_standard_library_use) -- the recorder replaces vim.notify
     vim.notify = original
   end
   return capture
@@ -57,6 +59,7 @@ end
 ---Replace vim.notify with a recorder into `_G.notes` (in a child; its bootstrap calls this).
 function H.record_notify()
   _G.notes = {}
+  -- selene: allow(incorrect_standard_library_use) -- the recorder replaces vim.notify
   vim.notify = recorder(_G.notes)
 end
 

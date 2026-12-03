@@ -212,6 +212,7 @@ bridge/                    -- the bridge processes, run with `nvim -l`
   hook.lua                 -- hook entry point, run with `nvim -l` and the hook's name: payload (stdin) → broker
                            --   hook → its stdout and exit code; fails open
 doc/duet.txt
+scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
                            --   times); terminal_helpers.lua, links_helpers.lua: per-area child set-up
   captures/                -- agent screens, one per file (load.lua, capture.lua)
@@ -631,6 +632,14 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   The line hook makes a run about 1.4 times slower than a normal one, so `test` and `check` leave it off.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
+  selene's std knows Neovim's names, so a misspelled `vim.api.*`, `vim.fn.*` or `vim.fs.*` fails lint (as do the
+  wrong number of arguments to a `vim.api` function, too many to a Lua one, and a deprecated API function):
+  `nvim.yml` is generated from the pinned Neovim (the one CI's lint job installs, v0.12.6) by
+  `scripts/selene_std.lua`; `vim.yml`, kept by hand, bases on it and adds the names it misses, such as one only
+  nightly or 0.11 has, each with a comment. Never edit `nvim.yml`: on a bump of the pinned Neovim, change `PIN` in
+  the script with the CI pin and run `mise run std` with that nvim (`$DUET_NVIM_BIN`; the script refuses another
+  version), then fix what `mise run lint` finds. A test that stubs a `vim` function (`vim.system = …`) says
+  `-- selene: allow(incorrect_standard_library_use)` on the line before.
 - **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) at
   Hint level, with `.luarc.json`, and fails on any finding; `mise run lint` runs it, so `check` and CI's lint job
   do too. `.luarc.json` turns on the opt-in groups `luadoc`, `strict`, `unused`, `await` and `conventions`

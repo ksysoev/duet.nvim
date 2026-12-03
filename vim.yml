@@ -1,6 +1,6 @@
+# selene std for duet.nvim: the generated Neovim std (nvim.yml, `mise run std`) and the names
+# it misses, kept by hand, each with why.
 ---
-base: lua51
+base: nvim
 name: vim
-globals:
-  vim:
-    any: true
+globals: {}
