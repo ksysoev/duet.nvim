@@ -41,6 +41,9 @@ end
 ---@field config? table options for require("duet").setup(), over `{ agent = "fake" }`
 ---@field claude? boolean run the real Claude adapter, `agent = "claude"`, with the fake agent in
 ---  its Claude-like mode (FAKE_AGENT_MODE=claude) as its `cmd`, instead of the generic fake
+---@field codex? boolean also set up the real Codex adapter, with the fake agent in its Codex-like
+---  mode (FAKE_AGENT_MODE=codex) as its `cmd`: `agent = "codex"`, or, with `claude` too, a
+---  second agent beside Claude whose files are its own (`E.record_path(child, "codex")`, …)
 ---@field bare? boolean start the child as a user's Neovim with the plugin on 'runtimepath' and no
 ---  more: no adapter registered, no setup() call and no duet module loaded (`config` and
 ---  `agent_env` are not used). `E.claude_on_path` gives such a child an agent to run.
@@ -62,30 +65,34 @@ end
 ---Path of the fake agent's record file: every byte the agent has read.
 ---@param child table
 ---@return string
-function E.record_path(child)
-  return child.home .. "/fake_agent.record"
+---@param name? string the agent's own files (see `codex` in duet.e2e.ChildOpts), default the main agent's
+function E.record_path(child, name)
+  return child.home .. "/fake_agent" .. (name and ("." .. name) or "") .. ".record"
 end
 
----Path of the fake agent's prompts file (Claude-like mode): a JSON string per prompt it took in.
+---Path of the fake agent's prompts file (Claude-like and Codex-like modes): a JSON string per prompt it took in.
 ---@param child table
 ---@return string
-function E.prompts_path(child)
-  return child.home .. "/fake_agent.prompts"
+---@param name? string the agent's own files (see `codex` in duet.e2e.ChildOpts), default the main agent's
+function E.prompts_path(child, name)
+  return child.home .. "/fake_agent" .. (name and ("." .. name) or "") .. ".prompts"
 end
 
 ---Path of the fake agent's info file: its arguments, environment, cwd, pid and terminal size
 ---(FAKE_AGENT_INFO, see its script).
 ---@param child table
 ---@return string
-function E.info_path(child)
-  return child.home .. "/fake_agent.info"
+---@param name? string the agent's own files (see `codex` in duet.e2e.ChildOpts), default the main agent's
+function E.info_path(child, name)
+  return child.home .. "/fake_agent" .. (name and ("." .. name) or "") .. ".info"
 end
 
 ---Path of the fake agent's events file: a line per event (see its script).
 ---@param child table
 ---@return string
-function E.events_path(child)
-  return child.home .. "/fake_agent.events"
+---@param name? string the agent's own files (see `codex` in duet.e2e.ChildOpts), default the main agent's
+function E.events_path(child, name)
+  return child.home .. "/fake_agent" .. (name and ("." .. name) or "") .. ".events"
 end
 
 -- Runs in the child: make jobstart() return only once the job's process has run exec.
@@ -202,16 +209,36 @@ function E.start(child)
     FAKE_AGENT_EVENTS = E.events_path(child),
     FAKE_AGENT_INFO = E.info_path(child),
   }, opts.agent_env or {})
-  if opts.claude then
-    agent_env.FAKE_AGENT_MODE = "claude"
-    agent_env.FAKE_AGENT_PROMPTS = E.prompts_path(child)
+  if opts.claude or opts.codex then
+    -- The real adapters, each running the fake agent in its mode. Beside Claude, Codex's
+    -- fake agent has files of its own.
+    local envs, agent = {}, opts.claude and "claude" or "codex"
+    if opts.claude then
+      envs.claude = vim.tbl_extend("force", agent_env, {
+        FAKE_AGENT_MODE = "claude",
+        FAKE_AGENT_PROMPTS = E.prompts_path(child),
+      })
+    end
+    if opts.codex then
+      local name = opts.claude and "codex" or nil
+      envs.codex = vim.tbl_extend("force", agent_env, {
+        FAKE_AGENT_MODE = "codex",
+        FAKE_AGENT_RECORD = E.record_path(child, name),
+        FAKE_AGENT_EVENTS = E.events_path(child, name),
+        FAKE_AGENT_INFO = E.info_path(child, name),
+        FAKE_AGENT_PROMPTS = E.prompts_path(child, name),
+      })
+    end
     child.lua(
       [[
-      local script, agent_env, config = ...
-      local claude = { cmd = { vim.v.progpath, "--clean", "-l", script }, env = agent_env }
-      require("duet").setup(vim.tbl_deep_extend("force", { agent = "claude", agents = { claude = claude } }, config))
+      local script, agent, envs, config = ...
+      local agents = {}
+      for name, env in pairs(envs) do
+        agents[name] = { cmd = { vim.v.progpath, "--clean", "-l", script }, env = env }
+      end
+      require("duet").setup(vim.tbl_deep_extend("force", { agent = agent, agents = agents }, config))
     ]],
-      { E.FAKE_AGENT, agent_env, opts.config or vim.empty_dict() }
+      { E.FAKE_AGENT, agent, envs, opts.config or vim.empty_dict() }
     )
     return
   end
@@ -513,9 +540,10 @@ end
 
 ---The prompts the fake agent (Claude-like mode) has taken in so far, oldest first.
 ---@param child table
+---@param name? string the agent whose prompts (see `E.prompts_path`)
 ---@return string[]
-function E.prompts(child)
-  local file = io.open(E.prompts_path(child), "rb")
+function E.prompts(child, name)
+  local file = io.open(E.prompts_path(child, name), "rb")
   if not file then
     return {}
   end
@@ -534,14 +562,16 @@ end
 ---@param child table
 ---@param n integer
 ---@param ms? integer default `E.TIMEOUT`, scaled
+---@param name? string the agent whose prompts (see `E.prompts_path`)
 ---@return string[] prompts
-function E.wait_for_prompts(child, n, ms)
+function E.wait_for_prompts(child, n, ms, name)
   if not poll(function()
-    return #E.prompts(child) >= n
+    return #E.prompts(child, name) >= n
   end, ms) then
-    error(("the agent took in %d prompts, not %d: %s"):format(#E.prompts(child), n, vim.inspect(E.prompts(child))), 2)
+    local prompts = E.prompts(child, name)
+    error(("the agent took in %d prompts, not %d: %s"):format(#prompts, n, vim.inspect(prompts)), 2)
   end
-  return E.prompts(child)
+  return E.prompts(child, name)
 end
 
 ---What the adapter reads in the current duet session's input box now (see
@@ -560,9 +590,10 @@ end
 
 ---The fake agent's events so far, oldest first (see its script).
 ---@param child table
+---@param name? string the agent whose events (see `E.events_path`)
 ---@return string[]
-function E.events(child)
-  local file = io.open(E.events_path(child), "rb")
+function E.events(child, name)
+  local file = io.open(E.events_path(child, name), "rb")
   if not file then
     return {}
   end
@@ -577,16 +608,18 @@ end
 ---@param event string
 ---@param count? integer
 ---@param ms? integer default `E.TIMEOUT`, scaled
-function E.wait_for_event(child, event, count, ms)
+---@param name? string the agent whose events (see `E.events_path`)
+function E.wait_for_event(child, event, count, ms, name)
   local function seen()
     return #vim.tbl_filter(function(e)
       return e == event
-    end, E.events(child))
+    end, E.events(child, name))
   end
   if not poll(function()
     return seen() >= (count or 1)
   end, ms) then
-    error(("the agent had %q %d times, not %d: %s"):format(event, seen(), count or 1, vim.inspect(E.events(child))), 2)
+    local events = vim.inspect(E.events(child, name))
+    error(("the agent had %q %d times, not %d: %s"):format(event, seen(), count or 1, events), 2)
   end
 end
 
@@ -600,9 +633,10 @@ end
 
 ---What the latest fake agent wrote in its info file (see `E.info_path`), or nil before one did.
 ---@param child table
+---@param name? string the agent whose info (see `E.info_path`)
 ---@return duet.e2e.AgentInfo|nil
-function E.agent_info(child)
-  local file = io.open(E.info_path(child), "rb")
+function E.agent_info(child, name)
+  local file = io.open(E.info_path(child, name), "rb")
   if not file then
     return nil
   end
@@ -629,14 +663,15 @@ end
 ---@param child table
 ---@param check? fun(info: duet.e2e.AgentInfo): boolean
 ---@param ms? integer default `E.TIMEOUT`, scaled
+---@param name? string the agent whose info (see `E.info_path`)
 ---@return duet.e2e.AgentInfo info
-function E.wait_for_info(child, check, ms)
+function E.wait_for_info(child, check, ms, name)
   check = check or function(i)
     return i.pid == session_pid(child)
   end
   local info
   if not poll(function()
-    info = E.agent_info(child)
+    info = E.agent_info(child, name)
     return info ~= nil and check(info)
   end, ms) then
     local shown = info and vim.inspect(vim.tbl_extend("force", info, { env = "..." })) or "none"
@@ -878,6 +913,16 @@ function E.open_claude(child, ready)
   E.cmd(child, "Duet")
   E.wait_for_event(child, "ready", ready)
   E.wait_for_terminal(child, "⏵⏵ auto mode on")
+end
+
+---Open the agent of a `{ codex = true }` set with `:Duet` (`:Duet open codex` beside Claude)
+---and wait until the Codex-like fake shows its composer.
+---@param child table
+---@param name? string the agent's files (see `E.events_path`): "codex" beside Claude
+function E.open_codex(child, name)
+  E.cmd(child, name and "Duet open codex" or "Duet")
+  E.wait_for_event(child, "ready", 1, nil, name)
+  E.wait_for_terminal(child, "? for shortcuts")
 end
 
 ---Wait until duet's watcher of the directory `rel` of the project reports changes. macOS
