@@ -144,7 +144,7 @@ jobs:
       - name: Upload coverage to Codecov
         if: env.DUET_COVERAGE == '1'
         continue-on-error: true
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: .tests/coverage/lcov.info
@@ -227,7 +227,7 @@ jobs:
       - name: Upload coverage to Codecov
         if: env.DUET_COVERAGE == '1'
         continue-on-error: true
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: .tests/coverage/lcov.info
