@@ -697,9 +697,8 @@ plan ~
         `string` (default: `"prompt"`)
         What `q` without annotations answers: `"prompt"` gives no decision,
         so the agent asks you to approve the plan itself; `"allow"`
-        answers that the plan is approved. Claude Code 2.1.332 still shows
-        its own approval dialog after an allow for ExitPlanMode, so with it
-        both values behave the same. Read when a plan opens.
+        answers that the plan is approved, and Claude Code goes on without
+        its own approval dialog. Read when a plan opens.
                                                     *duet-config-plan-timeout*
     timeout ~
         `integer` (default: `3600`)
@@ -1480,15 +1479,17 @@ Fields:
                   Claude Code's adapter reads `tool_input.plan`, else
                   `tool_input.planFilePath`.
 - `plan_decision` (required with `plan_hook`) `fun(self, decision?,
-                  reason?): result`: the hook's answer in the agent's
-                  format. `decision` is `"allow"`, `"deny"` or `nil` (no
-                  decision: the agent goes on as without duet); `reason`
-                  is a string with the first two. `result` is
+                  reason?, payload?): result`: the hook's answer in the
+                  agent's format. `decision` is `"allow"`, `"deny"` or
+                  `nil` (no decision: the agent goes on as without duet);
+                  `reason` is a string with the first two; `payload` is
+                  the hook's input, as `read_plan` got it. `result` is
                   `{ exit_code, stdout? }`: the hook bridge writes `stdout`
                   and exits with `exit_code` (0 to 255). Must be pure. If
                   it fails, or returns something else, the hook gives no
                   decision (exit 0, no output). Claude Code's adapter
-                  writes its PreToolUse decision as one line of JSON.
+                  writes its PreToolUse decision as one line of JSON; an
+                  allow echoes `tool_input` as `updatedInput`.
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
@@ -3114,8 +3115,9 @@ The review's header says what `q` does. Then:
   the next plan opens again.
 - `q` without annotations gives no decision: Claude asks you to approve the
   plan as it does without duet. With |duet-config-plan-approve| `"allow"`,
-  duet answers allow instead, but Claude Code 2.1.332 still shows its
-  approval dialog for ExitPlanMode after an allow.
+  duet answers allow instead, with the tool's input as `updatedInput`
+  (Claude Code shows its approval dialog after an allow without it), and
+  Claude leaves plan mode without asking.
 - `Q`, or closing the tab, gives no decision, even with `"allow"`.
 - Past |duet-config-plan-timeout| Claude ends the hook and goes on without
   a decision; the review stays open and `q` sends the annotations as a prompt, as

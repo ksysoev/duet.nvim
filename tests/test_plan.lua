@@ -88,6 +88,19 @@ T["approved()"]["no decision by default, an allow with plan.approve = 'allow'"] 
   eq(plan.approved(OTHER), { exit_code = 0, stdout = "allow: " .. plan.APPROVED })
 end
 
+T["approved()"]["gives the hook's payload to the adapter"] = function()
+  local seen
+  local agent = vim.tbl_extend("force", OTHER, {
+    plan_decision = function(_, kind, reason, payload)
+      seen = { kind, reason, payload }
+      return { exit_code = 0 }
+    end,
+  })
+  require("duet.config").setup({ plan = { approve = "allow" } })
+  require("duet.plan").approved(agent, { tool_input = { plan = "x" } })
+  eq(seen, { "allow", require("duet.plan").APPROVED, { tool_input = { plan = "x" } } })
+end
+
 -- plan_text() -------------------------------------------------------------------------------
 
 T["plan_text()"] = MiniTest.new_set()
@@ -248,7 +261,10 @@ T["hook"]["plan.approve = 'allow': a clean q allows; Q still gives no decision"]
     { PAYLOAD }
   )
   eq(got[1].state, "done")
-  eq(vim.json.decode(got[1].result.stdout), decision("allow", "The user approved the plan in duet."))
+  -- Claude's allow echoes the tool's input: without it, Claude Code asks again.
+  local want = decision("allow", "The user approved the plan in duet.")
+  want.hookSpecificOutput.updatedInput = PAYLOAD.tool_input
+  eq(vim.json.decode(got[1].result.stdout), want)
   eq(got[2], { state = "done", result = { exit_code = 0 } })
 end
 

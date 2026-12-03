@@ -285,11 +285,14 @@ function M:read_plan(payload)
 end
 
 ---The PreToolUse hook's result: no decision (exit 0, no output) for nil, else `decision` with
----`reason`, as one line of JSON on stdout.
+---`reason`, as one line of JSON on stdout. An allow echoes the payload's `tool_input` as
+---`updatedInput`: Claude Code shows its own approval dialog for ExitPlanMode after an allow
+---without it (https://code.claude.com/docs/en/hooks, "Tools that require user interaction").
 ---@param decision? "allow"|"deny"
 ---@param reason? string
+---@param payload? any the hook's input
 ---@return duet.broker.HookResult
-function M:plan_decision(decision, reason)
+function M:plan_decision(decision, reason, payload)
   if not decision then
     return { exit_code = 0 }
   end
@@ -300,6 +303,11 @@ function M:plan_decision(decision, reason)
       permissionDecisionReason = reason,
     },
   }
+  payload = arg(payload)
+  local input = type(payload) == "table" and arg(payload.tool_input) or nil
+  if decision == "allow" and type(input) == "table" then
+    output.hookSpecificOutput.updatedInput = input
+  end
   return { exit_code = 0, stdout = utf8.encode(output) }
 end
 

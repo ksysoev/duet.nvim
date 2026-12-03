@@ -47,9 +47,9 @@ local M = {}
 ---@field health? fun(self: duet.Agent) extra :checkhealth reports (vim.health.*)
 ---@field read_plan? fun(self: duet.Agent, payload: any): duet.HookPlan|nil, string|nil pure: the plan in
 ---  the payload of the hook `plan_review`, or nil and why ("plan: …"). Required with `capabilities.plan_hook`
----@field plan_decision? fun(self: duet.Agent, decision?: "allow"|"deny", reason?: string): duet.broker.HookResult
----  pure: the hook `plan_review`'s result for the agent: allow or deny with `reason`, or no decision for nil.
----  Required with `capabilities.plan_hook`
+---@field plan_decision? fun(self: duet.Agent, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult
+---  pure: the hook `plan_review`'s result for the agent: allow or deny with `reason`, or no decision for nil;
+---  `payload` is the hook's input (as read_plan got it). Required with `capabilities.plan_hook`
 
 ---The plan in a hook's payload, as the adapter's read_plan finds it: its text, or a file that holds it
 ---(absolute, or relative to the session's root), which duet reads.
@@ -278,14 +278,15 @@ end
 ---@param agent duet.Agent
 ---@param decision? "allow"|"deny" nil for no decision
 ---@param reason? string
+---@param payload? any the hook's input, for an adapter whose answer echoes it
 ---@return duet.broker.HookResult
-function M.plan_decision(agent, decision, reason)
+function M.plan_decision(agent, decision, reason, payload)
   local none = { exit_code = 0 }
   if not agent.plan_decision then
     require("duet.log").error("agents: %s has no plan_decision", agent.name)
     return none
   end
-  local ok, result = pcall(agent.plan_decision, agent, decision, reason)
+  local ok, result = pcall(agent.plan_decision, agent, decision, reason, payload)
   if not ok then
     require("duet.log").error("agents: %s plan_decision failed: %s", agent.name, result)
     return none
