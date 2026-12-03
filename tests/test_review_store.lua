@@ -266,6 +266,107 @@ T["model"]["add() takes a one-line range, as parse() gives it"] = function()
   eq(got, "## a:3-3 (+)\nx\n")
 end
 
+T["model"]["at() finds the annotation at a place, after moves and deletes too"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "a.go", side = "+", start_line = 4, text = "x" })
+    local f = s:add({ file = "a.go", file_level = true, text = "f" })
+    s:add({ file = "a.go", side = "-", start_line = 4, text = "old" })
+    local r = {}
+    local function text(place)
+      local found = s:at(place)
+      return found and found.text or false
+    end
+    r.line = text({ file = "a.go", side = "+", start_line = 4 })
+    r.other_side = text({ file = "a.go", side = "-", start_line = 4 })
+    r.file_level = text({ file = "a.go", file_level = true })
+    r.other_file = text({ file = "b.go", side = "+", start_line = 4 })
+    r.none = text({ file = "a.go", side = "+", start_line = 5 })
+    s:update(a.id, { start_line = 9 })
+    r.moved_from = text({ file = "a.go", side = "+", start_line = 4 })
+    r.moved_to = text({ file = "a.go", side = "+", start_line = 9 })
+    s:delete(f.id)
+    r.deleted = text({ file = "a.go", file_level = true })
+    -- A copy: changing it changes nothing in the store.
+    s:at({ file = "a.go", side = "+", start_line = 9 }).text = "changed"
+    r.copy = text({ file = "a.go", side = "+", start_line = 9 })
+    s:clear()
+    r.cleared = text({ file = "a.go", side = "-", start_line = 4 })
+    return r
+  ]])
+  eq(got, {
+    line = "x",
+    other_side = "old",
+    file_level = "f",
+    other_file = false,
+    none = false,
+    moved_from = false,
+    moved_to = "x",
+    deleted = false,
+    copy = "x",
+    cleared = false,
+  })
+end
+
+T["model"]["find() and each() read the annotations without copies"] = function()
+  local got = lua([[
+    local s = open()
+    local a = s:add({ file = "b.go", side = "+", start_line = 4, text = "x" })
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "y" })
+    s:add({ file = "b.go", file_level = true, text = "f" })
+    local texts = function(file)
+      local out = {}
+      for x in s:each(file) do
+        out[#out + 1] = x.text
+      end
+      return out
+    end
+    local found = s:find(a.id)
+    local same = found == s:find(a.id)
+    s:update(a.id, { text = "new" })
+    return { same, found.text, texts(), texts("b.go"), texts("c.go"), s:find(99) or false }
+  ]])
+  -- In the order they were added; find() gives the stored record, so it sees the update.
+  eq(got, { true, "new", { "new", "y", "f" }, { "new", "f" }, {}, false })
+end
+
+T["model"]["restore() puts annotations back, not over a place annotated since"] = function()
+  local got = lua([[
+    local s = open()
+    s:add({ file = "a.go", side = "+", start_line = 2, end_line = 3, text = "one" })
+    s:add({ file = "a.go", file_level = true, text = "file" })
+    s:add({ file = "b.go", side = "-", start_line = 1, text = "two" })
+    local handed = s:list()
+    s:clear()
+    -- Annotated again since: this one stays.
+    s:add({ file = "b.go", side = "-", start_line = 1, text = "newer" })
+    local skipped = s:restore(handed)
+    local bad = s:restore({ { file = "", side = "+", start_line = 1, text = "x" } })
+    return { skipped, bad, require("duet.review.format").format(s:list()) }
+  ]])
+  eq(got, {
+    1,
+    0,
+    "## a.go (file-level)\nfile\n\n## a.go:2-3 (+)\none\n\n## b.go:1 (-)\nnewer\n",
+  })
+end
+
+T["model"]["the index follows a store loaded from its file"] = function()
+  local got = lua([[
+    local s = open("idx")
+    local a = s:add({ file = "a.go", side = "+", start_line = 4, text = "x" })
+    assert(s:close())
+    local t = open("idx")
+    local r = { t ~= s, t:get(a.id).text, t:at({ file = "a.go", side = "+", start_line = 4 }).text }
+    -- Adding at the same place replaces it, as before the reload.
+    local b = t:add({ file = "a.go", side = "+", start_line = 4, text = "y" })
+    r[#r + 1] = b.id == a.id
+    r[#r + 1] = t:count()
+    return r
+  ]])
+  eq(got, { true, "x", "x", true, 1 })
+end
+
 -- One store per key ---------------------------------------------------------------
 
 T["registry"] = MiniTest.new_set()

@@ -104,12 +104,7 @@ end
 ---@param a duet.AnnotationPlace
 ---@return duet.Annotation|nil
 function Annotator:at_place(a)
-  for _, b in ipairs(self.store:list(a.file)) do
-    if b.file_level == (a.file_level == true) and b.side == a.side and b.start_line == a.start_line then
-      return b
-    end
-  end
-  return nil
+  return self.store:at(a)
 end
 
 ---The window the cursor is in: "old", "new" or nil.
@@ -196,7 +191,7 @@ function Annotator:line_under_cursor()
     end
   end
   for mark, anchor in pairs(self.marks[buf] or {}) do
-    local a = self.store:get(anchor.id)
+    local a = self.store:find(anchor.id)
     local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, mark, { details = true })
     if a and pos[1] and not pos[3].invalid then
       consider(a, pos[1] + 1, (pos[3].end_row or pos[1]) + 1)
@@ -205,13 +200,14 @@ function Annotator:line_under_cursor()
   local loc = window == "old" and not found and self.target.location()
   if loc and loc.side == " " then
     row = loc.line
-    for _, a in ipairs(self.store:list(file)) do
+    for a in self.store:each(file) do
       if a.side == " " then
         consider(a, a.start_line, a.end_line or a.start_line)
       end
     end
   end
-  return found
+  -- A copy: `found` is the store's own record (Store:find()), which the caller may keep.
+  return found and vim.deepcopy(found) or nil
 end
 
 ---Open the input of an annotation in a float under the cursor. `on_save` gets the text,
@@ -600,7 +596,7 @@ function Annotator:sync(buf)
   for mark, anchor in pairs(self.marks[buf] or {}) do
     local id = anchor.id
     local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, mark, { details = true })
-    local a = self.store:get(id)
+    local a = self.store:find(id)
     -- A clamped one was drawn on another line than its own: it keeps its place. So does one
     -- whose lines are deleted, and its marks stay where they are, so undo brings them back.
     if a and pos[1] and pos[3].invalid then
@@ -748,7 +744,7 @@ function Annotator:render()
     shown_wins[win] = true
   end
   for id, k in pairs(self.kept) do
-    local a = self.store:get(id)
+    local a = self.store:find(id)
     local valid_mark = vim.api.nvim_buf_is_valid(k.buf)
       and vim.api.nvim_buf_get_extmark_by_id(k.buf, self.ns, k.anchor, {})[1] ~= nil
     if not a or a.file ~= file or not shown[k.buf] or not valid_mark then
