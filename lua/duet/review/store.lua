@@ -135,7 +135,8 @@ end
 ---@param a duet.AnnotationPlace
 ---@return string
 local function place_key(a)
-  if a.file_level then
+  -- `== true`, as the record keeps it (add()), so a lookup and the record agree.
+  if a.file_level == true then
     return a.file .. "\0file"
   end
   return table.concat({ a.file, tostring(a.side), tostring(a.start_line) }, "\0")

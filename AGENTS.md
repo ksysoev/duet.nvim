@@ -443,9 +443,10 @@ description?, panel?, on_submit, exclusive?, guard_ms?, agent? }` opens the anno
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
 since: `Store:restore(list)`, which gives how many it skipped), `view:root()`, `view:title()` and `view:describe(cb)` (the title once the source has described itself).
 `on_submit` is the one decider of what becomes of the annotations; owners hear the rest through events:
-`session:on(event, fn)` (an unknown event is a programmer error; gives `off()`, which stops `fn`), each listener
-under pcall (logged), in the order added: `handed` (`{ final, ok, err?, text, annotations }`, after every `q` and `O`
-once `on_submit` has decided, before the store is cleared), `discarded` (`{ text, annotations }`, after `Q` closed
+`session:on(event, fn)` (an unknown event is a programmer error; gives `off()`, which stops `fn` at once, also
+during an emit), each listener under pcall (an error is shown and logged), in the order added: `handed` (`{ final,
+ok, err?, text, annotations }`, after an `O`, or a `q` that closed the view, once `on_submit` has decided, before the
+store is cleared; on `q` it comes after `ended`, as the view closes first), `discarded` (`{ text, annotations }`, after `Q` closed
 the view and cleared the store), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
 `new()` fails) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
 the session adds in `new()`: each hand-over with annotations is saved in the review history (`duet.history.record`,

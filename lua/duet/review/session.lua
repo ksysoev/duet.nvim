@@ -181,8 +181,8 @@ end
 
 ---Call `fn` on each `event` from now on, after the listeners added before it: "handed" and
 ---"discarded" with their duet.review.HandedEvent or duet.review.DiscardedEvent, "closed" and
----"ended" (once each, as the view goes) with none. An error in `fn` is logged; the other
----listeners still run.
+---"ended" (once each, as the view goes) with none. An error in `fn` is shown and logged; the
+---other listeners still run.
 ---@param event duet.review.SessionEvent
 ---@param fn fun(event?: table)
 ---@return fun() off stop calling `fn` (e.g. the owner no longer needs to hear it)
@@ -201,16 +201,23 @@ function ReviewSession:on(event, fn)
   end
 end
 
----Call the listeners of `event`, in order, each under pcall.
+---Call the listeners of `event`, in order, each under pcall: one that fails is shown and
+---logged, and the others still run.
 ---@package
 ---@param event duet.review.SessionEvent
 ---@param data? table
 function ReviewSession:emit(event, data)
-  -- A copy: a listener may stop listening (or add one) while they run.
-  for _, fn in ipairs(vim.list_extend({}, self.listeners[event])) do
-    local ok, err = pcall(fn, data)
-    if not ok then
-      require("duet.log").error("review: a %s listener failed: %s", event, err)
+  local list = self.listeners[event]
+  -- A copy: a listener may stop listening (or add one) while they run. One stopped by an
+  -- earlier listener of this event does not run; one added does not run this time.
+  for _, fn in ipairs(vim.list_extend({}, list)) do
+    if vim.tbl_contains(list, fn) then
+      local ok, err = pcall(fn, data)
+      if not ok then
+        local line = util.error_line(("review: a %s listener failed"):format(event), err)
+        require("duet.log").error("%s", line)
+        util.notify(line, vim.log.levels.ERROR)
+      end
     end
   end
 end
