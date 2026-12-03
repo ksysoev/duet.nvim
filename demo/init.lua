@@ -19,7 +19,8 @@ vim.o.hlsearch = false
 local plugins = vim.fn.stdpath("state") .. "/claude-plugins"
 vim.fn.mkdir(plugins, "p")
 
-require("duet").setup({
+---@type table the options set here; setup() merges them over the defaults
+local opts = {
   agent = "claude",
   agents = {
     claude = {
@@ -53,7 +54,8 @@ require("duet").setup({
     -- With the default, the new side is the file's own buffer, where `a` is Vim's append.
     worktree_buffer = false,
   },
-})
+}
+require("duet").setup(opts)
 
 -- Reads and edits through Claude's own tools (allowed in this mode), not shell commands such as
 -- sed or grep (which may ask for permission and stop the take).
