@@ -2,7 +2,7 @@
 
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
-<!-- demo:hero -->HERO_GIF_URL<!-- /demo:hero -->
+<img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://github.com/user-attachments/assets/c9ed14d9-d2ad-46b1-b33b-1ab6337e657a" />
 
 > **Early development.** It works day to day, but expect breaking changes. See the
 > [architecture & roadmap](https://github.com/ksysoev/duet.nvim/issues/1).
@@ -13,7 +13,7 @@ context (files, selections, diagnostics, prompt templates). It lets the agent dr
 by line, and hand the result back to the agent in the [revdiff](https://github.com/umputun/revdiff) annotation format.
 duet is agent-agnostic; Claude Code is the first supported agent.
 
-<!-- demo:walkthrough -->WALKTHROUGH_MP4_URL<!-- /demo:walkthrough -->
+https://github.com/user-attachments/assets/a359a542-f69b-4669-b12a-3680368288fb
 
 ## Requirements
 
