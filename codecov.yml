@@ -17,15 +17,7 @@ coverage:
 flag_management:
   individual_flags:
     - name: unit
-      paths:
-        - lua/
-        - bridge/
-        - plugin/
     - name: e2e
-      paths:
-        - lua/
-        - bridge/
-        - plugin/
 
 comment:
   layout: "header, diff, flags, files"

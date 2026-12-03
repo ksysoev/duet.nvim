@@ -114,9 +114,11 @@ jobs:
           echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
       # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
       # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `unit`). The other cells run
-      # without it. .tests/ is cached, so stats an earlier run left there are removed first.
+      # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never
+      # fails the job: an install that fails leaves it off (the suite runs as in the other cells).
       - name: Install luacov
         if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
+        continue-on-error: true
         run: |
           mise run deps:coverage
           rm -rf .tests/coverage
@@ -127,8 +129,9 @@ jobs:
           DUET_TEST_TIMES: 1
       - name: Coverage report
         if: env.DUET_COVERAGE == '1'
+        continue-on-error: true
         run: nvim --clean -l tests/linecov.lua report
-      # An upload error (no token on a fork's PR, Codecov down) never fails the job.
+      # Nor does an upload error (no token on a fork's PR, Codecov down).
       - name: Upload coverage to Codecov
         if: env.DUET_COVERAGE == '1'
         continue-on-error: true
@@ -189,9 +192,11 @@ jobs:
           echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
       # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
       # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `e2e`). The other cells run
-      # without it. .tests/ is cached, so stats an earlier run left there are removed first.
+      # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never
+      # fails the job: an install that fails leaves it off (the suite runs as in the other cells).
       - name: Install luacov
         if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
+        continue-on-error: true
         run: |
           mise run deps:coverage
           rm -rf .tests/coverage
@@ -201,8 +206,9 @@ jobs:
           DUET_E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
       - name: Coverage report
         if: env.DUET_COVERAGE == '1'
+        continue-on-error: true
         run: nvim --clean -l tests/linecov.lua report
-      # An upload error (no token on a fork's PR, Codecov down) never fails the job.
+      # Nor does an upload error (no token on a fork's PR, Codecov down).
       - name: Upload coverage to Codecov
         if: env.DUET_COVERAGE == '1'
         continue-on-error: true
