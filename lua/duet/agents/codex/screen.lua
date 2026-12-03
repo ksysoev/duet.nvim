@@ -62,31 +62,9 @@ local function prompt_of(line)
   return (rest:gsub("^ ", "")), indent ~= ""
 end
 
----Whether `line` is an option of a numbered list that is not selected: `  N. text`.
----@param line string|nil
----@return boolean
-local function is_option(line)
-  return line ~= nil and line:match("^  %d+%. %S") ~= nil
-end
-
 -- Words of the composer's footer, which a dialog does not have.
 local FOOTER =
   { "? for shortcuts", "context left", "tab to queue message", "again to quit", "again to edit", "esc close" }
-
--- Words of a dialog's hint row, which the composer's footer and a running task's status never
--- show (`esc to interrupt` is a running task's too: not one of them).
-local HINTS = {
-  "to submit",
-  "esc to cancel",
-  "enter to confirm",
-  "enter continue",
-  "press enter to",
-  "to decline",
-  "esc to go back",
-  "navigate questions",
-  "change question",
-  "change field",
-}
 
 ---@param line string
 ---@param needles string[]
@@ -107,20 +85,6 @@ end
 ---@return boolean
 local function is_footer(line)
   return has_any(line, FOOTER) or line:match("^%s+%S.* · [~/]") ~= nil or line:match("^%s+%S.* · %a:\\") ~= nil
-end
-
----Whether a row in `from`..`to` is a dialog's hint.
----@param lines string[]
----@param from integer
----@param to integer
----@return boolean
-local function hint_in(lines, from, to)
-  for k = from, to do
-    if has_any(lines[k], HINTS) then
-      return true
-    end
-  end
-  return false
 end
 
 ---Whether a row in `from`..`to` is a footer row (see is_footer).
@@ -154,8 +118,10 @@ end
 --- - indented with no footer row below: a dialog's (a question or a form; its hint may be off
 ---   screen). Indented with a footer row below, it is a typed line of the input: the composer is
 ---   the last first-column prompt row above it;
---- - a numbered option (`› N. …`) with no footer row below, and a hint row below it or another
----   option (`  N. …`) next to it: a dialog's (an approval, the trust question, a selection);
+--- - a numbered option (`› N. …`) with no footer row below: a dialog's (an approval, the trust
+---   question, a selection; its other options and hint may be off screen or wrapped). Safety
+---   first: Enter there could approve a command. The trade-off: a typed numbered list cut off
+---   above its footer reads as a dialog too, so a send waits until the footer shows;
 --- - else the composer, unless something in the first column is below it. Hint words in other
 ---   rows below it are a typed input's, not a dialog's.
 ---The input runs to the last non-blank row above the footer: the bottom group of rows after a
@@ -189,12 +155,7 @@ function M.parse(lines)
       return { reason = NO_COMPOSER .. "newer output below the last " .. M.PROMPT .. " row" }
     end
   end
-  local footer = footer_in(lines, first + 1, bottom)
-  if
-    text:match("^%d+%. %S")
-    and not footer
-    and (hint_in(lines, first + 1, bottom) or is_option(lines[first - 1]) or is_option(lines[first + 1]))
-  then
+  if text:match("^%d+%. %S") and not footer_in(lines, first + 1, bottom) then
     return { reason = "a dialog is open: " .. vim.trim(text) }
   end
   -- The bottom group: the last rows, up to a blank row, unless that run reaches the composer.

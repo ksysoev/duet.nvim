@@ -5,7 +5,7 @@
 --- value is an error):
 --- - `-c` takes a dotted key and a TOML value: `-c 'mcp_servers.duet.command="/bin/nvim"'`.
 --- - MCP server: `mcp_servers.<name>.command` (a string), `.args` (an array of strings), `.env`
----   (an inline table), `.tool_timeout_sec` (an integer, seconds) and
+---   (an inline table), `.tool_timeout_sec` and `.startup_timeout_sec` (integers, seconds) and
 ---   `.default_tools_approval_mode = "approve"` (its tools run without asking first), `.env_vars`
 ---   (an array of names).
 --- - The server's environment: Codex starts a stdio MCP server with only its DEFAULT_ENV_VARS
@@ -48,6 +48,11 @@ M.SESSION_ENV = {
   "CODEX_THREAD_ID",
   "CODEX_TOOL_CALL_ID",
 }
+
+-- How long Codex waits for the bridge to answer `initialize`, in seconds. The bridge connects to
+-- the editor before it answers, with a deadline of 4 × `$DUET_RPC_TIMEOUT_MS` (20 s by default,
+-- see bridge/boot.lua); Codex's own default (10 s) would give up first on a busy editor.
+M.STARTUP_TIMEOUT_S = 30
 
 -- The editor's variables the bridge (`nvim -l bridge/mcp.lua`) needs beyond Codex's defaults:
 -- Neovim's stdpaths (the bridge logs to stdpath("log"), with `$NVIM_APPNAME` in the path), its
@@ -167,6 +172,7 @@ function M:launch(spec)
     add(server .. ".args", toml.array(vim.list_slice(mcp.command, 2)), mcp.command)
     add(server .. ".env", toml.table(mcp.env or {}), mcp.env or {})
     add(server .. ".env_vars", toml.array(M.BRIDGE_ENV_VARS), {})
+    add(server .. ".startup_timeout_sec", ("%d"):format(M.STARTUP_TIMEOUT_S), {})
     if spec.tool_timeout_ms then
       -- Whole seconds, rounded up so a call is never cut short; "%d": tostring() writes a large
       -- number as e.g. "1e+15".

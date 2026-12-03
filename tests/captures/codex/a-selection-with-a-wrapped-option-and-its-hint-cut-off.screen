@@ -1,0 +1,13 @@
+name: a selection whose selected option wraps, its hint cut off
+version: 0.173.0
+source: variant
+size: 40x6
+note: Modelled on list_selection_footer_note_wraps.snap with the rows below the selected option off screen: no other option and no hint to see.
+ready: false
+reason: a dialog is open: 1. Read Only (current)  Codex can read
+screen:
+|  Select Approval Mode
+|
+|
+|› 1. Read Only (current)  Codex can read
+|                          files

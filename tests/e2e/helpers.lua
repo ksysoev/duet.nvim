@@ -214,10 +214,11 @@ function E.start(child)
     -- fake agent has files of its own.
     local envs, agent = {}, opts.claude and "claude" or "codex"
     if opts.claude then
+      -- The set's agent_env wins over the default paths, as for the generic fake.
       envs.claude = vim.tbl_extend("force", agent_env, {
         FAKE_AGENT_MODE = "claude",
         FAKE_AGENT_PROMPTS = E.prompts_path(child),
-      })
+      }, opts.agent_env or {})
     end
     if opts.codex then
       local name = opts.claude and "codex" or nil
@@ -227,7 +228,7 @@ function E.start(child)
         FAKE_AGENT_EVENTS = E.events_path(child, name),
         FAKE_AGENT_INFO = E.info_path(child, name),
         FAKE_AGENT_PROMPTS = E.prompts_path(child, name),
-      })
+      }, opts.agent_env or {})
     end
     child.lua(
       [[

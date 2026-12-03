@@ -92,6 +92,7 @@ open["opens Codex with duet's MCP server, the tool timeout and the instructions"
   -- 90.5 s, in whole seconds rounded up.
   eq(override(args, "mcp_servers.duet.tool_timeout_sec"), "91")
   eq(override(args, "mcp_servers.duet.default_tools_approval_mode"), '"approve"')
+  eq(override(args, "mcp_servers.duet.startup_timeout_sec"), "30")
   local instructions = override(args, "developer_instructions") or ""
   eq(instructions:find("open_file", 1, true) ~= nil, true)
   -- No file of its own: everything is on the command line.
@@ -215,6 +216,38 @@ paste["is summarized past 1000 characters, not 1000 bytes"] = function()
   -- 1001 characters: a summary with that count.
   e.cmd(child, "Duet! send " .. ("é"):rep(1001))
   wait_for_box(child, PROMPT .. "[Pasted Content 1001 chars]")
+  -- A second one of that size, pending in the same draft: ` #2`, as Codex numbers it.
+  e.cmd(child, "Duet! send " .. ("é"):rep(1001))
+  wait_for_box(child, PROMPT .. "[Pasted Content 1001 chars][Pasted Content 1001 chars] #2")
+  eq(e.notes(child), {})
+end
+
+-- d. A send while Codex asks whether to trust the folder. -----------------------------------
+local info_path = vim.fn.tempname()
+local trust, trust_child =
+  e.new_set({ codex = true, agent_env = { FAKE_AGENT_DIALOG = "trust", FAKE_AGENT_INFO = info_path } })
+T["a send while Codex asks to trust the folder"] = trust
+
+trust["waits for the answer, then lands in the composer"] = function()
+  local child = trust_child
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, PROMPT .. "1. Trust and continue")
+  e.wait_for_mode(child, "t")
+  -- The set's agent_env wins over the fake's default paths.
+  eq(vim.uv.fs_stat(info_path) ~= nil, true)
+  vim.fn.delete(info_path)
+
+  e.cmd(child, "Duet send hello")
+  h.settle(300)
+  eq(e.record(child), "")
+  eq(e.prompts(child), {})
+
+  -- The user answers in the terminal; the send goes on.
+  e.type(child, "<CR>")
+  e.wait_for_event(child, "dialog closed")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(e.record(child), "\r" .. sent("hello"))
   eq(e.notes(child), {})
 end
 

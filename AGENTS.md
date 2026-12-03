@@ -722,7 +722,7 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   does **not** replace the manual run against the real CLI (see "Manual E2E with tmux").
 - **The Codex-like fake**: with `FAKE_AGENT_MODE=codex` the fake draws a Codex CLI screen (the transcript, the `› `
   composer with its placeholder or input, a paste summary, the footer), so a case runs the real Codex adapter:
-  `e.new_set({ codex = true })` (`tests/e2e/test_codex.lua`). It has no dialogs or popups.
+  `e.new_set({ codex = true })` (`tests/e2e/test_codex.lua`). Its one dialog is the folder-trust question (`FAKE_AGENT_DIALOG=trust`); no popups.
 - **E2E helpers**, `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`), on top of the shared ones:
   - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
     an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to

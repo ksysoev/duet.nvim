@@ -36,6 +36,8 @@ local function mcp_flags(extra)
     'mcp_servers.duet.env={ NVIM = "/s.sock" }',
     "-c",
     ENV_VARS,
+    "-c",
+    "mcp_servers.duet.startup_timeout_sec=30",
   }
   vim.list_extend(flags, extra or {})
   return vim.list_extend(flags, { "-c", 'mcp_servers.duet.default_tools_approval_mode="approve"' })
@@ -98,6 +100,8 @@ local launch_cases = {
       "mcp_servers.duet.env={}",
       "-c",
       ENV_VARS,
+      "-c",
+      "mcp_servers.duet.startup_timeout_sec=30",
       "-c",
       'mcp_servers.duet.default_tools_approval_mode="approve"',
     },
@@ -399,6 +403,11 @@ local parse_cases = {
     name = "an indented prompt row with its hint off screen is a dialog, not the older prompt above",
     lines = { P .. " run the order tool", "", "  Field 1/5", "  amount", "", "  " .. P .. " 4" },
     want = { reason = "a dialog is open: 4" },
+  },
+  {
+    name = "a numbered option alone, no footer, is a dialog",
+    lines = { P .. " 1. Read Only (current)  Codex can read", "                          files" },
+    want = { reason = "a dialog is open: 1. Read Only (current)  Codex can read" },
   },
   {
     name = "a numbered option with a hint below is a dialog",

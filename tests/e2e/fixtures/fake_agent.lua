@@ -109,11 +109,15 @@
 -- `• echo: <its first line>`), the composer `› ` with the input (or the placeholder
 -- `Ask Codex to do anything`), its later lines and wrapped rows indented by two spaces, a
 -- blank row and the footer `  ? for shortcuts`. A paste of more than 1000 characters shows
--- as `[Pasted Content N chars]` and is submitted as its text. Enter submits (event `submit`,
+-- as `[Pasted Content N chars]` (` #2`, ` #3`, … for more of one size in the draft, as Codex
+-- numbers them) and is submitted as its text. With FAKE_AGENT_DIALOG=trust, the folder-trust
+-- question (`› 1. Trust and continue`, `  2. Quit`, `  enter continue · esc cancel`) shows
+-- first (event `dialog`): Up and Down move, Enter or a digit answers (event `dialog closed`;
+-- 1 shows the composer, 2 exits with 1), a paste is dropped (event `paste dropped`). Enter submits (event `submit`,
 -- once drawn, after the prompt is saved in FAKE_AGENT_PROMPTS); bytes read before the
 -- composer shows (event `ready`) are dropped (event `input before ready`). `/exit` and the
 -- file commands act as in the other modes, and warnings are events, as in the Claude-like
--- mode. It has no dialogs, popups or Shift+Enter.
+-- mode. It has no other dialogs, no popups and no Shift+Enter.
 --
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
@@ -904,9 +908,20 @@ if codex then
   local shown = false -- the composer has shown: `ready` came
   local text = "" -- the composer's input
   local transcript = {} ---@type string[] prompts taken in, oldest first
-  local pastes = {} -- summary -> the pasted text
-  local paste_count = 0
+  local pastes = {} -- summary -> the pasted text, pending in the draft
   local announced = {}
+  -- FAKE_AGENT_DIALOG=trust: the folder-trust question (onboarding/trust_directory.rs) before the
+  -- composer; its selected option (1 or 2), nil once answered.
+  local trust = env.FAKE_AGENT_DIALOG == "trust" and 1 or nil
+  local TRUST_HEAD = {
+    "",
+    "  Folder access",
+    "",
+    "  Trust this folder? Codex can read, edit, and run files here.",
+    "",
+  }
+  local TRUST_OPTIONS = { "Trust and continue", "Quit" }
+  local TRUST_HINT = "  enter continue · esc cancel"
 
   keys.announce = function(name)
     announced[#announced + 1] = name
@@ -944,17 +959,31 @@ if codex then
   end
 
   local function draw()
-    if shown and exit_code == nil then
+    if (shown or trust) and exit_code == nil then
       local rows = {}
-      for _, prompt in ipairs(transcript) do
+      if trust then
+        rows = vim.deepcopy(TRUST_HEAD)
+        for n, option in ipairs(TRUST_OPTIONS) do
+          rows[#rows + 1] = (n == trust and PROMPT_ROW or "  ") .. ("%d. %s"):format(n, option)
+        end
+        rows[#rows + 1] = ""
+        rows[#rows + 1] = TRUST_HINT
+      end
+      for _, prompt in ipairs(trust and {} or transcript) do
         add_rows(rows, prompt)
         rows[#rows + 1] = ""
-        rows[#rows + 1] = "• echo: " .. carets(vim.split(prompt, "\n", { plain = true })[1])
+        -- Codex's reply: `• ` in the first column, wrapped rows indented.
+        local echo = "echo: " .. carets(vim.split(prompt, "\n", { plain = true })[1])
+        for i, part in ipairs(wrap(echo, math.max(1, width - 3))) do
+          rows[#rows + 1] = (i == 1 and "• " or "  ") .. part
+        end
         rows[#rows + 1] = ""
       end
-      add_rows(rows, text == "" and PLACEHOLDER or text)
-      rows[#rows + 1] = ""
-      rows[#rows + 1] = FOOTER
+      if not trust then
+        add_rows(rows, text == "" and PLACEHOLDER or text)
+        rows[#rows + 1] = ""
+        rows[#rows + 1] = FOOTER
+      end
       -- The bottom of it, as a TUI shows it.
       local frame = {}
       for i = math.max(1, #rows - height + 1), #rows do
@@ -969,11 +998,17 @@ if codex then
     end
   end
 
-  ---The prompt with each paste summary replaced by its text.
+  ---The prompt with each paste summary replaced by its text, the longest first: `[…] #2`
+  ---before the `[…]` it starts with.
   ---@param prompt string
   ---@return string
   local function expand(prompt)
-    for summary, full in pairs(pastes) do
+    local summaries = vim.tbl_keys(pastes)
+    table.sort(summaries, function(a, b)
+      return #a > #b
+    end)
+    for _, summary in ipairs(summaries) do
+      local full = pastes[summary]
       local s, e = prompt:find(summary, 1, true)
       while s do
         prompt = prompt:sub(1, s - 1) .. full .. prompt:sub(e + 1)
@@ -983,12 +1018,35 @@ if codex then
     return prompt
   end
 
+  ---Answer the trust question with option `n`: 1 shows the composer, 2 quits (exit 1).
+  ---@param n integer
+  local function answer(n)
+    trust = nil
+    keys.announce("dialog closed")
+    if n == 2 then
+      exit_code = 1
+      return
+    end
+    shown = true
+    keys.announce("ready")
+  end
+
   keys.char = function(c)
+    if trust then
+      local n = tonumber(c)
+      if n == 1 or n == 2 then
+        answer(n)
+      end
+      return
+    end
     text = text .. c
   end
 
   keys.enter = function()
-    if vim.trim(text) == "" then
+    if trust then
+      answer(trust)
+      return
+    elseif vim.trim(text) == "" then
       return
     end
     local prompt = expand(text)
@@ -1001,6 +1059,9 @@ if codex then
   end
 
   keys.delete = function()
+    if trust then
+      return
+    end
     for summary in pairs(pastes) do
       if vim.endswith(text, summary) then
         text = text:sub(1, #text - #summary)
@@ -1010,18 +1071,36 @@ if codex then
     text = drop_last(text)
   end
 
-  keys.escape = function(_) end
+  ---Up and Down move the trust question's selection; other sequences are ignored.
+  ---@param seq string
+  keys.escape = function(seq)
+    local move = ({ A = -1, B = 1 })[seq:sub(-1)]
+    if trust and move then
+      trust = math.min(#TRUST_OPTIONS, math.max(1, trust + move))
+    end
+  end
 
   keys.paste = function(pasted)
+    if trust then
+      event("paste dropped") -- Codex's onboarding takes no paste
+      return
+    end
     -- Characters, as Codex counts them: UTF-8 lead bytes (cells() counts the same way).
     local chars = cells(pasted)
     if chars > PASTE_LONG then
-      paste_count = paste_count + 1
-      local summary = ("[Pasted Content %d chars]"):format(chars)
-      -- Two pastes of one size: told apart by a count, which Codex does not show.
-      if pastes[summary] then
-        summary = ("[Pasted Content %d chars #%d]"):format(chars, paste_count)
+      -- As Codex numbers them (chat_composer.rs, next_large_paste_placeholder): the first
+      -- pending paste of a size has no suffix, the next ones ` #2`, ` #3`, … after the largest
+      -- suffix pending; a submit clears them.
+      local base = ("[Pasted Content %d chars]"):format(chars)
+      local max = 0
+      for placeholder in pairs(pastes) do
+        if placeholder == base then
+          max = math.max(max, 1)
+        elseif vim.startswith(placeholder, base .. " #") then
+          max = math.max(max, tonumber(placeholder:sub(#base + 3)) or 0)
+        end
       end
+      local summary = max == 0 and base or ("%s #%d"):format(base, max + 1)
       pastes[summary] = pasted
       pasted = summary
     end
@@ -1031,13 +1110,18 @@ if codex then
   keys.redraw = draw
 
   keys.become_ready = function()
-    shown = true
-    keys.announce("ready")
+    if trust then
+      keys.announce("dialog")
+    else
+      shown = true
+      keys.announce("ready")
+    end
     draw()
   end
 
+  ---Whether the composer (or the trust question) is up: input before it is dropped.
   keys.started = function()
-    return shown
+    return shown or trust ~= nil
   end
 end
 
