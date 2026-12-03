@@ -218,6 +218,8 @@ tests/                     -- unit and integration tests; tests/run.sh runs a su
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
   e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
   e2e/coverage.lua         -- coverage map: each user-facing name and its case (test_coverage.lua checks it)
+  linecov.lua              -- line coverage (luacov) with DUET_COVERAGE=1: start() per process, the stats merge,
+                           --   the report (coverage.sh runs both suites with it)
 ```
 
 ## Core contracts
@@ -615,6 +617,18 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene and lua-language-server and defines
   the tasks. Run `mise trust && mise install` once.
+- **Coverage**: `mise run coverage` runs both suites with line coverage and writes `.tests/coverage/lcov.info`
+  (LCOV, paths from the repo root) and `.tests/coverage/summary.txt` (per file and total, also printed). Its
+  `deps:coverage` task installs luacov 0.17.0 and luacov-reporter-lcov 0.2 as pinned rocks into `.tests/rocks/`,
+  with Lua 5.1.5 (and the luarocks mise installs with it) as that task's own tool, so `mise install` and the other
+  tasks install none of it. `DUET_COVERAGE=1` turns coverage on in every process the tests run: the runner and each
+  child Neovim (`tests/minimal_init.lua`) and each bridge (a guarded hook at the top of `bridge/boot.lua`, silent on
+  stdout). Without it nothing is loaded and no stats file is written. Each process saves its own stats file under
+  `.tests/coverage/stats/` on `VimLeave`, after duet's own exit handlers (a killed process loses its stats), and `nvim -l tests/linecov.lua
+  report` merges them (`tests/coverage.sh`). Only `lua/`, `bridge/` and `plugin/` count, a file no process loaded
+  with no hits; the lines a bridge runs before the hook in `boot.lua` (the first lines of `bridge/mcp.lua`, `bridge/hook.lua`
+  and `bridge/boot.lua`) are never counted.
+  The line hook makes a run about 1.4 times slower than a normal one, so `test` and `check` leave it off.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
 - **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) at
@@ -647,6 +661,11 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
   and case count after the run (CI's Test jobs set it); a path ending in `.lua` writes them there as well, as a Lua
   table (a later run updates the entries of the files it ran). The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
+- **Coverage of a run**: `DUET_COVERAGE=1 mise run test …` (or `test:e2e`, after `mise run deps:coverage`) collects
+  stats for those files only; `nvim -l tests/linecov.lua report` then writes the reports. The report merges every
+  stats file in `.tests/coverage/stats/`, so `rm -rf .tests/coverage` first, or earlier runs count too. `mise run coverage` does
+  both for the whole of both suites (see Coverage under Conventions). The merge and the stats format are tested by
+  `tests/test_linecov.lua`.
 - **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test
   (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged: a big file
   is where refactors collide, since every change to its module's tests edits it.

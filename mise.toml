@@ -7,6 +7,10 @@
 #     DUET_TEST_TIMES=<file>.lua also writes them there (see tests/run.sh)
 #   mise run typecheck -- type check the LuaLS annotations (lua-language-server)
 #   mise run check   -- lint + test + test:e2e (pre-PR gate)
+#   mise run coverage -- both suites with line coverage (DUET_COVERAGE=1): writes
+#     .tests/coverage/lcov.info and summary.txt (tests/coverage.sh, tests/linecov.lua).
+#     DUET_COVERAGE=1 on `mise run test` (or test:e2e) collects the stats alone, once
+#     `mise run deps:coverage` has installed luacov.
 #   mise run demo    -- record the README's clips into demo/out/ (needs vhs and a logged-in claude)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
 # (Don't use $NVIM for this: inside a Neovim terminal it holds the parent's socket path.)
@@ -33,6 +37,27 @@ ${DUET_NVIM_BIN:-nvim} --headless --clean --cmd "set rtp^=$dir" \
   -c 'lua local ok, err = require("codediff.core.installer.libvscode_diff").install({ silent = true }) if not ok then io.stderr:write("codediff: ", tostring(err), "\\n") vim.cmd("cquit 1") end' \
   -c 'qa!'
 """
+
+[tasks."deps:coverage"]
+description = "Install luacov and its LCOV reporter (pinned rocks) into .tests/rocks/, for `mise run coverage`"
+# Lua 5.1 (built by mise, with the luarocks it installs alongside) is a tool of this task only,
+# so `mise install` and the other tasks never install it. The rocks are pure Lua, which Neovim's
+# LuaJIT loads (tests/linecov.lua puts the tree on package.path).
+tools = { lua = "5.1.5" }
+run = """
+for rock in luacov:0.17.0-1 luacov-reporter-lcov:0.2-0; do
+  name=${rock%%:*}
+  version=${rock#*:}
+  luarocks --tree .tests/rocks list --porcelain "$name" | grep -q "^$name[[:space:]]$version[[:space:]]" ||
+    luarocks --tree .tests/rocks install "$name" "$version" || exit 1
+done
+"""
+
+[tasks.coverage]
+description = "Run both suites with line coverage and write .tests/coverage/lcov.info and summary.txt"
+# Coverage is slow (a line hook in every process), so the normal tasks leave it off.
+depends = ["deps", "deps:coverage"]
+run = "sh tests/coverage.sh"
 
 [tasks.test]
 description = "Run the unit and integration tests (tests/**/test_*.lua but tests/e2e/) headless"
