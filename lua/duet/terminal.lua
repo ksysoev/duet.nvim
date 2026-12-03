@@ -982,7 +982,7 @@ end
 ---@return duet.Session|nil
 function M.find(name, root)
   for _, session in pairs(sessions) do
-    if session.agent.name == name and session.root == root then
+    if session.agent.name == name and session.root == root then -- convention-ok: agent-name: a lookup by the name asked for
       return session
     end
   end

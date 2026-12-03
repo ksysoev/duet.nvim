@@ -573,7 +573,7 @@ function M:health()
   local function run(extra)
     local argv = vim.list_extend(vim.deepcopy(self.cmd), extra)
     return pcall(function()
-      return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000)
+      return vim.system(argv, { text = true, env = env, clear_env = true }):wait(3000) -- convention-ok: sync-wait: a health check, 3 s at most
     end)
   end
   local label = shell_join(vim.list_extend(vim.deepcopy(self.cmd), { "--version" }))

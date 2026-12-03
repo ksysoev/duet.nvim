@@ -96,7 +96,7 @@ local function main()
     local stdout = result.stdout
     if type(stdout) == "string" and stdout ~= "" then
       -- selene: allow(incorrect_standard_library_use)
-      local ok, err = io.stdout:write(stdout)
+      local ok, err = io.stdout:write(stdout) -- convention-ok: bridge-stdout: the hook result, its one output
       if ok then
         -- selene: allow(incorrect_standard_library_use)
         ok, err = io.stdout:flush()
