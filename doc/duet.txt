@@ -7,17 +7,19 @@ CONTENTS                                                       *duet-contents*
   2. Setup ................................................... |duet-setup|
   3. Configuration ........................................... |duet-config|
   4. Commands ................................................ |duet-commands|
-  5. Health .................................................. |duet-health|
-  6. Log file ................................................ |duet-log|
-  7. Lua API ................................................. |duet-api|
-  8. Agents .................................................. |duet-agents|
-  9. Terminal ................................................ |duet-terminal|
-  10. Sending text ........................................... |duet-send|
-  11. Context and prompts .................................... |duet-context|
-  12. File links ............................................. |duet-links|
-  13. Reloading changed files ................................ |duet-watch|
-  14. MCP broker ............................................. |duet-broker|
-  15. Review ................................................. |duet-review|
+  5. Keymaps ................................................. |duet-keymaps|
+  6. Health .................................................. |duet-health|
+  7. Log file ................................................ |duet-log|
+  8. Lua API ................................................. |duet-api|
+  9. Agents .................................................. |duet-agents|
+  10. Terminal ............................................... |duet-terminal|
+  11. Sending text ........................................... |duet-send|
+  12. Context and prompts .................................... |duet-context|
+  13. File links ............................................. |duet-links|
+  14. Reloading changed files ................................ |duet-watch|
+  15. MCP broker ............................................. |duet-broker|
+  16. Review ................................................. |duet-review|
+  17. Troubleshooting ........................................ |duet-troubleshooting|
 
 ==============================================================================
 1. INTRODUCTION                                     *duet* *duet-introduction*
@@ -25,6 +27,16 @@ CONTENTS                                                       *duet-contents*
 duet.nvim runs an AI coding agent in a Neovim terminal, lets the agent drive
 the editor through an MCP server, and adds a diff/document review loop with
 line annotations.
+
+It pairs you and the agent in three loops:
+- You to the agent: run it in a terminal (|duet-terminal|) and send it
+  text with context from the editor, such as the selection or the
+  diagnostics (|duet-send|, |duet-context|).
+- The agent to you: through duet's MCP tools (|duet-tools|) it opens files,
+  shows you documents and reads what you are looking at.
+- Review: annotate a diff or a document line by line and hand the
+  annotations to the agent (|duet-review|); the agent can ask for a review
+  and wait for it, and its plans open as a review (|duet-plan|).
 
 This plugin is a work in progress. See the roadmap:
 https://github.com/ksysoev/duet.nvim/issues/1
@@ -34,13 +46,106 @@ Requires Neovim >= 0.11. duet has no plugin dependencies.
 ==============================================================================
 2. SETUP                                                          *duet-setup*
 
-Calling `setup()` is optional: without it, the defaults apply. Nothing is
-loaded at startup; modules load the first time you use duet.
+Requirements ~
+                                                           *duet-requirements*
+- Neovim >= 0.11. duet needs no other plugin.
+- `git` on your PATH, for reviews (|duet-review|).
+- An agent CLI on your PATH: Claude Code (`claude`), the default agent
+  (|duet-config-agent|), or Codex CLI (`codex`, |duet-agents-codex|).
+- Optional: codediff.nvim, another way to draw a review's diff
+  (|duet-config-review-renderer|).
+|duet-health| checks them.
 
-With lazy.nvim: >lua
-    { "ksysoev/duet.nvim", opts = {} }
+Installation ~
+                                                           *duet-installation*
+duet maps no keys outside its own terminal and review tabs (|duet-keymaps|).
+With lazy.nvim, a spec with keys of your choice: >lua
+    {
+      "ksysoev/duet.nvim",
+      cmd = "Duet",
+      opts = {},
+      keys = {
+        { "<leader>aa", "<Cmd>Duet<CR>", desc = "Duet: toggle the agent" },
+        { "<leader>ap", "<Cmd>Duet prompt<CR>", desc = "Duet: prompt" },
+        {
+          "<leader>ap",
+          "<Cmd>Duet prompt {selection}<CR>",
+          mode = "x",
+          desc = "Duet: prompt about the selection",
+        },
+        {
+          "<leader>ak",
+          "<Cmd>Duet ask<CR>",
+          mode = { "n", "x" },
+          desc = "Duet: ask with a prompt template",
+        },
+        { "<leader>ar", "<Cmd>Duet review<CR>", desc = "Duet: review" },
+        { "<leader>ad", "<Cmd>Duet diff<CR>", desc = "Duet: diff" },
+        { "<leader>an", "<Cmd>Duet annotate<CR>", desc = "Duet: annotate" },
+        { "<leader>ah", "<Cmd>Duet history<CR>", desc = "Duet: history" },
+      },
+    }
 <
-Or directly: >lua
+In Visual mode, `<leader>ap` asks for a prompt that starts with the
+`{selection}` placeholder (|:Duet-prompt|, |duet-context|): a `<Cmd>`
+mapping sends the exact selection, not whole lines.
+
+Without a plugin manager, on Neovim 0.12 and later: >lua
+    vim.pack.add({ "https://github.com/ksysoev/duet.nvim" })
+<
+Or clone it into a package directory (|packages|) and build its help tags: >sh
+    git clone https://github.com/ksysoev/duet.nvim \
+      ~/.local/share/nvim/site/pack/duet/start/duet.nvim
+    nvim -c "helptags ALL" -c q
+<
+                                                                *duet-lazyvim*
+In LazyVim, put the spec in `lua/plugins/duet.lua`, with a which-key group
+for its keys: >lua
+    return {
+      {
+        "ksysoev/duet.nvim",
+        cmd = "Duet",
+        opts = {},
+        keys = {
+          { "<leader>aa", "<Cmd>Duet<CR>", desc = "Duet: toggle the agent" },
+          { "<leader>ap", "<Cmd>Duet prompt<CR>", desc = "Duet: prompt" },
+          {
+            "<leader>ap",
+            "<Cmd>Duet prompt {selection}<CR>",
+            mode = "x",
+            desc = "Duet: prompt about the selection",
+          },
+          {
+            "<leader>ak",
+            "<Cmd>Duet ask<CR>",
+            mode = { "n", "x" },
+            desc = "Duet: ask with a prompt template",
+          },
+          { "<leader>ar", "<Cmd>Duet review<CR>", desc = "Duet: review" },
+          { "<leader>ad", "<Cmd>Duet diff<CR>", desc = "Duet: diff" },
+          { "<leader>an", "<Cmd>Duet annotate<CR>", desc = "Duet: annotate" },
+          { "<leader>ah", "<Cmd>Duet history<CR>", desc = "Duet: history" },
+        },
+      },
+      {
+        "folke/which-key.nvim",
+        opts = {
+          spec = { { "<leader>a", group = "ai", mode = { "n", "x" } } },
+        },
+      },
+    }
+<
+LazyVim's AI extras (sidekick, claudecode, copilot-chat, avante, …) map
+their keys under the same `<leader>a` "ai" group: `<leader>aa`, `ac`, `ad`,
+`af`, `ap`, `as` and more. With one of them enabled, the keys above replace
+or clash with its keys: disable the extra, or pick second letters none of
+them takes (`g`, `i`, `j`, `k`, `l`, `o`, `u`, `w`, `y`, `z`) or another
+prefix.
+
+Configuration ~
+Calling `setup()` is optional: without it, the defaults apply. Nothing is
+loaded at startup; modules load the first time you use duet. With lazy.nvim,
+`opts` is passed to `setup()`. Or directly: >lua
     require("duet").setup({ log_level = "info" })
 <
 `setup()` can be called again; each call starts from the defaults, so options
@@ -838,7 +943,60 @@ history ~
         :Duet annotate
 <
 ==============================================================================
-5. HEALTH                                                        *duet-health*
+5. KEYMAPS                                                      *duet-keymaps*
+
+duet maps no global keys: map the commands you use yourself (see
+|duet-installation| for an example). It maps keys only in its own buffers.
+This is an overview; the links lead to the details.
+
+Agent terminal ~
+Set with |duet-config-terminal-keys|; the defaults:
+  <C-q>           leave |Terminal-mode|.
+  gf <CR>         open the file link under the cursor (Normal mode,
+                  |duet-links|).
+  ]l [l           the next or previous file link.
+  <C-LeftMouse>   open the file link clicked (|duet-links-mouse|).
+After the agent exited, in a terminal that stays (|duet-terminal-exit|):
+  i a I A         restart the agent in the same window.
+  q               close the terminal and end the session.
+
+Shown documents ~
+  q               close the document (|duet.show()|).
+
+Review tab ~
+In the file panel and the scratch diff buffers (|duet-review|):
+  <Tab> <S-Tab>   the next or previous file.
+  ]c [c           the next or previous change.
+  <CR>            open the file under the cursor (in the panel).
+  f               hide or show the file panel.
+  r               mark the file reviewed, or not.
+  F               list only the files not reviewed, or all again.
+  R               reload the changes.
+  a               annotate the line, or the lines selected in Visual mode
+                  (|duet-review-annotations|).
+  A               annotate the file as a whole.
+  e d             edit or delete the annotation under the cursor.
+  ]a [a           the next or previous annotation.
+  @               list the annotations.
+  ?               show the keys.
+  q               close the review; in a review that sends its annotations
+                  (|:Duet-review|, |:Duet-annotate|, the agent's), submit
+                  them (|duet-review-session|).
+  Q               discard the annotations and close the review.
+  O               send the annotations now and keep reviewing.
+On the file's own buffer (the editable new side), only <Tab>, <S-Tab>, `]a`
+and `[a` are mapped as above; the others follow <LocalLeader>:
+<LocalLeader>a, A, e, d, @, q, Q and O.
+
+In the annotation's input float:
+  <C-s>           save (Normal and Insert mode).
+  <Esc> q         cancel (Normal mode).
+
+A document review (|duet-review-document|), such as a plan review
+(|duet-plan|), has no file panel: `f`, `F`, `r` and <CR> are not mapped.
+
+==============================================================================
+6. HEALTH                                                        *duet-health*
 
 Run `:checkhealth duet` to check:
 - the Neovim version (>= 0.11 is required),
@@ -881,7 +1039,7 @@ Run `:checkhealth duet` to check:
   the inotify limit.
 
 ==============================================================================
-6. LOG FILE                                                         *duet-log*
+7. LOG FILE                                                         *duet-log*
 
 duet writes debug detail to `stdpath("log")/duet.log` (see |stdpath()|),
 filtered by |duet-config-log_level|. Set `$DUET_LOG_LEVEL` (for example
@@ -894,7 +1052,7 @@ alone. The level reaches the bridges through the agent's environment, so a
 Neovim you start from the agent's terminal inherits it too.
 
 ==============================================================================
-7. LUA API                                                          *duet-api*
+8. LUA API                                                          *duet-api*
 
 require("duet").setup({opts})                                  *duet.setup()*
     Configure duet. See |duet-setup|. Returns `true`, or `nil` and an error
@@ -1158,7 +1316,7 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     without `read_plan` and `plan_decision`.
 
 ==============================================================================
-8. AGENTS                                                        *duet-agents*
+9. AGENTS                                                        *duet-agents*
 
 duet runs agents through adapters. An adapter knows the agent's command line
 and how to give it duet's MCP server, hooks and system prompt. The rest of
@@ -1403,6 +1561,7 @@ configuration variables, such as `CLAUDE_CONFIG_DIR` or
 
 The tools ~
                                                               *duet-tools*
+                                                     *duet-tools-duet_ping*
   `duet_ping`  Check that the agent reaches the editor: returns
                "pong (Neovim <version>)". Ask the agent to call it.
 
@@ -1591,7 +1750,7 @@ require("duet.launch").register_system_prompt({name}, {text})
     |duet-config-system_prompt| is set.
 
 ==============================================================================
-9. TERMINAL                                                    *duet-terminal*
+10. TERMINAL                                                   *duet-terminal*
 
 duet runs the agent CLI in a Neovim |terminal|, one session per agent and
 project. The project is the git root of the current directory (|getcwd()|),
@@ -1745,7 +1904,7 @@ session:poll({timeout_ms}, {check}, {cb} [, {opts}])
     which starts its error messages (default `"poll"`).
 
 ==============================================================================
-10. SENDING TEXT                                                   *duet-send*
+11. SENDING TEXT                                                   *duet-send*
 
 |:Duet-send|, |:Duet-prompt| and |duet.send()| type text into the agent's
 terminal. Agents take a newline as "submit", so duet writes the text as one
@@ -1849,7 +2008,7 @@ it, with the agent's version. Until the adapter is fixed, either:
   |:Duet-restart|.
 
 ==============================================================================
-11. CONTEXT AND PROMPTS                                         *duet-context*
+12. CONTEXT AND PROMPTS                                         *duet-context*
 
 Text sent with |:Duet-send|, |:Duet-prompt| and |:Duet-ask| can hold
 placeholders, which are replaced with context from the editor when the
@@ -1933,7 +2092,7 @@ Mappings, for example: >lua
     vim.keymap.set({ "n", "x" }, "<leader>ap", ":Duet ask<CR>")
 <
 ==============================================================================
-12. FILE LINKS                                                    *duet-links*
+13. FILE LINKS                                                    *duet-links*
 
 Agents point at code as `path:line`. In the agent's terminal, in normal
 mode, `gf` or <CR> on such a reference opens the file there, and `]l` and
@@ -2204,7 +2363,7 @@ require("duet.open").open({loc})
     It never shows a notification.
 
 ==============================================================================
-13. RELOADING CHANGED FILES                                       *duet-watch*
+14. RELOADING CHANGED FILES                                       *duet-watch*
 
 The agent edits files on disk. While an agent session runs, duet watches
 the directory of every listed file buffer and, once the changes stop for
@@ -2260,7 +2419,7 @@ starts again. While a session runs, `:checkhealth duet` lists each such
 directory with its error (|duet-health|).
 
 ==============================================================================
-14. MCP BROKER                                                   *duet-broker*
+15. MCP BROKER                                                   *duet-broker*
 
 The agent reaches the editor through duet's MCP server, a bridge process the
 agent starts. The bridge asks the broker, in the editor, for the tools and
@@ -2549,7 +2708,7 @@ stdout or stderr, so the agent goes on as without the hook. A hook process
 the agent kills cancels its request ("bridge gone").
 
 ==============================================================================
-15. REVIEW                                                       *duet-review*
+16. REVIEW                                                       *duet-review*
 
 |:Duet-diff| (and |:Duet-review|, which sends your annotations to the agent:
 see |duet-review-session|) opens a review in a new tab: the file panel on the left and the
@@ -2681,6 +2840,19 @@ DuetAnnotationQuestion  The sign and the text of an annotation that asks a
                     |hl-DiagnosticHint|.
 
 Annotations ~
+                                                      *duet-annotation-format*
+The format, in short (revdiff's, byte for byte): each annotation is a header
+line, then its text; a blank line separates two annotations. >
+    ## path/file.go (file-level)     the whole file
+    ## path/file.go:43 (+)           an added or changed line, new numbering
+    ## path/file.go:43-67 (+)        a range of lines
+    ## path/file.go:18 (-)           a removed line, old numbering
+    ## path/file.go:18 ( )           an unchanged or document line, new
+                                     numbering
+<
+A line of the text that starts with `## ` (after any spaces) gets one more
+leading space, so it is not read as a header. The details follow.
+
                                                       *duet-review-annotations*
 An annotation is a comment on a line, a range of lines or a whole file of the
 review, in revdiff's format. Its side says which version a line is of: `+` an
@@ -3052,5 +3224,56 @@ require("duet.review.ui").open({source}, {opts})
     them); `on_teardown(view)`, called once when the review ends. Returns
     the view, or `nil` and an error.
     `require("duet.review.ui").current()` is the view of the current tab.
+
+==============================================================================
+17. TROUBLESHOOTING                                     *duet-troubleshooting*
+
+First steps ~
+- Run `:checkhealth duet` (|duet-health|): the Neovim version, `git`, your
+  configuration, the MCP bridge and each agent's command and version.
+- Read the log, `stdpath("log")/duet.log`, with more detail: start Neovim
+  with `DUET_LOG_LEVEL=debug` (|duet-log|).
+- `:Duet info` (|:Duet-info|) shows how the agent was started and the files
+  duet wrote for it, such as its MCP config.
+
+The agent cannot reach the editor ~
+Ask the agent to call duet's `duet_ping` tool (|duet-tools-duet_ping|): it
+answers "pong" with the Neovim version. When the agent does not list duet's
+tools (Claude Code's `/mcp` lists its MCP servers), check the MCP bridge in
+|duet-health| and the log, and see what the session got in |:Duet-info|.
+duet's tools need an agent with MCP (|duet-launch|).
+
+A tool call times out ~
+Some calls wait for you, such as a review the agent asked for
+(|duet-tools-request_review|). |duet-config-tool_timeout_ms| sets how long
+the agent waits; for Claude Code it is passed as `MCP_TOOL_TIMEOUT` and
+`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`. It applies to sessions started after
+the change: restart the agent (|:Duet-restart|).
+
+Plan review does not open, or times out ~
+It needs an agent with a plan hook (Claude Code) and
+|duet-config-plan-enabled|. A `--settings` flag in |duet-config-agents-cmd|
+or |duet-config-agents-args| turns it off, and another `ExitPlanMode` hook
+of yours reviews the plan next to duet's; |duet-health| warns about both
+(|duet-plan|). Past |duet-config-plan-timeout| the agent goes on without a
+decision.
+
+Text is not sent, or sent too early ~
+See |duet-send-troubleshooting|.
+
+Links do not open with the mouse ~
+See |duet-links-mouse|; |duet-health| checks 'mouse' and the key.
+
+Changed files are not reloaded ~
+See |duet-watch|; |duet-health| reports what is watched.
+
+The codediff renderer does not load ~
+See |duet-review-renderers| and |duet-config-review-renderer|;
+|duet-health| says why it cannot be used.
+
+Reporting a bug ~
+Open an issue at https://github.com/ksysoev/duet.nvim/issues with the
+output of `:checkhealth duet`, the agent's version and the log at `"debug"`
+level. Check it first for paths or text you do not want to share.
 
  vim:tw=78:ts=8:noet:ft=help:norl:

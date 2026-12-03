@@ -11,13 +11,132 @@ duet is a Neovim plugin for pairing with AI coding agents. It runs the agent CLI
 context (files, selections, diagnostics, prompt templates). It lets the agent drive the editor through an MCP server
 (open files, show documents, read editor context). And it adds a review loop: annotate diffs, documents and plans line
 by line, and hand the result back to the agent in the [revdiff](https://github.com/umputun/revdiff) annotation format.
-duet is agent-agnostic; Claude Code is the first supported agent.
+duet is agent-agnostic; Claude Code and Codex CLI are built in.
 
 https://github.com/user-attachments/assets/a359a542-f69b-4669-b12a-3680368288fb
 
+## What it does
+
+- **You → the agent.** The agent CLI runs in a Neovim terminal (`:Duet` toggles it). `:Duet send`, `:Duet prompt` and
+  `:Duet ask` send it text with placeholders such as `{file}`, `{selection}` and `{diagnostics}`, filled in from the
+  editor. File references in its output open with `gf` or a CTRL-click.
+- **The agent → you.** duet gives the agent an MCP server with tools to drive the editor: `open_file` (show a file at
+  some lines), `show` (a document or file in a buffer), `get_context` (what you are looking at), `request_review` and
+  `review_document` (ask you for a review and wait for it).
+- **Review loop.** `:Duet review` opens the agent's changes in a diff tab; annotate lines, ranges or files, and `q`
+  sends the annotations to the agent. `:Duet diff` reviews without sending, `:Duet annotate` annotates a document,
+  and with Claude Code a plan the agent wrote in plan mode opens as a review before it starts.
+
 ## Requirements
 
-- Neovim >= 0.11
+- Neovim >= 0.11 (no other plugins needed)
+- `git`, for reviews
+- An agent CLI: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`, the default) or
+  [Codex CLI](https://github.com/openai/codex) (`codex`)
+- Optional: [codediff.nvim](https://github.com/esmuellert/codediff.nvim), another way to draw a review's diff
+
+## Install
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice (duet maps no global keys):
+
+```lua
+{
+  "ksysoev/duet.nvim",
+  cmd = "Duet",
+  opts = {},
+  keys = {
+    { "<leader>aa", "<Cmd>Duet<CR>", desc = "Duet: toggle the agent" },
+    { "<leader>ap", "<Cmd>Duet prompt<CR>", desc = "Duet: prompt" },
+    {
+      "<leader>ap",
+      "<Cmd>Duet prompt {selection}<CR>",
+      mode = "x",
+      desc = "Duet: prompt about the selection",
+    },
+    {
+      "<leader>ak",
+      "<Cmd>Duet ask<CR>",
+      mode = { "n", "x" },
+      desc = "Duet: ask with a prompt template",
+    },
+    { "<leader>ar", "<Cmd>Duet review<CR>", desc = "Duet: review" },
+    { "<leader>ad", "<Cmd>Duet diff<CR>", desc = "Duet: diff" },
+    { "<leader>an", "<Cmd>Duet annotate<CR>", desc = "Duet: annotate" },
+    { "<leader>ah", "<Cmd>Duet history<CR>", desc = "Duet: history" },
+  },
+}
+```
+
+`setup()` is optional; `opts` holds your options (`:help duet-config`). For LazyVim, with a which-key group and a note
+on its AI extras that use the same keys, see `:help duet-lazyvim`. Other ways to install: `:help duet-installation`.
+
+## Quick start
+
+Try it in a clean Neovim, in one of your git projects, with `claude` on your `PATH`:
+
+```sh
+git clone https://github.com/ksysoev/duet.nvim /tmp/duet.nvim
+cd path/to/your/project
+nvim --clean --cmd "set rtp^=/tmp/duet.nvim" some/file.lua
+```
+
+Open the agent:
+
+```vim
+:Duet
+```
+
+Claude Code opens in a split on the right (in a new folder it first asks whether you trust it). Talk to it there as
+usual. `<C-q>` leaves Terminal mode, and `:Duet` hides it and shows it again. Send it context from the editor:
+
+```vim
+:Duet send Explain {file}
+```
+
+`{file}` becomes a reference to the file you were in. Select some lines and run `:'<,'>Duet send Refactor {selection}`
+to send them as a code block, or pick a prompt template with `:Duet ask`.
+
+Ask the agent to show you something, e.g. "open the function that loads the config" or "show me a summary of your
+plan in the editor": it opens the file at those lines (`open_file`) or a document in a buffer (`show`).
+
+Once it has changed some files, review the changes:
+
+```vim
+:Duet review
+```
+
+A review tab opens: the changed files on the left, the diff of one of them on the right. `<CR>` on a file moves to its
+diff. The new side is your file's own buffer, so there the review's keys follow `<LocalLeader>` (`\` in a clean
+Neovim): on a line, `\a` opens an input; type a comment and save it with `<C-s>`. `\q` closes the review and sends
+your annotations to the agent. In the file list and on the old side the keys need no `\` (`a`, `q`); `?` lists them.
+
+For the full documentation, build the help tags once with `:helptags /tmp/duet.nvim/doc`, then `:help duet`.
+
+## Documentation
+
+`:help duet` covers every command, option, key and MCP tool, the Lua API and the adapter interface, and has a
+troubleshooting chapter (`:help duet-troubleshooting`). Start with `:help duet-keymaps` for the keys.
+
+## Compared with
+
+- [revdiff](https://github.com/umputun/revdiff): a terminal UI for reviewing diffs, files and documents with inline
+  annotations, which it writes to stdout for scripts and agents; its Claude Code plugins review changes and plans.
+  duet writes revdiff's annotation format byte for byte and reads its files (`:Duet review --annotations=<file>`); its
+  reviews run inside Neovim, on your own buffers, and an agent with MCP can ask for one and wait for it.
+- [sidekick.nvim](https://github.com/folke/sidekick.nvim): Copilot's Next Edit Suggestions plus a terminal for AI
+  CLIs, with context and prompt templates. duet's terminal and context cover similar ground and add the other two
+  directions: MCP tools that let the agent drive the editor, and the review loop.
+- [review.nvim](https://github.com/georgeguimaraes/review.nvim): review comments on codediff.nvim's diffs, exported as
+  markdown to the clipboard or a callback. duet sends its annotations to the agent's terminal itself, or returns them
+  from a tool call the agent waits on.
+
+## Credits
+
+- [revdiff](https://github.com/umputun/revdiff) by umputun: the annotation format and the review loop that duet
+  follows.
+- [sidekick.nvim](https://github.com/folke/sidekick.nvim) by folke: the agent terminal and context ideas.
+- [codediff.nvim](https://github.com/esmuellert/codediff.nvim): the optional review renderer.
+- [mini.test](https://github.com/nvim-mini/mini.nvim) by echasnovski: the test framework.
 
 ## Development
 

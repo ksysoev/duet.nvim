@@ -106,6 +106,109 @@ local function module_map_gaps()
   return wrong, checked
 end
 
+---The CONTENTS entries of doc/duet.txt and its chapter headings (a `N. TITLE  *tag*` line right
+---after a `====` rule), each as `{ number, title (lower case), tag }`.
+---@param lines string[] lines of doc/duet.txt
+---@return table[] contents
+---@return table[] chapters
+local function chapters(lines)
+  local contents, headings = {}, {}
+  for i, line in ipairs(lines) do
+    local n, title, tag = line:match("^  (%d+)%. (.-) %.+ |([^|]+)|$")
+    if n then
+      contents[#contents + 1] = { tonumber(n), title:lower(), tag }
+    end
+    n, title, tag = line:match("^(%d+)%. (%u[%u ]-)%s+%*([^*]+)%*")
+    if n and i > 1 and lines[i - 1]:match("^=+$") then
+      headings[#headings + 1] = { tonumber(n), title:lower(), tag }
+    end
+  end
+  return contents, headings
+end
+
+---The lines of the first `>lua` block after the line holding `*tag*` in `lines`, with the
+---block's indent of 4 spaces taken off.
+---@param lines string[]
+---@param tag string
+---@return string|nil
+local function doc_lua_block(lines, tag)
+  local i = 1
+  while lines[i] and not lines[i]:find("*" .. tag .. "*", 1, true) do
+    i = i + 1
+  end
+  while lines[i] and not lines[i]:match(">lua$") do
+    i = i + 1
+  end
+  if not lines[i] then
+    return nil
+  end
+  local block = {}
+  for j = i + 1, #lines do
+    if lines[j]:match("^<") or (lines[j] ~= "" and not lines[j]:match("^    ")) then
+      break
+    end
+    block[#block + 1] = lines[j]:sub(5)
+  end
+  return table.concat(block, "\n")
+end
+
+---The lines of the first ```lua block under the heading `heading` of README.md.
+---@param heading string e.g. "## Install"
+---@return string|nil
+local function readme_lua_block(heading)
+  local lines = vim.fn.readfile("README.md")
+  local i = 1
+  while lines[i] and lines[i] ~= heading do
+    i = i + 1
+  end
+  while lines[i] and lines[i] ~= "```lua" do
+    if i > 1 and lines[i]:match("^## ") and lines[i] ~= heading then
+      return nil
+    end
+    i = i + 1
+  end
+  local block = {}
+  for j = (i or 0) + 1, #lines do
+    if lines[j] == "```" then
+      return table.concat(block, "\n")
+    end
+    block[#block + 1] = lines[j]
+  end
+  return nil
+end
+
+---Load `code` as a Lua expression (or a chunk that returns one) and give its value.
+---@param code string
+---@param name string chunk name, for errors
+---@return any value
+local function lua_value(code, name)
+  local chunk, err = loadstring(code:match("^%s*return%s") and code or ("return " .. code), name)
+  assert(chunk, err)
+  return chunk()
+end
+
+---Problems with the `keys` of a lazy.nvim spec: an entry that is not `{ lhs, rhs, desc = … }`,
+---or whose rhs is a `<Cmd>Duet …<CR>` naming no built-in subcommand (bare `:Duet` toggles).
+---@param spec table
+---@param names string[] the built-in subcommands
+---@return string[]
+local function key_problems(spec, names)
+  local wrong = {}
+  for _, key in ipairs(spec.keys or {}) do
+    local lhs, rhs = key[1], key[2]
+    if type(lhs) ~= "string" or type(rhs) ~= "string" or type(key.desc) ~= "string" then
+      wrong[#wrong + 1] = vim.inspect(key)
+    else
+      local args = rhs:match("^<Cmd>Duet(.*)<CR>$")
+      local sub = args and (args:match("^ (%S+)") or (args == "" and "toggle"))
+      if not sub or not vim.tbl_contains(names, sub) then
+        wrong[#wrong + 1] = lhs .. ": " .. rhs
+      end
+    end
+  end
+  return wrong
+end
+
 T["helptags build without errors"] = function()
   MiniTest.expect.no_error(help_tags)
 end
@@ -192,9 +295,62 @@ T["other help tags exist"] = function()
     "duet.broker.poll()",
     "duet.broker.cancel()",
     "duet.broker.cancel_channel()",
+    "duet-requirements",
+    "duet-installation",
+    "duet-lazyvim",
+    "duet-keymaps",
+    "duet-annotation-format",
+    "duet-troubleshooting",
+    "duet-plan",
+    "duet-review-annotations",
   }) do
     eq({ tag, tags[tag] == true }, { tag, true })
   end
+end
+
+T["CONTENTS lists every chapter"] = function()
+  local contents, headings = chapters(vim.fn.readfile("doc/duet.txt"))
+  MiniTest.expect.no_equality(#headings, 0)
+  -- The heading's first tag is the chapter's (the introduction's is `duet`, then its own).
+  for _, heading in ipairs(headings) do
+    if heading[3] == "duet" then
+      heading[3] = "duet-introduction"
+    end
+  end
+  eq(contents, headings)
+  for i, chapter in ipairs(headings) do
+    eq(chapter[1], i)
+  end
+end
+
+T["every built-in MCP tool has a help tag"] = function()
+  local tools = dofile("lua/duet/broker/builtin.lua").tools
+  MiniTest.expect.no_equality(#tools, 0)
+  local tags = help_tags()
+  for _, tool in ipairs(tools) do
+    local tag = "duet-tools-" .. tool.name
+    eq({ tag, tags[tag] == true }, { tag, true })
+  end
+end
+
+T["the lazy.nvim specs are valid and their keys run built-in subcommands"] = function()
+  local lines = vim.fn.readfile("doc/duet.txt")
+  local names = dofile("lua/duet/commands.lua").names()
+  local install = lua_value(assert(doc_lua_block(lines, "duet-installation")), "duet-installation")
+  local lazyvim = lua_value(assert(doc_lua_block(lines, "duet-lazyvim")), "duet-lazyvim")
+  local readme_code = assert(readme_lua_block("## Install"))
+  local readme = lua_value(readme_code, "README Install")
+
+  eq(install[1], "ksysoev/duet.nvim")
+  MiniTest.expect.no_equality(#install.keys, 0)
+  eq(key_problems(install, names), {})
+  -- The README shows the same spec, byte for byte.
+  eq(readme_code, doc_lua_block(lines, "duet-installation"))
+  eq(readme, install)
+  -- LazyVim: the same spec, and a which-key group for its prefix.
+  eq(lazyvim[1], install)
+  eq(lazyvim[2][1], "folke/which-key.nvim")
+  eq(lazyvim[2].opts.spec[1][1], "<leader>a")
 end
 
 return T
