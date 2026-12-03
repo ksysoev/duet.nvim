@@ -438,11 +438,13 @@ description?, panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms?, 
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
 since) and `view:root()`. Each hand-over with annotations is saved in the review history (`duet.history.record`,
 unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard`
-(`Q`), as the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the label, or the
-source's scope while it loads) as the scope and the name `agent()` gives (an option: `:Duet review` and `:Duet
-annotate` give the current agent's, `review/waiting.lua`'s hooks the asking session's). `:Duet review` and `:Duet
-annotate` open through `open_resumable`: a store with saved annotations and no open view of it asks "Resume N
-annotations" / "Start fresh" (cleared, unless a view of it opened meanwhile) first, cancel opens nothing; the agent's
+(`Q`, or Start fresh), as the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the
+label, or the source's scope while it loads or when describe failed) as the scope and the name `agent()` gives (an
+option: `:Duet review` and `:Duet annotate` give the current agent's, `review/waiting.lua`'s hooks the asking
+session's, taken when the review opens). `:Duet review` and `:Duet annotate` open through `open_resumable`: a store
+with saved annotations and no open view of it asks "Resume N annotations" / "Start fresh" first (Start fresh: the
+session opens, then `session:start_fresh()` records them as `discard` and clears them; a failed open, or a view of
+the store opened meanwhile, keeps them), cancel opens nothing; the agent's
 reviews and `:Duet diff` never ask (`ui.store_in_view(store)` tells an open view). It maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a

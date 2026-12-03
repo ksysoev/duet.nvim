@@ -116,7 +116,8 @@ end
 
 ---Save a review handed over, then prune the history (prune()). The file is named after the
 ---time and the scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`; when that name is
----taken, `-2`, `-3`, … goes before `.md`.
+---taken, `~2`, `~3`, … goes before `.md` (`~` is not in a slug, so a scope ending in `-<digits>`
+---is not taken for a suffix).
 ---@param entry duet.history.Record
 ---@return string|nil path the file written
 ---@return string|nil err
@@ -137,7 +138,7 @@ function M.record(entry)
   local content = render(entry, time)
   local path
   for n = 1, 1000 do
-    path = vim.fs.joinpath(dir, base .. (n == 1 and "" or ("-" .. n)) .. ".md")
+    path = vim.fs.joinpath(dir, base .. (n == 1 and "" or ("~" .. n)) .. ".md")
     local ok, err, code = create(path, content)
     if ok then
       -- The entry is saved: a prune that fails is logged, not the record's failure.
@@ -220,12 +221,12 @@ function M.list(root)
   local items = {}
   for _, name in ipairs(files_of(dir)) do
     local path = vim.fs.joinpath(dir, name)
-    -- The name starts with the time, to the second; within a second, the higher -N suffix
-    -- (record() gives -2, -3, … to a name taken), then the later file.
+    -- The name starts with the time, to the second; within a second, the higher ~N suffix
+    -- (record() gives ~2, ~3, … to a name taken), then the later file.
     items[#items + 1] = {
       name = name,
       time = name:sub(1, 15),
-      n = tonumber(name:match("%-(%d+)%.md$")) or 1,
+      n = tonumber(name:match("~(%d+)%.md$")) or 1,
       mtime = mtime(path) or 0,
       path = path,
     }

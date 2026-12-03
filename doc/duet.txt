@@ -683,7 +683,9 @@ history ~
     first, and show its file read-only, as |duet.show()| does
     (|duet-review-history|). With `resend`, send the picked review's
     annotations to the agent again instead, as |:Duet-review| sends them:
-    |duet-config-review-header|, a blank line, then the annotations. A
+    |duet-config-review-header|, a blank line, then the annotations. It
+    goes to the current tab's agent, as |:Duet-send| does, not to the
+    `agent` the entry names. A
     picker plugin that replaces |vim.ui.select()| (snacks.nvim, telescope's
     ui-select) is used. Without saved reviews, a message says so. <Tab>
     completes `resend`.
@@ -2617,8 +2619,9 @@ is drawn again.
 When |:Duet-review| or |:Duet-annotate| opens a review whose store holds
 annotations left from before (e.g. a review closed with its tab, or a send
 that failed), you choose first with |vim.ui.select()|: "Resume N
-annotations" opens the review with them, "Start fresh" removes them and
-opens it empty, and cancelling opens nothing. There is no question when no
+annotations" opens the review with them, "Start fresh" opens it empty
+(the annotations are saved in the history as `discard`, then removed; a
+review that cannot open keeps them), and cancelling opens nothing. There is no question when no
 annotations are saved, when a review of the same store is already open, for
 |:Duet-diff|, or for a review the agent asks for (|duet-tools-request_review|,
 |duet-tools-review_document|, |duet-plan|): those show the saved
@@ -2628,7 +2631,8 @@ History ~
                                                          *duet-review-history*
 Each review handed over with annotations is saved as a markdown file under
 `stdpath("state")/duet/history/<project>-<hash>/` (mode 0600), named after
-its time and scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`. The
+its time and scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`
+(`~2`, `~3`, … before `.md` when that name is taken). The
 file starts with a front matter, then a blank line and the annotations in
 revdiff's format, exactly as they were handed over: >
     ---
@@ -2642,14 +2646,19 @@ revdiff's format, exactly as they were handed over: >
     rename this
 <
 `scope` is the review's label (its scope in duet's words before the label
-has loaded), `agent` the agent the annotations went to (`none` when none is
-known), and `outcome` how the key handed them over:
+has loaded, or when it could not be described), `agent` the agent the
+review was for: for |:Duet-review| and |:Duet-annotate| the current tab's
+agent, else the default agent (|duet-config-agent|) the send would start,
+even when the send then fails; for a review the agent asked for, that
+agent (`none` when none is known). `outcome` is how the key handed them
+over:
   `submit`   `q`, the annotations taken
   `flush`    `O`, the annotations taken
   `failed`   `q` or `O` that could not hand them over (e.g. no agent to
            send to): the annotations stay in the review, so a later `q`
            saves another entry
-  `discard`  `Q` with annotations
+  `discard`  `Q` with annotations, or "Start fresh" (|duet-review-session|)
+           over saved ones
 The outcome is saved when the key is pressed. A send that fails after that
 (the agent exits before it takes the prompt) puts the annotations back in
 the review, to resume, and the entry keeps `submit` or `flush`.

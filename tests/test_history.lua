@@ -97,16 +97,22 @@ for _, case in ipairs(name_cases) do
   end
 end
 
-T["record()"]["a name taken gets -2, then -3"] = function()
+T["record()"]["a name taken gets ~2, then ~3, also for a scope ending in -<digits>"] = function()
   local got = lua(([[
     local out = {}
-    for i = 1, 3 do
-      local path = assert(H.record({ root = "/p/proj", scope = "s", outcome = "submit", text = "t" .. i, time = %s }))
+    for _, scope in ipairs({ "s", "s", "s", "s-2", "s-2" }) do
+      local path = assert(H.record({ root = "/p/proj", scope = scope, outcome = "submit", text = "t", time = %s }))
       out[#out + 1] = vim.fs.basename(path)
     end
     return out
   ]]):format(TIME))
-  eq(got, { "20261203-101500-s.md", "20261203-101500-s-2.md", "20261203-101500-s-3.md" })
+  eq(got, {
+    "20261203-101500-s.md",
+    "20261203-101500-s~2.md",
+    "20261203-101500-s~3.md",
+    "20261203-101500-s-2.md",
+    "20261203-101500-s-2~2.md",
+  })
 end
 
 T["record()"]["projects of the same name have their own directory"] = function()
@@ -146,28 +152,33 @@ T["list()"]["gives the project's entries, newest first, without unreadable files
   eq(got, { "3", "2", "1" })
 end
 
--- Files of one second, all with the same modification time: the -N suffix record() gives a
--- name taken orders them, numerically (no suffix is 1).
+-- Files of one second, all with the same modification time: the ~N suffix record() gives a
+-- name taken orders them, numerically (no suffix is 1); a scope's own -N is not a suffix.
 local order_cases = {
   {
-    name = "no suffix, -2, -3",
-    files = { "20261203-101500-s.md", "20261203-101500-s-3.md", "20261203-101500-s-2.md" },
-    want = { "20261203-101500-s-3.md", "20261203-101500-s-2.md", "20261203-101500-s.md" },
+    name = "no suffix, ~2, ~3",
+    files = { "20261203-101500-s.md", "20261203-101500-s~3.md", "20261203-101500-s~2.md" },
+    want = { "20261203-101500-s~3.md", "20261203-101500-s~2.md", "20261203-101500-s.md" },
   },
   {
-    name = "-10 after -9",
-    files = { "20261203-101500-s-9.md", "20261203-101500-s-10.md", "20261203-101500-s.md" },
-    want = { "20261203-101500-s-10.md", "20261203-101500-s-9.md", "20261203-101500-s.md" },
+    name = "~10 after ~9",
+    files = { "20261203-101500-s~9.md", "20261203-101500-s~10.md", "20261203-101500-s.md" },
+    want = { "20261203-101500-s~10.md", "20261203-101500-s~9.md", "20261203-101500-s.md" },
+  },
+  {
+    name = "a scope ending in -<digits> has no suffix",
+    files = { "20261203-101500-b-9.md", "20261203-101500-a~2.md" },
+    want = { "20261203-101500-a~2.md", "20261203-101500-b-9.md" },
   },
   {
     name = "a later second first, whatever its suffix",
-    files = { "20261203-101500-s-5.md", "20261203-101501-s.md" },
-    want = { "20261203-101501-s.md", "20261203-101500-s-5.md" },
+    files = { "20261203-101500-s~5.md", "20261203-101501-s.md" },
+    want = { "20261203-101501-s.md", "20261203-101500-s~5.md" },
   },
 }
 
 for _, case in ipairs(order_cases) do
-  T["list()"]["within one second, by the -N suffix: " .. case.name] = function()
+  T["list()"]["within one second, by the ~N suffix: " .. case.name] = function()
     local got = lua(
       [[
       local files = ...

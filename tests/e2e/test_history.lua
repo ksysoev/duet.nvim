@@ -264,10 +264,15 @@ main[":Duet annotate with saved annotations asks: Resume keeps them, Start fresh
   e.cmd(child, "tabclose")
   wait_closed()
   e.type(child, ":Duet annotate notes.md<CR>")
+  eq(history(), {})
   e.wait_for_screen(child, "Start fresh")
   e.type(child, "2<CR>")
   wait_review()
   eq(count(), 0)
+  -- The annotations started over are saved in the history, as discarded.
+  local files = wait_history(1)
+  eq(files[1][2]:find("\noutcome: discard\n", 1, true) ~= nil, true)
+  eq(vim.endswith(files[1][2], "\n\n" .. TEXT), true)
   e.cmd(child, "tabclose")
   wait_closed()
   -- Nothing saved: it opens without asking.

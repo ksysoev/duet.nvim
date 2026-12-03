@@ -216,6 +216,15 @@ function ReviewSession:record(outcome, text)
   end
 end
 
+---Start the review without the annotations saved in its store: they are saved in the history
+---as `discard`, then cleared (every view of them is drawn again).
+---@package
+function ReviewSession:start_fresh()
+  local annotations = self.view:annotations() or {}
+  self:record("discard", require("duet.review.format").format(annotations))
+  clear(self.view)
+end
+
 ---Hand the annotations to `on_submit`; once it takes them, the store is cleared. With
 ---`final`, the view closes first, so what `on_submit` shows (e.g. the agent's terminal, when
 ---it starts) is in the tab the user goes back to.
@@ -543,8 +552,9 @@ end
 
 ---Open a review session the user asked for (|:Duet-review|, |:Duet-annotate|). When its
 ---annotation store holds saved annotations and no view of it is open, ask first: resume them,
----or start fresh (the store cleared, unless a view of it opened while the question was up);
----cancelled, nothing opens. Errors after the question are shown.
+---or start fresh (once the review has opened, they are saved in the history as `discard` and
+---cleared, unless a view of it opened while the question was up: a review that cannot open
+---keeps them); cancelled, nothing opens. Errors after the question are shown.
 ---@param opts duet.review.SessionOpts
 ---@return boolean|nil ok
 ---@return string|nil err the session could not open (only when nothing was asked)
@@ -577,18 +587,20 @@ local function open_resumable(opts)
     if not choice then
       return
     end
-    if choice == "fresh" and ui.store_in_view(store) then
+    -- Checked before the session opens (its own view holds the store then).
+    local fresh = choice == "fresh"
+    if fresh and ui.store_in_view(store) then
       -- A review of the same store opened while the question was up: its annotations stay.
       util.notify("review: the annotations are open in another review and were kept", vim.log.levels.WARN)
-    elseif choice == "fresh" then
-      local cleared, clear_err = store:clear()
-      if not cleared then
-        return util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.ERROR)
-      end
+      fresh = false
     end
-    local _, err = ReviewSession.new(opts)
-    if err then
-      util.notify(err, vim.log.levels.ERROR)
+    local session, err = ReviewSession.new(opts)
+    if not session then
+      -- Nothing opened: the annotations stay, to resume or start fresh next time.
+      return util.notify(err or "review: cannot open the review", vim.log.levels.ERROR)
+    end
+    if fresh then
+      session:start_fresh()
     end
   end)
   return true

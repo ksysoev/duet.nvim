@@ -279,6 +279,25 @@ T["a second request of the same agent session while it waits is refused; another
   })
 end
 
+T["the agent's name for the history is the one that asked when the review opened"] = function()
+  local got = child.lua([[
+    local terminal = require("duet.terminal")
+    local sessions = { s1 = { agent = { name = "asker" } } }
+    terminal.get = function(id)
+      return sessions[id]
+    end
+    local _, fake = _G.request("s1")
+    -- Released before the review ends: the name taken at open stays.
+    sessions.s1 = nil
+    local released = fake.hooks.agent()
+    -- Not registered when the review opened: looked up when asked.
+    local _, fake2 = _G.request("s2")
+    sessions.s2 = { agent = { name = "later" } }
+    return { released, fake2.hooks.agent() }
+  ]])
+  eq(got, { "asker", "later" })
+end
+
 T["the agent cancels: the review stays and q sends a prompt to the agent that asked"] = function()
   local got = child.lua([[
     local id, fake = _G.request()

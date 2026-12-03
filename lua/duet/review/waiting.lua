@@ -121,6 +121,14 @@ local function open(req, opts)
       req:resolve(answer)
     end
   end
+  ---The name of the agent of the session that asked, while it is registered.
+  ---@return string|nil
+  local function agent_name()
+    local asked = require("duet.terminal").get(req.session_id)
+    return asked and asked.agent.name or nil
+  end
+  -- Taken now, for the review history: the session may be released before the review ends.
+  local asked_name = agent_name()
   local session
   -- The agent of the session that asked: annotations sent as a prompt go there, never to
   -- the agent of another project.
@@ -242,8 +250,7 @@ local function open(req, opts)
       finish(answers.closed)
     end,
     agent = function()
-      local asked = require("duet.terminal").get(req.session_id)
-      return asked and asked.agent.name or nil
+      return asked_name or agent_name()
     end,
   })
   if not session then

@@ -425,6 +425,29 @@ T["new()"]["title() is the scope on one line until the label has loaded, then th
   eq(got.after, "HEAD~1..HEAD (1 commit)")
 end
 
+T["new()"]["title() is the scope when the source could not describe itself, not the error"] = function()
+  local got = child.lua([[
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    -- The same source, but describe() fails.
+    local failing = setmetatable({
+      describe = function(_, cb)
+        vim.schedule(function()
+          cb(nil, "git: boom")
+        end)
+      end,
+    }, { __index = src })
+    _G.s = assert(_G.session.ReviewSession.new({ source = failing, spec = spec, on_submit = function() return true end }))
+    _G.wait(function() return _G.s.view:status().label ~= "loading…" end)
+    return { label = _G.s.view:status().label, title = _G.s.view:title(), scope = src:scope() }
+  ]])
+  eq(got.label, "error: git: boom")
+  eq(got.title, vim.trim((got.scope:gsub("%c+", " "))))
+end
+
 T["statusline()"] = MiniTest.new_set()
 
 T["statusline()"]["the label, the file of how many and the annotations; empty outside a review"] = function()
@@ -677,6 +700,50 @@ T[":Duet review"]["Start fresh keeps the annotations a review opened while the q
     ),
     1
   )
+end
+
+T[":Duet review"]["Start fresh saves the annotations as discard once the review opens; a failed open keeps them"] = function()
+  review_with([[function() return true end]])
+  child.lua("_G.root = _G.s.view:root()")
+  child.lua("vim.cmd.tabclose()")
+  child.lua([[
+    vim.ui.select = function(items, _, cb)
+      cb(items[2])
+    end
+    _G.history = function()
+      return vim.tbl_map(function(e)
+        return { e.outcome, e.scope, e.text }
+      end, require("duet.history").list(_G.root))
+    end
+    -- The review cannot open: nothing is cleared or saved.
+    local ui = require("duet.review.ui")
+    _G.real_open = ui.open
+    ui.open = function()
+      return nil, "review: boom"
+    end
+    vim.cmd("Duet review HEAD~1 HEAD")
+    assert(_G.wait(function()
+      return #vim.tbl_filter(function(n) return n.msg:find("review: boom", 1, true) ~= nil end, _G.notes) > 0
+    end))
+  ]])
+  eq(child.lua_get("_G.store:count()"), 1)
+  eq(child.lua_get("_G.history()"), {})
+  eq(child.lua_get("#vim.api.nvim_list_tabpages()"), 1)
+  -- It opens: the annotations are saved as discard, then cleared.
+  child.lua([[
+    require("duet.review.ui").open = _G.real_open
+    vim.cmd("Duet review HEAD~1 HEAD")
+    assert(_G.wait(function()
+      local s = _G.session.current()
+      return s ~= nil and s ~= _G.s and s.view.shown ~= nil
+    end))
+  ]])
+  eq(child.lua_get("_G.store:count()"), 0)
+  eq(child.lua_get("_G.session.current().view:annotations()"), {})
+  local entries = child.lua_get("_G.history()")
+  eq(#entries, 1)
+  eq(entries[1][1], "discard")
+  eq(entries[1][3], "## mod.lua:2 (+)\nrename\n")
 end
 
 T[":Duet review"]["the hint to open the review again names its repository when the cwd is elsewhere"] = function()

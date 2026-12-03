@@ -337,7 +337,9 @@ end
 ---@field superseded boolean a newer review took its place (see View:supersede())
 ---@field private guard_ns? integer the on_key namespace of the key guard
 ---@field private guard_poll? duet.Poll ends the key guard
----@field private label? string
+---@field private label? string what the view shows: the source's label, or the error describing it
+---@field private described? string the source's label, nil until it has described itself or when it
+---could not
 ---@field private description? string
 ---@field private error? string
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
@@ -616,11 +618,12 @@ function View:root()
 end
 
 ---What the view reviews, in words: the source's label, or before the source has described
----itself, its scope on one line (control characters as spaces), e.g. for the review history.
+---itself, or when it could not, its scope on one line (control characters as spaces), e.g. for
+---the review history.
 ---@return string
 function View:title()
-  if self.label then
-    return self.label
+  if self.described then
+    return self.described
   end
   local scope = vim.trim((self.source:scope():gsub("%c+", " ")))
   return scope ~= "" and scope or "review"
@@ -938,7 +941,8 @@ function View:load()
     if self.closed or gen ~= self.load_gen then
       return
     end
-    self.label = description and description.label or ("error: " .. tostring(err))
+    self.described = description and description.label or nil
+    self.label = self.described or ("error: " .. tostring(err))
     self:render()
   end)
   self.source:files(function(files, err)
