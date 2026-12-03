@@ -692,6 +692,12 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   version-specific code; a re-run of an earlier run keeps that run's matrix). Nightly cells run but are not required checks: the required ones are Lint & format, and
   Test and E2E on ubuntu v0.11.7, ubuntu stable and macOS stable. A newer push cancels a PR's run; a run on main is
   never cancelled.
+  The ubuntu stable cell of Test and E2E, and no other, also runs its suite with coverage (`DUET_COVERAGE=1`, after
+  `mise run deps:coverage`), writes the report and uploads `.tests/coverage/lcov.info` to Codecov with the flag
+  `unit` or `e2e` (`codecov/codecov-action`, the `CODECOV_TOKEN` repo secret); an upload that fails, e.g. on a
+  fork's PR without the secret, leaves the job green, and so does a failed luacov install or report. `codecov.yml` at the repo root keeps Codecov's statuses
+  informational (nothing fails on coverage), declares the two flags, and has Codecov comment on the PR once both
+  uploads are in (`after_n_builds: 2`).
 - **codediff.nvim** (the optional renderer's dependency): `mise run deps:codediff` clones v4.0.8 into
   `.tests/codediff.nvim` and installs its library. Run its cases with
   `DUET_TEST_CODEDIFF=$PWD/.tests/codediff.nvim VSCODE_DIFF_NO_AUTO_INSTALL=1 mise run test` (and `test:e2e`):

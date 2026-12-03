@@ -1,0 +1,26 @@
+# Codecov: coverage from CI's ubuntu stable cell of the Test (flag `unit`) and E2E (flag `e2e`) jobs,
+# uploaded by .github/workflows/ci.yml (see AGENTS.md, Testing). Report only: nothing fails on coverage.
+codecov:
+  notify:
+    # Both uploads, unit and e2e, before a status or comment.
+    after_n_builds: 2
+
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true
+
+flag_management:
+  individual_flags:
+    - name: unit
+    - name: e2e
+
+comment:
+  layout: "header, diff, flags, files"
+  behavior: default
+  require_changes: false
+  after_n_builds: 2

@@ -6,7 +6,8 @@ name: CI
 # - Full matrix: ubuntu and macOS × {v0.11.7, stable, nightly} (12 jobs), on every push to main, on the
 #   daily schedule, on a manual run (workflow_dispatch), and on a PR with the `ci:full` label: when the
 #   label is added and on every push while it is there. Removing it goes back to the PR matrix on the next
-#   push. Keep the ubuntu + stable cell in both: the codediff cases run there.
+#   push. Keep the ubuntu + stable cell in both: the codediff cases run there, and it reports coverage
+#   to Codecov (codecov.yml).
 # Nightly cells run wherever they are, but are not required checks (the "Default" ruleset requires Lint &
 # format, and Test and E2E on ubuntu v0.11.7, ubuntu stable and macOS stable). Job names stay
 # `Test (<os>, nvim <version>)` and `E2E (<os>, nvim <version>)`: the ruleset matches them by name.
@@ -117,10 +118,40 @@ jobs:
           mise run deps:codediff
           echo "DUET_TEST_CODEDIFF=$DUET_CODEDIFF_DIR" >> "$GITHUB_ENV"
           echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
+      # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
+      # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `unit`). The other cells run
+      # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never
+      # fails the job: an install that fails leaves it off (the suite runs as in the other cells).
+      - name: Install luacov
+        if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
+        continue-on-error: true
+        run: |
+          # deps:coverage builds Lua 5.1 from source, which needs the readline headers.
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libreadline-dev
+          mise run deps:coverage
+          rm -rf .tests/coverage
+          echo "DUET_COVERAGE=1" >> "$GITHUB_ENV"
       - run: mise run test
         env:
           # Each file's time and case count, after the run.
           DUET_TEST_TIMES: 1
+      - name: Coverage report
+        if: env.DUET_COVERAGE == '1'
+        continue-on-error: true
+        run: nvim --clean -l tests/linecov.lua report
+      # Nor does an upload error (no token on a fork's PR, Codecov down).
+      - name: Upload coverage to Codecov
+        if: env.DUET_COVERAGE == '1'
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: .tests/coverage/lcov.info
+          disable_search: true
+          flags: unit
+          name: unit
+          fail_ci_if_error: false
 
   e2e:
     name: E2E (${{ matrix.os }}, nvim ${{ matrix.nvim }})
@@ -171,9 +202,39 @@ jobs:
           mise run deps:codediff
           echo "DUET_TEST_CODEDIFF=$DUET_CODEDIFF_DIR" >> "$GITHUB_ENV"
           echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
+      # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
+      # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `e2e`). The other cells run
+      # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never
+      # fails the job: an install that fails leaves it off (the suite runs as in the other cells).
+      - name: Install luacov
+        if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
+        continue-on-error: true
+        run: |
+          # deps:coverage builds Lua 5.1 from source, which needs the readline headers.
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libreadline-dev
+          mise run deps:coverage
+          rm -rf .tests/coverage
+          echo "DUET_COVERAGE=1" >> "$GITHUB_ENV"
       - run: mise run test:e2e
         env:
           DUET_E2E_ARTIFACTS: ${{ runner.temp }}/e2e-artifacts
+      - name: Coverage report
+        if: env.DUET_COVERAGE == '1'
+        continue-on-error: true
+        run: nvim --clean -l tests/linecov.lua report
+      # Nor does an upload error (no token on a fork's PR, Codecov down).
+      - name: Upload coverage to Codecov
+        if: env.DUET_COVERAGE == '1'
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: .tests/coverage/lcov.info
+          disable_search: true
+          flags: e2e
+          name: e2e
+          fail_ci_if_error: false
       # What each failed case saw: screen, terminal buffers, duet.log (see tests/e2e/helpers.lua).
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
