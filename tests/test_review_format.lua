@@ -346,4 +346,79 @@ for _, case in ipairs(parse_error_cases) do
   end
 end
 
+-- is_question() --------------------------------------------------------------
+
+T["is_question()"] = MiniTest.new_set()
+
+-- revdiff's rules, as review.questions' defaults.
+local REVDIFF = {
+  contains = { "??" },
+  starts_with = { "explain", "remind", "describe", "what is", "what are", "how does", "how do", "clarify" },
+}
+
+local question_cases = {
+  { name = "?? anywhere", text = "rename this?? it reads oddly", want = true },
+  { name = "?? at the end", text = "why this??", want = true },
+  { name = "three question marks", text = "really???", want = true },
+  { name = "one question mark is a change request", text = "can you rename this?", want = false },
+  { name = "?? on a later line", text = "rename it\nwhy not before??", want = true },
+  { name = "starts with explain", text = "Explain this loop", want = true },
+  { name = "blanks before the word", text = "  \n what is x", want = true },
+  { name = "any case", text = "WHAT ARE these", want = true },
+  { name = "how do", text = "how do i call it", want = true },
+  { name = "how does", text = "How does this work", want = true },
+  { name = "followed by punctuation", text = "clarify: the order", want = true },
+  { name = "the word alone", text = "describe", want = true },
+  { name = "remind", text = "remind me why", want = true },
+  { name = "a longer word is not the word", text = "explaining comment needed", want = false },
+  { name = "the word later in the text", text = "please explain this", want = false },
+  { name = "followed by an underscore", text = "explain_it here", want = false },
+  { name = "followed by a non-ASCII letter", text = "explainé this", want = false },
+  { name = "followed by a non-ASCII punctuation", text = "explain… this", want = false },
+  { name = "a phrase followed by more of a word", text = "what isn't here", want = false },
+  { name = "a phrase split differently", text = "whatis this", want = false },
+  { name = "empty text", text = "", want = false },
+  { name = "a change request", text = "rename to fooBar", want = false },
+  {
+    name = "custom rules",
+    text = "Q: why",
+    rules = { contains = { "q:" }, starts_with = {} },
+    want = true,
+  },
+  {
+    name = "custom rules replace revdiff's",
+    text = "explain this??",
+    rules = { contains = { "!?" }, starts_with = { "why" } },
+    want = false,
+  },
+  { name = "custom starts_with, any case", text = "why so", rules = { starts_with = { "WHY" } }, want = true },
+  { name = "no rules: never", text = "explain this??", rules = {}, want = false },
+  {
+    name = "empty entries are ignored",
+    text = "rename",
+    rules = { contains = { "" }, starts_with = { "" } },
+    want = false,
+  },
+}
+
+for _, case in ipairs(question_cases) do
+  T["is_question()"][case.name] = function()
+    eq(format().is_question(case.text, case.rules or REVDIFF), case.want)
+  end
+end
+
+T["has_questions()"] = MiniTest.new_set()
+
+local has_questions_cases = {
+  { name = "none", annotations = {}, want = false },
+  { name = "change requests only", annotations = { { text = "rename" }, { text = "drop it" } }, want = false },
+  { name = "one question among them", annotations = { { text = "rename" }, { text = "why??" } }, want = true },
+}
+
+for _, case in ipairs(has_questions_cases) do
+  T["has_questions()"][case.name] = function()
+    eq(format().has_questions(case.annotations, REVDIFF), case.want)
+  end
+end
+
 return T

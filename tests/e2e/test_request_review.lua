@@ -211,6 +211,28 @@ main["q answers the waiting call with the annotations in revdiff format"] = func
   eq(e.prompts(child), {})
 end
 
+-- Questions (issue #25) ---------------------------------------------------------------------
+
+local QUESTIONS = "Some annotations below are questions, not change requests. First answer every question: call "
+  .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
+  .. "(file:line, or the file). Then apply the change requests."
+
+main["q answers a batch with questions with the instructions once, then the annotations unchanged"] = function()
+  connect()
+  request(1)
+  wait_review()
+  show("mod.lua")
+  annotate(2, "rename B")
+  annotate(3, "what is c??")
+  e.type(child, ",q")
+  local text = answer(1)
+  eq(text, { QUESTIONS .. "\n\n## mod.lua:2 (+)\nrename B\n\n## mod.lua:3 ( )\nwhat is c??\n", false })
+  local _, count = text[1]:gsub(vim.pesc(QUESTIONS), "")
+  eq(count, 1)
+  wait_closed()
+  eq(e.prompts(child), {})
+end
+
 -- Criterion 4 --------------------------------------------------------------------------------
 
 main["an empty q approves; Q and :tabclose answer that the user closed the review"] = function()
@@ -410,6 +432,9 @@ main["the review prompt and the system prompt describe the loop"] = function()
   eq(prompt:find("call `request_review`", 1, true) ~= nil, true)
   eq(prompt:find("## path:43 (+)", 1, true) ~= nil, true)
   eq(prompt:find(APPROVED, 1, true) ~= nil, true)
+  -- Questions are answered with `show` (issue #25).
+  eq(prompt:find("When a review's annotations include questions", 1, true) ~= nil, true)
+  eq(prompt:find("answer the questions with `show`", 1, true) ~= nil, true)
 
   bridge:request(1, "prompts/list")
   eq(

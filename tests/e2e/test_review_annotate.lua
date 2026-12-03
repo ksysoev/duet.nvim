@@ -304,6 +304,77 @@ T["review.annotation_sign sets the sign"] = function()
   eq(#on_screen("!! x"), 1)
 end
 
+-- Questions (issue #25) -----------------------------------------------------------------
+
+---The new window's signs and the highlight of each annotation's text below its line:
+---`{ line, sign, sign highlight, text highlight }`, by line.
+---@return table[]
+local function new_signs()
+  return child.lua([=[
+    local view = require("duet.review.ui").current()
+    local buf = vim.api.nvim_win_get_buf(view.renderer:windows().new)
+    local ns = view.annotator.ns
+    local signs, texts = {}, {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+      local d = m[4]
+      if d.sign_text then
+        signs[#signs + 1] = { m[2] + 1, vim.trim(d.sign_text), d.sign_hl_group }
+      end
+      if d.virt_lines then
+        texts[m[2] + 1] = d.virt_lines[1][1][2]
+      end
+    end
+    table.sort(signs, function(a, b)
+      return a[1] < b[1]
+    end)
+    for _, s in ipairs(signs) do
+      s[4] = texts[s[1]] or vim.NIL
+    end
+    return signs
+  ]=])
+end
+
+T["a question annotation has its own sign and highlight"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "2G", "a")
+  save("rename B")
+  e.type(child, "3G", "a")
+  save("why this??")
+  e.type(child, "4G", "a")
+  save("Explain d")
+  e.wait_for_screen(child, "? why this??")
+  e.wait_for_screen(child, "» rename B")
+  e.wait_for_screen(child, "? Explain d")
+  eq(new_signs(), {
+    { 2, "»", "DuetAnnotation", "DuetAnnotation" },
+    { 3, "?", "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
+    { 4, "?", "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
+  })
+  -- Its own highlight group, linked by default.
+  eq(child.lua("return vim.api.nvim_get_hl(0, { name = 'DuetAnnotationQuestion' }).link"), "DiagnosticHint")
+  -- An edit that makes it a change request gives it the annotation's sign again.
+  e.type(child, "3G", "e")
+  e.type(child, "ggdGi", "rename c")
+  e.type(child, "<C-s>")
+  e.wait_for_screen(child, "» rename c")
+  eq(new_signs()[2], { 3, "»", "DuetAnnotation", "DuetAnnotation" })
+end
+
+T["review.questions sets the question sign and rules"] = function()
+  e.setup(child, { review = { questions = { sign = "Q!", contains = { "why" }, starts_with = {} } } })
+  open("HEAD~1 HEAD", "mod.lua")
+  e.type(child, "2G", "a")
+  save("why B")
+  e.type(child, "3G", "a")
+  save("Explain c??")
+  e.wait_for_screen(child, "Q! why B")
+  e.wait_for_screen(child, "» Explain c??")
+  eq(new_signs(), {
+    { 2, "Q!", "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
+    { 3, "»", "DuetAnnotation", "DuetAnnotation" },
+  })
+end
+
 -- Criterion 3 ------------------------------------------------------------------------
 
 T["annotations last when the review is closed with q and opened again"] = function()

@@ -42,17 +42,61 @@ local function in_order(step)
   end
 end
 
----The prompt annotations are sent as: the `review.header` option, a blank line and `text`
----(their revdiff format); `text` alone when the header is empty.
----@param text string
----@return string
-function M.review_prompt(text)
-  local header = require("duet.config").get().review.header
-  return (header and header ~= "") and (header .. "\n\n" .. text) or text
+---The instructions to answer the questions among `annotations` (the
+---`review.questions.instructions` option), or nil when none is a question
+---(duet.review.format.is_question() with the `review.questions` rules) or the option is "".
+---@param annotations { text: string }[]
+---@return string|nil
+function M.questions_block(annotations)
+  local questions = require("duet.config").get().review.questions
+  local block = questions.instructions
+  if block == "" or not require("duet.review.format").has_questions(annotations, questions) then
+    return nil
+  end
+  return block
 end
 
----Send the annotations to the agent as a prompt: the `review.header` option, a blank line
----and their revdiff format. Without annotations nothing is sent. For `O` (not final), the
+---`text` (the revdiff format of `annotations`) with the questions_block() of the annotations,
+---and a blank line, before it when there is one.
+---@param text string
+---@param annotations { text: string }[]
+---@return string
+function M.with_questions(text, annotations)
+  local block = M.questions_block(annotations)
+  return block and (block .. "\n\n" .. text) or text
+end
+
+---The prompt annotations are sent as: the `review.header` option and a blank line (none when
+---the header is empty), the questions_block() of `annotations` and a blank line when there is
+---one and `agent` has the `show` tool (capabilities.mcp), then `text` (their revdiff format).
+---@param text string
+---@param annotations? { text: string }[] none: no questions block
+---@param agent? duet.Agent the agent the prompt goes to; none, or one without MCP: no questions block
+---@return string
+function M.review_prompt(text, annotations, agent)
+  local body = text
+  if annotations and agent and agent.capabilities and agent.capabilities.mcp then
+    body = M.with_questions(text, annotations)
+  end
+  local header = require("duet.config").get().review.header
+  return (header and header ~= "") and (header .. "\n\n" .. body) or body
+end
+
+---The agent a prompt sent without a session goes to (duet.send() then ensures one): the
+---target session's, else the one the `agent` option names. Nil when that one is unknown.
+---@return duet.Agent|nil
+function M.target_agent()
+  local session = require("duet.terminal").target()
+  if session then
+    return session.agent
+  end
+  return (require("duet.agents").get(require("duet.config").get().agent))
+end
+
+---Send the annotations to the agent as a prompt: review_prompt() for the session it goes to
+---(the `review.header` option, a blank line, the questions_block() and a blank line when the
+---agent has MCP and one is a question, then their revdiff format), built when that session is
+---known. Without annotations nothing is sent. For `O` (not final), the
 ---agent starts hidden when it does not run, so the review's tab is not split. When the send
 ---fails later, the annotations are put back into the review's store, unless the text was pasted
 ---into the agent's input box but not submitted (it is asking something): then they are there,
@@ -77,7 +121,12 @@ local function send_annotations(text, annotations, info, agent_of)
       return nil, agent_err or "review: no agent to send the annotations to"
     end
   end
-  local prompt = M.review_prompt(text)
+  ---The prompt for the session it goes to (opts.session; none: the one duet.send() picks).
+  ---@param to? duet.Session
+  ---@return string
+  local function prompt_to(to)
+    return M.review_prompt(text, annotations, to and to.agent or M.target_agent())
+  end
   local session = info.session
   local view = session.view
   local n = #annotations
@@ -119,7 +168,9 @@ local function send_annotations(text, annotations, info, agent_of)
     end,
   }
   local function send(done)
-    local called, ok, send_err = pcall(require("duet").send, prompt, opts)
+    local called, ok, send_err = pcall(function()
+      return require("duet").send(prompt_to(opts.session), opts)
+    end)
     if not called then
       ok, send_err = nil, util.error_line("review", ok)
     end
@@ -131,7 +182,7 @@ local function send_annotations(text, annotations, info, agent_of)
   end
   if info.final then
     if not outbox[1] then
-      return require("duet").send(prompt, opts)
+      return require("duet").send(prompt_to(opts.session), opts)
     end
     -- After the sends of `O` still waiting: errors from now on go to on_done.
     in_order(send)
@@ -167,8 +218,9 @@ local function send_annotations(text, annotations, info, agent_of)
 end
 
 ---Send the annotations to the agent as a prompt (`q` and `O` of |:Duet-review|): the
----`review.header` option, a blank line and their revdiff format, to the agent of the current
----tab's project, started when it does not run. Without annotations nothing is sent. For `O`
+---`review.header` option, a blank line, the instructions to answer their questions (when one is
+---a question and the agent has MCP) and a blank line, then their revdiff format, to the agent of
+---the current tab's project, started when it does not run. Without annotations nothing is sent. For `O`
 ---(not final), the agent starts hidden, so the review's tab is not split. When the send fails
 ---later, the annotations are put back into the review's store, unless the text was left pasted
 ---in the agent's input box (it is asking something): Enter there sends them.

@@ -149,7 +149,8 @@ lua/duet/
                            --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
                            --   that annotation left out, with a warning); indexed by id and place: get/at give
                            --   copies, find/each the stored records (read-only, for loops); restore(list)
-  review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure)
+  review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure);
+                           --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line (pure)
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
@@ -170,7 +171,8 @@ lua/duet/
                            --   agent), :Duet annotate (a document); the resume prompt of those two; history
                            --   records (a listener); statusline()
   review/deliver.lua       -- the send path of a review's annotations: review_prompt(), send_review(),
-                           --   send_review_to(agent_of), the order of the sends, the restore after a failed send
+                           --   send_review_to(agent_of), the order of the sends, the restore after a failed send;
+                           --   questions_block/with_questions (review.questions.instructions), target_agent()
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
@@ -495,7 +497,8 @@ now on; a cancel or the broker's timeout frees the session), `reject(req, err)` 
 `open(req, { name, source, answers, open })`: `open(hooks)` makes the review session from the owner's options plus
 `hooks` (`exclusive`, `guard_ms`, `on_submit`, `agent`; it listens to the session's `discarded`, `closed` and
 `ended` itself), and `answers` are `approved`, `closed`,
-`no_store(err)` and optional `annotated(text)` (default the text), each a tool's text or a hook's result
+`no_store(err)` and optional `annotated(text, annotations)` (default the text; the tools' give
+`deliver.with_questions`), each a tool's text or a hook's result
 (`duet.broker.HookResult`), given to `req:resolve()` as is; a request no longer pending opens nothing. It
 answers `req` once; once the agent stops waiting (cancel, timeout, or an `O` that handed annotations over) the review
 is no longer exclusive and `q` sends a prompt to the session that asked (so does a `q` whose request is no longer
@@ -514,6 +517,14 @@ review in `prompting` is still open).
 
 Each header is followed by the comment body. Body lines that start with `## ` get a leading space. The output must stay
 byte-compatible with revdiff (`format.parse` round-trips it), so check revdiff's source when unsure.
+
+**Questions** (#25): an annotation is a question when `format.is_question(text, config.review.questions)` (revdiff's
+rule: contains `??`, or starts with explain, what is, …). The annotator draws it with `review.questions.sign` and
+`DuetAnnotationQuestion`. A hand-over with a question gets `review.questions.instructions` and a blank line before the
+revdiff text, once, which stays byte-identical: `deliver.review_prompt(text, annotations, agent)` (after the header;
+only for an agent with `capabilities.mcp`, which has `show`) for prompts (`:Duet review`, `:Duet annotate`, a waiting
+review's fallback, `:Duet history resend`), and `deliver.with_questions` for the `request_review` and
+`review_document` answers. The plan hook's deny reason never has it.
 
 ## Conventions
 

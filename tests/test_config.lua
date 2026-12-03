@@ -7,6 +7,14 @@ local capture
 -- The default of review.header, as config.defaults has it.
 local HEADER =
   "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
+local QUESTIONS = {
+  contains = { "??" },
+  starts_with = { "explain", "remind", "describe", "what is", "what are", "how does", "how do", "clarify" },
+  sign = "?",
+  instructions = "Some annotations below are questions, not change requests. First answer every question: call "
+    .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
+    .. "(file:line, or the file). Then apply the change requests.",
+}
 
 local T = MiniTest.new_set({
   hooks = {
@@ -55,10 +63,14 @@ local merge_cases = {
         ["[l"] = "prev_link",
         ["<C-LeftMouse>"] = "open_link_mouse",
       })
-      eq(
-        c.review,
-        { a = { b = 1 }, worktree_buffer = true, annotation_sign = "»", header = HEADER, key_guard_ms = 1000 }
-      )
+      eq(c.review, {
+        a = { b = 1 },
+        worktree_buffer = true,
+        annotation_sign = "»",
+        header = HEADER,
+        key_guard_ms = 1000,
+        questions = QUESTIONS,
+      })
       eq(c.agent, "claude")
     end,
   },
@@ -128,7 +140,14 @@ local merge_cases = {
     setup_first = { review = { a = 1 } },
     opts = { review = { b = 2 } },
     check = function(c)
-      eq(c.review, { b = 2, worktree_buffer = true, annotation_sign = "»", header = HEADER, key_guard_ms = 1000 })
+      eq(c.review, {
+        b = 2,
+        worktree_buffer = true,
+        annotation_sign = "»",
+        header = HEADER,
+        key_guard_ms = 1000,
+        questions = QUESTIONS,
+      })
     end,
   },
   {
@@ -216,6 +235,23 @@ T["validation error"] = MiniTest.new_set({
       "replace_filetypes with a number",
       { links = { replace_filetypes = { "alpha", 1 } } },
       "^links.replace_filetypes: expected",
+    },
+    {
+      "questions.contains as a string",
+      { review = { questions = { contains = "??" } } },
+      "^review.questions.contains: expected",
+    },
+    {
+      "questions.starts_with with a number",
+      { review = { questions = { starts_with = { "why", 1 } } } },
+      "^review.questions.starts_with: expected",
+    },
+    { "questions.sign of 3 cells", { review = { questions = { sign = "???" } } }, "^review.questions.sign: expected" },
+    { "questions.sign empty", { review = { questions = { sign = "" } } }, "^review.questions.sign: expected" },
+    {
+      "questions.instructions as false",
+      { review = { questions = { instructions = false } } },
+      "^review.questions.instructions: expected",
     },
     { "watch as a boolean", { watch = false }, "^watch: expected table" },
     { "watch enabled as a string", { watch = { enabled = "yes" } }, "^watch.enabled: expected" },

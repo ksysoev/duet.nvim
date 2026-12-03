@@ -108,6 +108,15 @@ Defaults: >lua
         annotation_sign = "»",
         header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
         key_guard_ms = 1000,
+        questions = {
+          contains = { "??" },
+          starts_with = {
+            "explain", "remind", "describe", "what is", "what are",
+            "how does", "how do", "clarify",
+          },
+          sign = "?",
+          instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by the place it refers to (file:line, or the file). Then apply the change requests.",
+        },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
@@ -511,6 +520,46 @@ review ~
         one message: keys meant for the window you were typing in do not
         end or change the review. `0`: no such guard. A review opened
         from Normal mode has none. Read each time an agent's review opens.
+                                                *duet-config-review-questions*
+    questions ~
+        `table`
+        Annotations that ask a question instead of requesting a change
+        (revdiff's "ask instead of instruct"; |duet-review-questions|). An
+        annotation is a question when its text contains one of `contains`
+        or starts with one of `starts_with`, both in any case. Read each
+        time the annotations are drawn or handed over.
+                                       *duet-config-review-questions-contains*
+        contains ~
+            `string[]` (default: `{ "??" }`)
+            Text anywhere in the annotation, e.g. `why this??`.
+                                    *duet-config-review-questions-starts_with*
+        starts_with ~
+            `string[]` (default: `{ "explain", "remind", "describe",`
+            `"what is", "what are", "how does", "how do", "clarify" }`)
+            Words at the start of the annotation (blanks before them
+            skipped), followed by a character that is not a letter, digit
+            or `_`, or by the end: "Explain this" is a question,
+            "explaining" is not.
+                                           *duet-config-review-questions-sign*
+        sign ~
+            `string` (default: `"?"`)
+            The sign of a question annotation, 1 or 2 cells wide, in place
+            of |duet-config-review-annotation_sign| (highlight
+            |hl-DuetAnnotationQuestion|).
+                                   *duet-config-review-questions-instructions*
+        instructions ~
+            `string` (default, in the Defaults of |duet-config|: answer every
+            question with one `show` call, a section per question, then
+            apply the change requests)
+            Given once, before the annotations, when the annotations handed
+            over include a question: in the prompt of |:Duet-review| and
+            |:Duet-annotate| (after |duet-config-review-header| and a blank
+            line; also |:Duet-history| `resend` and the prompt a waiting
+            review sends once the agent stops waiting), and in the answer
+            of |duet-tools-request_review| and |duet-tools-review_document|,
+            each followed by a blank line. A prompt to an agent without MCP
+            (no `show` tool) has none. The annotations' text is unchanged.
+            `""`: none.
 
                                                             *duet-config-plan*
 plan ~
@@ -683,8 +732,9 @@ history ~
     (last modified) first, and show its file read-only, as |duet.show()| does
     (|duet-review-history|). With `resend`, send the picked review's
     annotations to the agent again instead, as |:Duet-review| sends them:
-    |duet-config-review-header|, a blank line, then the annotations. It
-    goes to the current tab's agent, as |:Duet-send| does, not to the
+    |duet-config-review-header|, a blank line, then the annotations (after
+    |duet-config-review-questions-instructions| and a blank line when one
+    is a question). It goes to the current tab's agent, as |:Duet-send| does, not to the
     `agent` the entry names. A
     picker plugin that replaces |vim.ui.select()| (snacks.nvim, telescope's
     ui-select) is used. Without saved reviews, a message says so. <Tab>
@@ -1329,7 +1379,10 @@ The tools ~
                (|duet-review-session|):
                - `q` returns the annotations in revdiff's format (without
                  |duet-config-review-header|), or "No annotations. The
-                 user approved the changes." without any.
+                 user approved the changes." without any. When one is a
+                 question (|duet-review-questions|),
+                 |duet-config-review-questions-instructions| and a blank
+                 line come before them.
                - `Q`, or closing the review's tab another way, returns
                  "The user closed the review without comments."
                - `O` returns the annotations so far; the review stays
@@ -1390,7 +1443,9 @@ The tools ~
                open, and `q` then sends a prompt): `q` returns the
                annotations, e.g. `## plan.md:12 ( )` for line 12,
                `## plan.md:12-20 ( )` for a range and
-               `## plan.md (file-level)` for the whole document, or "No
+               `## plan.md (file-level)` for the whole document (after
+               |duet-config-review-questions-instructions| and a blank
+               line when one is a question), or "No
                annotations. The user approved the document." without any;
                `Q`, or closing the tab, "The user closed the review without
                comments." Errors: bad arguments, a missing file, a
@@ -2506,6 +2561,10 @@ DuetReviewDescription  The description under the panel's first line, of a
                                                             *hl-DuetAnnotation*
 DuetAnnotation      The sign and the text of an annotation. Linked to
                     |hl-DiagnosticInfo|.
+                                                    *hl-DuetAnnotationQuestion*
+DuetAnnotationQuestion  The sign and the text of an annotation that asks a
+                    question (|duet-review-questions|). Linked to
+                    |hl-DiagnosticHint|.
 
 Annotations ~
                                                       *duet-review-annotations*
@@ -2555,6 +2614,19 @@ in the review's diff windows only, not in other windows of the file's own
 buffer (with Neovim's experimental `nvim__ns_set()`; without it, in every
 window of the buffer). The panel counts each file's annotations.
 
+                                                       *duet-review-questions*
+An annotation can ask a question instead of requesting a change, as in
+revdiff: one that contains `??` or starts with "explain", "remind",
+"describe", "what is", "what are", "how does", "how do" or "clarify" (any
+case; |duet-config-review-questions| sets the rules). It has its own sign
+(|duet-config-review-questions-sign|, `?`) and highlight
+(|hl-DuetAnnotationQuestion|). When the annotations handed to the agent
+include a question, |duet-config-review-questions-instructions| comes
+first, once: the agent answers the questions with `show`, then applies the
+other annotations (not in a prompt to an agent without MCP, which has no
+`show`, nor in a plan review's deny reason). Their revdiff text is the same
+either way.
+
 `]a` and `[a` go through the annotations in the order of the files in the
 panel (in a file: the file's first, then by line), opening another file when
 needed, and wrap around. `@` lists them all with |vim.ui.select()|.
@@ -2583,7 +2655,9 @@ scratch diff buffers end it (`?` lists them):
                   the agent (starting it when none runs, in the tab you are
                   back in). The prompt is
                   |duet-config-review-header|, a blank line, then the
-                  annotations in revdiff's format, e.g. >
+                  annotations in revdiff's format (with
+                  |duet-config-review-questions-instructions| and a blank
+                  line before them when one is a question), e.g. >
                       Please address these review comments. ...
 
                       ## lua/a.lua:12 (+)
@@ -2717,7 +2791,8 @@ The review's header says what `q` does. Then:
 - `Q`, or closing the tab, gives no decision, even with `"allow"`.
 - Past |duet-config-plan-timeout| Claude ends the hook and goes on without
   a decision; the review stays open and `q` sends the annotations as a prompt, as
-  |:Duet-review| does.
+  |:Duet-review| does, with the instructions to answer questions
+  (|duet-review-questions|), which the deny reason never has.
 The agent of a session waits for one review at a time: a plan that comes
 while it waits for another review (|duet-tools-request_review|,
 |duet-tools-review_document|) gives no decision, with a message. Whatever

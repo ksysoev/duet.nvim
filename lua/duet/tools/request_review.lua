@@ -104,6 +104,10 @@ function M.call(args, req)
         no_store = function(store_err)
           return M.NO_STORE:format(store_err)
         end,
+        -- Questions among them: the instructions to answer them come first.
+        annotated = function(text, annotations)
+          return require("duet.review.deliver").with_questions(text, annotations)
+        end,
       },
       open = function(hooks)
         return require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", hooks, {

@@ -133,6 +133,19 @@ return {
     ["review.key_guard_ms"] = {
       case = "tests/e2e/test_request_review.lua: key_guard_ms: keys typed right after the review took the focus from the terminal are ignored",
     },
+    ["review.questions"] = { reason = "a table of the review.questions.* options, each listed here" },
+    ["review.questions.contains"] = {
+      case = "tests/e2e/test_review_annotate.lua: review.questions sets the question sign and rules",
+    },
+    ["review.questions.starts_with"] = {
+      case = "tests/e2e/test_review_session.lua: the rules and instructions are the options'",
+    },
+    ["review.questions.sign"] = {
+      case = "tests/e2e/test_review_annotate.lua: review.questions sets the question sign and rules",
+    },
+    ["review.questions.instructions"] = {
+      case = "tests/e2e/test_review_session.lua: '' sends questions as the other annotations",
+    },
     plan = { reason = "a table of the plan.* options, each listed here" },
     ["plan.enabled"] = {
       case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",
