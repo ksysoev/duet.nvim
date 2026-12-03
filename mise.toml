@@ -7,6 +7,7 @@
 #     DUET_TEST_TIMES=<file>.lua also writes them there (see tests/run.sh)
 #   mise run typecheck -- type check the LuaLS annotations (lua-language-server)
 #   mise run check   -- lint + test + test:e2e (pre-PR gate)
+#   mise run demo    -- record the README's clips into demo/out/ (needs vhs and a logged-in claude)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
 # (Don't use $NVIM for this: inside a Neovim terminal it holds the parent's socket path.)
 
@@ -69,6 +70,12 @@ description = "Run lint, the tests and the acceptance tests"
 # child Neovims, and the e2e waits are timed.
 depends = ["lint", "test"]
 run = [{ task = "test:e2e" }]
+
+[tasks.demo]
+description = "Record the README's demo clips (demo/*.tape) into demo/out/: needs vhs and a logged-in claude"
+# Not run in CI: each take is a real Claude Code session with model calls. `mise run demo hero`
+# records one clip (hero, walkthrough).
+run = "sh demo/render.sh"
 
 [tasks.clean]
 description = "Remove downloaded test dependencies"
