@@ -542,10 +542,9 @@ M.register_system_prompt(
     .. "text you wrote), call `review_document` with a `title` and the `content` (or the `path` of a "
     .. "file): it works the same way, with annotations such as `## title:12 ( )` (line 12 of the "
     .. 'document) or `## title:12-20 ( )`; revise the document and call it again until it returns "No '
-    .. 'annotations. The user approved the document." An annotation that asks a question (it contains '
-    .. "`??`, or starts with explain, what is, how does, clarify, ...) wants an answer, not a change: "
-    .. "the result then starts with instructions; answer the questions with `show`, then apply the "
-    .. "other annotations."
+    .. "annotations. The user approved the document.\" When a review's annotations include questions, "
+    .. "the result (or the prompt) says so with instructions: answer the questions with `show`, then "
+    .. "apply the other annotations."
 )
 
 return M

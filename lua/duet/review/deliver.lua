@@ -68,14 +68,29 @@ end
 
 ---The prompt annotations are sent as: the `review.header` option and a blank line (none when
 ---the header is empty), the questions_block() of `annotations` and a blank line when there is
----one, then `text` (their revdiff format).
+---one and `agent` has the `show` tool (capabilities.mcp), then `text` (their revdiff format).
 ---@param text string
 ---@param annotations? { text: string }[] none: no questions block
+---@param agent? duet.Agent the agent the prompt goes to; none, or one without MCP: no questions block
 ---@return string
-function M.review_prompt(text, annotations)
-  local body = annotations and M.with_questions(text, annotations) or text
+function M.review_prompt(text, annotations, agent)
+  local body = text
+  if annotations and agent and agent.capabilities and agent.capabilities.mcp then
+    body = M.with_questions(text, annotations)
+  end
   local header = require("duet.config").get().review.header
   return (header and header ~= "") and (header .. "\n\n" .. body) or body
+end
+
+---The agent a prompt sent without a session goes to (duet.send() then ensures one): the
+---target session's, else the one the `agent` option names. Nil when that one is unknown.
+---@return duet.Agent|nil
+function M.target_agent()
+  local session = require("duet.terminal").target()
+  if session then
+    return session.agent
+  end
+  return (require("duet.agents").get(require("duet.config").get().agent))
 end
 
 ---Send the annotations to the agent as a prompt: the `review.header` option, a blank line
@@ -104,7 +119,12 @@ local function send_annotations(text, annotations, info, agent_of)
       return nil, agent_err or "review: no agent to send the annotations to"
     end
   end
-  local prompt = M.review_prompt(text, annotations)
+  ---The prompt for the session it goes to (opts.session; none: the one duet.send() picks).
+  ---@param to? duet.Session
+  ---@return string
+  local function prompt_to(to)
+    return M.review_prompt(text, annotations, to and to.agent or M.target_agent())
+  end
   local session = info.session
   local view = session.view
   local n = #annotations
@@ -146,7 +166,9 @@ local function send_annotations(text, annotations, info, agent_of)
     end,
   }
   local function send(done)
-    local called, ok, send_err = pcall(require("duet").send, prompt, opts)
+    local called, ok, send_err = pcall(function()
+      return require("duet").send(prompt_to(opts.session), opts)
+    end)
     if not called then
       ok, send_err = nil, util.error_line("review", ok)
     end
@@ -158,7 +180,7 @@ local function send_annotations(text, annotations, info, agent_of)
   end
   if info.final then
     if not outbox[1] then
-      return require("duet").send(prompt, opts)
+      return require("duet").send(prompt_to(opts.session), opts)
     end
     -- After the sends of `O` still waiting: errors from now on go to on_done.
     in_order(send)

@@ -214,8 +214,8 @@ end
 -- Questions (issue #25) ---------------------------------------------------------------------
 
 local QUESTIONS = "Some annotations below are questions, not change requests. First answer every question: call "
-  .. "`show` once with a markdown document, one section per question, each headed by its file:line. Then apply "
-  .. "the change requests."
+  .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
+  .. "(file:line, or the file). Then apply the change requests."
 
 main["q answers a batch with questions with the instructions once, then the annotations unchanged"] = function()
   connect()
@@ -433,7 +433,7 @@ main["the review prompt and the system prompt describe the loop"] = function()
   eq(prompt:find("## path:43 (+)", 1, true) ~= nil, true)
   eq(prompt:find(APPROVED, 1, true) ~= nil, true)
   -- Questions are answered with `show` (issue #25).
-  eq(prompt:find("An annotation that asks a question (it contains `??`", 1, true) ~= nil, true)
+  eq(prompt:find("When a review's annotations include questions", 1, true) ~= nil, true)
   eq(prompt:find("answer the questions with `show`", 1, true) ~= nil, true)
 
   bridge:request(1, "prompts/list")

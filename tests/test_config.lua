@@ -12,8 +12,8 @@ local QUESTIONS = {
   starts_with = { "explain", "remind", "describe", "what is", "what are", "how does", "how do", "clarify" },
   sign = "?",
   instructions = "Some annotations below are questions, not change requests. First answer every question: call "
-    .. "`show` once with a markdown document, one section per question, each headed by its file:line. Then apply "
-    .. "the change requests.",
+    .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
+    .. "(file:line, or the file). Then apply the change requests.",
 }
 
 local T = MiniTest.new_set({

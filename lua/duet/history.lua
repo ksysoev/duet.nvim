@@ -340,15 +340,18 @@ function M.show(entry)
 end
 
 ---Send a saved review's text to the agent again, as a review is sent: the `review.header`
----option, a blank line and the text. A text left pasted but not submitted (the agent is asking
----something) is a warning: Enter in its input box sends it.
+---option, a blank line, the instructions to answer its questions when it has any (and the agent
+---has MCP; a text that does not parse has none) and the text. A text left pasted but not
+---submitted (the agent is asking something) is a warning: Enter in its input box sends it.
 ---@param entry duet.history.Entry
 function M.resend(entry)
   if entry.text == "" then
     util.notify("history: that review has no annotations, nothing sent")
     return
   end
-  local prompt = require("duet.review.deliver").review_prompt(entry.text)
+  local deliver = require("duet.review.deliver")
+  local records = require("duet.review.format").parse(entry.text)
+  local prompt = deliver.review_prompt(entry.text, records, deliver.target_agent())
   local ok, err = require("duet").send(prompt, {
     on_done = function(send_err, send_info)
       if send_err and send_info and send_info.pasted then

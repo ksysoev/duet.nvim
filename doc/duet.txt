@@ -115,7 +115,7 @@ Defaults: >lua
             "how does", "how do", "clarify",
           },
           sign = "?",
-          instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by its file:line. Then apply the change requests.",
+          instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by the place it refers to (file:line, or the file). Then apply the change requests.",
         },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
@@ -554,9 +554,12 @@ review ~
             Given once, before the annotations, when the annotations handed
             over include a question: in the prompt of |:Duet-review| and
             |:Duet-annotate| (after |duet-config-review-header| and a blank
-            line), and in the answer of |duet-tools-request_review| and
-            |duet-tools-review_document|, each followed by a blank line.
-            The annotations' text is unchanged. `""`: none.
+            line; also |:Duet-history| `resend` and the prompt a waiting
+            review sends once the agent stops waiting), and in the answer
+            of |duet-tools-request_review| and |duet-tools-review_document|,
+            each followed by a blank line. A prompt to an agent without MCP
+            (no `show` tool) has none. The annotations' text is unchanged.
+            `""`: none.
 
                                                             *duet-config-plan*
 plan ~
@@ -729,8 +732,9 @@ history ~
     (last modified) first, and show its file read-only, as |duet.show()| does
     (|duet-review-history|). With `resend`, send the picked review's
     annotations to the agent again instead, as |:Duet-review| sends them:
-    |duet-config-review-header|, a blank line, then the annotations. It
-    goes to the current tab's agent, as |:Duet-send| does, not to the
+    |duet-config-review-header|, a blank line, then the annotations (after
+    |duet-config-review-questions-instructions| and a blank line when one
+    is a question). It goes to the current tab's agent, as |:Duet-send| does, not to the
     `agent` the entry names. A
     picker plugin that replaces |vim.ui.select()| (snacks.nvim, telescope's
     ui-select) is used. Without saved reviews, a message says so. <Tab>
@@ -2619,7 +2623,9 @@ case; |duet-config-review-questions| sets the rules). It has its own sign
 (|hl-DuetAnnotationQuestion|). When the annotations handed to the agent
 include a question, |duet-config-review-questions-instructions| comes
 first, once: the agent answers the questions with `show`, then applies the
-other annotations. Their revdiff text is the same either way.
+other annotations (not in a prompt to an agent without MCP, which has no
+`show`, nor in a plan review's deny reason). Their revdiff text is the same
+either way.
 
 `]a` and `[a` go through the annotations in the order of the files in the
 panel (in a file: the file's first, then by line), opening another file when
@@ -2785,7 +2791,8 @@ The review's header says what `q` does. Then:
 - `Q`, or closing the tab, gives no decision, even with `"allow"`.
 - Past |duet-config-plan-timeout| Claude ends the hook and goes on without
   a decision; the review stays open and `q` sends the annotations as a prompt, as
-  |:Duet-review| does.
+  |:Duet-review| does, with the instructions to answer questions
+  (|duet-review-questions|), which the deny reason never has.
 The agent of a session waits for one review at a time: a plan that comes
 while it waits for another review (|duet-tools-request_review|,
 |duet-tools-review_document|) gives no decision, with a message. Whatever

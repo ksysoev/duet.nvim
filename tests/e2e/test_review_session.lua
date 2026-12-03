@@ -405,8 +405,8 @@ end
 -- Questions (issue #25) -------------------------------------------------------------------
 
 local QUESTIONS = "Some annotations below are questions, not change requests. First answer every question: call "
-  .. "`show` once with a markdown document, one section per question, each headed by its file:line. Then apply "
-  .. "the change requests."
+  .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
+  .. "(file:line, or the file). Then apply the change requests."
 
 local questions = new_set()
 T["questions"] = questions
@@ -448,6 +448,29 @@ own_rules["the rules and instructions are the options'"] = function()
   annotate(2, "Why B")
   e.type(child, "q")
   eq(e.wait_for_prompts(child, 2)[2], HEADER .. "\n\nAnswer first.\n\n## mod.lua:2 (+)\nWhy B\n")
+end
+
+-- An agent without MCP has no `show`: no instructions to answer with it.
+local no_mcp, no_mcp_child
+no_mcp, no_mcp_child = e.new_set({
+  hooks = {
+    pre_case = function()
+      child = no_mcp_child
+      project(no_mcp_child)
+    end,
+  },
+})
+T["questions to an agent without MCP"] = no_mcp
+
+no_mcp["an agent without MCP gets the annotations without the instructions"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "why B??")
+  e.type(child, "q")
+  e.wait_for_event(child, "submit")
+  local record = e.record(child)
+  eq(record:find("why B??", 1, true) ~= nil, true)
+  eq(record:find(HEADER, 1, true) ~= nil, true)
+  eq(record:find("are questions", 1, true), nil)
 end
 
 -- #219: a send left pasted but not submitted -----------------------------------------------

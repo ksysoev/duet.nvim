@@ -813,7 +813,9 @@ function Annotator:render()
             { id = kept.virt, virt_lines = virt, invalidate = true }
           )
         end
-        -- Its sign as its text is now (an edit can make it a question, or no longer one).
+        -- Its sign as its text and the options are now (an edit can make it a question, or no
+        -- longer one). An invalid anchor (its lines deleted) is left as it is: set again, it
+        -- would show; the render after undo brings its lines back updates it.
         local anchor = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, kept.anchor, { details = true })
         local details = anchor[3]
         if
@@ -821,7 +823,7 @@ function Annotator:render()
           and details
           and not details.invalid
           and details.sign_text ~= nil
-          and details.sign_hl_group ~= hl
+          and (vim.trim(details.sign_text) ~= sign or details.sign_hl_group ~= hl)
         then
           vim.api.nvim_buf_set_extmark(buf, self.ns, anchor[1], anchor[2], {
             id = kept.anchor,

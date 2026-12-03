@@ -135,7 +135,7 @@ return {
     },
     ["review.questions"] = { reason = "a table of the review.questions.* options, each listed here" },
     ["review.questions.contains"] = {
-      case = "tests/e2e/test_review_session.lua: the rules and instructions are the options'",
+      case = "tests/e2e/test_review_annotate.lua: review.questions sets the question sign and rules",
     },
     ["review.questions.starts_with"] = {
       case = "tests/e2e/test_review_session.lua: the rules and instructions are the options'",

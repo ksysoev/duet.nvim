@@ -230,6 +230,22 @@ set["review_document: q answers the waiting call with the annotations"] = functi
   eq(e.prompts(child), {})
 end
 
+set["review_document: q answers a batch with questions with the instructions once, the annotations unchanged"] = function()
+  local block = child.lua_get("require('duet.config').get().review.questions.instructions")
+  connect()
+  request(1, { title = "plan.md", content = CONTENT })
+  wait_review()
+  e.wait_for_mode(child, "n")
+  annotate("4G", "a", "split it", "<C-s>")
+  annotate("5G", "a", "how does it expire", "<C-s>")
+  e.type(child, "q")
+  local text = answer(1)
+  eq(text, { block .. "\n\n## plan.md:4 ( )\nsplit it\n\n## plan.md:5 ( )\nhow does it expire\n", false })
+  local _, count = text[1]:gsub(vim.pesc(block), "")
+  eq(count, 1)
+  wait_closed()
+end
+
 set["review_document: an empty q approves; Q and :tabclose close; a path is read from the project"] = function()
   e.write_file(child, "spec.txt", { "a", "b" })
   connect()

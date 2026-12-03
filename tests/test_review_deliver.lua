@@ -17,6 +17,9 @@ end
 local TEXT = "## a.lua:2 (+)\nrename B\n\n## a.lua:3 (+)\nwhy this??\n"
 local MIXED = { { text = "rename B" }, { text = "why this??" } }
 local CHANGES = { { text = "rename B" }, { text = "drop C" } }
+-- The agents a prompt goes to: the block needs `show`, an MCP tool.
+local MCP = { capabilities = { mcp = true, plan_hook = false, system_prompt = false } }
+local NO_MCP = { capabilities = { mcp = false, plan_hook = false, system_prompt = false } }
 
 local T = MiniTest.new_set({
   hooks = {
@@ -86,6 +89,22 @@ local cases = {
       return c.review.header .. "\n\n" .. TEXT
     end,
   },
+  {
+    name = "an agent without MCP (no show): no block",
+    annotations = MIXED,
+    agent = NO_MCP,
+    want = function(c)
+      return c.review.header .. "\n\n" .. TEXT
+    end,
+  },
+  {
+    name = "no agent: no block",
+    annotations = MIXED,
+    agent = false,
+    want = function(c)
+      return c.review.header .. "\n\n" .. TEXT
+    end,
+  },
 }
 
 T["review_prompt()"] = MiniTest.new_set()
@@ -94,7 +113,9 @@ T["with_questions()"] = MiniTest.new_set()
 for _, case in ipairs(cases) do
   T["review_prompt()"][case.name] = function()
     eq(config().setup(case.config or {}), true)
-    eq(deliver().review_prompt(TEXT, case.annotations), case.want(config().get()))
+    local agent = case.agent == nil and MCP or case.agent or nil
+    ---@diagnostic disable-next-line: param-type-mismatch -- a stand-in: review_prompt() reads only its capabilities
+    eq(deliver().review_prompt(TEXT, case.annotations, agent), case.want(config().get()))
   end
   if case.want_answer then
     T["with_questions()"][case.name] = function()

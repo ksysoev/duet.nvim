@@ -679,6 +679,35 @@ T["real buffer"]["J then u leaves an annotation of the joined line where it was"
   eq(notes(), {})
 end
 
+-- Lower level than e2e: the anchor of a joined line is kept (not drawn again) only while the
+-- join stands, a state reached here with J and the store's update, as the input float does.
+T["real buffer"]["a kept anchor's sign follows its text and the sign options"] = function()
+  open({}, "work.lua")
+  child.lua([[
+    _G.id = _G.v.store:add({ file = "work.lua", side = " ", start_line = 3, text = "note" }).id
+    _G.v.annotator:render()
+  ]])
+  local function sign()
+    for _, m in ipairs(marks("new")) do
+      if m.sign ~= vim.NIL then
+        return m.sign
+      end
+    end
+  end
+  child.lua("_G.at('new', 2)")
+  child.type_keys("J")
+  eq(child.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "x", "Y z", "w" })
+  eq(sign(), "»")
+  -- Its text becomes a question: the question's sign, on the kept anchor.
+  child.lua("_G.v.store:update(_G.id, { text = 'why??' }); _G.v.annotator:render()")
+  eq(child.lua("return _G.list()"), { { "work.lua", " ", 3, false, "why??" } })
+  eq(sign(), "?")
+  -- The option changes, the highlight stays: the new sign.
+  child.lua("require('duet').setup({ review = { questions = { sign = 'Q!' } } }); _G.v.annotator:render()")
+  eq(sign(), "Q!")
+  eq(notes(), {})
+end
+
 T["real buffer"]["the marks show in the review's windows only, not in another window of the buffer"] = function()
   child.lua("vim.g.maplocalleader = ','")
   open({}, "work.lua")

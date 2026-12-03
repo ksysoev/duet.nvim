@@ -369,6 +369,23 @@ main[":Duet history resend sends a past review to the agent again"] = function()
   eq(e.wait_for_prompts(child, 2), { HEADER .. "\n\n" .. TEXT, HEADER .. "\n\n" .. TEXT })
 end
 
+main[":Duet history resend of a review with a question gives the instructions to answer it"] = function()
+  local block = child.lua_get("require('duet.config').get().review.questions.instructions")
+  open_notes()
+  annotate("3G", "a", "why first??", "<C-s>")
+  e.type(child, "q")
+  local want = HEADER .. "\n\n" .. block .. "\n\n## notes.md:3 ( )\nwhy first??\n"
+  eq(e.wait_for_prompts(child, 1), { want })
+  wait_history(1)
+  if e.mode(child) == "t" then
+    e.normal_mode(child)
+  end
+  e.type(child, ":Duet history resend<CR>")
+  e.wait_for_screen(child, "Resend which review?")
+  e.type(child, "1<CR>")
+  eq(e.wait_for_prompts(child, 2), { want, want })
+end
+
 main[":Duet history without saved reviews says so"] = function()
   e.cmd(child, "Duet history")
   eq(e.notes(child)[#e.notes(child)].msg:find("history: no reviews saved for ", 1, true) ~= nil, true)
