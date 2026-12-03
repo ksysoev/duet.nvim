@@ -158,7 +158,8 @@ lua/duet/
                            --   editor's wins a conflict, its ids never change; place_key (pure)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure);
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
-  review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)
+  review/args.lua          -- :Duet diff/review arguments → a source spec (review: --annotations=<file>, the
+                           --   revdiff file session.lua preloads); smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line, hunk_end (pure)
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)

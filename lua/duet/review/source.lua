@@ -30,6 +30,8 @@ local M = {}
 ---@field files? string[] only these paths (exact, or a suffix after a `/`)
 ---@field include? string[] only paths under these (a path or a directory prefix)
 ---@field exclude? string[] leave out paths under these (after `include`)
+---@field annotations? string |:Duet-review| only: a revdiff file to add the annotations of; not
+---part of the scope (cmd_review() takes it out before the spec is resolved)
 
 ---@class duet.review.File
 ---@field path string repo-relative path (the new path of a rename)
