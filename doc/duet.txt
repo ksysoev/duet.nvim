@@ -2651,8 +2651,8 @@ is opened again, duet checks whether the other one saved since, and merges
 its annotations with yours rather than overwrite them. An annotation added,
 edited or deleted in one editor only is taken; when both changed the same
 one (or annotated the same place), yours is kept, with a warning. A file
-changed on disk that cannot be read is not overwritten: the save fails with
-an error that names it.
+changed on disk that cannot be read is neither overwritten nor removed: the
+save (or the removal of the annotations) fails with an error that names it.
 
 Sending a review ~
                                                          *duet-review-session*

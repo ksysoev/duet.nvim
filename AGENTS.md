@@ -150,9 +150,10 @@ lua/duet/
                            --   that annotation left out, with a warning); indexed by id and place: get/at give
                            --   copies, find/each the stored records (read-only, for loops); restore(list);
                            --   a file changed on disk by another editor (stat: mtime, size, inode) merged in
-                           --   before a save, a clear and a reopen (refresh, on_merge)
-  review/store/merge.lua   -- three-way merge of two editors' annotations against the last synced version;
-                           --   this editor's wins a conflict; place_key (pure)
+                           --   before a save, a clear and a reopen (refresh, on_merge); each annotation saved
+                           --   with a uid (the same in every editor), ids local to each editor
+  review/store/merge.lua   -- three-way merge of two editors' annotations by uid against the last synced
+                           --   version; this editor's wins a conflict, its ids never change; place_key (pure)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure);
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)

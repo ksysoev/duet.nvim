@@ -2,10 +2,11 @@
 --- ones another editor saved in the store's file (theirs), against the version this editor last
 --- read or wrote (base). Used by duet.review.store when its file changed on disk.
 ---
---- An annotation is the same in two versions when its id, created_at, file, file_level and side
---- (the fields that never change) are. Its text, start line and end line may change. A change
---- made on one side only is taken; when both sides changed an annotation (or annotated one
---- place), this editor's version is kept and counted as a conflict.
+--- An annotation is the same in two versions when its `uid` is (saved with it, never changed);
+--- ids are local to each editor: mine keep theirs, and one new in theirs gets a fresh id here.
+--- Its text, start line and end line may change. A change made on one side only is taken; when
+--- both sides changed an annotation (or annotated one place), this editor's version is kept
+--- and counted as a conflict.
 
 local M = {}
 
@@ -33,20 +34,6 @@ function M.place_key(a)
   return table.concat({ a.file, tostring(a.side), tostring(a.start_line) }, "\0")
 end
 
----Whether `a` and `b` are versions of one annotation.
----@param a? duet.Annotation
----@param b? duet.Annotation
----@return boolean
-local function same(a, b)
-  return a ~= nil
-    and b ~= nil
-    and a.id == b.id
-    and a.created_at == b.created_at
-    and a.file == b.file
-    and (a.file_level == true) == (b.file_level == true)
-    and a.side == b.side
-end
-
 ---Whether the text or lines of `a` and `b` differ.
 ---@param a duet.Annotation
 ---@param b duet.Annotation
@@ -56,7 +43,7 @@ local function differs(a, b)
 end
 
 ---Merge `mine` and `theirs` against `base`. The inputs are not changed.
----@param base table<integer, duet.Annotation> by id: the version this store last read or wrote
+---@param base table<string, duet.Annotation> by uid: the version this store last read or wrote
 ---@param mine duet.Annotation[] this store's annotations, in order
 ---@param theirs? duet.review.MergeTheirs the file now; nil when it was removed
 ---@param next_id integer this store's next id
@@ -64,59 +51,51 @@ end
 function M.merge(base, mine, theirs, next_id)
   theirs = theirs or { annotations = {}, next_id = 1 }
   local result = { items = {}, added = 0, changed = 0, removed = 0, conflicts = 0 }
-  local theirs_by_id = {}
+  local theirs_by_uid = {}
   for _, t in ipairs(theirs.annotations) do
-    theirs_by_id[t.id] = t
+    theirs_by_uid[t.uid] = t
   end
 
   -- Mine, without what theirs deleted; theirs' changes wait until every kept place is known.
-  local kept, pending, mine_ids = {}, {}, {}
+  local kept, pending, mine_uids = {}, {}, {}
   for _, m in ipairs(mine) do
-    local b = base[m.id]
+    mine_uids[m.uid] = true
+    local b, t = base[m.uid], theirs_by_uid[m.uid]
     local copy = vim.deepcopy(m)
-    if same(b, m) then
-      ---@cast b duet.Annotation
-      mine_ids[m.id] = true
-      local t = theirs_by_id[m.id]
-      if not same(t, b) then
-        t = nil
-      end
-      local mine_changed = differs(b, m)
-      if not t then
-        if mine_changed then
-          result.conflicts = result.conflicts + 1
-          kept[#kept + 1] = copy
-        else
-          result.removed = result.removed + 1
-        end
-      else
-        ---@cast t duet.Annotation
+    if not b then
+      kept[#kept + 1] = copy
+    elseif not t then
+      if differs(b, m) then
+        result.conflicts = result.conflicts + 1
         kept[#kept + 1] = copy
-        if differs(b, t) and differs(m, t) then
-          if mine_changed then
-            result.conflicts = result.conflicts + 1
-          else
-            pending[#pending + 1] = { item = copy, theirs = t }
-          end
-        end
+      else
+        result.removed = result.removed + 1
       end
     else
       kept[#kept + 1] = copy
+      if differs(b, t) and differs(m, t) then
+        if differs(b, m) then
+          result.conflicts = result.conflicts + 1
+        else
+          pending[#pending + 1] = { item = copy, theirs = t }
+        end
+      end
     end
   end
 
   -- Deleted here, changed there: stays deleted.
-  for id, b in pairs(base) do
-    local t = theirs_by_id[id]
-    if not mine_ids[id] and same(t, b) and differs(b, t) then
+  for uid, b in pairs(base) do
+    local t = theirs_by_uid[uid]
+    if not mine_uids[uid] and t and differs(b, t) then
       result.conflicts = result.conflicts + 1
     end
   end
 
-  local by_place, ids = {}, {}
+  local by_place = {}
+  local new_id = math.max(next_id, theirs.next_id)
   for _, a in ipairs(kept) do
     by_place[M.place_key(a)] = a
-    ids[a.id] = true
+    new_id = math.max(new_id, a.id + 1)
   end
 
   for _, p in ipairs(pending) do
@@ -135,9 +114,10 @@ function M.merge(base, mine, theirs, next_id)
     end
   end
 
+  -- New in theirs: after mine, each with a fresh id (never one this store gave out).
   local added = {}
   for _, t in ipairs(theirs.annotations) do
-    if not same(base[t.id], t) then
+    if not base[t.uid] and not mine_uids[t.uid] then
       local key = M.place_key(t)
       local there = by_place[key]
       if there then
@@ -146,27 +126,13 @@ function M.merge(base, mine, theirs, next_id)
         end
       else
         local a = vim.deepcopy(t)
+        a.id = new_id
+        new_id = new_id + 1
         added[#added + 1] = a
         by_place[key] = a
         result.added = result.added + 1
       end
     end
-  end
-  -- Theirs' ids are kept where free, so both editors end with the same ids; one taken here is
-  -- numbered after every id in use.
-  local new_id = math.max(next_id, theirs.next_id)
-  for _, a in ipairs(kept) do
-    new_id = math.max(new_id, a.id + 1)
-  end
-  for _, a in ipairs(added) do
-    new_id = math.max(new_id, a.id + 1)
-  end
-  for _, a in ipairs(added) do
-    if ids[a.id] then
-      a.id = new_id
-      new_id = new_id + 1
-    end
-    ids[a.id] = true
   end
 
   for _, a in ipairs(kept) do
@@ -177,6 +143,28 @@ function M.merge(base, mine, theirs, next_id)
   end
   result.next_id = new_id
   return result
+end
+
+---Whether `a` and `b` hold the same annotations, ids and order aside: the same uids, each with
+---the same place and text.
+---@param a duet.Annotation[]
+---@param b duet.Annotation[]
+---@return boolean
+function M.same_content(a, b)
+  if #a ~= #b then
+    return false
+  end
+  local by_uid = {}
+  for _, x in ipairs(a) do
+    by_uid[x.uid] = x
+  end
+  for _, y in ipairs(b) do
+    local x = by_uid[y.uid]
+    if not x or differs(x, y) or M.place_key(x) ~= M.place_key(y) then
+      return false
+    end
+  end
+  return true
 end
 
 return M

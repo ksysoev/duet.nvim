@@ -3,9 +3,18 @@ local eq = MiniTest.expect.equality
 
 local merge = require("duet.review.store.merge")
 
--- An annotation on a.go's new side: `id`, its line and text; `opts` overrides fields.
+-- An annotation on a.go's new side: `id`, its line and text, uid "u<id>"; `opts` overrides fields.
 local function ann(id, line, text, opts)
-  local a = { id = id, file = "a.go", file_level = false, side = "+", start_line = line, text = text, created_at = 100 }
+  local a = {
+    id = id,
+    uid = "u" .. id,
+    file = "a.go",
+    file_level = false,
+    side = "+",
+    start_line = line,
+    text = text,
+    created_at = 100,
+  }
   for k, v in pairs(opts or {}) do
     a[k] = v
   end
@@ -13,14 +22,14 @@ local function ann(id, line, text, opts)
 end
 
 -- A file-level annotation on a.go.
-local function file_ann(id, text)
-  return { id = id, file = "a.go", file_level = true, text = text, created_at = 100 }
+local function file_ann(id, text, uid)
+  return { id = id, uid = uid or ("u" .. id), file = "a.go", file_level = true, text = text, created_at = 100 }
 end
 
-local function by_id(list)
+local function by_uid(list)
   local out = {}
   for _, a in ipairs(list) do
-    out[a.id] = a
+    out[a.uid] = a
   end
   return out
 end
@@ -34,8 +43,8 @@ end
 
 local T = MiniTest.new_set()
 
--- Each case: base, mine, theirs (nil: the file was removed), next ids; the result as
--- `{ id, line, text }`, its next id and counts.
+-- Each case: base, mine, theirs (nil: the file was removed), next ids (default 2); the result
+-- as `{ id, line, text }`, its next id (default 2) and counts (added, changed, removed, conflicts).
 local cases = {
   {
     name = "nothing changed",
@@ -123,32 +132,30 @@ local cases = {
     counts = { 0, 0, 0, 0 },
   },
   {
-    name = "rules 4 and 5: new on both sides, both kept, theirs after mine",
+    name = "rules 4 and 5: new on both sides, both kept, theirs after mine with a fresh id",
     base = {},
     mine = { ann(1, 1, "mine") },
     theirs = { ann(2, 2, "theirs") },
-    next_id = 2,
     theirs_next = 3,
-    want = { { 1, 1, "mine" }, { 2, 2, "theirs" } },
-    next = 3,
+    want = { { 1, 1, "mine" }, { 3, 2, "theirs" } },
+    next = 4,
     counts = { 1, 0, 0, 0 },
   },
   {
-    name = "rule 5: theirs' id taken here: a new id after every id in use",
+    name = "rule 5: theirs new get fresh ids after every id given out, theirs' too",
     base = {},
-    mine = { ann(1, 1, "mine", { created_at = 1 }) },
-    theirs = { ann(1, 2, "theirs", { created_at = 2 }), ann(4, 4, "four") },
-    next_id = 2,
+    mine = { ann(1, 1, "mine") },
+    theirs = { ann(1, 2, "theirs", { uid = "t1" }), ann(4, 4, "four") },
     theirs_next = 5,
-    want = { { 1, 1, "mine" }, { 5, 2, "theirs" }, { 4, 4, "four" } },
-    next = 6,
+    want = { { 1, 1, "mine" }, { 5, 2, "theirs" }, { 6, 4, "four" } },
+    next = 7,
     counts = { 2, 0, 0, 0 },
   },
   {
     name = "rule 5: theirs new at a place mine holds: mine kept, a conflict",
     base = {},
     mine = { ann(1, 1, "mine") },
-    theirs = { ann(1, 1, "theirs", { created_at = 7 }) },
+    theirs = { ann(1, 1, "theirs", { uid = "t1" }) },
     want = { { 1, 1, "mine" } },
     counts = { 0, 0, 0, 1 },
   },
@@ -168,25 +175,48 @@ local cases = {
     mine = { ann(1, 1, "x") },
     theirs = { ann(1, 2, "x"), ann(2, 1, "new there") },
     theirs_next = 3,
-    want = { { 1, 2, "x" }, { 2, 1, "new there" } },
-    next = 3,
+    want = { { 1, 2, "x" }, { 3, 1, "new there" } },
+    next = 4,
     counts = { 1, 1, 0, 0 },
   },
   {
-    name = "identity: same id, another created_at: theirs deleted it and added another",
+    name = "identity by uid: the same id with another uid is another annotation",
     base = { ann(1, 1, "x") },
     mine = { ann(1, 1, "x") },
-    theirs = { ann(1, 2, "other", { created_at = 200 }) },
-    want = { { 1, 2, "other" } },
+    theirs = { ann(1, 2, "other", { uid = "other" }) },
+    want = { { 2, 2, "other" } },
+    next = 3,
     counts = { 1, 0, 1, 0 },
   },
   {
-    name = "identity: same id, another file: theirs deleted it and added another",
+    name = "identity by uid: another id there, mine keeps its id",
     base = { ann(1, 1, "x") },
     mine = { ann(1, 1, "x") },
-    theirs = { ann(1, 1, "other", { file = "b.go" }) },
-    want = { { 1, 1, "other" } },
-    counts = { 1, 0, 1, 0 },
+    theirs = { ann(7, 1, "theirs", { uid = "u1" }) },
+    theirs_next = 8,
+    want = { { 1, 1, "theirs" } },
+    next = 8,
+    counts = { 0, 1, 0, 0 },
+  },
+  {
+    name = "identity by uid: created in the same second at the same id, both kept",
+    base = {},
+    mine = { ann(1, 1, "one", { uid = "a" }) },
+    theirs = { ann(1, 5, "two", { uid = "b" }) },
+    want = { { 1, 1, "one" }, { 2, 5, "two" } },
+    next = 3,
+    counts = { 1, 0, 0, 0 },
+  },
+  {
+    name = "mine's ids never change, whatever ids theirs hold",
+    base = { ann(5, 1, "x") },
+    mine = { ann(5, 1, "x"), ann(6, 2, "new here") },
+    theirs = { ann(1, 1, "x", { uid = "u5" }), ann(6, 3, "theirs", { uid = "t6" }) },
+    next_id = 7,
+    theirs_next = 7,
+    want = { { 5, 1, "x" }, { 6, 2, "new here" }, { 7, 3, "theirs" } },
+    next = 8,
+    counts = { 1, 0, 0, 0 },
   },
   {
     name = "theirs removed (nil): mine unchanged removed, mine new kept",
@@ -221,10 +251,11 @@ local cases = {
   },
 }
 
+T["merge()"] = MiniTest.new_set()
+
 for _, case in ipairs(cases) do
-  T["merge()"] = T["merge()"] or MiniTest.new_set()
   T["merge()"][case.name] = function()
-    local base, mine = by_id(case.base), case.mine
+    local base, mine = by_uid(case.base), case.mine
     local theirs = case.theirs and { annotations = case.theirs, next_id = case.theirs_next or 2 } or nil
     local before = vim.deepcopy({ base, mine, theirs })
     local got = merge.merge(base, mine, theirs, case.next_id or 2)
@@ -238,6 +269,44 @@ for _, case in ipairs(cases) do
         eq(rawequal(a, m), false)
       end
     end
+  end
+end
+
+T["merge()"]["a copy renumbered here is known by its uid: theirs' later delete is taken"] = function()
+  -- Here: mine 1; there: theirs 1 (another uid), taken as 2. There, it is then deleted.
+  local first = merge.merge(
+    {},
+    { ann(1, 1, "mine") },
+    { annotations = { ann(1, 5, "t", { uid = "t" }) }, next_id = 2 },
+    2
+  )
+  eq(brief(first.items), { { 1, 1, "mine" }, { 2, 5, "t" } })
+  local theirs = { annotations = { ann(1, 1, "mine"), ann(1, 5, "t", { uid = "t" }) }, next_id = 2 }
+  -- The base is the file as read; theirs deletes "t".
+  local second =
+    merge.merge(by_uid(theirs.annotations), first.items, { annotations = { ann(1, 1, "mine") }, next_id = 2 }, 3)
+  eq(brief(second.items), { { 1, 1, "mine" } })
+  eq(second.removed, 1)
+end
+
+T["same_content()"] = MiniTest.new_set()
+
+local same_cases = {
+  {
+    name = "ids and order aside",
+    a = { ann(1, 1, "x"), ann(2, 2, "y") },
+    b = { ann(2, 2, "y", { id = 9 }), ann(1, 1, "x") },
+    want = true,
+  },
+  { name = "a text differs", a = { ann(1, 1, "x") }, b = { ann(1, 1, "z") }, want = false },
+  { name = "a line differs", a = { ann(1, 1, "x") }, b = { ann(1, 2, "x") }, want = false },
+  { name = "another uid", a = { ann(1, 1, "x") }, b = { ann(1, 1, "x", { uid = "v" }) }, want = false },
+  { name = "one more", a = { ann(1, 1, "x") }, b = { ann(1, 1, "x"), ann(2, 2, "y") }, want = false },
+}
+
+for _, case in ipairs(same_cases) do
+  T["same_content()"][case.name] = function()
+    eq(merge.same_content(case.a, case.b), case.want)
   end
 end
 

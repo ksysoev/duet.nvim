@@ -137,4 +137,26 @@ T["an open review takes in the other editor's save when it saves, and draws it"]
   eq(e.notes(child), {})
 end
 
+T["the review opened again while it is open takes in the other editor's save, and the open one draws it"] = function()
+  open(child)
+  annotate(child, 6, "from one")
+  -- Saved: nothing of this editor's is left unsaved for the open below.
+  e.cmd(child, "lua require('duet.review.ui').current().store:flush()")
+  open(other)
+  annotate(other, 2, "from two")
+  e.cmd(other, "tabclose")
+  -- The same review again, in a new tab: its store is the open one (Store.new), which takes in
+  -- the other editor's save; the first tab's view is drawn again.
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "tabfirst")
+  local function both()
+    local text = drawn(child)
+    return text:find("from two", 1, true) ~= nil and text:find("from one", 1, true) ~= nil
+  end
+  if not h.wait(both, e.TIMEOUT) then
+    error("drawn: " .. drawn(child))
+  end
+  eq(annotations(child), { { 2, "from two" }, { 6, "from one" } })
+end
+
 return T

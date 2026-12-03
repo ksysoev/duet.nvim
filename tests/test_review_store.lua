@@ -774,7 +774,115 @@ T["another editor"]["when both changed one annotation, this editor's is kept, wi
   eq(got[1], { "mine x", "mine y" })
   eq(got[2], 1)
   eq(got[3], vim.log.levels.WARN)
-  eq(got[4]:find("kept 2 as this editor has them", 1, true) ~= nil, true)
+  eq(
+    got[4]:find("2 annotation(s) changed both in this editor and in another one: this editor's version kept", 1, true)
+      ~= nil,
+    true
+  )
+end
+
+T["another editor"]["a conflict while Neovim exits is logged, not shown"] = function()
+  lua([[
+    local s = open("bye")
+    local a = s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    assert(s:flush())
+    other_save("bye", function(data)
+      data.annotations[1].text = "theirs"
+    end)
+    s:update(a.id, { text = "mine" })
+  ]])
+  local path = lua([[return S.dir() .. "/bye.json"]])
+  local log = lua([[return vim.fn.stdpath("log") .. "/duet.log"]])
+  local notes_file = lua([[return vim.fn.stdpath("state") .. "/notes.json"]])
+  -- Write the notes shown up to the end, after the store's flush on exit (VimLeavePre).
+  lua(
+    [[
+    local file = ...
+    vim.api.nvim_create_autocmd("VimLeave", {
+      callback = function()
+        vim.fn.writefile({ vim.json.encode(notes) }, file)
+      end,
+    })
+  ]],
+    notes_file
+  )
+  local home = child.home
+  child.home = nil
+  child.stop()
+  local saved_data = vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+  local shown = vim.json.decode(table.concat(vim.fn.readfile(notes_file), "\n"))
+  local logged = table.concat(vim.fn.readfile(log), "\n")
+  vim.fn.delete(home, "rf")
+  eq(saved_data.annotations[1].text, "mine")
+  eq(#shown, 0)
+  eq(logged:find("changed both in this editor and in another one", 1, true) ~= nil, true)
+end
+
+T["another editor"]["ids of this editor's annotations never change; theirs get fresh ones"] = function()
+  local got = lua([[
+    local s = open("ids")
+    local a = s:add({ file = "a.go", side = "+", start_line = 1, text = "one" })
+    assert(s:flush())
+    local b = s:add({ file = "a.go", side = "+", start_line = 2, text = "two" })
+    -- The other editor created its own id 1 and 2 in the same second as these.
+    other_save("ids", function(data)
+      data.annotations = {
+        { id = 1, uid = "there-1", file = "a.go", file_level = false, side = "+", start_line = 5, text = "five", created_at = a.created_at },
+        { id = 2, uid = "there-2", file = "a.go", file_level = false, side = "+", start_line = 6, text = "six", created_at = b.created_at },
+      }
+      data.next_id = 3
+    end)
+    assert(s:flush())
+    local out = {}
+    for x in s:each() do
+      out[#out + 1] = { x.id, x.text }
+    end
+    return { out, s:get(a.id) == nil, s:get(b.id).text }
+  ]])
+  -- "one" is gone: the other editor's save does not hold it, and this editor did not change it.
+  eq(got[1], { { 2, "two" }, { 3, "five" }, { 4, "six" } })
+  eq({ got[2], got[3] }, { true, "two" })
+end
+
+T["another editor"]["a copy taken in on reopen is known: its later delete there is taken"] = function()
+  local got = lua([[
+    local s = open("re")
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    assert(s:flush())
+    s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })
+    other_save("re", function(data)
+      table.insert(data.annotations, theirs(2, 5, "theirs"))
+      data.next_id = 3
+    end)
+    -- Opened again: "theirs" is taken in (as id 3: 2 is "y" here), not yet saved.
+    open("re")
+    local before = vim.tbl_map(function(a) return { a.id, a.text } end, s:list())
+    other_save("re", function(data)
+      table.remove(data.annotations, 2)
+    end)
+    assert(s:flush())
+    return { before, saved("re") }
+  ]])
+  eq(got[1], { { 1, "x" }, { 2, "y" }, { 3, "theirs" } })
+  eq(got[2], { "x", "y" })
+end
+
+T["another editor"]["each annotation is saved with a uid; one saved without gets one on load"] = function()
+  local got = lua([[
+    local path = S.dir() .. "/uid.json"
+    vim.fn.mkdir(S.dir(), "p")
+    vim.fn.writefile({ [=[{"version":1,"next_id":2,"annotations":[{"id":1,"created_at":7,"file":"a.go","side":"+","start_line":1,"text":"old"}]}]=] }, path)
+    local s = open("uid")
+    local legacy = s:get(1).uid
+    local a = s:add({ file = "a.go", side = "+", start_line = 2, text = "new" })
+    assert(s:flush())
+    local data = vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+    return { legacy, a.uid, data.annotations[1].uid, data.annotations[2].uid }
+  ]])
+  eq(type(got[1]), "string")
+  eq(vim.startswith(got[1], "legacy-1-7-"), true)
+  eq(type(got[2]) == "string" and got[2] ~= "" and got[2] ~= got[1], true)
+  eq({ got[3], got[4] }, { got[1], got[2] })
 end
 
 T["another editor"]["a review opened again takes in its save, and tells on_merge()"] = function()
@@ -831,6 +939,26 @@ T["another editor"]["a changed file that cannot be read is not overwritten"] = f
   )
   eq(got[3], { "not json" })
   eq(got[4], 2)
+end
+
+T["another editor"]["clear() does not remove a changed file that cannot be read"] = function()
+  local got = lua([[
+    local s = open("bad3")
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    assert(s:flush())
+    local path = s:path()
+    vim.fn.writefile({ '{"version":2}' }, path .. ".other")
+    assert(vim.uv.fs_rename(path .. ".other", path))
+    local ok, err = s:clear()
+    -- A later save fails the same way, and leaves the file too.
+    local flushed = s:flush()
+    return { ok or false, err, vim.fn.readfile(path), s:count(), flushed or false }
+  ]])
+  eq(got[1], false)
+  eq(got[2]:find("bad3.json changed on disk and cannot be read: unsupported version 2", 1, true) ~= nil, true)
+  eq(got[3], { '{"version":2}' })
+  eq(got[4], 0)
+  eq(got[5], false)
 end
 
 T["another editor"]["an unchanged file is not read again"] = function()
