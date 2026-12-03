@@ -502,4 +502,88 @@ asking["q puts the annotations back when the box never showed them"] = function(
   eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
 end
 
+-- #305: --annotations=<file> ----------------------------------------------------------------
+
+-- A revdiff file with the two annotations of mod.lua, in the project.
+local function notes_file()
+  e.write_file(child, "notes.md", vim.split(TWO, "\n", { plain = true }))
+end
+
+---Leave `text` on line 2 of mod.lua in the store of `HEAD~1 HEAD`, through :Duet diff.
+---@param text string
+local function saved(text)
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_review()
+  e.search(child, "mod.lua")
+  e.type(child, "<CR>")
+  h.wait(function()
+    local w = where()
+    return w ~= nil and w[1] == "mod.lua" and w[2] == "new"
+  end)
+  annotate(2, text)
+  e.type(child, "q")
+  wait_closed()
+end
+
+main["--annotations=<file> opens the review with the file's annotations, and q sends them"] = function()
+  notes_file()
+  open("HEAD~1 HEAD --annotations=notes.md", "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" }, { "mod.lua", "+", 6, "why f?" } })
+  eq(panel()[4], ">  M +2 -1 mod.lua  [2]")
+  eq(notified("review: added 2 annotations from notes.md"), true)
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
+  wait_closed()
+end
+
+main["--annotations <file> after the resume question keeps the saved annotation at its place"] = function()
+  notes_file()
+  saved("keep me")
+  open("HEAD~1 HEAD --annotations notes.md", "mod.lua", 1)
+  eq(annotations(), { { "mod.lua", "+", 2, "keep me" }, { "mod.lua", "+", 6, "why f?" } })
+  eq(notified("review: added 1 annotation from notes.md; 1 left out: a place taken, or not valid"), true)
+end
+
+main["--annotations=<file> with Start fresh clears the saved annotations, not the file's"] = function()
+  notes_file()
+  saved("drop me")
+  e.cmd(child, "Duet review HEAD~1 HEAD --annotations=notes.md")
+  e.wait_for_screen(child, "Start fresh")
+  e.type(child, "2<CR>")
+  wait_review()
+  eq(
+    h.wait(function()
+      return #annotations() == 2
+    end),
+    true
+  )
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" }, { "mod.lua", "+", 6, "why f?" } })
+end
+
+main["--annotations: of two records at one place the later is kept; an empty file only warns"] = function()
+  e.write_file(child, "dup.md", { "## mod.lua:2 (+)", "first", "", "## mod.lua:2 (+)", "second" })
+  open("HEAD~1 HEAD --annotations=dup.md", "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "second" } })
+  eq(notified("review: added 1 annotation from dup.md; 1 left out: a place taken, or not valid"), true)
+  e.type(child, "Q")
+  e.wait_for_screen(child, "Discard 1 annotation?")
+  e.type(child, "1<CR>")
+  wait_closed()
+  e.write_file(child, "empty.md", {})
+  open("HEAD~1 HEAD --annotations=empty.md", "mod.lua")
+  eq(annotations(), {})
+  eq(notified("review: no annotations in empty.md"), true)
+end
+
+main["--annotations with a missing or malformed file is an error, and nothing opens"] = function()
+  e.cmd(child, "Duet review HEAD~1 HEAD --annotations=none.md")
+  eq(notified("review: no such file: " .. child.project .. "/none.md"), true)
+  e.write_file(child, "bad.md", { "not a header", "## mod.lua:2 (+)", "x" })
+  e.cmd(child, "Duet review HEAD~1 HEAD --annotations=bad.md")
+  eq(notified("review: " .. child.project .. "/bad.md: format: annotation input has content before any header"), true)
+  h.settle(200)
+  eq(where(), nil)
+  eq(#child.api.nvim_list_tabpages(), 1)
+end
+
 return T

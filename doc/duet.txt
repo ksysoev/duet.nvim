@@ -778,6 +778,7 @@ history ~
 <
                                                                 *:Duet-review*
 :Duet review [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
+            [--annotations={file}]
     Review changes as |:Duet-diff| does, then send your annotations to the
     agent (|duet-review-session|): `q` sends them and closes the review,
     `Q` throws them away, `O` sends them and keeps the review open. The
@@ -797,10 +798,24 @@ history ~
     `--untracked` also untracked files; with {paths}, only changes to the
     paths they keep. A message that says how to open a review again (e.g.
     after a send failed) gives the command with the same scope, such as
-    `:Duet review --untracked --worktree`. <Tab> completes the flags. >vim
+    `:Duet review --untracked --worktree`. <Tab> completes the flags.
+
+    `--annotations={file}` (or `--annotations {file}`) opens the review
+    with the annotations of {file}, a file in revdiff's format
+    (|duet-review-annotations|; e.g. one revdiff wrote), relative to the
+    current directory or absolute. The file is read before the
+    review opens: a missing file or one that does not parse is an error,
+    and nothing opens. The annotations are added after the resume question
+    (Resume or Start fresh) and the review's saved annotations: a place that
+    holds one already keeps it, and of two in {file} at one place the later
+    one is kept. A message says how many were added and left out (an empty
+    file: a warning, and the review opens without them). They are in the review as if you had made them: `q` sends them with
+    the others. The command that opens the review again (above) leaves the
+    flag out. >vim
         :Duet review
         :Duet review --worktree
         :Duet review main...HEAD --exclude=vendor
+        :Duet review --annotations=notes.md
 <
                                                               *:Duet-annotate*
 :Duet annotate [{path}]
