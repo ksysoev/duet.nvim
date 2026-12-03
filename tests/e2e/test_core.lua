@@ -144,7 +144,10 @@ bare[":checkhealth duet reports the core, the links and the agent"] = function()
   local path = e.claude_on_path(bare_child)
   eq(setup(bare_child, { agent = "claude", nosuch = 1 }), { ok = true })
   local version = bare_child.lua_get("tostring(vim.version())")
-  expect_report(checkhealth(bare_child), {
+  local report = checkhealth(bare_child)
+  -- Whether claude is signed in, never the account it is signed in with.
+  eq(report:find("user@example.com", 1, true), nil)
+  expect_report(report, {
     "OK Neovim " .. version,
     "OK git found on PATH",
     "OK config is valid",
@@ -154,6 +157,7 @@ bare[":checkhealth duet reports the core, the links and the agent"] = function()
     "OK <C-LeftMouse> opens links ('mouse' is ",
     "OK claude (default): `claude` → " .. path,
     "OK claude version: " .. e.CLAUDE_VERSION,
+    "OK claude: signed in (claude.ai)",
   })
 end
 

@@ -82,11 +82,13 @@ lua/duet/
                            --   no settings.json of its own when its cmd or args pass --settings;
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
-                           --   never written) and about a settings file it cannot read
+                           --   never written) and about a settings file it cannot read; the sign-in
+                           --   (`auth status`: auth_report, pure; the method, never the account)
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
-                           --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook
+                           --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
+                           --   its health: the sign-in (`login status`: auth_report, pure)
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
@@ -245,7 +247,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@class duet.ScreenState             -- returned by read_screen
 ---@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
 ---@field input? string                 -- input box as shown; send waits for it to change. nil: can't read it
----@field reason? string                -- why not ready, logged when a wait times out
+---@field reason? string                -- why not ready: logged, and in the error, when a wait times out
 
 ---@class duet.LaunchSpec              -- built by the core
 ---@field cwd string
@@ -294,7 +296,7 @@ screen (the pty height read once; the screen's rows when the height is known, ne
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
 adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
 the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
-ready state, and on a timeout the last `reason` (also logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
+ready state, and on a timeout the last `reason` (also in the error and logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
 `pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
 turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes

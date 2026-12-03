@@ -454,13 +454,18 @@ end
 
 T["health()"] = MiniTest.new_set()
 
-T["health()"]["reports the version only (duet.agents reports plan review)"] = function()
+---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the
+---adapter's `env`; give its reports as "<kind>: <message>".
+---@param lines string[]
+---@param env? table<string, string>
+---@return string[]
+local function health_reports(lines, env)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   local script = dir .. "/codex"
-  vim.fn.writefile({ "#!/bin/sh", 'echo "codex-cli 9.9.9"' }, script)
+  vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
-  require("duet.config").setup({ agents = { codex = { cmd = { script } } } })
+  require("duet.config").setup({ agents = { codex = { cmd = { script }, env = env } } })
   local reports = {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info }
   for kind in pairs(saved) do
@@ -474,9 +479,81 @@ T["health()"]["reports the version only (duet.agents reports plan review)"] = fu
   end
   vim.fn.delete(dir, "rf")
   eq({ ok, err }, { true, nil })
+  return reports
+end
+
+T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
+  local reports = health_reports({
+    -- The adapter's env reaches the check.
+    'if [ "$1 $2" = "login status" ]; then echo "Logged in using $CODEX_FAKE_HOW"; exit 0; fi',
+    'echo "codex-cli 9.9.9"',
+  }, { CODEX_FAKE_HOW = "ChatGPT" })
   eq(reports, {
     "ok: codex version: codex-cli 9.9.9",
+    "ok: codex: Logged in using ChatGPT",
   })
+end
+
+T["health()"]["warns when codex is not signed in"] = function()
+  local reports = health_reports({
+    'if [ "$1 $2" = "login status" ]; then echo "Not logged in" >&2; exit 1; fi',
+    'echo "codex-cli 9.9.9"',
+  })
+  eq(reports, {
+    "ok: codex version: codex-cli 9.9.9",
+    "warn: codex: not signed in",
+  })
+end
+
+-- #319: whether Codex is signed in, from `codex login status` (codex-cli 0.173.0).
+T["auth_report()"] = MiniTest.new_set()
+
+local UNKNOWN = "could not tell whether codex is signed in: "
+local auth_cases = {
+  {
+    name = "signed in: the first line",
+    result = { code = 0, stdout = "Logged in using ChatGPT\n", stderr = "" },
+    want = { level = "ok", message = "codex: Logged in using ChatGPT" },
+  },
+  {
+    name = "not signed in, on stderr",
+    result = { code = 1, stdout = "", stderr = "Not logged in\n" },
+    want = { level = "warn", message = "codex: not signed in", advice = { "Run `codex login`" } },
+  },
+  {
+    name = "not signed in, on stdout",
+    result = { code = 0, stdout = "Not logged in\n", stderr = "" },
+    want = { level = "warn", message = "codex: not signed in", advice = { "Run `codex login`" } },
+  },
+  {
+    name = "an old CLI without the subcommand",
+    result = { code = 2, stdout = "", stderr = "error: unrecognized subcommand 'status'\n\nUsage: …\n" },
+    want = {
+      level = "info",
+      message = UNKNOWN .. "`codex login status` exited with 2: error: unrecognized subcommand 'status'",
+    },
+  },
+  {
+    name = "exit 0, no output",
+    result = { code = 0, stdout = "", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` printed nothing" },
+  },
+  {
+    name = "a timeout",
+    result = { code = 124, signal = 9, stdout = "", stderr = "" },
+    want = { level = "info", message = UNKNOWN .. "`codex login status` did not answer in time" },
+  },
+  {
+    name = "the command could not run",
+    result = "ENOENT: no such file or directory",
+    want = { level = "info", message = UNKNOWN .. "ENOENT: no such file or directory" },
+  },
+}
+
+for _, case in ipairs(auth_cases) do
+  T["auth_report()"][case.name] = function()
+    eq(require("duet.agents.codex").auth_report(case.result), case.want)
+  end
 end
 
 return T

@@ -829,4 +829,68 @@ for _, slug in ipairs({
   end
 end
 
+-- #319: whether Claude Code is signed in, from `claude auth status` (2.1.332's JSON).
+T["auth_report()"] = MiniTest.new_set()
+
+local NOT_TOLD = "could not tell whether claude is signed in: "
+local auth_cases = {
+  {
+    name = "signed in: the method, never the account",
+    result = {
+      code = 0,
+      stdout = '{"loggedIn":true,"authMethod":"claude.ai","email":"a@b.example","orgName":"Org"}\n',
+      stderr = "",
+    },
+    want = { level = "ok", message = "claude: signed in (claude.ai)" },
+  },
+  {
+    name = "signed in, no method",
+    result = { code = 0, stdout = '{"loggedIn":true}', stderr = "" },
+    want = { level = "ok", message = "claude: signed in" },
+  },
+  {
+    name = "not signed in (exit 1)",
+    result = { code = 1, stdout = '{"loggedIn":false,"authMethod":"none"}\n', stderr = "" },
+    want = {
+      level = "warn",
+      message = "claude: not signed in",
+      advice = { "Run `claude auth login`, or run claude in a terminal and sign in" },
+    },
+  },
+  {
+    name = "JSON without loggedIn: nothing of it shown",
+    result = { code = 0, stdout = '{"email":"a@b.example"}', stderr = "" },
+    want = { level = "info", message = NOT_TOLD .. "`claude auth status` gave no loggedIn" },
+  },
+  {
+    name = "an old CLI without the subcommand",
+    result = { code = 1, stdout = "", stderr = "error: unknown command 'auth'\nmore\n" },
+    want = {
+      level = "info",
+      message = NOT_TOLD .. "`claude auth status` exited with 1: error: unknown command 'auth'",
+    },
+  },
+  {
+    name = "not JSON, exit 0",
+    result = { code = 0, stdout = "\n  Signed in  \n", stderr = "" },
+    want = { level = "info", message = NOT_TOLD .. "`claude auth status` gave no JSON: Signed in" },
+  },
+  {
+    name = "a timeout",
+    result = { code = 124, signal = 9, stdout = "", stderr = "" },
+    want = { level = "info", message = NOT_TOLD .. "`claude auth status` did not answer in time" },
+  },
+  {
+    name = "the command could not run",
+    result = "ENOENT: no such file or directory\nstack traceback: …",
+    want = { level = "info", message = NOT_TOLD .. "ENOENT: no such file or directory" },
+  },
+}
+
+for _, case in ipairs(auth_cases) do
+  T["auth_report()"][case.name] = function()
+    eq(require("duet.agents.claude").auth_report(case.result), case.want)
+  end
+end
+
 return T

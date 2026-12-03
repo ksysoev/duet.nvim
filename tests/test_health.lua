@@ -177,6 +177,36 @@ T["agents"]["runs the whole cmd for the version, without args"] = function()
   eq(has(checkhealth(), "OK claude version: 9.9.9 (Claude Code)"), true)
 end
 
+-- #319: `claude auth status` (JSON), run as the agent runs: the whole cmd, with its env.
+T["agents"]["says whether claude is signed in, never the account"] = function()
+  local bin = script({
+    'if [ "$1" = wrapped ] && [ "$2 $3" = "auth status" ] && [ "$#" -eq 3 ]; then',
+    [[  printf '{"loggedIn":%s,"authMethod":"claude.ai","email":"someone@example.com"}\n' "$FAKE_LOGGED_IN"]],
+    '  [ "$FAKE_LOGGED_IN" = true ]; exit $?',
+    "fi",
+    "echo '9.9.9 (Claude Code)'",
+  })
+  local cases = {
+    { logged_in = "true", want = "OK claude: signed in (claude.ai)" },
+    { logged_in = "false", want = "WARNING claude: not signed in" },
+  }
+  for _, case in ipairs(cases) do
+    setup_child({
+      agents = { claude = { cmd = { bin, "wrapped" }, args = { "--x" }, env = { FAKE_LOGGED_IN = case.logged_in } } },
+    })
+    local report = checkhealth()
+    eq({ case.logged_in, has(report, case.want), has(report, "example.com") }, { case.logged_in, true, false })
+    if case.logged_in == "false" then
+      eq(has(report, "Run `claude auth login`"), true)
+    end
+  end
+end
+
+T["agents"]["says when it cannot tell whether claude is signed in"] = function()
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+  eq(has(checkhealth(), "could not tell whether claude is signed in: `claude auth status` gave no JSON: 9.9.9"), true)
+end
+
 ---Write `settings` as JSON to `path` in the child (its directory made).
 ---@param path string
 ---@param settings table

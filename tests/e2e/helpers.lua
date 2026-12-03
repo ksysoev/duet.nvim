@@ -22,6 +22,9 @@ E.LINES = 40
 ---What the `claude` of `E.claude_on_path` prints for `--version`.
 E.CLAUDE_VERSION = "2.1.999 (Claude Code)"
 
+---What the `claude` of `E.claude_on_path` prints for `auth status`: signed in.
+E.CLAUDE_AUTH_STATUS = '{"loggedIn":true,"authMethod":"claude.ai","email":"user@example.com"}'
+
 ---The fake agent's script, absolute.
 E.FAKE_AGENT = vim.fn.fnamemodify("tests/e2e/fixtures/fake_agent.lua", ":p")
 
@@ -274,7 +277,7 @@ end
 
 ---Put a `claude` command on the child's PATH, as a user who installed Claude Code has one:
 ---`<child.home>/bin/claude`, a shell script that answers `--version` with
----`E.CLAUDE_VERSION` and otherwise runs the fake agent in its Claude-like mode with its
+---`E.CLAUDE_VERSION`, `auth status` with `E.CLAUDE_AUTH_STATUS` and otherwise runs the fake agent in its Claude-like mode with its
 ---arguments. The child's environment gets the fake agent's record, events, info and prompts
 ---files and FAKE_AGENT_MODE=claude, so the agent inherits them the way it inherits the
 ---user's shell environment. Loads no duet module, so it suits a `bare` child (it works with
@@ -294,6 +297,10 @@ function E.claude_on_path(child)
     "#!/bin/sh",
     'if [ "$1" = "--version" ]; then',
     "  echo " .. quote(E.CLAUDE_VERSION),
+    "  exit 0",
+    "fi",
+    'if [ "$1" = "auth" ] && [ "$2" = "status" ]; then',
+    "  echo " .. quote(E.CLAUDE_AUTH_STATUS),
     "  exit 0",
     "fi",
     ('exec %s --clean -l %s "$@"'):format(quote(progpath), quote(E.FAKE_AGENT)),

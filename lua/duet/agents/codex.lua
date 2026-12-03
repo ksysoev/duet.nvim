@@ -230,9 +230,53 @@ local function shell_quote(word)
   return "'" .. word:gsub("'", [['\'']]) .. "'"
 end
 
+---The first non-blank line of `text`, trimmed, or nil.
+---@param text string|nil
+---@return string|nil
+local function first_line(text)
+  for line in (text or ""):gmatch("[^\r\n]+") do
+    local trimmed = vim.trim(line)
+    if trimmed ~= "" then
+      return trimmed
+    end
+  end
+  return nil
+end
+
+---Say whether Codex is signed in, from what `codex login status` gave (codex-cli 0.173.0:
+---"Logged in using ChatGPT" on stdout and exit 0, or "Not logged in" on stderr and exit 1). Pure.
+---@param result vim.SystemCompleted|string what the command gave, or why it could not run
+---@return duet.agents.AuthReport
+function M.auth_report(result)
+  local function unknown(detail)
+    return { level = "info", message = "could not tell whether codex is signed in: " .. detail }
+  end
+  if type(result) ~= "table" then
+    return unknown(first_line(tostring(result)) or "the command failed")
+  end
+  if result.code == 124 and result.signal == 9 then
+    return unknown("`codex login status` did not answer in time")
+  end
+  local output = (result.stdout or "") .. "\n" .. (result.stderr or "")
+  if output:find("Not logged in", 1, true) then
+    return { level = "warn", message = "codex: not signed in", advice = { "Run `codex login`" } }
+  end
+  local stdout = first_line(result.stdout)
+  if result.code == 0 and stdout then
+    return { level = "ok", message = "codex: " .. stdout }
+  end
+  local detail = first_line(result.stderr) or stdout
+  if result.code ~= 0 then
+    return unknown(("`codex login status` exited with %d%s"):format(result.code, detail and (": " .. detail) or ""))
+  end
+  return unknown("`codex login status` printed nothing")
+end
+
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` report the
 ---agent's version, not the wrapper's) plus `--version`, with a short timeout. The user's
----`args` are left out: they don't affect the version. (duet.agents reports that plan review is off.)
+---`args` are left out: they don't affect the version. Then whether Codex is signed in: `cmd`
+---plus `login status`, with the adapter's `env` (see M.auth_report). (duet.agents reports
+---that plan review is off.)
 function M:health()
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
   local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
@@ -247,6 +291,12 @@ function M:health()
   else
     vim.health.ok("codex version: " .. vim.trim(result.stdout or ""))
   end
+  local auth_ok, auth = pcall(function()
+    local auth_argv = vim.list_extend(vim.deepcopy(self.cmd), { "login", "status" })
+    return vim.system(auth_argv, { text = true, env = self.env }):wait(3000)
+  end)
+  local report = M.auth_report(auth_ok and auth or tostring(auth))
+  vim.health[report.level](report.message, report.advice)
 end
 
 return M
