@@ -3,11 +3,17 @@
 --- `stdpath("state")/duet/reviews/<key>.json` (mode 0600), a short while after each change
 --- and on exit. A new Store with the same key loads them again.
 ---
---- A review is kept by one editor at a time: two editors with stores of one key do not
---- merge their changes, and the last save wins.
+--- Two editors may keep one review: before a save, before clear() and when a review is opened
+--- again (Store.new() of a key already open), a Store checks whether its file changed since it
+--- last read or wrote it (its mtime, size and inode), and if so merges what is there with its own
+--- changes (duet.review.store.merge: this editor's version wins a conflict) rather than overwrite
+--- it. Each annotation is saved with a `uid`, the same in every editor, which the merge goes by;
+--- ids are each editor's own and never change for an annotation it holds. The check and the write that follows are not locked: a save by another editor in that
+--- instant can still be lost.
 
 local format = require("duet.review.format")
 local log = require("duet.log")
+local merge = require("duet.review.store.merge")
 local utf8 = require("duet.utf8")
 
 local M = {}
@@ -15,7 +21,8 @@ local M = {}
 ---@alias duet.Side "+"|"-"|" "
 
 ---@class duet.Annotation: duet.AnnotationRecord, duet.AnnotationPlace
----@field id integer unique in its store
+---@field id integer unique in its store; local to this editor (another editor's ids may differ)
+---@field uid string unique across editors, never changed: what tells versions of it apart in a merge
 ---@field file string path relative to the repo root, as shown in the header
 ---@field file_level boolean
 ---@field side? duet.Side nil for a file-level annotation
@@ -45,6 +52,18 @@ local SIDES = { ["+"] = true, ["-"] = true, [" "] = true }
 ---@type table<duet.Store, true>
 local dirty = {}
 local exit_hook = false
+-- Set once Neovim exits (VimLeavePre): no messages then, only the log.
+local exiting = false
+
+-- Makes each uid unique in this process.
+local uid_count = 0
+
+---A new annotation uid, unique across editors: the time, this process and a counter.
+---@return string
+local function new_uid()
+  uid_count = uid_count + 1
+  return ("%.0f-%d-%d"):format(vim.uv.hrtime(), vim.uv.os_getpid(), uid_count)
+end
 
 -- The stores open in this editor, by key: Store.new() gives the open one, so two callers
 -- of one review share it rather than overwrite each other's file.
@@ -130,16 +149,43 @@ local function normalize(text)
   return (utf8.repair(text):gsub("\r\n", "\n"):gsub("\r$", ""):gsub("\n+$", ""))
 end
 
----The place of an annotation as a key (revdiff's file, line and type): two annotations with the
----same key are on the same place, and a new one there replaces the old one.
----@param a duet.AnnotationPlace
----@return string
-local function place_key(a)
-  -- `== true`, as the record keeps it (add()), so a lookup and the record agree.
-  if a.file_level == true then
-    return a.file .. "\0file"
+local place_key = merge.place_key
+
+---@class duet.review.StoreSignature what tells that a store's file changed: its stat
+---@field sec integer mtime
+---@field nsec integer
+---@field size integer
+---@field ino integer
+
+---The signature of a file from its stat.
+---@param stat? uv.fs_stat.result
+---@return duet.review.StoreSignature|nil sig nil without a file
+local function signature(stat)
+  if not stat then
+    return nil
   end
-  return table.concat({ a.file, tostring(a.side), tostring(a.start_line) }, "\0")
+  return { sec = stat.mtime.sec, nsec = stat.mtime.nsec, size = stat.size, ino = stat.ino }
+end
+
+---@param a? duet.review.StoreSignature
+---@param b? duet.review.StoreSignature
+---@return boolean
+local function same_signature(a, b)
+  if a == nil or b == nil then
+    return a == b
+  end
+  return a.sec == b.sec and a.nsec == b.nsec and a.size == b.size and a.ino == b.ino
+end
+
+---Copies of `items`, by uid: the base of a later merge.
+---@param items duet.Annotation[]
+---@return table<string, duet.Annotation>
+local function by_uid_copy(items)
+  local out = {}
+  for _, a in ipairs(items) do
+    out[a.uid] = vim.deepcopy(a)
+  end
+  return out
 end
 
 ---Flush every store with unsaved changes, once Neovim exits.
@@ -151,6 +197,7 @@ local function hook_exit()
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = vim.api.nvim_create_augroup("duet.review.store", { clear = true }),
     callback = function()
+      exiting = true
       for store in pairs(dirty) do
         local ok, err = store:flush()
         if not ok then
@@ -164,7 +211,7 @@ end
 ---Write `content` to `path` with mode 0600, through a temporary file renamed over it.
 ---@param path string
 ---@param content string
----@return boolean|nil ok
+---@return uv.fs_stat.result|nil stat the written file's, taken before the rename; nil on failure
 ---@return string|nil err
 local function write_atomic(path, content)
   local made, mkdir_err = require("duet.util").mkdir_private(vim.fs.dirname(path))
@@ -185,6 +232,10 @@ local function write_atomic(path, content)
   if not write_err and not synced then
     write_err = sync_err
   end
+  local stat, stat_err = vim.uv.fs_fstat(fd)
+  if not write_err and not stat then
+    write_err = stat_err
+  end
   vim.uv.fs_close(fd)
   if write_err then
     vim.uv.fs_unlink(tmp)
@@ -195,7 +246,7 @@ local function write_atomic(path, content)
     vim.uv.fs_unlink(tmp)
     return nil, rename_err
   end
-  return true
+  return stat
 end
 
 ---Read and check a saved store.
@@ -203,8 +254,10 @@ end
 ---@return table|nil data `{ next_id, annotations, dropped }`, nil when there is no file; `dropped`:
 ---  the file names (repaired for display) of the annotations left out for not being UTF-8
 ---@return string|nil err
+---@return uv.fs_stat.result|nil stat the file's, taken before it was read
 local function read(path)
-  if not vim.uv.fs_stat(path) then
+  local stat = vim.uv.fs_stat(path)
+  if not stat then
     return nil
   end
   local function fail(why)
@@ -227,10 +280,16 @@ local function read(path)
   if type(data.annotations) ~= "table" or not vim.islist(data.annotations) or not is_line(data.next_id) then
     return fail("malformed store")
   end
-  local ids, places = {}, {}
+  local ids, places, uids = {}, {}, {}
   local kept, dropped = {}, {}
   for _, a in ipairs(data.annotations) do
-    if type(a) ~= "table" or not is_line(a.id) or a.id >= data.next_id or type(a.created_at) ~= "number" then
+    if
+      type(a) ~= "table"
+      or not is_line(a.id)
+      or a.id >= data.next_id
+      or type(a.created_at) ~= "number"
+      or (a.uid ~= nil and (type(a.uid) ~= "string" or a.uid == ""))
+    then
       return fail("malformed annotation")
     end
     a.file_level = a.file_level == true
@@ -243,6 +302,15 @@ local function read(path)
     else
       -- Text saved before duet repaired it: in memory as it will be saved.
       a.text = utf8.repair(a.text)
+      -- Saved before annotations had a uid: one every editor derives alike from the fields that
+      -- never change, so the next merge still knows it.
+      if a.uid == nil then
+        a.uid = ("legacy-%d-%s-%s"):format(a.id, tostring(a.created_at), vim.fn.sha256(a.file):sub(1, 12))
+      end
+      if uids[a.uid] then
+        return fail(("duplicate uid %s"):format(a.uid))
+      end
+      uids[a.uid] = true
       kept[#kept + 1] = a
     end
     local place = table.concat({ a.file, tostring(a.file_level), a.side or "", a.start_line or 0 }, "\n")
@@ -255,7 +323,7 @@ local function read(path)
     ids[a.id], places[place] = true, true
   end
   data.annotations, data.dropped = kept, dropped
-  return data
+  return data, nil, stat
 end
 
 ---@class duet.Store
@@ -268,22 +336,34 @@ end
 ---@field private next_id integer
 ---@field private timer? uv.uv_timer_t
 ---@field private warned boolean
+---@field private sig? duet.review.StoreSignature the file's when last read or written; nil: none
+---@field private base table<string, duet.Annotation> by uid: the annotations then (copies)
+---@field private listeners table<integer, fun()> on_merge() callbacks, by a counter
+---@field private listener_count integer
 local Store = {}
 Store.__index = Store
 M.Store = Store
 
 ---Open the store named `key`, loading what was saved under it. A store already open under
----`key` in this editor is returned as it is (`opts` then apply only to the first). Throws on
----a key that is not filename-safe (a programmer error: use key()). Another editor's store
----of the same key is not seen: the last save wins.
+---`key` in this editor is returned (`opts` then apply only to the first), once it has taken in
+---what another editor saved under `key` since (refresh(); a file that cannot be read is
+---logged, and the store returned as it is). Throws on a key that is not filename-safe (a
+---programmer error: use key()).
 ---@param key string
 ---@param opts? duet.StoreOpts
 ---@return duet.Store|nil store
 ---@return string|nil err the saved file cannot be read (it is left alone)
 function Store.new(key, opts)
   assert(type(key) == "string" and key:match("^[%w._-]+$"), "store: key must match [%w._-]+")
-  if opened[key] then
-    return opened[key]
+  local open = opened[key]
+  if open then
+    local ok, err = open:refresh()
+    if not ok then
+      log.warn("%s", err)
+    elseif dirty[open] then
+      open:changed()
+    end
+    return open
   end
   opts = opts or {}
   local self = setmetatable({
@@ -295,8 +375,11 @@ function Store.new(key, opts)
     by_place = {},
     next_id = 1,
     warned = false,
+    base = {},
+    listeners = {},
+    listener_count = 0,
   }, Store)
-  local data, err = read(self.file)
+  local data, err, stat = read(self.file)
   if err then
     return nil, err
   end
@@ -315,6 +398,7 @@ function Store.new(key, opts)
       require("duet.util").notify(msg, vim.log.levels.WARN)
     end
   end
+  self.sig, self.base = signature(stat), by_uid_copy(self.items)
   opened[key] = self
   return self
 end
@@ -325,23 +409,157 @@ function Store:path()
   return self.file
 end
 
----Write the store now. An empty store is written too, so its next id is kept. The JSON is valid
----UTF-8: a file name that is not is refused (check()), and text is repaired (U+FFFD); encode()
----repairs any other string as a last guard.
+---Call `fn` (no arguments) after each merge that took annotations from another editor's save
+---(refresh()), on a later turn of the main loop, e.g. to draw them. An error in `fn` is logged.
+---@param fn fun()
+---@return fun() off stops `fn`
+function Store:on_merge(fn)
+  self.listener_count = self.listener_count + 1
+  local n = self.listener_count
+  self.listeners[n] = fn
+  return function()
+    self.listeners[n] = nil
+  end
+end
+
+---Whether the merged annotations are not what the file holds, so they must be saved. Ids, the
+---order and the next id are this editor's own and do not count.
+---@param items duet.Annotation[]
+---@param theirs? { annotations: duet.Annotation[], next_id: integer } the file; nil: none
+---@return boolean
+local function differs_from(items, theirs)
+  if not theirs then
+    return #items > 0
+  end
+  return not merge.same_content(items, theirs.annotations)
+end
+
+---Show a warning, unless Neovim exits (a message would only hold it up then), and log it with
+---the store's file. The message leaves the file out: its long path would make it wrap and wait
+---for Enter.
+---@param file string
+---@param msg string
+local function warn(file, msg)
+  log.warn("%s (%s)", msg, file)
+  if not exiting then
+    require("duet.util").notify(msg, vim.log.levels.WARN)
+  end
+end
+
+---Take in what another editor saved in the store's file since this store last read or wrote it.
+---When the file's signature (mtime, size, inode) is unchanged, nothing is read. Otherwise its
+---annotations are merged with this store's (duet.review.store.merge): a change made on one side
+---is taken, and when both changed one annotation (or annotated one place), this store's version
+---is kept, with a warning; so is one deleted here that the other editor changed. A merge whose
+---result is not what the file holds leaves the store with unsaved changes; one that took
+---something from the file runs the on_merge() callbacks.
+---@return boolean|nil ok
+---@return string|nil err the file changed and cannot be read: the store is left as it was, and
+---  must not overwrite the file
+function Store:refresh()
+  return self:sync(false)
+end
+
+---refresh(), for clear() too (`clearing`: the annotations this store held were just removed, and
+---a warning says so).
+---@private
+---@param clearing boolean
+---@return boolean|nil ok
+---@return string|nil err
+function Store:sync(clearing)
+  if same_signature(signature(vim.uv.fs_stat(self.file)), self.sig) then
+    return true
+  end
+  local data, err, stat = read(self.file)
+  if err then
+    local prefix = ("store: cannot read %s: "):format(self.file)
+    local why = vim.startswith(err, prefix) and err:sub(#prefix + 1) or err
+    return nil, ("store: %s changed on disk and cannot be read: %s"):format(self.file, why)
+  end
+  if data and #data.dropped > 0 then
+    log.warn("store: %s: left out %d annotation(s) on files whose names are not valid UTF-8", self.file, #data.dropped)
+  end
+  local theirs = data and { annotations = data.annotations, next_id = data.next_id } or nil
+  local result = merge.merge(self.base, self.items, theirs, self.next_id)
+  self.items, self.next_id, self.by_id, self.by_place = result.items, result.next_id, {}, {}
+  for _, a in ipairs(self.items) do
+    self.by_id[a.id], self.by_place[place_key(a)] = a, a
+  end
+  self.sig, self.base = signature(stat), by_uid_copy(theirs and theirs.annotations or {})
+  if differs_from(self.items, theirs) then
+    dirty[self] = true
+    hook_exit()
+  end
+  log.debug(
+    "store: %s changed on disk: added %d, changed %d, removed %d, conflicts %d, dropped %d",
+    self.file,
+    result.added,
+    result.changed,
+    result.removed,
+    result.conflicts,
+    result.dropped
+  )
+  if result.conflicts > 0 then
+    warn(
+      self.file,
+      ("review: %d annotation(s) changed both in this editor and in another one: this editor's version kept"):format(
+        result.conflicts
+      )
+    )
+  end
+  if result.dropped > 0 and clearing then
+    warn(
+      self.file,
+      ("review: %d removed annotation(s) had been changed in another editor: those changes are removed too"):format(
+        result.dropped
+      )
+    )
+  elseif result.dropped > 0 then
+    warn(
+      self.file,
+      ("review: %d annotation(s) deleted in this editor had been changed in another one: still deleted"):format(
+        result.dropped
+      )
+    )
+  end
+  if result.added + result.changed + result.removed > 0 then
+    vim.schedule(function()
+      for _, fn in pairs(self.listeners) do
+        local ok, fn_err = pcall(fn)
+        if not ok then
+          log.error("store: an on_merge callback failed: %s", fn_err)
+        end
+      end
+    end)
+  end
+  return true
+end
+
+---Write the store now, once it has taken in another editor's changes (refresh()). An empty store
+---is written too, so its next id is kept. The JSON is valid UTF-8: a file name that is not is
+---refused (check()), and text is repaired (U+FFFD); encode() repairs any other string as a last
+---guard.
 ---@private
 ---@return boolean|nil ok
 ---@return string|nil err
 function Store:write()
+  local refreshed, refresh_err = self:refresh()
+  if not refreshed then
+    return nil, refresh_err
+  end
   local content = utf8.encode({
     version = VERSION,
     key = self.key,
     next_id = self.next_id,
     annotations = self.items,
   })
-  local ok, err = write_atomic(self.file, content)
-  if not ok then
+  local stat, err = write_atomic(self.file, content)
+  if not stat then
     return nil, ("store: cannot write %s: %s"):format(self.file, err)
   end
+  -- The written file's own stat, not the path's now: a save by another editor right after the
+  -- rename is not taken for this one.
+  self.sig, self.base = signature(stat), by_uid_copy(self.items)
   return true
 end
 
@@ -432,6 +650,7 @@ function Store:add(input)
   ---@type duet.Annotation
   local a = {
     id = self.next_id,
+    uid = new_uid(),
     file = input.file,
     file_level = input.file_level == true,
     side = input.side,
@@ -629,19 +848,57 @@ function Store:files()
   return out
 end
 
----Remove every annotation and the saved file, at once.
+---Remove the annotations, and the saved file once none is left, at once. With `handed` (e.g. the
+---annotations a review handed over), only those are removed (by uid): any other, such as one
+---another editor saved that a save merged in after `handed` was taken, stays. Annotations another
+---editor saved in the file since this store last read or wrote it stay too (refresh()), and the
+---file is written with what stays. A changed file that cannot be read is left alone: the
+---removal is unsaved, and the error names the file.
+---@param handed? duet.Annotation[] the annotations to remove (default: all)
 ---@return boolean|nil ok
 ---@return string|nil err
-function Store:clear()
-  self.items, self.by_id, self.by_place = {}, {}, {}
+function Store:clear(handed)
+  local keep = {}
+  if handed then
+    local gone = {}
+    for _, a in ipairs(handed) do
+      if type(a) == "table" and a.uid ~= nil then
+        gone[a.uid] = true
+      end
+    end
+    for _, a in ipairs(self.items) do
+      if not gone[a.uid] then
+        keep[#keep + 1] = a
+      end
+    end
+  end
+  self.items, self.by_id, self.by_place = keep, {}, {}
+  for _, a in ipairs(keep) do
+    self.by_id[a.id], self.by_place[place_key(a)] = a, a
+  end
   if self.timer then
     self.timer:stop()
+  end
+  local refreshed, refresh_err = self:sync(true)
+  if not refreshed then
+    dirty[self] = true
+    hook_exit()
+    return nil, refresh_err
+  elseif #self.items > 0 then
+    local ok, err = self:write()
+    if not ok then
+      dirty[self] = true
+      return nil, err
+    end
+    dirty[self] = nil
+    return true
   end
   local _, unlink_err, code = vim.uv.fs_unlink(self.file)
   if unlink_err and code ~= "ENOENT" then
     dirty[self] = true
     return nil, ("store: cannot remove %s: %s"):format(self.file, unlink_err)
   end
+  self.sig, self.base = nil, {}
   dirty[self] = nil
   return true
 end

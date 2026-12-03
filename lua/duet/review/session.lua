@@ -225,10 +225,12 @@ function ReviewSession:emit(event, data)
   end
 end
 
----Clear the annotations of `view` (every view of them is drawn again); say so when it fails.
+---Clear `handed`, the annotations of `view` handed over or discarded, and only those: one another
+---editor saved meanwhile stays (every view of them is drawn again); say so when it fails.
 ---@param view duet.review.View
-local function clear(view)
-  local cleared, clear_err = view:clear_annotations()
+---@param handed duet.Annotation[]
+local function clear(view, handed)
+  local cleared, clear_err = view:clear_annotations(handed)
   if not cleared then
     util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
   end
@@ -270,8 +272,9 @@ end
 ---review's label as the scope once the source has described itself.
 ---@package
 function ReviewSession:start_fresh()
-  local text = require("duet.review.format").format(self.view:annotations() or {})
-  local cleared, clear_err = self.view:clear_annotations()
+  local annotations = self.view:annotations() or {}
+  local text = require("duet.review.format").format(annotations)
+  local cleared, clear_err = self.view:clear_annotations(annotations)
   if not cleared then
     util.notify(clear_err or "review: cannot clear the annotations", vim.log.levels.WARN)
     return
@@ -281,7 +284,8 @@ function ReviewSession:start_fresh()
   end)
 end
 
----Hand the annotations to `on_submit`; once it takes them, the store is cleared. With
+---Hand the annotations to `on_submit`; once it takes them, they are removed from the store (only
+---those: one another editor saved meanwhile stays). With
 ---`final`, the view closes first, so what `on_submit` shows (e.g. the agent's terminal, when
 ---it starts) is in the tab the user goes back to.
 ---@private
@@ -318,7 +322,7 @@ function ReviewSession:hand_over(final)
     return false
   end
   if #annotations > 0 then
-    clear(self.view)
+    clear(self.view, annotations)
   end
   return true
 end
@@ -370,7 +374,7 @@ function ReviewSession:discard()
       self.ended = false
       return
     end
-    clear(self.view)
+    clear(self.view, annotations)
     self:emit("discarded", {
       text = require("duet.review.format").format(annotations),
       annotations = vim.deepcopy(annotations),

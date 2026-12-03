@@ -80,6 +80,46 @@ T["submit"]["hands the revdiff text over, clears the store and closes"] = functi
   eq(#child.lua_get("_G.calls"), 1)
 end
 
+local other_cases = {
+  { name = "q", act = "_G.s:submit()", calls = 1 },
+  { name = "Q", act = "_G.s:discard()", calls = 0 },
+}
+
+for _, case in ipairs(other_cases) do
+  T["submit"][case.name .. " keeps an annotation another editor saved before the review closed"] = function()
+    local got = child.lua(
+      [[
+      local act = ...
+      _G.open()
+      -- Q asks first: answer Discard.
+      vim.ui.select = function(_, _, cb) cb("Discard") end
+      local store = _G.s.view.store
+      -- An unsaved change here, then another editor's save: the view's teardown merges it in.
+      assert(store:add({ file = "mod.lua", side = "+", start_line = 3, text = "unsaved" }))
+      local data = {
+        version = 1,
+        next_id = 50,
+        annotations = {
+          { id = 49, uid = "other-1", file = "add.txt", file_level = true, text = "theirs", created_at = 1 },
+        },
+      }
+      vim.fn.mkdir(vim.fs.dirname(store:path()), "p")
+      vim.fn.writefile({ vim.json.encode(data) }, store:path() .. ".other")
+      assert(vim.uv.fs_rename(store:path() .. ".other", store:path()))
+      assert(loadstring(act))()
+      local saved = vim.json.decode(table.concat(vim.fn.readfile(store:path()), "\n"))
+      return {
+        #_G.calls,
+        vim.tbl_map(function(a) return a.text end, store:list()),
+        vim.tbl_map(function(a) return a.text end, saved.annotations),
+      }
+    ]],
+      { case.act }
+    )
+    eq(got, { case.calls, { "theirs" }, { "theirs" } })
+  end
+end
+
 T["submit"]["closes the view before on_submit runs, so it runs in the tab the user goes back to"] = function()
   child.lua("_G.open({ on_submit = function() _G.tabs_then = #vim.api.nvim_list_tabpages(); return true end })")
   child.lua("_G.s:submit()")
