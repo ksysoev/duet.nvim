@@ -85,7 +85,8 @@ lua/duet/
                            --   never written) and about a settings file it cannot read
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
-                           --   developer_instructions), no files; a small TOML value encoder (M.toml); no plan hook
+                           --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
+                           --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line

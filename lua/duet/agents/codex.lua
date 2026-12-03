@@ -6,7 +6,14 @@
 --- - `-c` takes a dotted key and a TOML value: `-c 'mcp_servers.duet.command="/bin/nvim"'`.
 --- - MCP server: `mcp_servers.<name>.command` (a string), `.args` (an array of strings), `.env`
 ---   (an inline table), `.tool_timeout_sec` (an integer, seconds) and
----   `.default_tools_approval_mode = "approve"` (its tools run without asking first).
+---   `.default_tools_approval_mode = "approve"` (its tools run without asking first), `.env_vars`
+---   (an array of names).
+--- - The server's environment: Codex starts a stdio MCP server with only its DEFAULT_ENV_VARS
+---   (HOME, LOGNAME, PATH, SHELL, USER, __CF_USER_TEXT_ENCODING, LANG, LC_ALL, TERM, TMPDIR, TZ;
+---   codex-rs/rmcp-client/src/utils.rs), `env`, and the names in `env_vars` that are set. The
+---   bridge needs more of the editor's (see M.BRIDGE_ENV_VARS), so they are named there.
+--- - The server's name is one part of the dotted key: Codex splits the key on `.`, so a name
+---   that is not a bare key (`A-Za-z0-9_-`) is refused.
 --- From Codex's docs (https://learn.chatgpt.com/docs/config-file/config-reference,
 --- https://learn.chatgpt.com/docs/extend/mcp) and source (github.com/openai/codex):
 --- - System prompt: `developer_instructions`, added to Codex's own instructions.
@@ -38,6 +45,19 @@ M.SESSION_ENV = {
   "CODEX_SESSION_ID",
   "CODEX_THREAD_ID",
   "CODEX_TOOL_CALL_ID",
+}
+
+-- The editor's variables the bridge (`nvim -l bridge/mcp.lua`) needs beyond Codex's defaults:
+-- Neovim's stdpaths (the bridge logs to stdpath("log"), with `$NVIM_APPNAME` in the path) and
+-- duet's RPC deadline. Codex passes on the ones that are set.
+M.BRIDGE_ENV_VARS = {
+  "XDG_STATE_HOME",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_RUNTIME_DIR",
+  "NVIM_APPNAME",
+  "DUET_RPC_TIMEOUT_MS",
 }
 
 -- TOML values for `-c` (https://toml.io/en/v1.0.0). Pure.
@@ -133,10 +153,15 @@ function M:launch(spec)
 
   local mcp = spec.mcp
   if mcp then
-    local server = "mcp_servers." .. toml.key(mcp.name)
+    -- Codex splits the key on `.`, quoted or not: the name must be one bare part.
+    if not mcp.name:match("^[%w_%-]+$") then
+      error(("codex: the MCP server name '%s' is not a bare TOML key (A-Za-z0-9_-)"):format(mcp.name), 0)
+    end
+    local server = "mcp_servers." .. mcp.name
     add(server .. ".command", toml.string(mcp.command[1]), mcp.command[1])
     add(server .. ".args", toml.array(vim.list_slice(mcp.command, 2)), mcp.command)
     add(server .. ".env", toml.table(mcp.env or {}), mcp.env or {})
+    add(server .. ".env_vars", toml.array(M.BRIDGE_ENV_VARS), {})
     if spec.tool_timeout_ms then
       -- Whole seconds, rounded up so a call is never cut short; "%d": tostring() writes a large
       -- number as e.g. "1e+15".
@@ -196,7 +221,7 @@ end
 
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` report the
 ---agent's version, not the wrapper's) plus `--version`, with a short timeout. The user's
----`args` are left out: they don't affect the version. Plan review is not offered for Codex.
+---`args` are left out: they don't affect the version. (duet.agents reports that plan review is off.)
 function M:health()
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
   local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
@@ -211,7 +236,6 @@ function M:health()
   else
     vim.health.ok("codex version: " .. vim.trim(result.stdout or ""))
   end
-  vim.health.info("plan review is not supported for Codex: it runs hooks only from a config the user trusts")
 end
 
 return M

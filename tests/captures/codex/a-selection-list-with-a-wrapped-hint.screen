@@ -1,0 +1,18 @@
+name: a selection list whose hint wraps
+version: 0.173.0
+source: variant
+size: 40x10
+note: Built from Codex's snapshot codex_tui__bottom_pane__list_selection_view__tests__list_selection_footer_note_wraps.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: false
+reason: a dialog is open: 1. Read Only (current)  Codex can read
+screen:
+|  Select Approval Mode
+|
+|
+|› 1. Read Only (current)  Codex can read
+|                          files
+|
+|  Note: Use /setup-default-sandbox to
+|  allow network access.
+|  Press enter to confirm or esc to go
+|  back

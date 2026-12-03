@@ -21,6 +21,9 @@ end
 
 local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
 
+local ENV_VARS = 'mcp_servers.duet.env_vars=["XDG_STATE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", '
+  .. '"XDG_CACHE_HOME", "XDG_RUNTIME_DIR", "NVIM_APPNAME", "DUET_RPC_TIMEOUT_MS"]'
+
 ---The `-c` overrides of duet's MCP server `duet` for MCP above, with `extra` between env and the
 ---approval mode (the tool timeout).
 local function mcp_flags(extra)
@@ -31,6 +34,8 @@ local function mcp_flags(extra)
     'mcp_servers.duet.args=["-l", "/p/bridge/mcp.lua"]',
     "-c",
     'mcp_servers.duet.env={ NVIM = "/s.sock" }',
+    "-c",
+    ENV_VARS,
   }
   vim.list_extend(flags, extra or {})
   return vim.list_extend(flags, { "-c", 'mcp_servers.duet.default_tools_approval_mode="approve"' })
@@ -92,22 +97,9 @@ local launch_cases = {
       "-c",
       "mcp_servers.duet.env={}",
       "-c",
+      ENV_VARS,
+      "-c",
       'mcp_servers.duet.default_tools_approval_mode="approve"',
-    },
-  },
-  {
-    name = "a server name that is not a bare key",
-    spec = { mcp = vim.tbl_extend("force", MCP, { name = "my duet", command = { "/x" }, env = {} }) },
-    argv = {
-      "codex",
-      "-c",
-      'mcp_servers."my duet".command="/x"',
-      "-c",
-      'mcp_servers."my duet".args=[]',
-      "-c",
-      'mcp_servers."my duet".env={}',
-      "-c",
-      'mcp_servers."my duet".default_tools_approval_mode="approve"',
     },
   },
   {
@@ -190,6 +182,17 @@ T["launch()"]["escapes TOML strings, keys and env values"] = function()
   eq(argv[5], 'mcp_servers.duet.args=["-l", "C:\\\\x\\\\\\"q\\".lua"]')
   eq(argv[7], 'mcp_servers.duet.env={ "A B" = "1", NVIM = "/tmp/a\\tb.sock", "Ü" = "x" }')
   eq(argv[#argv], 'developer_instructions="bell\\u0007 del\\u007F nl\\n cr\\r"')
+end
+
+-- Codex splits a -c key on ".", quoted or not: a name that is not one bare part is refused.
+T["launch()"]["refuses an MCP server name that is not a bare key"] = MiniTest.new_set({
+  parametrize = { { "my duet" }, { "a.b" }, { "" }, { "caf\195\169" } },
+})
+
+T["launch()"]["refuses an MCP server name that is not a bare key"]["works"] = function(name)
+  local ok, err = pcall(codex().launch, codex(), spec({ mcp = vim.tbl_extend("force", MCP, { name = name }) }))
+  eq(ok, false)
+  eq(err, ("codex: the MCP server name '%s' is not a bare TOML key (A-Za-z0-9_-)"):format(name))
 end
 
 T["toml"] = MiniTest.new_set()
@@ -373,6 +376,46 @@ local parse_cases = {
     want = { reason = "a dialog is open: 2. No" },
   },
   {
+    name = "a typed numbered list above the model and folder line is input",
+    lines = { P .. " 1. a", "  2. b", "", "  gpt-5 high · ~/dev/x" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "a typed numbered list above a Windows folder line is input",
+    lines = { P .. " 1. a", "  2. b", "", "  gpt-5 · C:\\dev" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "a prompt row with an `enter to submit` hint below is a dialog",
+    lines = { P .. " Type your answer", "", "  enter to submit answer | esc to interrupt" },
+    want = { reason = "a dialog is open: Type your answer" },
+  },
+  {
+    name = "an indented prompt row above a hint is a dialog",
+    lines = { P .. " old", "", "  Field 1/1", "  " .. P .. " 4", "", "  enter to submit | esc to cancel" },
+    want = { reason = "a dialog is open: 4" },
+  },
+  {
+    name = "an indented prompt row without a hint is a typed line",
+    lines = { P .. " a", "  " .. P .. " b", "", "  ? for shortcuts" },
+    want = { first = 1, last = 2 },
+  },
+  {
+    name = "dialog words typed on the composer row, no footer",
+    lines = { P .. " how to submit, esc to cancel" },
+    want = { first = 1, last = 1 },
+  },
+  {
+    name = "a running task's `esc to interrupt` below is not a hint",
+    lines = { P .. " hi", "", "  esc to interrupt" },
+    want = { first = 1, last = 3 },
+  },
+  {
+    name = "a bottom group without a footer row is input",
+    lines = { P .. " a", "", "  b" },
+    want = { first = 1, last = 3 },
+  },
+  {
     name = "output in the first column below the last prompt",
     lines = { P .. " old", "• reply" },
     want = { reason = "no composer on screen: newer output below the last › row" },
@@ -387,7 +430,7 @@ end
 
 T["health()"] = MiniTest.new_set()
 
-T["health()"]["reports the version and that plan review is not supported"] = function()
+T["health()"]["reports the version only (duet.agents reports plan review)"] = function()
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   local script = dir .. "/codex"
@@ -409,7 +452,6 @@ T["health()"]["reports the version and that plan review is not supported"] = fun
   eq({ ok, err }, { true, nil })
   eq(reports, {
     "ok: codex version: codex-cli 9.9.9",
-    "info: plan review is not supported for Codex: it runs hooks only from a config the user trusts",
   })
 end
 

@@ -77,6 +77,11 @@ open["opens Codex with duet's MCP server, the tool timeout and the instructions"
   local env = override(args, "mcp_servers.duet.env") or ""
   eq(env:find(("DUET_SESSION = %s"):format(quoted(session.id)), 1, true) ~= nil, true)
   eq(env:find("NVIM = ", 1, true) ~= nil, true)
+  -- The editor's variables the bridge needs, which Codex leaves out of its defaults.
+  local env_vars = override(args, "mcp_servers.duet.env_vars") or ""
+  for _, name in ipairs({ "XDG_STATE_HOME", "XDG_CONFIG_HOME", "NVIM_APPNAME", "DUET_RPC_TIMEOUT_MS" }) do
+    eq({ name, env_vars:find(quoted(name), 1, true) ~= nil }, { name, true })
+  end
   -- 90.5 s, in whole seconds rounded up.
   eq(override(args, "mcp_servers.duet.tool_timeout_sec"), "91")
   eq(override(args, "mcp_servers.duet.default_tools_approval_mode"), '"approve"')

@@ -1155,8 +1155,11 @@ duet passes everything to `codex` as `-c key=value` overrides (TOML values)
 on its command line, after |duet-config-agents-args|, and writes no file:
 - `mcp_servers.duet.command`, `.args` and `.env`: duet's MCP server
   (|duet-launch|), with `.default_tools_approval_mode = "approve"`, so its
-  tools run without asking first, and `.tool_timeout_sec`:
-  |duet-config-tool_timeout_ms| in whole seconds, rounded up;
+  tools run without asking first, `.tool_timeout_sec`:
+  |duet-config-tool_timeout_ms| in whole seconds, rounded up, and
+  `.env_vars`: the `XDG_*` variables, `NVIM_APPNAME` and
+  `DUET_RPC_TIMEOUT_MS`, which Codex otherwise leaves out of the server's
+  environment (the bridge needs them to log where the editor does);
 - `developer_instructions`: the system prompt (|duet-config-system_prompt|),
   which Codex adds to its own instructions.
 Your `~/.codex/config.toml` stays as it is and applies too.

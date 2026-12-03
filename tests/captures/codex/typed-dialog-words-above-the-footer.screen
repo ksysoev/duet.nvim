@@ -1,0 +1,13 @@
+name: typed text with a dialog's words in it, above the footer
+version: 0.173.0
+source: variant
+size: 80x6
+note: Modelled on completed_turn_clears_visible_running_hook.snap: a typed input that says what a dialog's hint says.
+ready: true
+input: 1-2
+screen:
+|› Explain:
+|  press enter to confirm or esc to cancel
+|
+|  GPT-5.6-Sol default · /tmp/project
+|  ? for shortcuts
