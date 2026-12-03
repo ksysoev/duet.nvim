@@ -9,6 +9,8 @@
 #
 # Exits 1 when a suite failed (after the report), 2 when the report failed.
 set -u
+# The paths below are from the repo root.
+cd "$(dirname "$0")/.." || exit 2
 trap 'exit 130' INT
 trap 'exit 143' TERM
 rm -rf .tests/coverage

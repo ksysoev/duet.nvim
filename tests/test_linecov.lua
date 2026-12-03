@@ -90,6 +90,12 @@ local merge_cases = {
     files = { "lua/duet/a.lua", "lua/duet/never.lua" },
     want = { ["lua/duet/a.lua"] = { max = 1, [1] = 1 }, ["lua/duet/never.lua"] = { max = 0 } },
   },
+  {
+    name = "with files: a name that is not one of them left out",
+    list = { "1:lua/duet/a.lua\n1 \n1:lua/project.lua\n4 \n" },
+    files = { "lua/duet/a.lua" },
+    want = { ["lua/duet/a.lua"] = { max = 1, [1] = 1 } },
+  },
   { name = "nothing", list = {}, want = {} },
 }
 

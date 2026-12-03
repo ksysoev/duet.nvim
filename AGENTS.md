@@ -658,7 +658,8 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   and case count after the run (CI's Test jobs set it); a path ending in `.lua` writes them there as well, as a Lua
   table (a later run updates the entries of the files it ran). The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
 - **Coverage of a run**: `DUET_COVERAGE=1 mise run test …` (or `test:e2e`, after `mise run deps:coverage`) collects
-  stats for those files only; `nvim -l tests/linecov.lua report` then writes the reports. `mise run coverage` does
+  stats for those files only; `nvim -l tests/linecov.lua report` then writes the reports. The report merges every
+  stats file in `.tests/coverage/stats/`, so `rm -rf .tests/coverage` first, or earlier runs count too. `mise run coverage` does
   both for the whole of both suites (see Coverage under Conventions). The merge and the stats format are tested by
   `tests/test_linecov.lua`.
 - **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test

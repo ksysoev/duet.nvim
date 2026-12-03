@@ -107,7 +107,8 @@ function M.start()
   vim.api.nvim_create_autocmd("VimLeavePre", {
     desc = "duet tests: save the line coverage stats",
     callback = function()
-      runner.shutdown()
+      -- Silent even when the save fails: a bridge must not write to stderr when it fails open.
+      pcall(runner.shutdown)
     end,
   })
   return true
@@ -185,17 +186,25 @@ end
 
 ---Merge the stats of several processes: the hits of each line summed, file names as paths from
 ---`root` (the same file loaded by its absolute and its relative path is one), files not counted
----left out, and each of `files` that no process loaded added with no hits.
+---left out, and each of `files` that no process loaded added with no hits. With `files`, a name
+---that is not one of them is left out too: a relative name loaded from another directory (e.g.
+---a test project's lua/x.lua) is not a file of the repo.
 ---@param list duet.test.LineStats[]
 ---@param root string
 ---@param files? string[] the counted files, from the repo root
 ---@return duet.test.LineStats
 function M.merge(list, root, files)
-  local merged = {}
+  local merged, known = {}, nil
+  if files then
+    known = {}
+    for _, rel in ipairs(files) do
+      known[rel] = true
+    end
+  end
   for _, stats in ipairs(list) do
     for name, file in pairs(stats) do
       local rel = M.relative(name, root)
-      if rel then
+      if rel and (not known or known[rel]) then
         local into = merged[rel] or { max = 0 }
         merged[rel] = into
         into.max = math.max(into.max, file.max)
