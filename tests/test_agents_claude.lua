@@ -399,6 +399,36 @@ for _, case in ipairs(decision_cases) do
   end
 end
 
+-- Claude Code shows its own dialog for ExitPlanMode after an allow without updatedInput.
+local INPUT = { plan = "# Plan\n1. step", planFilePath = "/tmp/plan.md" }
+
+local payload_cases = {
+  {
+    name = "an allow echoes tool_input as updatedInput",
+    decision = "allow",
+    payload = { tool_input = INPUT },
+    input = INPUT,
+  },
+  { name = "a deny does not", decision = "deny", payload = { tool_input = INPUT } },
+  { name = "an allow without a payload", decision = "allow" },
+  { name = "an allow with a null payload", decision = "allow", payload = vim.NIL },
+  { name = "an allow with tool_input null", decision = "allow", payload = { tool_input = vim.NIL } },
+  { name = "an allow with tool_input not a table", decision = "allow", payload = { tool_input = "x" } },
+}
+
+for _, case in ipairs(payload_cases) do
+  T["plan_decision()"][case.name] = function()
+    local got = claude():plan_decision(case.decision, "why", case.payload)
+    local want = decision(case.decision, "why")
+    want.hookSpecificOutput.updatedInput = case.input
+    eq(vim.json.decode(got.stdout), want)
+  end
+end
+
+T["plan_decision()"]["no decision ignores the payload"] = function()
+  eq(claude():plan_decision(nil, nil, { tool_input = INPUT }), { exit_code = 0 })
+end
+
 T["plan_decision()"]["repairs a reason that is not UTF-8"] = function()
   local got = claude():plan_decision("deny", "bad \255 byte")
   eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")

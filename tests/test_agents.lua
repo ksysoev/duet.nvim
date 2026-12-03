@@ -395,6 +395,18 @@ for _, case in ipairs(plan_decision_cases) do
   end
 end
 
+T["plan_decision()"]["gives the payload to the adapter"] = function()
+  local seen
+  local agent = fake("x", {
+    plan_decision = function(_, kind, reason, payload)
+      seen = { kind, reason, payload }
+      return { exit_code = 0 }
+    end,
+  })
+  agents().plan_decision(agent, "allow", "ok", { tool_input = 1 })
+  eq(seen, { "allow", "ok", { tool_input = 1 } })
+end
+
 for _, field in ipairs({ "is_ready", "read_input" }) do
   for kind, value in pairs({
     ["a function"] = function()

@@ -207,7 +207,10 @@ T["plan hook: plan.approve = 'allow' makes a clean q allow"] = function()
   local hook = run_hook()
   wait_review()
   e.type(child, "q")
-  eq(outcome(hook), { code = 0, stdout = decision("allow", "The user approved the plan in duet."), stderr = "" })
+  -- The allow echoes the tool's input: Claude Code takes an allow of ExitPlanMode only with it.
+  local want = decision("allow", "The user approved the plan in duet.")
+  want.hookSpecificOutput.updatedInput = vim.json.decode(PAYLOAD).tool_input
+  eq(outcome(hook), { code = 0, stdout = want, stderr = "" })
 end
 
 T["plan hook: Claude's hook timeout kills the hook; the review stays open and q sends a prompt"] = function()

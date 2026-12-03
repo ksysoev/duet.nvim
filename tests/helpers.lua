@@ -87,7 +87,7 @@ end
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
 ---@field read_plan? fun(self: duet.Agent, payload: any): duet.HookPlan|nil, string|nil
----@field plan_decision? fun(self: duet.Agent, decision?: string, reason?: string): duet.broker.HookResult
+---@field plan_decision? fun(self: duet.Agent, decision?: string, reason?: string, payload?: any): duet.broker.HookResult
 
 ---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
 ---`env` and the user's `env` over it (`agents.<name>` in setup()), and writes `files`.
