@@ -324,6 +324,86 @@ T["launch()"]["requires run_dir"] = function()
   end)
 end
 
+-- read_plan(), plan_decision(): the PreToolUse hook of ExitPlanMode ----------------------------
+
+T["read_plan()"] = MiniTest.new_set()
+
+local read_plan_cases = {
+  {
+    name = "tool_input.plan",
+    payload = { tool_input = { plan = "# Plan\n1. a\n" } },
+    want = { text = "# Plan\n1. a\n" },
+  },
+  {
+    name = "plan wins over planFilePath",
+    payload = { tool_input = { plan = "inline", planFilePath = "plan.md" } },
+    want = { text = "inline" },
+  },
+  { name = "planFilePath", payload = { tool_input = { planFilePath = "plan.md" } }, want = { path = "plan.md" } },
+  {
+    name = "planFilePath when plan is blank",
+    payload = { tool_input = { plan = "  \n", planFilePath = "plan.md" } },
+    want = { path = "plan.md" },
+  },
+  {
+    name = "planFilePath when plan is null",
+    payload = { tool_input = { plan = vim.NIL, planFilePath = "/abs/plan.md" } },
+    want = { path = "/abs/plan.md" },
+  },
+  { name = "no plan", payload = { tool_input = {} }, err = "plan: no plan in the payload" },
+  { name = "a blank plan", payload = { tool_input = { plan = " " } }, err = "plan: no plan in the payload" },
+  { name = "a number plan", payload = { tool_input = { plan = 1 } }, err = "plan: no plan in the payload" },
+  {
+    name = "an empty planFilePath",
+    payload = { tool_input = { planFilePath = "" } },
+    err = "plan: no plan in the payload",
+  },
+  { name = "no tool_input", payload = { tool_name = "ExitPlanMode" }, err = "plan: no tool_input in the payload" },
+  { name = "tool_input null", payload = { tool_input = vim.NIL }, err = "plan: no tool_input in the payload" },
+  { name = "no payload", payload = vim.NIL, err = "plan: no tool_input in the payload" },
+}
+
+for _, case in ipairs(read_plan_cases) do
+  T["read_plan()"][case.name] = function()
+    eq({ claude():read_plan(case.payload) }, case.err and { nil, case.err } or { case.want })
+  end
+end
+
+-- The JSON of a decision, decoded.
+local function decision(kind, reason)
+  return {
+    hookSpecificOutput = { hookEventName = "PreToolUse", permissionDecision = kind, permissionDecisionReason = reason },
+  }
+end
+
+T["plan_decision()"] = MiniTest.new_set()
+
+local decision_cases = {
+  { name = "no decision: exit 0, no output", args = {}, want = { exit_code = 0 } },
+  { name = "deny with a reason", args = { "deny", "fix step 2" }, json = decision("deny", "fix step 2") },
+  { name = "allow with a reason", args = { "allow", "ok" }, json = decision("allow", "ok") },
+  { name = "a reason of several lines", args = { "deny", "a\n\nb" }, json = decision("deny", "a\n\nb") },
+}
+
+for _, case in ipairs(decision_cases) do
+  T["plan_decision()"][case.name] = function()
+    local got = claude():plan_decision(case.args[1], case.args[2])
+    if case.want then
+      eq(got, case.want)
+      return
+    end
+    eq(got.exit_code, 0)
+    -- One line of JSON: Claude reads one object from stdout.
+    eq(got.stdout:find("\n", 1, true), nil)
+    eq(vim.json.decode(got.stdout), case.json)
+  end
+end
+
+T["plan_decision()"]["repairs a reason that is not UTF-8"] = function()
+  local got = claude():plan_decision("deny", "bad \255 byte")
+  eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")
+end
+
 T["plan_hook_conflicts()"] = MiniTest.new_set()
 
 ---A settings table with one PreToolUse entry of `matcher` running `command`.

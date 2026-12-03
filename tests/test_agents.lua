@@ -169,6 +169,22 @@ local bad_adapters = {
   { name = "missing launch", adapter = fake("x", { launch = 1 }) },
   { name = "read_screen not a function", adapter = fake("x", { read_screen = true }) },
   { name = "submit_text not a function", adapter = fake("x", { submit_text = "x" }) },
+  { name = "read_plan not a function", adapter = fake("x", { read_plan = 1 }) },
+  { name = "plan_decision not a function", adapter = fake("x", { plan_decision = 1 }) },
+  {
+    name = "plan_hook without read_plan",
+    adapter = fake("x", {
+      capabilities = { mcp = false, plan_hook = true, system_prompt = false },
+      plan_decision = function() end,
+    }),
+  },
+  {
+    name = "plan_hook without plan_decision",
+    adapter = fake("x", {
+      capabilities = { mcp = false, plan_hook = true, system_prompt = false },
+      read_plan = function() end,
+    }),
+  },
 }
 
 local read_screen_cases = {
@@ -238,6 +254,136 @@ T["submit_text()"] = MiniTest.new_set()
 for _, case in ipairs(submit_text_cases) do
   T["submit_text()"][case.name] = function()
     eq(agents().submit_text(fake("x", case.methods), "a\\"), case.want)
+  end
+end
+
+T["register()"]["rejects a truthy plan_hook without read_plan and plan_decision"] = function()
+  MiniTest.expect.error(function()
+    agents().register(fake("x", { capabilities = { mcp = false, plan_hook = 1, system_prompt = false } }))
+  end)
+end
+
+T["register()"]["takes plan_hook with read_plan and plan_decision"] = function()
+  agents().register(fake("x", {
+    capabilities = { mcp = false, plan_hook = true, system_prompt = false },
+    read_plan = function() end,
+    plan_decision = function() end,
+  }))
+  eq(agents().list(), { "claude", "x" })
+end
+
+---A fake adapter whose read_plan returns `...` (packed).
+local function plan_reader(...)
+  local n, values = select("#", ...), { ... }
+  return fake("x", {
+    read_plan = function()
+      return unpack(values, 1, n)
+    end,
+  })
+end
+
+local read_plan_cases = {
+  { name = "a text", agent = plan_reader({ text = "# Plan", path = "p.md" }), want = { { text = "# Plan" } } },
+  { name = "a path", agent = plan_reader({ text = "", path = "p.md" }), want = { { path = "p.md" } } },
+  { name = "the adapter's error", agent = plan_reader(nil, "plan: no plan"), want = { nil, "plan: no plan" } },
+  {
+    name = "nil without an error",
+    agent = plan_reader(nil),
+    want = { nil, "plan: x found no plan in the payload" },
+  },
+  {
+    name = "a blank text and no path",
+    agent = plan_reader({ text = " \n" }),
+    want = { nil, "plan: x read_plan returned neither a text nor a path" },
+  },
+  {
+    name = "neither a text nor a path",
+    agent = plan_reader({ text = 1 }),
+    want = { nil, "plan: x read_plan returned neither a text nor a path" },
+  },
+  {
+    name = "not a table",
+    agent = plan_reader("plan"),
+    want = { nil, "plan: x read_plan returned string, not a table" },
+  },
+  { name = "no read_plan", agent = fake("x"), want = { nil, "plan: x has no read_plan" } },
+}
+
+T["read_plan()"] = MiniTest.new_set()
+for _, case in ipairs(read_plan_cases) do
+  T["read_plan()"][case.name] = function()
+    eq({ agents().read_plan(case.agent, { any = "payload" }) }, case.want)
+  end
+end
+
+T["read_plan()"]["an adapter that throws"] = function()
+  local agent = fake("x", {
+    read_plan = function()
+      error("boom", 0)
+    end,
+  })
+  eq({ agents().read_plan(agent, {}) }, { nil, "plan: x read_plan failed: boom" })
+end
+
+T["read_plan()"]["gives the payload to the adapter"] = function()
+  local seen
+  local agent = fake("x", {
+    read_plan = function(self, payload)
+      seen = { self.name, payload }
+      return { text = "t" }
+    end,
+  })
+  agents().read_plan(agent, { tool_input = 1 })
+  eq(seen, { "x", { tool_input = 1 } })
+end
+
+---A fake adapter whose plan_decision returns `result`.
+local function decider(result)
+  return fake("x", {
+    plan_decision = function(_, kind, reason)
+      if type(result) == "function" then
+        return result(kind, reason)
+      end
+      return result
+    end,
+  })
+end
+
+local NONE = { exit_code = 0 }
+
+local plan_decision_cases = {
+  {
+    name = "the adapter's result",
+    agent = decider(function(kind, reason)
+      return { exit_code = 0, stdout = kind .. ": " .. reason }
+    end),
+    want = { exit_code = 0, stdout = "deny: why" },
+  },
+  {
+    name = "another exit code, other fields dropped",
+    agent = decider({ exit_code = 2, extra = 1 }),
+    want = { exit_code = 2 },
+  },
+  { name = "stdout null", agent = decider({ exit_code = 0, stdout = vim.NIL }), want = NONE },
+  { name = "no plan_decision", agent = fake("x"), want = NONE },
+  { name = "not a table", agent = decider("deny"), want = NONE },
+  { name = "no exit code", agent = decider({ stdout = "x" }), want = NONE },
+  { name = "an exit code out of range", agent = decider({ exit_code = 256 }), want = NONE },
+  { name = "a fractional exit code", agent = decider({ exit_code = 0.5 }), want = NONE },
+  { name = "stdout not a string", agent = decider({ exit_code = 0, stdout = 1 }), want = NONE },
+  {
+    name = "an adapter that throws",
+    agent = decider(function()
+      error("boom")
+    end),
+    want = NONE,
+  },
+}
+
+T["plan_decision()"] = MiniTest.new_set()
+for _, case in ipairs(plan_decision_cases) do
+  T["plan_decision()"][case.name] = function()
+    eq(agents().plan_decision(case.agent, "deny", "why"), case.want)
   end
 end
 

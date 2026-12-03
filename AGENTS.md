@@ -77,7 +77,9 @@ lua/duet/
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
-  agents/claude.lua        -- Claude Code adapter; no settings.json of its own when its cmd or args pass --settings;
+  agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
+                           --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON);
+                           --   no settings.json of its own when its cmd or args pass --settings;
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read
@@ -166,9 +168,10 @@ lua/duet/
                            --   (smart default, sends to the agent), :Duet annotate (a document); statusline()
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
-  plan.lua                 -- plan review: the hook plan_review's handler (a Claude PreToolUse payload of
-                           --   ExitPlanMode → a document review on duet.review.waiting → deny with the annotations,
-                           --   no decision, or allow with plan.approve); result, deny, plan_text (pure)
+  plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
+                           --   adapter's read_plan → a document review on duet.review.waiting → deny with the
+                           --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
+                           --   result, deny, approved, plan_text
   history.lua              -- planned (M5, #26): review history and resume
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
@@ -206,6 +209,12 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
 ---@field submit_text? fun(self, text: string): string                 -- text to paste before Enter submits it
 ---@field health? fun(self)                                            -- extra vim.health reports
+---@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
+---@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string): duet.broker.HookResult  -- pure; ditto
+
+---@class duet.HookPlan                -- returned by read_plan: the plan in the hook `plan_review`'s payload
+---@field text? string
+---@field path? string                  -- a file that holds it (absolute, or relative to the session's root)
 
 ---@class duet.ScreenState             -- returned by read_screen
 ---@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
@@ -229,7 +238,11 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 
 These blocks restate the annotations in `lua/duet/agents/init.lua`, field by field; change both together.
 `register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
-that names `read_screen`.
+that names `read_screen`, and one with `capabilities.plan_hook` but without `read_plan` and `plan_decision`. The core
+calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
+gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?)` (an adapter that
+throws or gives no hook result: `{ exit_code = 0 }`, logged), so the hook's payload and answer stay in the adapter's
+format and `plan.lua` knows neither.
 
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides

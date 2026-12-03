@@ -45,6 +45,17 @@ local M = {}
 ---@field submit_text? fun(self: duet.Agent, text: string): string the text to paste before Enter, so the
 ---  TUI takes Enter as submit (Claude Code: no `\` at the end)
 ---@field health? fun(self: duet.Agent) extra :checkhealth reports (vim.health.*)
+---@field read_plan? fun(self: duet.Agent, payload: any): duet.HookPlan|nil, string|nil pure: the plan in
+---  the payload of the hook `plan_review`, or nil and why ("plan: …"). Required with `capabilities.plan_hook`
+---@field plan_decision? fun(self: duet.Agent, decision?: "allow"|"deny", reason?: string): duet.broker.HookResult
+---  pure: the hook `plan_review`'s result for the agent: allow or deny with `reason`, or no decision for nil.
+---  Required with `capabilities.plan_hook`
+
+---The plan in a hook's payload, as the adapter's read_plan finds it: its text, or a file that holds it
+---(absolute, or relative to the session's root), which duet reads.
+---@class duet.HookPlan
+---@field text? string
+---@field path? string
 
 ---What the adapter's read_screen tells from the terminal's screen.
 ---@class duet.ScreenState
@@ -75,7 +86,8 @@ end
 
 ---Register an adapter, replacing any adapter with the same name (built-ins included).
 ---Throws on a malformed adapter: that is a programmer error. An adapter with `is_ready` or
----`read_input` (removed: `read_screen` reads both) is one.
+---`read_input` (removed: `read_screen` reads both) is one, and so is one with `capabilities.plan_hook`
+---but without `read_plan` and `plan_decision`.
 ---@param adapter duet.Agent
 function M.register(adapter)
   vim.validate("adapter", adapter, "table")
@@ -89,6 +101,11 @@ function M.register(adapter)
   vim.validate("adapter.format_ref", adapter.format_ref, "function", true)
   vim.validate("adapter.submit_text", adapter.submit_text, "function", true)
   vim.validate("adapter.health", adapter.health, "function", true)
+  -- An agent that runs the plan hook must read its payload and answer it.
+  -- Truthy, as duet.launch gates the hook.
+  local plan_hook = not not adapter.capabilities.plan_hook
+  vim.validate("adapter.read_plan", adapter.read_plan, "function", not plan_hook)
+  vim.validate("adapter.plan_decision", adapter.plan_decision, "function", not plan_hook)
   if adapter.name == "" then
     error("agents: adapter name must not be empty", 2)
   end
@@ -220,6 +237,62 @@ function M.read_screen(agent, lines)
     input = type(result.input) == "string" and result.input or nil,
     reason = not ready and type(result.reason) == "string" and result.reason or nil,
   }
+end
+
+---The plan in a payload of the hook `plan_review`: the adapter's `read_plan`. Fails for an adapter
+---without it, one that fails or returns neither a non-blank `text` nor a non-empty `path`.
+---@param agent duet.Agent
+---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
+---@return duet.HookPlan|nil plan `{ text }` or `{ path }`
+---@return string|nil err "plan: …"
+function M.read_plan(agent, payload)
+  if not agent.read_plan then
+    return nil, ("plan: %s has no read_plan"):format(agent.name)
+  end
+  local ok, result, err = pcall(agent.read_plan, agent, payload)
+  if not ok then
+    return nil, ("plan: %s read_plan failed: %s"):format(agent.name, result)
+  elseif result == nil then
+    return nil, type(err) == "string" and err or ("plan: %s found no plan in the payload"):format(agent.name)
+  elseif type(result) ~= "table" then
+    return nil, ("plan: %s read_plan returned %s, not a table"):format(agent.name, type(result))
+  elseif type(result.text) == "string" and vim.trim(result.text) ~= "" then
+    return { text = result.text }
+  elseif type(result.path) == "string" and result.path ~= "" then
+    return { path = result.path }
+  end
+  return nil, ("plan: %s read_plan returned neither a text nor a path"):format(agent.name)
+end
+
+---The result of the hook `plan_review` for the agent: the adapter's `plan_decision`. An adapter
+---without it, one that fails or returns no hook result gives no decision: exit 0 and no output (the
+---error is logged), as the hook fails open.
+---@param agent duet.Agent
+---@param decision? "allow"|"deny" nil for no decision
+---@param reason? string
+---@return duet.broker.HookResult
+function M.plan_decision(agent, decision, reason)
+  local none = { exit_code = 0 }
+  if not agent.plan_decision then
+    require("duet.log").error("agents: %s has no plan_decision", agent.name)
+    return none
+  end
+  local ok, result = pcall(agent.plan_decision, agent, decision, reason)
+  if not ok then
+    require("duet.log").error("agents: %s plan_decision failed: %s", agent.name, result)
+    return none
+  end
+  local code = type(result) == "table" and result.exit_code or nil
+  if type(code) ~= "number" or code ~= math.floor(code) or code < 0 or code > 255 then
+    require("duet.log").error("agents: %s plan_decision returned no hook result", agent.name)
+    return none
+  end
+  local stdout = result.stdout ~= vim.NIL and result.stdout or nil
+  if stdout ~= nil and type(stdout) ~= "string" then
+    require("duet.log").error("agents: %s plan_decision returned a stdout that is not a string", agent.name)
+    return none
+  end
+  return { exit_code = code, stdout = stdout }
 end
 
 local FEATURES = {

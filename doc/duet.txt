@@ -1036,9 +1036,10 @@ require("duet.agents").list()                           *duet.agents.list()*
 
 require("duet.agents").register({adapter})          *duet.agents.register()*
     Add an adapter, or replace one with the same name. See
-    |duet-agents-adapter|. Throws on a malformed adapter, and on one with
+    |duet-agents-adapter|. Throws on a malformed adapter, on one with
     `is_ready` or `read_input`: these methods are gone, define
-    `read_screen` instead.
+    `read_screen` instead, and on one with the `plan_hook` capability but
+    without `read_plan` and `plan_decision`.
 
 ==============================================================================
 8. AGENTS                                                        *duet-agents*
@@ -1131,6 +1132,27 @@ Fields:
                   is.
 - `health`        (optional) `fun(self)`: extra |vim.health| reports, such
                   as the version.
+- `read_plan`     (required with `plan_hook`) `fun(self, payload):
+                  plan|nil, err`: the plan in the input of the agent's
+                  hook `plan_review` (|duet-plan|), decoded from JSON (JSON
+                  null is `vim.NIL`). `plan` is `{ text = string }`, or
+                  `{ path = string }` for a file that holds it (absolute,
+                  or relative to the project), which duet reads. Return
+                  `nil` and a message (`"plan: …"`) when the input has no
+                  plan (a blank `text` counts as none): the hook then
+                  gives no decision. Must be pure.
+                  Claude Code's adapter reads `tool_input.plan`, else
+                  `tool_input.planFilePath`.
+- `plan_decision` (required with `plan_hook`) `fun(self, decision?,
+                  reason?): result`: the hook's answer in the agent's
+                  format. `decision` is `"allow"`, `"deny"` or `nil` (no
+                  decision: the agent goes on as without duet); `reason`
+                  is a string with the first two. `result` is
+                  `{ exit_code, stdout? }`: the hook bridge writes `stdout`
+                  and exits with `exit_code` (0 to 255). Must be pure. If
+                  it fails, or returns something else, the hook gives no
+                  decision (exit 0, no output). Claude Code's adapter
+                  writes its PreToolUse decision as one line of JSON.
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
@@ -2592,7 +2614,9 @@ hook of `ExitPlanMode` (the tool Claude calls to leave plan mode), given in
 the session's `settings.json` (|duet-launch|); it runs the hook bridge
 (|duet-hook-bridge|) with the hook `plan_review`, which opens the plan
 from the hook's input (`tool_input.plan`, else the file at
-`tool_input.planFilePath`). The review's header says what `q` does. Then:
+`tool_input.planFilePath`). The agent's adapter reads the hook's input and
+words its answer (`read_plan` and `plan_decision`, |duet-agents-adapter|).
+The review's header says what `q` does. Then:
 - `q` with annotations denies the tool call with them as the reason:
   |duet-config-review-header|, a blank line and the annotations
   (`## plan.md:N ( )`). Claude stays in plan mode and revises the plan;

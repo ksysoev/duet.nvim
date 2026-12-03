@@ -1,5 +1,6 @@
--- Unit and integration tests of plan review (issue #24, duet.plan): the hook result (pure), the
--- plan of a payload, and the built-in hook `plan_review` through the broker (submit
+-- Unit and integration tests of plan review (issue #24, duet.plan): the hook result and the plan
+-- of a payload, through an adapter with formats of its own (issue #300; Claude's are tested in
+-- tests/test_agents_claude.lua), and the built-in hook `plan_review` through the broker (submit
 -- "hook:plan_review", then poll) in a child Neovim, with a fake agent (`cat`) in the terminal so
 -- the hook comes from a real session. The hook bridge and the keys are covered by
 -- tests/e2e/test_plan.lua.
@@ -11,43 +12,51 @@ local eq = MiniTest.expect.equality
 local HEADER =
   "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line."
 
--- The JSON a deny or allow writes on stdout, decoded.
+-- The JSON a deny or allow writes on stdout, decoded (Claude's format).
 local function decision(kind, reason)
   return {
     hookSpecificOutput = { hookEventName = "PreToolUse", permissionDecision = kind, permissionDecisionReason = reason },
   }
 end
 
+-- An adapter of an agent with formats of its own (not Claude's): the payload is the plan (`{ text }`
+-- or `{ path }`), and a decision is "<decision>: <reason>" on stdout.
+local OTHER = {
+  name = "other",
+  read_plan = function(_, payload)
+    if type(payload) ~= "table" then
+      return nil, "plan: other: no plan"
+    end
+    return payload
+  end,
+  plan_decision = function(_, kind, reason)
+    if not kind then
+      return { exit_code = 0 }
+    end
+    return { exit_code = 0, stdout = kind .. ": " .. reason }
+  end,
+}
+
 local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
 
--- result(), deny(), approved() ------------------------------------------------------------
+-- result(), deny(), approved(): in the agent's format ---------------------------------------
 
 T["result()"] = MiniTest.new_set()
 
-local result_cases = {
-  { name = "no decision: exit 0, no output", args = {}, want = { exit_code = 0 } },
-  { name = "deny with a reason", args = { "deny", "fix step 2" }, json = decision("deny", "fix step 2") },
-  { name = "allow with a reason", args = { "allow", "ok" }, json = decision("allow", "ok") },
-  { name = "a reason of several lines", args = { "deny", "a\n\nb" }, json = decision("deny", "a\n\nb") },
-}
-
-for _, case in ipairs(result_cases) do
-  T["result()"][case.name] = function()
-    local got = require("duet.plan").result(case.args[1], case.args[2])
-    if case.want then
-      eq(got, case.want)
-      return
-    end
-    eq(got.exit_code, 0)
-    -- One line of JSON: the agent reads one object from stdout.
-    eq(got.stdout:find("\n", 1, true), nil)
-    eq(vim.json.decode(got.stdout), case.json)
-  end
+T["result()"]["is the adapter's plan_decision"] = function()
+  local plan = require("duet.plan")
+  eq(plan.result(OTHER, nil), { exit_code = 0 })
+  eq(plan.result(OTHER, "deny", "fix step 2"), { exit_code = 0, stdout = "deny: fix step 2" })
+  eq(plan.result(OTHER, "allow", "ok"), { exit_code = 0, stdout = "allow: ok" })
 end
 
-T["result()"]["repairs a reason that is not UTF-8"] = function()
-  local got = require("duet.plan").result("deny", "bad \255 byte")
-  eq(vim.json.decode(got.stdout).hookSpecificOutput.permissionDecisionReason, "bad \239\191\189 byte")
+T["result()"]["no decision when the adapter fails"] = function()
+  local broken = vim.tbl_extend("force", OTHER, {
+    plan_decision = function()
+      error("boom")
+    end,
+  })
+  eq(require("duet.plan").result(broken, "deny", "x"), { exit_code = 0 })
 end
 
 T["deny()"] = MiniTest.new_set()
@@ -65,8 +74,8 @@ local deny_cases = {
 for _, case in ipairs(deny_cases) do
   T["deny()"][case.name] = function()
     require("duet.config").setup(case.config or {})
-    local got = require("duet.plan").deny("## plan.md:2 ( )\nwhy?\n")
-    eq(vim.json.decode(got.stdout), decision("deny", case.want))
+    local got = require("duet.plan").deny(OTHER, "## plan.md:2 ( )\nwhy?\n")
+    eq(got, { exit_code = 0, stdout = "deny: " .. case.want })
   end
 end
 
@@ -74,9 +83,9 @@ T["approved()"] = MiniTest.new_set()
 
 T["approved()"]["no decision by default, an allow with plan.approve = 'allow'"] = function()
   local plan = require("duet.plan")
-  eq(plan.approved(), { exit_code = 0 })
+  eq(plan.approved(OTHER), { exit_code = 0 })
   require("duet.config").setup({ plan = { approve = "allow" } })
-  eq(vim.json.decode(plan.approved().stdout), decision("allow", plan.APPROVED))
+  eq(plan.approved(OTHER), { exit_code = 0, stdout = "allow: " .. plan.APPROVED })
 end
 
 -- plan_text() -------------------------------------------------------------------------------
@@ -84,50 +93,28 @@ end
 T["plan_text()"] = MiniTest.new_set()
 
 local plan_cases = {
+  { name = "a text", payload = { text = "# Plan\n\n1. a\n" }, want = { "# Plan", "", "1. a" } },
+  { name = "dos line ends", payload = { text = "# Plan\r\n1. a\r\n" }, want = { "# Plan", "1. a" } },
+  { name = "a file, relative", payload = { path = "plan.md" }, want = { "# From file", "step" } },
+  { name = "a file, absolute", payload = { path = "<root>/plan.md" }, want = { "# From file", "step" } },
+  { name = "a missing file", payload = { path = "nope.md" }, err = "plan: no such file: <root>/nope.md" },
+  { name = "the adapter's error", payload = vim.NIL, err = "plan: other: no plan" },
   {
-    name = "tool_input.plan",
-    payload = { tool_input = { plan = "# Plan\n\n1. a\n" } },
-    want = { "# Plan", "", "1. a" },
+    name = "neither a text nor a path",
+    payload = { text = "" },
+    err = "plan: other read_plan returned neither a text nor a path",
   },
-  { name = "dos line ends", payload = { tool_input = { plan = "# Plan\r\n1. a\r\n" } }, want = { "# Plan", "1. a" } },
-  {
-    name = "plan wins over planFilePath",
-    payload = { tool_input = { plan = "inline", planFilePath = "plan.md" } },
-    want = { "inline" },
-  },
-  {
-    name = "planFilePath, relative",
-    payload = { tool_input = { planFilePath = "plan.md" } },
-    want = { "# From file", "step" },
-  },
-  {
-    name = "planFilePath when plan is blank",
-    payload = { tool_input = { plan = "  \n", planFilePath = "plan.md" } },
-    want = { "# From file", "step" },
-  },
-  {
-    name = "planFilePath when plan is null",
-    payload = { tool_input = { plan = vim.NIL, planFilePath = "plan.md" } },
-    want = { "# From file", "step" },
-  },
-  {
-    name = "a missing file",
-    payload = { tool_input = { planFilePath = "nope.md" } },
-    err = "plan: no such file: <root>/nope.md",
-  },
-  { name = "no plan", payload = { tool_input = {} }, err = "plan: no plan in the payload" },
-  { name = "a blank plan", payload = { tool_input = { plan = " " } }, err = "plan: no plan in the payload" },
-  { name = "a number plan", payload = { tool_input = { plan = 1 } }, err = "plan: no plan in the payload" },
-  { name = "no tool_input", payload = { tool_name = "ExitPlanMode" }, err = "plan: no tool_input in the payload" },
-  { name = "tool_input null", payload = { tool_input = vim.NIL }, err = "plan: no tool_input in the payload" },
-  { name = "no payload", payload = vim.NIL, err = "plan: no tool_input in the payload" },
 }
 
 for _, case in ipairs(plan_cases) do
   T["plan_text()"][case.name] = function()
     local root = h.tmp_dir()
     vim.fn.writefile({ "# From file", "step" }, root .. "/plan.md")
-    local lines, err = require("duet.plan").plan_text(case.payload, root)
+    local payload = case.payload
+    if type(payload) == "table" and payload.path then
+      payload = { path = (payload.path:gsub("<root>", root)) }
+    end
+    local lines, err = require("duet.plan").plan_text(OTHER, payload, root)
     if case.err then
       eq({ lines, err }, { nil, (case.err:gsub("<root>", root)) })
     else
@@ -148,7 +135,9 @@ local PRELUDE = [[
   vim.fn.mkdir(project, "p")
   vim.fn.writefile({ "# Plan from a file", "1. step" }, project .. "/plan.md")
   vim.cmd.cd(project)
-  h.fake_agent({ script = "cat" })
+  -- Claude's payload and decision format, so the hook's results are Claude's.
+  local claude = require("duet.agents.claude")
+  h.fake_agent({ script = "cat", read_plan = claude.read_plan, plan_decision = claude.plan_decision })
   require("duet").setup(vim.tbl_deep_extend("force", { agent = "fake", review = { key_guard_ms = 0 } }, config))
   _G.s = assert(require("duet.terminal").open())
   local broker = require("duet.broker")
@@ -405,6 +394,48 @@ T["hook"]["the next plan right after the hook's bridge went: its review opens, n
   eq(got.opened, true)
   eq(got.second, { state = "pending" })
   eq(got.answered, { state = "done", result = { exit_code = 0 } })
+end
+
+T["hook"]["reads and answers in the format of the session's agent"] = function()
+  start()
+  local got = child.lua([[
+    -- Another agent, with formats of its own: the plan is the payload, a decision a line of text.
+    h.fake_agent({
+      name = "other",
+      script = "cat",
+      capabilities = { mcp = false, plan_hook = true, system_prompt = false },
+      read_plan = function(_, payload)
+        return { text = payload.the_plan }
+      end,
+      plan_decision = function(_, kind, reason)
+        return kind and { exit_code = 0, stdout = kind .. ": " .. reason } or { exit_code = 0 }
+      end,
+    })
+    local other = assert(require("duet.terminal").open("other"))
+    local id = _G.hook({ the_plan = "# Other plan" }, other.id)
+    local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+    assert(_G.review().view.store:add({ file = "plan.md", side = " ", start_line = 1, text = "why?" }))
+    _G.review():submit()
+    return { lines, _G.poll_of(id) }
+  ]])
+  eq(got[1], { "# Other plan" })
+  local reason = HEADER .. "\n\n## plan.md:1 ( )\nwhy?\n"
+  eq(got[2], { state = "done", result = { exit_code = 0, stdout = "deny: " .. reason } })
+end
+
+T["hook"]["no decision and no review for an agent that cannot read a plan"] = function()
+  start()
+  local got = child.lua(
+    [[
+    -- An agent without plan_hook (so without read_plan) whose hook runs anyway.
+    h.fake_agent({ name = "plain", script = "cat" })
+    local plain = assert(require("duet.terminal").open("plain"))
+    local poll = _G.poll_of(_G.hook(..., plain.id))
+    return { poll, #vim.api.nvim_list_tabpages() }
+  ]],
+    { PAYLOAD }
+  )
+  eq(got, { { state = "done", result = { exit_code = 0 } }, 1 })
 end
 
 T["hook"]["is a built-in hook, not a tool"] = function()
