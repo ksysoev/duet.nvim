@@ -27,8 +27,6 @@ local M = {}
 ---@field exclusive boolean
 ---@field guard_ms integer
 ---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
----@field on_discard fun()
----@field on_close fun()
 ---@field agent fun(): string|nil the name of the agent that asked, for the review history
 
 ---@class duet.review.WaitingOpts
@@ -107,7 +105,6 @@ end
 ---@param req duet.broker.Request
 ---@param opts duet.review.WaitingOpts
 local function open(req, opts)
-  local session_mod = require("duet.review.session")
   local answers = opts.answers
   local done = false
   ---@param answer duet.review.WaitingAnswer
@@ -130,9 +127,11 @@ local function open(req, opts)
   -- Taken now, for the review history: the session may be released before the review ends.
   local asked_name = agent_name()
   local session
+  -- Stops the "closed" listener: once the agent no longer waits, nothing answers a closed view.
+  local off_closed
   -- The agent of the session that asked: annotations sent as a prompt go there, never to
   -- the agent of another project.
-  local send_prompt = session_mod.send_review_to(function()
+  local send_prompt = require("duet.review.deliver").send_review_to(function()
     local agent = require("duet.terminal").get(req.session_id)
     if not agent then
       return nil, "review: the agent that asked for this review is gone"
@@ -149,13 +148,15 @@ local function open(req, opts)
     -- Other reviews of the same changes may open from now on.
     session:set_exclusive(false)
     session:set_on_submit(send_prompt)
-    session:clear_on_close()
+    if off_closed then
+      off_closed()
+    end
     if session.closed then
       -- `q` came before the cancel's on_cancel: the review is gone, nothing to close later.
       return
     end
     prompting[req.session_id] = session
-    session:on_end(function()
+    session:on("ended", function()
       if prompting[req.session_id] == session then
         prompting[req.session_id] = nil
       end
@@ -243,12 +244,6 @@ local function open(req, opts)
       end
       return true
     end,
-    on_discard = function()
-      finish(answers.closed)
-    end,
-    on_close = function()
-      finish(answers.closed)
-    end,
     agent = function()
       return asked_name or agent_name()
     end,
@@ -257,6 +252,13 @@ local function open(req, opts)
     M.reject(req, opts.name .. ": " .. (err or "cannot open the review"):gsub("^review: ", ""))
     return
   end
+  -- `Q`, or the view gone without `q` or `Q`: the "closed" answer.
+  session:on("discarded", function()
+    finish(answers.closed)
+  end)
+  off_closed = session:on("closed", function()
+    finish(answers.closed)
+  end)
   req:on_cancel(function(reason)
     if done then
       return

@@ -272,7 +272,9 @@ T["session"]["a line, a range and the whole document: q hands them over as `## <
 end
 
 T["session"]["O hands them over and keeps reviewing; Q discards and closes"] = function()
-  child.lua("_G.open({ title = 'plan.md', lines = _G.LINES }, { on_discard = function() _G.discarded = true end })")
+  child.lua(
+    "_G.open({ title = 'plan.md', lines = _G.LINES }); _G.s:on('discarded', function() _G.discarded = true end)"
+  )
   annotate("5G", "a", "and then?", "<C-s>")
   child.type_keys("O")
   eq(child.lua_get("_G.calls"), { { text = "## plan.md:5 ( )\nand then?\n", n = 1, final = false } })
