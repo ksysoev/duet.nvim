@@ -642,6 +642,21 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   through `.luarc.json`. Fix a finding (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
   rather than suppress it; a genuine false positive is suppressed at the line only, with its reason:
   `---@diagnostic disable-next-line: <code> -- <reason>`. Never file-wide, never in `.luarc.json`.
+- **Convention checks**: `tests/test_conventions.lua` (part of `mise run test`) scans `lua/`, `bridge/` and `plugin/`
+  as text, line by line (comments and the inner lines of long strings left out), and fails with the file, the line
+  and the rule on each violation of: `agent-name` (a comparison with a built-in agent's name outside that agent's
+  adapter modules, or `agent.name ==`/`~=` outside the adapter modules), `bridge-stdout` (`print(`, `io.write(` or
+  `io.stdout:write(` in `bridge/`), `terminal-plumbing` (`nvim_chan_send`/`chansend` outside `duet.terminal`;
+  `b:duet_session` outside `duet.terminal`, `b:duet_hand` and `w:duet_*` outside `duet.terminal.layout`, through
+  `vim.b`/`vim.w`, `b:`/`w:`, the `nvim_*_var` API or `getbufvar`/`getwinvar`), `load-time` (a registry call,
+  `register…(` or through `pcall`, on a module's top level: an unindented line, or one in a top-level block outside a
+  function, as StyLua indents them; allowed after the built-in section's header comment of `commands.lua`,
+  `health.lua` and `launch.lua`, which the test checks is there) and `sync-wait` (any `:wait(`, `fn.system`,
+  `systemlist`, `jobwait`, `io.popen`, `os.execute` outside `health.lua` and `terminal/exec.lua`). A line that must
+  break one ends with the comment `-- convention-ok: <rule>: <why>`, naming that rule (one per line); a marker for
+  another rule, or without a reason, does not count. Text matching misses aliases (`local f = vim.fn.chansend`), which
+  review still catches. A new rule gets a name, its table-driven cases (a violation caught, a marked line accepted)
+  and a line here.
 
 ## Testing
 
