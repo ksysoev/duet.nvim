@@ -42,13 +42,40 @@ local function in_order(step)
   end
 end
 
----The prompt annotations are sent as: the `review.header` option, a blank line and `text`
----(their revdiff format); `text` alone when the header is empty.
+---The instructions to answer the questions among `annotations` (the
+---`review.questions.instructions` option), or nil when none is a question
+---(duet.review.format.is_question() with the `review.questions` rules) or the option is "".
+---@param annotations { text: string }[]
+---@return string|nil
+function M.questions_block(annotations)
+  local questions = require("duet.config").get().review.questions
+  local block = questions.instructions
+  if block == "" or not require("duet.review.format").has_questions(annotations, questions) then
+    return nil
+  end
+  return block
+end
+
+---`text` (the revdiff format of `annotations`) with the questions_block() of the annotations,
+---and a blank line, before it when there is one.
 ---@param text string
+---@param annotations { text: string }[]
 ---@return string
-function M.review_prompt(text)
+function M.with_questions(text, annotations)
+  local block = M.questions_block(annotations)
+  return block and (block .. "\n\n" .. text) or text
+end
+
+---The prompt annotations are sent as: the `review.header` option and a blank line (none when
+---the header is empty), the questions_block() of `annotations` and a blank line when there is
+---one, then `text` (their revdiff format).
+---@param text string
+---@param annotations? { text: string }[] none: no questions block
+---@return string
+function M.review_prompt(text, annotations)
+  local body = annotations and M.with_questions(text, annotations) or text
   local header = require("duet.config").get().review.header
-  return (header and header ~= "") and (header .. "\n\n" .. text) or text
+  return (header and header ~= "") and (header .. "\n\n" .. body) or body
 end
 
 ---Send the annotations to the agent as a prompt: the `review.header` option, a blank line
@@ -77,7 +104,7 @@ local function send_annotations(text, annotations, info, agent_of)
       return nil, agent_err or "review: no agent to send the annotations to"
     end
   end
-  local prompt = M.review_prompt(text)
+  local prompt = M.review_prompt(text, annotations)
   local session = info.session
   local view = session.view
   local n = #annotations

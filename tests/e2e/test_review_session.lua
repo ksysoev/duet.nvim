@@ -402,6 +402,54 @@ custom["review.header = '' sends the annotations only"] = function()
   eq(e.wait_for_prompts(child, 1), { "## mod.lua:2 (+)\nrename B\n" })
 end
 
+-- Questions (issue #25) -------------------------------------------------------------------
+
+local QUESTIONS = "Some annotations below are questions, not change requests. First answer every question: call "
+  .. "`show` once with a markdown document, one section per question, each headed by its file:line. Then apply "
+  .. "the change requests."
+
+local questions = new_set()
+T["questions"] = questions
+
+questions["a mixed batch: the instructions once, after the header, the annotations unchanged"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "rename B")
+  annotate(3, "why this??")
+  annotate(6, "Explain f")
+  e.type(child, "q")
+  local body = "## mod.lua:2 (+)\nrename B\n\n## mod.lua:3 ( )\nwhy this??\n\n## mod.lua:6 (+)\nExplain f\n"
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  eq(prompt, HEADER .. "\n\n" .. QUESTIONS .. "\n\n" .. body)
+  local _, count = prompt:gsub(vim.pesc(QUESTIONS), "")
+  eq(count, 1)
+end
+
+local no_instructions = new_set({ review = { questions = { instructions = "" } } })
+T["review.questions.instructions"] = no_instructions
+
+no_instructions["'' sends questions as the other annotations"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "why B??")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## mod.lua:2 (+)\nwhy B??\n" })
+end
+
+local own_rules = new_set({
+  review = { questions = { contains = { "!?" }, starts_with = { "why" }, instructions = "Answer first." } },
+})
+T["review.questions rules"] = own_rules
+
+own_rules["the rules and instructions are the options'"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "rename B??")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n## mod.lua:2 (+)\nrename B??\n" })
+  open("HEAD~1 HEAD", "mod.lua")
+  annotate(2, "Why B")
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 2)[2], HEADER .. "\n\nAnswer first.\n\n## mod.lua:2 (+)\nWhy B\n")
+end
+
 -- #219: a send left pasted but not submitted -----------------------------------------------
 
 -- The agent asks a permission question as the review's prompt is pasted, before its input box

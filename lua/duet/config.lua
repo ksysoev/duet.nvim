@@ -66,6 +66,15 @@ M.defaults = {
     annotation_sign = "»",
     header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
     key_guard_ms = 1000,
+    -- Annotations that ask instead of instruct (revdiff's rule).
+    questions = {
+      contains = { "??" },
+      starts_with = { "explain", "remind", "describe", "what is", "what are", "how does", "how do", "clarify" },
+      sign = "?",
+      instructions = "Some annotations below are questions, not change requests. First answer every question: call "
+        .. "`show` once with a markdown document, one section per question, each headed by its file:line. Then apply "
+        .. "the change requests.",
+    },
   },
   plan = {
     enabled = true,
@@ -118,6 +127,15 @@ local function validate_string_map(v)
     end
   end
   return true
+end
+
+-- A sign: a string of 1 or 2 display cells, without control characters.
+local function validate_sign(v)
+  if type(v) ~= "string" or v:find("[%c]") then
+    return false
+  end
+  local width = vim.fn.strdisplaywidth(v)
+  return width >= 1 and width <= 2
 end
 
 local function one_of(values)
@@ -244,18 +262,14 @@ M.schema = {
   ["show.float.border"] = { type = validate_border, desc = "border name or list of 1, 2, 4 or 8 strings" },
   review = { type = "table" },
   ["review.worktree_buffer"] = { type = "boolean" },
-  ["review.annotation_sign"] = {
-    type = function(v)
-      if type(v) ~= "string" or v:find("[%c]") then
-        return false
-      end
-      local width = vim.fn.strdisplaywidth(v)
-      return width >= 1 and width <= 2
-    end,
-    desc = "a string of 1 or 2 cells",
-  },
+  ["review.annotation_sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.header"] = { type = "string" },
   ["review.key_guard_ms"] = { type = validate_count, desc = "non-negative integer" },
+  ["review.questions"] = { type = "table" },
+  ["review.questions.contains"] = { type = is_string_list, desc = "list of strings" },
+  ["review.questions.starts_with"] = { type = is_string_list, desc = "list of strings" },
+  ["review.questions.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
+  ["review.questions.instructions"] = { type = "string" },
   plan = { type = "table" },
   ["plan.enabled"] = { type = "boolean" },
   ["plan.approve"] = { type = one_of({ "prompt", "allow" }), desc = '"prompt" or "allow"' },

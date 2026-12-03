@@ -21,7 +21,7 @@ local M = {}
 ---@field approved duet.review.WaitingAnswer the answer of a `q` without annotations
 ---@field closed duet.review.WaitingAnswer the answer of `Q`, or of the view going away without `q`
 ---@field no_store fun(err: string): duet.review.WaitingAnswer the answer of a `q` in a review whose store failed to open
----@field annotated? fun(text: string): duet.review.WaitingAnswer the answer of a `q` with annotations, from their revdiff text (default: the text)
+---@field annotated? fun(text: string, annotations: duet.Annotation[]): duet.review.WaitingAnswer the answer of a `q` with annotations, from their revdiff text and the annotations (default: the text)
 
 ---@class duet.review.WaitingHooks what the review session the owner opens must be given
 ---@field exclusive boolean
@@ -238,7 +238,7 @@ local function open(req, opts)
         end
         finish(answers.approved)
       else
-        finish(answers.annotated and answers.annotated(text) or text)
+        finish(answers.annotated and answers.annotated(text, annotations) or text)
       end
       if not info.final then
         send_as_prompt()

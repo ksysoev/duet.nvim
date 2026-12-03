@@ -11,8 +11,15 @@
 --- <
 --- Records are separated by a blank line. A body line whose first non-space text is `## `
 --- gets one leading space, so it cannot be read as a header.
+---
+--- An annotation can ask instead of instruct (revdiff's rule): is_question() tells one, by
+--- rules the caller gives (the `review.questions` option), so this module reads no config.
 
 local M = {}
+
+---@class duet.QuestionRules
+---@field contains? string[] text anywhere in the annotation (case-insensitive, plain)
+---@field starts_with? string[] words at its start (case-insensitive), followed by a non-word character or the end
 
 ---@class duet.AnnotationRecord
 ---@field file string path relative to the repo root, as shown in the header
@@ -198,6 +205,46 @@ function M.format(annotations, opts)
     out = out .. "\n" .. opts.footer
   end
   return out
+end
+
+---Whether an annotation's text asks a question rather than requests a change: it contains
+---one of `rules.contains`, or its trimmed text starts with one of `rules.starts_with`
+---followed by a character that is not a letter, digit or `_` (or the end). Both compare
+---lowered text; empty entries are ignored.
+---@param text string
+---@param rules duet.QuestionRules
+---@return boolean
+function M.is_question(text, rules)
+  local lowered = text:lower()
+  for _, needle in ipairs(rules.contains or {}) do
+    if needle ~= "" and lowered:find(needle:lower(), 1, true) then
+      return true
+    end
+  end
+  local trimmed = vim.trim(lowered)
+  for _, word in ipairs(rules.starts_with or {}) do
+    word = word:lower()
+    if word ~= "" and trimmed:sub(1, #word) == word then
+      local next_char = trimmed:sub(#word + 1, #word + 1)
+      if next_char == "" or not next_char:match("[%w_]") then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+---Whether any of the annotations asks a question (is_question()).
+---@param annotations { text: string }[]
+---@param rules duet.QuestionRules
+---@return boolean
+function M.has_questions(annotations, rules)
+  for _, a in ipairs(annotations) do
+    if M.is_question(a.text, rules) then
+      return true
+    end
+  end
+  return false
 end
 
 ---Parse one header line, as revdiff's headerRe does.

@@ -25,6 +25,8 @@ local M = {}
 
 local INPUT_NAME = "duet://review/annotation"
 local HL = "DuetAnnotation"
+-- An annotation that asks a question (duet.review.format.is_question()).
+local QUESTION_HL = "DuetAnnotationQuestion"
 -- revdiff's `(?i)\bhunk\b`, on the lowered text.
 local HUNK = "%f[%w_]hunk%f[^%w_]"
 
@@ -731,6 +733,7 @@ end
 ---others in the new one.
 function Annotator:render()
   vim.api.nvim_set_hl(0, HL, { link = "DiagnosticInfo", default = true })
+  vim.api.nvim_set_hl(0, QUESTION_HL, { link = "DiagnosticHint", default = true })
   local file = self.target.file()
   local wins = file and self.target.windows() or {}
   local function valid(win)
@@ -768,11 +771,15 @@ function Annotator:render()
       require("duet.log").debug("review: annotations in every window: %s", err)
     end
   end
-  local sign = require("duet.config").get().review.annotation_sign
-  -- The text starts with the sign, under the line's text; the lines after it, under that.
-  local first = "  " .. sign .. " "
-  local indent = (" "):rep(vim.fn.strdisplaywidth(first))
+  local review = require("duet.config").get().review
   for _, a in ipairs(self.store:list(file)) do
+    -- A question has a sign and highlight of its own.
+    local question = require("duet.review.format").is_question(a.text, review.questions)
+    local sign = question and review.questions.sign or review.annotation_sign
+    local hl = question and QUESTION_HL or HL
+    -- The text starts with the sign, under the line's text; the lines after it, under that.
+    local first = "  " .. sign .. " "
+    local indent = (" "):rep(vim.fn.strdisplaywidth(first))
     local win
     if a.file_level then
       win = new or old
@@ -789,7 +796,7 @@ function Annotator:render()
       local width = info.width - info.textoff - #indent
       local wrapped = require("duet.buf").wrap(table.concat(text, "\n"), math.max(20, width))
       for i, piece in ipairs(wrapped) do
-        virt[i] = { { (i == 1 and first or indent) .. piece, HL } }
+        virt[i] = { { (i == 1 and first or indent) .. piece, hl } }
       end
       self.marks[buf] = self.marks[buf] or {}
       local kept = self.kept[a.id]
@@ -806,10 +813,30 @@ function Annotator:render()
             { id = kept.virt, virt_lines = virt, invalidate = true }
           )
         end
+        -- Its sign as its text is now (an edit can make it a question, or no longer one).
+        local anchor = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, kept.anchor, { details = true })
+        local details = anchor[3]
+        if
+          anchor[1]
+          and details
+          and not details.invalid
+          and details.sign_text ~= nil
+          and details.sign_hl_group ~= hl
+        then
+          vim.api.nvim_buf_set_extmark(buf, self.ns, anchor[1], anchor[2], {
+            id = kept.anchor,
+            end_row = details.end_row,
+            end_col = details.end_col,
+            end_right_gravity = false,
+            invalidate = true,
+            sign_text = sign,
+            sign_hl_group = hl,
+          })
+        end
       elseif a.file_level then
         vim.api.nvim_buf_set_extmark(buf, self.ns, 0, 0, {
           sign_text = sign,
-          sign_hl_group = HL,
+          sign_hl_group = hl,
           virt_lines = virt,
           virt_lines_above = true,
         })
@@ -839,7 +866,7 @@ function Annotator:render()
           end_right_gravity = false,
           invalidate = true,
           sign_text = sign,
-          sign_hl_group = HL,
+          sign_hl_group = hl,
         })
         local virt_mark =
           vim.api.nvim_buf_set_extmark(buf, self.ns, end_row, 0, { virt_lines = virt, invalidate = true })
