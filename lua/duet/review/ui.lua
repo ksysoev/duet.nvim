@@ -7,7 +7,9 @@
 --- panel is duet.review.panel; the view's keys on the file's own buffer are an overlay
 --- (duet.review.overlay). A view may open without a panel (duet.review.ViewOpts.panel): then
 --- a header window across the top of the tab (duet.review.header) shows the label and the
---- description.
+--- description. The panel draws an outline (duet.review.Outline): the file list is the one the
+--- view builds, and an owner may give its own (ViewOpts.outline, View:set_outline()); `<CR>` on
+--- an entry shows its file at its line.
 
 local M = {}
 
@@ -58,7 +60,10 @@ local M = {}
 ---@field renderer? duet.RendererFactory default: the one `review.renderer` names
 ---(duet.review.render.resolve())
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
----@field description? string shown in the panel under the label, one row per line
+---@field description? string shown in the panel under the label, one row per line (see
+---View:set_description())
+---@field outline? duet.review.Outline listed in the panel in place of the files (see
+---View:set_outline()); ignored without a panel
 ---@field panel? boolean false: no file panel; the label and the description are shown in a
 ---header window across the top of the tab, and the panel's keys (`f`, `r`, `F`, `<CR>`) are not
 ---mapped (default true)
@@ -272,6 +277,59 @@ local HELP = {
   "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
 }
 
+local STATUS_HL = {
+  A = "DuetReviewAdded",
+  M = "DuetReviewModified",
+  D = "DuetReviewDeleted",
+  R = "DuetReviewRenamed",
+}
+
+---The file list as an outline: each file's status, `+N -M`, path and number of annotations, a ✓
+---once reviewed; with `filter`, the reviewed files are left out, except the current one.
+---@param files duet.review.File[]
+---@param reviewed table<string, true> by path
+---@param counts table<string, integer> annotations by path
+---@param filter boolean
+---@param index? integer the current file
+---@return duet.review.OutlineEntry[] entries
+---@return integer|nil current the current file's entry
+local function file_outline(files, reviewed, counts, filter, index)
+  local stats, width = {}, 0
+  for i, file in ipairs(files) do
+    stats[i] = file.binary and "bin" or ("+%d -%d"):format(file.added, file.removed)
+    width = math.max(width, #stats[i])
+  end
+  local entries, current = {}, nil
+  for i, file in ipairs(files) do
+    local done = reviewed[file.path] == true
+    if not filter or not done or i == index then
+      local stat = stats[i] .. (" "):rep(width - #stats[i])
+      local path = file.old_path and (file.old_path .. " → " .. file.path) or file.path
+      local n = counts[file.path] or 0
+      local highlights = {}
+      if STATUS_HL[file.status] then
+        highlights[#highlights + 1] = { 0, 1, STATUS_HL[file.status] }
+      end
+      if not file.binary then
+        local added = ("+%d"):format(file.added)
+        highlights[#highlights + 1] = { 2, 2 + #added, "DuetReviewAdded" }
+        highlights[#highlights + 1] = { 3 + #added, 2 + #stats[i], "DuetReviewDeleted" }
+      end
+      entries[#entries + 1] = {
+        label = file.status .. " " .. stat .. " " .. path .. (n > 0 and ("  [%d]"):format(n) or ""),
+        marks = done and "✓" or " ",
+        highlights = highlights,
+        line_hl = done and "DuetReviewReviewed" or nil,
+        file = file.path,
+      }
+      if i == index then
+        current = #entries
+      end
+    end
+  end
+  return entries, current
+end
+
 local function define_highlights()
   for group, link in pairs({
     DuetReviewHeader = "Title",
@@ -355,6 +413,7 @@ end
 ---@field private described? string the source's label, nil until it has described itself or when it
 ---could not
 ---@field private description? string
+---@field private outline? duet.review.Outline the owner's, listed in place of the files
 ---@field private error? string
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
 ---@field package panel? duet.review.Panel nil without one
@@ -386,26 +445,68 @@ function View:panel_window()
   return self.panel and self.panel:window() or nil
 end
 
----What the panel draws.
+---What the panel draws: the state of the file list, then the owner's outline, else the files.
 ---@package
 ---@return duet.review.PanelModel
 function View:model()
-  local counts = {}
-  if self.store then
-    for a in self.store:each() do
-      counts[a.file] = (counts[a.file] or 0) + 1
+  local state
+  if self.error then
+    state = "error: " .. self.error
+  elseif not self.files then
+    state = "loading files…"
+  elseif #self.files == 0 then
+    state = "no changes"
+  end
+  local outline, current
+  if self.outline then
+    outline, current = self.outline.entries, self.outline.current
+  elseif self.files and not state then
+    local counts = {}
+    if self.store then
+      for a in self.store:each() do
+        counts[a.file] = (counts[a.file] or 0) + 1
+      end
     end
+    outline, current = file_outline(self.files, self.reviewed, counts, self.filter, self.index)
   end
   return {
     label = self.label or "loading…",
     description = self.description,
     filter = self.filter,
-    error = self.error,
-    files = self.files,
-    index = self.index,
-    reviewed = self.reviewed,
-    counts = counts,
+    state = state,
+    outline = outline,
+    current = current,
   }
+end
+
+---List `outline` in the panel in place of the files, or the files again (nil). The panel's
+---cursor goes to its current entry. Nothing is listed without a panel.
+---@param outline? duet.review.Outline
+function View:set_outline(outline)
+  if not self.has_panel then
+    return
+  end
+  self.outline = outline and vim.tbl_extend("force", {}, outline) or nil
+  self:render(true)
+end
+
+---Make the entry at `index` of the owner's outline current (nil: none), and move the panel's
+---cursor to it. Nothing without an outline of the owner's.
+---@param index? integer
+function View:set_current(index)
+  if not self.outline then
+    return
+  end
+  self.outline.current = index
+  self:render(true)
+end
+
+---Show `text` as the view's description (nil: none): in the panel under the label, wrapped to
+---its width, or in the header without a panel, which fits its height to it again.
+---@param text? string
+function View:set_description(text)
+  self.description = text
+  self:render()
 end
 
 ---Open the panel window left of the diff.
@@ -913,22 +1014,70 @@ function View:step(step)
   end
 end
 
----The file index under the panel's cursor, when the panel is the current window.
+---The outline entry under the panel's cursor, when the panel is the current window: its index
+---in the outline and the entry.
+---@private
+---@return integer|nil index
+---@return duet.review.OutlineEntry|nil entry
+function View:panel_entry()
+  if not self.panel then
+    return nil, nil
+  end
+  return self.panel:entry_under_cursor()
+end
+
+---The file index of the entry under the panel's cursor, when the panel is the current window
+---and the entry's file is listed.
 ---@private
 ---@return integer|nil
 function View:panel_index()
-  return self.panel and self.panel:index_under_cursor() or nil
+  local _, entry = self:panel_entry()
+  return entry and self:index_of(entry.file) or nil
 end
 
----Open the file under the panel's cursor and go to its diff (`<CR>`).
+---Open the file of the entry under the panel's cursor and go to its diff, at the entry's line
+---if it has one (`<CR>`). An entry of the owner's outline becomes current, then its
+---`on_select` is called.
 function View:open_under_cursor()
-  local index = self:panel_index()
-  if not index then
+  local i, entry = self:panel_entry()
+  if not (i and entry) then
     return
+  end
+  local util = require("duet.util")
+  local index = self:index_of(entry.file)
+  if not index then
+    util.notify(("review: %s is not in the review"):format(entry.file), vim.log.levels.ERROR)
+    return
+  end
+  local outline = self.outline
+  if outline then
+    outline.current = i
+    self:render(true)
+  end
+  local function go()
+    if not entry.line then
+      return
+    end
+    local ok, err = self.renderer["goto"](self.renderer, entry.side or "+", entry.line)
+    if not ok then
+      util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
+    end
   end
   pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
   if index ~= self.index or self.stale or self.shown ~= self.files[index].path then
-    self:open_file(index)
+    self:open_file(index, function(ok)
+      if ok then
+        go()
+      end
+    end)
+  else
+    go()
+  end
+  if outline and outline.on_select then
+    local ok, err = pcall(outline.on_select, i)
+    if not ok then
+      util.notify(util.error_line("review: on_select", err), vim.log.levels.ERROR)
+    end
   end
 end
 
@@ -1400,6 +1549,7 @@ function M.open(source, opts)
     source = source,
     spec = opts.spec,
     description = opts.description,
+    outline = opts.panel ~= false and opts.outline and vim.tbl_extend("force", {}, opts.outline) or nil,
     reviewed = {},
     filter = false,
     closed = false,

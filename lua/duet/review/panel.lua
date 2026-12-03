@@ -1,8 +1,11 @@
 ---@brief The file panel of a review view (duet.review.ui): a buffer `duet://review/files`
---- (filetype `duet_review_files`) in a window left of the diff. It lists the changed files with
---- their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first line is
---- the source's label, then the view's description, if any, wrapped to the panel's width. The
---- panel draws what its view's `model()` gives and reads nothing else of the view.
+--- (filetype `duet_review_files`) in a window left of the diff. Its first line is the source's
+--- label, then the view's description, if any, wrapped to the panel's width, then the help key,
+--- then the rows of an outline (duet.review.Outline): entries with a label, marks and an indent,
+--- each of which targets a file and optionally a line of it. The file list (status, `+N -M`, a ✓
+--- once reviewed and the number of annotations) is one outline, built by the view; an owner may
+--- give its own. The panel draws what its view's `model()` gives and reads nothing else of the
+--- view.
 
 local M = {}
 
@@ -13,23 +16,35 @@ local PANEL_NAME = "duet://review/files"
 
 local ns = vim.api.nvim_create_namespace("duet.review")
 
-local STATUS_HL = {
-  A = "DuetReviewAdded",
-  M = "DuetReviewModified",
-  D = "DuetReviewDeleted",
-  R = "DuetReviewRenamed",
-}
+---One row of an outline: `>` on the current entry, the marks, the indent, then the label.
+---@class duet.review.OutlineEntry
+---@field label string the row's text after the marks and the indent
+---@field marks? string a column before the label (e.g. "✓"), padded to the widest marks of the
+---outline (display width); nil or "" is blank
+---@field indent? integer levels, two spaces each, between the marks and the label
+---@field highlights? { [1]: integer, [2]: integer, [3]: string }[] byte ranges of the label
+---(start, end) and their highlight group
+---@field line_hl? string a highlight group for the whole row, under the others
+---@field file string the path of the file it targets (a duet.review.File's path)
+---@field side? duet.Side with `line`: the side of the diff it is on, default "+" (the new side)
+---@field line? integer a line of the file, in the side's numbering
+
+---What an owner gives the view to list in its panel in place of the files.
+---@class duet.review.Outline
+---@field entries duet.review.OutlineEntry[]
+---@field current? integer the entry marked `>`, which the panel's cursor follows
+---@field on_select? fun(index: integer) called after `<CR>` made the entry at `index` current
+---(the view has asked to show it)
 
 ---What the panel draws.
 ---@class duet.review.PanelModel
 ---@field label string the source's label, or "loading…"
 ---@field description? string
 ---@field filter boolean list only the files not reviewed
----@field error? string why the files could not be listed
----@field files? duet.review.File[] nil until listed
----@field index? integer the current file
----@field reviewed table<string, true> by path
----@field counts table<string, integer> annotations by path (empty without a store)
+---@field state? string the state of the file list (`error: …`, `loading files…`, `no changes`),
+---nil once there are files
+---@field outline? duet.review.OutlineEntry[] the rows under the state line, if any
+---@field current? integer the current entry of `outline`
 
 ---@class duet.review.PanelOpts
 ---@field tab integer the view's tab
@@ -42,7 +57,8 @@ local STATUS_HL = {
 ---@field private opts duet.review.PanelOpts
 ---@field private buf integer
 ---@field private win? integer
----@field private rows table<integer, integer> panel line -> file index
+---@field private rows table<integer, integer> panel line -> outline entry index
+---@field private entries duet.review.OutlineEntry[] the outline last drawn
 local Panel = {}
 Panel.__index = Panel
 M.Panel = Panel
@@ -58,7 +74,7 @@ end
 ---@param opts duet.review.PanelOpts
 ---@return duet.review.Panel
 function Panel.new(opts)
-  local self = setmetatable({ opts = opts, rows = {} }, Panel)
+  local self = setmetatable({ opts = opts, rows = {}, entries = {} }, Panel)
   self:make_buffer()
   return self
 end
@@ -152,7 +168,7 @@ function Panel:fit()
   end
 end
 
----Draw the panel from the view's model. With `follow`, its cursor goes to the current file.
+---Draw the panel from the view's model. With `follow`, its cursor goes to the current entry.
 ---@param follow? boolean
 function Panel:render(follow)
   local buf = self.buf
@@ -176,49 +192,34 @@ function Panel:render(follow)
   lines[#lines + 1] = "? help" .. (model.filter and "  [unreviewed]" or "")
   self.rows = {}
   local current_row
-  if model.error then
-    lines[#lines + 1] = "error: " .. model.error
-  elseif not model.files then
-    lines[#lines + 1] = "loading files…"
-  elseif #model.files == 0 then
-    lines[#lines + 1] = "no changes"
-  else
-    local counts = model.counts
-    local stats, width = {}, 0
-    for i, file in ipairs(model.files) do
-      stats[i] = file.binary and "bin" or ("+%d -%d"):format(file.added, file.removed)
-      width = math.max(width, #stats[i])
+  if model.state then
+    lines[#lines + 1] = model.state
+  end
+  local entries = model.outline or {}
+  self.entries = entries
+  local marks_width = 0
+  for _, entry in ipairs(entries) do
+    marks_width = math.max(marks_width, vim.fn.strdisplaywidth(entry.marks or ""))
+  end
+  for i, entry in ipairs(entries) do
+    local entry_marks = entry.marks or ""
+    local prefix = (i == model.current and ">" or " ")
+      .. entry_marks
+      .. (" "):rep(marks_width - vim.fn.strdisplaywidth(entry_marks))
+      .. " "
+      .. ("  "):rep(entry.indent or 0)
+    lines[#lines + 1] = prefix .. entry.label
+    local row = #lines - 1
+    self.rows[#lines] = i
+    if i == model.current then
+      current_row = #lines
     end
-    for i, file in ipairs(model.files) do
-      local reviewed = model.reviewed[file.path] == true
-      if not model.filter or not reviewed or i == model.index then
-        local prefix = (i == model.index and ">" or " ") .. (reviewed and "✓" or " ") .. " "
-        local stat = stats[i] .. (" "):rep(width - #stats[i])
-        local path = file.old_path and (file.old_path .. " → " .. file.path) or file.path
-        local n = counts[file.path] or 0
-        lines[#lines + 1] = prefix
-          .. file.status
-          .. " "
-          .. stat
-          .. " "
-          .. path
-          .. (n > 0 and ("  [%d]"):format(n) or "")
-        local row = #lines - 1
-        self.rows[#lines] = i
-        if i == model.index then
-          current_row = #lines
-        end
-        if reviewed then
-          marks[#marks + 1] = { row, 0, -1, "DuetReviewReviewed" }
-        end
-        local col = #prefix
-        marks[#marks + 1] = { row, col, col + 1, STATUS_HL[file.status] }
-        if not file.binary then
-          local added = ("+%d"):format(file.added)
-          marks[#marks + 1] = { row, col + 2, col + 2 + #added, "DuetReviewAdded" }
-          marks[#marks + 1] = { row, col + 3 + #added, col + 2 + #stats[i], "DuetReviewDeleted" }
-        end
-      end
+    if entry.line_hl then
+      marks[#marks + 1] = { row, 0, -1, entry.line_hl, 100 }
+    end
+    local col = #prefix
+    for _, hl in ipairs(entry.highlights or {}) do
+      marks[#marks + 1] = { row, col + hl[1], col + hl[2], hl[3] }
     end
   end
   require("duet.buf").set_lines(buf, lines)
@@ -229,7 +230,7 @@ function Panel:render(follow)
       end_row = end_col == -1 and row + 1 or row,
       end_col = end_col == -1 and 0 or end_col,
       hl_group = group,
-      priority = group == "DuetReviewReviewed" and 100 or 110,
+      priority = m[5] or 110,
     })
   end
   if follow and current_row and self:shown() then
@@ -237,13 +238,18 @@ function Panel:render(follow)
   end
 end
 
----The file index under the panel's cursor, when the panel is the current window.
----@return integer|nil
-function Panel:index_under_cursor()
+---The outline entry under the panel's cursor, when the panel is the current window: its index
+---in the outline last drawn, and the entry.
+---@return integer|nil index
+---@return duet.review.OutlineEntry|nil entry
+function Panel:entry_under_cursor()
   if self:shown() and vim.api.nvim_get_current_win() == self.win then
-    return self.rows[vim.api.nvim_win_get_cursor(self.win)[1]]
+    local index = self.rows[vim.api.nvim_win_get_cursor(self.win)[1]]
+    if index then
+      return index, self.entries[index]
+    end
   end
-  return nil
+  return nil, nil
 end
 
 ---Wipe the panel's buffer (the view lets go).

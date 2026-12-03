@@ -2,7 +2,8 @@
 --- a window across the top of the review's tab with a buffer `duet://review/header` (filetype
 --- `duet_review_header`). Its first line is the source's label, the help key and the state of
 --- the list in the panel's words (`loading files…`, `no changes`, `error: …`), then the
---- view's description. A window of its own, not a 'winbar': the diff windows keep the same
+--- view's description, which the view's owner may change at any time (View:set_description()):
+--- the header draws it again and fits its height. A window of its own, not a 'winbar': the diff windows keep the same
 --- rows, and the file's own buffer gets no window option of the review's. It draws what its
 --- view's `model()` gives (duet.review.PanelModel).
 
@@ -38,16 +39,8 @@ end
 local function lines_of(model)
   local label = one_line(model.label)
   local first = label .. "  ? help"
-  local state
-  if model.error then
-    state = "error: " .. one_line(model.error)
-  elseif not model.files then
-    state = "loading files…"
-  elseif #model.files == 0 then
-    state = "no changes"
-  end
-  if state then
-    first = first .. "  " .. state
+  if model.state then
+    first = first .. "  " .. one_line(model.state)
   end
   local lines = { first }
   local description = vim.trim(model.description or "")
