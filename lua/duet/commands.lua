@@ -258,7 +258,7 @@ M.register("review", {
     return require("duet.review.session").cmd_review(args)
   end,
   complete = function(arglead)
-    return require("duet.review.args").complete(arglead)
+    return require("duet.review.args").complete(arglead, "review")
   end,
 })
 

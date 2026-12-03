@@ -62,6 +62,37 @@ T["parse errors"]["name :Duet review's errors"] = function()
   eq({ args.parse({ "--foo" }, "review") }, { nil, "review: unknown flag '--foo'" })
 end
 
+T["parse --annotations"] = MiniTest.new_set({
+  parametrize = {
+    { "after =", { "--annotations=notes.md" }, { annotations = "notes.md" } },
+    { "as the next word", { "--annotations", "notes.md", "main" }, { annotations = "notes.md", base = "main" } },
+    {
+      "with a scope and paths",
+      { "main...HEAD", "-X", "doc", "--annotations=a b.md" },
+      { base = "main...HEAD", exclude = { "doc" }, annotations = "a b.md" },
+    },
+    { "a file that starts with - after =", { "--annotations=-x.md" }, { annotations = "-x.md" } },
+  },
+})
+
+T["parse --annotations"]["%s"] = function(_, words, want)
+  eq({ args.parse(words, "review") }, { want })
+end
+
+T["parse --annotations errors"] = MiniTest.new_set({
+  parametrize = {
+    { "no file", { "--annotations" }, "review", "review: --annotations needs a file" },
+    { "followed by a flag", { "--annotations", "--staged" }, "review", "review: --annotations needs a file" },
+    { "an empty file", { "--annotations=" }, "review", "review: --annotations needs a file" },
+    { "given twice", { "--annotations=a", "--annotations=b" }, "review", "review: --annotations is given twice" },
+    { ":Duet diff does not take it", { "--annotations=a.md" }, "diff", "diff: unknown flag '--annotations=a.md'" },
+  },
+})
+
+T["parse --annotations errors"]["%s"] = function(_, words, name, want)
+  eq({ args.parse(words, name) }, { nil, want })
+end
+
 local BRANCH = { base = "main...HEAD" }
 local ASK = {
   ask = {
@@ -163,6 +194,10 @@ T["command"]["parse() of its words gives the spec back"] = function()
   eq(args.parse(words), spec)
 end
 
+T["command"]["leaves --annotations out"] = function()
+  eq(args.command("Duet review", { base = "main", annotations = "notes.md" }), "Duet review main")
+end
+
 T["command"]["parse() of a spec without refs gives it back with worktree"] = function()
   local spec = { untracked = true, files = { "a.lua" } }
   local words = vim.split(args.command("x", spec), " ", { plain = true })
@@ -175,11 +210,17 @@ T["complete"] = MiniTest.new_set({
     { "every flag", "", { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=" } },
     { "by prefix", "--s", { "--staged" } },
     { "a ref is not completed", "ma", {} },
+    { ":Duet diff has no --annotations", "--a", {} },
   },
 })
 
 T["complete"]["%s"] = function(_, arglead, want)
   eq(args.complete(arglead), want)
+end
+
+T["complete"][":Duet review has --annotations="] = function()
+  eq(args.complete("--a", "review"), { "--annotations=" })
+  eq(#args.complete("", "review"), 7)
 end
 
 return T

@@ -284,6 +284,38 @@ function ReviewSession:start_fresh()
   end)
 end
 
+---Annotations from a revdiff file a review opens with (|:Duet-review| `--annotations`).
+---@class duet.review.Preload
+---@field name string the file as the user gave it, for messages
+---@field records duet.AnnotationRecord[]
+
+---Add the annotations of `preload` to the review's store (every view of it is drawn again), but
+---not at a place that holds one already: that one stays. Say how many were added and left out.
+---@package
+---@param preload duet.review.Preload
+function ReviewSession:preload(preload)
+  local total = #preload.records
+  if total == 0 then
+    util.notify(("review: no annotations in %s"):format(preload.name), vim.log.levels.WARN)
+    return
+  end
+  local before = #(self.view:annotations() or {})
+  local _, err = self.view:restore_annotations(preload.records)
+  if err then
+    util.notify(("review: cannot add the annotations of %s: %s"):format(preload.name, err), vim.log.levels.ERROR)
+    return
+  end
+  local added = #(self.view:annotations() or {}) - before
+  local msg = ("review: added %d annotation%s from %s"):format(added, added == 1 and "" or "s", preload.name)
+  local left = total - added
+  if left > 0 then
+    -- Store:restore() leaves out a place a saved annotation holds and logs a record it cannot
+    -- add; of two records of the file at one place, the later replaces the earlier (Store:add()).
+    msg = msg .. ("; %d left out: a place taken, or not valid"):format(left)
+  end
+  util.notify(msg, left > 0 and vim.log.levels.WARN or vim.log.levels.INFO)
+end
+
 ---Hand the annotations to `on_submit`; once it takes them, they are removed from the store (only
 ---those: one another editor saved meanwhile stays). With
 ---`final`, the view closes first, so what `on_submit` shows (e.g. the agent's terminal, when
@@ -436,11 +468,13 @@ end
 ---or start fresh (once the review has opened, they are cleared and then saved in the history
 ---as `discard`, unless a view of it opened while the question was up: a review that cannot open
 ---keeps them); cancelled, nothing opens. Errors after the question are shown. The renderer
----`review.renderer` names is resolved first: one that cannot load fails without asking.
+---`review.renderer` names is resolved first: one that cannot load fails without asking. Once the
+---session has opened (and started fresh), the annotations of `preload` are added.
 ---@param opts duet.review.SessionOpts
+---@param preload? duet.review.Preload
 ---@return boolean|nil ok
 ---@return string|nil err the session could not open (only when nothing was asked)
-local function open_resumable(opts)
+local function open_resumable(opts, preload)
   if not opts.renderer and not opts.document then
     -- The renderer review.renderer names, before the question: one that cannot load fails now.
     local factory, renderer_err = require("duet.review.render").resolve()
@@ -461,9 +495,12 @@ local function open_resumable(opts)
   local store = source and ui.open_store(source)
   local count = store and store:count() or 0
   if not store or count == 0 or ui.store_in_view(store) then
-    local _, err = ReviewSession.new(opts)
-    if err then
+    local session, err = ReviewSession.new(opts)
+    if not session then
       return nil, err
+    end
+    if preload then
+      session:preload(preload)
     end
     return true
   end
@@ -492,13 +529,17 @@ local function open_resumable(opts)
     if fresh then
       session:start_fresh()
     end
+    if preload then
+      session:preload(preload)
+    end
   end)
   return true
 end
 
 ---Resolve `spec` and open its review session, which sends the annotations to the agent.
 ---@param spec duet.review.Spec
-local function start(spec)
+---@param preload? duet.review.Preload annotations the review opens with
+local function start(spec, preload)
   require("duet.review.source").resolve(spec, function(source, err)
     if not source then
       return util.notify(err or "review: cannot resolve the review", vim.log.levels.ERROR)
@@ -509,16 +550,34 @@ local function start(spec)
       on_submit = require("duet.review.deliver").send_review,
       agent = target_agent,
       reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
-    })
+    }, preload)
     if open_err then
       util.notify(open_err, vim.log.levels.ERROR)
     end
   end)
 end
 
+---Read the revdiff file `path` (relative to `cwd`, or absolute) for `--annotations`.
+---@param path string
+---@param cwd string
+---@return duet.review.Preload|nil
+---@return string|nil err e.g. "review: no such file: …", or the file and why it does not parse
+local function read_preload(path, cwd)
+  local lines, abs = require("duet.review.document").read(path, cwd, "review")
+  if not lines then
+    return nil, abs
+  end
+  local records, err = require("duet.review.format").parse(table.concat(lines, "\n"))
+  if not records then
+    return nil, ("review: %s: %s"):format(abs, err)
+  end
+  return { name = path, records = records }
+end
+
 ---`:Duet review [base] [against] [flags]`: the arguments of |:Duet-diff|; without refs or
 ---`--staged`, the smart default (duet.review.args.smart_default()) picks the scope, or asks.
----`q` sends the annotations to the agent. Errors are shown.
+---With `--annotations=<file>`, the review opens with the annotations of that revdiff file, read
+---before anything opens. `q` sends the annotations to the agent. Errors are shown.
 ---@param args string[]
 ---@return boolean|nil ok
 ---@return string|nil err
@@ -530,8 +589,18 @@ function M.cmd_review(args)
   end
   -- `R` resolves the spec again, from this directory.
   spec.cwd = vim.fn.getcwd()
+  local preload
+  if spec.annotations then
+    local preload_err
+    preload, preload_err = read_preload(spec.annotations, spec.cwd)
+    if not preload then
+      return nil, preload_err
+    end
+    -- Not part of the scope, nor of the command that opens the review again.
+    spec.annotations = nil
+  end
   if spec.base or spec.staged or spec.worktree then
-    start(spec)
+    start(spec, preload)
     return true
   end
   require("duet.review.source").repo_state(spec.cwd, {
@@ -548,7 +617,7 @@ function M.cmd_review(args)
       return util.notify(pick_err or "review: no default scope", vim.log.levels.ERROR)
     end
     if pick.fields then
-      return start(vim.tbl_extend("force", spec, pick.fields))
+      return start(vim.tbl_extend("force", spec, pick.fields), preload)
     end
     vim.ui.select(pick.ask, {
       prompt = "Review what?",
@@ -557,7 +626,7 @@ function M.cmd_review(args)
       end,
     }, function(choice)
       if choice then
-        start(vim.tbl_extend("force", spec, choice.fields))
+        start(vim.tbl_extend("force", spec, choice.fields), preload)
       end
     end)
   end)
