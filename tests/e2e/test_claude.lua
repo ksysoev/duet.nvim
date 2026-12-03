@@ -817,6 +817,9 @@ tabs["a multi-line send in the turn the tab closes is submitted after the redraw
     require("duet").send("line one\nline two\nline three")
   ]])
   eq(e.wait_for_prompts(child, 2), { "one", "line one\nline two\nline three" })
+  -- The fake saves a prompt before it writes its `submit` event (once the screen is drawn):
+  -- wait for that event too, or the events may end before the second submit (#328).
+  e.wait_for_event(child, "submit", 2)
   local size = terminal_size(child)
   local events = e.events(child)
   local back = last_index(events, ("resized %dx%d"):format(size[1], size[2]))
