@@ -564,13 +564,15 @@ end
 
 ---Clear the review's annotations, e.g. once its owner handed them over, and draw every view of
 ---them again (closed or not). Without a store there is nothing to clear.
+---@param handed? duet.Annotation[] only these (as annotations() gave them): any other, e.g. one
+---  another editor saved that was merged in since, stays (Store:clear()); default all
 ---@return boolean|nil ok
 ---@return string|nil err
-function View:clear_annotations()
+function View:clear_annotations(handed)
   if not self.store then
     return true
   end
-  local ok, err = self.store:clear()
+  local ok, err = self.store:clear(handed)
   M.redraw_store(self.store)
   if not ok then
     return nil, err or "review: cannot clear the annotations"

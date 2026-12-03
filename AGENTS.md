@@ -151,7 +151,8 @@ lua/duet/
                            --   copies, find/each the stored records (read-only, for loops); restore(list);
                            --   a file changed on disk by another editor (stat: mtime, size, inode) merged in
                            --   before a save, a clear and a reopen (refresh, on_merge); each annotation saved
-                           --   with a uid (the same in every editor), ids local to each editor
+                           --   with a uid (the same in every editor), ids local to each editor; clear(handed?)
+                           --   removes only the annotations handed over
   review/store/merge.lua   -- three-way merge of two editors' annotations by uid against the last synced
                            --   version (text and position apart, places checked on the merged set); this
                            --   editor's wins a conflict, its ids never change; place_key (pure)
@@ -471,7 +472,7 @@ reviews and `:Duet diff` never ask (`ui.store_in_view(store)` tells an open view
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls
 `on_submit(text, annotations, { final, session })`, which gets the revdiff text and returns true or `nil, err` (then
-the annotations stay in the store; for `O` the view stays too); once it takes them the store is cleared and every
+the annotations stay in the store; for `O` the view stays too); once it takes them they are removed from the store (`view:clear_annotations(annotations)`, `Store:clear(handed)`: only those, so one another editor saved meanwhile stays) and every
 view of it is drawn again (`ui.redraw_store(store)`). `:Duet review` and the agent's review
 (`tools/request_review.lua`) differ only in their `on_submit`: `:Duet review`'s is `deliver.send_review`
 (`review/deliver.lua`: a prompt to the

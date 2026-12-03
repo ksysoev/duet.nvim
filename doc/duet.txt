@@ -2651,11 +2651,14 @@ is opened again, duet checks whether the other one saved since, and merges
 its annotations with yours rather than overwrite them. An annotation added,
 edited, moved or deleted in one editor only is taken (the text and the
 lines apart: your edit and their move both stay); when both changed the
-same text or lines (or annotated the same place), yours is kept, with a
-warning. One you deleted stays deleted, with a warning if the other editor
-had changed it. A file
-changed on disk that cannot be read is neither overwritten nor removed: the
-save (or the removal of the annotations) fails with an error that names it.
+same text or lines (or annotated the same place), the Neovim that merges
+keeps its own version and warns, and the other one then takes that version
+when it next merges. One you deleted stays deleted, with a warning if the
+other editor had changed it. Sending or discarding removes only the
+annotations sent or discarded: one the other Neovim saved meanwhile stays.
+A file changed on disk that cannot be read is neither overwritten nor
+removed: the save (or the removal of the annotations) fails with an error
+that names it.
 
 Sending a review ~
                                                          *duet-review-session*
@@ -2699,8 +2702,8 @@ scratch diff buffers end it (`?` lists them):
                   in the order you pressed them.
 On the file's own buffer, these are <LocalLeader>q, <LocalLeader>Q and
 <LocalLeader>O (`q` there is Neovim's). Once sent or discarded, the
-annotations are removed from the store, and every review that shows them
-is drawn again.
+annotations are removed from the store (those sent or discarded only), and
+every review that shows them is drawn again.
 
 When |:Duet-review| or |:Duet-annotate| opens a review whose store holds
 annotations left from before (e.g. a review closed with its tab, or a send

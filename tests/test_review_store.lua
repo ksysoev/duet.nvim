@@ -1019,6 +1019,40 @@ T["another editor"]["a save right after this editor's rename is not taken for it
   eq(got, { "x", "y", "theirs" })
 end
 
+T["another editor"]["clear(handed) keeps one merged in after the hand-over took its list"] = function()
+  local got = lua([[
+    local s = open("hand")
+    s:add({ file = "a.go", side = "+", start_line = 1, text = "A1" })
+    assert(s:flush())
+    other_save("hand", function(data)
+      table.insert(data.annotations, theirs(9, 5, "B-N"))
+      data.next_id = 10
+    end)
+    s:add({ file = "a.go", side = "+", start_line = 2, text = "A2 unsaved" })
+    -- The hand-over takes the list, the view's teardown saves (merging B-N in), then clears.
+    local handed = s:list()
+    assert(s:flush())
+    local merged = s:count()
+    assert(s:clear(handed))
+    return { #handed, merged, vim.tbl_map(function(a) return a.text end, s:list()), saved("hand") }
+  ]])
+  eq(got, { 2, 3, { "B-N" }, { "B-N" } })
+end
+
+T["persistence"]["clear(handed) removes only those; clear() all, and the file once none is left"] = function()
+  local got = lua([[
+    local s = open("part")
+    local x = s:add({ file = "a.go", side = "+", start_line = 1, text = "x" })
+    s:add({ file = "a.go", side = "+", start_line = 2, text = "y" })
+    assert(s:flush())
+    assert(s:clear({ x }))
+    local after_part = { s:count(), saved("part") }
+    assert(s:clear())
+    return { after_part, s:count(), saved("part") or false }
+  ]])
+  eq(got, { { 1, { "y" } }, 0, false })
+end
+
 T["another editor"]["an unchanged file is not read again"] = function()
   local got = lua([[
     local s = open("same")

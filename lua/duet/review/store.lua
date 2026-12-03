@@ -845,14 +845,34 @@ function Store:files()
   return out
 end
 
----Remove every annotation and the saved file, at once. Annotations another editor saved in the
----file since this store last read or wrote it stay (refresh()), and the file is written with
----them. A changed file that cannot be read is left alone: the store is empty, its change unsaved,
----and the error names the file.
+---Remove the annotations, and the saved file once none is left, at once. With `handed` (e.g. the
+---annotations a review handed over), only those are removed (by uid): any other, such as one
+---another editor saved that a save merged in after `handed` was taken, stays. Annotations another
+---editor saved in the file since this store last read or wrote it stay too (refresh()), and the
+---file is written with what stays. A changed file that cannot be read is left alone: the
+---removal is unsaved, and the error names the file.
+---@param handed? duet.Annotation[] the annotations to remove (default: all)
 ---@return boolean|nil ok
 ---@return string|nil err
-function Store:clear()
-  self.items, self.by_id, self.by_place = {}, {}, {}
+function Store:clear(handed)
+  local keep = {}
+  if handed then
+    local gone = {}
+    for _, a in ipairs(handed) do
+      if type(a) == "table" and a.uid ~= nil then
+        gone[a.uid] = true
+      end
+    end
+    for _, a in ipairs(self.items) do
+      if not gone[a.uid] then
+        keep[#keep + 1] = a
+      end
+    end
+  end
+  self.items, self.by_id, self.by_place = keep, {}, {}
+  for _, a in ipairs(keep) do
+    self.by_id[a.id], self.by_place[place_key(a)] = a, a
+  end
   if self.timer then
     self.timer:stop()
   end
