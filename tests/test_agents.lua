@@ -42,6 +42,14 @@ T["get()"]["returns the default agent"] = function()
   eq(agent.capabilities, { mcp = true, plan_hook = true, system_prompt = true })
 end
 
+T["get()"]["returns the built-in codex adapter"] = function()
+  local agent = assert(agents().get("codex"))
+  eq(agent.name, "codex")
+  eq(agent.cmd, { "codex" })
+  eq(agent.capabilities, { mcp = true, plan_hook = false, system_prompt = true })
+  eq(agents().complete_names("co"), { "codex" })
+end
+
 T["get()"]["follows the agent option"] = function()
   agents().register(fake("other"))
   require("duet.config").setup({ agent = "other" })
@@ -51,7 +59,7 @@ end
 T["get()"]["reports an unknown agent"] = function()
   local agent, err = agents().get("nope")
   eq(agent, nil)
-  eq(err, "agents: unknown agent 'nope' (available: claude)")
+  eq(err, "agents: unknown agent 'nope' (available: claude, codex)")
 end
 
 T["get()"]["returns independent instances"] = function()
@@ -149,7 +157,7 @@ T["register()"] = MiniTest.new_set()
 T["register()"]["adds an adapter"] = function()
   agents().register(fake("zeta"))
   agents().register(fake("alpha"))
-  eq(agents().list(), { "alpha", "claude", "zeta" })
+  eq(agents().list(), { "alpha", "claude", "codex", "zeta" })
   eq(agents().complete_names("a"), { "alpha" })
   eq(agents().get("zeta").cmd, { "fake-zeta" })
 end
@@ -157,7 +165,7 @@ end
 T["register()"]["replaces a built-in"] = function()
   agents().register(fake("claude"))
   eq(agents().get("claude").cmd, { "fake-claude" })
-  eq(agents().list(), { "claude" })
+  eq(agents().list(), { "claude", "codex" })
 end
 
 local bad_adapters = {
@@ -269,7 +277,7 @@ T["register()"]["takes plan_hook with read_plan and plan_decision"] = function()
     read_plan = function() end,
     plan_decision = function() end,
   }))
-  eq(agents().list(), { "claude", "x" })
+  eq(agents().list(), { "claude", "codex", "x" })
 end
 
 ---A fake adapter whose read_plan returns `...` (packed).
@@ -398,7 +406,7 @@ for _, field in ipairs({ "is_ready", "read_input" }) do
       MiniTest.expect.error(function()
         agents().register(fake("x", { [field] = value }))
       end, "x: " .. field .. " is no longer supported: define read_screen instead")
-      eq(agents().list(), { "claude" })
+      eq(agents().list(), { "claude", "codex" })
     end
   end
 end

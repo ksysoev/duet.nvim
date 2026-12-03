@@ -1,0 +1,11 @@
+name: a multi-line input cut off at the bottom
+version: 0.173.0
+source: variant
+size: 60x3
+note: Modelled on blockquote_paste.snap with the rows below the input off screen: no footer to stop at.
+ready: true
+input: 2-3
+screen:
+|
+|› Please explain:
+|  > first line

@@ -1,0 +1,29 @@
+name: the shortcuts overlay above the composer
+version: 0.173.0
+source: variant
+size: 100x21
+note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__footer_mode_shortcut_overlay.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 15
+screen:
+|  Keyboard shortcuts  ·  Tab: Keyboard
+|
+|  Compose                      Session                              Transcript (open first)
+|  /       Commands             tab      Send message                ⌃t            Open transcript
+|  @       Mention files        ⌥,       Less reasoning              f3            Find text
+|  !       Shell command        ⌥.       More reasoning              pgup / pgdn   Scroll
+|  ⇧enter  New line             ⌥← / ⌥→  Subagents (empty prompt)    ⌃space        Start selection
+|  ⌃v      Paste image          f4       Inspect activity            ⌃home / ⌃end  Top / latest
+|  ⌃g      External editor      ⌃c       Quit                        ⇧⌥, / ⇧⌥.     Top / latest
+|  ⌃r      Search history
+|  esc     Edit last message
+|
+|  /keymap customize
+|
+|› Ask Codex to do anything
+|
+|
+|
+|
+|
+|  ? / esc close

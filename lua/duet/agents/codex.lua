@@ -1,0 +1,217 @@
+---@brief OpenAI Codex CLI adapter.
+--- Maps a duet.LaunchSpec to Codex's command line: everything goes in `-c key=value` overrides,
+--- so duet writes no file and never touches `~/.codex/config.toml`.
+--- Verified locally against codex-cli 0.173.0 (`codex -c … mcp get duet --json` shows them, a bad
+--- value is an error):
+--- - `-c` takes a dotted key and a TOML value: `-c 'mcp_servers.duet.command="/bin/nvim"'`.
+--- - MCP server: `mcp_servers.<name>.command` (a string), `.args` (an array of strings), `.env`
+---   (an inline table), `.tool_timeout_sec` (an integer, seconds) and
+---   `.default_tools_approval_mode = "approve"` (its tools run without asking first).
+--- From Codex's docs (https://learn.chatgpt.com/docs/config-file/config-reference,
+--- https://learn.chatgpt.com/docs/extend/mcp) and source (github.com/openai/codex):
+--- - System prompt: `developer_instructions`, added to Codex's own instructions.
+--- - Hooks: Codex runs hooks only from a config the user trusts, so there is no plan hook
+---   (capabilities.plan_hook is false) and plan review is not offered.
+--- - The TUI (codex-rs/tui): bracketed paste goes into the composer as it is, Enter submits,
+---   Shift+Enter is a newline (there is no `\` then Enter rule, so no submit_text). `@` opens a
+---   file search popup, so a file reference is a plain path. See duet.agents.codex.screen for
+---   what is read from the screen.
+--- - Session variables: Codex sets `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` and the ids
+---   of its session, thread and tool call in the commands it runs (see M.SESSION_ENV).
+
+local screen = require("duet.agents.codex.screen")
+local utf8 = require("duet.utf8")
+
+local M = {}
+
+M.name = "codex"
+M.cmd = { "codex" }
+M.capabilities = { mcp = true, plan_hook = false, system_prompt = true }
+
+-- The variables an outer Codex session sets in the commands it runs, which a Neovim started by
+-- one passes on: a `codex` that inherits them would think it runs inside that session's sandbox.
+-- Each is unset in the agent's env, unless the user sets it in `agents.codex.env`. Codex's
+-- configuration variables (`CODEX_HOME`, `CODEX_API_KEY`, …) stay.
+M.SESSION_ENV = {
+  "CODEX_SANDBOX",
+  "CODEX_SANDBOX_NETWORK_DISABLED",
+  "CODEX_SESSION_ID",
+  "CODEX_THREAD_ID",
+  "CODEX_TOOL_CALL_ID",
+}
+
+-- TOML values for `-c` (https://toml.io/en/v1.0.0). Pure.
+local toml = {}
+M.toml = toml
+
+-- The escapes TOML's basic strings have a short form for.
+local ESCAPES = {
+  ['"'] = '\\"',
+  ["\\"] = "\\\\",
+  ["\b"] = "\\b",
+  ["\t"] = "\\t",
+  ["\n"] = "\\n",
+  ["\f"] = "\\f",
+  ["\r"] = "\\r",
+}
+
+---A basic string: `"…"` with `"`, `\` and control characters escaped (`\uXXXX` for those
+---without a short escape, DEL included).
+---@param s string valid UTF-8
+---@return string
+function toml.string(s)
+  return '"'
+    .. s:gsub('[%z\1-\31"\\\127]', function(c)
+      return ESCAPES[c] or ("\\u%04X"):format(c:byte())
+    end)
+    .. '"'
+end
+
+---A key: bare when it is only `A-Za-z0-9_-` (and not empty), else a quoted string.
+---@param key string
+---@return string
+function toml.key(key)
+  if key:match("^[%w_%-]+$") then
+    return key
+  end
+  return toml.string(key)
+end
+
+---An array of strings: `["a", "b"]`.
+---@param list string[]
+---@return string
+function toml.array(list)
+  return "[" .. table.concat(vim.tbl_map(toml.string, list), ", ") .. "]"
+end
+
+---An inline table of strings, keys sorted: `{ A = "1", B = "2" }`, `{}` when empty.
+---@param map table<string, string>
+---@return string
+function toml.table(map)
+  local keys = vim.tbl_keys(map)
+  if #keys == 0 then
+    return "{}"
+  end
+  table.sort(keys)
+  local items = {}
+  for _, key in ipairs(keys) do
+    items[#items + 1] = toml.key(key) .. " = " .. toml.string(map[key])
+  end
+  return "{ " .. table.concat(items, ", ") .. " }"
+end
+
+---One `-c` override: `key=value`. Its strings are paths, commands, environment values and the
+---system prompt, which must stay byte-exact, so one that is not valid UTF-8 (which TOML must
+---be) is refused rather than repaired: it throws, and duet.launch reports the error.
+---@param key string the dotted key, its parts already encoded
+---@param value string the TOML value
+---@param raw any the values `value` is built from, checked
+---@return string
+local function override(key, value, raw)
+  local bad = utf8.find_invalid(raw)
+  if bad then
+    error(("codex: cannot pass %s: '%s' is not valid UTF-8, which a -c value must be"):format(key, utf8.repair(bad)), 0)
+  end
+  return key .. "=" .. value
+end
+
+---Build the command line and environment for a session. Pure: no I/O, no files.
+---@param spec duet.LaunchSpec
+---@return duet.LaunchPlan
+function M:launch(spec)
+  vim.validate("spec", spec, "table")
+  vim.validate("spec.run_dir", spec.run_dir, "string")
+  local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
+  local env = {}
+  for _, name in ipairs(M.SESSION_ENV) do
+    env[name] = vim.NIL
+  end
+
+  local function add(key, value, raw)
+    vim.list_extend(argv, { "-c", override(key, value, raw) })
+  end
+
+  local mcp = spec.mcp
+  if mcp then
+    local server = "mcp_servers." .. toml.key(mcp.name)
+    add(server .. ".command", toml.string(mcp.command[1]), mcp.command[1])
+    add(server .. ".args", toml.array(vim.list_slice(mcp.command, 2)), mcp.command)
+    add(server .. ".env", toml.table(mcp.env or {}), mcp.env or {})
+    if spec.tool_timeout_ms then
+      -- Whole seconds, rounded up so a call is never cut short; "%d": tostring() writes a large
+      -- number as e.g. "1e+15".
+      add(server .. ".tool_timeout_sec", ("%d"):format(math.ceil(spec.tool_timeout_ms / 1000)), {})
+    end
+    add(server .. ".default_tools_approval_mode", toml.string("approve"), {})
+  end
+  if spec.system_prompt then
+    add("developer_instructions", toml.string(spec.system_prompt), spec.system_prompt)
+  end
+
+  return {
+    argv = argv,
+    env = vim.tbl_extend("force", env, self.env or {}),
+    files = {},
+  }
+end
+
+---Refer to a file in a prompt: `path`, `path (line 10)` or `path (lines 10-20)`. No `@`: in
+---Codex's composer it opens a file search popup rather than naming the file.
+---@param path string relative to the session root
+---@param range? integer[] `{ start_line, end_line }`
+---@return string
+function M:format_ref(path, range)
+  if not range then
+    return path
+  end
+  if range[1] == range[2] then
+    return ("%s (line %d)"):format(path, range[1])
+  end
+  return ("%s (lines %d-%d)"):format(path, range[1], range[2])
+end
+
+---The TUI's state on its screen, in one read: ready while its composer is live (see
+---duet.agents.codex.screen); not ready while it starts up, signs in or shows a dialog, with
+---the reason. `input` is the composer's rows as shown (`› ` and the input, the placeholder, or
+---a summary such as `[Pasted Content 1005 chars]`), trailing spaces removed.
+---@param lines string[] the terminal's screen
+---@return duet.ScreenState
+function M:read_screen(lines)
+  local parsed = screen.parse(lines)
+  if not parsed.first then
+    return { ready = false, reason = parsed.reason }
+  end
+  return { ready = true, input = screen.input(lines, parsed) }
+end
+
+---Quote a word for a POSIX shell, for the label of a command.
+---@param word string
+---@return string
+local function shell_quote(word)
+  if word:match("^[%w%%%+,%-%./:=@_]+$") then
+    return word
+  end
+  return "'" .. word:gsub("'", [['\'']]) .. "'"
+end
+
+---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` report the
+---agent's version, not the wrapper's) plus `--version`, with a short timeout. The user's
+---`args` are left out: they don't affect the version. Plan review is not offered for Codex.
+function M:health()
+  local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
+  local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
+  local ok, result = pcall(function()
+    return vim.system(argv, { text = true }):wait(3000)
+  end)
+  if not ok then
+    vim.health.warn(("%s failed: %s"):format(label, tostring(result)))
+  elseif result.code ~= 0 then
+    local detail = vim.trim(result.stderr or "")
+    vim.health.warn(("%s exited with %d%s"):format(label, result.code, detail ~= "" and (": " .. detail) or ""))
+  else
+    vim.health.ok("codex version: " .. vim.trim(result.stdout or ""))
+  end
+  vim.health.info("plan review is not supported for Codex: it runs hooks only from a config the user trusts")
+end
+
+return M

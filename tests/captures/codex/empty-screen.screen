@@ -1,0 +1,7 @@
+name: an empty screen while Codex starts
+version: 0.173.0
+source: variant
+note: A hand-built screen: Codex has drawn nothing yet.
+ready: false
+reason: no composer on screen: no › row
+screen:

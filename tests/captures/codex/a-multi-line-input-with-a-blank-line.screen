@@ -1,0 +1,17 @@
+name: a multi-line input with a blank line in it
+version: 0.173.0
+source: variant
+size: 60x9
+note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__blockquote_paste.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 2-7
+screen:
+|
+|› Please explain:
+|  > first line
+|  >
+|  > last line
+|
+|  Next block
+|
+|                                         100% context left

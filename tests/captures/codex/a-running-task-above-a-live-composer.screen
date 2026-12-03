@@ -1,0 +1,16 @@
+name: a running task above a live composer
+version: 0.173.0
+source: variant
+size: 80x8
+note: Built from Codex's snapshot codex_tui__chatwidget__tests__completed_turn_clears_visible_running_hook.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 5
+screen:
+|
+|• Working (0s • esc to interrupt) · Running hook
+|
+|
+|› Ask Codex to do anything
+|
+|  GPT-5.6-Sol default · /tmp/project
+|  ? for shortcuts

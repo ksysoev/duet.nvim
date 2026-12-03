@@ -897,7 +897,7 @@ C["an unknown agent is an error"] = function()
     _G.ok, _G.ask_err = require("duet").ask("explain", { agent = "nope" })
     _G.typo = select(2, require("duet").ask("explian", { agent = "nope" }))
   ]])
-  local unknown = "agents: unknown agent 'nope' (available: claude)"
+  local unknown = "agents: unknown agent 'nope' (available: claude, codex)"
   eq(child.lua_get("{ _G.ctx == nil, _G.err }"), { true, unknown })
   eq(child.lua_get("{ _G.ok == nil, _G.ask_err }"), { true, unknown })
   -- An unknown prompt is reported first, as before the agent was resolved at capture.
