@@ -97,10 +97,12 @@ T["watch on a failing read"] = MiniTest.new_set({
 
 T["watch on a failing read"]["%s: reports unknown at the deadline, not before"] = function(_, system)
   local real = vim.system
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   vim.system = system
   local start = vim.uv.hrtime()
   local ok, result = pcall(watch, vim.uv.os_getpid(), { backend = "ps", timeout_ms = 300 })
   local elapsed_ms = (vim.uv.hrtime() - start) / 1e6
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   vim.system = real
   eq(ok, true)
   eq(result, "unknown")
@@ -112,6 +114,7 @@ end
 T["watch without a timer reports unknown, after it returned"] = function()
   local real = vim.uv.new_timer
   local result
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
   vim.uv.new_timer = function()
     return nil, "EMFILE: too many open files"
@@ -119,6 +122,7 @@ T["watch without a timer reports unknown, after it returned"] = function()
   local ok, err = pcall(exec.watch, vim.uv.os_getpid(), function(r)
     result = r
   end, { backend = "ps" })
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   vim.uv.new_timer = real
   eq({ ok, err, result }, { true, nil, nil })
   h.wait(function()
@@ -183,6 +187,7 @@ T["watch on ps output"] = MiniTest.new_set()
 T["watch on ps output"]["a process with no command line is still watched"] = function()
   local real = vim.system
   local own = vim.uv.os_getpid()
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   vim.system = function(_, _, on_exit)
     vim.schedule(function()
@@ -191,6 +196,7 @@ T["watch on ps output"]["a process with no command line is still watched"] = fun
     return {}
   end
   local ok, result = pcall(watch, 999999, { backend = "ps", timeout_ms = 300 })
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   vim.system = real
   eq(ok, true)
   eq(result, "timeout")
@@ -248,8 +254,10 @@ T["wait on a failing read"] = MiniTest.new_set({
 
 T["wait on a failing read"]["%s: says it can't tell, at once"] = function(_, system)
   local real = vim.system
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   vim.system = system
   local ok, result, elapsed_ms = pcall(timed_wait, vim.uv.os_getpid(), { backend = "ps", timeout_ms = 2000 })
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   vim.system = real
   eq(ok, true)
   eq(result, "unknown")
@@ -260,6 +268,7 @@ end
 T["wait on a ps that never answers"] = function()
   local real = vim.system
   local killed
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored after the case
   vim.system = function()
     return {
@@ -272,6 +281,7 @@ T["wait on a ps that never answers"] = function()
     }
   end
   local ok, result, elapsed_ms = pcall(timed_wait, vim.uv.os_getpid(), { backend = "ps", timeout_ms = 200 })
+  -- selene: allow(incorrect_standard_library_use) -- a stub, restored after the case
   vim.system = real
   eq(ok, true)
   eq(result, "timeout")
