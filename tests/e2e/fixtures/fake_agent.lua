@@ -77,7 +77,10 @@
 -- A dialog replaces the box (event `dialog`) and takes the input until it is answered
 -- (event `dialog closed`). The trust dialog takes Up and Down (move the selection) and Enter
 -- (`No, exit` exits with 1); the permission question takes a digit 1 to 4 and Enter, which
--- answer it. Other keys (Esc included) are ignored there: the fake does not imitate them. The event `ready` comes when the box shows
+-- answer it. The teach-auto-mode dialog (FAKE_AGENT_TEACH) does not replace the box but shows
+-- above it, as Claude Code 2.1.332 draws it; it takes a digit 1 to 3 and Enter (choice 1),
+-- and drops a paste (event `paste dropped`). Other keys (Esc included) are ignored there:
+-- the fake does not imitate them. The event `ready` comes when the box shows
 -- the first time.
 --
 -- Two knobs make it slower than Claude Code 2.1.332 is: they are NOT what it does (it takes
@@ -92,6 +95,8 @@
 --   FAKE_AGENT_PROMPTS=<path>         append each submitted prompt to <path>, a JSON string a line
 --   FAKE_AGENT_DIALOG=trust|permission  show this dialog instead of the box at start
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
+--   FAKE_AGENT_TEACH=<text>           show the teach-auto-mode dialog above the box after the
+--                                     prompt <text>
 --   FAKE_AGENT_ASK_ON_PASTE=<text>    ask a permission question when a paste that contains
 --                                     <text> is read: the paste stays in the input, behind it
 --   FAKE_AGENT_STATUS_LINE=<text>     a status line below the box
@@ -139,6 +144,7 @@ local NAMES = {
   "PROMPTS",
   "DIALOG",
   "ASK",
+  "TEACH",
   "ASK_ON_PASTE",
   "STATUS_LINE",
   "MENU",
@@ -678,7 +684,7 @@ if claude then
     end
   end
 
-  ---@param kind "trust"|"permission"
+  ---@param kind "trust"|"permission"|"teach"
   local function open_dialog(kind)
     state.dialog = { kind = kind, selected = 1 }
     announce("dialog")
@@ -726,8 +732,12 @@ if claude then
     menu_seen, summary_seen = false, false
     save_prompt(text)
     announce("submit")
-    if not act_on(text) and env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then
+    if act_on(text) then
+      return
+    elseif env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then
       open_dialog("permission")
+    elseif env.FAKE_AGENT_TEACH and text == env.FAKE_AGENT_TEACH then
+      open_dialog("teach")
     end
   end
 
@@ -780,7 +790,8 @@ if claude then
     if state.dialog then
       -- The trust dialog takes no digits.
       local n = tonumber(c)
-      if state.dialog.kind == "permission" and n and n >= 1 and n <= #screen.PERMISSION.choices then
+      local spec = ({ permission = screen.PERMISSION, teach = screen.TEACH })[state.dialog.kind]
+      if spec and n and n >= 1 and n <= #spec.choices then
         choose(n)
       end
       return
@@ -846,6 +857,9 @@ if claude then
 
   keys.paste = function(text)
     if state.dialog then
+      if state.dialog.kind == "teach" then
+        event("paste dropped")
+      end
       return
     end
     if env.FAKE_AGENT_ASK_ON_PASTE and text:find(env.FAKE_AGENT_ASK_ON_PASTE, 1, true) then

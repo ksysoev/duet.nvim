@@ -1,0 +1,16 @@
+name: indented output reaching the top of the screen above the input box
+version: 2.1.332
+source: variant
+note: The rows of a long prompt or reply whose first row (in the first column) has scrolled off, one a shell prompt, then an interrupted turn (no spinner row): output, not a dialog (#334).
+ready: true
+input: 7
+screen:
+|  echo two
+|  ❯ npm test
+|  echo three
+|  ⎿  Interrupted · What should Claude do instead?
+|
+|────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏸ manual mode on

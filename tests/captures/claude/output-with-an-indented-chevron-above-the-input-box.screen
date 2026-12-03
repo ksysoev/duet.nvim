@@ -1,0 +1,17 @@
+name: output with an indented chevron above the input box
+version: 2.1.332
+source: variant
+note: An answer whose indented rows hold a `❯` (a shell prompt in a code block) right above the live box: output, not a dialog, since a row in the first column starts it.
+ready: true
+input: 8
+screen:
+|⏺ Run the tests with:
+|
+|  ❯ npm test
+|
+|  and watch for failures.
+|✻ Brewed for 1s
+|────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

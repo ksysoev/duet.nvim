@@ -1,8 +1,9 @@
 ---@brief Claude Code's screen, read in two pure stages.
 --- First each line is classified into a kind on its own (M.classify), then the screen is
 --- parsed from the kinds (M.parse): the live input box at the bottom of the screen, what is
---- below it, or the reason there is no live box. No I/O and no other duet modules, so the
---- adapter tests and tests/captures/capture.lua can load it on their own.
+--- below it, or the reason there is no live box (or a dialog drawn above it). No I/O and no
+--- other duet modules, so the adapter tests and tests/captures/capture.lua can load it on
+--- their own.
 
 local M = {}
 
@@ -35,9 +36,9 @@ local NO_BOX = "no input box on screen: "
 ---The screen, parsed (see M.parse).
 ---@class duet.claude.Screen
 ---@field lines duet.claude.Line[] each line, classified
----@field box? duet.claude.Box nil if there is no live box
+---@field box? duet.claude.Box nil if there is no live box, or a dialog is drawn above it
 ---@field below? { first: integer, last: integer } the rows below the closing rule (an empty range if none); nil when the box is cut off
----@field reason? string why there is no live box; set when box is nil
+---@field reason? string why there is no live box, or a dialog above it; set when box is nil
 
 ---Whether `s` is made only of "─" characters (at least one). (A Lua pattern can't repeat
 ---"─" because it is several bytes long.)
@@ -274,6 +275,39 @@ local function not_footer(line, k, prompt)
   return no_box("line %d below the box is not a footer row", k)
 end
 
+---The choice row of a dialog drawn above the live box whose top rule is `top`, or nil if
+---there is none. Claude Code draws some dialogs (Teach auto mode about your environment?,
+---tests/captures/claude/real-2.1.332-teach-auto-mode-dialog.screen) between the output and
+---a live box, so the box alone does not say the TUI takes input. Read from the top rule up,
+---the dialog is a block of blank and indented rows (its text and choices start after one
+---or two spaces) under a plain rule as wide as the box's (the dialog's top rule). A
+---non-blank row in the first column (output `⏺ …`, a spinner, a prompt in the transcript)
+---ends the block without a dialog: the rows below it are output, so a `❯` among them
+---(`  ❯ npm test`) is not a choice. So does the top of the screen: output whose first row
+---has scrolled off can't be told from a dialog whose rule has, and a send that waits for
+---nothing would never go in. The slash-command menu's selected entry above a box that
+---holds a slash command is not a dialog's choice (see not_footer).
+---@param lines duet.claude.Line[]
+---@param top integer the box's top rule
+---@param prompt duet.claude.Line the box's first row
+---@return integer|nil choice the index of the choice row nearest the box
+local function dialog_above(lines, top, prompt)
+  local choice
+  for k = top - 1, 1, -1 do
+    local line = lines[k]
+    if line.kind == "rule" then
+      local box = lines[top]
+      local plain = line.label == nil and box.width <= line.width and line.width <= (box.max_width or box.width)
+      return plain and choice or nil
+    elseif line.kind ~= "blank" and line.indent == 0 then
+      return nil
+    elseif not choice and line.kind == "choice" and not (line.menu and prompt.command) then
+      choice = k
+    end
+  end
+  return nil
+end
+
 ---Whether a closing rule `width` wide can close a box under the top rule `rule`: the width
 ---lies in the top rule's range (see parse_rule; a closing rule has no text label, so its
 ---width is exact).
@@ -313,6 +347,10 @@ end
 ---rule when it has both. A closing rule never has one, so a box whose last rule has a text
 ---label and no prompt line below it is not live (a dialog's choice there gives the choice
 ---row as the reason).
+---
+---A live box with a dialog above it (see dialog_above) is on screen, but not ready: the
+---reason (`a dialog above the input box: choice row at line N`) does not start with the
+---"no input box on screen" prefix.
 ---@param raw string[] the screen's lines
 ---@return duet.claude.Screen
 function M.parse(raw)
@@ -386,7 +424,13 @@ function M.parse(raw)
     )
   end
 
-  -- 4. What is below: footer rows below a closing rule; in a box cut off at the bottom,
+  -- 4. A dialog drawn above the box: the box is live, but the dialog takes the keys.
+  local choice = dialog_above(lines, top, lines[first])
+  if choice then
+    return fail(("a dialog above the input box: choice row at line %d"):format(choice))
+  end
+
+  -- 5. What is below: footer rows below a closing rule; in a box cut off at the bottom,
   -- rows of the input after the prompt line (all of them when scrolled, the first included).
   local box = { top = top, first = first, close = close, cut = close == nil }
   box.scrolled = up or (close ~= nil and lines[close].label == "down")
