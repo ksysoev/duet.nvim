@@ -19,7 +19,7 @@ CONTENTS                                                       *duet-contents*
   14. Reloading changed files ................................ |duet-watch|
   15. MCP broker ............................................. |duet-broker|
   16. Review ................................................. |duet-review|
-  17. Troubleshooting ........................................ |duet-troubleshooting|
+  17. Troubleshooting ..................................... |duet-troubleshooting|
 
 ==============================================================================
 1. INTRODUCTION                                     *duet* *duet-introduction*
@@ -58,7 +58,8 @@ Requirements ~
 
 Installation ~
                                                            *duet-installation*
-duet maps no keys outside its own terminal and review tabs (|duet-keymaps|).
+duet maps no keys outside its own buffers but the link click
+(|duet-links-mouse|); see |duet-keymaps|.
 With lazy.nvim, a spec with keys of your choice: >lua
     {
       "ksysoev/duet.nvim",
@@ -945,8 +946,10 @@ history ~
 ==============================================================================
 5. KEYMAPS                                                      *duet-keymaps*
 
-duet maps no global keys: map the commands you use yourself (see
-|duet-installation| for an example). It maps keys only in its own buffers.
+duet maps no global keys, except the click that opens file links
+(|duet-links-mouse|), which it maps in Normal mode while an agent runs: map
+the commands you use yourself (see |duet-installation| for an example).
+Other keys are mapped only in duet's own buffers.
 This is an overview; the links lead to the details.
 
 Agent terminal ~
@@ -982,11 +985,13 @@ In the file panel and the scratch diff buffers (|duet-review|):
   q               close the review; in a review that sends its annotations
                   (|:Duet-review|, |:Duet-annotate|, the agent's), submit
                   them (|duet-review-session|).
-  Q               discard the annotations and close the review.
-  O               send the annotations now and keep reviewing.
+  Q               in a review that sends: discard the annotations and
+                  close the review.
+  O               in a review that sends: send the annotations now and
+                  keep reviewing.
 On the file's own buffer (the editable new side), only <Tab>, <S-Tab>, `]a`
 and `[a` are mapped as above; the others follow <LocalLeader>:
-<LocalLeader>a, A, e, d, @, q, Q and O.
+<LocalLeader>a, A, e, d, @, and in a review that sends q, Q and O.
 
 In the annotation's input float:
   <C-s>           save (Normal and Insert mode).
@@ -3247,7 +3252,8 @@ A tool call times out ~
 Some calls wait for you, such as a review the agent asked for
 (|duet-tools-request_review|). |duet-config-tool_timeout_ms| sets how long
 the agent waits; for Claude Code it is passed as `MCP_TOOL_TIMEOUT` and
-`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`. It applies to sessions started after
+`CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT`, for Codex as the MCP server's
+`tool_timeout_sec` (|duet-agents-codex|). It applies to sessions started after
 the change: restart the agent (|:Duet-restart|).
 
 Plan review does not open, or times out ~

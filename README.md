@@ -37,7 +37,7 @@ https://github.com/user-attachments/assets/a359a542-f69b-4669-b12a-3680368288fb
 
 ## Install
 
-With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice (duet maps no global keys):
+With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice (duet maps no global keys but the CTRL-click on file links):
 
 ```lua
 {
@@ -127,8 +127,8 @@ troubleshooting chapter (`:help duet-troubleshooting`). Start with `:help duet-k
   CLIs, with context and prompt templates. duet's terminal and context cover similar ground and add the other two
   directions: MCP tools that let the agent drive the editor, and the review loop.
 - [review.nvim](https://github.com/georgeguimaraes/review.nvim): review comments on codediff.nvim's diffs, exported as
-  markdown to the clipboard or a callback. duet sends its annotations to the agent's terminal itself, or returns them
-  from a tool call the agent waits on.
+  markdown to the clipboard, to sidekick.nvim's agent terminal, or to a callback (e.g. a tmux pane). In duet the
+  agent can also ask for a review itself and wait for your annotations as the answer to a tool call.
 
 ## Credits
 
