@@ -1044,6 +1044,12 @@ function View:open_under_cursor()
     return
   end
   local util = require("duet.util")
+  if not self.files then
+    -- Still loading, or the listing failed: no entry's file can be told apart from one not
+    -- in the review.
+    util.notify("review: the files are not listed yet", vim.log.levels.WARN)
+    return
+  end
   local index = self:index_of(entry.file)
   if not index then
     util.notify(("review: %s is not in the review"):format(entry.file), vim.log.levels.ERROR)

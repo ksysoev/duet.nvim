@@ -102,12 +102,12 @@ end
 T["outline"]["<CR> on an entry shows its file at its line and makes it current"] = function()
   child.lua("_G.open({ outline = _G.outline() })")
   child.lua("_G.enter(4)")
-  child.lua([[_G.wait(function()
+  child.lua([[assert(_G.wait(function()
     local win = _G.v.renderer:windows().new
     return _G.v.shown == "b.lua"
       and vim.api.nvim_get_current_win() == win
       and vim.api.nvim_win_get_cursor(win)[1] == 8
-  end)]])
+  end), "b.lua not shown at line 8")]])
   eq(
     child.lua([[
     local win = _G.v.renderer:windows().new
@@ -134,9 +134,9 @@ end
 T["outline"]["<CR> on the shown file's entry goes to its line at once"] = function()
   child.lua("_G.open({ outline = _G.outline() })")
   child.lua("_G.v:open_file(2)")
-  child.lua([[_G.wait(function() return _G.v.shown == "b.lua" end)]])
+  child.lua([[assert(_G.wait(function() return _G.v.shown == "b.lua" end), "b.lua not shown")]])
   child.lua("_G.enter(4)")
-  child.lua([[_G.wait(function() return #_G.selected == 1 end)]])
+  child.lua([[assert(_G.wait(function() return #_G.selected == 1 end), "not selected")]])
   eq(
     child.lua([[
     local win = _G.v.renderer:windows().new
@@ -153,13 +153,59 @@ T["outline"]["<CR> on an entry whose file is not in the review says so"] = funct
     _G.open({ outline = outline })
   ]])
   child.lua("_G.enter(4)")
-  child.lua("_G.wait(function() return #_G.notes > 0 end)")
+  child.lua("assert(_G.wait(function() return #_G.notes > 0 end), 'no notice')")
   eq(child.lua("return { _G.notes[#_G.notes].msg, _G.notes[#_G.notes].level, _G.selected, _G.v.shown }"), {
     "[duet] review: gone.lua is not in the review",
     vim.log.levels.ERROR,
     {},
     "a.lua",
   })
+end
+
+T["outline"]["<CR> on an entry before the files are listed warns, and shows nothing"] = function()
+  child.lua([[
+    local src = _G.source()
+    -- The files never come.
+    src.files = function() end
+    _G.v = assert(_G.ui.open(src, { spec = _G.spec, outline = _G.outline() }))
+    assert(_G.wait(function() return _G.v:status().label ~= "loading…" end), "not described")
+  ]])
+  eq(child.lua("return _G.panel_lines()"), { LABEL, "? help", "loading files…", ">  intro", " •   step" })
+  child.lua("_G.enter(5)")
+  child.lua("assert(_G.wait(function() return #_G.notes > 0 end), 'no notice')")
+  eq(child.lua("return { _G.notes[#_G.notes].msg, _G.notes[#_G.notes].level, _G.selected, _G.v.shown == nil }"), {
+    "[duet] review: the files are not listed yet",
+    vim.log.levels.WARN,
+    {},
+    true,
+  })
+end
+
+T["files"] = MiniTest.new_set()
+
+T["files"]["a reviewed file's row: status, +N and -M over the reviewed highlight"] = function()
+  child.lua("_G.open()")
+  child.lua("_G.v.reviewed['a.lua'] = true; _G.v:render()")
+  eq(child.lua("return _G.panel_lines()[3]"), ">✓ M +1 -1 a.lua")
+  eq(
+    child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v:panel_window())
+    local ns = vim.api.nvim_get_namespaces()["duet.review"]
+    local out = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { 2, 0 }, { 2, -1 }, { details = true })) do
+      local d = m[4]
+      out[#out + 1] = { m[3], d.end_row, d.end_col, d.hl_group, d.priority }
+    end
+    table.sort(out, function(a, b) return a[1] < b[1] end)
+    return out
+  ]]),
+    {
+      { 0, 3, 0, "DuetReviewReviewed", 100 },
+      { 5, 2, 6, "DuetReviewModified", 110 },
+      { 7, 2, 9, "DuetReviewAdded", 110 },
+      { 10, 2, 12, "DuetReviewDeleted", 110 },
+    }
+  )
 end
 
 T["outline"]["set_current moves the > and the cursor; set_outline(nil) lists the files again"] = function()

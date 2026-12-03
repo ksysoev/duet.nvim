@@ -487,8 +487,9 @@ The panel lists an outline (`duet.review.Outline`: `entries`, `current?`, `on_se
 has a `label`, `marks?`, `indent?`, `highlights?`, `line_hl?`, the `file` it targets and an optional `side` (default
 `"+"`) and `line`); the file list is the one the view builds. An owner gives its own with `outline` (a `ui.open` and
 `ReviewSession.new` option; ignored with `panel = false`) and changes it with `view:set_outline(outline?)` (nil: the
-files again) and `view:set_current(index?)`; `<CR>` on an entry makes it current, shows its file at its line (a file
-not in the review: an error) and then calls `on_select(index)`. `view:set_description(text?)` changes the
+files again) and `view:set_current(index?)`; `<CR>` on an entry makes it current, asks the view to show its file at
+its line (that happens once the file is read; a file not in the review: an error; files not listed yet: a warning)
+and then calls `on_select(index)` at once. `view:set_description(text?)` changes the
 description at any time, in the panel or the header.
 `on_submit` is the one decider of what becomes of the annotations; owners hear the rest through events:
 `session:on(event, fn)` (an unknown event is a programmer error; gives `off()`, which stops `fn` at once, also
