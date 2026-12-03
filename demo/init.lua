@@ -14,6 +14,7 @@ vim.o.swapfile = false
 vim.o.shada = ""
 vim.o.cmdheight = 1
 vim.o.mouse = ""
+vim.o.hlsearch = false
 
 local plugins = vim.fn.stdpath("state") .. "/claude-plugins"
 vim.fn.mkdir(plugins, "p")
@@ -54,9 +55,10 @@ require("duet").setup({
   },
 })
 
--- Edits through Claude's Edit tool (accepted in this mode), not shell commands such as sed
--- (which ask for permission and stop the take).
+-- Reads and edits through Claude's own tools (allowed in this mode), not shell commands such as
+-- sed or grep (which may ask for permission and stop the take).
 require("duet.launch").register_system_prompt(
   "demo",
-  "Change files with your Edit tool, never with shell commands such as sed. Keep replies short."
+  "Read and search files with your Read and Grep tools and change them with your Edit tool, never "
+    .. "with shell commands such as cat, grep or sed. Keep replies short."
 )

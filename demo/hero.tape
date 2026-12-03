@@ -40,7 +40,9 @@ Sleep 1500ms
 # To the diff, then the line to annotate.
 Enter
 Sleep 400ms
-Down 2
+Type `/"bye`
+Sleep 300ms
+Enter
 Sleep 400ms
 Type "a"
 Sleep 300ms

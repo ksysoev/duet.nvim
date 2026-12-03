@@ -1,7 +1,8 @@
 #!/bin/sh
 # Render the README's demo clips from the VHS tapes in demo/ (mise run demo):
-#   demo/out/hero.gif          -- the review loop, at most 20 s
-#   demo/out/walkthrough.mp4   -- the agent driving the editor, about 60 s
+#   demo/out/hero.gif          -- the review loop (about 15 s with quick model replies)
+#   demo/out/walkthrough.mp4   -- the agent driving the editor (about 45 s)
+# The tapes record while Claude works, so a slow reply makes a longer clip: record it again.
 # Needs vhs (brew install vhs: brings ttyd and ffmpeg), nvim and a logged-in claude. Each take
 # runs a real Claude Code session in a scratch project at /tmp/duet-demo and makes model calls.
 #
@@ -39,11 +40,11 @@ done
 # demo/init.lua) apart from the user's, empty each take.
 export NVIM_APPNAME=duet-demo
 state=$(nvim --clean --headless +'lua io.stdout:write(vim.fn.stdpath("state"))' +qa)
+if [ -z "$state" ]; then
+  echo "demo: could not read Neovim's state directory" >&2
+  exit 1
+fi
 export DUET_DEMO_INIT="$repo/demo/init.lua"
-# Started from inside a Claude Code session, the agent would see that session's variables.
-for var in $(env | sed -n 's/^\(CLAUDE[A-Za-z0-9_]*\)=.*/\1/p'); do
-  unset "$var"
-done
 
 mkdir -p demo/out
 for scene in $scenes; do

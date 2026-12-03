@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the scratch project a demo tape records in: a tiny git repo at /tmp/duet-demo (a neutral
-# path: it shows in Claude Code's banner; the tapes cd there).
+# Build the scratch project a demo tape records in: a tiny git repo at /tmp/duet-demo, a neutral
+# path (it shows in Claude Code's banner: /private/tmp/duet-demo on macOS). The tapes cd there.
 #
 #   sh demo/project.sh hero          -- greet.lua committed, plus an uncommitted change to review
 #   sh demo/project.sh walkthrough   -- cart.lua committed, a clean tree
