@@ -1,0 +1,17 @@
+name: the mention popup above the composer
+version: 0.173.0
+source: variant
+size: 100x9
+note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__default_unified_mention_popup.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 7
+screen:
+|  Mentions
+|   All Results   Filesystem Only   Plugins
+|  sa
+|› Sample Plugin   Plugin with skills and an MCP server                                        Plugin
+|  enter/tab insert · esc close · ↑/↓ select · ←/→ filter
+|
+|› @sa
+|
+|                                                                                 100% context left

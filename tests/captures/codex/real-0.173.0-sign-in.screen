@@ -1,0 +1,22 @@
+name: real 0.173.0 sign-in screen
+version: 0.173.0
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from `codex --no-daemon`, signed out, in an empty scratch directory: the first screen of a Codex that has no login.
+ready: false
+reason: no composer on screen: the sign-in screen
+screen:
+|  Welcome to Codex, OpenAI's command-line coding agent
+|
+|  Choose how you want to use Codex.
+|
+|> 1. Sign in with ChatGPT
+|     Usage included with Plus, Pro, Business, and Enterprise plans
+|
+|  2. Sign in with Device Code
+|     Sign in from another device with a one-time code
+|
+|  3. Sign in another way
+|     Use an API key or another provider
+|
+|  Press enter to continue

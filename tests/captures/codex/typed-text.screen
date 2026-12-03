@@ -1,0 +1,17 @@
+name: typed text, the footer hidden while typing
+version: 0.173.0
+source: variant
+size: 100x9
+note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__footer_mode_hidden_while_typing.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 2
+screen:
+|
+|› h
+|
+|
+|
+|
+|
+|
+|                                                                                 100% context left

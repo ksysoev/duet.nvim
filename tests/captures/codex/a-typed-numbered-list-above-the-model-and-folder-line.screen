@@ -1,0 +1,13 @@
+name: a typed numbered list above a footer of only the model and folder
+version: 0.173.0
+source: variant
+size: 80x7
+note: Modelled on chatwidget_exec_and_status_layout_vt100_snapshot.snap (footer: the model and folder, then the queue hint) with the queue hint gone and a numbered list typed in the composer.
+ready: true
+input: 2-3
+screen:
+|
+|› 1. Read the plan
+|  2. Write the tests
+|
+|  GPT-5.6-Sol default · /tmp/project

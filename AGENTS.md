@@ -17,8 +17,8 @@ A Neovim plugin for pairing with AI coding agents. It combines three things:
    prompt) or by the agent (a blocking tool call that returns the annotations). Plan review hooks into the agent's plan
    mode.
 
-**duet is agent-agnostic.** Claude Code is the first adapter; others follow. Never let agent-specific knowledge leak
-into core modules.
+**duet is agent-agnostic.** Claude Code and Codex CLI are the built-in adapters; others follow. Never let
+agent-specific knowledge leak into core modules.
 
 ## Status
 
@@ -84,6 +84,10 @@ lua/duet/
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
+  agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
+                           --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
+                           --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook
+  agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
                            --   (the end of the output, where an unseen exited terminal opens)
@@ -684,7 +688,9 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
 - **Capture or variant**: `source: capture` is a screen taken from the real CLI (new ones are named
   `real-<version>-<what>`); `variant` is hand-built to cover a case. `version` is the CLI version the screen came from
   or was modelled on.
-- **Who reads them**: `tests/test_agents_claude.lua` runs every capture through the adapter's `read_screen`.
+- **Who reads them**: `tests/test_agents_claude.lua` and `tests/test_agents_codex.lua` run every capture of their
+  agent through the adapter's `read_screen`. Codex's are variants built from Codex's own TUI snapshot tests
+  (`codex-rs/tui/src/**/snapshots`), each naming its snapshot in a note.
   The Claude-like fake takes its logo and folder-trust rows from
   `real-2.1.332-ready-start` and `real-2.1.332-trust-dialog-100cols`.
 - **Adding one from a tmux run** (see "Manual E2E with tmux"): with the screen on the agent's terminal, run
@@ -738,11 +744,17 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   change the fake to match, in the same PR. Knobs that make the fake slower than the real CLI
   (`FAKE_AGENT_PASTE_DELAY_MS`, `FAKE_AGENT_COMMAND_DELAY_MS`) stand for a late agent and are off by default. The fake
   does **not** replace the manual run against the real CLI (see "Manual E2E with tmux").
+- **The Codex-like fake**: with `FAKE_AGENT_MODE=codex` the fake draws a Codex CLI screen (the transcript, the `› `
+  composer with its placeholder or input, a paste summary, the footer), so a case runs the real Codex adapter:
+  `e.new_set({ codex = true })` (`tests/e2e/test_codex.lua`). Its one dialog is the folder-trust question (`FAKE_AGENT_DIALOG=trust`); no popups.
 - **E2E helpers**, `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`), on top of the shared ones:
   - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
     an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to
     `setup()`; `opts.agent_env` goes to the agent. After a failed case it dumps the artifacts, then stops the child.
-    With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake. With
+    With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake; with
+    `opts.codex`, the real `codex` adapter runs the Codex-like fake (both: Claude is `agent`, and Codex's fake has its
+    own files, `e.prompts_path(child, "codex")` and the like, which `e.prompts`, `e.events`, `e.wait_for_event`, … take
+    as their last argument; `e.open_codex(child, name?)` opens it). With
     `opts.bare`, the child is a user's Neovim with only the plugin on the rtp: no adapter, no `setup()`, no `duet.*`
     module loaded. `e.claude_on_path(child)` puts a `claude` script on the child's PATH that answers `--version`
     (`e.CLAUDE_VERSION`) and otherwise runs the Claude-like fake, for cases without `setup()` or for the health report.

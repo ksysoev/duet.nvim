@@ -1,0 +1,18 @@
+name: an empty composer shows the placeholder
+version: 0.173.0
+source: variant
+size: 100x10
+note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__empty.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 2
+screen:
+|
+|› Ask Codex to do anything
+|
+|
+|
+|
+|
+|
+|
+|  ? for shortcuts                                                                100% context left

@@ -1,0 +1,13 @@
+name: a multi-paragraph input cut off at the bottom
+version: 0.173.0
+source: variant
+size: 60x7
+note: Modelled on blockquote_paste.snap with the footer off screen: the last paragraph is input, not a footer.
+ready: true
+input: 2-5
+screen:
+|
+|› Please explain:
+|  > first line
+|
+|  Next block

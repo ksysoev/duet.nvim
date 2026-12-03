@@ -1,0 +1,11 @@
+name: an earlier prompt with newer output below it and no composer
+version: 0.173.0
+source: variant
+size: 80x6
+note: Modelled on the transcript of completed_turn_clears_visible_running_hook.snap with the bottom pane gone (e.g. while an overlay is open): the last › row is an old prompt.
+ready: false
+reason: no composer on screen: newer output below the last › row
+screen:
+|› Explain the build
+|
+|• The build runs make, then the tests.

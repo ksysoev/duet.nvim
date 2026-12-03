@@ -1,0 +1,31 @@
+name: queued follow-ups above the composer
+version: 0.173.0
+source: variant
+note: Built from Codex's snapshot codex_tui__chatwidget__tests__chatwidget_tall.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 21
+screen:
+|
+|• Working (0s • esc to interrupt)
+|
+|• Queued follow-up inputs
+|  ↳ Hello, world! 0
+|  ↳ Hello, world! 1
+|  ↳ Hello, world! 2
+|  ↳ Hello, world! 3
+|  ↳ Hello, world! 4
+|  ↳ Hello, world! 5
+|  ↳ Hello, world! 6
+|  ↳ Hello, world! 7
+|  ↳ Hello, world! 8
+|  ↳ Hello, world! 9
+|  ↳ Hello, world! 10
+|  ↳ Hello, world! 11
+|  ↳ Hello, world! 12
+|  ↳ Hello, world! 13
+|  ↳ Hello, world! 14
+|
+|› Ask Codex to do anything
+|
+|  GPT-5.6-Sol default · /tmp/project
+|  ? for shortcuts

@@ -1,0 +1,17 @@
+name: an earlier prompt in the transcript above the composer
+version: 0.173.0
+source: variant
+size: 80x12
+note: Modelled on completed_turn_clears_visible_running_hook.snap, with a prompt and Codex's reply above (the transcript draws a prompt as › and the text).
+ready: true
+input: 6
+screen:
+|› Explain the build
+|
+|• The build runs make, then the tests.
+|
+|
+|› Ask Codex to do anything
+|
+|  GPT-5.6-Sol default · /tmp/project
+|  ? for shortcuts

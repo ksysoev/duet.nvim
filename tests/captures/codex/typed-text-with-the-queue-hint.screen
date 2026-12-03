@@ -1,0 +1,17 @@
+name: typed text with the queue hint in the footer
+version: 0.173.0
+source: variant
+size: 120x9
+note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__footer_collapse_queue_full.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
+ready: true
+input: 2
+screen:
+|
+|› Test
+|
+|
+|
+|
+|
+|
+|  tab to queue message                                                                                98% context left
