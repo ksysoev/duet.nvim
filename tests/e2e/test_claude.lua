@@ -260,6 +260,84 @@ ask["holds the next send until it is answered"] = function()
   eq(errors(child), {})
 end
 
+-- #334: after a turn in auto mode, Claude Code 2.1.332 draws "Teach auto mode about your
+-- environment?" above a live input box (FAKE_AGENT_TEACH). An Enter then picks "1. Yes".
+local teach, teach_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_TEACH = "first" } })
+T["the teach auto mode dialog after a turn"] = teach
+
+teach["holds the next send until it is answered"] = function()
+  local child = teach_child
+  e.open_claude(child)
+  child.lua([[
+    _G.done = {}
+    local duet = require("duet")
+    duet.send("first", { on_done = function(err) _G.done.first = err or "ok" end })
+    duet.send("second", { on_done = function(err) _G.done.second = err or "ok" end })
+  ]])
+  eq(e.wait_for_prompts(child, 1), { "first" })
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "  ❯ 1. Yes")
+  eq(
+    h.wait(function()
+      return child.lua_get("_G.done.first") ~= vim.NIL
+    end, e.TIMEOUT),
+    true
+  )
+  -- The next send has had its chance to go in: nothing is pasted, no Enter.
+  h.settle(300)
+  eq(child.lua_get("_G.done"), { first = "ok" })
+  eq(e.record(child), sent("first"))
+  eq(e.prompts(child), { "first" })
+  focus_terminal(child)
+  e.type(child, "2")
+  eq(e.wait_for_prompts(child, 2), { "first", "second" })
+  eq(e.record(child), sent("first") .. "2" .. sent("second"))
+  eq(
+    h.wait(function()
+      return child.lua_get("_G.done.second") == "ok"
+    end, e.TIMEOUT),
+    true
+  )
+  eq(count(child, "dialog closed"), 1)
+  eq(errors(child), {})
+end
+
+local teach_timeout, teach_timeout_child = e.new_set({
+  claude = true,
+  agent_env = { FAKE_AGENT_TEACH = "first" },
+  config = { log_level = "debug", send = { ready_timeout_ms = 500 } },
+})
+T["the teach auto mode dialog never answered"] = teach_timeout
+
+teach_timeout["a send times out naming the dialog"] = function()
+  local child = teach_timeout_child
+  e.open_claude(child)
+  e.cmd(child, "Duet send first")
+  eq(e.wait_for_prompts(child, 1), { "first" })
+  e.wait_for_event(child, "dialog")
+  e.cmd(child, "Duet send second")
+  eq(
+    h.wait(function()
+      return #errors(child) > 0
+    end, e.TIMEOUT),
+    true
+  )
+  eq(errors(child)[1].msg:find("claude is not ready for input after 500 ms", 1, true) ~= nil, true)
+  eq(
+    child.lua([[return wait(function()
+      local file = io.open(vim.fs.joinpath(vim.fn.stdpath("log"), "duet.log"), "rb")
+      local text = file and file:read("*a") or ""
+      if file then
+        file:close()
+      end
+      return text:find("not ready for input after 500 ms: a dialog above the input box: choice row", 1, true) ~= nil
+    end)]]),
+    true
+  )
+  eq(e.record(child), sent("first"))
+  eq(count(child, "dialog closed"), 0)
+end
+
 -- f. ---------------------------------------------------------------------------------------
 -- The summary shows late (FAKE_AGENT_PASTE_DELAY_MS), and an Enter before it would be lost.
 local paste, paste_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_PASTE_DELAY_MS = "300" } })

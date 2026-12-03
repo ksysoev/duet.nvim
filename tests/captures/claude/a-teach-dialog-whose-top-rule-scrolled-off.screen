@@ -1,0 +1,17 @@
+name: a teach dialog whose top rule scrolled off
+version: 2.1.332
+source: variant
+note: real-2.1.332-teach-auto-mode-dialog on a short screen: the rule above the dialog has scrolled off the top.
+ready: false
+reason: a dialog above the input box: choice row at line 3
+screen:
+|  Teach auto mode about your environment?
+|  Auto mode works better when it knows your environment. Takes about a minute.
+|  ❯ 1. Yes
+|    2. Not now
+|    3. Don't show again
+|  Enter to confirm · Esc to cancel
+|────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

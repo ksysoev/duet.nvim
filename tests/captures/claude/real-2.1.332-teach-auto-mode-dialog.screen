@@ -1,0 +1,27 @@
+name: real 2.1.332 teach auto mode dialog
+version: 2.1.332
+source: capture
+cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo334
+note: Captured from Claude Code 2.1.332 in an 80-column Neovim terminal after a turn in auto mode (#319's manual run; blank rows may have been dropped).
+note: The dialog is drawn above a live input box: a send's Enter picked "1. Yes" (#334).
+ready: false
+reason: a dialog above the input box: choice row at line 11
+screen:
+| ▐▛███▛█   Claude Code v2.1.332
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-projects/repo334
+|! echo hi-319                                                                   
+|  ⎿  hi-319
+|⏺ You ran echo hi-319 and it printed hi-319. What would you like to do next?
+|✻ Brewed for 1s · done 9:49 PM
+|────────────────────────────────────────────────────────────────────────────────
+|  Teach auto mode about your environment?
+|  Auto mode works better when it knows your environment. Takes about a minute.
+|  ❯ 1. Yes
+|    2. Not now
+|    3. Don't show again
+|  Enter to confirm · Esc to cancel
+|────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle)

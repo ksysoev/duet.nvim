@@ -11,7 +11,8 @@
 --
 -- Claude Code 2.1.332 draws fullscreen: the first row blank, the logo, the transcript, then
 -- blank rows down to the input box (or a permission question), whose footer is the last
--- row. The folder-trust dialog is drawn from the top, without the logo.
+-- row. The folder-trust dialog is drawn from the top, without the logo; the teach-auto-mode
+-- dialog above the box.
 --
 -- Every character is taken as one cell wide (true for all the characters below in a
 -- Neovim terminal with the default 'ambiwidth').
@@ -204,6 +205,22 @@ M.PERMISSION = {
   },
   tail = { "", " Esc to cancel · Tab to amend" },
 }
+-- The "Teach auto mode about your environment?" dialog, which Claude Code draws after a turn
+-- in auto mode above the live input box (between the transcript and the box, which stays
+-- drawn below). Literal, copied from tests/captures/claude/real-2.1.332-teach-auto-mode-dialog
+-- (80 columns): indented by two spaces, its choices too.
+M.TEACH = {
+  head = {
+    "  Teach auto mode about your environment?",
+    "  Auto mode works better when it knows your environment. Takes about a minute.",
+  },
+  choices = { { "1. Yes" }, { "2. Not now" }, { "3. Don't show again" } },
+  tail = { "  Enter to confirm · Esc to cancel" },
+  selected = "  ❯ ",
+  other = "    ",
+  continuation = "       ",
+}
+
 ---The UTF-8 characters of `text`.
 ---@param text string
 ---@return string[]
@@ -414,7 +431,7 @@ end
 ---@field input string the box's text, a paste summary as its summary
 ---@field placeholder boolean the box shows the placeholder (nothing typed yet)
 ---@field summary boolean the input holds a paste summary
----@field dialog? { kind: "trust"|"permission", selected: integer } replaces the box
+---@field dialog? { kind: "trust"|"permission"|"teach", selected: integer } replaces the box (teach: above it)
 ---@field status_line? string shown below the box, indented by two
 ---@field menu_below? boolean draw the menu below the box, as Claude Code 2.1.330 did
 ---@field name? string the session's name (`--name`), at the right end of the box's top rule
@@ -464,8 +481,9 @@ local function box_rows(state, width, height)
   return out
 end
 
----A dialog's rows: `╌` rows across the width, `%s` filled with the working directory.
----@param spec table M.TRUST or M.PERMISSION
+---A dialog's rows: `╌` rows across the width, `%s` filled with the working directory. The
+---choices' markers are the spec's `selected`, `other` and `continuation`, else M.CHOICE_*.
+---@param spec table M.TRUST, M.PERMISSION or M.TEACH
 ---@param selected integer
 ---@param cwd string
 ---@param width integer
@@ -491,13 +509,14 @@ local function dialog_rows(spec, selected, cwd, width)
       add(fill(row, cwd))
     end
   end
+  local continuation = spec.continuation or M.CHOICE_CONTINUATION
   for i, choice in ipairs(spec.choices) do
-    local marker = i == selected and M.CHOICE_SELECTED or M.CHOICE_OTHER
+    local marker = i == selected and (spec.selected or M.CHOICE_SELECTED) or (spec.other or M.CHOICE_OTHER)
     -- The choice's text, then its continuation rows (indented by six), wrapped likewise.
     local text = wrap_words(fill(choice[1], cwd), width - M.cells(marker))
     rows[#rows + 1] = marker .. text[1]
     for k = 2, #text do
-      rows[#rows + 1] = M.CHOICE_CONTINUATION .. text[k]
+      rows[#rows + 1] = continuation .. text[k]
     end
     for k = 2, #choice do
       add(choice[k])
@@ -540,7 +559,10 @@ function M.render(state, width, height)
       top[#top + 1] = ""
     end
     local bottom = {}
-    if state.dialog then
+    if state.dialog and state.dialog.kind == "teach" then
+      bottom = dialog_rows(M.TEACH, state.dialog.selected, state.cwd, width)
+      vim.list_extend(bottom, box_rows(state, width, height))
+    elseif state.dialog then
       vim.list_extend(top, M.PERMISSION.above)
       bottom = dialog_rows(M.PERMISSION, state.dialog.selected, state.cwd, width)
     elseif state.started then
