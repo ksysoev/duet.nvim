@@ -29,6 +29,7 @@ local M = {}
 ---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---@field on_discard fun()
 ---@field on_close fun()
+---@field agent fun(): string|nil the name of the agent that asked, for the review history
 
 ---@class duet.review.WaitingOpts
 ---@field name string the tool's name, the prefix of the errors the request is rejected with
@@ -239,6 +240,10 @@ local function open(req, opts)
     end,
     on_close = function()
       finish(answers.closed)
+    end,
+    agent = function()
+      local asked = require("duet.terminal").get(req.session_id)
+      return asked and asked.agent.name or nil
     end,
   })
   if not session then

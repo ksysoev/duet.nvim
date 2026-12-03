@@ -232,6 +232,16 @@ M.register("shown", {
   end,
 })
 
+M.register("history", {
+  desc = "List past reviews and show one (:Duet history resend sends one again)",
+  impl = function(args)
+    return require("duet.history").cmd_history(args)
+  end,
+  complete = function(arglead, args)
+    return require("duet.history").complete(arglead, args)
+  end,
+})
+
 M.register("diff", {
   desc = "Review a diff: the changed files and a side-by-side diff, in a new tab",
   impl = function(args)

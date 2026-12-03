@@ -165,14 +165,17 @@ lua/duet/
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
   review/session.lua       -- review session: q submit / Q discard / O flush over a view, on_submit; :Duet review
-                           --   (smart default, sends to the agent), :Duet annotate (a document); statusline()
+                           --   (smart default, sends to the agent), :Duet annotate (a document); the resume
+                           --   prompt of those two; history records; review_prompt(); statusline()
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
                            --   result, deny, approved, plan_text
-  history.lua              -- planned (M5, #26): review history and resume
+  history.lua              -- review history: each review handed over saved as a revdiff markdown file (front
+                           --   matter: scope, agent, outcome) under stdpath("state")/duet/history/<repo>/,
+                           --   pruned by mtime (history.keep_days); list, read; :Duet history [resend]
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
   rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
@@ -427,13 +430,19 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
-description?, panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms? }` opens the annotation store first
+description?, panel?, on_submit, on_discard?, on_close?, exclusive?, guard_ms?, agent? }` opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
 `on_teardown`, the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
 `:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
 `view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
-since) and `view:root()`. It maps `q`
+since) and `view:root()`. Each hand-over with annotations is saved in the review history (`duet.history.record`,
+unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard`
+(`Q`), with the view's label as the scope and the name `agent()` gives (an option: `:Duet review` and `:Duet
+annotate` give the current agent's, `review/waiting.lua`'s hooks the asking session's). `:Duet review` and `:Duet
+annotate` open through `open_resumable`: a store with saved annotations and no open view of it asks "Resume N
+annotations" / "Start fresh" (cleared) first, cancel opens nothing; the agent's reviews and `:Duet diff` never ask
+(`ui.store_in_view(store)` tells an open view). It maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls
@@ -468,7 +477,7 @@ reviews they no longer wait for. `busy(session_id)` (the owner refuses a second 
 there and the session is free), `hold(req)` (waiting from
 now on; a cancel or the broker's timeout frees the session), `reject(req, err)` (before the review opens) and
 `open(req, { name, source, answers, open })`: `open(hooks)` makes the review session from the owner's options plus
-`hooks` (`exclusive`, `guard_ms`, `on_submit`, `on_discard`, `on_close`), and `answers` are `approved`, `closed`,
+`hooks` (`exclusive`, `guard_ms`, `on_submit`, `on_discard`, `on_close`, `agent`), and `answers` are `approved`, `closed`,
 `no_store(err)` and optional `annotated(text)` (default the text), each a tool's text or a hook's result
 (`duet.broker.HookResult`), given to `req:resolve()` as is; a request no longer pending opens nothing. It
 answers `req` once; once the agent stops waiting (cancel, timeout, or an `O` that handed annotations over) the review

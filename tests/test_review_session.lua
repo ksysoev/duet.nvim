@@ -623,7 +623,13 @@ T[":Duet review"]["a send that throws does not hold up the sends after it"] = fu
   eq(child.lua("return #vim.tbl_filter(function(n) return n.msg:find('boom', 1, true) ~= nil end, _G.notes)") > 0, true)
   -- The queue is free: the next O goes once its agent is ready.
   child.lua("_G.s = nil")
+  -- The review's store holds the annotation put back: it asks first, and resumes it.
+  child.lua([[vim.ui.select = function(items, opts, cb)
+    _G.asked = opts.format_item(items[1])
+    cb(items[1])
+  end]])
   review_with([[require("duet").send]])
+  eq(child.lua_get("_G.asked"), "Resume 1 annotation")
   child.lua("_G.s:flush(); _G.ready()")
   eq(#child.lua_get("_G.sent"), 2)
 end

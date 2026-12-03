@@ -462,6 +462,9 @@ main["the hint of a review whose send failed reopens the same scope with its ann
   wait_note("the annotations are kept: open it again with :Duet review --untracked --worktree")
   wait_closed()
   e.cmd(child, "Duet review --untracked --worktree")
+  -- The store holds the annotation kept: the default vim.ui.select asks to resume it.
+  e.wait_for_screen(child, "Resume 1 annotation")
+  e.type(child, "1<CR>")
   wait_review()
   eq(panel()[1], "uncommitted changes")
   eq(child.lua_get("require('duet.review.ui').current().store:count()"), 1)

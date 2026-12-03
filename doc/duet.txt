@@ -110,6 +110,7 @@ Defaults: >lua
         key_guard_ms = 1000,
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
+      history = { enabled = true, keep_days = 30 },
     }
 <
 Tables merge deeply with the defaults. Lists (such as a command line) replace
@@ -541,6 +542,24 @@ plan ~
         duet sets no timeout of its own. Read when a session starts:
         sessions already running keep theirs.
 
+                                                         *duet-config-history*
+history ~
+    `table`
+    The review history (|duet-review-history|).
+                                                 *duet-config-history-enabled*
+    enabled ~
+        `boolean` (default: `true`)
+        Save each review handed over (`q`, `O`, and `Q` with annotations)
+        as a file. `false`: nothing is saved; files saved before stay
+        (|:Duet-history| still lists them). Read each time a review is
+        handed over.
+                                               *duet-config-history-keep_days*
+    keep_days ~
+        `integer` (default: `30`)
+        History files last changed more than this many days ago are
+        removed, after each new one is saved and when |:Duet-history|
+        lists them. `0`: none is ever removed.
+
 ==============================================================================
 4. COMMANDS                                               *duet-commands* *:Duet*
 
@@ -656,6 +675,18 @@ plan ~
     name, such as `Report (2)`. duet keeps the last 20 documents, until
     Neovim exits; the buffer of one that drops off the list is wiped, at
     once when no window shows it, else once it is hidden.
+
+:Duet history                                                  *:Duet-history*
+:Duet history resend
+    Pick a past review of the current project (the git root of the current
+    directory, else the directory) with |vim.ui.select()|, the most recent
+    first, and show its file read-only, as |duet.show()| does
+    (|duet-review-history|). With `resend`, send the picked review's
+    annotations to the agent again instead, as |:Duet-review| sends them:
+    |duet-config-review-header|, a blank line, then the annotations. A
+    picker plugin that replaces |vim.ui.select()| (snacks.nvim, telescope's
+    ui-select) is used. Without saved reviews, a message says so. <Tab>
+    completes `resend`.
 
                                                                   *:Duet-diff*
 :Duet diff [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
@@ -2582,6 +2613,45 @@ On the file's own buffer, these are <LocalLeader>q, <LocalLeader>Q and
 <LocalLeader>O (`q` there is Neovim's). Once sent or discarded, the
 annotations are removed from the store, and every review that shows them
 is drawn again.
+
+When |:Duet-review| or |:Duet-annotate| opens a review whose store holds
+annotations left from before (e.g. a review closed with its tab, or a send
+that failed), you choose first with |vim.ui.select()|: "Resume N
+annotations" opens the review with them, "Start fresh" removes them and
+opens it empty, and cancelling opens nothing. There is no question when no
+annotations are saved, when a review of the same store is already open, for
+|:Duet-diff|, or for a review the agent asks for (|duet-tools-request_review|,
+|duet-tools-review_document|, |duet-plan|): those show the saved
+annotations as they are.
+
+History ~
+                                                         *duet-review-history*
+Each review handed over with annotations is saved as a markdown file under
+`stdpath("state")/duet/history/<project>-<hash>/` (mode 0600), named after
+its time and scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`. The
+file starts with a front matter, then a blank line and the annotations in
+revdiff's format, exactly as they were handed over: >
+    ---
+    scope: main...HEAD (2 commits)
+    agent: claude
+    outcome: submit
+    date: 2026-12-03 10:15:00
+    ---
+
+    ## lua/a.lua:12 (+)
+    rename this
+<
+`scope` is the review's label, `agent` the agent the annotations went to
+(`none` when none is known), and `outcome` one of:
+  `submit`   `q`, the annotations taken
+  `flush`    `O`, the annotations taken
+  `failed`   `q` or `O` whose send (or answer) failed: the annotations stay
+           in the review, so a later `q` saves another entry
+  `discard`  `Q` with annotations
+A review without annotations saves nothing. |:Duet-history| shows a saved
+review, and `:Duet history resend` sends one to the agent again. Files
+older than |duet-config-history-keep_days| days are removed;
+|duet-config-history-enabled| `false` saves none.
 
 Documents ~
                                                         *duet-review-document*

@@ -30,6 +30,7 @@ return {
     ask = { case = "tests/e2e/test_context.lua: shows a picker with the templates and sends the chosen one" },
     prompt = { case = "tests/e2e/test_context.lua: sends the text typed into the input" },
     shown = { case = "tests/e2e/test_show.lua: :Duet shown picks one of the recent documents, most recent first" },
+    history = { case = "tests/e2e/test_history.lua: :Duet history picks a past review and shows its file" },
     diff = {
       case = "tests/e2e/test_review.lua: :Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the first file",
     },
@@ -141,6 +142,11 @@ return {
     },
     ["plan.timeout"] = {
       case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",
+    },
+    history = { reason = "a table of the history.* options, each listed here" },
+    ["history.enabled"] = { case = "tests/e2e/test_history.lua: q sends the annotations and saves nothing" },
+    ["history.keep_days"] = {
+      case = "tests/e2e/test_history.lua: a saved review prunes files older than history.keep_days and keeps newer ones",
     },
   },
 

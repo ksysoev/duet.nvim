@@ -1472,6 +1472,19 @@ function M.redraw_store(store)
   end
 end
 
+---Whether an open view's annotations are `store`, e.g. so an owner does not clear a store a
+---view shows.
+---@param store duet.Store
+---@return boolean
+function M.store_in_view(store)
+  for _, view in pairs(views) do
+    if not view.closed and view.store == store then
+      return true
+    end
+  end
+  return false
+end
+
 ---Whether `win` is a diff window of a review. duet.open never opens a file in one (see
 ---duet.open.facts); it is still a code window when it shows the file's own buffer, so the
 ---editor's context (`{this}`, `{selection}`, get_context) reads it.
