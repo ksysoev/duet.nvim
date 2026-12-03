@@ -666,7 +666,7 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   {v0.11.7, stable, nightly} and macOS × stable. The full matrix, ubuntu and macOS × {v0.11.7, stable, nightly}, runs
   on every push to main, daily (a schedule on main), on a manual run (`workflow_dispatch`) and on a PR with the
   `ci:full` label (when it is added, and on each push while it is there; label a PR that touches macOS- or
-  version-specific code). Nightly cells run but are not required checks: the required ones are Lint & format, and
+  version-specific code; a re-run of an earlier run keeps that run's matrix). Nightly cells run but are not required checks: the required ones are Lint & format, and
   Test and E2E on ubuntu v0.11.7, ubuntu stable and macOS stable. A newer push cancels a PR's run; a run on main is
   never cancelled.
 - **codediff.nvim** (the optional renderer's dependency): `mise run deps:codediff` clones v4.0.8 into
