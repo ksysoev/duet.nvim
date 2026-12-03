@@ -78,7 +78,8 @@ lua/duet/
                            --   loads it too)
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
-                           --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON);
+                           --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
+                           --   allow with tool_input as updatedInput);
                            --   no settings.json of its own when its cmd or args pass --settings;
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
@@ -240,7 +241,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field submit_text? fun(self, text: string): string                 -- text to paste before Enter submits it
 ---@field health? fun(self)                                            -- extra vim.health reports
 ---@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
----@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string): duet.broker.HookResult  -- pure; ditto
+---@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult  -- pure; ditto
 
 ---@class duet.HookPlan                -- returned by read_plan: the plan in the hook `plan_review`'s payload
 ---@field text? string
@@ -270,9 +271,11 @@ These blocks restate the annotations in `lua/duet/agents/init.lua`, field by fie
 `register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
 that names `read_screen`, and one with `capabilities.plan_hook` but without `read_plan` and `plan_decision`. The core
 calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
-gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?)` (an adapter that
-throws or gives no hook result: `{ exit_code = 0 }`, logged), so the hook's payload and answer stay in the adapter's
-format and `plan.lua` knows neither.
+gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?,
+payload?)` (`payload`: the hook's, which the Claude adapter's allow echoes as `updatedInput`, since Claude Code shows
+its own dialog for ExitPlanMode after an allow without it; an adapter that throws or gives no hook result:
+`{ exit_code = 0 }`, logged), so the hook's payload and answer stay in the adapter's format and `plan.lua` knows
+neither.
 
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides

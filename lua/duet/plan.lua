@@ -19,13 +19,14 @@ M.HEADER = "Plan review: annotate, q to send feedback / approve"
 M.APPROVED = "The user approved the plan in duet."
 
 ---The hook's result for the agent: no decision for nil, else `decision` with `reason`, in the
----agent's format (its adapter's `plan_decision`).
+---agent's format (its adapter's `plan_decision`, which may echo the hook's `payload`).
 ---@param agent duet.Agent
 ---@param decision? "allow"|"deny"
 ---@param reason? string
+---@param payload? any the hook's input
 ---@return duet.broker.HookResult
-function M.result(agent, decision, reason)
-  return require("duet.agents").plan_decision(agent, decision, reason)
+function M.result(agent, decision, reason, payload)
+  return require("duet.agents").plan_decision(agent, decision, reason, payload)
 end
 
 ---The answer of a `q` with annotations: deny, with the `review.header` option, a blank line and the
@@ -40,12 +41,14 @@ function M.deny(agent, text)
 end
 
 ---The answer of a `q` without annotations, from the `plan.approve` option read now: an allow
----for "allow", else no decision.
+---for "allow" (the adapter gets the hook's payload: an agent may take an allow only with its
+---input echoed), else no decision.
 ---@param agent duet.Agent
+---@param payload? any the hook's input
 ---@return duet.broker.HookResult
-function M.approved(agent)
+function M.approved(agent, payload)
   if require("duet.config").get().plan.approve == "allow" then
-    return M.result(agent, "allow", M.APPROVED)
+    return M.result(agent, "allow", M.APPROVED, payload)
   end
   return M.result(agent, nil)
 end
@@ -105,7 +108,7 @@ function M.call(payload, req)
   ---@type duet.review.Document
   local doc = { title = M.TITLE, lines = lines, filetype = "markdown", root = root }
   -- Read now: the review's `q` answers as the option said when the plan opened.
-  local approved = M.approved(agent)
+  local approved = M.approved(agent, payload)
   waiting.hold(req)
   -- On a later turn, as a review of changes opens once they are read: the handler returns first.
   vim.schedule(function()
