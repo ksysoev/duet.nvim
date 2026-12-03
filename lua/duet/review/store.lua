@@ -122,6 +122,9 @@ local function check(a)
   if type(a.text) ~= "string" then
     return "store: annotation text must be a string"
   end
+  if a.file_level ~= nil and type(a.file_level) ~= "boolean" then
+    return ("store: bad file_level %s (must be a boolean)"):format(vim.inspect(a.file_level))
+  end
   if a.file_level then
     if a.side ~= nil or a.start_line ~= nil or a.end_line ~= nil then
       return "store: a file-level annotation has no side or lines"
