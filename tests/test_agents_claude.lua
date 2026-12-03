@@ -425,6 +425,12 @@ for _, case in ipairs(payload_cases) do
   end
 end
 
+T["plan_decision()"]["an empty object in tool_input stays an object"] = function()
+  local payload = vim.json.decode('{"tool_input":{"plan":"p","extra":{}}}')
+  local got = claude():plan_decision("allow", "ok", payload)
+  eq(got.stdout:find('"extra":{}', 1, true) ~= nil, true)
+end
+
 T["plan_decision()"]["no decision ignores the payload"] = function()
   eq(claude():plan_decision(nil, nil, { tool_input = INPUT }), { exit_code = 0 })
 end
