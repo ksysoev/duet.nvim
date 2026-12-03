@@ -201,11 +201,13 @@ function M.watch(pid, cb, opts)
   ---@param now string|nil
   local function classify(own, now)
     if not own or own == "" then
-      return give_up()
+      give_up()
+      return
     end
     local state = M.classify(own, now)
     if state ~= "forked" then
-      return finish(state --[[@as "exec"|"gone"]])
+      finish(state --[[@as "exec"|"gone"]])
+      return
     end
     seen = true
     if vim.uv.hrtime() > deadline then

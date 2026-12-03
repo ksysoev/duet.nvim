@@ -19,6 +19,7 @@ local child
 
 ---Make a set whose cases start in an empty project with notes.md, `config` given to setup().
 ---@param config? table
+---@return table set
 local function new_set(config)
   local set, own
   set, own = e.new_set({

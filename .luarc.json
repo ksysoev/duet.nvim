@@ -4,5 +4,12 @@
   "runtime.path": ["lua/?.lua", "lua/?/init.lua"],
   "workspace.library": ["$VIMRUNTIME", "${3rd}/luv/library", ".tests/mini.nvim"],
   "workspace.checkThirdParty": false,
-  "diagnostics.globals": ["vim"]
+  "diagnostics.globals": ["vim"],
+  "diagnostics.groupFileStatus": {
+    "await": "Any",
+    "conventions": "Any",
+    "luadoc": "Any",
+    "strict": "Any",
+    "unused": "Any"
+  }
 }

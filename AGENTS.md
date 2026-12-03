@@ -618,10 +618,14 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
 - **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) at
-  Warning level, with `.luarc.json`, and fails on any warning; `mise run lint` runs it, so `check` and CI's lint job
-  do too. The Neovim runtime it checks against comes from `nvim` on `PATH`, or `$DUET_NVIM_BIN`, and the warnings
-  depend on its annotations (CI pins Neovim v0.12.6 for it). Libraries (the Neovim runtime, mini.test) come in
-  through `.luarc.json`. Fix a warning (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
+  Hint level, with `.luarc.json`, and fails on any finding; `mise run lint` runs it, so `check` and CI's lint job
+  do too. `.luarc.json` turns on the opt-in groups `luadoc`, `strict`, `unused`, `await` and `conventions`
+  (`strong`, i.e. `no-unknown`, stays off): a function with any `@param` or `@return` annotates every parameter and
+  return value (`incomplete-signature-doc`; an unused parameter is `_`, left out of the annotations), no unused
+  locals, and a function that yields through `coroutine.yield` (`review/source.lua`'s `await`), and each one that
+  calls it, is `---@async`. The Neovim runtime it checks against comes from `nvim` on `PATH`, or `$DUET_NVIM_BIN`,
+  and the findings depend on its annotations (CI pins Neovim v0.12.6 for it). Libraries (the Neovim runtime, mini.test) come in
+  through `.luarc.json`. Fix a finding (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
   rather than suppress it; a genuine false positive is suppressed at the line only, with its reason:
   `---@diagnostic disable-next-line: <code> -- <reason>`. Never file-wide, never in `.luarc.json`.
 

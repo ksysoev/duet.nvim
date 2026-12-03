@@ -157,10 +157,12 @@ end
 function Annotator:with_cursor(fn)
   local all = self:under_cursor()
   if #all == 0 then
-    return util.notify("review: no annotation here", vim.log.levels.WARN)
+    util.notify("review: no annotation here", vim.log.levels.WARN)
+    return
   end
   if #all == 1 then
-    return fn(all[1])
+    fn(all[1])
+    return
   end
   vim.ui.select(all, {
     prompt = "Which annotation?",
@@ -377,7 +379,8 @@ end
 function Annotator:save_edit(a, text)
   local now = self.store:get(a.id)
   if not now then
-    return self:save(a, text)
+    self:save(a, text)
+    return
   end
   local fields = { text = text }
   if not now.file_level and not now.end_line and now.side ~= " " and self.target.hunk_end then
@@ -429,10 +432,12 @@ function Annotator:add_range(first, last)
   local file = self.target.file()
   local a, b = self.target.location(first), self.target.location(last)
   if not file or not a or not b then
-    return util.notify("review: no line here", vim.log.levels.WARN)
+    util.notify("review: no line here", vim.log.levels.WARN)
+    return
   end
   if (a.side == "-") ~= (b.side == "-") then
-    return util.notify("review: a range must not mix removed and other lines", vim.log.levels.ERROR)
+    util.notify("review: a range must not mix removed and other lines", vim.log.levels.ERROR)
+    return
   end
   local side = (a.side == "+" or b.side == "+") and "+" or a.side
   local start, stop = math.min(a.line, b.line), math.max(a.line, b.line)
@@ -482,7 +487,8 @@ function Annotator:delete_one(a)
   end
   local n = #vim.split(a.text, "\n", { plain = true })
   if n == 1 then
-    return delete()
+    delete()
+    return
   end
   vim.ui.select({ "Delete", "Keep" }, { prompt = ("Delete the annotation (%d lines)?"):format(n) }, function(choice)
     if choice == "Delete" then
@@ -521,7 +527,8 @@ function Annotator:next(step)
     end
   end
   if #all == 0 then
-    return util.notify("review: no annotations")
+    util.notify("review: no annotations")
+    return
   end
   local function before(a, b)
     if a.file ~= b.file then

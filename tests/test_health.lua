@@ -119,6 +119,7 @@ T["agents"] = MiniTest.new_set()
 
 ---Write an executable script and return its path.
 ---@param lines string[] script body, after the shebang
+---@return string path
 local function script(lines)
   local path = h.tmp_dir() .. "/fake-claude"
   vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), path)

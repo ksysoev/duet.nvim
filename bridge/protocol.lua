@@ -199,6 +199,8 @@ local function normalize_schema(schema)
 end
 
 ---Calls a provider function; a throw becomes `nil, message`.
+---@param fn function
+---@param ... any its arguments
 ---@return any, any
 local function protect(fn, ...)
   local ok, value, err = pcall(fn, ...)

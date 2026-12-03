@@ -196,7 +196,7 @@ local function open_in_window(abs, jump, from)
     -- may have closed a start screen, or the window to split).
     local candidate =
       plan.fallback(tx.rolled_back and snapshot((not restore or shown_elsewhere) and from or nil) or snap)
-    local win, undo
+    local win, _, undo
     win, _, err, undo = attempt(candidate, abs, jump)
     if win then
       return win, nil, tx.rolled_back
