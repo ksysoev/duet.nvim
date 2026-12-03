@@ -480,8 +480,13 @@ local function key_of(source)
   return key
 end
 
+-- The stores whose merges (another editor's save taken in) draw their views again.
+---@type table<duet.Store, true>
+local merge_drawn = setmetatable({}, { __mode = "k" })
+
 ---Open the store of the annotations of a review of `source` (one Store per key: a review of the
----same scope gets the same one), for ViewOpts.store. When it cannot be read, nil and why.
+---same scope gets the same one), for ViewOpts.store. When it cannot be read, nil and why. The
+---views of the store are drawn again whenever it takes in another editor's save.
 ---@param source duet.review.SourceLike
 ---@return duet.Store|nil store
 ---@return string|nil err
@@ -496,6 +501,12 @@ function M.open_store(source)
   if not store then
     require("duet.log").debug("review: no annotation counts: %s", err)
     return nil, err
+  end
+  if not merge_drawn[store] then
+    merge_drawn[store] = true
+    store:on_merge(function()
+      M.redraw_store(store)
+    end)
   end
   return store
 end

@@ -148,7 +148,11 @@ lua/duet/
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review;
                            --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
                            --   that annotation left out, with a warning); indexed by id and place: get/at give
-                           --   copies, find/each the stored records (read-only, for loops); restore(list)
+                           --   copies, find/each the stored records (read-only, for loops); restore(list);
+                           --   a file changed on disk by another editor (stat: mtime, size, inode) merged in
+                           --   before a save, a clear and a reopen (refresh, on_merge)
+  review/store/merge.lua   -- three-way merge of two editors' annotations against the last synced version;
+                           --   this editor's wins a conflict; place_key (pure)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure);
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
   review/args.lua          -- :Duet diff/review arguments → a source spec; smart_default(repo state) (pure)

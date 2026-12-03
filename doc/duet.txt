@@ -2645,6 +2645,15 @@ U+FFFD (�), and an annotation on a file whose name is not valid UTF-8 is
 refused with an error. One saved by an older duet is left out when the
 review loads, with a warning that names its file.
 
+Two Neovims with the same review open share its file: before each save,
+before the annotations are removed (sent or discarded) and when the review
+is opened again, duet checks whether the other one saved since, and merges
+its annotations with yours rather than overwrite them. An annotation added,
+edited or deleted in one editor only is taken; when both changed the same
+one (or annotated the same place), yours is kept, with a warning. A file
+changed on disk that cannot be read is not overwritten: the save fails with
+an error that names it.
+
 Sending a review ~
                                                          *duet-review-session*
 In a review opened with |:Duet-review|, or by the agent
