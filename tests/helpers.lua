@@ -7,6 +7,17 @@
 
 local H = {}
 
+---Help tag of a `config.schema` key in doc/duet.txt: `*` segments dropped (they are
+---documented at the map they belong to), the rest joined with `-`.
+---@param key string e.g. "agents.*.cmd"
+---@return string e.g. "duet-config-agents-cmd"
+function H.config_tag(key)
+  local parts = vim.tbl_filter(function(part)
+    return part ~= "*"
+  end, vim.split(key, ".", { plain = true }))
+  return "duet-config-" .. table.concat(parts, "-")
+end
+
 ---Default wait timeout in milliseconds, before scaling.
 H.TIMEOUT = 3000
 
