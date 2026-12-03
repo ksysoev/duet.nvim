@@ -616,8 +616,16 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
   at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
-- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene and lua-language-server and defines
-  the tasks. Run `mise trust && mise install` once.
+- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene, lua-language-server, actionlint and
+  zizmor and defines the tasks. Run `mise trust && mise install` once.
+- **Workflow lint**: `mise run lint` (so `check` and CI's lint job) runs `mise run lint:workflows` on `.github/`:
+  [actionlint](https://github.com/rhysd/actionlint) checks the workflows' syntax, `${{ }}` expressions, contexts and
+  `needs` (its shellcheck and pyflakes passes off, so the result does not depend on what is on `PATH`), and
+  [zizmor](https://docs.zizmor.sh) their security (template injection, unpinned actions, permissions, persisted
+  credentials) with its offline audits, failing on any finding. Actions are pinned by commit SHA with the version
+  in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot (`.github/dependabot.yml`) proposes updates
+  weekly, a week after a release. A zizmor finding that stays gets an ignore with its reason, inline
+  (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`; none does today.
 - **Coverage**: `mise run coverage` runs both suites with line coverage and writes `.tests/coverage/lcov.info`
   (LCOV, paths from the repo root) and `.tests/coverage/summary.txt` (per file and total, also printed). Its
   `deps:coverage` task installs luacov 0.17.0 and luacov-reporter-lcov 0.2 as pinned rocks into `.tests/rocks/`,
@@ -675,8 +683,8 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   - **Acceptance tests**, `tests/e2e/**/test_*.lua`, run by `mise run test:e2e`: a feature walked the way a user does
     it, from `:Duet` through the agent's terminal and back (see "Acceptance tests" below).
 
-  `mise run check` runs lint (with the type check) and both suites. The tasks use `nvim` on `PATH`, or
-  `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
+  `mise run check` runs lint (with the type check and the workflow lint) and both suites. The tasks use `nvim` on
+  `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
   the "Test" and "E2E" jobs, alongside "Lint & format" (not after it), in one of two matrices. A PR runs ubuntu ×
   {v0.11.7, stable, nightly} and macOS × stable. The full matrix, ubuntu and macOS × {v0.11.7, stable, nightly}, runs
   on every push to main, daily (a schedule on main), on a manual run (`workflow_dispatch`) and on a PR with the

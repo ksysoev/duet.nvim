@@ -1,0 +1,14 @@
+# Keeps the actions in .github/workflows up to date. They are pinned by commit SHA with the
+# version in a comment (zizmor's unpinned-uses audit); Dependabot updates both together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # A release has a week to be pulled or found compromised before a PR proposes it.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
