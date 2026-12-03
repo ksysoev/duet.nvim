@@ -434,10 +434,13 @@ local function differs_from(items, theirs)
   return not merge.same_content(items, theirs.annotations)
 end
 
----Show (and log) a warning, unless Neovim exits: a message would only hold it up then.
+---Show a warning, unless Neovim exits (a message would only hold it up then), and log it with
+---the store's file. The message leaves the file out: its long path would make it wrap and wait
+---for Enter.
+---@param file string
 ---@param msg string
-local function warn(msg)
-  log.warn("%s", msg)
+local function warn(file, msg)
+  log.warn("%s (%s)", msg, file)
   if not exiting then
     require("duet.util").notify(msg, vim.log.levels.WARN)
   end
@@ -498,24 +501,24 @@ function Store:sync(clearing)
   )
   if result.conflicts > 0 then
     warn(
-      ("review: %d annotation(s) changed both in this editor and in another one: this editor's version kept (%s)"):format(
-        result.conflicts,
-        self.file
+      self.file,
+      ("review: %d annotation(s) changed both in this editor and in another one: this editor's version kept"):format(
+        result.conflicts
       )
     )
   end
   if result.dropped > 0 and clearing then
     warn(
-      ("review: %d removed annotation(s) had been changed in another editor: those changes are removed too (%s)"):format(
-        result.dropped,
-        self.file
+      self.file,
+      ("review: %d removed annotation(s) had been changed in another editor: those changes are removed too"):format(
+        result.dropped
       )
     )
   elseif result.dropped > 0 then
     warn(
-      ("review: %d annotation(s) deleted in this editor had been changed in another one: still deleted (%s)"):format(
-        result.dropped,
-        self.file
+      self.file,
+      ("review: %d annotation(s) deleted in this editor had been changed in another one: still deleted"):format(
+        result.dropped
       )
     )
   end
