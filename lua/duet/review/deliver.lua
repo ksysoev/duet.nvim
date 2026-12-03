@@ -93,8 +93,10 @@ function M.target_agent()
   return (require("duet.agents").get(require("duet.config").get().agent))
 end
 
----Send the annotations to the agent as a prompt: the `review.header` option, a blank line
----and their revdiff format. Without annotations nothing is sent. For `O` (not final), the
+---Send the annotations to the agent as a prompt: review_prompt() for the session it goes to
+---(the `review.header` option, a blank line, the questions_block() and a blank line when the
+---agent has MCP and one is a question, then their revdiff format), built when that session is
+---known. Without annotations nothing is sent. For `O` (not final), the
 ---agent starts hidden when it does not run, so the review's tab is not split. When the send
 ---fails later, the annotations are put back into the review's store, unless the text was pasted
 ---into the agent's input box but not submitted (it is asking something): then they are there,
@@ -216,8 +218,9 @@ local function send_annotations(text, annotations, info, agent_of)
 end
 
 ---Send the annotations to the agent as a prompt (`q` and `O` of |:Duet-review|): the
----`review.header` option, a blank line and their revdiff format, to the agent of the current
----tab's project, started when it does not run. Without annotations nothing is sent. For `O`
+---`review.header` option, a blank line, the instructions to answer their questions (when one is
+---a question and the agent has MCP) and a blank line, then their revdiff format, to the agent of
+---the current tab's project, started when it does not run. Without annotations nothing is sent. For `O`
 ---(not final), the agent starts hidden, so the review's tab is not split. When the send fails
 ---later, the annotations are put back into the review's store, unless the text was left pasted
 ---in the agent's input box (it is asking something): Enter there sends them.

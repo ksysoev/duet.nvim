@@ -209,7 +209,8 @@ end
 
 ---Whether an annotation's text asks a question rather than requests a change: it contains
 ---one of `rules.contains`, or its trimmed text starts with one of `rules.starts_with`
----followed by a character that is not a letter, digit or `_` (or the end). Both compare
+---followed by a character that is not a letter, digit or `_` (any non-ASCII character counts as a
+---letter), or by the end. Both compare
 ---lowered text; empty entries are ignored.
 ---@param text string
 ---@param rules duet.QuestionRules
@@ -226,7 +227,8 @@ function M.is_question(text, rules)
     word = word:lower()
     if word ~= "" and trimmed:sub(1, #word) == word then
       local next_char = trimmed:sub(#word + 1, #word + 1)
-      if next_char == "" or not next_char:match("[%w_]") then
+      -- A byte of a multibyte character (>= 0x80) is part of the word: "explainé" is not "explain".
+      if next_char == "" or not next_char:match("[%w_\128-\255]") then
         return true
       end
     end

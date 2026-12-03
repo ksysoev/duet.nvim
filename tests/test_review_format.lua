@@ -373,6 +373,8 @@ local question_cases = {
   { name = "a longer word is not the word", text = "explaining comment needed", want = false },
   { name = "the word later in the text", text = "please explain this", want = false },
   { name = "followed by an underscore", text = "explain_it here", want = false },
+  { name = "followed by a non-ASCII letter", text = "explainé this", want = false },
+  { name = "followed by a non-ASCII punctuation", text = "explain… this", want = false },
   { name = "a phrase followed by more of a word", text = "what isn't here", want = false },
   { name = "a phrase split differently", text = "whatis this", want = false },
   { name = "empty text", text = "", want = false },

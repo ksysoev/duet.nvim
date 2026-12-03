@@ -823,7 +823,7 @@ function Annotator:render()
           and details
           and not details.invalid
           and details.sign_text ~= nil
-          and (vim.trim(details.sign_text) ~= sign or details.sign_hl_group ~= hl)
+          and (vim.trim(details.sign_text) ~= vim.trim(sign) or details.sign_hl_group ~= hl)
         then
           vim.api.nvim_buf_set_extmark(buf, self.ns, anchor[1], anchor[2], {
             id = kept.anchor,

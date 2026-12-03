@@ -705,6 +705,22 @@ T["real buffer"]["a kept anchor's sign follows its text and the sign options"] =
   -- The option changes, the highlight stays: the new sign.
   child.lua("require('duet').setup({ review = { questions = { sign = 'Q!' } } }); _G.v.annotator:render()")
   eq(sign(), "Q!")
+  -- The same sign for both: a text that is no longer a question switches the highlight only.
+  local function sign_hl()
+    return child.lua([[
+      local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, _G.v.annotator.ns, 0, -1, { details = true })) do
+        if m[4].sign_text then
+          return { vim.trim(m[4].sign_text), m[4].sign_hl_group }
+        end
+      end
+    ]])
+  end
+  child.lua("require('duet').setup({ review = { annotation_sign = 'Q!', questions = { sign = 'Q!' } } })")
+  child.lua("_G.v.annotator:render()")
+  eq(sign_hl(), { "Q!", "DuetAnnotationQuestion" })
+  child.lua("_G.v.store:update(_G.id, { text = 'note' }); _G.v.annotator:render()")
+  eq(sign_hl(), { "Q!", "DuetAnnotation" })
   eq(notes(), {})
 end
 

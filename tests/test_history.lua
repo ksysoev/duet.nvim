@@ -355,6 +355,33 @@ for _, case in ipairs(resend_cases) do
   end
 end
 
+-- The instructions to answer questions need `show`, an MCP tool: only an agent with MCP gets them.
+local resend_question_cases = {
+  { name = "an agent with MCP gets the instructions", mcp = true, block = true },
+  { name = "an agent without MCP does not", mcp = false, block = false },
+}
+
+for _, case in ipairs(resend_question_cases) do
+  T["resend()"]["a review with a question: " .. case.name] = function()
+    local got = lua(
+      [[
+      local mcp = ...
+      h.fake_agent({ name = "plain", cmd = { "true" }, capabilities = { mcp = mcp, plan_hook = false, system_prompt = false } })
+      require("duet").setup({ agent = "plain" })
+      require("duet").send = function(text)
+        _G.sent = text
+        return true
+      end
+      H.resend({ path = "/x.md", scope = "s", agent = "plain", outcome = "submit", date = "", text = "## a:1 (+)\nwhy??\n" })
+      local cfg = require("duet.config").get().review
+      return { _G.sent:find(cfg.questions.instructions, 1, true) ~= nil, vim.endswith(_G.sent, "## a:1 (+)\nwhy??\n") }
+    ]],
+      case.mcp
+    )
+    eq(got, { case.block, true })
+  end
+end
+
 T["cmd_history()"]["an unknown argument is an error"] = function()
   eq(lua("return { H.cmd_history({ 'bogus' }) }"), { vim.NIL, "history: unknown argument 'bogus'" })
   eq(lua("return { H.cmd_history({ 'resend', 'x' }) }"), { vim.NIL, "history: unknown argument 'x'" })
