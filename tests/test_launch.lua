@@ -6,7 +6,7 @@ local function launch()
   return require("duet.launch")
 end
 
-local NONE = { mcp = false, plan_hook = false, system_prompt = false }
+local NONE = { mcp = false, plan_hook = false, system_prompt = false, skills = false }
 
 local function agent(capabilities, launch_fn)
   return {
@@ -47,6 +47,7 @@ local ALL = {
   mcp = MCP,
   hooks = { plan_review = HOOK },
   system_prompt = "be nice",
+  skills = { { name = "tour", description = "When asked for a tour", content = "Give the tour." } },
   tool_timeout_ms = 1000,
 }
 -- The base fields every spec has; the run dir is always under run_root(), so remove() can delete it.
@@ -72,7 +73,23 @@ local spec_cases = {
     want = { system_prompt = "be nice" },
   },
   {
+    name = "skills keeps skills",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, skills = true },
+    want = { skills = ALL.skills },
+  },
+  {
     name = "all capabilities keep every part",
+    caps = { mcp = true, plan_hook = true, system_prompt = true, skills = true },
+    want = {
+      mcp = MCP,
+      tool_timeout_ms = 1000,
+      hooks = { plan_review = HOOK },
+      system_prompt = "be nice",
+      skills = ALL.skills,
+    },
+  },
+  {
+    name = "an adapter without capabilities.skills gets no skills",
     caps = { mcp = true, plan_hook = true, system_prompt = true },
     want = { mcp = MCP, tool_timeout_ms = 1000, hooks = { plan_review = HOOK }, system_prompt = "be nice" },
   },
@@ -85,7 +102,7 @@ for _, case in ipairs(spec_cases) do
 end
 
 T["spec()"]["keeps no optional part the caller did not pass"] = function()
-  local all = { mcp = true, plan_hook = true, system_prompt = true }
+  local all = { mcp = true, plan_hook = true, system_prompt = true, skills = true }
   eq(launch().spec(agent(all), { cwd = "/w", session_id = "s1" }), base())
 end
 
@@ -409,7 +426,7 @@ end
 
 T["options()"] = MiniTest.new_set({ hooks = level_hooks })
 
-local EVERY = { mcp = true, plan_hook = true, system_prompt = true }
+local EVERY = { mcp = true, plan_hook = true, system_prompt = true, skills = true }
 
 ---options() for an agent with every capability, session "s1" in "/w", after setup(`config`)
 ---and, with `env`, $DUET_LOG_LEVEL set.
@@ -517,21 +534,36 @@ T["options()"]["fails when the RPC server cannot start"] = function()
   eq({ opts, err }, { nil, "launch: cannot start the RPC server: E5555: no socket" })
 end
 
-T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the prompt and the tool timeout"] = function()
+T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the skills, the prompt and the tool timeout"] = function()
   local opts = options({ tool_timeout_ms = 7000, plan = { timeout = 120 } })
   local claude = assert(require("duet.agents").get("claude"))
   local spec = launch().spec(claude, opts)
   local plan = claude:launch(spec)
   local config = spec.run_dir .. "/mcp.json"
   local settings = spec.run_dir .. "/settings.json"
-  eq(
-    plan.argv,
-    { "claude", "--mcp-config", config, "--settings", settings, "--append-system-prompt", opts.system_prompt }
-  )
+  local plugin = spec.run_dir .. "/plugin"
+  eq(plan.argv, {
+    "claude",
+    "--mcp-config",
+    config,
+    "--settings",
+    settings,
+    "--plugin-dir",
+    plugin,
+    "--append-system-prompt",
+    opts.system_prompt,
+  })
   eq(plan.env.MCP_TOOL_TIMEOUT, "7000")
   eq(plan.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "7000")
   eq(plan.env.CLAUDECODE, vim.NIL)
-  eq(#plan.files, 2)
+  eq(#plan.files, 4)
+  -- The built-in skill, walkthrough, in the plugin duet: its body is the walkthrough protocol.
+  eq(plan.files[3].path, plugin .. "/.claude-plugin/plugin.json")
+  eq(vim.json.decode(plan.files[3].content).name, "duet")
+  eq(plan.files[4].path, plugin .. "/skills/walkthrough/SKILL.md")
+  local skill = plan.files[4].content
+  eq(vim.startswith(skill, '---\nname: "walkthrough"\ndescription: "Present the changes'), true)
+  eq(skill:find(require("duet.review.walkthrough.prompt").text(), 1, true) ~= nil, true)
   eq(plan.files[2].path, settings)
   local hook = vim.json.decode(plan.files[2].content).hooks.PreToolUse[1]
   eq(hook.matcher, "ExitPlanMode")
@@ -735,6 +767,119 @@ T["options()"]["builds no system prompt for an agent without the capability"] = 
   eq({ opts.system_prompt, calls }, { nil, 0 })
   opts = assert(L.options(agent(EVERY), "s1", "/w"), "no options")
   eq({ opts.system_prompt:find("counted part", 1, true) ~= nil, calls }, { true, 1 })
+end
+
+-- skills ---------------------------------------------------------------------
+
+---The names of the skills options() gives, after setup(`config`).
+---@param config? table
+---@return string[]|nil
+local function skill_names(config)
+  local skills = options(config).skills
+  return skills and vim.tbl_map(function(skill)
+    return skill.name
+  end, skills)
+end
+
+T["options()"]["the built-in skill walkthrough: its description and the walkthrough protocol"] = function()
+  local skills = assert(options().skills, "no skills")
+  eq(skills[1].name, "walkthrough")
+  eq(skills[1].description:find("walk them through", 1, true) ~= nil, true)
+  eq(skills[1].content, require("duet.review.walkthrough.prompt").skill())
+  eq(vim.startswith(skills[1].content, require("duet.review.walkthrough.prompt").text()), true)
+end
+
+T["options()"]["skills = false gives none"] = function()
+  eq(skill_names({ skills = false }), nil)
+end
+
+T["options()"]["adds registered skills, in order, a replaced one in its place"] = function()
+  local L = launch()
+  L.register_skill("one", { description = "first", content = "first skill" })
+  L.register_skill("two", {
+    description = "second",
+    content = function()
+      return "second skill"
+    end,
+  })
+  L.register_skill("none", {
+    description = "none",
+    content = function()
+      return nil
+    end,
+  })
+  L.register_skill("boom", {
+    description = "boom",
+    content = function()
+      error("broken skill")
+    end,
+  })
+  L.register_skill("one", { description = "first, replaced", content = "first skill, replaced" })
+  local skills = assert(options().skills, "no skills")
+  eq(vim.list_slice(skills, #skills - 1), {
+    { name = "one", description = "first, replaced", content = "first skill, replaced" },
+    { name = "two", description = "second", content = "second skill" },
+  })
+  eq(skills[1].name, "walkthrough")
+end
+
+T["options()"]["warns in the log about a skill that is not a string"] = function()
+  local L = launch()
+  L.register_skill("number", {
+    description = "a number",
+    content = function()
+      ---@diagnostic disable-next-line: return-type-mismatch -- a skill of the wrong type, on purpose
+      return 42
+    end,
+  })
+  local names
+  local got = warnings(function()
+    names = skill_names()
+  end)
+  eq(got, { "launch: skill number gave a number, not a string: left out" })
+  eq(vim.tbl_contains(names, "number"), false)
+end
+
+T["options()"]["builds no skills for an agent without the capability"] = function()
+  local L = launch()
+  local calls = 0
+  L.register_skill("counted", {
+    description = "counted",
+    content = function()
+      calls = calls + 1
+      return "counted skill"
+    end,
+  })
+  local opts =
+    assert(L.options(agent({ mcp = true, plan_hook = true, system_prompt = true }), "s1", "/w"), "no options")
+  eq({ opts.skills, calls }, { nil, 0 })
+  -- Nor for one without duet's tools, which the skills call.
+  opts = assert(L.options(agent({ mcp = false, skills = true }), "s1", "/w"), "no options")
+  eq({ opts.skills, calls }, { nil, 0 })
+  local names = vim.tbl_map(function(skill)
+    return skill.name
+  end, assert(L.options(agent(EVERY), "s1", "/w"), "no options").skills)
+  eq({ vim.tbl_contains(names, "counted"), calls }, { true, 1 })
+end
+
+local bad_skills = {
+  { "an empty name", "", { description = "d", content = "c" } },
+  { "an upper-case name", "Tour", { description = "d", content = "c" } },
+  { "a name with a slash", "a/b", { description = "d", content = "c" } },
+  { "a name starting with -", "-a", { description = "d", content = "c" } },
+  { "a name ending with -", "tour-", { description = "d", content = "c" } },
+  { "a name with --", "a--b", { description = "d", content = "c" } },
+  { "a name of 65 bytes", string.rep("a", 65), { description = "d", content = "c" } },
+  { "no description", "a", { content = "c" } },
+  { "a blank description", "a", { description = " ", content = "c" } },
+  { "content not a string or function", "a", { description = "d", content = 1 } },
+  { "no table", "a", "c" },
+}
+
+T["register_skill()"] = MiniTest.new_set({ parametrize = bad_skills })
+
+T["register_skill()"]["rejects %s"] = function(_, name, skill)
+  eq(pcall(launch().register_skill, name, skill), false)
 end
 
 -- plugin_root() is fixed when duet.launch loads, so a relative 'runtimepath' entry and a later
