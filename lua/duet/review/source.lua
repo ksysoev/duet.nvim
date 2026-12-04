@@ -32,6 +32,8 @@ local M = {}
 ---@field exclude? string[] leave out paths under these (after `include`)
 ---@field annotations? string |:Duet-review| only: a revdiff file to add the annotations of; not
 ---part of the scope (cmd_review() takes it out before the spec is resolved)
+---@field context? string[] repo-relative paths of unchanged files to list after the changes, as
+---context files (a walkthrough's context steps): not filtered, and not part of the scope
 
 ---@class duet.review.File
 ---@field path string repo-relative path (the new path of a rename)
@@ -43,6 +45,8 @@ local M = {}
 ---@field untracked? true
 ---@field submodule? true a submodule (gitlink): no contents, both sides read as `{}`
 ---@field unmerged? true unmerged in the index: an index side reads as `{}`
+---@field context? true an unchanged file listed for context (duet.review.Spec's `context`): no
+---old side (it reads as `{}`), the new side read-only, shown in one pane by the renderer
 
 ---@class duet.review.Commit
 ---@field hash string abbreviated hash
@@ -71,6 +75,7 @@ local M = {}
 ---@field symmetric boolean `A...B`: `old` is their merge base
 ---@field untracked boolean untracked files are listed
 ---@field filter { files?: string[], include?: string[], exclude?: string[] }
+---@field context string[] the context files to list after the changes (see set_context())
 local Source = {}
 Source.__index = Source
 
@@ -376,7 +381,7 @@ local function validate(spec)
       return ("source: %s must be a boolean"):format(key)
     end
   end
-  for _, key in ipairs({ "files", "include", "exclude" }) do
+  for _, key in ipairs({ "files", "include", "exclude", "context" }) do
     if spec[key] ~= nil and not is_string_list(spec[key]) then
       return ("source: %s must be a list of strings"):format(key)
     end
@@ -549,6 +554,7 @@ function M.resolve(spec, cb)
       symmetric = refs.symmetric,
       untracked = false,
       filter = filter,
+      context = vim.list_extend({}, spec.context or {}),
     }, Source)
     local head, head_err, code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" })
     if not head and code ~= 1 then
@@ -843,6 +849,17 @@ function Source:files(cb)
     table.sort(files, function(x, y)
       return x.path < y.path
     end)
+    -- The context files after the changes, in the order given, each once and not one of them.
+    local listed = {}
+    for _, file in ipairs(files) do
+      listed[file.path] = true
+    end
+    for _, path in ipairs(self.context or {}) do
+      if not listed[path] then
+        listed[path] = true
+        files[#files + 1] = { path = path, status = "M", added = 0, removed = 0, context = true }
+      end
+    end
     return files
   end
   async(body, cb)
@@ -905,14 +922,22 @@ local function read_worktree(path)
   return table.concat(chunks)
 end
 
----The file's lines on the old side; `{}` for an added, binary or submodule file. Against the
+---List the unchanged files `paths` (repo-relative) after the changes from now on, as context
+---files (duet.review.File's `context`), in the order given; a path among the changes is not
+---listed again.
+---@param paths string[]
+function Source:set_context(paths)
+  self.context = vim.list_extend({}, paths)
+end
+
+---The file's lines on the old side; `{}` for an added, binary, submodule or context file. Against the
 ---worktree, they are in worktree form (as checked out), so line endings match the new side.
 ---@param file duet.review.File
 ---@param cb fun(lines: string[]|nil, err: string|nil)
 function Source:old_lines(file, cb)
   ---@async
   local function body()
-    if file.status == "A" or file.binary or file.submodule then
+    if file.status == "A" or file.binary or file.submodule or file.context then
       return {}
     end
     local object = self.old.rev .. ":" .. (file.old_path or file.path)
@@ -1001,14 +1026,15 @@ function Source:labels()
 end
 
 ---The file's own path, to show its own buffer on the new side: when `review.worktree_buffer`
----is on, the new side is the worktree and the file is a regular one there. Nil otherwise.
+---is on, the new side is the worktree and the file is a regular one there (not a context file).
+---Nil otherwise.
 ---@param file duet.review.File
 ---@return string|nil
 function Source:real_path(file)
   if not require("duet.config").get().review.worktree_buffer or self.new.kind ~= "worktree" then
     return nil
   end
-  if file.status == "D" or file.binary or file.submodule then
+  if file.status == "D" or file.binary or file.submodule or file.context then
     return nil
   end
   local path = vim.fs.joinpath(self.root, file.path)

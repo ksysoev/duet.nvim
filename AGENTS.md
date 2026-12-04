@@ -151,12 +151,15 @@ lua/duet/
   tools/review_document.lua -- MCP tool review_document: its arguments (content or a file), a document review on
                            --   duet.review.waiting
   tools/walkthrough.lua    -- MCP tool walkthrough: its arguments, the changes, the tour checked against them (paths
-                           --   made the diff's; both sides of every file read, 8 at a time), the changes no step
-                           --   covers (diff.hunks), duet.review.walkthrough on duet.review.waiting
+                           --   made the diff's; both sides of every file read, 8 at a time; a step on a file not in
+                           --   the diff a context step: its repo path, the source's set_context() and
+                           --   spec.context, its new side read), the changes no step covers (diff.hunks),
+                           --   duet.review.walkthrough on duet.review.waiting
   show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
                            --   swap file), one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
-                           --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default
+                           --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default;
+                           --   context files (spec.context, set_context()) listed after the changes
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review;
                            --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
@@ -189,7 +192,8 @@ lua/duet/
   review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
                            --   hash of the text), filetype, read a file (BOM and dos line ends dropped); no UI
   review/render/init.lua   -- review.renderer → a factory (resolve: auto falls back to native), active(), health
-  review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer; its class (make()) for others
+  review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer; its class (make()) for others;
+                           --   a context file in one pane (the old window closed, every line "+")
   review/render/codediff.lua -- the codediff.nvim renderer, on the native class: codediff's diff and highlights,
                            --   scrollbind, scratch new side; installed() (on 'runtimepath', after requiring
                            --   codediff.version so a plugin manager loads it; not its diff module), load(),
@@ -213,7 +217,8 @@ lua/duet/
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
-                           --   (against the diff's line counts), uncovered (the hunks and files no step covers) and
+                           --   (against the diff's line counts; context steps: missing (and why), outside the repo
+                           --   or in .git, old side), uncovered (the hunks and files no step covers) and
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
                            --   files, outline (+ entry kinds), description (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
@@ -239,7 +244,8 @@ bridge/                    -- the bridge processes, run with `nvim -l`
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
-                           --   times); terminal_helpers.lua, links_helpers.lua: per-area child set-up
+                           --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
+                           --   child set-up
   captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
   e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
@@ -470,7 +476,9 @@ the script itself (its body runs under `xpcall`, the settle's work under `pcall`
 reviewed: `store.key(root, scope)` names the annotation store, so a git source's scope stays byte-identical for saved
 stores), `describe(cb)` (`{ label }`; git adds `commits`, which the view does not read), `files(cb)`
 (`duet.review.File[]`, review order; the view and renderer read `path`, `status`, `added`, `removed` and the optional
-`old_path` and `binary`), `old_lines(file,
+`old_path`, `binary` and `context`: an unchanged file listed for a walkthrough's context step, from the git source's
+`spec.context` or `set_context(paths)`, after the changes, not part of the scope; old side `{}`, no `real_path`),
+`old_lines(file,
 cb)`, `new_lines(file, cb)`, `labels()` (the old and new side's buffer labels) and `real_path(file)` (the file's own
 path for an editable new side, or nil; git's: `review.worktree_buffer`, a worktree side, a regular file). Callbacks
 run on the main loop, on a later turn. The view (`review/ui.lua`) and the review session call these only and read no
@@ -489,7 +497,9 @@ with no lines; optional: without it the view moves the cursor there for `cursor_
 nil above the first line, where diff mode's 'topfill' sync would hide a pad; without it nothing is padded),
 `goto(side, line)` (a Lua keyword:
 `r["goto"](r, side, line)`), `windows()` (`{ old?, new }`: the document renderer, `render/document.lua`, has no
-`old`), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
+`old`, nor has the native one, and so codediff, while it shows a context file: `file.context` is shown alone in the
+new window, read-only, every line `"+"` in `location_at`, no `hunk_end` nor `across`; the next file of the diff opens the old
+window again), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
 gives no `real_path` and reads `source:new_lines()`. `review.renderer` (`native`, `codediff`, `auto`) picks the
 factory through `review/render/init.lua`'s `resolve()`; `ui.open` fails with `nil, err` when the one named cannot
 load, and `:Duet review` resolves it before its resume question. A factory and `open()` may throw: the view calls
@@ -762,7 +772,8 @@ it). Their vimdoc entries say
   `DUET_TEST_CODEDIFF=$PWD/.tests/codediff.nvim VSCODE_DIFF_NO_AUTO_INSTALL=1 mise run test` (and `test:e2e`):
   `tests/minimal_init.lua` adds it to 'runtimepath' (children inherit the variable), and the second variable keeps
   codediff from downloading. Without them those cases are skipped. The renderer contract cases in
-  `tests/test_review_ui.lua` run for each renderer (`RENDERERS`, `use()`). CI runs them in one Test and one E2E job
+  `tests/test_review_ui.lua` and `tests/test_review_ui_renderer.lua` run for each renderer (`RENDERERS`, `use()`). CI
+  runs them in one Test and one E2E job
   (ubuntu, stable).
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
@@ -778,7 +789,8 @@ it). Their vimdoc entries say
   is where refactors collide, since every change to its module's tests edits it.
 - **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
   instead of defining their own. The child set-up several files of one area share lives next to it, in
-  `tests/terminal_helpers.lua` and `tests/links_helpers.lua` (functions that take the file's `child`):
+  `tests/terminal_helpers.lua`, `tests/links_helpers.lua` and `tests/review_ui_helpers.lua` (functions that take the
+  file's `child`):
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
     dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
     stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG

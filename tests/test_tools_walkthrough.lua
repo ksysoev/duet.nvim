@@ -12,16 +12,24 @@ local eq = MiniTest.expect.equality
 local child = h.new_child()
 
 -- In the child: a git project whose zeta.lua (z1 z2 z3) and alpha.lua (a1 a2) have uncommitted
--- changes, a session of the fake agent in `_G.s`, `_G.call(tool, args)`, which submits from it
--- and waits for the result, `_G.walk(args?)`, which submits a walkthrough (default `_G.WALK`)
--- and waits for its review to show a file (returning the request id), and `_G.poll_of(id)`.
+-- changes and ctx.lua (c1 c2 c3) none, a session of the fake agent in `_G.s`,
+-- `_G.call(tool, args)`, which submits from it and waits for the result, `_G.walk(args?)`, which
+-- submits a walkthrough (default `_G.WALK`) and waits for its review to show a file (returning
+-- the request id), and `_G.poll_of(id)`.
 local PRELUDE = [[
   local project = ...
   vim.fn.mkdir(project, "p")
   vim.cmd.cd(project)
   _G.project = vim.fs.normalize(vim.uv.fs_realpath(project))
   h.git_repo({
-    { files = { ["zeta.lua"] = { "z1", "z2", "z3" }, ["alpha.lua"] = { "a1", "a2" } }, message = "initial" },
+    {
+      files = {
+        ["zeta.lua"] = { "z1", "z2", "z3" },
+        ["alpha.lua"] = { "a1", "a2" },
+        ["ctx.lua"] = { "c1", "c2", "c3" },
+      },
+      message = "initial",
+    },
     { files = { ["zeta.lua"] = { "z1", "Z2", "Z3" }, ["alpha.lua"] = { "A1", "a2" } } },
   }, { root = _G.project })
   h.fake_agent({ script = "cat" })
@@ -111,6 +119,9 @@ local function patched(patch)
   )
 end
 
+-- Why the worktree has no nope.lua, as a read of it fails ({project}: the project's path).
+local NO_FILE = "ENOENT: no such file or directory: {project}/nope.lua)"
+
 T["errors"] = MiniTest.new_set({
   parametrize = {
     { "a missing title", "{ overview = '', groups = _G.WALK.groups }", "walkthrough: missing title" },
@@ -125,9 +136,32 @@ T["errors"] = MiniTest.new_set({
       "walkthrough: base must be a string",
     },
     {
-      "a file not in the diff",
+      "a file in neither the diff nor the reviewed version",
       patched({ file = "nope.lua" }),
-      "walkthrough: group 1 step 1: nope.lua is not in the diff",
+      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
+        .. NO_FILE,
+    },
+    {
+      "lines past the end of a context file",
+      patched({ file = "ctx.lua", line = 2, end_line = 5 }),
+      "walkthrough: group 1 step 1: ctx.lua:2-5 is past the end (3 lines)",
+    },
+    {
+      "the old side of a context file",
+      patched({ file = "ctx.lua", side = "old" }),
+      "walkthrough: group 1 step 1: ctx.lua is not in the diff: a context step shows its new side only",
+    },
+    {
+      "a path outside the repository",
+      patched({ file = "../outside.lua" }),
+      "walkthrough: group 1 step 1: ../outside.lua is not in the repository",
+    },
+    {
+      "a file of git's own, and its directory",
+      "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = '.git/config'; "
+        .. "w.groups[1].steps[2].file = '.git'; return w end)()",
+      "walkthrough: group 1 step 1: .git/config is in the repository's .git directory; "
+        .. "group 1 step 2: .git is in the repository's .git directory",
     },
     {
       "lines past the end of the new side",
@@ -138,13 +172,19 @@ T["errors"] = MiniTest.new_set({
       "two steps that do not fit",
       "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = 'nope.lua'; "
         .. "w.groups[2].steps[1].line = 5; return w end)()",
-      "walkthrough: group 1 step 1: nope.lua is not in the diff; "
+      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
+        .. NO_FILE
+        .. "; "
         .. "group 2 step 1: alpha.lua:5 (old side) is past the end (2 lines)",
     },
   },
 })
 
 T["errors"]["%s"] = function(_, args, want)
+  local project = child.lua_get("_G.project")
+  want = want:gsub("{project}", function()
+    return project
+  end)
   local got = child.lua(([[
     local args = %s
     local first = _G.call("walkthrough", args)
@@ -181,6 +221,44 @@ T["a path relative to the project or absolute is the diff's"] = function()
     return _G.poll_of(id)
   ]])
   eq(got, { state = "done", result = "The user closed the review without comments." })
+end
+
+T["a context step: its file listed after the changes, also after R; it covers no change"] = function()
+  local got = child.lua([[
+    -- The step on zeta.lua's changes becomes one on ctx.lua, by its absolute path: zeta.lua's
+    -- changes are not covered.
+    local w = vim.deepcopy(_G.WALK)
+    w.groups[1].steps[1] = { title = "The caller", body = "", file = _G.project .. "/ctx.lua", line = 2, end_line = 3 }
+    local id = _G.walk(w)
+    local view = require("duet.review.ui").current()
+    local function files()
+      return vim.tbl_map(function(file)
+        return { file.path, file.context or false }
+      end, view.files)
+    end
+    local got = { files = files(), panel = vim.list_slice(_G.panel(), 7) }
+    local listed = view.files
+    view:reload()
+    assert(_G.wait(function()
+      return view.files ~= listed and view.files ~= nil
+    end), "not listed again")
+    got.reloaded = files()
+    require("duet.review.session").current():discard()
+    _G.poll_of(id)
+    return got
+  ]])
+  eq(got.files, { { "alpha.lua", false }, { "zeta.lua", false }, { "ctx.lua", true } })
+  eq(got.reloaded, got.files)
+  eq(got.panel, {
+    "> Overview",
+    "  1. Zeta",
+    "    1.1 The caller [context]",
+    "    1.2 Why",
+    "  2. Alpha",
+    "    2.1 Old a1",
+    "  3. Not covered by the walkthrough",
+    "    3.1 zeta.lua:2-3",
+  })
 end
 
 T["a file no step has a line on that cannot be read is not covered; one a step has a line on fails"] = function()
@@ -703,6 +781,100 @@ T["in a session of a subdirectory, a path is the subdirectory's first"] = functi
     return view.shown
   ]])
   eq(got, "sub/package.json")
+end
+
+T["in a session of a subdirectory, a context path is the subdirectory's, else the repository's"] = function()
+  local got = child.lua([[
+    h.git_repo({
+      { files = { ["sub/own.lua"] = { "o1" } }, message = "own" },
+      { files = { ["zeta.lua"] = { "z1", "z2", "z3", "z4" } } },
+    }, { root = _G.project })
+    local sub = assert(require("duet.terminal").Session.new(require("duet.agents").get("fake"), {
+      root = _G.project .. "/sub",
+      hidden = true,
+    }))
+    local walk = {
+      title = "Context",
+      overview = "",
+      groups = {
+        {
+          title = "One",
+          steps = {
+            -- sub/own.lua: the session's root has it.
+            { title = "Own", body = "", file = "own.lua", line = 1 },
+            -- No sub/ctx.lua: the repository's root's ctx.lua.
+            { title = "Repo", body = "", file = "ctx.lua", line = 3 },
+          },
+        },
+      },
+    }
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(sub.id, "walkthrough", walk))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review: " .. vim.inspect(require("duet.broker").poll(id)))
+    local view = require("duet.review.ui").current()
+    return vim.tbl_map(function(file)
+      return { file.path, file.context or false }
+    end, view.files)
+  ]])
+  eq(got, { { "zeta.lua", false }, { "sub/own.lua", true }, { "ctx.lua", true } })
+end
+
+---Submit `walk` from a hidden session of the fake agent in `rel` under the project (nil: the
+---project), wait for its review, and give its files as `{ path, context }`.
+---@param walk table
+---@param rel? string
+---@return table[]
+local function files_of_walk(walk, rel)
+  return child.lua(
+    [[
+    local walk, rel = ...
+    local session = assert(require("duet.terminal").Session.new(require("duet.agents").get("fake"), {
+      root = rel and (_G.project .. "/" .. rel) or _G.project,
+      hidden = true,
+    }))
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(session.id, "walkthrough", walk))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review: " .. vim.inspect(require("duet.broker").poll(id)))
+    return vim.tbl_map(function(file)
+      return { file.path, file.context or false }
+    end, require("duet.review.ui").current().files)
+  ]],
+    { walk, rel }
+  )
+end
+
+T["in a session of a subdirectory, a path of the repository's root that is in the diff is a diff step"] = function()
+  child.lua([[
+    h.git_repo({
+      { files = { ["sub/own.lua"] = { "o1" }, ["lib/a.lua"] = { "l1" } }, message = "lib" },
+      { files = { ["lib/a.lua"] = { "L1" } } },
+    }, { root = _G.project })
+  ]])
+  -- Not under sub/: the repository's root's lib/a.lua, a file of the diff, listed once.
+  local walk = {
+    title = "Lib",
+    overview = "",
+    groups = { { title = "One", steps = { { title = "A", body = "", file = "./lib/./a.lua", line = 1 } } } },
+  }
+  eq(files_of_walk(walk, "sub"), { { "lib/a.lua", false } })
+end
+
+T["on a file system that ignores case, a path of the diff in another case is a diff step"] = function()
+  if child.lua_get("vim.uv.fs_stat(_G.project .. '/ZETA.lua') == nil") then
+    MiniTest.skip("the file system tells case apart")
+  end
+  local walk = {
+    title = "Case",
+    overview = "",
+    groups = { { title = "One", steps = { { title = "Z", body = "", file = "ZETA.lua", line = 2 } } } },
+  }
+  eq(files_of_walk(walk), { { "alpha.lua", false }, { "zeta.lua", false } })
 end
 
 T["a renamed file's old path names the file, on its old side"] = function()

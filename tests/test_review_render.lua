@@ -1,7 +1,8 @@
 -- Tests of the renderer's choice (issue #27): duet.review.render (review.renderer: resolve(),
 -- active(), the `review` health section) and duet.review.render.codediff's conversion of
 -- codediff's changes to hunks. codediff.nvim itself is stubbed here, so these run without it;
--- the renderer contract against the real codediff is in tests/test_review_ui.lua.
+-- the renderer contract against the real codediff is in tests/test_review_ui.lua
+-- and tests/test_review_ui_renderer.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")

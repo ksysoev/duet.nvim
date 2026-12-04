@@ -1819,27 +1819,46 @@ The tools ~
                  the project root, or absolute), `side` (`"new"`, the
                  default, or `"old"` for removed lines, old-file
                  numbering), `line` and `end_line` (at least `line`). A
-                 step without `file` is text only.
+                 step without `file` is text only. A step whose `file`
+                 is not in the diff is a context step: a file the
+                 changes leave unchanged (e.g. the caller or the
+                 interface a change relies on), at the reviewed version
+                 (the worktree, the index with `staged`, else the new
+                 ref); a relative path the project root has no file
+                 at is the repository root's. The review lists it
+                 after the changes; it is
+                 shown read-only in one pane (the diff's two windows
+                 come back on the next step on the diff), every line on
+                 the new side, so an annotation on it is `## path:N (+)`
+                 in new-file numbering. Its new side only: `side` "old"
+                 is an error. It covers no change.
                - `base`, `against`, `staged`, `untracked`: the changes, as
                  for `request_review` (default: the uncommitted changes,
                  untracked files included).
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`,
                `end_line` before `line`), then the steps against the diff
-               (a file not in it, lines past the end of their side). Each
+               (a file in neither the diff nor the reviewed version,
+               with why it could not be read, a path outside the
+               repository or in its .git directory, `side` "old" on a context
+               step, lines past the end of their side). Each
                error names every problem it found, each with its step,
-               e.g. "walkthrough: group 1 step 2: lua/x.lua is not in the
-               diff". The panel lists the
+               e.g. "walkthrough: group 1 step 2: lua/x.lua:4-9 is past the
+               end (3 lines)". The panel lists the
                overview, then each group (`1. <title>`) and its steps
                (`1.1 <title>`) in the order given, with `[focus]` or
-               `[skim]`; the description under the label shows the
-               title and the overview, or the current step: "Group i/n ·
-               Step j/m", its group's and its own title, the group's
+               `[skim]`, and `[context]` after a context step
+               (|hl-DuetWalkthroughContext|); the description under the
+               label shows the title and the overview, or the current
+               step: "Group i/n · Step j/m" (" · context" after it, and
+               the line "Not in the diff, shown for context." for a
+               context step), its group's and its own title, the group's
                summary and the step's body. The review opens at the
                overview on the first step's file (of the first step
-               that names one), the cursor on its `line`, the panel
-               focused, so the tour starts where the agent ordered it,
-               not at the first file of the diff's list.
+               that names one, a context step's too), the cursor on its
+               `line`, the panel focused, so the tour starts where the
+               agent ordered it, not at the first file of the diff's
+               list.
                Changes the tour leaves out: duet diffs every file of the
                review (as the diff shows it) and finds the hunks no
                step's range overlaps on the same side (a step on the
@@ -1911,8 +1930,9 @@ The prompts ~
                "skim"; the core or riskiest group first, what a part
                depends on before it, tests first or next to their code,
                and why that order; small steps of 2 to 5 sentences (what
-               changed, why, what to check), a diagram only when the
-               flow changes; then answer the questions among the
+               changed, why, what to check), context steps on unchanged
+               code a change relies on, right before it, a diagram only
+               when the flow changes; then answer the questions among the
                annotations with `show` and apply the rest. Its argument
                `what` (optional) is what to present, e.g. "the last
                commit"; the prompt ends with "Present: <what>" ("the
@@ -3087,6 +3107,9 @@ DuetWalkthroughFocus  `[focus]` after a group or step to read with care.
                                                        *hl-DuetWalkthroughSkim*
 DuetWalkthroughSkim   `[skim]` after a routine group or step. Linked to
                     |hl-Comment|.
+                                                    *hl-DuetWalkthroughContext*
+DuetWalkthroughContext  `[context]` after a walkthrough's context step in
+                    the panel. Linked to |hl-Comment|.
                                                        *hl-DuetWalkthroughStep*
 DuetWalkthroughStep   The sign and the virtual line of a walkthrough step's
                     marker in the diff. Linked to |hl-Comment|.

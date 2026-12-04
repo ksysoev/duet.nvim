@@ -358,6 +358,7 @@ T["scope()"] = MiniTest.new_set({
       { untracked = true, include = { "dir", "dirx" }, exclude = { "dir/a.txt", "dirx/b.txt" } },
       "diff\nuncommitted\n\n\n..\nuntracked\n\ndir" .. US .. "dirx\ndir/a.txt" .. US .. "dirx/b.txt",
     },
+    { "context files are not part of it", { base = "v1", context = { "keep.txt" } }, "diff\nbase\nv1\n\n..\n\n\n\n" },
   },
 })
 
@@ -596,6 +597,53 @@ T["contents"]["a worktree file is read to its end, whatever the size of each rea
   eq(lines, { { "hello", "world" } })
 end
 
+T["context files"] = MiniTest.new_set()
+
+T["context files"]["listed after the changes, in the order given, each once; no old side, no real path"] = function()
+  local root = fixture()
+  -- mod.txt is a change: not listed again.
+  local src = must_resolve({ cwd = root, base = "v1", against = "feature", context = { "keep.txt", "mod.txt" } })
+  local files = files_of(src)
+  local want = vim.deepcopy(RANGE_FILES)
+  want[#want + 1] = { path = "keep.txt", status = "M", added = 0, removed = 0, context = true }
+  eq(files, want)
+  eq(contents(src, files[#files]), { old = {}, new = { "keep" } })
+  -- Not filtered, and set_context() replaces the list from now on.
+  src = must_resolve({ cwd = root, base = "v1", against = "feature", files = { "mod.txt" } })
+  eq(paths(files_of(src)), { "mod.txt" })
+  src:set_context({ "dir/a.txt", "keep.txt", "keep.txt" })
+  eq(paths(files_of(src)), { "mod.txt", "dir/a.txt", "keep.txt" })
+end
+
+T["context files"]["read at the reviewed version: worktree, index or ref; a missing one fails to read"] = function()
+  local root = fixture()
+  h.write_file(root, "add.txt", "new\nworktree\n")
+  h.write_file(root, "keep.txt", "keep\nstaged\n")
+  h.git(root, "add", "keep.txt")
+  h.write_file(root, "keep.txt", "keep\nstaged\nworktree\n")
+  local file = { path = "add.txt", status = "M", added = 0, removed = 0, context = true }
+  -- add.txt is unstaged: the staged review does not have it as a change.
+  local staged = must_resolve({ cwd = root, staged = true, context = { "add.txt" } })
+  eq(paths(files_of(staged)), { "keep.txt", "add.txt" })
+  eq(contents(staged, file), { old = {}, new = { "new" } })
+  local worktree = must_resolve({ cwd = root })
+  eq(contents(worktree, file), { old = {}, new = { "new", "worktree" } })
+  local ref = must_resolve({ cwd = root, base = "v1", against = "main" })
+  eq(contents(ref, { path = "keep.txt", status = "M", added = 0, removed = 0, context = true }), {
+    old = {},
+    new = { "keep" },
+  })
+  -- The file's own buffer is never shown for a context file; a file of the diff has one.
+  eq(worktree:real_path(file), nil)
+  eq(worktree:real_path({ path = "add.txt", status = "M", added = 1, removed = 0 }), root .. "/add.txt")
+  for _, src in ipairs({ staged, worktree, ref }) do
+    local lines, err = wait(function(cb)
+      src:new_lines({ path = "nope.txt", status = "M", added = 0, removed = 0, context = true }, cb)
+    end)
+    eq({ lines, type(err) }, { nil, "string" })
+  end
+end
+
 T["errors"] = MiniTest.new_set()
 
 T["errors"]["a libuv call that fails at once calls back with its error"] = function()
@@ -668,6 +716,7 @@ T["errors"]["return a readable error, never throw"] = function()
     { { against = "main" }, "source: against needs base" },
     { { files = { "a" }, include = { "b" } }, "source: include cannot be used with files" },
     { { files = "a" }, "source: files must be a list of strings" },
+    { { context = { 1 } }, "source: context must be a list of strings" },
     { { staged = "yes" }, "source: staged must be a boolean" },
     { { cwd = outside }, "source: not a git repository: " .. outside },
     { { cwd = outside .. "/missing" }, "source: not a git repository: " .. outside .. "/missing" },

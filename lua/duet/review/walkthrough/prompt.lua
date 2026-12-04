@@ -26,8 +26,11 @@ local TEXT = table.concat({
   "5. Steps: small, with related hunks together. Each has a `title` and a `body` of 2 to 5 sentences: "
     .. "what changed, why, and what to check (risks, invariants, edge cases). Point it at its range "
     .. '(`file`, `line`, `end_line`; `side` "old" for removed lines) and mark what needs care with '
-    .. '`attention` "focus". Add a step on unchanged lines only where they explain a change. Draw a '
-    .. "markdown diagram in a body only when the control or data flow changes.",
+    .. '`attention` "focus". Add a step on unchanged lines only where they explain a change. A step '
+    .. "may also point at a file the changes leave unchanged (a context step), e.g. the caller or "
+    .. "the interface a change relies on, placed right before the change that needs it; it shows "
+    .. 'that file read-only at the reviewed version, new side only (no `side` "old"), and covers no '
+    .. "change. Draw a markdown diagram in a body only when the control or data flow changes.",
   "6. Call `walkthrough` on the diff you present, since every step is checked against it: no `base` "
     .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
     .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '

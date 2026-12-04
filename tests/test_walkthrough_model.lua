@@ -404,4 +404,105 @@ T["description"]["an empty overview: the title only"] = function()
   eq(model.description(assert(model.parse(input)), 0), "Rename b")
 end
 
+-- Context steps: the tool marks a step on a file not in the diff (step.context); args()'s first
+-- step, on zeta.lua:2, is one here.
+---@param patch? table
+---@return duet.walkthrough.Walkthrough
+local function context_walk(patch)
+  local walk = assert(model.parse(args(patch)))
+  model.steps(walk)[1].context = true
+  return walk
+end
+
+T["context"] = MiniTest.new_set()
+
+T["context"]["check"] = MiniTest.new_set({
+  parametrize = {
+    { "a context file long enough", {}, { context = true, new = 5 }, {} },
+    {
+      "a context file the reviewed version does not have",
+      {},
+      { context = true, missing = true },
+      { "group 1 step 1: zeta.lua is in neither the diff nor the reviewed version" },
+    },
+    {
+      "a range past the end of a context file",
+      { end_line = 9 },
+      { context = true, new = 4 },
+      { "group 1 step 1: zeta.lua:2-9 is past the end (4 lines)" },
+    },
+    {
+      "the old side of a context file",
+      { side = "old" },
+      { context = true, new = 4 },
+      { "group 1 step 1: zeta.lua is not in the diff: a context step shows its new side only" },
+    },
+    {
+      "a context file that could not be read: with why",
+      {},
+      { context = true, missing = true, error = "read zeta.lua: ENOENT" },
+      { "group 1 step 1: zeta.lua is in neither the diff nor the reviewed version (read zeta.lua: ENOENT)" },
+    },
+    {
+      "a path in the repository's .git directory",
+      {},
+      { git = true },
+      { "group 1 step 1: zeta.lua is in the repository's .git directory" },
+    },
+    {
+      "a path outside the repository",
+      {},
+      { outside = true },
+      { "group 1 step 1: zeta.lua is not in the repository" },
+    },
+  },
+})
+
+T["context"]["check"]["%s"] = function(_, patch, counts, want)
+  local files = { ["zeta.lua"] = counts, ["alpha.lua"] = { new = 3 } }
+  eq(model.check(context_walk(patch), files), want)
+end
+
+T["context"]["uncovered: a context step covers nothing, even on a path of the diff"] = function()
+  -- The step's range overlaps the hunk: a step on the diff would cover it.
+  local got = model.uncovered(context_walk(), {
+    { path = "zeta.lua", hunks = { { 2, 1, 2, 1 } } },
+    { path = "alpha.lua", hunks = { { 1, 1, 1, 3 } } },
+  })
+  eq(
+    vim.tbl_map(function(step)
+      return { step.file, step.line }
+    end, got),
+    { { "zeta.lua", 2 } }
+  )
+  -- Nor does a context step on a whole file.
+  eq(#model.uncovered(context_walk({ line = vim.NIL }), { { path = "zeta.lua", hunks = {} } }), 1)
+end
+
+T["context"]["outline: [context] after the attention, highlighted"] = function()
+  local entries = model.outline(context_walk({ attention = "skim" }), {})
+  eq({ entries[3].label, entries[3].file, entries[3].side, entries[3].line }, {
+    "1.1 The new name [skim] [context]",
+    "zeta.lua",
+    "+",
+    2,
+  })
+  eq(entries[3].highlights, { { 17, 23, "DuetWalkthroughSkim" }, { 24, 33, "DuetWalkthroughContext" } })
+  entries = model.outline(context_walk(), {})
+  eq({ entries[3].label, entries[3].highlights }, {
+    "1.1 The new name [context]",
+    { { 17, 26, "DuetWalkthroughContext" } },
+  })
+  -- Other steps are not marked.
+  eq(entries[6].label, "2.1 A caller [skim]")
+end
+
+T["context"]["description: where it is says context, then a line that says so"] = function()
+  eq(
+    model.description(context_walk(), 1),
+    "Group 1/2 · Step 1/2 · context\nCore › The new name [focus]\nThe rename itself.\n"
+      .. "Not in the diff, shown for context.\n\nB now."
+  )
+end
+
 return T

@@ -1,8 +1,9 @@
 ---@brief The model of a walkthrough (|duet-tools-walkthrough|): the agent's ordered tour of its
---- changes, an overview and groups of steps, each step on a range of a file of the diff or text
---- only. Pure: parse() checks the shape of the tool's arguments, check() the steps against the
---- diff's files, and outline() and description() give what the review view shows (the panel's
---- entries and the description). The controller is duet.review.walkthrough.
+--- changes, an overview and groups of steps, each step on a range of a file of the diff, on a
+--- range of an unchanged file (a context step) or text only. Pure: parse() checks the shape of the
+--- tool's arguments, check() the steps against the diff's files, and outline() and description()
+--- give what the review view shows (the panel's entries and the description). The controller is
+--- duet.review.walkthrough.
 
 local M = {}
 
@@ -24,12 +25,15 @@ local M = {}
 ---@field title string
 ---@field body string may be ""
 ---@field attention? duet.walkthrough.Attention
----@field file? string a path of the diff (repo-relative once the tool has resolved it); nil: a text step
+---@field file? string a path of the diff, or of an unchanged file (a context step); repo-relative
+---once the tool has resolved it; nil: a text step
 ---@field side "+"|"-" the side of the diff `line` is on: "+" the new file, "-" the old one
 ---@field line? integer the first line of the range, in the side's numbering (needs `file`)
 ---@field end_line? integer the last line of the range (needs `line`; default `line`)
 ---@field group integer the group's position, 1-based
 ---@field index integer the step's position in its group, 1-based
+---@field context? boolean a context step: `file` is not in the diff, its new side is shown
+---read-only (set by the tool)
 
 ---What an entry of the outline is, for the controller: the overview, a group or a step.
 ---@class duet.walkthrough.EntryKind
@@ -312,11 +316,25 @@ local function range_of(step)
   return ("%s:%s%s"):format(step.file, range, step.side == "-" and " (old side)" or "")
 end
 
----The problems of the steps of `walk` against the diff: a file not in it, a range past the end
----of its side. `files` has the line counts of each side of the files of the diff the steps name
----(a path it lacks is not in the diff); a side not read counts as long enough.
+---What check() knows of a file a step names: the line count of each side read; for a context
+---file (not in the diff), `context`, and `missing` when the reviewed version has no such file
+---(`error`: why it could not be read); `outside` for a path outside the repository, `git` for one
+---in its .git directory.
+---@class duet.walkthrough.FileCounts
+---@field old? integer
+---@field new? integer
+---@field context? true
+---@field missing? true
+---@field error? string
+---@field outside? true
+---@field git? true
+
+---The problems of the steps of `walk` against the diff: a file in neither the diff nor the
+---reviewed version (a context file; with why it could not be read), outside the repository or in
+---its .git directory, the old side of a context file, a range past the end of its side. `files` has the line counts of each side of the files the
+---steps name (a path it lacks is not in the diff); a side not read counts as long enough.
 ---@param walk duet.walkthrough.Walkthrough
----@param files table<string, { old?: integer, new?: integer }>
+---@param files table<string, duet.walkthrough.FileCounts>
 ---@return string[] problems each naming its step, e.g. "group 1 step 2: lua/x.lua is not in the diff"
 function M.check(walk, files)
   local problems = {}
@@ -325,6 +343,21 @@ function M.check(walk, files)
       local counts = files[step.file]
       if not counts then
         problems[#problems + 1] = ("%s: %s is not in the diff"):format(where_of(step), step.file)
+      elseif counts.outside then
+        problems[#problems + 1] = ("%s: %s is not in the repository"):format(where_of(step), step.file)
+      elseif counts.git then
+        problems[#problems + 1] = ("%s: %s is in the repository's .git directory"):format(where_of(step), step.file)
+      elseif counts.context and counts.missing then
+        problems[#problems + 1] = ("%s: %s is in neither the diff nor the reviewed version%s"):format(
+          where_of(step),
+          step.file,
+          counts.error and (" (%s)"):format(counts.error) or ""
+        )
+      elseif counts.context and step.side == "-" then
+        problems[#problems + 1] = ("%s: %s is not in the diff: a context step shows its new side only"):format(
+          where_of(step),
+          step.file
+        )
       elseif step.line then
         local count = step.side == "-" and counts.old or counts.new
         local last = step.end_line or step.line
@@ -341,6 +374,9 @@ function M.check(walk, files)
   end
   return problems
 end
+
+-- The line of a context step's description.
+M.CONTEXT_NOTE = "Not in the diff, shown for context."
 
 -- The title of the group duet adds for the changes no step covers.
 M.UNCOVERED_TITLE = "Not covered by the walkthrough"
@@ -382,7 +418,8 @@ end
 ---covered by the walkthrough", in the order of `files` (the review's): one per hunk no step's
 ---range overlaps on the same side, on the hunk's new side (its old side for removed lines only),
 ---titled by its range ("a.lua:4-9", "a.lua:4 (old side)"); and one per file without hunks that
----no step names (a binary file), on no line. A step on a file without a line covers all of it.
+---no step names (a binary file), on no line. A step on a file without a line covers all of it;
+---a context step covers nothing.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param files duet.walkthrough.DiffFile[]
 ---@return duet.walkthrough.Step[]
@@ -390,7 +427,7 @@ function M.uncovered(walk, files)
   -- The steps of each file; true: one covers the whole file.
   local by_file = {} ---@type table<string, duet.walkthrough.Step[]|true>
   for _, step in ipairs(M.steps(walk)) do
-    if step.file then
+    if step.file and not step.context then
       if not step.line then
         by_file[step.file] = true
       elseif by_file[step.file] ~= true then
@@ -467,9 +504,13 @@ local function attention_suffix(attention)
   return "", nil
 end
 
+-- The suffix of a context step's label in the outline.
+local CONTEXT_SUFFIX = " [context]"
+
 ---The panel's outline of `walk`: the overview, then each group and its steps, in the order
 ---given (never sorted). A step targets its file at its line; the overview, a group and a text
----step target no file. `kinds` says what each entry is, by the entry's index.
+---step target no file. A context step's label ends with ` [context]` (DuetWalkthroughContext).
+---`kinds` says what each entry is, by the entry's index.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param reviewed table<integer, true> the steps marked reviewed, by their position in steps()
 ---@return duet.review.OutlineEntry[] entries
@@ -492,12 +533,21 @@ function M.outline(walk, reviewed)
       local label = ("%d.%d %s"):format(i, j, step.title)
       local step_suffix, step_hl = attention_suffix(step.attention)
       local done = reviewed[flat] == true
+      local step_highlights = {}
+      if step_hl then
+        step_highlights[#step_highlights + 1] = { #label + 1, #label + #step_suffix, step_hl }
+      end
+      label = label .. step_suffix
+      if step.context then
+        step_highlights[#step_highlights + 1] = { #label + 1, #label + #CONTEXT_SUFFIX, "DuetWalkthroughContext" }
+        label = label .. CONTEXT_SUFFIX
+      end
       entries[#entries + 1] = {
-        label = label .. step_suffix,
+        label = label,
         indent = 1,
         marks = done and "✓" or nil,
         line_hl = done and "DuetReviewReviewed" or nil,
-        highlights = step_hl and { { #label + 1, #label + #step_suffix, step_hl } } or nil,
+        highlights = #step_highlights > 0 and step_highlights or nil,
         file = step.file,
         side = step.file and step.side or nil,
         line = step.file and step.line or nil,
@@ -540,8 +590,9 @@ function M.position_of(walk, kind)
 end
 
 ---The view's description at position `pos`: the title and the overview (0), else where the step
----is ("Group i/n · Step j/m", j of its group's m), its group's and its own title (with the
----attention: the step's, else its group's), the group's summary and the step's body.
+---is ("Group i/n · Step j/m", j of its group's m; `· context` after it for a context step), its
+---group's and its own title (with the attention: the step's, else its group's), the group's
+---summary, the line `Not in the diff, shown for context.` of a context step and the step's body.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return string
@@ -559,17 +610,21 @@ function M.description(walk, pos)
   local step = assert(M.steps(walk)[pos], "walkthrough: no such step")
   local group = walk.groups[step.group]
   local suffix = attention_suffix(step.attention or group.attention)
-  local text = ("Group %d/%d · Step %d/%d\n%s › %s%s"):format(
+  local text = ("Group %d/%d · Step %d/%d%s\n%s › %s%s"):format(
     step.group,
     #walk.groups,
     step.index,
     #group.steps,
+    step.context and " · context" or "",
     group.title,
     step.title,
     suffix
   )
   if group.summary then
     text = text .. "\n" .. group.summary
+  end
+  if step.context then
+    text = text .. "\n" .. M.CONTEXT_NOTE
   end
   if step.body ~= "" then
     text = text .. "\n\n" .. step.body

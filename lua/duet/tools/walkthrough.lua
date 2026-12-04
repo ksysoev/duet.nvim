@@ -1,8 +1,9 @@
 ---@brief The `walkthrough` MCP tool: the agent walks the user through its changes, as an ordered
---- tour (an overview, then groups of steps, each step on a range of a file of the diff or text
---- only). duet checks the tour against the diff and shows it on a review of the changes
---- (duet.review.walkthrough): the panel lists the steps, the description shows the overview or
---- the current step. The call waits as `request_review`'s does (duet.tools.request_review):
+--- tour (an overview, then groups of steps, each step on a range of a file of the diff, on a range
+--- of an unchanged file at the reviewed version (a context step: the review lists it after the
+--- changes, shown read-only in one pane) or text only). duet checks the tour against the diff and
+--- shows it on a review of the changes (duet.review.walkthrough): the panel lists the steps, the
+--- description shows the overview or the current step. The call waits as `request_review`'s does (duet.tools.request_review):
 --- duet.review.waiting owns the waiting, one review per agent session across the tools. See
 --- |duet-tools-walkthrough|.
 
@@ -58,20 +59,47 @@ local function diff_path(path, root, repo, listed)
   return listed[path] and listed[path].path or path
 end
 
+---The repository-relative path of `path` (relative to the session's root, else, when no such
+---file is there and the repository's root has one, to the repository's root; or absolute),
+---through real paths as diff_path(); nil when it is outside the repository.
+---@param path string
+---@param root string the session's root
+---@param repo string the repository's root
+---@return string|nil
+local function repo_path(path, root, repo)
+  local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path))
+  if path:sub(1, 1) ~= "/" and not vim.uv.fs_stat(abs) then
+    local from_repo = vim.fs.normalize(vim.fs.joinpath(repo, path))
+    if vim.uv.fs_stat(from_repo) then
+      abs = from_repo
+    end
+  end
+  local real_repo = vim.uv.fs_realpath(repo) or repo
+  for _, candidate in ipairs({ abs, real_path(abs) or abs }) do
+    for _, base in ipairs({ repo, real_repo }) do
+      local rel = vim.fs.relpath(base, candidate)
+      if rel and rel ~= "." then
+        return rel
+      end
+    end
+  end
+  return nil
+end
+
 -- The reads of read_changes() in flight at once: each may run git.
 local MAX_READS = 8
 
 ---What read_changes() found of a file of the diff: the line count of each side read, and the
----hunks between them (none when a side could not be read).
----@class duet.walkthrough.Change
----@field old? integer
----@field new? integer
+---hunks between them (none when a side could not be read). A context file has its new side's
+---count only, or `missing` when it cannot be read, and no hunks.
+---@class duet.walkthrough.Change: duet.walkthrough.FileCounts
 ---@field hunks duet.review.Hunk[]
 
 ---Read both sides of every file of `files`, a few at a time, and diff each file once both are in
 ---(one file per callback, so a large diff does not hold the editor in one turn); then call `cb`
 ---with the changes by path. A file `needed` names that cannot be read (a step has a line on it)
----fails the call with an error naming it; another is a change with no hunks.
+---fails the call with an error naming it; another is a change with no hunks. A context file has
+---its new side read only; one that cannot be read is `missing` (check() names each step on it).
 ---@param source duet.review.SourceLike
 ---@param files duet.review.File[]
 ---@param needed table<string, true> the paths whose line counts check() needs
@@ -84,9 +112,11 @@ local function read_changes(source, files, needed, cb)
   local lines = {} ---@type table<string, { old?: string[]|false, new?: string[]|false }>
   local reads = {} ---@type { file: duet.review.File, side: "old"|"new" }[]
   for _, file in ipairs(files) do
-    changes[file.path] = { hunks = {} }
+    changes[file.path] = { hunks = {}, context = file.context }
     lines[file.path] = {}
-    reads[#reads + 1] = { file = file, side = "old" }
+    if not file.context then
+      reads[#reads + 1] = { file = file, side = "old" }
+    end
     reads[#reads + 1] = { file = file, side = "new" }
   end
   local next_read, left, failed = 1, #reads, false
@@ -109,7 +139,7 @@ local function read_changes(source, files, needed, cb)
       if failed then
         return
       end
-      if not got and needed[path] then
+      if not got and needed[path] and not read.file.context then
         failed = true
         cb(nil, ("%s: %s"):format(path, err or "cannot read it"))
         return
@@ -119,7 +149,14 @@ local function read_changes(source, files, needed, cb)
       if got then
         changes[path][read.side] = #got
       end
-      if sides.old ~= nil and sides.new ~= nil then
+      if read.file.context then
+        if not got then
+          -- Why, on one line, without the source's prefix.
+          local why = require("duet.util").error_message(err or "cannot read it")
+          changes[path].missing, changes[path].error = true, (why:gsub("^source: ", ""))
+        end
+        lines[path] = nil
+      elseif sides.old ~= nil and sides.new ~= nil then
         if sides.old and sides.new then
           changes[path].hunks = diff.hunks(sides.old, sides.new, opts)
         end
@@ -194,9 +231,67 @@ function M.call(args, req)
       for _, file in ipairs(files) do
         listed[file.path] = file
       end
+      -- A step on a file not in the diff is a context step, on its repository-relative path.
+      local context = {} ---@type string[]
+      local outside = {} ---@type table<string, true>
+      local in_git = {} ---@type table<string, true>
+      -- The listed files by their path in lower case, for a file system that ignores case.
+      local lower = {} ---@type table<string, duet.review.File>
+      for key, file in pairs(listed) do
+        lower[key:lower()] = file
+      end
+      ---The path of the file of the diff the repository-relative path `rel` names: as listed,
+      ---or in another case when both are the same file on disk (a case-insensitive file
+      ---system). Nil when it names none.
+      ---@param rel string
+      ---@return string|nil
+      local function listed_as(rel)
+        if listed[rel] then
+          return listed[rel].path
+        end
+        local file = lower[rel:lower()]
+        if not file then
+          return nil
+        end
+        local a = vim.uv.fs_stat(vim.fs.joinpath(source.root, rel))
+        local b = vim.uv.fs_stat(vim.fs.joinpath(source.root, file.path))
+        if a and b and a.dev == b.dev and a.ino == b.ino then
+          return file.path
+        end
+        return nil
+      end
       for _, step in ipairs(model.steps(walk)) do
         if step.file then
-          step.file = diff_path(step.file, root, source.root, listed)
+          local path = diff_path(step.file, root, source.root, listed)
+          local rel = not listed[path] and repo_path(step.file, root, source.root) or nil
+          local diff = listed[path] and listed[path].path or (rel and listed_as(rel))
+          if diff then
+            step.file = diff
+          else
+            step.context = true
+            if rel and ("/" .. rel .. "/"):find("/.git/", 1, true) then
+              -- Git's own files (.git/config, …) are no code to show.
+              step.file = rel
+              in_git[rel] = true
+            elseif rel then
+              step.file = rel
+              if not vim.tbl_contains(context, rel) then
+                context[#context + 1] = rel
+              end
+            else
+              outside[step.file] = true
+            end
+          end
+        end
+      end
+      -- The view lists the context files after the changes (and so does `R`, resolving the spec).
+      local all_files = files
+      if #context > 0 then
+        spec.context = context
+        source:set_context(context)
+        all_files = vim.list_extend({}, files)
+        for _, path in ipairs(context) do
+          all_files[#all_files + 1] = { path = path, status = "M", added = 0, removed = 0, context = true }
         end
       end
       local needed = {} ---@type table<string, true>
@@ -205,13 +300,19 @@ function M.call(args, req)
           needed[step.file] = true
         end
       end
-      read_changes(source, files, needed, function(changes, read_err)
+      read_changes(source, all_files, needed, function(changes, read_err)
         if not req:pending() then
           return
         end
         if not changes then
           waiting.reject(req, "walkthrough: " .. (read_err or "cannot read the changes"))
           return
+        end
+        for path in pairs(outside) do
+          changes[path] = { hunks = {}, outside = true }
+        end
+        for path in pairs(in_git) do
+          changes[path] = { hunks = {}, git = true }
         end
         local problems = model.check(walk, changes)
         if #problems > 0 then

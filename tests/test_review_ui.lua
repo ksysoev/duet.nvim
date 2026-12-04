@@ -1,10 +1,11 @@
 -- Integration tests of the review view (issue #18), duet.review.ui and the native renderer, in
 -- a child Neovim on a fixture repository: the tab and its windows, the file panel, moving
--- through the files, where the cursor is in the diff (cursor_location), goto, reviewed marks
--- and the filter, reload, the file's own buffer on the worktree side, and closing. The
--- renderer contract (cursor_location, location_at, hunk_end, goto, the first change) runs for
--- each renderer (issue #27): the codediff cases are skipped when the child cannot load
--- codediff.nvim (see $DUET_TEST_CODEDIFF in tests/minimal_init.lua).
+-- through the files, where the cursor is in the diff (cursor_location), reviewed marks and the
+-- filter, reload, the file's own buffer on the worktree side, and closing. cursor_location runs
+-- for each renderer (issue #27), as does the rest of the renderer contract (goto, the first
+-- change, location_at, hunk_end) in tests/test_review_ui_renderer.lua: the codediff cases are
+-- skipped when the child cannot load codediff.nvim (see $DUET_TEST_CODEDIFF in
+-- tests/minimal_init.lua). The fixture and the prelude are tests/review_ui_helpers.lua's.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -12,131 +13,28 @@ local eq = MiniTest.expect.equality
 
 local child = h.new_child()
 
-local RENAMED = "r1\nr2\nr3\nr4\nr5\nr6\nr7\nr8\nr9\nr10\n"
+local ui = dofile("tests/review_ui_helpers.lua")
 
--- Commit 1: mod.lua (a b c d e g), del.txt, ren_old.txt, work.lua (x y z).
--- Commit 2 (HEAD): mod.lua changes b to B and adds f after e; del.txt goes; ren_old.txt is
--- renamed to ren_new.txt (r10 to R10); add.txt comes.
--- Worktree: work.lua changes y to Y and adds w (uncommitted).
--- So `HEAD~1 HEAD` lists add.txt, del.txt, mod.lua, ren_new.txt and `{}` lists work.lua.
-local function fixture()
-  return h.git_repo({
-    {
-      files = {
-        ["mod.lua"] = "a\nb\nc\nd\ne\ng\n",
-        ["del.txt"] = "gone\n",
-        ["ren_old.txt"] = RENAMED,
-        ["work.lua"] = "x\ny\nz\n",
-      },
-      message = "initial",
-    },
-    {
-      files = {
-        ["mod.lua"] = "a\nB\nc\nd\ne\nf\ng\n",
-        ["del.txt"] = false,
-        ["ren_old.txt"] = false,
-        ["ren_new.txt"] = (RENAMED:gsub("r10", "R10")),
-        ["add.txt"] = "new\n",
-      },
-      message = "change",
-    },
-    { files = { ["work.lua"] = "x\nY\nz\nw\n" } },
-  })
-end
+local RANGE, RENDERERS = ui.RANGE, ui.RENDERERS
 
--- In the child: `_G.open(spec)` resolves `spec` and opens its review in `_G.v`, then waits
--- for its first file; `_G.shown(path)` waits until the diff shows `path`.
-local PRELUDE = [[
-  local root = ...
-  vim.cmd.cd(root)
-  _G.root = root
-  _G.ui = require("duet.review.ui")
-  local source = require("duet.review.source")
-  _G.open = function(spec)
-    local src = assert(source.wait(function(cb)
-      source.resolve(spec, cb)
-    end))
-    -- _G.renderer: the renderer of the case (see use()), else review.renderer's.
-    local renderer = _G.renderer and assert(require("duet.review.render").resolve(_G.renderer))
-    _G.v = assert(_G.ui.open(src, { spec = spec, renderer = renderer }))
-    assert(_G.wait(function()
-      return _G.v.shown ~= nil
-    end), "no file shown")
-    return _G.v.shown
-  end
-  _G.shown = function(path)
-    _G.wait(function()
-      return _G.v.shown == path
-    end)
-    return _G.v.shown
-  end
-  _G.panel_lines = function()
-    return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 0, -1, false)
-  end
-  -- The windows of the current tab, left to right, with what they show.
-  _G.wins = function()
-    local out = {}
-    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-      local buf = vim.api.nvim_win_get_buf(win)
-      out[#out + 1] = {
-        name = vim.api.nvim_buf_get_name(buf):gsub("^" .. vim.pesc(_G.root) .. "/", ""),
-        filetype = vim.bo[buf].filetype,
-        diff = vim.wo[win].diff,
-        modifiable = vim.bo[buf].modifiable,
-      }
-    end
-    return out
-  end
-  _G.names = function()
-    return vim.tbl_map(function(buf)
-      return (vim.api.nvim_buf_get_name(buf):gsub("^" .. vim.pesc(_G.root) .. "/", ""))
-    end, vim.api.nvim_list_bufs())
-  end
-  -- The cursor's place after moving to `line` of the `window` ("old" or "new").
-  _G.location = function(window, line)
-    local win = _G.v.renderer:windows()[window]
-    vim.api.nvim_set_current_win(win)
-    vim.api.nvim_win_set_cursor(win, { line, 0 })
-    return _G.v:cursor_location()
-  end
-]]
-
+-- The fixture repository of the case running (see ui.new_set()).
 local root
 
-local T = MiniTest.new_set({
-  hooks = {
-    pre_case = function()
-      child.setup()
-      root = fixture()
-      child.lua(PRELUDE, { root })
-    end,
-    post_case = function()
-      child.stop()
-      if root then
-        vim.fn.delete(root, "rf")
-      end
-    end,
-  },
-})
+local T = ui.new_set(child, function(r)
+  root = r
+end)
 
 ---The short hash of `rev` in the fixture.
+---@param rev string
+---@return string
 local function short(rev)
-  return vim.trim(h.git(root, "rev-parse", "--short=7", rev))
+  return ui.short(root, rev)
 end
 
-local RANGE = { base = "HEAD~1", against = "HEAD" }
-
--- The renderers the contract cases run against, the first parameter of each.
-local RENDERERS = { { "native" }, { "codediff" } }
-
----Open the case's reviews with the renderer `name`. A codediff case is skipped when the child
----cannot load codediff.nvim, and fails then when $DUET_TEST_CODEDIFF says it is there.
+---Open the case's reviews with the renderer `name` (see ui.use()).
 ---@param name string
 local function use(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+  ui.use(child, name)
 end
 
 -- Criterion 1 ------------------------------------------------------------------
@@ -373,216 +271,6 @@ T["cursor_location"]["follows edits of the file's own buffer"] = function()
   eq(child.lua("return _G.location('new', 3)"), { side = "+", line = 3 })
   eq(child.lua("return _G.location('new', 2)"), { side = " ", line = 2 })
   eq(child.lua("return _G.location('old', 3)"), { side = " ", line = 4 })
-end
-
-T["goto"] = MiniTest.new_set({ parametrize = RENDERERS })
-
-T["goto"]["side"] = MiniTest.new_set({
-  parametrize = {
-    { "- goes to the old window", "-", 2, "old", 2 },
-    { "+ goes to the new window", "+", 6, "new", 6 },
-    { "context goes to the new window", " ", 7, "new", 7 },
-    { "a line past the end is clamped", "+", 99, "new", 7 },
-  },
-})
-
-T["goto"]["side"]["%s"] = function(renderer, _, side, line, window, want_line)
-  use(renderer)
-  child.lua("_G.open(...)", { RANGE })
-  child.lua("_G.v:open_file(3)")
-  child.lua("_G.shown('mod.lua')")
-  eq(
-    child.lua(
-      [[
-      local side, line = ...
-      local r = _G.v.renderer
-      assert(r["goto"](r, side, line))
-      local wins = r:windows()
-      local cur = vim.api.nvim_get_current_win()
-      return { cur == wins.old and "old" or cur == wins.new and "new" or "?", vim.api.nvim_win_get_cursor(cur)[1] }
-    ]],
-      { side, line }
-    ),
-    { window, want_line }
-  )
-end
-
--- Each case opens a file, moves both diff windows' cursors to its last line, and shows it again
--- with `R` (mod.lua: the first change is b → B, line 2 on both sides; work.lua: y → Y).
-T["first change"] = MiniTest.new_set({ parametrize = RENDERERS })
-
-T["first change"]["of"] = MiniTest.new_set({
-  parametrize = {
-    { "a scratch file", RANGE, 3, "mod.lua" },
-    { "the file's own buffer on the new side", {}, 1, "work.lua" },
-  },
-})
-
-T["first change"]["of"]["%s: both cursors go to it on open, and again after R"] = function(
-  renderer,
-  _,
-  spec,
-  index,
-  path
-)
-  use(renderer)
-  child.lua("_G.open(...)", { spec })
-  child.lua("_G.v:open_file(...)", { index })
-  child.lua("_G.shown(...)", { path })
-  local cursors = [[
-    local wins = _G.v.renderer:windows()
-    return { vim.api.nvim_win_get_cursor(wins.old)[1], vim.api.nvim_win_get_cursor(wins.new)[1] }
-  ]]
-  eq(child.lua(cursors), { 2, 2 })
-  child.lua([[
-    local wins = _G.v.renderer:windows()
-    for _, win in ipairs({ wins.old, wins.new }) do
-      vim.api.nvim_win_set_cursor(win, { vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)), 0 })
-    end
-    _G.before = vim.api.nvim_win_get_buf(wins.old)
-  ]])
-  child.type_keys("R")
-  child.lua([[
-    _G.wait(function()
-      return vim.api.nvim_win_get_buf(_G.v.renderer:windows().old) ~= _G.before and _G.v.shown ~= nil
-    end)
-  ]])
-  eq(child.lua(cursors), { 2, 2 })
-end
-
-T["first change"]["of an added and a deleted file: both cursors on line 1"] = function(renderer)
-  use(renderer)
-  local repo = h.git_repo({
-    { files = { ["gone.txt"] = "1\n2\n3\n" }, message = "initial" },
-    { files = { ["gone.txt"] = false, ["new.txt"] = "x\ny\nz\n" }, message = "change" },
-  })
-  child.lua("vim.cmd.cd(...)", { repo })
-  child.lua("_G.open(...)", { RANGE })
-  eq(child.lua("return vim.tbl_map(function(f) return f.status .. ' ' .. f.path end, _G.v.files)"), {
-    "D gone.txt",
-    "A new.txt",
-  })
-  local cursors = [[
-    _G.v:open_file(...)
-    _G.shown(({ "gone.txt", "new.txt" })[...])
-    local wins = _G.v.renderer:windows()
-    return { vim.api.nvim_win_get_cursor(wins.old)[1], vim.api.nvim_win_get_cursor(wins.new)[1] }
-  ]]
-  local got = { child.lua(cursors, { 1 }), child.lua(cursors, { 2 }) }
-  vim.fn.delete(repo, "rf")
-  eq(got, { { 1, 1 }, { 1, 1 } })
-end
-
-T["first change split by linematch: both cursors on its first line (#367)"] = MiniTest.new_set({
-  parametrize = {
-    -- linematch pairs b with Z: the change's first hunk has no old line.
-    { "lines of the new side first", "a\nb\nc\n", "a\nX\nY\nZ\nc\n" },
-    -- linematch pairs bar2 with bar2x: the change's first hunk has no new line.
-    { "lines of the old side first", "a\nfoo1\nbar2\nqqq\nc\n", "a\nbar2x\nc\n" },
-  },
-})
-
-T["first change split by linematch: both cursors on its first line (#367)"]["%s"] = function(_, old, new)
-  local repo = h.git_repo({
-    { files = { ["f.txt"] = old }, message = "initial" },
-    { files = { ["f.txt"] = new }, message = "change" },
-  })
-  child.lua("vim.cmd.cd(...)", { repo })
-  child.o.diffopt = "internal,filler,closeoff,linematch:40"
-  child.lua("_G.open(...)", { RANGE })
-  local cursors = [[
-    local wins = _G.v.renderer:windows()
-    return { vim.api.nvim_win_get_cursor(wins.old)[1], vim.api.nvim_win_get_cursor(wins.new)[1] }
-  ]]
-  local got = { child.lua(cursors) }
-  -- Again with `R` in the old window, which then leads the windows' cursors.
-  child.lua([[
-    local wins = _G.v.renderer:windows()
-    vim.api.nvim_set_current_win(wins.old)
-    vim.api.nvim_win_set_cursor(wins.old, { 3, 0 })
-    _G.before = vim.api.nvim_win_get_buf(wins.old)
-  ]])
-  child.type_keys("R")
-  child.lua([[
-    _G.wait(function()
-      return vim.api.nvim_win_get_buf(_G.v.renderer:windows().old) ~= _G.before and _G.v.shown ~= nil
-    end)
-  ]])
-  got[2] = child.lua(cursors)
-  vim.fn.delete(repo, "rf")
-  eq(got, { { 2, 2 }, { 2, 2 } })
-end
-
--- location_at and hunk_end: any row of either window, the cursor and the focus left alone.
-T["location_at"] = MiniTest.new_set({ parametrize = RENDERERS })
-
-T["location_at"]["a row of either window, without moving the cursor"] = function(renderer)
-  use(renderer)
-  child.lua("_G.open(...)", { RANGE })
-  child.lua("_G.v:open_file(3)")
-  child.lua("_G.shown('mod.lua')")
-  eq(
-    child.lua([[
-      local r = _G.v.renderer
-      local wins = r:windows()
-      local function state()
-        return {
-          vim.api.nvim_get_current_win(),
-          vim.api.nvim_win_get_cursor(wins.old),
-          vim.api.nvim_win_get_cursor(wins.new),
-          vim.api.nvim_win_call(wins.new, vim.fn.winsaveview),
-        }
-      end
-      local before = state()
-      local got = {
-        r:location_at(wins.old, 2),
-        r:location_at(wins.old, 6),
-        r:location_at(wins.new, 1),
-        r:location_at(wins.new, 6),
-        r:location_at(wins.new, 99) or "none",
-        r:location_at(_G.v:panel_window(), 2) or "none",
-      }
-      got[#got + 1] = vim.deep_equal(before, state())
-      return got
-    ]]),
-    {
-      { side = "-", line = 2 },
-      { side = " ", line = 7 },
-      { side = " ", line = 1 },
-      { side = "+", line = 6 },
-      "none",
-      "none",
-      true,
-    }
-  )
-end
-
-T["location_at"]["an added file's old side has no lines"] = function(renderer)
-  use(renderer)
-  child.lua("_G.open(...)", { RANGE })
-  eq(child.lua("return _G.shown('add.txt')"), "add.txt")
-  eq(
-    child.lua([[
-      local r = _G.v.renderer
-      local wins = r:windows()
-      return { r:location_at(wins.old, 1) or "none", r:location_at(wins.new, 1) }
-    ]]),
-    { "none", { side = "+", line = 1 } }
-  )
-end
-
-T["location_at"]["hunk_end gives the last line of a change, in the side's numbering"] = function(renderer)
-  use(renderer)
-  child.lua("_G.open(...)", { RANGE })
-  child.lua("_G.v:open_file(3)")
-  child.lua("_G.shown('mod.lua')")
-  eq(
-    child.lua([[
-      local r = _G.v.renderer
-      return { r:hunk_end("+", 2), r:hunk_end("-", 2), r:hunk_end("+", 6), r:hunk_end("+", 3) or "none" }
-    ]]),
-    { 2, 2, 6, "none" }
-  )
 end
 
 T["renderer capabilities"] = MiniTest.new_set()

@@ -3,7 +3,10 @@
 --- a read-only scratch buffer named `duet://review/<rev>/<path>`, with the filetype of its
 --- path; the new side of a worktree file may be the file's own buffer instead, which you can
 --- edit. Where the cursor is in the review comes from the hunks of |vim.diff()|
---- (duet.review.diff), not from the highlighting.
+--- (duet.review.diff), not from the highlighting. A context file (duet.review.File's `context`:
+--- unchanged, listed for a walkthrough's context step) is shown in one pane: the old window is
+--- closed, the new one shows its lines read-only, every line on the new side (`"+"`); the next
+--- file of the diff opens the old window again.
 
 local diff = require("duet.review.diff")
 
@@ -33,6 +36,7 @@ local M = {}
 ---@field protected old_lines string[]
 ---@field protected new_lines string[] the new side's lines, when it is a scratch buffer
 ---@field protected cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer }
+---@field protected context? boolean a context file is shown, in the new window only
 local Native = {}
 Native.__index = Native
 Native.capabilities = { real_buffer = true }
@@ -222,14 +226,16 @@ function Native:valid(win)
   return vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == self.tab
 end
 
----Open the diff windows the user closed again (e.g. with `:q`), next to the one left, or
----right of the tab's last window when both are gone. They show an empty buffer.
+---Open the diff windows the user closed again (e.g. with `:q`), or the old one a context file
+---closed, next to the one left, or right of the tab's last window when both are gone. They show
+---an empty buffer. With `new_only` (for a context file), the new window is enough.
 ---@protected
+---@param new_only? boolean
 ---@return boolean|nil ok
 ---@return string|nil err
-function Native:ensure_windows()
+function Native:ensure_windows(new_only)
   local old_ok, new_ok = self:valid(self.old_win), self:valid(self.new_win)
-  if old_ok and new_ok then
+  if new_ok and (old_ok or new_only) then
     return true
   end
   if not vim.api.nvim_tabpage_is_valid(self.tab) then
@@ -300,10 +306,18 @@ local function release(held)
   end
 end
 
+---Show a context file in the new window, alone: the cursor on its first line, no diff.
+---@protected
+function Native:show_context()
+  vim.api.nvim_win_set_cursor(self.new_win, { 1, 0 })
+end
+
 ---Show `file`: `old_lines` on the left, and on the right `new_lines`, or the buffer of
----`ctx.real_path`, in diff mode; the cursors of both windows go to the first change. When a
----step fails (e.g. leaving a modified real buffer with 'nohidden', E37, or an autocommand),
----the windows show what they showed before.
+---`ctx.real_path`, in diff mode; the cursors of both windows go to the first change. A context
+---file (`file.context`) is shown in the new window alone, `new_lines` read-only (the old window
+---is closed; `old_lines` and `ctx.real_path` are not read). When a step fails (e.g. leaving a
+---modified real buffer with 'nohidden', E37, or an autocommand), the windows show what they
+---showed before.
 ---@param file duet.review.File
 ---@param old_lines string[]
 ---@param new_lines string[]
@@ -311,12 +325,15 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 function Native:open(file, old_lines, new_lines, ctx)
-  local win_ok, win_err = self:ensure_windows()
+  local context = file.context == true
+  -- The old window a context file closed: opened again here, closed again if the open fails.
+  local reopened = not context and self.context == true and not self:valid(self.old_win)
+  local win_ok, win_err = self:ensure_windows(context)
   if not win_ok then
     return nil, win_err
   end
   local new_buf, real = nil, false
-  if ctx.real_path and self.capabilities.real_buffer ~= false then
+  if not context and ctx.real_path and self.capabilities.real_buffer ~= false then
     local err
     new_buf, err = real_buffer(ctx.real_path)
     if not new_buf then
@@ -325,7 +342,7 @@ function Native:open(file, old_lines, new_lines, ctx)
     real = true
     old_lines = as_read_by(new_buf, old_lines)
   end
-  local old_buf = scratch(file.old_path or file.path, old_lines)
+  local old_buf = not context and scratch(file.old_path or file.path, old_lines) or nil
   new_buf = new_buf or scratch(file.path, new_lines)
 
   local prev = {
@@ -335,36 +352,59 @@ function Native:open(file, old_lines, new_lines, ctx)
     old_lines = self.old_lines,
     new_lines = self.new_lines,
     cache = self.cache,
+    context = self.context,
   }
-  local shown = { [self.old_win] = vim.api.nvim_win_get_buf(self.old_win) }
-  shown[self.new_win] = vim.api.nvim_win_get_buf(self.new_win)
-  local held = hold({ self.old_win, self.new_win })
-  self:unshow(self.old_win)
-  self:unshow(self.new_win)
+  -- The windows shown now: the old one is closed while a context file is shown.
+  local wins = { self.new_win }
+  if self:valid(self.old_win) then
+    wins[#wins + 1] = self.old_win
+  end
+  local shown = {} ---@type table<integer, integer>
+  for _, win in ipairs(wins) do
+    shown[win] = vim.api.nvim_win_get_buf(win)
+  end
+  local held = hold(wins)
+  for _, win in ipairs(wins) do
+    self:unshow(win)
+  end
   local ok, err = pcall(function()
     -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37).
     vim.api.nvim_win_set_buf(self.new_win, new_buf)
-    vim.api.nvim_win_set_buf(self.old_win, old_buf)
-    self.new_buf, self.real = new_buf, real
-    self.old_lines, self.new_lines, self.cache = old_lines, real and {} or new_lines, nil
-    self:show()
+    if old_buf then
+      vim.api.nvim_win_set_buf(self.old_win, old_buf)
+    end
+    self.new_buf, self.real, self.context = new_buf, real, context
+    self.old_lines, self.new_lines, self.cache = old_buf and old_lines or {}, real and {} or new_lines, nil
+    if context then
+      self:show_context()
+      -- One pane: the old window goes (ensure_windows() opens it again for a file of the diff).
+      if self:valid(self.old_win) then
+        vim.api.nvim_win_close(self.old_win, true)
+      end
+    else
+      self:show()
+    end
   end)
   if not ok then
-    self.new_buf, self.real = prev.new_buf, prev.real
+    self.new_buf, self.real, self.context = prev.new_buf, prev.real, prev.context
     self.old_lines, self.new_lines, self.cache = prev.old_lines, prev.new_lines, prev.cache
-    for _, win in ipairs({ self.new_win, self.old_win }) do
+    for _, win in ipairs(wins) do
       pcall(self.unshow, self, win)
-      if vim.api.nvim_buf_is_valid(shown[win]) then
+      if vim.api.nvim_win_is_valid(win) and vim.api.nvim_buf_is_valid(shown[win]) then
         pcall(vim.api.nvim_win_set_buf, win, shown[win])
       end
     end
-    for _, buf in ipairs({ old_buf, not real and new_buf or nil }) do
-      if vim.api.nvim_buf_is_valid(buf) then
+    if reopened and self:valid(self.old_win) then
+      -- The context file is still shown alone.
+      pcall(vim.api.nvim_win_close, self.old_win, true)
+    end
+    for _, buf in ipairs({ old_buf or false, not real and new_buf or false }) do
+      if buf and vim.api.nvim_buf_is_valid(buf) then
         pcall(vim.api.nvim_buf_delete, buf, { force = true })
       end
     end
     release(held)
-    if prev.new_buf then
+    if prev.new_buf and not prev.context then
       pcall(self.reshow, self)
     end
     return nil, require("duet.util").error_line(("review: cannot show %s"):format(file.path), err)
@@ -380,12 +420,16 @@ function Native:open(file, old_lines, new_lines, ctx)
     self:drop(prev.old_buf, prev.new_buf, prev.real)
   end
   release(held)
-  name(old_buf, ctx.old_label, file.old_path or file.path)
+  if old_buf then
+    name(old_buf, ctx.old_label, file.old_path or file.path)
+  end
   if not real then
     name(new_buf, ctx.new_label, file.path)
   end
   if self.opts.on_buffer then
-    self.opts.on_buffer(old_buf, false)
+    if old_buf then
+      self.opts.on_buffer(old_buf, false)
+    end
     self.opts.on_buffer(new_buf, real)
   end
   return true
@@ -424,12 +468,18 @@ function Native:hunks()
 end
 
 ---Where row `row` of window `win` is in the review: its side and line (see
----duet.review.diff), or nil when `win` is neither diff window, or its side has no lines. The
----cursor does not move.
+---duet.review.diff), or nil when `win` is neither diff window, or its side has no lines. On a
+---context file, every line is on the new side (`"+"`). The cursor does not move.
 ---@param win integer
 ---@param row integer
 ---@return { side: duet.Side, line: integer }|nil
 function Native:location_at(win, row)
+  if self.context then
+    if win ~= self.new_win or not self.new_buf or row < 1 or row > #self.new_lines then
+      return nil
+    end
+    return { side = "+", line = row }
+  end
   local window = (win == self.old_win and "old") or (win == self.new_win and "new") or nil
   if not window or not self.new_buf then
     return nil
@@ -443,13 +493,14 @@ end
 ---The gap of the other diff window in line with gap `gap` of `win` (see
 ---duet.review.diff.across(): gap g is below line g), clamped to that window's lines. Nil for
 ---a window not its own, and above the first line: diff mode syncs the other window's
----'topfill' to its filler lines only, so virtual lines there would never show.
+---'topfill' to its filler lines only, so virtual lines there would never show. Nil on a context
+---file, shown alone.
 ---@param win integer
 ---@param gap integer
 ---@return { win: integer, gap: integer }|nil
 function Native:across(win, gap)
   local window = (win == self.old_win and "old") or (win == self.new_win and "new") or nil
-  if not window or not self.new_buf or gap < 1 then
+  if not window or not self.new_buf or gap < 1 or self.context then
     return nil
   end
   local other = window == "old" and self.new_win or self.old_win
@@ -471,15 +522,20 @@ function Native:cursor_location()
   return self:location_at(win, vim.api.nvim_win_get_cursor(win)[1])
 end
 
----The last line of the change `line` of `side` is in (see duet.review.diff.hunk_end()).
+---The last line of the change `line` of `side` is in (see duet.review.diff.hunk_end()); nil on
+---a context file, which has no changes.
 ---@param side duet.Side
 ---@param line integer
 ---@return integer|nil
 function Native:hunk_end(side, line)
+  if self.context then
+    return nil
+  end
   return diff.hunk_end(self:hunks(), side, line)
 end
 
----Move the cursor to `line` of `side`: the old window for `"-"`, the new one otherwise.
+---Move the cursor to `line` of `side`: the old window for `"-"`, the new one otherwise (and
+---for every side on a context file).
 ---(`goto` is a keyword: call it as `renderer["goto"](renderer, side, line)`.)
 ---@param side duet.Side
 ---@param line integer
@@ -487,7 +543,7 @@ end
 ---@return string|nil err
 Native["goto"] = function(self, side, line)
   local window = diff.position(side, line)
-  local win = window == "old" and self.old_win or self.new_win
+  local win = (window == "old" and not self.context) and self.old_win or self.new_win
   if not vim.api.nvim_win_is_valid(win) then
     return nil, "review: the diff window is gone"
   end
@@ -498,8 +554,12 @@ Native["goto"] = function(self, side, line)
   return true
 end
 
----@return { old: integer, new: integer }
+---The windows: no `old` while a context file is shown.
+---@return { old?: integer, new: integer }
 function Native:windows()
+  if self.context then
+    return { new = self.new_win }
+  end
   return { old = self.old_win, new = self.new_win }
 end
 
@@ -524,7 +584,7 @@ function Native:close()
   self:unshow(self.old_win)
   self:unshow(self.new_win)
   local old, new, real = self.old_buf, self.new_buf, self.real
-  self.old_buf, self.new_buf, self.real, self.cache = nil, nil, nil, nil
+  self.old_buf, self.new_buf, self.real, self.cache, self.context = nil, nil, nil, nil, nil
   self:drop(old, new, real)
   return true
 end
