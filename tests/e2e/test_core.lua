@@ -269,7 +269,7 @@ dispatcher["an unknown subcommand shows an error with the available ones"] = fun
   e.cmd(child, "Duet nosuch")
   eq(e.notes(child), {
     {
-      msg = "[duet] unknown subcommand 'nosuch'. Available: annotate, ask, close, diff, history, info, open, prompt, restart, review, send, shown, toggle",
+      msg = "[duet] unknown subcommand 'nosuch'. Available: annotate, ask, close, diff, history, info, open, prompt, restart, review, send, shown, toggle, walkthrough",
       level = ERROR,
     },
   })
@@ -283,7 +283,7 @@ dispatcher["completes subcommands, agent names and prompt names"] = function()
   expect_cmdline(
     child,
     "Duet <C-a>",
-    "Duet annotate ask close diff history info open prompt restart review send shown toggle"
+    "Duet annotate ask close diff history info open prompt restart review send shown toggle walkthrough"
   )
   expect_cmdline(child, "Duet o<Tab>", "Duet open")
   expect_cmdline(child, "Duet open <C-a>", "Duet open claude codex fake")

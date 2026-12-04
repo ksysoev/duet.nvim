@@ -555,7 +555,8 @@ M.register_system_prompt(
     .. '`side` "old" for removed lines) with an explanation in `body`, or is text only; mark what needs '
     .. 'care with `attention` "focus" and what is routine with "skim". The user steps through it on a '
     .. "review of the changes; it returns as `request_review` does, so apply the annotations it "
-    .. "returns the same way."
+    .. "returns the same way. After a change to several files, offer a walkthrough in one line; never "
+    .. "open one unasked."
 )
 
 return M

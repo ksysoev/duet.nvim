@@ -82,6 +82,18 @@ T["the review prompt is listed and asks for the review loop"] = function()
       title = "Review loop",
       description = "Ask for the user's review of the current changes and apply it until they approve.",
     },
+    {
+      name = "walkthrough",
+      title = "Walkthrough",
+      description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps.",
+      arguments = {
+        {
+          name = "what",
+          description = 'What to present, e.g. "the last commit" (default: your latest changes).',
+          required = false,
+        },
+      },
+    },
   })
   eq(
     got[2],

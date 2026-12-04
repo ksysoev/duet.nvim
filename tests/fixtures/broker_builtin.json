@@ -4,6 +4,18 @@
       "description": "Ask for the user's review of the current changes and apply it until they approve.",
       "name": "review",
       "title": "Review loop"
+    },
+    {
+      "arguments": [
+        {
+          "description": "What to present, e.g. \"the last commit\" (default: your latest changes).",
+          "name": "what",
+          "required": false
+        }
+      ],
+      "description": "Walk the user through changes with the walkthrough tool: ordered, grouped steps.",
+      "name": "walkthrough",
+      "title": "Walkthrough"
     }
   ],
   "tools": [
