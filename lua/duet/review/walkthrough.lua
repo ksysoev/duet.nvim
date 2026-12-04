@@ -4,12 +4,24 @@
 --- description shows the overview, or the current step. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, highlighted (DuetWalkthroughRange); `<CR>` on a panel entry
---- goes to it, and `r` marks a step reviewed. Annotations are the review's, handed over as any
---- review's are (the session's `q`, `Q`, `O`).
+--- goes to it, and `r` marks a step reviewed. Each step on the file shown has a marker at its first
+--- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
+--- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
+--- DuetWalkthroughStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
+--- are never annotations. They go when the walkthrough ends. Annotations are the review's, handed
+--- over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
 
+-- The current step's range highlight.
 local ns = vim.api.nvim_create_namespace("duet.walkthrough")
+-- How many walkthroughs have opened: each has a namespace of its own for its markers, drawn in
+-- its view's windows only.
+local opened = 0
+
+-- The priority of a marker's sign: below an annotation's (the default, 4096), so a line with both
+-- shows the annotation's in a sign column of one sign.
+local MARKER_PRIORITY = 100
 
 local function define_highlights()
   for group, link in pairs({
@@ -17,6 +29,8 @@ local function define_highlights()
     DuetWalkthroughGroup = "Title",
     DuetWalkthroughFocus = "WarningMsg",
     DuetWalkthroughSkim = "Comment",
+    DuetWalkthroughStep = "Comment",
+    DuetWalkthroughStepCurrent = "Title",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -41,6 +55,80 @@ function M.open(walk, opts)
   local session ---@type duet.review.ReviewSession|nil
   -- The highlight of the current step's range: its buffer and extmark.
   local shown ---@type { buf: integer, id: integer }|nil
+  opened = opened + 1
+  local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. opened)
+  -- The buffers the markers are drawn in, and the file the view shows (nil before the first).
+  local marked = {} ---@type table<integer, true>
+  local shown_path ---@type string|nil
+
+  local function clear_markers()
+    for buf in pairs(marked) do
+      if vim.api.nvim_buf_is_valid(buf) then
+        vim.api.nvim_buf_clear_namespace(buf, markers_ns, 0, -1)
+      end
+    end
+    marked = {}
+  end
+
+  ---Draw the markers of the steps on the file shown, each in the diff window of its side, the
+  ---current step's with its own highlight.
+  local function draw_markers()
+    clear_markers()
+    if not (session and not session.closed and shown_path) then
+      return
+    end
+    define_highlights()
+    local sign = require("duet.config").get().review.walkthrough.sign
+    local wins = session.view:windows()
+    local drawn_in = {} ---@type table<integer, true>
+    for k, step in ipairs(steps) do
+      local line = step.file == shown_path and step.line or nil
+      local win = line and wins[step.side == "-" and "old" or "new"]
+      if line and win and vim.api.nvim_win_is_valid(win) then
+        local buf = vim.api.nvim_win_get_buf(win)
+        local row = math.min(line, vim.api.nvim_buf_line_count(buf)) - 1
+        local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
+        vim.api.nvim_buf_set_extmark(buf, markers_ns, row, 0, {
+          sign_text = sign,
+          sign_hl_group = hl,
+          virt_lines = { { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } } },
+          virt_lines_above = true,
+          priority = MARKER_PRIORITY,
+        })
+        marked[buf] = true
+        drawn_in[win] = true
+      end
+    end
+    -- In the review's windows only, not in other windows of the file's own buffer (as the
+    -- annotations; nvim__ns_set is experimental: without it, in every window).
+    if vim.api.nvim__ns_set then
+      local ok, err = pcall(vim.api.nvim__ns_set, markers_ns, { wins = vim.tbl_keys(drawn_in) })
+      if not ok then
+        require("duet.log").debug("walkthrough: markers in every window: %s", err)
+      end
+    end
+  end
+
+  ---Scroll `win` up to the lines above its first one (the markers there), when it shows the
+  ---first line at its top: Neovim shows them only scrolled up to.
+  ---@param win integer
+  local function show_above_first(win)
+    local buf = vim.api.nvim_win_get_buf(win)
+    local above = 0
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, { 0, 0 }, { 0, -1 }, { details = true })) do
+      local details = mark[4] or {}
+      if details.virt_lines and details.virt_lines_above then
+        above = above + #details.virt_lines
+      end
+    end
+    vim.api.nvim_win_call(win, function()
+      local view = vim.fn.winsaveview()
+      if view.topline == 1 and above > 0 then
+        view.topfill = above + vim.fn.diff_filler(1)
+        vim.fn.winrestview(view)
+      end
+    end)
+  end
 
   local function clear()
     if shown and vim.api.nvim_buf_is_valid(shown.buf) then
@@ -79,6 +167,9 @@ function M.open(walk, opts)
       priority = 200,
     })
     shown = { buf = buf, id = id }
+    if first == 1 then
+      show_above_first(win)
+    end
   end
 
   ---Go to position `p`: make its entry current, describe it and, for a step on a file, show the
@@ -92,6 +183,8 @@ function M.open(walk, opts)
     local view = session.view
     view:set_current(model.entry_of(kinds, p))
     view:set_description(model.description(walk, p))
+    -- The current step's marker, if its file is shown; else once it is ("shown").
+    draw_markers()
     local step = steps[p]
     if not (step and step.file) then
       clear()
@@ -195,7 +288,14 @@ function M.open(walk, opts)
   if not session then
     return nil, err
   end
-  session:on("ended", clear)
+  session:on("shown", function(event)
+    shown_path = event.path
+    draw_markers()
+  end)
+  session:on("ended", function()
+    clear()
+    clear_markers()
+  end)
   return session
 end
 
