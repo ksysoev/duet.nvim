@@ -63,6 +63,16 @@ T["parse"]["a valid walkthrough: its steps in order, ./ dropped, sides and posit
   eq(model.files(walk), { "zeta.lua", "alpha.lua" })
 end
 
+T["parse"]["titles of several lines are one line: the panel shows one row each"] = function()
+  local input = args({ title = "The new\r\n  name" })
+  input.title = "Rename\nb"
+  input.groups[1].title = "Core\n\nchanges"
+  local walk = assert(model.parse(input))
+  eq({ walk.title, walk.groups[1].title, model.steps(walk)[1].title }, { "Rename b", "Core changes", "The new name" })
+  local entries = model.outline(walk, {})
+  eq({ entries[2].label, entries[3].label }, { "1. Core changes [focus]", "1.1 The new name" })
+end
+
 T["parse"]["side old is the old side; JSON null is as missing"] = function()
   local walk = assert(model.parse(args({ side = "old", end_line = vim.NIL })))
   local step = model.steps(walk)[1]

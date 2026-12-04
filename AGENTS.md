@@ -495,15 +495,16 @@ since: `Store:restore(list)`, which gives how many it skipped), `view:root()`, `
 The panel lists an outline (`duet.review.Outline`: `entries`, `current?`, `on_select?`; each `duet.review.OutlineEntry`
 has a `label`, `marks?`, `indent?`, `highlights?`, `line_hl?`, the `file?` it targets and an optional `side` (default
 `"+"`) and `line`); the file list is the one the view builds. An owner gives its own with `outline` (a `ui.open` and
-`ReviewSession.new` option; ignored with `panel = false`) and changes it with `view:set_outline(outline?)` (nil: the
+`ReviewSession.new` option; ignored with `panel = false`) and changes it with `view:set_outline(outline?, { keep_cursor? })` (nil: the
 files again) and `view:set_current(index?)`; `<CR>` on an entry makes it current, asks the view to show its file at
 its line (that happens once the file is read; a file not in the review: an error; files not listed yet: a warning)
 and then calls `on_select(index)` at once; an entry without a file (a heading) is made current and `on_select` called,
 nothing shown. `view:entry_under_cursor()` is the owner's entry under the panel's cursor (the panel focused).
 `view:set_description(text?)` changes the description at any time, in the panel or the header.
-`view:show(path, side?, line?, done?)` shows a listed file with the cursor on a line (`done(ok)`), and
+`view:show(path, side?, line?, done?)` shows a listed file with the cursor on a line (`done(ok)`; at once only
+when no other file is being read; before the files are listed, once they are, the latest call winning), and
 `view:windows()` gives the diff's windows. A view's help (`?`) drops the line of a single key an owner key
-replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O` and the walkthrough's step keys as typed
+replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
 what they were.
 `on_submit` is the one decider of what becomes of the annotations; owners hear the rest through events:

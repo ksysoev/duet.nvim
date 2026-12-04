@@ -218,8 +218,9 @@ end
 
 -- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
 -- after <LocalLeader>: there they run the view's key of that lhs; a view without one leaves
--- them to what they were (see the overlay below).
-local REAL_EXTRA = { "q", "Q", "O" }
+-- them to what they were (see the overlay below). `r` is a walkthrough's (mark the step
+-- reviewed): a review of files has no `r` there.
+local REAL_EXTRA = { "q", "Q", "O", "r" }
 for _, lhs in ipairs(REAL_EXTRA) do
   REAL_KEYS[#REAL_KEYS + 1] = {
     mode = "n",
@@ -453,6 +454,8 @@ end
 ---could not
 ---@field private description? string
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
+---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean) }
+---the show() asked for before the files were listed, done once they are
 ---@field private error? string
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
 ---@field package panel? duet.review.Panel nil without one
@@ -519,14 +522,16 @@ function View:model()
 end
 
 ---List `outline` in the panel in place of the files, or the files again (nil). The panel's
----cursor goes to its current entry. Nothing is listed without a panel.
+---cursor goes to its current entry, or with `opts.keep_cursor` stays on the entry it is on (by
+---its index), e.g. after a mark changed on another one. Nothing is listed without a panel.
 ---@param outline? duet.review.Outline
-function View:set_outline(outline)
+---@param opts? { keep_cursor?: boolean }
+function View:set_outline(outline, opts)
   if not self.has_panel then
     return
   end
   self.outline = outline and vim.tbl_extend("force", {}, outline) or nil
-  self:render(true)
+  self:render(not (opts and opts.keep_cursor))
 end
 
 ---Make the entry at `index` of the owner's outline current (nil: none), and move the panel's
@@ -857,7 +862,8 @@ end
 
 ---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
 ---line 1 of the new side), in that side's window: at once when the view shows it, else once it
----is read. A file not listed is a warning.
+---is read. Before the files are listed, once they are (the latest call wins: an earlier one's
+---`done` is not called). A file not listed is a warning.
 ---@param path string
 ---@param side? duet.Side
 ---@param line? integer
@@ -874,14 +880,20 @@ function View:show(path, side, line, done)
       done(ok == true)
     end
   end
-  if self.shown == path and not self.stale then
-    go()
+  if not self.files and not self.error then
+    -- Not listed yet: shown once they are (load()), the latest asked for in place of the others.
+    self.pending_show = { path = path, side = side, line = line, done = done }
     return
   end
   local index = self:index_of(path)
+  -- The file shown, with no other one being read (open_file() sets the index first): at once.
+  if index and self.shown == path and not self.stale and self.index == index then
+    go()
+    return
+  end
   if not index then
     util.notify(
-      self.files and ("review: %s is not in this review"):format(path) or "review: the files are not listed yet",
+      self.files and ("review: %s is not in this review"):format(path) or "review: the files could not be listed",
       vim.log.levels.WARN
     )
     if done then
@@ -1232,10 +1244,19 @@ function View:load()
     if self.closed or gen ~= self.load_gen then
       return
     end
+    -- A show() asked for before the files were listed: done now, in place of the first file.
+    local pending = self.pending_show
+    self.pending_show = nil
+    local function show_pending()
+      if pending then
+        self:show(pending.path, pending.side, pending.line, pending.done)
+      end
+    end
     if not files then
       self.error = err or "review: cannot list the files"
       require("duet.util").notify(err or "review: cannot list the files", vim.log.levels.ERROR)
-      return self:render()
+      self:render()
+      return show_pending()
     end
     self.error = nil
     local reviewed, index = {}, nil
@@ -1262,8 +1283,14 @@ function View:load()
         ---@cast close_err string
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
       end
-      return self:render()
+      self:render()
+      return show_pending()
     end
+    if pending and self:index_of(pending.path) then
+      return show_pending()
+    end
+    -- A pending file not listed is a warning.
+    show_pending()
     -- The same file, else the first one (not reviewed, with the filter on).
     self:open_file(index or self:next_index(0, 1) or 1)
   end)

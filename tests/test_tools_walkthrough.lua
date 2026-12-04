@@ -314,6 +314,152 @@ T["<CR> on a group goes to its first step; on the overview, to the overview"] = 
   })
 end
 
+T["two step keys at once: the second step's file stays, not the first one read late"] = function()
+  child.lua([[
+    local w = vim.deepcopy(_G.WALK)
+    w.groups = {
+      {
+        title = "Two",
+        steps = {
+          { title = "Zeta", body = "", file = "zeta.lua", line = 2 },
+          { title = "Alpha", body = "", file = "alpha.lua", side = "old", line = 1 },
+        },
+      },
+    }
+    _G.walk(w)
+    -- The review shows alpha.lua, its first file; zeta.lua is being read when the second key
+    -- asks for alpha.lua again.
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    view:extra_key("]s").run(view)
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().shown") == "alpha.lua"
+        and #child.lua_get("_G.highlighted('old')") > 0
+    end),
+    true
+  )
+  -- Long enough for zeta.lua's read to end.
+  h.settle(300)
+  eq(child.lua_get("{ require('duet.review.ui').current().shown, _G.highlighted('old') }"), {
+    "alpha.lua",
+    { { 1, 1, "DuetWalkthroughRange" } },
+  })
+end
+
+T["a show before the files are listed shows its file once they are"] = function()
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve({ cwd = _G.project }, cb)
+    end))
+    local view = assert(require("duet.review.ui").open(src, {}))
+    local listed = view.files ~= nil
+    view:show("zeta.lua", "+", 3, function(ok)
+      _G.shown_ok = ok
+    end)
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil
+    end), "show() never done")
+    return { listed, _G.shown_ok, view.shown, vim.api.nvim_win_get_cursor(view:windows().new)[1] }
+  ]])
+  eq(got, { false, true, "zeta.lua", 3 })
+end
+
+T["<LocalLeader>r on the file's own buffer marks the current step reviewed"] = function()
+  child.lua([[
+    vim.g.maplocalleader = ","
+    _G.walk()
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("new") > 0
+    end), "not on the first step")
+  ]])
+  eq(child.lua_get("vim.fs.basename(vim.api.nvim_buf_get_name(0))"), "zeta.lua")
+  child.type_keys(",r")
+  eq(
+    h.wait(function()
+      return child.lua_get("_G.panel()[2]") == "Group 1/2 · Step 2/2"
+    end),
+    true
+  )
+  local panel = child.lua_get("_G.panel()")
+  eq(panel[#panel - 3], " ✓   1.1 The change")
+end
+
+T["r on a step under the panel's cursor leaves the cursor there"] = function()
+  child.lua([[
+    _G.walk()
+    local view = require("duet.review.ui").current()
+    vim.api.nvim_set_current_win(view:panel_window())
+    vim.api.nvim_win_set_cursor(0, { #_G.panel(), 0 })
+  ]])
+  child.type_keys("r")
+  local got = child.lua_get("{ _G.panel(), vim.api.nvim_win_get_cursor(0)[1] }")
+  eq({ got[1][#got[1]], got[2] }, { " ✓   2.1 Old a1", #got[1] })
+  -- The current entry is still the overview.
+  eq(got[1][#got[1] - 5], ">  Overview")
+end
+
+T["in a session of a subdirectory, a path is the subdirectory's first"] = function()
+  local got = child.lua([[
+    vim.fn.mkdir(_G.project .. "/sub", "p")
+    h.git_repo({
+      { files = { ["package.json"] = { "{}" }, ["sub/package.json"] = { "{}" } }, message = "packages" },
+      { files = { ["package.json"] = { "{ }" }, ["sub/package.json"] = { "{ }" } } },
+    }, { root = _G.project })
+    local sub = assert(require("duet.terminal").Session.new(require("duet.agents").get("fake"), {
+      root = _G.project .. "/sub",
+      hidden = true,
+    }))
+    local walk = {
+      title = "Packages",
+      overview = "",
+      groups = { { title = "One", steps = { { title = "This one", body = "", file = "package.json", line = 1 } } } },
+    }
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(sub.id, "walkthrough", walk))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review: " .. vim.inspect(require("duet.broker").poll(id)))
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("new") > 0
+    end), "not on the step")
+    return view.shown
+  ]])
+  eq(got, "sub/package.json")
+end
+
+T["a renamed file's old path names the file, on its old side"] = function()
+  local got = child.lua([[
+    h.commit(_G.project, "changes")
+    h.git(_G.project, "mv", "alpha.lua", "beta.lua")
+    h.commit(_G.project, "rename")
+    local walk = {
+      title = "Rename",
+      overview = "",
+      base = "HEAD~1",
+      against = "HEAD",
+      groups = {
+        { title = "One", steps = { { title = "Was alpha", body = "", file = "alpha.lua", side = "old", line = 2 } } },
+      },
+    }
+    _G.walk(walk)
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("old") > 0
+    end), "not on the step")
+    return { view.shown, _G.highlighted("old") }
+  ]])
+  eq(got, { "beta.lua", { { 2, 2, "DuetWalkthroughRange" } } })
+end
+
 T["the help lists the step keys and r in place of the file's"] = function()
   child.lua("_G.walk()")
   local help = child.lua_get("require('duet.review.ui').current():help()")

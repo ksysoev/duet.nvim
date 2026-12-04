@@ -13,31 +13,27 @@ M.CLOSED = "The user closed the review without comments."
 -- The answer of a `q` in a review that cannot take annotations (its store failed to open).
 M.NO_STORE = "The review could not take annotations: %s. Ask the user for their review."
 
----The path of the diff `path` names: as given when the diff has it, else (a path relative to the
----session's root, or absolute) relative to the repository's root.
+---The path of the file of the diff `path` names (a renamed file's new path, also for its old
+---one): relative to the session's root, or absolute, made relative to the repository's root;
+---else, when the diff has it as given, relative to the repository's root; else `path` (not in the
+---diff).
 ---@param path string
 ---@param root string the session's root
 ---@param repo string the repository's root
 ---@param listed table<string, duet.review.File>
 ---@return string
 local function diff_path(path, root, repo, listed)
-  if listed[path] then
-    return path
-  end
-  local abs = vim.fs.normalize(vim.fs.joinpath(root, path))
-  if path:sub(1, 1) == "/" then
-    abs = vim.fs.normalize(path)
-  end
+  local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path))
   local real_repo = vim.uv.fs_realpath(repo) or repo
   for _, candidate in ipairs({ abs, vim.uv.fs_realpath(abs) or abs }) do
     for _, base in ipairs({ repo, real_repo }) do
       local rel = vim.fs.relpath(base, candidate)
       if rel and listed[rel] then
-        return rel
+        return listed[rel].path
       end
     end
   end
-  return path
+  return listed[path] and listed[path].path or path
 end
 
 ---Read the line counts of the sides of the files of `source` the steps of `walk` have a line on,
@@ -136,7 +132,13 @@ function M.call(args, req)
         waiting.reject(req, ("walkthrough: %s"):format(files_err or "cannot list the changes"))
         return
       end
+      -- By path, and a renamed file by its old path too (a path wins over an old one).
       local listed = {} ---@type table<string, duet.review.File>
+      for _, file in ipairs(files) do
+        if file.old_path then
+          listed[file.old_path] = file
+        end
+      end
       for _, file in ipairs(files) do
         listed[file.path] = file
       end

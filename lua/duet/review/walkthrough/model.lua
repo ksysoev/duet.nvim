@@ -82,7 +82,7 @@ function Problems:add(where, msg)
   self.list[#self.list + 1] = where == "" and msg or (where .. ": " .. msg)
 end
 
----A non-blank string field of `t`, or a problem.
+---A non-blank string field of `t`, on one line, or a problem.
 ---@param problems duet.walkthrough.Problems
 ---@param where string
 ---@param t table
@@ -98,7 +98,8 @@ local function title_of(problems, where, t, name)
     problems:add(where, name .. " must be a string")
     return nil
   end
-  return vim.trim((value:gsub("\r\n?", "\n")))
+  -- One line: a title is one row of the panel (each line break, and the blanks around it, a space).
+  return vim.trim((value:gsub("%s*[\r\n]+%s*", " ")))
 end
 
 ---A string field of `t` ("" allowed): required, or optional (nil when missing).

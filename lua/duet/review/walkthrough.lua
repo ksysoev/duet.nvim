@@ -116,12 +116,17 @@ function M.open(walk, opts)
     end
   end
 
-  ---The outline again, with the reviewed marks, its current entry the one of `pos`.
+  ---The outline again, with the reviewed marks, its current entry the one of `pos`; with
+  ---`keep_cursor`, the panel's cursor stays on the entry it is on.
   ---@param on_select fun(index: integer)
-  local function redraw(on_select)
+  ---@param keep_cursor boolean
+  local function redraw(on_select, keep_cursor)
     ---@cast session -? -- a key runs on an open session
     entries, kinds = model.outline(walk, reviewed)
-    session.view:set_outline({ entries = entries, current = model.entry_of(kinds, pos), on_select = on_select })
+    session.view:set_outline(
+      { entries = entries, current = model.entry_of(kinds, pos), on_select = on_select },
+      { keep_cursor = keep_cursor }
+    )
   end
 
   local function on_select(index)
@@ -145,7 +150,8 @@ function M.open(walk, opts)
       return
     end
     reviewed[target] = (not reviewed[target]) or nil
-    redraw(on_select)
+    -- Another step than the current one (the panel's cursor on it): the cursor stays there.
+    redraw(on_select, target ~= pos)
     if reviewed[target] and target == pos and pos < #steps then
       go(pos + 1)
     end
