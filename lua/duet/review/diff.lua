@@ -15,8 +15,9 @@ local M = {}
 ---@alias duet.review.Hunk integer[]
 
 ---The |vim.diff()| options for 'diffopt' (default: the current one): its `algorithm:`,
----`indent-heuristic`, `iwhite`, `iwhiteall`, `iwhiteeol` and `iblank` items, and `icase` as
----`icase = true`, which is not a |vim.diff()| option: hunks() compares the lines lowercased.
+---`indent-heuristic`, `iwhite`, `iwhiteall`, `iwhiteeol`, `iblank` and `linematch:` items (with
+---`linematch`, the hunks pair the lines of a change as diff mode does), and `icase` as `icase =
+---true`, which is not a |vim.diff()| option: hunks() compares the lines lowercased.
 ---@param diffopt? string
 ---@return table opts
 function M.options(diffopt)
@@ -35,6 +36,8 @@ function M.options(diffopt)
       opts.ignore_whitespace_change_at_eol = true
     elseif item == "iblank" then
       opts.ignore_blank_lines = true
+    elseif item:match("^linematch:%d+$") then
+      opts.linematch = tonumber(item:match("%d+"))
     elseif item == "icase" then
       opts.icase = true
     end
@@ -171,6 +174,38 @@ function M.hunk_end(hunks, side, line)
     end
   end
   return last
+end
+
+---The gap of the other window in line with gap `gap` of `window`, as diff mode shows them. A
+---gap is the place below a line (0: above the first one), where the virtual lines below that
+---line and above the next are drawn, before the diff's filler lines. Inside a change, the gap
+---below the line the other side pairs with the line; where the other side has filler lines
+---instead, the gap below its last line of the change, the one its filler lines are in.
+---@param hunks duet.review.Hunk[]
+---@param window "old"|"new"
+---@param gap integer
+---@return integer
+function M.across(hunks, window, gap)
+  -- The range of a hunk on the window's side, and on the other.
+  local s, c, os, oc = 1, 2, 3, 4
+  if window == "new" then
+    s, c, os, oc = 3, 4, 1, 2
+  end
+  local offset = 0
+  for _, hunk in ipairs(hunks) do
+    local start, count = hunk[s], hunk[c]
+    if count > 0 and gap >= start and gap < start + count then
+      local i = gap - start
+      if i < hunk[oc] then
+        return hunk[os] + i
+      end
+      return last_line(hunk[os], hunk[oc])
+    end
+    if last_line(start, count) < gap then
+      offset = offset + hunk[oc] - count
+    end
+  end
+  return gap + offset
 end
 
 ---The window and line where a place of the review is shown: `"-"` in the old window, `"+"`

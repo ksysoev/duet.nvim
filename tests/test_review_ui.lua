@@ -473,6 +473,46 @@ T["first change"]["of an added and a deleted file: both cursors on line 1"] = fu
   eq(got, { { 1, 1 }, { 1, 1 } })
 end
 
+T["first change split by linematch: both cursors on its first line (#367)"] = MiniTest.new_set({
+  parametrize = {
+    -- linematch pairs b with Z: the change's first hunk has no old line.
+    { "lines of the new side first", "a\nb\nc\n", "a\nX\nY\nZ\nc\n" },
+    -- linematch pairs bar2 with bar2x: the change's first hunk has no new line.
+    { "lines of the old side first", "a\nfoo1\nbar2\nqqq\nc\n", "a\nbar2x\nc\n" },
+  },
+})
+
+T["first change split by linematch: both cursors on its first line (#367)"]["%s"] = function(_, old, new)
+  local repo = h.git_repo({
+    { files = { ["f.txt"] = old }, message = "initial" },
+    { files = { ["f.txt"] = new }, message = "change" },
+  })
+  child.lua("vim.cmd.cd(...)", { repo })
+  child.o.diffopt = "internal,filler,closeoff,linematch:40"
+  child.lua("_G.open(...)", { RANGE })
+  local cursors = [[
+    local wins = _G.v.renderer:windows()
+    return { vim.api.nvim_win_get_cursor(wins.old)[1], vim.api.nvim_win_get_cursor(wins.new)[1] }
+  ]]
+  local got = { child.lua(cursors) }
+  -- Again with `R` in the old window, which then leads the windows' cursors.
+  child.lua([[
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.old)
+    vim.api.nvim_win_set_cursor(wins.old, { 3, 0 })
+    _G.before = vim.api.nvim_win_get_buf(wins.old)
+  ]])
+  child.type_keys("R")
+  child.lua([[
+    _G.wait(function()
+      return vim.api.nvim_win_get_buf(_G.v.renderer:windows().old) ~= _G.before and _G.v.shown ~= nil
+    end)
+  ]])
+  got[2] = child.lua(cursors)
+  vim.fn.delete(repo, "rf")
+  eq(got, { { 2, 2 }, { 2, 2 } })
+end
+
 -- location_at and hunk_end: any row of either window, the cursor and the focus left alone.
 T["location_at"] = MiniTest.new_set({ parametrize = RENDERERS })
 

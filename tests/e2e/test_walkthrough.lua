@@ -601,6 +601,16 @@ main["each step on the file shown has its marker on its side; the current one mo
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
   eq(markers("old"), {})
+  -- The marker's line is matched by a blank one on the old side: z4 is on one row in both
+  -- windows (#367).
+  eq(
+    child.lua([[
+      vim.cmd("redraw")
+      local wins = require("duet.review.ui").current():windows()
+      return vim.fn.screenpos(wins.old, 4, 1).row - vim.fn.screenpos(wins.new, 4, 1).row
+    ]]),
+    0
+  )
   -- A text step: no step's marker is current.
   e.type(child, "]s")
   wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", STEP } })

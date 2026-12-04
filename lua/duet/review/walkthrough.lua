@@ -65,7 +65,13 @@ function M.open(walk, opts)
   -- What show_above_first() last scrolled each window up to, by window.
   local scrolled = {} ---@type table<integer, string>
 
+  -- The blank lines in the other window in line with the markers (duet.review.pad).
+  local pad = require("duet.review.pad").Pad.new(function(win, gap)
+    return session and session.view:across(win, gap) or nil
+  end)
+
   local function clear_markers()
+    pad:clear()
     for buf in pairs(marked) do
       if vim.api.nvim_buf_is_valid(buf) then
         vim.api.nvim_buf_clear_namespace(buf, markers_ns, 0, -1)
@@ -151,6 +157,7 @@ function M.open(walk, opts)
       end
     end
     scope(markers_ns, vim.tbl_keys(drawn_in))
+    pad:draw(markers_ns, vim.tbl_values({ old = wins.old, new = wins.new }))
     -- A marker above the first line shows only scrolled up to: so it is, in a window at its top
     -- (after the annotations of the file shown are drawn, whose lines there count too).
     for win in pairs(at_top) do

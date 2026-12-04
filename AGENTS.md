@@ -173,7 +173,10 @@ lua/duet/
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
   review/args.lua          -- :Duet diff/review arguments → a source spec (review: --annotations=<file>, the
                            --   revdiff file session.lua preloads); smart_default(repo state) (pure)
-  review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line, hunk_end (pure)
+  review/diff.lua          -- hunks of two versions (vim.diff, linematch as diff mode pairs lines), a window line →
+                           --   side and line, hunk_end, across (the other window's gap in line with one) (pure)
+  review/pad.lua           -- blank virtual lines in the other diff window in line with the virtual lines of a
+                           --   namespace (an annotation's text), through the renderer's across(); one Pad per owner
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
@@ -207,7 +210,8 @@ lua/duet/
                            --   r), the position and reviewed steps, the current step's range highlighted
                            --   (mark(), while the view shows its file; in the review's window only),
                            --   the step markers (a sign and a virtual line above, in a namespace of each
-                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`)
+                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
+                           --   in the other window with a Pad of its own (review/pad.lua)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts), uncovered (the hunks and files no step covers) and
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
@@ -480,7 +484,10 @@ for a real buffer that leaves); a factory may lay out its own windows from `win`
 `review/diff.lua`'s hunks, context in new-file numbering; no cursor move; nil for a window not its own and on a side
 with no lines; optional: without it the view moves the cursor there for `cursor_location()` and back),
 `cursor_location()` (location_at of the current window's cursor), optional `hunk_end(side, line)`
-(`diff.hunk_end` over its hunks; without it the view walks `location_at` rows), `goto(side, line)` (a Lua keyword:
+(`diff.hunk_end` over its hunks; without it the view walks `location_at` rows), optional `across(win, gap) ->
+{win, gap}` (the other window's gap in line with gap `gap` of `win`, gap g below line g: `diff.across` over its hunks;
+nil above the first line, where diff mode's 'topfill' sync would hide a pad; without it nothing is padded),
+`goto(side, line)` (a Lua keyword:
 `r["goto"](r, side, line)`), `windows()` (`{ old?, new }`: the document renderer, `render/document.lua`, has no
 `old`), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
 gives no `real_path` and reads `source:new_lines()`. `review.renderer` (`native`, `codediff`, `auto`) picks the
@@ -497,7 +504,11 @@ which renderer is in use.
 the view gives, never on the renderer or `review/ui.lua`, so a document review can reuse it: `file()` (the file shown),
 `location(row?)` (`{side, line}` of a row of the current window, the cursor's by default), `windows()` (`{ old?, new? }`:
 "-" is drawn in old, "+" and " " in new), `files()` (review order, for `]a`/`[a`), `show(file, side?, line?, done?)`,
-optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
+optional `hunk_end(side, line)` (the "hunk" keyword), `changed()` (after each change, e.g. the panel's counts) and
+`across(win, gap)` (the renderer's). Neovim lines up a diff's windows by lines and filler only, so the annotator's
+`Pad` (`review/pad.lua`) draws blank virtual lines in the other window in line with each annotation's text, after
+each render and each edit of a shown buffer; another owner of virtual lines in the diff (the walkthrough's step
+markers) uses a `Pad` of its own, placed with `view:across(win, gap)`.
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
@@ -520,8 +531,8 @@ nothing shown. `view:entry_under_cursor()` is the owner's entry under the panel'
 `view:show(path, side?, line?, done?, opts?)` shows a listed file with the cursor on a line (`done(ok)`; with
 `opts.focus = false` the cursor moves in that side's window and the focus stays, as when a walkthrough opens on its
 first step's file; at once only when no other file is being read; before the files are listed, once they are, the
-latest call winning), and
-`view:windows()` gives the diff's windows. A view's help (`?`) drops the line of a single key an owner key
+latest call winning), and `view:windows()` gives the diff's windows, and `view:across(win, gap)` the renderer's
+`across()` (nil without it). A view's help (`?`) drops the line of a single key an owner key
 replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
 what they were.
