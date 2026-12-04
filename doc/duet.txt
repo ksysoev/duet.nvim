@@ -1865,8 +1865,8 @@ them when it points you at code, when you say "this" or "the
 selection", for longer content to read, when you ask it to request your
 review or to have a document reviewed, or to walk you through its changes.
 With duet's built-in system prompt (|duet-config-system_prompt|), the
-agent also offers a walkthrough in one line after a change to several
-files; it never opens one unasked.
+agent also ends its reply after a change to two or more files with a
+line that offers a walkthrough; it never opens one unasked.
 More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 

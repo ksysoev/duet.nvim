@@ -555,8 +555,9 @@ M.register_system_prompt(
     .. '`side` "old" for removed lines) with an explanation in `body`, or is text only; mark what needs '
     .. 'care with `attention` "focus" and what is routine with "skim". The user steps through it on a '
     .. "review of the changes; it returns as `request_review` does, so apply the annotations it "
-    .. "returns the same way. After a change to several files, offer a walkthrough in one line; never "
-    .. "open one unasked."
+    .. "returns the same way. When you have finished a change to two or more files, end your reply "
+    .. 'with one line that offers a walkthrough, such as "Want a walkthrough of these changes?"; never '
+    .. "call `walkthrough` unasked."
 )
 
 return M

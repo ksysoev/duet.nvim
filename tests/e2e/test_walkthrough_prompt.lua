@@ -64,8 +64,11 @@ claude_set["the system prompt tells the agent to offer a walkthrough, never to o
   local info = e.wait_for_info(child)
   local prompt = info.args[vim.fn.index(info.args, "--append-system-prompt") + 2]
   eq(
-    prompt:find("After a change to several files, offer a walkthrough in one line; never open one unasked.", 1, true)
-      ~= nil,
+    prompt:find(
+      [[When you have finished a change to two or more files, end your reply with one line that offers a walkthrough, such as "Want a walkthrough of these changes?"; never call `walkthrough` unasked.]],
+      1,
+      true
+    ) ~= nil,
     true
   )
 end
