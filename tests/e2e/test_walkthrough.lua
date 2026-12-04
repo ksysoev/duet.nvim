@@ -664,9 +664,25 @@ main["another window of the file's own buffer shows no range highlight"] = funct
     error(("no row shows %q:\n%s"):format(text, tostring(shot)))
   end
   eq({ attr("Z2"), attr("Z3") }, { attr("z1"), attr("z1") })
-  -- The review's window keeps it.
+  -- The review's window keeps it, on the screen: Z2 looks otherwise once the step is left.
   e.cmd(child, "tabprevious")
   eq(highlighted("new"), { 2, 3 })
+  ---The attributes of the screen cells from line 2's first column on, in the review's new window
+  ---(to the end of its row: the range is highlighted to the end of its lines).
+  ---@return string
+  local function review_attr()
+    local pos = child.lua_get([[vim.fn.screenpos(require("duet.review.ui").current():windows().new, 2, 1)]])
+    return table.concat(child.get_screenshot().attr[pos.row], "", pos.col)
+  end
+  local marked = review_attr()
+  e.type(child, "]s")
+  eq(
+    h.wait(function()
+      return highlighted("new") == nil
+    end, e.TIMEOUT),
+    true
+  )
+  eq(review_attr() ~= marked, true)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end

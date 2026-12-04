@@ -221,8 +221,14 @@ function M.open(walk, opts)
     end
     ---@cast step -?
     view:show(step.file, step.side, step.line, function(ok)
-      if ok and pos == p then
+      if pos ~= p then
+        return
+      end
+      -- Not shown: the previous step's range goes all the same.
+      if ok then
         mark(step, true)
+      else
+        clear()
       end
     end)
   end
