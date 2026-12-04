@@ -89,7 +89,12 @@ lua-language-server --check=. --checklevel=Hint --check_format=pretty --logpath=
 
 [tasks.lint]
 description = "Check formatting (StyLua), lint (selene), types (lua-language-server) and the GitHub workflows"
-run = ["stylua --check .", "selene .", { task = "typecheck" }, { task = "lint:workflows" }]
+# deps here as well as on typecheck: the run list's typecheck is a run of its own, which does
+# not wait for a deps the parent graph has in flight. In `check`, lint and test would then each
+# clone mini.nvim at once, and typecheck could start before the clone is done (#359). As a
+# dependency, deps runs once, before lint and test, and the typecheck run finds it done.
+depends = ["deps"]
+run =["stylua --check .", "selene .", { task = "typecheck" }, { task = "lint:workflows" }]
 
 [tasks."lint:workflows"]
 description = "Lint .github/ with actionlint (syntax, expressions) and zizmor (security)"
