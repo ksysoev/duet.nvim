@@ -78,10 +78,12 @@ M.defaults = {
         .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
         .. "(file:line, or the file). Then apply the change requests.",
     },
-    -- The keys of a walkthrough (the walkthrough tool): the next and the previous step.
+    -- A walkthrough (the walkthrough tool): the keys to the next and the previous step, and the
+    -- sign of each step's marker in the diff.
     walkthrough = {
       next_step = "]s",
       prev_step = "[s",
+      sign = "▶",
     },
   },
   plan = {
@@ -291,6 +293,7 @@ M.schema = {
   ["review.walkthrough"] = { type = "table" },
   ["review.walkthrough.next_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.prev_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.walkthrough.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   plan = { type = "table" },
   ["plan.enabled"] = { type = "boolean" },
   ["plan.approve"] = { type = one_of({ "prompt", "allow" }), desc = '"prompt" or "allow"' },

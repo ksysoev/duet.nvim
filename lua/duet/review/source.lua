@@ -234,6 +234,56 @@ local function all(tasks, cb)
   end
 end
 
+---Of the untracked `paths` (relative to `root`), those git can read: a file the user cannot read
+---(e.g. mode 000) makes git fail to hash it, and with it the whole diff, so it is left out. A
+---symbolic link stays, read or not: git stores its target, not what it points to.
+---@param root string
+---@param paths string[]
+---@return string[] readable in the order given
+---@async
+local function readable(root, paths)
+  if #paths == 0 then
+    return {}
+  end
+  local tasks = {}
+  for i, path in ipairs(paths) do
+    local full = vim.fs.joinpath(root, path)
+    tasks[i] = function(done)
+      -- Never an error: a path that cannot be checked is unreadable.
+      local function check()
+        local ok = vim.uv.fs_access(full, "R", function(_, can)
+          done(can == true)
+        end)
+        if not ok then
+          done(false)
+        end
+      end
+      local ok = vim.uv.fs_lstat(full, function(_, stat)
+        if stat and stat.type == "link" then
+          done(true)
+        else
+          check()
+        end
+      end)
+      if not ok then
+        done(false)
+      end
+    end
+  end
+  local results = await(function(resume)
+    all(tasks, vim.schedule_wrap(resume))
+  end)
+  local kept = {}
+  for i, path in ipairs(paths) do
+    if results and results[i] then
+      kept[#kept + 1] = path
+    else
+      require("duet.log").debug("source: untracked %s left out: it cannot be read", path)
+    end
+  end
+  return kept
+end
+
 ---A path git printed, without its final newline (a path may end in a space).
 ---@param text string
 ---@return string
@@ -741,9 +791,13 @@ function Source:files(cb)
       end
       -- A nested repository is listed as its directory, `dir/`: left out, like a submodule's
       -- contents.
-      local paths = vim.tbl_filter(function(path)
-        return not vim.endswith(path, "/")
-      end, split_nul(out))
+      -- A file the user cannot read is left out too (see readable()).
+      local paths = readable(
+        self.root,
+        vim.tbl_filter(function(path)
+          return not vim.endswith(path, "/")
+        end, split_nul(out))
+      )
       for _, path in ipairs(paths) do
         untracked[path] = true
       end
@@ -1070,8 +1124,10 @@ function M.repo_state(cwd, opts, cb)
       return nil, status_err
     end
     -- Each entry is `XY <path>`; a rename or copy (in X or Y) is followed by its old path. A
-    -- nested repository is listed as its directory, `dir/`: left out, as Source:files() does.
+    -- nested repository is listed as its directory, `dir/`, and an untracked file the user
+    -- cannot read is left out, as Source:files() does.
     local dirty = false
+    local untracked = {}
     local entries = split_nul(status)
     local i = 1
     while i <= #entries and not dirty do
@@ -1079,10 +1135,17 @@ function M.repo_state(cwd, opts, cb)
       local xy = entry:sub(1, 2)
       local renamed = xy:find("[RC]") ~= nil
       local path = entry:sub(4)
-      dirty = (not vim.endswith(path, "/") and wanted(filter, path))
-        or (renamed and entries[i + 1] ~= nil and wanted(filter, entries[i + 1]))
+      if xy == "??" then
+        if not vim.endswith(path, "/") and wanted(filter, path) then
+          untracked[#untracked + 1] = path
+        end
+      else
+        dirty = (not vim.endswith(path, "/") and wanted(filter, path))
+          or (renamed and entries[i + 1] ~= nil and wanted(filter, entries[i + 1]))
+      end
       i = i + (renamed and 2 or 1)
     end
+    dirty = dirty or #readable(root, untracked) > 0
     local parent, parent_err, parent_code = run_git(root, { "rev-parse", "--verify", "--quiet", "HEAD~1^{commit}" })
     if not parent and parent_code ~= 1 then
       -- An unborn HEAD has no parent either; any other failure is git's.

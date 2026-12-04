@@ -226,7 +226,7 @@ Defaults: >lua
           sign = "?",
           instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by the place it refers to (file:line, or the file). Then apply the change requests.",
         },
-        walkthrough = { next_step = "]s", prev_step = "[s" },
+        walkthrough = { next_step = "]s", prev_step = "[s", sign = "▶" },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
@@ -696,7 +696,8 @@ review ~
                                               *duet-config-review-walkthrough*
     walkthrough ~
         `table`
-        The keys of a walkthrough (|duet-tools-walkthrough|), in Normal
+        A walkthrough's (|duet-tools-walkthrough|) step keys and the sign
+        of its step markers. The keys work in Normal
         mode on its panel and diff buffers, and as typed (no
         <LocalLeader>) on the file's own buffer it shows; there, outside a
         walkthrough, they are what they were (e.g. `]s`, the next misspelled
@@ -714,6 +715,12 @@ review ~
         prev_step ~
             `string` (default: `"[s"`)
             Go to the previous step; from the first step, to the overview.
+                                    *duet-config-review-walkthrough-sign*
+        sign ~
+            `string` (default: `"▶"`)
+            The sign of each step's marker in the diff (1 or 2 cells),
+            which also starts its virtual line (`▶ step 1.2: <title>`,
+            see |duet-tools-walkthrough|).
 
                                                             *duet-config-plan*
 plan ~
@@ -904,7 +911,8 @@ history ~
       {base} {against}    {base} vs {against}; also `A..B`
       `A...B`             the merge base of A and B vs B
     A ref `default` is origin/HEAD, else `main`, else `master`. `--untracked`
-    lists untracked files too, when the new side is the worktree. {paths}
+    lists untracked files too, when the new side is the worktree, except a
+    file you cannot read (e.g. mode 000), which git cannot diff. {paths}
     narrow the files, each flag given as `--flag=P` or `--flag P`, and
     repeatable: `--only=P`, a path or a suffix after a `/`; `--include=P`
     (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A path
@@ -1713,7 +1721,8 @@ The tools ~
                  changes of the session's project.
                - `staged`: the staged changes instead.
                - `untracked`: include untracked files when the worktree
-                 is reviewed (default `true`: the agent creates files).
+                 is reviewed (default `true`: the agent creates files),
+                 except one the user cannot read.
                - `files`: only these paths.
                - `description`: what the agent changed and why, shown in
                  the file panel under the label, wrapped to the panel's
@@ -1835,6 +1844,15 @@ The tools ~
                  highlighted (|hl-DuetWalkthroughRange|); a text step
                  leaves the diff as it is. On the file's own buffer they
                  work as typed.
+               Each step on the file shown has a marker at its first line,
+               in the diff window of its side (on the file's own buffer
+               when the review shows it): a sign
+               (|duet-config-review-walkthrough-sign|) and a virtual line
+               above, `▶ step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
+               current step's |hl-DuetWalkthroughStepCurrent|). Markers
+               are not annotations: they are never counted, handed over
+               or visited by `]a` / `[a`, and they go when the walkthrough
+               ends.
                - `<CR>` on a panel row goes to that step (a group: its
                  first step; the overview: the overview).
                - `r` (<LocalLeader>r on the file's own buffer, where `r`
@@ -3045,6 +3063,12 @@ DuetWalkthroughFocus  `[focus]` after a group or step to read with care.
                                                        *hl-DuetWalkthroughSkim*
 DuetWalkthroughSkim   `[skim]` after a routine group or step. Linked to
                     |hl-Comment|.
+                                                       *hl-DuetWalkthroughStep*
+DuetWalkthroughStep   The sign and the virtual line of a walkthrough step's
+                    marker in the diff. Linked to |hl-Comment|.
+                                                *hl-DuetWalkthroughStepCurrent*
+DuetWalkthroughStepCurrent  The marker of the current step. Linked to
+                    |hl-Title|.
 
 Annotations ~
                                                       *duet-annotation-format*
@@ -3429,8 +3453,10 @@ require("duet.review.ui").open({source}, {opts})
     |duet-config-review-renderer| names); `spec`, the spec {source} came from,
     which `R` resolves again; `keys`, more Normal-mode keys
     `{ lhs, desc, run(view) }` mapped over the view's own ones (`?` lists
-    them); `on_teardown(view)`, called once when the review ends. Returns
-    the view, or `nil` and an error.
+    them); `on_teardown(view)`, called once when the review ends;
+    `on_shown(view, path)`, called each time the review has shown a file,
+    after its annotations are drawn (e.g. to draw marks of your own on it).
+    Returns the view, or `nil` and an error.
     `require("duet.review.ui").current()` is the view of the current tab.
 
 ==============================================================================
