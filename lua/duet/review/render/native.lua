@@ -535,7 +535,7 @@ function Native:close()
   self:unshow(self.old_win)
   self:unshow(self.new_win)
   local old, new, real = self.old_buf, self.new_buf, self.real
-  self.old_buf, self.new_buf, self.real, self.cache = nil, nil, nil, nil
+  self.old_buf, self.new_buf, self.real, self.cache, self.context = nil, nil, nil, nil, nil
   self:drop(old, new, real)
   return true
 end

@@ -236,7 +236,8 @@ bridge/                    -- the bridge processes, run with `nvim -l`
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
-                           --   times); terminal_helpers.lua, links_helpers.lua: per-area child set-up
+                           --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
+                           --   child set-up
   captures/                -- agent screens, one per file (load.lua, capture.lua)
   e2e/                     -- acceptance tests, helpers.lua, fixtures/fake_agent.lua
   e2e/test_journeys.lua    -- cross-feature journeys, one case each, against the Claude-like fake
@@ -748,7 +749,8 @@ it). Their vimdoc entries say
   `DUET_TEST_CODEDIFF=$PWD/.tests/codediff.nvim VSCODE_DIFF_NO_AUTO_INSTALL=1 mise run test` (and `test:e2e`):
   `tests/minimal_init.lua` adds it to 'runtimepath' (children inherit the variable), and the second variable keeps
   codediff from downloading. Without them those cases are skipped. The renderer contract cases in
-  `tests/test_review_ui.lua` run for each renderer (`RENDERERS`, `use()`). CI runs them in one Test and one E2E job
+  `tests/test_review_ui.lua` and `tests/test_review_ui_renderer.lua` run for each renderer (`RENDERERS`, `use()`). CI
+  runs them in one Test and one E2E job
   (ubuntu, stable).
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
@@ -764,7 +766,8 @@ it). Their vimdoc entries say
   is where refactors collide, since every change to its module's tests edits it.
 - **Shared helpers** live in `tests/helpers.lua` (`local h = dofile("tests/helpers.lua")`); new tests must use them
   instead of defining their own. The child set-up several files of one area share lives next to it, in
-  `tests/terminal_helpers.lua` and `tests/links_helpers.lua` (functions that take the file's `child`):
+  `tests/terminal_helpers.lua`, `tests/links_helpers.lua` and `tests/review_ui_helpers.lua` (functions that take the
+  file's `child`):
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
     dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
     stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG

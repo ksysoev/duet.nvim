@@ -230,14 +230,40 @@ function M.call(args, req)
       -- A step on a file not in the diff is a context step, on its repository-relative path.
       local context = {} ---@type string[]
       local outside = {} ---@type table<string, true>
+      -- The listed files by their path in lower case, for a file system that ignores case.
+      local lower = {} ---@type table<string, duet.review.File>
+      for key, file in pairs(listed) do
+        lower[key:lower()] = file
+      end
+      ---The path of the file of the diff the repository-relative path `rel` names: as listed,
+      ---or in another case when both are the same file on disk (a case-insensitive file
+      ---system). Nil when it names none.
+      ---@param rel string
+      ---@return string|nil
+      local function listed_as(rel)
+        if listed[rel] then
+          return listed[rel].path
+        end
+        local file = lower[rel:lower()]
+        if not file then
+          return nil
+        end
+        local a = vim.uv.fs_stat(vim.fs.joinpath(source.root, rel))
+        local b = vim.uv.fs_stat(vim.fs.joinpath(source.root, file.path))
+        if a and b and a.dev == b.dev and a.ino == b.ino then
+          return file.path
+        end
+        return nil
+      end
       for _, step in ipairs(model.steps(walk)) do
         if step.file then
           local path = diff_path(step.file, root, source.root, listed)
-          if listed[path] then
-            step.file = path
+          local rel = not listed[path] and repo_path(step.file, root, source.root) or nil
+          local diff = listed[path] and listed[path].path or (rel and listed_as(rel))
+          if diff then
+            step.file = diff
           else
             step.context = true
-            local rel = repo_path(step.file, root, source.root)
             if rel then
               step.file = rel
               if not vim.tbl_contains(context, rel) then

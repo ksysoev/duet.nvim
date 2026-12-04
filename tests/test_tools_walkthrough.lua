@@ -772,6 +772,61 @@ T["in a session of a subdirectory, a context path is the subdirectory's, else th
   eq(got, { { "zeta.lua", false }, { "sub/own.lua", true }, { "ctx.lua", true } })
 end
 
+---Submit `walk` from a hidden session of the fake agent in `rel` under the project (nil: the
+---project), wait for its review, and give its files as `{ path, context }`.
+---@param walk table
+---@param rel? string
+---@return table[]
+local function files_of_walk(walk, rel)
+  return child.lua(
+    [[
+    local walk, rel = ...
+    local session = assert(require("duet.terminal").Session.new(require("duet.agents").get("fake"), {
+      root = rel and (_G.project .. "/" .. rel) or _G.project,
+      hidden = true,
+    }))
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(session.id, "walkthrough", walk))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review: " .. vim.inspect(require("duet.broker").poll(id)))
+    return vim.tbl_map(function(file)
+      return { file.path, file.context or false }
+    end, require("duet.review.ui").current().files)
+  ]],
+    { walk, rel }
+  )
+end
+
+T["in a session of a subdirectory, a path of the repository's root that is in the diff is a diff step"] = function()
+  child.lua([[
+    h.git_repo({
+      { files = { ["sub/own.lua"] = { "o1" }, ["lib/a.lua"] = { "l1" } }, message = "lib" },
+      { files = { ["lib/a.lua"] = { "L1" } } },
+    }, { root = _G.project })
+  ]])
+  -- Not under sub/: the repository's root's lib/a.lua, a file of the diff, listed once.
+  local walk = {
+    title = "Lib",
+    overview = "",
+    groups = { { title = "One", steps = { { title = "A", body = "", file = "./lib/./a.lua", line = 1 } } } },
+  }
+  eq(files_of_walk(walk, "sub"), { { "lib/a.lua", false } })
+end
+
+T["on a file system that ignores case, a path of the diff in another case is a diff step"] = function()
+  if child.lua_get("vim.uv.fs_stat(_G.project .. '/ZETA.lua') == nil") then
+    MiniTest.skip("the file system tells case apart")
+  end
+  local walk = {
+    title = "Case",
+    overview = "",
+    groups = { { title = "One", steps = { { title = "Z", body = "", file = "ZETA.lua", line = 2 } } } },
+  }
+  eq(files_of_walk(walk), { { "alpha.lua", false }, { "zeta.lua", false } })
+end
+
 T["a renamed file's old path names the file, on its old side"] = function()
   local got = child.lua([[
     h.commit(_G.project, "changes")
