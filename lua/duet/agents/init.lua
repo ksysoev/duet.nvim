@@ -12,7 +12,15 @@ local M = {}
 ---@field mcp? { name: string, command: string[], env: table<string, string> } bridge server to attach
 ---@field hooks? { plan_review?: duet.HookSpec } hook commands the agent should run
 ---@field system_prompt? string text added to the agent's system prompt
+---@field skills? duet.LaunchSkill[] skills the agent loads for this session (duet.launch.register_skill())
 ---@field tool_timeout_ms? integer how long the agent waits for a tool call
+
+---A skill given to the agent: its instructions, which the agent loads when a request matches the
+---description.
+---@class duet.LaunchSkill
+---@field name string 1 to 64 of `a-z`, `0-9` and `-`, not starting with `-`
+---@field description string when the agent should use it
+---@field content string its instructions (markdown)
 
 ---@class duet.HookSpec
 ---@field command string[] argv of the hook command
@@ -32,6 +40,7 @@ local M = {}
 ---@field mcp boolean the agent can attach duet's MCP server
 ---@field plan_hook boolean the agent can run a hook before it leaves plan mode
 ---@field system_prompt boolean the agent accepts extra system prompt text
+---@field skills? boolean the agent loads skills given for one session (`spec.skills`)
 
 ---@class duet.Agent
 ---@field name string
@@ -308,6 +317,7 @@ local FEATURES = {
   { key = "mcp", desc = "agent → editor tools (MCP)" },
   { key = "plan_hook", desc = "plan review" },
   { key = "system_prompt", desc = "system prompt" },
+  { key = "skills", desc = "skills" },
 }
 
 ---Report one agent: its binary, its own checks and its capabilities.

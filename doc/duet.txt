@@ -164,6 +164,7 @@ Defaults: >lua
       agent = "claude",
       agents = {},
       tool_timeout_ms = 3600000,
+      skills = true,
       terminal = {
         layout = "right",
         float = { width = 0.9, height = 0.9, border = "rounded" },
@@ -305,6 +306,18 @@ system_prompt ~
     your Neovim and what duet's tools do (|duet-launch|). A string replaces
     it; `false` or `""` sends none. Read when a session starts: sessions
     already running keep theirs.
+
+                                                          *duet-config-skills*
+skills ~
+    `boolean` (default: `true`)
+    Give the agent duet's skills (|duet-skills|), for an adapter that
+    supports them: instructions the agent loads on its own when a request
+    matches, such as `walkthrough` when you ask it to walk you through its
+    changes. For Claude Code, a plugin named `duet` in the session's run
+    dir, loaded with `--plugin-dir` (its skills are `/duet:<skill>`);
+    nothing is written to `~/.claude` or the project's `.claude/`. `false`
+    gives none. Read when a session starts: sessions already running keep
+    theirs.
 
                                                         *duet-config-terminal*
 terminal ~
@@ -1445,8 +1458,9 @@ An adapter is a table: >lua
 Fields:
 - `name`          `string`
 - `cmd`           `string[]`: the command line before any added arguments.
-- `capabilities`  `{ mcp, plan_hook, system_prompt }`, all `boolean`. duet
-                  turns off features whose capability is `false`.
+- `capabilities`  `{ mcp, plan_hook, system_prompt, skills? }`, all
+                  `boolean`. duet turns off features whose capability is
+                  `false` (or missing, for `skills`).
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
                   `self.env` already include the user's overrides.
@@ -1530,7 +1544,8 @@ Fields:
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
-`hooks.plan_review` (`{ command, timeout_s? }`), `system_prompt` and
+`hooks.plan_review` (`{ command, timeout_s? }`), `system_prompt`, `skills`
+(a list of `{ name, description, content }`: |duet-skills|) and
 `tool_timeout_ms`.
 
 The returned plan (a `duet.LaunchPlan`) has `argv`, and optionally `env`
@@ -1593,6 +1608,9 @@ capabilities allow it:
   (|duet-plan|).
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
+- `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
+  Claude Code, a plugin in the session's run dir, passed with
+  `--plugin-dir`.
 See what a session got with |:Duet-info|.
 
 The agent itself runs with `NVIM` (the editor's socket), `DUET_SESSION`
@@ -1876,6 +1894,7 @@ reach the agent as U+FFFD (�).
 The MCP config and settings files duet writes for Claude Code hold paths
 (Neovim, the bridge, the editor's socket), which must stay byte-exact: when
 one is not valid UTF-8, the session does not start, and the error names it.
+So does text of a skill (|duet-skills|) that is not valid UTF-8.
 
                                          *duet.launch.register_system_prompt()*
 require("duet.launch").register_system_prompt({name}, {text})
@@ -1885,6 +1904,35 @@ require("duet.launch").register_system_prompt({name}, {text})
     error leaves the part out). The parts are joined with a blank line, in
     the order they were first registered, after duet's own. Not used when
     |duet-config-system_prompt| is set.
+
+Skills                                                           *duet-skills*
+
+A skill is a set of instructions the agent loads on its own when your
+request matches its description, for an adapter with `capabilities.skills`
+(Claude Code), while |duet-config-skills| is on. duet's built-in skill:
+- `walkthrough`: the protocol of |duet-prompts-walkthrough|, used when you
+  ask the agent to explain, walk you through or present the changes. In
+  Claude Code it is also the slash command `/duet:walkthrough`, listed
+  with `(duet)` beside the MCP prompt of the same name, listed with
+  `(MCP)`: both send the same protocol.
+For Claude Code, duet writes a plugin named `duet` into the session's run
+dir (`plugin/.claude-plugin/plugin.json` and
+`plugin/skills/<name>/SKILL.md`, mode 0600) and passes `--plugin-dir`, so
+it lasts this session only: nothing is written to `~/.claude` or the
+project's `.claude/`. A Claude Code without `--plugin-dir` cannot start
+with it: `:checkhealth duet` warns; set |duet-config-skills| to `false`.
+See the plugin dir with |:Duet-info|.
+
+                                                *duet.launch.register_skill()*
+require("duet.launch").register_skill({name}, {skill})
+    Add a skill, or replace the skill named {name}, which keeps its place.
+    {name} is 1 to 64 of `a-z`, `0-9` and `-`, not starting with `-`.
+    {skill} is a table:
+    - `description` (string): when the agent should use the skill; the
+      agent picks a skill by it.
+    - `content` (string, or a function called when a session starts that
+      returns one): the instructions, markdown. nil, an empty string or an
+      error leaves the skill out.
 
 ==============================================================================
 10. TERMINAL                                                   *duet-terminal*

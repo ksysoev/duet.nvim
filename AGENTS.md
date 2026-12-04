@@ -84,7 +84,9 @@ lua/duet/
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read; the sign-in
-                           --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only)
+                           --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only);
+                           --   skills as a plugin `duet` in the run dir (`--plugin-dir`, SKILL.md with YAML
+                           --   frontmatter), its health: `--help` lists `--plugin-dir` (has_plugin_dir, pure)
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
@@ -129,7 +131,7 @@ lua/duet/
   open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept,
                            --   closed)
   watch.lua                -- auto checktime; queries of its state (is_active, watched_dirs, pending_dirs, …)
-  launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
+  launch.lua               -- session options (bridge command, system prompt parts, skills, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, $DUET_SESSION and
                            --   $DUET_LOG_LEVEL, run dir files, argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
                            --   hook_command (an adapter's command of a duet hook)
@@ -248,7 +250,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field cmd string[]                                              -- before any arguments duet adds
 ---@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
 ---@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
----@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean }  -- duet.Capabilities
+---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean }  -- duet.Capabilities
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
 ---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
@@ -273,6 +275,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field mcp? { name: string, command: string[], env: table<string,string> }
 ---@field hooks? { plan_review?: { command: string[], timeout_s?: integer } }  -- plan_review: duet.HookSpec
 ---@field system_prompt? string
+---@field skills? { name: string, description: string, content: string }[]  -- duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
 
 ---@class duet.LaunchPlan              -- returned by the adapter
@@ -294,7 +297,7 @@ neither.
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
-defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
+defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
 0700) and adds `$NVIM`, `$DUET_SESSION` and, unless the plan sets it, `$DUET_LOG_LEVEL` (the MCP bridge's level,
 below) to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
@@ -307,7 +310,12 @@ offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", comm
 env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `hooks.plan_review = { command = launch.hook_command("plan_review"), timeout_s = plan.timeout }`
 while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
-bottom of `launch.lua`; a feature adds its part there and describes only tools that exist). The session keeps the
+bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
+with `capabilities.skills` while the `skills` option is on, `skills` (the skills registered with
+`launch.register_skill(name, { description, content })`, a name of `a-z`, `0-9` and `-`; the built-in one,
+`walkthrough`, whose body is `review/walkthrough/prompt.lua`'s `skill()`, at the bottom of `launch.lua`). The Claude
+adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
+`plugin/skills/<name>/SKILL.md`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`. The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
 
 **Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
@@ -638,7 +646,7 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
   mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends),
   `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), `tool_timeout_ms`,
-  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
+  `system_prompt`, `skills` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
   `plan.timeout` (the plan hook and its timeout in the agent's settings, written when its session starts), and
 `review.walkthrough` (a walkthrough's keys, read when it opens; on the file's own buffer, when a review first shows
 it). Their vimdoc entries say

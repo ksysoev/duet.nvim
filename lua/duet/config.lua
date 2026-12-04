@@ -10,6 +10,7 @@ local M = {}
 ---@field agents table<string, table> per-agent overrides, keyed by agent name
 ---@field tool_timeout_ms integer how long the agent waits for a duet tool call, in ms
 ---@field system_prompt? string|false the system prompt: a string replaces the built-in one, false sends none
+---@field skills boolean give the agent duet's skills (an adapter with capabilities.skills)
 ---@field terminal table agent terminal options
 ---@field send table options for sending text to the agent
 ---@field prompts table<string, string|false> prompt templates for :Duet ask, by name
@@ -27,6 +28,7 @@ M.defaults = {
   agents = {},
   -- An hour: a tool call can wait for the user, e.g. for a review.
   tool_timeout_ms = 3600000,
+  skills = true,
   terminal = {
     layout = "right",
     float = { width = 0.9, height = 0.9, border = "rounded" },
@@ -205,6 +207,7 @@ M.schema = {
     optional = true,
     desc = "string or false",
   },
+  skills = { type = "boolean" },
   terminal = { type = "table" },
   ["terminal.layout"] = {
     type = one_of({ "float", "right", "left", "bottom" }),

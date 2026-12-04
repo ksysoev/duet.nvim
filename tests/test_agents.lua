@@ -39,14 +39,14 @@ T["get()"]["returns the default agent"] = function()
   local agent = assert(agents().get())
   eq(agent.name, "claude")
   eq(agent.cmd, { "claude" })
-  eq(agent.capabilities, { mcp = true, plan_hook = true, system_prompt = true })
+  eq(agent.capabilities, { mcp = true, plan_hook = true, system_prompt = true, skills = true })
 end
 
 T["get()"]["returns the built-in codex adapter"] = function()
   local agent = assert(agents().get("codex"))
   eq(agent.name, "codex")
   eq(agent.cmd, { "codex" })
-  eq(agent.capabilities, { mcp = true, plan_hook = false, system_prompt = true })
+  eq(agent.capabilities, { mcp = true, plan_hook = false, system_prompt = true, skills = false })
   eq(agents().complete_names("co"), { "codex" })
 end
 

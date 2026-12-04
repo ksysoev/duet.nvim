@@ -12,6 +12,12 @@
 ---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
 --- - System prompt: `--append-system-prompt <text>`.
+--- - Skills: a plugin loaded for this session only with `--plugin-dir <dir>` (repeatable; listed by
+---   `claude --help` in 2.1.334; https://code.claude.com/docs/en/plugins-reference,
+---   …/skills): `<dir>/.claude-plugin/plugin.json` (`name` is its one required key) and
+---   `<dir>/skills/<skill>/SKILL.md`, YAML frontmatter (`name`, `description`) then the
+---   instructions. Claude invokes a skill when a request matches its description, and the user
+---   as `/<plugin>:<skill>`: duet's plugin is `duet`, so `/duet:walkthrough`.
 --- - Tool timeout: `MCP_TOOL_TIMEOUT` in milliseconds. A stdio server's call is also dropped
 ---   after `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT` ms without progress (30 min by default, capped at
 ---   `MCP_TOOL_TIMEOUT`; Claude Code >= 2.1.187): duet sets it to the same value, so a review
@@ -34,7 +40,7 @@ local M = {}
 
 M.name = "claude"
 M.cmd = { "claude" }
-M.capabilities = { mcp = true, plan_hook = true, system_prompt = true }
+M.capabilities = { mcp = true, plan_hook = true, system_prompt = true, skills = true }
 
 -- The variables an outer Claude Code session sets in the processes it starts, which a Neovim
 -- run from it passes on: with them, the agent duet starts runs as part of that session and
@@ -108,6 +114,39 @@ local function json_file(name, value, raw)
     )
   end
   return vim.json.encode(value)
+end
+
+-- The name of the plugin that holds duet's skills: Claude Code shows them as `/duet:<skill>`.
+M.PLUGIN = "duet"
+
+---A YAML double-quoted scalar of `text`: `\` and `"` escaped, control characters as `\xNN`.
+---@param text string
+---@return string
+local function yaml_string(text)
+  local escaped = text:gsub('[\\"]', "\\%0"):gsub("%c", function(c)
+    return ("\\x%02x"):format(c:byte())
+  end)
+  return '"' .. escaped .. '"'
+end
+
+---The text of a skill's SKILL.md: YAML frontmatter with its name and description, then its
+---content. Text that is not valid UTF-8 throws, as for the JSON files.
+---@param skill duet.LaunchSkill
+---@return string
+local function skill_file(skill)
+  local name = ("skills/%s/SKILL.md"):format(skill.name)
+  local bad = utf8.find_invalid({ skill.name, skill.description, skill.content })
+  if bad then
+    error(("claude: cannot write %s: '%s' is not valid UTF-8"):format(name, utf8.repair(bad)), 0)
+  end
+  return table.concat({
+    "---",
+    "name: " .. yaml_string(skill.name),
+    "description: " .. yaml_string(skill.description),
+    "---",
+    "",
+    skill.content,
+  }, "\n") .. (vim.endswith(skill.content, "\n") and "" or "\n")
 end
 
 ---@param mcp { name: string, command: string[], env: table<string, string> }
@@ -189,6 +228,18 @@ function M:launch(spec)
   -- and plan review is off (health() says so).
   if plan_review and not passes_settings(self) then
     vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(plan_review)) })
+  end
+  if spec.skills and #spec.skills > 0 then
+    -- A plugin of this session only, in the run dir: nothing in ~/.claude or the project's .claude/.
+    local plugin = vim.fs.joinpath(spec.run_dir, "plugin")
+    add_file(
+      "plugin/.claude-plugin/plugin.json",
+      json_file("plugin.json", { name = M.PLUGIN, description = "duet.nvim's skills for this session" })
+    )
+    for _, skill in ipairs(spec.skills) do
+      add_file(("plugin/skills/%s/SKILL.md"):format(skill.name), skill_file(skill))
+    end
+    vim.list_extend(argv, { "--plugin-dir", plugin })
   end
   if spec.system_prompt then
     vim.list_extend(argv, { "--append-system-prompt", spec.system_prompt })
@@ -554,13 +605,22 @@ function M.has_auth_status(output)
   return true
 end
 
+---Whether `claude --help` lists `--plugin-dir` (a line that starts with it, after spaces), which
+---loads duet's skills (Claude Code 2.1.334 lists it). Pure.
+---@param output string|nil what `claude --help` printed
+---@return boolean
+function M.has_plugin_dir(output)
+  return ("\n" .. (output or "")):find("\n[ \t]*%-%-plugin%-dir[%s=,]") ~= nil
+end
+
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` or
 ---`env FOO=1 claude` report the agent's version, not the wrapper's) plus `--version`,
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
 ---Then, once that worked and the version has it (M.has_auth_status), whether Claude Code is
 ---signed in: `cmd` plus `auth status` (see M.auth_report). Both run in the environment a session's agent gets: the editor's without
----M.SESSION_ENV (unless `env` sets them), with `env`. With `plan.enabled`, also warns about
----other ExitPlanMode hooks in Claude Code's settings.
+---M.SESSION_ENV (unless `env` sets them), with `env`. With the `skills` option, whether
+---`cmd` plus `--help` lists `--plugin-dir` (M.has_plugin_dir). With `plan.enabled`, also warns
+---about other ExitPlanMode hooks in Claude Code's settings.
 function M:health()
   local env = vim.fn.environ()
   for _, name in ipairs(M.SESSION_ENV) do
@@ -604,6 +664,18 @@ function M:health()
     local auth_ok, auth = run({ "auth", "status" })
     local report = M.auth_report(auth_ok and auth or tostring(auth))
     vim.health[report.level](report.message, report.advice)
+  end
+  if version_ok and require("duet.config").get().skills then
+    local help_ok, help = run({ "--help" })
+    if not help_ok or help.code ~= 0 then
+      vim.health.info("skills not checked: `claude --help` failed")
+    elseif M.has_plugin_dir(help.stdout) then
+      vim.health.ok("skills: `--plugin-dir` loads duet's plugin (`/duet:walkthrough`)")
+    else
+      vim.health.warn("this Claude Code has no `--plugin-dir`: a session with duet's skills cannot start", {
+        "Update Claude Code, or set `skills = false`",
+      })
+    end
   end
   if require("duet.config").get().plan.enabled then
     if passes_settings(self) then

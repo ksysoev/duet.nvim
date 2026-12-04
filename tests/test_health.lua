@@ -233,7 +233,33 @@ T["agents"]["checks no sign-in with a Claude Code older than 2.1.40, or a versio
     setup_child({ agents = { claude = { cmd = { bin } } } })
     local report = checkhealth()
     eq({ case.version, has(report, case.want), has(report, "signed in:") }, { case.version, true, false })
-    eq(vim.fn.readfile(args), { "--version" })
+    -- Then `--help`, for --plugin-dir (the skills).
+    eq(vim.fn.readfile(args), { "--version", "--help" })
+  end
+end
+
+-- #344: duet's skills need `--plugin-dir`, which `claude --help` lists.
+T["agents"]["warns when claude has no --plugin-dir for the skills"] = function()
+  local bin = script({
+    'if [ "$1" = --help ]; then echo "  $FAKE_HELP"; exit 0; fi',
+    "echo '9.9.9 (Claude Code)'",
+  })
+  local warning = "WARNING this Claude Code has no `--plugin-dir`: a session with duet's skills cannot start"
+  local cases = {
+    { help = "--plugin-dir <path>  Load a plugin", ok = true, warn = false },
+    { help = "--plugin-url <url>  Fetch a plugin", ok = false, warn = true },
+    { help = "--plugin-url <url>", skills = false, ok = false, warn = false },
+  }
+  for _, case in ipairs(cases) do
+    setup_child({ skills = case.skills, agents = { claude = { cmd = { bin }, env = { FAKE_HELP = case.help } } } })
+    local report = checkhealth()
+    eq(
+      { case.help, has(report, "OK skills: `--plugin-dir` loads duet's plugin"), has(report, warning) },
+      { case.help, case.ok, case.warn }
+    )
+    if case.warn then
+      eq(has(report, "set `skills = false`"), true)
+    end
   end
 end
 
