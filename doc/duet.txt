@@ -1909,7 +1909,8 @@ Skills                                                           *duet-skills*
 
 A skill is a set of instructions the agent loads on its own when your
 request matches its description, for an adapter with `capabilities.skills`
-(Claude Code), while |duet-config-skills| is on. duet's built-in skill:
+and `capabilities.mcp` (Claude Code: the skills call duet's tools), while
+|duet-config-skills| is on. duet's built-in skill:
 - `walkthrough`: the protocol of |duet-prompts-walkthrough|, used when you
   ask the agent to explain, walk you through or present the changes. In
   Claude Code it is also the slash command `/duet:walkthrough`, listed

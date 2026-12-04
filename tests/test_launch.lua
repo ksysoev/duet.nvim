@@ -853,6 +853,9 @@ T["options()"]["builds no skills for an agent without the capability"] = functio
   local opts =
     assert(L.options(agent({ mcp = true, plan_hook = true, system_prompt = true }), "s1", "/w"), "no options")
   eq({ opts.skills, calls }, { nil, 0 })
+  -- Nor for one without duet's tools, which the skills call.
+  opts = assert(L.options(agent({ mcp = false, skills = true }), "s1", "/w"), "no options")
+  eq({ opts.skills, calls }, { nil, 0 })
   local names = vim.tbl_map(function(skill)
     return skill.name
   end, assert(L.options(agent(EVERY), "s1", "/w"), "no options").skills)

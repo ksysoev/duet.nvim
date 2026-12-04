@@ -208,7 +208,8 @@ lua/duet/
                            --   (against the diff's line counts), steps, files, outline (+ entry kinds), description
                            --   (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
-                           --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete)
+                           --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's
+                           --   skill walkthrough (skill(): pure)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
@@ -311,7 +312,7 @@ env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, els
 while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
-with `capabilities.skills` while the `skills` option is on, `skills` (the skills registered with
+with `capabilities.skills` and `capabilities.mcp` while the `skills` option is on, `skills` (the skills registered with
 `launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in one,
 `walkthrough`, whose body is `review/walkthrough/prompt.lua`'s `skill()`, at the bottom of `launch.lua`). The Claude
 adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,

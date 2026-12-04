@@ -414,8 +414,8 @@ end
 
 T["launch()"]["skills: refuses text that is not UTF-8"] = MiniTest.new_set({
   parametrize = {
-    { "a description", { name = "tour", description = "caf\233", content = "c" }, "'caf\239\191\189'" },
-    { "the content", { name = "tour", description = "d", content = "\255" }, "'\239\191\189'" },
+    { "a description", { name = "tour", description = "caf\233", content = "c" }, "the skill's description" },
+    { "the content", { name = "tour", description = "d", content = "\255" }, "the skill's content" },
   },
 })
 

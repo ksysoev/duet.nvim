@@ -234,8 +234,8 @@ end
 ---review hook (`hooks.plan_review`: the hook bridge's command and `plan.timeout`, while
 ---`plan.enabled`), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
 ---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
----functions) are only built for an agent with `capabilities.system_prompt` and
----`capabilities.skills`.
+---functions) are only built for an agent with `capabilities.system_prompt`, and with both
+---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools).
 ---@param agent duet.Agent
 ---@param session_id string
 ---@param cwd string
@@ -267,7 +267,8 @@ function M.options(agent, session_id, cwd)
     },
     hooks = hooks,
     system_prompt = caps.system_prompt and M.system_prompt() or nil,
-    skills = caps.skills and M.skills() or nil,
+    -- duet's skills tell the agent to call duet's tools: none for an agent without them.
+    skills = caps.skills and caps.mcp and M.skills() or nil,
     tool_timeout_ms = config.tool_timeout_ms,
   }
 end
