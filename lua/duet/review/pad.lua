@@ -4,8 +4,9 @@
 --- Pad draws as many blank virtual lines at the place of the other window in line with them
 --- (the renderer's across()), so the sides stay in line below them.
 ---
---- Each owner of virtual lines in the diff (the annotator) has a Pad of its
---- own and draws it again after its own lines: the pads of two owners add up at a place.
+--- Each owner of virtual lines in the diff (the annotator, the walkthrough's step markers)
+--- has a Pad of its own and draws it again after its own lines: the pads of two owners add up
+--- at a place.
 
 local M = {}
 

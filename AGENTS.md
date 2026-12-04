@@ -206,7 +206,8 @@ lua/duet/
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
                            --   r), the position and reviewed steps, the current step's range highlighted (mark()),
                            --   the step markers (a sign and a virtual line above, in a namespace of each
-                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`)
+                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
+                           --   in the other window with a Pad of its own (review/pad.lua)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts), steps, files, outline (+ entry kinds), description
                            --   (pure)
@@ -494,7 +495,8 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword), `changed()` (after each change, e.g. the panel's counts) and
 `across(win, gap)` (the renderer's). Neovim lines up a diff's windows by lines and filler only, so the annotator's
 `Pad` (`review/pad.lua`) draws blank virtual lines in the other window in line with each annotation's text, after
-each render and each edit of a shown buffer; another owner of virtual lines in the diff uses a `Pad` of its own.
+each render and each edit of a shown buffer; another owner of virtual lines in the diff (the walkthrough's step
+markers) uses a `Pad` of its own, placed with `view:across(win, gap)`.
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
@@ -516,7 +518,8 @@ nothing shown. `view:entry_under_cursor()` is the owner's entry under the panel'
 `view:set_description(text?)` changes the description at any time, in the panel or the header.
 `view:show(path, side?, line?, done?)` shows a listed file with the cursor on a line (`done(ok)`; at once only
 when no other file is being read; before the files are listed, once they are, the latest call winning), and
-`view:windows()` gives the diff's windows. A view's help (`?`) drops the line of a single key an owner key
+`view:windows()` gives the diff's windows, and `view:across(win, gap)` the renderer's `across()` (nil without
+it). A view's help (`?`) drops the line of a single key an owner key
 replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
 what they were.

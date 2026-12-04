@@ -865,10 +865,7 @@ function View:annotate_target()
       self:render()
     end,
     across = function(win, gap)
-      if self.renderer.across then
-        return self.renderer:across(win, gap)
-      end
-      return nil
+      return self:across(win, gap)
     end,
   }
 end
@@ -935,6 +932,19 @@ end
 ---@return { old: integer|nil, new: integer }
 function View:windows()
   return self.renderer:windows()
+end
+
+---The gap of the other diff window in line with gap `gap` of `win` (gap g: below line g), where
+---virtual lines drawn in `gap` are padded (duet.review.pad): the renderer's across(), nil for
+---none or without it.
+---@param win integer
+---@param gap integer
+---@return { win: integer, gap: integer }|nil
+function View:across(win, gap)
+  if self.renderer.across then
+    return self.renderer:across(win, gap)
+  end
+  return nil
 end
 
 ---Draw the panel, or the header without one. With `follow`, the panel's cursor goes to the

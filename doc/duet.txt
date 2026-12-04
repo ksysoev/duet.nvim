@@ -1829,7 +1829,10 @@ The tools ~
                when the review shows it): a sign
                (|duet-config-review-walkthrough-sign|) and a virtual line
                above, `▶ step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
-               current step's |hl-DuetWalkthroughStepCurrent|). Markers
+               current step's |hl-DuetWalkthroughStepCurrent|). The
+               other window has a blank line where diff mode lines it up
+               with the marker, so the sides stay in line (none above the
+               first line: see |duet-review-annotations|). Markers
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.
