@@ -453,10 +453,21 @@ function M.setup(opts)
     util.notify("invalid config: " .. err, vim.log.levels.ERROR)
     return nil, err
   end
+  local merged = merge(vim.deepcopy(M.defaults), opts)
+  -- Checks across options, on the merged config.
+  local steps = merged.review.walkthrough
+  if vim.keycode(steps.next_step) == vim.keycode(steps.prev_step) then
+    err = ("review.walkthrough: next_step and prev_step are the same key (%s, %s)"):format(
+      steps.next_step,
+      steps.prev_step
+    )
+    util.notify("invalid config: " .. err, vim.log.levels.ERROR)
+    return nil, err
+  end
   if #unknown > 0 then
     util.notify("unknown option(s): " .. table.concat(unknown, ", "), vim.log.levels.WARN)
   end
-  current = merge(vim.deepcopy(M.defaults), opts)
+  current = merged
   replace_same_keys(current.terminal.keys, type(opts.terminal) == "table" and opts.terminal.keys or nil)
   return true
 end

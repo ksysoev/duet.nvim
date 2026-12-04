@@ -689,7 +689,9 @@ review ~
         walkthrough, they are what they were (e.g. `]s`, the next misspelled
         word). Read when a walkthrough opens: a later |duet.setup()| does
         not reach an open one's keys, and the file's own buffer gets the
-        keys read when a review first shows it.
+        keys read when a review first shows it. The two must differ
+        (|duet.setup()| fails otherwise). Avoid a key of the review's own
+        (`a`, `]c`, `<Tab>`, …): mapped later, the step key replaces it.
                                     *duet-config-review-walkthrough-next_step*
         next_step ~
             `string` (default: `"]s"`)
@@ -1778,12 +1780,13 @@ The tools ~
                - `base`, `against`, `staged`, `untracked`: the changes, as
                  for `request_review` (default: the uncommitted changes,
                  untracked files included).
-               duet checks the tour before anything opens: every problem
-               (a missing title, an empty group, a bad `attention`,
-               `end_line` before `line`, a file not in the diff, lines past
-               the end of their side) fails the call with one error that
-               names each step, e.g. "walkthrough: group 1 step 2:
-               lua/x.lua is not in the diff". The panel lists the
+               duet checks the tour before anything opens: the arguments
+               first (a missing title, an empty group, a bad `attention`,
+               `end_line` before `line`), then the steps against the diff
+               (a file not in it, lines past the end of their side). Each
+               error names every problem it found, each with its step,
+               e.g. "walkthrough: group 1 step 2: lua/x.lua is not in the
+               diff". The panel lists the
                overview, then each group (`1. <title>`) and its steps
                (`1.1 <title>`) in the order given, with `[focus]` or
                `[skim]`; the description under the label shows the

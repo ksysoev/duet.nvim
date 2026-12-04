@@ -54,6 +54,8 @@ function M.open(walk, opts)
   ---@param step duet.walkthrough.Step
   local function mark(step)
     clear()
+    -- Again each time: a :colorscheme clears them.
+    define_highlights()
     local line = step.line
     if not (session and line) then
       return

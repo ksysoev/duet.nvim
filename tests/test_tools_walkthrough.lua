@@ -367,6 +367,100 @@ T["a show before the files are listed shows its file once they are"] = function(
   eq(got, { false, true, "zeta.lua", 3 })
 end
 
+-- In the child: `_G.source()`, the uncommitted changes of the project resolved.
+local SOURCE = [[
+  _G.source = function()
+    local source = require("duet.review.source")
+    return assert(source.wait(function(cb)
+      source.resolve({ cwd = _G.project }, cb)
+    end))
+  end
+]]
+
+T["<CR> on an entry of an outline before the files are listed shows it once they are"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local view = assert(require("duet.review.ui").open(_G.source(), {
+      outline = {
+        entries = { { label = "the step", file = "zeta.lua", line = 3 } },
+        on_select = function(i)
+          _G.selected = i
+        end,
+      },
+    }))
+    local listed = view.files ~= nil
+    -- The entry's row: the last of the panel.
+    vim.api.nvim_win_set_cursor(view:panel_window(), { vim.api.nvim_buf_line_count(view:panel_buffer()), 0 })
+    view:open_under_cursor()
+    assert(_G.wait(function()
+      return view.shown == "zeta.lua"
+    end), "zeta.lua not shown")
+    return { listed, _G.selected, vim.api.nvim_win_get_cursor(view:windows().new)[1] }
+  ]])
+  eq(got, { false, 1, 3 })
+end
+
+T["after a failed listing, a show during R waits for the new listing"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local src = _G.source()
+    local files = src.files
+    local fail = true
+    src.files = function(self, cb)
+      if fail then
+        fail = false
+        return vim.schedule(function()
+          cb(nil, "review: listing broke")
+        end)
+      end
+      return files(self, cb)
+    end
+    local view = assert(require("duet.review.ui").open(src, {}))
+    assert(_G.wait(function()
+      for _, note in ipairs(_G.notes) do
+        if note.msg:find("listing broke", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "the listing did not fail")
+    view:reload()
+    view:show("zeta.lua", "+", 2, function(ok)
+      _G.shown_ok = ok
+    end)
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil
+    end), "show() never done")
+    return { _G.shown_ok, view.shown }
+  ]])
+  eq(got, { true, "zeta.lua" })
+end
+
+T["a show before the listing that fails: the first file is shown, as without it"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local src = _G.source()
+    local old_lines = src.old_lines
+    src.old_lines = function(self, file, cb)
+      if file.path == "zeta.lua" then
+        return vim.schedule(function()
+          cb(nil, "unreadable")
+        end)
+      end
+      return old_lines(self, file, cb)
+    end
+    local view = assert(require("duet.review.ui").open(src, {}))
+    view:show("zeta.lua", "+", 2, function(ok)
+      _G.shown_ok = ok
+    end)
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil and view.shown ~= nil
+    end), "nothing shown")
+    return { _G.shown_ok, view.shown }
+  ]])
+  eq(got, { false, "alpha.lua" })
+end
+
 T["<LocalLeader>r on the file's own buffer marks the current step reviewed"] = function()
   child.lua([[
     vim.g.maplocalleader = ","

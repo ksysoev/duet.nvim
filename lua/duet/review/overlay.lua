@@ -23,12 +23,18 @@ local M = {}
 ---@field run fun(holder: any, key: duet.review.OverlayKey)
 ---@field desc_suffix? string after each key's desc, e.g. ", in the review's tab"
 
+---A key as the overlay mapped it on a buffer.
+---@class duet.review.OverlayMapped
+---@field mode string
+---@field lhs string the key, its leader as it was when mapped
+---@field desc string its mapping's description, which tells it is still the overlay's
+
 ---A buffer the overlay holds: its holders, the buffer's own mappings of the keys (by mode and
 ---lhs), put back once none holds it, and the keys as mapped.
 ---@class duet.review.OverlayBuf
 ---@field holders table<any, true>
 ---@field saved table<string, table>
----@field keys { mode: string, lhs: string }[]
+---@field keys duet.review.OverlayMapped[]
 
 ---@class duet.review.Overlay
 ---@field private opts duet.review.OverlayOpts
@@ -88,17 +94,21 @@ local function global_mapping(mode, lhs)
 end
 
 ---Delete the overlay's mappings of `keys` on `buf` and put back the buffer's own mappings of
----them from `saved` (by mode and lhs).
+---them from `saved` (by mode and lhs). A key mapped on the buffer again since (e.g. an LSP
+---client's `<LocalLeader>r` set on attach) is no longer the overlay's: it stays as it is.
 ---@param buf integer
----@param keys { mode: string, lhs: string }[]
+---@param keys duet.review.OverlayMapped[]
 ---@param saved table<string, table>
 local function unmap(buf, keys, saved)
-  for _, key in ipairs(keys) do
-    pcall(vim.keymap.del, key.mode, key.lhs, { buffer = buf })
-  end
   vim.api.nvim_buf_call(buf, function()
     for _, key in ipairs(keys) do
-      local map = saved[key.mode .. key.lhs]
+      local current = vim.fn.maparg(key.lhs, key.mode, false, true)
+      -- The overlay's own mapping still: its description.
+      local own = current.buffer == 1 and current.desc == key.desc
+      if own then
+        pcall(vim.keymap.del, key.mode, key.lhs, { buffer = buf })
+      end
+      local map = own and saved[key.mode .. key.lhs]
       if map then
         local ok, err = pcall(vim.fn.mapset, key.mode, false, map)
         if not ok then
@@ -118,7 +128,7 @@ end
 ---@param buf integer
 ---@param holders table<any, true>
 ---@return table<string, table> saved the buffer's own mappings of the keys, by mode and lhs
----@return { mode: string, lhs: string }[] mapped the keys as mapped, <LocalLeader> as it was then
+---@return duet.review.OverlayMapped[] mapped the keys as mapped, <LocalLeader> as it was then
 function Overlay:map(buf, holders)
   local opts = self.opts
   -- <LocalLeader> as it is now: the keys are deleted by what they were mapped as, even when
@@ -146,20 +156,21 @@ function Overlay:map(buf, holders)
   end)
   local mapped = {}
   for _, k in ipairs(keys) do
+    local desc = "duet: " .. k.key.desc .. (opts.desc_suffix or "")
     local ok, err = pcall(vim.keymap.set, k.mode, k.lhs, function()
       local holder = opts.pick(holders, k.key)
       if holder ~= nil then
         return opts.run(holder, k.key)
       end
       run_mapping(k.lhs, saved[k.mode .. k.lhs] or global_mapping(k.mode, k.lhs))
-    end, { buffer = buf, desc = "duet: " .. k.key.desc .. (opts.desc_suffix or "") })
+    end, { buffer = buf, desc = desc })
     if not ok then
       -- All or nothing: the keys set so far go, and the buffer's own mappings of them come
       -- back, before the error goes on to the caller.
       unmap(buf, mapped, saved)
       error(err, 0)
     end
-    mapped[#mapped + 1] = { mode = k.mode, lhs = k.lhs }
+    mapped[#mapped + 1] = { mode = k.mode, lhs = k.lhs, desc = desc }
   end
   return saved, mapped
 end

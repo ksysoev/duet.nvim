@@ -225,8 +225,9 @@ M.tools = {
       .. '(no `file`). Mark what deserves care with `attention` "focus", and what is routine with '
       .. '"skim". The changes are the uncommitted ones by default, untracked files included; '
       .. "`base` (and `against`) or `staged` choose others, as git diff does. Every step must fit "
-      .. "the diff (its file in it, its lines in range on its side): otherwise the call fails with "
-      .. "every problem, each naming its step, and nothing opens. The walkthrough opens in a new tab "
+      .. "the diff (its file in it, its lines in range on its side). The arguments are checked first, "
+      .. "then the steps against the diff: each error names every problem it found, each with its "
+      .. "step, and nothing opens. The walkthrough opens in a new tab "
       .. "on a review of the changes and the call blocks until the user ends it, which may take many "
       .. "minutes. Returns as request_review does: the user's annotations in the revdiff format "
       .. '(apply them), "No annotations. The user approved the changes." or "The user closed the '

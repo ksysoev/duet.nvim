@@ -205,6 +205,19 @@ T["overlay"]["keys given by a function are read each time a buffer is first held
   eq(maps("second"), { false, false })
 end
 
+T["overlay"]["a key mapped on the buffer while held (an LSP's, on attach) stays after the release"] = function()
+  child.lua([[
+    vim.cmd("nnoremap <buffer> <Tab> <Cmd>let g:mine = 1<CR>")
+    _G.new_overlay()
+    _G.buf = vim.api.nvim_get_current_buf()
+    _G.o:hold(_G.buf, "a")
+    vim.keymap.set("n", "<Tab>", function() end, { buffer = _G.buf, desc = "lsp: next" })
+    _G.o:release(_G.buf, "a")
+  ]])
+  -- The newer mapping stays, not the one saved before the hold.
+  eq(child.lua("return _G.map('<Tab>') and _G.map('<Tab>').desc"), "lsp: next")
+end
+
 T["overlay"]["a key that cannot be mapped leaves the buffer as it was"] = function()
   -- The third key's empty lhs makes vim.keymap.set throw after <Tab> and ,a are set.
   child.lua([[

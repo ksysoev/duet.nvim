@@ -280,6 +280,11 @@ T["validation error"] = MiniTest.new_set({
       { terminal = { keys = { ["<M-.>"] = "hid" } } },
       "^terminal.keys.<M%-.>: expected",
     },
+    {
+      "the same key for the next and the previous step",
+      { review = { walkthrough = { prev_step = "]s" } } },
+      "^review.walkthrough: next_step and prev_step are the same key %(%]s, %]s%)",
+    },
   },
 })
 
