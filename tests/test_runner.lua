@@ -1,5 +1,7 @@
--- The pure parts of tests/runner.lua: file selection and the time report.
+-- The pure parts of tests/runner.lua: file selection and the time report; and the environment
+-- tests/run.sh gives a run.
 local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
 local runner = dofile("tests/runner.lua")
@@ -211,6 +213,44 @@ T["timed()"]["charges the time between updates to the file of the case"] = funct
   reporter.finish()
   eq(calls, { "start 3", "update 1", "update 1", "update 2", "update 3", "finish", "report" })
   eq(got, { ["a.lua"] = { seconds = 8, cases = 2 }, ["b.lua"] = { seconds = 3, cases = 1 } })
+end
+
+-- The variables duet gives an agent, which tests/run.sh leaves out of a run (#348).
+local AGENT_ENV = { "NVIM", "DUET_SESSION", "DUET_LOG_LEVEL" }
+
+T["run.sh"] = MiniTest.new_set()
+
+T["run.sh"]["the runner and its children have none of the variables duet gives an agent"] = function()
+  local child = h.new_child()
+  child.setup()
+  local got = { runner = {}, child = {} }
+  for _, name in ipairs(AGENT_ENV) do
+    got.runner[name] = vim.env[name] or false
+    got.child[name] = child.lua_get("vim.env[...] or false", { name })
+  end
+  child.stop()
+  -- A child's $NVIM is the runner's own server: Neovim sets it for every job it starts.
+  eq(got, {
+    runner = { NVIM = false, DUET_SESSION = false, DUET_LOG_LEVEL = false },
+    child = { NVIM = vim.v.servername, DUET_SESSION = false, DUET_LOG_LEVEL = false },
+  })
+end
+
+T["run.sh"]["a run from a duet agent's terminal passes the level cases"] = function()
+  -- What a shell in duet's agent terminal has, with the debug level AGENTS.md suggests; no
+  -- times report from the inner run.
+  local env = {
+    NVIM = "/nonexistent/duet-parent.sock",
+    DUET_SESSION = "outer",
+    DUET_LOG_LEVEL = "debug",
+    DUET_TEST_TIMES = "",
+  }
+  local result = vim
+    .system({ "sh", "tests/run.sh", "unit", "tests/test_log.lua" }, { env = env, text = true })
+    :wait(h.timeout(120000))
+  -- The inner run's output only when it failed, so the failure shows why.
+  local output = result.code == 0 and "" or (result.stdout or "") .. (result.stderr or "")
+  eq({ code = result.code, output = output }, { code = 0, output = "" })
 end
 
 return T

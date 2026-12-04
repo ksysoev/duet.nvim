@@ -734,7 +734,9 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   - `h.new_child(env?)` makes every child Neovim. `child.setup()` starts it with the test init, HOME and every XDG
     dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
     stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG
-    dirs too (not HOME).
+    dirs too (not HOME), and `tests/run.sh` unsets the variables duet gives an agent (`NVIM`, `DUET_SESSION`,
+    `DUET_LOG_LEVEL`), so a run from an agent's terminal or with `DUET_LOG_LEVEL=debug` sees what CI sees; a test
+    that needs one sets it.
   - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
     is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
   - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, read_screen? }`
