@@ -460,7 +460,7 @@ end
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
 ---@field private loading? integer the generation of the listing of the files (load()) in flight
 ---@field private resolving? boolean the latest `R` resolves its spec (reload())
----@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean) }
+---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean), opts?: duet.review.ShowOpts }
 ---the show() asked for before the files were listed, done once they are
 ---@field private error? string
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
@@ -878,6 +878,31 @@ function View:awaiting_files()
   return not self.files and (self.loading ~= nil or self.resolving == true or not self.error)
 end
 
+---Put the cursor on `line` of `side` in that side's diff window without making it current (no
+---window, tab or mode change: the renderer's goto takes the focus).
+---@private
+---@param side duet.Side
+---@param line integer
+---@return boolean|nil ok
+---@return string|nil err
+function View:place_cursor(side, line)
+  local which, at = require("duet.review.diff").position(side, line)
+  local win = self.renderer:windows()[which]
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return nil, "review: the diff window is gone"
+  end
+  local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
+  vim.api.nvim_win_call(win, function()
+    vim.cmd("normal! zv")
+  end)
+  return true
+end
+
+---@class duet.review.ShowOpts
+---@field focus? boolean false: the cursor moves in that side's window, which is not made current
+---(the window, tab and mode stay as they are); default true: that window is made current
+
 ---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
 ---line 1 of the new side), in that side's window: at once when the view shows it, else once it
 ---is read. Before the files are listed, once they are (the latest call wins: an earlier one's
@@ -887,10 +912,16 @@ end
 ---@param line? integer
 ---@param done? fun(ok: boolean) once the cursor is there, or it could not be (not called when a
 ---file asked for later wins over this one, see open_file())
-function View:show(path, side, line, done)
+---@param opts? duet.review.ShowOpts
+function View:show(path, side, line, done, opts)
   local util = require("duet.util")
   local function go()
-    local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
+    local ok, err
+    if opts and opts.focus == false then
+      ok, err = self:place_cursor(side or "+", line or 1)
+    else
+      ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
+    end
     if not ok then
       util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
     end
@@ -900,7 +931,7 @@ function View:show(path, side, line, done)
   end
   if self:awaiting_files() then
     -- Not listed yet: shown once they are (load()), the latest asked for in place of the others.
-    self.pending_show = { path = path, side = side, line = line, done = done }
+    self.pending_show = { path = path, side = side, line = line, done = done, opts = opts }
     return
   end
   local index = self:index_of(path)
@@ -1297,7 +1328,7 @@ function View:load()
     self.pending_show = nil
     local function show_pending()
       if pending then
-        self:show(pending.path, pending.side, pending.line, pending.done)
+        self:show(pending.path, pending.side, pending.line, pending.done, pending.opts)
       end
     end
     if not files then
@@ -1346,7 +1377,7 @@ function View:load()
         if pending.done then
           pending.done(ok)
         end
-      end)
+      end, pending.opts)
     end
     -- A pending file not listed is a warning.
     show_pending()
@@ -1376,7 +1407,7 @@ function View:reload()
       local pending = not self:awaiting_files() and self.pending_show or nil
       if pending then
         self.pending_show = nil
-        self:show(pending.path, pending.side, pending.line, pending.done)
+        self:show(pending.path, pending.side, pending.line, pending.done, pending.opts)
       end
       return
     end

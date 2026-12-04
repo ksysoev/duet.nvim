@@ -404,6 +404,43 @@ T["a show before the files are listed shows its file once they are"] = function(
   eq(got, { false, true, "zeta.lua", 3 })
 end
 
+T["a show with focus = false moves the cursor in the diff and enters no window or tab"] = function()
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve({ cwd = _G.project }, cb)
+    end))
+    local view = assert(require("duet.review.ui").open(src, {}))
+    assert(_G.wait(function()
+      return view.shown ~= nil
+    end), "no file shown")
+    -- Back in the first tab, as a user who left the review while it loaded.
+    vim.cmd("tabfirst")
+    local win, alt = vim.api.nvim_get_current_win(), vim.fn.tabpagenr("#")
+    local entered = 0
+    vim.api.nvim_create_autocmd({ "WinEnter", "TabEnter" }, {
+      callback = function()
+        entered = entered + 1
+      end,
+    })
+    view:show("zeta.lua", "+", 3, function(ok)
+      _G.shown_ok = ok
+    end, { focus = false })
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil
+    end), "show() never done")
+    return {
+      _G.shown_ok,
+      view.shown,
+      vim.api.nvim_win_get_cursor(view:windows().new)[1],
+      vim.api.nvim_get_current_win() == win,
+      vim.fn.tabpagenr("#") == alt,
+      entered,
+    }
+  ]])
+  eq(got, { true, "zeta.lua", 3, true, true, 0 })
+end
+
 -- In the child: `_G.source()`, the uncommitted changes of the project resolved.
 local SOURCE = [[
   _G.source = function()

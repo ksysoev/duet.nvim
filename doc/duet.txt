@@ -1835,7 +1835,11 @@ The tools ~
                `[skim]`; the description under the label shows the
                title and the overview, or the current step: "Group i/n ·
                Step j/m", its group's and its own title, the group's
-               summary and the step's body.
+               summary and the step's body. The review opens at the
+               overview on the first step's file (of the first step
+               that names one), the cursor on its `line`, the panel
+               focused, so the tour starts where the agent ordered it,
+               not at the first file of the diff's list.
                Changes the tour leaves out: duet diffs every file of the
                review (as the diff shows it) and finds the hunks no
                step's range overlaps on the same side (a step on the

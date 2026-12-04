@@ -1,7 +1,8 @@
 ---@brief A walkthrough on a review view (|duet-tools-walkthrough|): the agent's tour of its
 --- changes (duet.review.walkthrough.model) shown on a review session (duet.review.session) of
 --- them. The panel lists the overview, the groups and their steps in the order given; the view's
---- description shows the overview, or the current step. The step keys
+--- description shows the overview, or the current step. It opens at the overview on the first
+--- step's file (of the first step that names one), the panel focused. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, highlighted (DuetWalkthroughRange); `<CR>` on a panel entry
 --- goes to it, and `r` marks a step reviewed. The range is highlighted while the view shows the
@@ -342,6 +343,14 @@ function M.open(walk, opts)
       clear()
     end
   end)
+  -- The walkthrough starts at the overview, on the first step's file (else the view would show
+  -- the first file of its list), the cursor at its line and the panel focused.
+  for _, step in ipairs(steps) do
+    if step.file then
+      session.view:show(step.file, step.side, step.line, nil, { focus = false })
+      break
+    end
+  end
   session:on("ended", function()
     clear()
     clear_markers()
