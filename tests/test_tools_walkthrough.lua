@@ -68,16 +68,23 @@ local PRELUDE = [[
     end))
     return poll
   end
-  -- The lines of the range highlight in the buffer of the review's window `which` (1-based).
-  _G.highlighted = function(which)
-    local view = require("duet.review.ui").current()
-    local buf = vim.api.nvim_win_get_buf(view:windows()[which])
-    local ns = vim.api.nvim_create_namespace("duet.walkthrough")
+  -- The range highlights in `buf`: `{ first, last, hl_group }` each (1-based), from the
+  -- namespaces of every walkthrough's range ("duet.walkthrough.range.<n>").
+  _G.ranges = function(buf)
     local out = {}
-    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-      out[#out + 1] = { mark[2] + 1, mark[4].end_row, mark[4].hl_group }
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.walkthrough.range.") then
+        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+          out[#out + 1] = { mark[2] + 1, mark[4].end_row, mark[4].hl_group }
+        end
+      end
     end
     return out
+  end
+  -- The lines of the range highlight in the buffer of the review's window `which`.
+  _G.highlighted = function(which)
+    local view = require("duet.review.ui").current()
+    return _G.ranges(vim.api.nvim_win_get_buf(view:windows()[which]))
   end
   _G.panel = function()
     local view = require("duet.review.ui").current()
@@ -311,13 +318,7 @@ T["the view: the outline and the overview, steps with their range highlighted, t
     _G.old_buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().old)
     require("duet.review.session").current():discard()
   ]])
-  eq(
-    child.lua_get(
-      [[vim.api.nvim_buf_is_valid(_G.old_buf)
-      and #vim.api.nvim_buf_get_extmarks(_G.old_buf, vim.api.nvim_create_namespace("duet.walkthrough"), 0, -1, {}) or 0]]
-    ),
-    0
-  )
+  eq(child.lua_get([[vim.api.nvim_buf_is_valid(_G.old_buf) and #_G.ranges(_G.old_buf) or 0]]), 0)
 end
 
 T["<CR> on a group goes to its first step; on the overview, to the overview"] = function()

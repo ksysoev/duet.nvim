@@ -204,7 +204,8 @@ lua/duet/
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
-                           --   r), the position and reviewed steps, the current step's range highlighted (mark()),
+                           --   r), the position and reviewed steps, the current step's range highlighted
+                           --   (mark(), while the view shows its file; in the review's window only),
                            --   the step markers (a sign and a virtual line above, in a namespace of each
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
