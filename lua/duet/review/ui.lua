@@ -23,6 +23,7 @@ local M = {}
 ---@field location_at? fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines; without it the view moves the cursor there for cursor_location() and back
 ---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil location_at() of the current window's cursor
 ---@field hunk_end? fun(self, side: duet.Side, line: integer): integer|nil the last line of the change `line` of `side` is in (the "hunk" keyword); without it the view walks location_at() rows
+---@field across? fun(self, win: integer, gap: integer): { win: integer, gap: integer }|nil the gap of the other window in line with gap `gap` of `win` (gap g: below line g, 0: above the first), where virtual lines drawn in `gap` are padded with blank ones (duet.review.pad); nil for none; without it nothing is padded
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
 ---@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document)
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
@@ -863,6 +864,9 @@ function View:annotate_target()
     changed = function()
       self:render()
     end,
+    across = function(win, gap)
+      return self:across(win, gap)
+    end,
   }
 end
 
@@ -928,6 +932,19 @@ end
 ---@return { old: integer|nil, new: integer }
 function View:windows()
   return self.renderer:windows()
+end
+
+---The gap of the other diff window in line with gap `gap` of `win` (gap g: below line g), where
+---virtual lines drawn in `gap` are padded (duet.review.pad): the renderer's across(), nil for
+---none or without it.
+---@param win integer
+---@param gap integer
+---@return { win: integer, gap: integer }|nil
+function View:across(win, gap)
+  if self.renderer.across then
+    return self.renderer:across(win, gap)
+  end
+  return nil
 end
 
 ---Draw the panel, or the header without one. With `follow`, the panel's cursor goes to the

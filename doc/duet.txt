@@ -1866,7 +1866,10 @@ The tools ~
                when the review shows it): a sign
                (|duet-config-review-walkthrough-sign|) and a virtual line
                above, `▶ step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
-               current step's |hl-DuetWalkthroughStepCurrent|). Markers
+               current step's |hl-DuetWalkthroughStepCurrent|). The
+               other window has a blank line where diff mode lines it up
+               with the marker, so the sides stay in line (none above the
+               first line: see |duet-review-annotations|). Markers
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.
@@ -2982,7 +2985,7 @@ file's own buffer is still code: from it, `{this}`, `{selection}` and the
 agent's `get_context` read the file, as from any window. A diff window you
 close (e.g. with |:q|) opens again with the next file, or when `f` shows the
 panel. The changes |duet.Renderer| finds follow 'diffopt' (`icase`,
-`iwhite`, …) as Neovim's internal diff reads it: with an external diff
+`iwhite`, `linematch`, …) as Neovim's internal diff reads it: with an external diff
 ('diffopt' without `internal`, or 'diffexpr' set) diff mode may highlight
 other changes than the ones `cursor_location()` gives. Each time a file is
 shown, also again after `R`, the cursors of both sides start at its first
@@ -3135,6 +3138,11 @@ Each annotation of the file shown has a sign on its lines
 (|duet-config-review-annotation_sign|) and its text, after the sign, in
 virtual lines below its last line: `-` in the old window, the others in the
 new one. A file's annotation shows above the first line of the new window.
+The other window has as many blank lines where diff mode lines it up with the
+text, so the lines below it stay in line on both sides (inside a change whose
+other side has filler lines, the blank lines come before them). A file's
+annotation has none: diff mode would hide lines above the other window's first
+line when it scrolls the windows together.
 When you edit the file's own buffer, the annotations move with their lines,
 and their new lines are saved; an annotation whose lines you delete keeps its
 place and is hidden (undo brings its lines back), and one past the end of the
@@ -3419,6 +3427,12 @@ A renderer has:
                      {side} is in, in that side's numbering (an annotation
                      with the word "hunk"). Without it, the view walks the
                      rows with `location_at()`.
+  `across(win, gap)`   optional: `{ win, gap }`, the gap of the other window
+                     that diff mode shows in line with gap {gap} of {win}
+                     (gap g is below line g, 0 above the first line), or
+                     `nil` for none. The text of an annotation drawn in
+                     {gap} gets as many blank lines there. Without it,
+                     nothing is padded.
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
   `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`
