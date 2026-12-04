@@ -443,4 +443,155 @@ keys["the step key options change the keys"] = function()
   eq(answer(1), { APPROVED, false })
 end
 
+-- Step markers (issue #340) ------------------------------------------------------------------
+
+---The step markers in the buffer of the current review's `which` window: `{ line, sign, virtual
+---line, highlight }` each, in line order.
+---@param which "old"|"new"
+---@return table[]
+local function markers(which)
+  return child.lua(
+    [[
+    local view = require("duet.review.ui").current()
+    local win = view:windows()[...]
+    if not win then
+      return {}
+    end
+    local buf = vim.api.nvim_win_get_buf(win)
+    local out = {}
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.walkthrough.steps.") then
+        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+          local d = mark[4]
+          local virt = d.virt_lines and d.virt_lines[1] and d.virt_lines[1][1] or {}
+          out[#out + 1] = { mark[2] + 1, vim.trim(d.sign_text or ""), virt[1] or vim.NIL, d.sign_hl_group or vim.NIL }
+          assert(d.virt_lines_above, "a marker's line is above its first line")
+        end
+      end
+    end
+    table.sort(out, function(a, b)
+      return a[1] < b[1]
+    end)
+    return out
+  ]],
+    { which }
+  )
+end
+
+---Wait until the markers of the current review's `which` window are `want`; fail with them.
+---@param which "old"|"new"
+---@param want table[]
+local function wait_markers(which, want)
+  if not h.wait(function()
+    return vim.deep_equal(markers(which), want)
+  end, e.TIMEOUT) then
+    error(("markers of %s: %s, not %s"):format(which, vim.inspect(markers(which)), vim.inspect(want)), 2)
+  end
+end
+
+---How many extmarks of a walkthrough (its namespaces' names start with "duet.walkthrough") are in
+---all buffers.
+---@return integer
+local function walkthrough_marks()
+  return child.lua([[
+    local n = 0
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.walkthrough") then
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+          n = n + #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+        end
+      end
+    end
+    return n
+  ]])
+end
+
+local STEP = "DuetWalkthroughStep"
+local CURRENT = "DuetWalkthroughStepCurrent"
+
+main["each step on the file shown has its marker on its side; the current one moves with ]s / [s"] = function()
+  connect()
+  call(1)
+  wait_review()
+  -- The review shows alpha.lua first: the marker of the step on its old a1.
+  wait_markers("old", { { 1, "▶", "▶ step 2.2: The old a1", STEP } })
+  eq(markers("new"), {})
+  -- Its line is above the first one: the window is scrolled up to it, current or not.
+  eq(
+    child.lua_get([[vim.api.nvim_win_call(require("duet.review.ui").current():windows().old, function()
+      return vim.fn.winsaveview().topfill >= 1
+    end)]]),
+    true
+  )
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+  eq(markers("old"), {})
+  -- A text step: no step's marker is current.
+  e.type(child, "]s")
+  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", STEP } })
+  e.type(child, "]s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  wait_markers("new", { { 1, "▶", "▶ step 2.1: A new file", CURRENT } })
+  e.type(child, "]s")
+  wait_step("alpha.lua", "old", 1, { 1, 1 })
+  wait_markers("old", { { 1, "▶", "▶ step 2.2: The old a1", CURRENT } })
+  -- Its line is above the first one: the window is scrolled up to it.
+  eq(child.lua_get([[vim.fn.winsaveview().topfill >= 1]]), true)
+  e.type(child, "[s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  wait_markers("new", { { 1, "▶", "▶ step 2.1: A new file", CURRENT } })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["annotations on a marked line work as before and are handed over without the marker"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+  e.type(child, ",a", "first", "<C-s>")
+  e.type(child, ",e", "A", " and second", "<C-s>")
+  -- ]a / [a go to the annotation only: one annotation, so both stay on it.
+  e.type(child, "gg", "]a")
+  eq(where(), { "zeta.lua", "new", 2 })
+  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+  e.type(child, ",q")
+  eq(answer(1), { "## zeta.lua:2 (+)\nfirst and second\n", false })
+end
+
+main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
+  connect()
+  for id, finish in ipairs({ ",q", ",Q", "tabclose" }) do
+    call(id)
+    wait_review()
+    e.type(child, "]s")
+    wait_step("zeta.lua", "new", 2, { 2, 3 })
+    wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+    if finish == "tabclose" then
+      e.cmd(child, "tabclose")
+    else
+      e.type(child, finish)
+    end
+    answer(id)
+    eq({ finish, walkthrough_marks() }, { finish, 0 })
+  end
+end
+
+local sign = new_set({ review = { key_guard_ms = 0, walkthrough = { sign = "→" } } })
+T["walkthrough sign"] = sign
+
+sign["review.walkthrough.sign sets the markers' sign"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  wait_markers("new", { { 2, "→", "→ step 1.1: The change", CURRENT } })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 return T
