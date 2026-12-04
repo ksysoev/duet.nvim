@@ -213,6 +213,126 @@ T["check"]["%s"] = function(_, patch, files, want)
   eq(model.check(assert(model.parse(args(patch))), files), want)
 end
 
+-- Hunks are { old_start, old_count, new_start, new_count }. args() has a step on zeta.lua:2 and
+-- one on alpha.lua:1-3, both on the new side.
+T["uncovered"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "every hunk overlaps a step's range: none",
+      {},
+      { { "zeta.lua", { { 2, 1, 2, 1 } } }, { "alpha.lua", { { 1, 1, 3, 3 } } } },
+      {},
+    },
+    {
+      "a hunk past the step's range on the same side",
+      {},
+      { { "zeta.lua", { { 2, 1, 2, 1 }, { 5, 0, 6, 2 } } }, { "alpha.lua", { { 4, 1, 4, 1 } } } },
+      { { "zeta.lua:6-7", "zeta.lua", "+", 6, 7 }, { "alpha.lua:4", "alpha.lua", "+", 4, 0 } },
+    },
+    {
+      "a step on the old side does not cover lines added at its line",
+      { side = "old", line = 2 },
+      { { "zeta.lua", { { 1, 0, 2, 2 } } }, { "alpha.lua", {} } },
+      { { "zeta.lua:2-3", "zeta.lua", "+", 2, 3 } },
+    },
+    {
+      "a step on the new side does not cover removed lines: they are on the old side",
+      {},
+      { { "zeta.lua", { { 2, 1, 2, 1 }, { 5, 2, 4, 0 } } }, { "alpha.lua", {} } },
+      { { "zeta.lua:5-6 (old side)", "zeta.lua", "-", 5, 6 } },
+    },
+    {
+      "a step on the old side covers removed lines it overlaps",
+      { side = "old", line = 6, end_line = 9 },
+      { { "zeta.lua", { { 5, 2, 4, 0 } } }, { "alpha.lua", {} } },
+      {},
+    },
+    {
+      "a deleted file and an added file no step names, in the order of the files",
+      {},
+      {
+        { "gone.lua", { { 1, 3, 0, 0 } } },
+        { "zeta.lua", { { 2, 1, 2, 1 } } },
+        { "new.lua", { { 0, 0, 1, 2 } } },
+        { "alpha.lua", {} },
+      },
+      { { "gone.lua:1-3 (old side)", "gone.lua", "-", 1, 3 }, { "new.lua:1-2", "new.lua", "+", 1, 2 } },
+    },
+    {
+      "a binary file no step names: the file, on no line",
+      {},
+      { { "zeta.lua", { { 2, 1, 2, 1 } } }, { "alpha.lua", {} }, { "img.png", {} } },
+      { { "img.png", "img.png", "+", 0, 0 } },
+    },
+    {
+      "a binary file a step names is covered",
+      { file = "img.png", line = vim.NIL },
+      { { "zeta.lua", { { 2, 1, 2, 1 } } }, { "alpha.lua", {} }, { "img.png", {} } },
+      { { "zeta.lua:2", "zeta.lua", "+", 2, 0 } },
+    },
+    {
+      "a step on a file without a line covers all of it",
+      { line = vim.NIL },
+      { { "zeta.lua", { { 2, 1, 2, 1 }, { 8, 1, 8, 1 } } }, { "alpha.lua", {} } },
+      {},
+    },
+  },
+})
+
+T["uncovered"]["%s"] = function(_, patch, files, want)
+  local walk = assert(model.parse(args(patch)))
+  local got = model.uncovered(
+    walk,
+    vim.tbl_map(function(f)
+      return { path = f[1], hunks = f[2] }
+    end, files)
+  )
+  eq(
+    vim.tbl_map(function(s)
+      return { s.title, s.file, s.side, s.line or 0, s.end_line or 0 }
+    end, got),
+    want
+  )
+  for _, step in ipairs(got) do
+    eq(step.body, "")
+  end
+end
+
+T["uncovered"]["the group: last, in the outline and the steps, the count in the overview's header"] = function()
+  local walk = assert(model.parse(args()))
+  model.add_uncovered(walk, {})
+  eq({ #walk.groups, walk.uncovered }, { 2, nil })
+  eq(model.description(walk, 0), "Rename b\n\nRenamed b to B.")
+
+  local files = {
+    { path = "zeta.lua", hunks = { { 2, 1, 2, 1 }, { 5, 0, 6, 2 } } },
+    { path = "alpha.lua", hunks = {} },
+    { path = "img.png", hunks = {} },
+  }
+  model.add_uncovered(walk, model.uncovered(walk, files))
+  eq(walk.uncovered, 2)
+  eq(model.description(walk, 0), "Rename b\n2 changes not covered\n\nRenamed b to B.")
+  local entries = model.outline(walk, {})
+  eq(
+    vim.tbl_map(function(entry)
+      return { entry.label, entry.file or "", entry.line or 0 }
+    end, vim.list_slice(entries, 7)),
+    {
+      { "3. Not covered by the walkthrough", "", 0 },
+      { "3.1 zeta.lua:6-7", "zeta.lua", 6 },
+      { "3.2 img.png", "img.png", 0 },
+    }
+  )
+  local steps = model.steps(walk)
+  eq(#steps, 5)
+  eq({ steps[4].group, steps[4].index, steps[5].index }, { 3, 1, 2 })
+  eq(model.description(walk, 4), "Group 3/3 · Step 1/2\nNot covered by the walkthrough › zeta.lua:6-7")
+
+  local one = assert(model.parse(args()))
+  model.add_uncovered(one, model.uncovered(one, { files[1] }))
+  eq(model.description(one, 0), "Rename b\n1 change not covered\n\nRenamed b to B.")
+end
+
 T["outline"] = MiniTest.new_set()
 
 T["outline"]["the overview, the groups and the steps in the order given, with reviewed marks"] = function()

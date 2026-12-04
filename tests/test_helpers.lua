@@ -84,7 +84,7 @@ local fake_cases = {
     want = {
       name = "fake",
       cmd = { "sh", "-c", "cat" },
-      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false, skills = false },
       plan = { argv = { "sh", "-c", "cat" }, env = {}, files = {} },
     },
   },
@@ -94,7 +94,7 @@ local fake_cases = {
     want = {
       name = "other",
       cmd = { "x", "y" },
-      capabilities = { mcp = false, plan_hook = false, system_prompt = false },
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false, skills = false },
       plan = {
         argv = { "x", "y" },
         env = { A = "1" },

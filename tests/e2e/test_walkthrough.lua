@@ -183,12 +183,15 @@ local function highlighted(which)
     [[
     local view = require("duet.review.ui").current()
     local buf = vim.api.nvim_win_get_buf(view:windows()[...])
-    local ns = vim.api.nvim_create_namespace("duet.walkthrough")
-    local mark = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })[1]
-    if not mark then
-      return vim.NIL
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.walkthrough.range.") then
+        local mark = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })[1]
+        if mark then
+          return { mark[2] + 1, mark[4].end_row }
+        end
+      end
     end
-    return { mark[2] + 1, mark[4].end_row }
+    return vim.NIL
   ]],
     { which }
   )
@@ -329,6 +332,84 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   eq(outline()[1], ">  Overview")
   -- On the file's own buffer, where the review's q follows <LocalLeader>.
   e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Changes no step covers (#341) --------------------------------------------------------------
+
+main["changes no step covers: a last group lists them, ]s visits them, the overview counts them"] = function()
+  -- On top of the project's changes, committed: zeta.lua gets two hunks (lines 1 and 4) and
+  -- alpha.lua one (line 3); the steps cover zeta.lua:1 only and never name alpha.lua.
+  h.commit(child.project, "upper-case")
+  h.write_file(child.project, "zeta.lua", { "Y1", "Z2", "Z3", "Y4" })
+  h.write_file(child.project, "alpha.lua", { "A1", "a2", "B3" })
+  connect()
+  call(1, {
+    title = "Upper-case",
+    overview = "Upper-cased some lines.",
+    groups = {
+      {
+        title = "Core",
+        steps = {
+          { title = "The top", body = "Y1.", file = "zeta.lua", line = 1 },
+          { title = "Why", body = "For the demo." },
+        },
+      },
+    },
+  })
+  wait_review()
+  local lines = panel()
+  eq(vim.list_slice(lines, 1, 5), {
+    "uncommitted changes",
+    "Upper-case",
+    "2 changes not covered",
+    "",
+    "Upper-cased some lines.",
+  })
+  eq(vim.list_slice(lines, #lines - 6), {
+    "> Overview",
+    "  1. Core",
+    "    1.1 The top",
+    "    1.2 Why",
+    "  2. Not covered by the walkthrough",
+    "    2.1 alpha.lua:3",
+    "    2.2 zeta.lua:4",
+  })
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 1, { 1, 1 })
+  e.type(child, "]s")
+  eq(
+    h.wait(function()
+      return panel()[2] == "Group 1/2 · Step 2/2"
+    end, e.TIMEOUT),
+    true
+  )
+  -- Past the last step of the agent: the changes it left out.
+  e.type(child, "]s")
+  wait_step("alpha.lua", "new", 3, { 3, 3 })
+  -- The panel wraps the description's long line.
+  eq(panel()[2], "Group 2/2 · Step 1/2")
+  eq(table.concat(vim.list_slice(panel(), 3, 4), " "), "Not covered by the walkthrough › alpha.lua:3")
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 4, { 4, 4 })
+  eq(panel()[2], "Group 2/2 · Step 2/2")
+  e.type(child, "]s")
+  wait_note("walkthrough: this is the last step")
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["a walkthrough that covers every change has no such group and no count"] = function()
+  connect()
+  call(1)
+  wait_review()
+  local lines = panel()
+  eq(vim.list_slice(lines, 2, 3), { "Upper-case", "" })
+  eq(outline(), OUTLINE)
+  for _, line in ipairs(lines) do
+    eq(line:lower():find("not covered", 1, true), nil)
+  end
+  e.type(child, "q")
   eq(answer(1), { APPROVED, false })
 end
 
@@ -588,6 +669,110 @@ main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
     answer(id)
     eq({ finish, walkthrough_marks() }, { finish, 0 })
   end
+end
+
+-- The range highlight off its step (issue #370) ----------------------------------------------
+
+---How many range highlights of a walkthrough are in all buffers.
+---@return integer
+local function ranges()
+  return child.lua([[
+    local n = 0
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.walkthrough.range.") then
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+          n = n + #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+        end
+      end
+    end
+    return n
+  ]])
+end
+
+---Wait until the review shows `file` and the walkthrough highlights `count` ranges.
+---@param file string
+---@param count integer
+local function wait_shown(file, count)
+  if
+    not h.wait(function()
+      local w = where()
+      return w ~= nil and w[1] == file and ranges() == count
+    end, e.TIMEOUT)
+  then
+    error(("not %s with %d ranges: %s, %d"):format(file, count, vim.inspect(where()), ranges()), 2)
+  end
+end
+
+main["another file shown by <Tab> or [a takes the range highlight away; back on the step's file, it is there"] = function()
+  connect()
+  call(1)
+  wait_review()
+  -- An annotation on mid.lua, for [a.
+  e.type(child, "]s", "]s", "]s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  e.type(child, ",a", "note", "<C-s>")
+  e.type(child, "[s", "[s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  -- The review lists alpha.lua, mid.lua, zeta.lua: <S-Tab> shows mid.lua, without a range.
+  e.type(child, "<S-Tab>")
+  wait_shown("mid.lua", 0)
+  eq(panel()[2], "Group 1/2 · Step 1/2")
+  e.type(child, "<Tab>")
+  wait_shown("zeta.lua", 1)
+  eq(highlighted("new"), { 2, 3 })
+  -- [a goes to the annotation on mid.lua: the range goes too.
+  e.type(child, "[a")
+  wait_shown("mid.lua", 0)
+  eq(where(), { "mid.lua", "new", 1 })
+  e.type(child, ",q")
+  eq(answer(1), { "## mid.lua:1 (+)\nnote\n", false })
+end
+
+main["another window of the file's own buffer shows no range highlight"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  -- zeta.lua's own buffer, in a tab of its own.
+  e.cmd(child, "tabnew zeta.lua")
+  ---The attribute of the first cell of the screen row whose text (after a sign column) is
+  ---`text`.
+  ---@param text string
+  ---@return string
+  local function attr(text)
+    local shot = child.get_screenshot()
+    for r, row in ipairs(shot.text) do
+      local line = table.concat(row)
+      local col = line:find("%S")
+      if col and vim.trim(line) == text then
+        return shot.attr[r][col]
+      end
+    end
+    error(("no row shows %q:\n%s"):format(text, tostring(shot)))
+  end
+  eq({ attr("Z2"), attr("Z3") }, { attr("z1"), attr("z1") })
+  -- The review's window keeps it, on the screen: Z2 looks otherwise once the step is left.
+  e.cmd(child, "tabprevious")
+  eq(highlighted("new"), { 2, 3 })
+  ---The attributes of the screen cells from line 2's first column on, in the review's new window
+  ---(to the end of its row: the range is highlighted to the end of its lines).
+  ---@return string
+  local function review_attr()
+    local pos = child.lua_get([[vim.fn.screenpos(require("duet.review.ui").current():windows().new, 2, 1)]])
+    return table.concat(child.get_screenshot().attr[pos.row], "", pos.col)
+  end
+  local marked = review_attr()
+  e.type(child, "]s")
+  eq(
+    h.wait(function()
+      return highlighted("new") == nil
+    end, e.TIMEOUT),
+    true
+  )
+  eq(review_attr() ~= marked, true)
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
 end
 
 local sign = new_set({ review = { key_guard_ms = 0, walkthrough = { sign = "→" } } })

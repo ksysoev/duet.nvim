@@ -58,53 +58,83 @@ local function diff_path(path, root, repo, listed)
   return listed[path] and listed[path].path or path
 end
 
----Read the line counts of the sides of the files of `source` the steps of `walk` have a line on,
----then call `cb` with them (a file of the diff with no line on it: an empty table), or with an
----error naming the file that could not be read.
----@param walk duet.walkthrough.Walkthrough
+-- The reads of read_changes() in flight at once: each may run git.
+local MAX_READS = 8
+
+---What read_changes() found of a file of the diff: the line count of each side read, and the
+---hunks between them (none when a side could not be read).
+---@class duet.walkthrough.Change
+---@field old? integer
+---@field new? integer
+---@field hunks duet.review.Hunk[]
+
+---Read both sides of every file of `files`, a few at a time, and diff each file once both are in
+---(one file per callback, so a large diff does not hold the editor in one turn); then call `cb`
+---with the changes by path. A file `needed` names that cannot be read (a step has a line on it)
+---fails the call with an error naming it; another is a change with no hunks.
 ---@param source duet.review.SourceLike
----@param listed table<string, duet.review.File>
----@param cb fun(counts: table<string, { old?: integer, new?: integer }>|nil, err: string|nil)
-local function count_lines(walk, source, listed, cb)
-  local counts = {} ---@type table<string, { old?: integer, new?: integer }>
+---@param files duet.review.File[]
+---@param needed table<string, true> the paths whose line counts check() needs
+---@param cb fun(changes: table<string, duet.walkthrough.Change>|nil, err: string|nil)
+local function read_changes(source, files, needed, cb)
+  local diff = require("duet.review.diff")
+  local opts = diff.options()
+  local changes = {} ---@type table<string, duet.walkthrough.Change>
+  -- The lines read of each file, until both sides are in; false: a side failed.
+  local lines = {} ---@type table<string, { old?: string[]|false, new?: string[]|false }>
   local reads = {} ---@type { file: duet.review.File, side: "old"|"new" }[]
-  local wanted = {} ---@type table<string, true>
-  for _, step in ipairs(require("duet.review.walkthrough.model").steps(walk)) do
-    local file = step.file and listed[step.file]
-    if file then
-      counts[file.path] = counts[file.path] or {}
-      local side = step.side == "-" and "old" or "new"
-      if step.line and not wanted[file.path .. "\0" .. side] then
-        wanted[file.path .. "\0" .. side] = true
-        reads[#reads + 1] = { file = file, side = side }
-      end
-    end
+  for _, file in ipairs(files) do
+    changes[file.path] = { hunks = {} }
+    lines[file.path] = {}
+    reads[#reads + 1] = { file = file, side = "old" }
+    reads[#reads + 1] = { file = file, side = "new" }
   end
-  local left, failed = #reads, false
+  local next_read, left, failed = 1, #reads, false
   if left == 0 then
     -- On a later turn, as the reads would.
     vim.schedule(function()
-      cb(counts)
+      cb(changes)
     end)
     return
   end
-  for _, read in ipairs(reads) do
+  local function start()
+    local read = reads[next_read]
+    if failed or not read then
+      return
+    end
+    next_read = next_read + 1
+    local path = read.file.path
     local method = read.side == "old" and source.old_lines or source.new_lines
-    method(source, read.file, function(lines, err)
+    method(source, read.file, function(got, err)
       if failed then
         return
       end
-      if not lines then
+      if not got and needed[path] then
         failed = true
-        cb(nil, ("%s: %s"):format(read.file.path, err or "cannot read it"))
+        cb(nil, ("%s: %s"):format(path, err or "cannot read it"))
         return
       end
-      counts[read.file.path][read.side] = #lines
+      local sides = lines[path]
+      sides[read.side] = got or false
+      if got then
+        changes[path][read.side] = #got
+      end
+      if sides.old ~= nil and sides.new ~= nil then
+        if sides.old and sides.new then
+          changes[path].hunks = diff.hunks(sides.old, sides.new, opts)
+        end
+        lines[path] = nil
+      end
       left = left - 1
       if left == 0 then
-        cb(counts)
+        cb(changes)
+      else
+        start()
       end
     end)
+  end
+  for _ = 1, math.min(MAX_READS, #reads) do
+    start()
   end
 end
 
@@ -169,19 +199,31 @@ function M.call(args, req)
           step.file = diff_path(step.file, root, source.root, listed)
         end
       end
-      count_lines(walk, source, listed, function(counts, count_err)
+      local needed = {} ---@type table<string, true>
+      for _, step in ipairs(model.steps(walk)) do
+        if step.file and step.line then
+          needed[step.file] = true
+        end
+      end
+      read_changes(source, files, needed, function(changes, read_err)
         if not req:pending() then
           return
         end
-        if not counts then
-          waiting.reject(req, "walkthrough: " .. (count_err or "cannot read the changes"))
+        if not changes then
+          waiting.reject(req, "walkthrough: " .. (read_err or "cannot read the changes"))
           return
         end
-        local problems = model.check(walk, counts)
+        local problems = model.check(walk, changes)
         if #problems > 0 then
           waiting.reject(req, "walkthrough: " .. table.concat(problems, "; "))
           return
         end
+        -- The changes no step covers: the hunks the view's diff shows, in the review's order.
+        local diff_files = {} ---@type duet.walkthrough.DiffFile[]
+        for _, file in ipairs(files) do
+          diff_files[#diff_files + 1] = { path = file.path, hunks = changes[file.path].hunks }
+        end
+        model.add_uncovered(walk, model.uncovered(walk, diff_files))
         -- As request_review: the renderer is resolved before waiting.open() changes anything.
         local renderer, renderer_err = require("duet.review.render").resolve()
         if not renderer then
