@@ -890,6 +890,15 @@ function Annotator:render()
     end
   end
   self:watch_edits(shown)
+  -- Another 'diffopt' pairs other lines.
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = self.group,
+    pattern = "diffopt",
+    desc = "duet: pad the annotations' text again",
+    callback = function()
+      self:draw_pads()
+    end,
+  })
   self:draw_pads()
   vim.api.nvim_create_autocmd("WinResized", {
     group = self.group,

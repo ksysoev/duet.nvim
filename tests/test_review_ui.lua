@@ -473,11 +473,19 @@ T["first change"]["of an added and a deleted file: both cursors on line 1"] = fu
   eq(got, { { 1, 1 }, { 1, 1 } })
 end
 
-T["first change split by linematch: both cursors on its first line (#367)"] = function()
-  -- b changed to X Y Z: linematch pairs b with Z, so the change's first hunk has no old line.
+T["first change split by linematch: both cursors on its first line (#367)"] = MiniTest.new_set({
+  parametrize = {
+    -- linematch pairs b with Z: the change's first hunk has no old line.
+    { "lines of the new side first", "a\nb\nc\n", "a\nX\nY\nZ\nc\n" },
+    -- linematch pairs bar2 with bar2x: the change's first hunk has no new line.
+    { "lines of the old side first", "a\nfoo1\nbar2\nqqq\nc\n", "a\nbar2x\nc\n" },
+  },
+})
+
+T["first change split by linematch: both cursors on its first line (#367)"]["%s"] = function(_, old, new)
   local repo = h.git_repo({
-    { files = { ["f.txt"] = "a\nb\nc\n" }, message = "initial" },
-    { files = { ["f.txt"] = "a\nX\nY\nZ\nc\n" }, message = "change" },
+    { files = { ["f.txt"] = old }, message = "initial" },
+    { files = { ["f.txt"] = new }, message = "change" },
   })
   child.lua("vim.cmd.cd(...)", { repo })
   child.o.diffopt = "internal,filler,closeoff,linematch:40"

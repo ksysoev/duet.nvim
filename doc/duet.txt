@@ -3334,6 +3334,12 @@ A renderer has:
                      {side} is in, in that side's numbering (an annotation
                      with the word "hunk"). Without it, the view walks the
                      rows with `location_at()`.
+  `across(win, gap)`   optional: `{ win, gap }`, the gap of the other window
+                     that diff mode shows in line with gap {gap} of {win}
+                     (gap g is below line g, 0 above the first line), or
+                     `nil` for none. The text of an annotation drawn in
+                     {gap} gets as many blank lines there. Without it,
+                     nothing is padded.
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
   `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`
