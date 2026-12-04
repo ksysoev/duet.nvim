@@ -137,7 +137,7 @@ lua/duet/
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
                            --   specs on the registry's first use
   broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
-                           --   request_review, review_document, walkthrough; the prompt review; the hook
+                           --   request_review, review_document, walkthrough; the prompts review and walkthrough; the hook
                            --   plan_review), handlers that require their module when they run
   tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
                            --   type spec), session (the call's session and root, strict or with a fallback),
@@ -207,6 +207,8 @@ lua/duet/
                            --   (against the diff's line counts), uncovered (the hunks and files no step covers) and
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
                            --   files, outline (+ entry kinds), description (pure)
+  review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
+                           --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
