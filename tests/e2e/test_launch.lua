@@ -68,11 +68,20 @@ T[":Duet gives the agent the bridge, the prompt and the tool timeout; duet_ping 
   local server = child.lua_get("vim.v.servername")
 
   -- The command line: the user's args, then the MCP config, the settings (the plan hook, see
-  -- tests/e2e/test_plan.lua) and the system prompt.
-  eq(vim.list_slice(info.args, 1, 6), { "--api-key", SECRET, "--mcp-config", config, "--settings", settings })
-  eq(info.args[7], "--append-system-prompt")
-  eq(info.args[8]:find("`duet_ping` checks the connection", 1, true) ~= nil, true)
-  eq(#info.args, 8)
+  -- tests/e2e/test_plan.lua), the plugin with duet's skills and the system prompt.
+  eq(vim.list_slice(info.args, 1, 8), {
+    "--api-key",
+    SECRET,
+    "--mcp-config",
+    config,
+    "--settings",
+    settings,
+    "--plugin-dir",
+    session.run_dir .. "/plugin",
+  })
+  eq(info.args[9], "--append-system-prompt")
+  eq(info.args[10]:find("`duet_ping` checks the connection", 1, true) ~= nil, true)
+  eq(#info.args, 10)
   eq({ info.env.MCP_TOOL_TIMEOUT, info.env.NVIM }, { "3600000", server })
   -- Claude Code's idle limit of a stdio call follows: a review the agent waits for is not dropped.
   eq(info.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "3600000")
@@ -145,15 +154,57 @@ T["tool_timeout_ms and system_prompt from setup()"]["%s"] = function(_, opts, ti
   end
 end
 
+-- #344: the skills, in a plugin of the session's own.
+T[":Duet gives Claude Code the walkthrough skill in a plugin in the run dir"] = function()
+  local session, info = open()
+  local plugin = session.run_dir .. "/plugin"
+  local at = vim.fn.index(info.args, "--plugin-dir") + 1
+  eq({ at > 0, info.args[at + 1] }, { true, plugin })
+  eq(tree(plugin), {
+    ".claude-plugin",
+    ".claude-plugin/plugin.json",
+    "skills",
+    "skills/walkthrough",
+    "skills/walkthrough/SKILL.md",
+  })
+  -- The user's alone: 0700 directories, 0600 files.
+  for _, path in ipairs(tree(plugin)) do
+    local full = plugin .. "/" .. path
+    local want = vim.fn.isdirectory(full) == 1 and "700" or "600"
+    eq({ path, mode(full) }, { path, tonumber(want, 8) })
+  end
+  eq(mode(plugin), tonumber("700", 8))
+  eq(vim.json.decode(table.concat(vim.fn.readfile(plugin .. "/.claude-plugin/plugin.json"), "\n")).name, "duet")
+  -- The skill: its frontmatter, then the walkthrough protocol (|duet-prompts-walkthrough|).
+  local skill = vim.fn.readfile(plugin .. "/skills/walkthrough/SKILL.md")
+  eq({ skill[1], skill[2], skill[4], skill[5] }, { "---", 'name: "walkthrough"', "---", "" })
+  eq(vim.startswith(skill[3], 'description: "Present the changes to the user as a walkthrough'), true)
+  local body = table.concat(vim.list_slice(skill, 6), "\n")
+  eq(body:find("Walk me through the changes with the `walkthrough` tool", 1, true), 1)
+  -- Nothing in the user's or the project's Claude config.
+  local home = child.lua_get("vim.env.HOME")
+  eq({ (vim.uv.fs_stat(home .. "/.claude")), (vim.uv.fs_stat(child.project .. "/.claude")) }, { nil, nil })
+end
+
+T["skills = false gives no plugin"] = function()
+  setup_with({ skills = false })
+  local session, info = open()
+  eq(vim.fn.index(info.args, "--plugin-dir"), -1)
+  eq(vim.uv.fs_stat(session.run_dir .. "/plugin"), nil)
+end
+
 -- Criterion 3
 T["the user's home and config are left alone"] = function()
   open()
   local env = child.lua_get("{ home = vim.env.HOME, config = vim.env.XDG_CONFIG_HOME }")
   eq(tree(env.home), {})
   eq(tree(env.config), {})
-  -- Nothing anywhere in the case's dirs is Claude's config (e.g. ~/.claude.json, .claude/).
+  -- Nothing anywhere in the case's dirs is Claude's config (e.g. ~/.claude.json, .claude/), but
+  -- for the session's own files in its run dir (the plugin's .claude-plugin/).
+  local run_root = assert(vim.uv.fs_realpath(child.lua_get("require('duet.launch').run_root()")))
   local claude = vim.tbl_filter(function(path)
-    return vim.fs.basename(path):lower():find("claude", 1, true) ~= nil
+    local real = vim.uv.fs_realpath(child.home .. "/" .. path) or ""
+    return vim.fs.basename(path):lower():find("claude", 1, true) ~= nil and not vim.startswith(real, run_root .. "/")
   end, tree(child.home))
   eq(claude, {})
 end
@@ -172,17 +223,26 @@ T[":Duet info shows the session, its command line with the secret hidden, and it
   eq(lines[4], "run dir: " .. session.run_dir)
   eq(lines[5], "argv:")
   -- The agent's cmd (the fake, run by Neovim), then the args duet passes.
+  local plugin = session.run_dir .. "/plugin"
   local at = vim.fn.index(lines, "  --api-key") + 1
-  eq(vim.list_slice(lines, at, at + 6), {
+  eq(vim.list_slice(lines, at, at + 8), {
     "  --api-key",
     "  <redacted>",
     "  --mcp-config",
     "  " .. config,
     "  --settings",
     "  " .. settings,
+    "  --plugin-dir",
+    "  " .. plugin,
     "  --append-system-prompt",
   })
-  eq(vim.list_slice(lines, #lines - 2), { "files:", "  " .. config, "  " .. settings })
+  eq(vim.list_slice(lines, #lines - 4), {
+    "files:",
+    "  " .. config,
+    "  " .. settings,
+    "  " .. plugin .. "/.claude-plugin/plugin.json",
+    "  " .. plugin .. "/skills/walkthrough/SKILL.md",
+  })
   local text = table.concat(lines, "\n")
   eq(text:find(SECRET, 1, true), nil)
   -- Run as typed, it is kept in :messages.

@@ -56,6 +56,7 @@ return {
     ["agents.*.env"] = { case = "tests/e2e/test_terminal.lua: cmd, args and env from setup() start the agent" },
     tool_timeout_ms = { case = "tests/e2e/test_launch.lua: a timeout and a prompt of the user's" },
     system_prompt = { case = "tests/e2e/test_launch.lua: system_prompt = false" },
+    skills = { case = "tests/e2e/test_launch.lua: skills = false gives no plugin" },
     terminal = { reason = "a table of the terminal.* options, each listed here" },
     ["terminal.layout"] = { case = "tests/e2e/test_terminal_layout.lua: bottom, default" },
     ["terminal.float"] = { reason = "a table of the terminal.float.* options, each listed here" },

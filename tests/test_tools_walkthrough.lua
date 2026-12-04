@@ -183,6 +183,42 @@ T["a path relative to the project or absolute is the diff's"] = function()
   eq(got, { state = "done", result = "The user closed the review without comments." })
 end
 
+T["a file no step has a line on that cannot be read is not covered; one a step has a line on fails"] = function()
+  local got = child.lua([[
+    -- alpha.lua's new side fails to read, as a file removed after the listing would.
+    local source = require("duet.review.source")
+    local resolve = source.resolve
+    source.resolve = function(spec, cb)
+      resolve(spec, function(src, err)
+        if src then
+          local new_lines = src.new_lines
+          src.new_lines = function(self, file, done)
+            if file.path == "alpha.lua" then
+              vim.schedule(function()
+                done(nil, "gone")
+              end)
+              return
+            end
+            new_lines(self, file, done)
+          end
+        end
+        cb(src, err)
+      end)
+    end
+    -- No step has a line on alpha.lua: the walkthrough opens, alpha.lua not covered.
+    local w = vim.deepcopy(_G.WALK)
+    w.groups[2].steps[1] = { title = "Text", body = "" }
+    local id = _G.walk(w)
+    local lines = _G.panel()
+    require("duet.review.session").current():discard()
+    _G.poll_of(id)
+    -- _G.WALK has a step on alpha.lua:1: the call fails, naming it.
+    return { vim.list_slice(lines, #lines - 1), _G.call("walkthrough", _G.WALK) }
+  ]])
+  eq(got[1], { "  3. Not covered by the walkthrough", "    3.1 alpha.lua" })
+  eq(got[2], { state = "error", result = "walkthrough: alpha.lua: gone" })
+end
+
 T["q answers: annotations with questions, approval; Q and :tabclose answer closed"] = function()
   local got = child.lua([[
     local out = {}
