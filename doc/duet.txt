@@ -891,7 +891,8 @@ history ~
       {base} {against}    {base} vs {against}; also `A..B`
       `A...B`             the merge base of A and B vs B
     A ref `default` is origin/HEAD, else `main`, else `master`. `--untracked`
-    lists untracked files too, when the new side is the worktree. {paths}
+    lists untracked files too, when the new side is the worktree, except a
+    file you cannot read (e.g. mode 000), which git cannot diff. {paths}
     narrow the files, each flag given as `--flag=P` or `--flag P`, and
     repeatable: `--only=P`, a path or a suffix after a `/`; `--include=P`
     (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A path
@@ -1695,7 +1696,8 @@ The tools ~
                  changes of the session's project.
                - `staged`: the staged changes instead.
                - `untracked`: include untracked files when the worktree
-                 is reviewed (default `true`: the agent creates files).
+                 is reviewed (default `true`: the agent creates files),
+                 except one the user cannot read.
                - `files`: only these paths.
                - `description`: what the agent changed and why, shown in
                  the file panel under the label, wrapped to the panel's

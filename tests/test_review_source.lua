@@ -269,6 +269,36 @@ T["untracked"]["a change of the same size in the second of the index's last writ
   eq(paths(files_of(must_resolve({ cwd = root, untracked = true }))), { "mod.txt", "new_u.txt" })
 end
 
+---Make `rel` under `root` unreadable (mode 000), or skip the case where that does not stop a
+---read (e.g. run as root).
+local function unreadable(root, rel)
+  local path = vim.fs.joinpath(root, rel)
+  assert(vim.uv.fs_chmod(path, 0))
+  if vim.uv.fs_access(path, "R") then
+    MiniTest.skip("a mode 000 file is still readable here (root?)")
+  end
+end
+
+T["untracked"]["a file the user cannot read is left out, the others listed (#369)"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  h.write_file(root, "a.txt", "A\n")
+  h.write_file(root, "new_u.txt", "u\n")
+  h.write_file(root, "secret.txt", "s\n")
+  unreadable(root, "secret.txt")
+  -- A symbolic link stays, its target unread: git stores the target's name.
+  assert(vim.uv.fs_symlink("missing", vim.fs.joinpath(root, "link")))
+
+  eq(paths(files_of(must_resolve({ cwd = root, untracked = true }))), { "a.txt", "link", "new_u.txt" })
+end
+
+T["untracked"]["only files the user cannot read: none listed, no error (#369)"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  h.write_file(root, "secret.txt", "s\n")
+  unreadable(root, "secret.txt")
+
+  eq(files_of(must_resolve({ cwd = root, untracked = true })), {})
+end
+
 T["filters"] = MiniTest.new_set({
   parametrize = {
     { "files: suffix after a slash", { files = { "a.txt" } }, { "dir/a.txt" } },
@@ -828,6 +858,15 @@ T["repo_state()"]["--untracked: each untracked file counts, by its path, a neste
   vim.fn.mkdir(nested, "p")
   h.git(nested, "init", "-q")
   eq(state_of(root, { untracked = true }).dirty, false)
+end
+
+T["repo_state()"]["--untracked: a file the user cannot read does not count, as Source:files() leaves it out"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n" }, "initial")
+  h.write_file(root, "secret.txt", "s\n")
+  unreadable(root, "secret.txt")
+  eq(state_of(root, { untracked = true }).dirty, false)
+  h.write_file(root, "new_u.txt", "u\n")
+  eq(state_of(root, { untracked = true }).dirty, true)
 end
 
 T["repo_state()"]["a rename in the worktree (an intent-to-add file) counts by its old path"] = function()
