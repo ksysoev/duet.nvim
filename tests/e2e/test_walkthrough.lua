@@ -722,7 +722,7 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   eq({ lines[2], lines[3], table.concat(vim.list_slice(lines, 4, 5), " ") }, {
     "Group 1/2 · Step 2/3 · context",
     "Core › The caller [focus]",
-    "Unchanged code, shown for context.",
+    "Not in the diff, shown for context.",
   })
   wait_markers("new", { { 2, "▶", "▶ step 1.2: The caller", CURRENT } })
   eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "b1", "b2", "b3", "b4", "b5" })

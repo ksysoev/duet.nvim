@@ -370,7 +370,7 @@ function M.check(walk, files)
 end
 
 -- The line of a context step's description.
-M.CONTEXT_NOTE = "Unchanged code, shown for context."
+M.CONTEXT_NOTE = "Not in the diff, shown for context."
 
 -- The title of the group duet adds for the changes no step covers.
 M.UNCOVERED_TITLE = "Not covered by the walkthrough"
@@ -586,7 +586,7 @@ end
 ---The view's description at position `pos`: the title and the overview (0), else where the step
 ---is ("Group i/n · Step j/m", j of its group's m; `· context` after it for a context step), its
 ---group's and its own title (with the attention: the step's, else its group's), the group's
----summary, the line `Unchanged code, shown for context.` of a context step and the step's body.
+---summary, the line `Not in the diff, shown for context.` of a context step and the step's body.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return string

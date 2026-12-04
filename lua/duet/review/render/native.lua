@@ -302,6 +302,8 @@ end
 ---@return string|nil err
 function Native:open(file, old_lines, new_lines, ctx)
   local context = file.context == true
+  -- The old window a context file closed: opened again here, closed again if the open fails.
+  local reopened = not context and self.context == true and not self:valid(self.old_win)
   local win_ok, win_err = self:ensure_windows(context)
   if not win_ok then
     return nil, win_err
@@ -367,6 +369,10 @@ function Native:open(file, old_lines, new_lines, ctx)
       if vim.api.nvim_win_is_valid(win) and vim.api.nvim_buf_is_valid(shown[win]) then
         pcall(vim.api.nvim_win_set_buf, win, shown[win])
       end
+    end
+    if reopened and self:valid(self.old_win) then
+      -- The context file is still shown alone.
+      pcall(vim.api.nvim_win_close, self.old_win, true)
     end
     for _, buf in ipairs({ old_buf or false, not real and new_buf or false }) do
       if buf and vim.api.nvim_buf_is_valid(buf) then

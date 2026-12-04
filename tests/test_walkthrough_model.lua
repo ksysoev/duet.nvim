@@ -489,7 +489,7 @@ T["context"]["description: where it is says context, then a line that says so"] 
   eq(
     model.description(context_walk(), 1),
     "Group 1/2 · Step 1/2 · context\nCore › The new name [focus]\nThe rename itself.\n"
-      .. "Unchanged code, shown for context.\n\nB now."
+      .. "Not in the diff, shown for context.\n\nB now."
   )
 end
 

@@ -733,6 +733,45 @@ T["in a session of a subdirectory, a path is the subdirectory's first"] = functi
   eq(got, "sub/package.json")
 end
 
+T["in a session of a subdirectory, a context path is the subdirectory's, else the repository's"] = function()
+  local got = child.lua([[
+    h.git_repo({
+      { files = { ["sub/own.lua"] = { "o1" } }, message = "own" },
+      { files = { ["zeta.lua"] = { "z1", "z2", "z3", "z4" } } },
+    }, { root = _G.project })
+    local sub = assert(require("duet.terminal").Session.new(require("duet.agents").get("fake"), {
+      root = _G.project .. "/sub",
+      hidden = true,
+    }))
+    local walk = {
+      title = "Context",
+      overview = "",
+      groups = {
+        {
+          title = "One",
+          steps = {
+            -- sub/own.lua: the session's root has it.
+            { title = "Own", body = "", file = "own.lua", line = 1 },
+            -- No sub/ctx.lua: the repository's root's ctx.lua.
+            { title = "Repo", body = "", file = "ctx.lua", line = 3 },
+          },
+        },
+      },
+    }
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(sub.id, "walkthrough", walk))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review: " .. vim.inspect(require("duet.broker").poll(id)))
+    local view = require("duet.review.ui").current()
+    return vim.tbl_map(function(file)
+      return { file.path, file.context or false }
+    end, view.files)
+  ]])
+  eq(got, { { "zeta.lua", false }, { "sub/own.lua", true }, { "ctx.lua", true } })
+end
+
 T["a renamed file's old path names the file, on its old side"] = function()
   local got = child.lua([[
     h.commit(_G.project, "changes")

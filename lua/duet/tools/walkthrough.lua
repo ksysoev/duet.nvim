@@ -59,14 +59,21 @@ local function diff_path(path, root, repo, listed)
   return listed[path] and listed[path].path or path
 end
 
----The repository-relative path of `path` (relative to the session's root, or absolute), through
----real paths as diff_path(); nil when it is outside the repository.
+---The repository-relative path of `path` (relative to the session's root, else, when no such
+---file is there and the repository's root has one, to the repository's root; or absolute),
+---through real paths as diff_path(); nil when it is outside the repository.
 ---@param path string
 ---@param root string the session's root
 ---@param repo string the repository's root
 ---@return string|nil
 local function repo_path(path, root, repo)
   local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path))
+  if path:sub(1, 1) ~= "/" and not vim.uv.fs_stat(abs) then
+    local from_repo = vim.fs.normalize(vim.fs.joinpath(repo, path))
+    if vim.uv.fs_stat(from_repo) then
+      abs = from_repo
+    end
+  end
   local real_repo = vim.uv.fs_realpath(repo) or repo
   for _, candidate in ipairs({ abs, real_path(abs) or abs }) do
     for _, base in ipairs({ repo, real_repo }) do

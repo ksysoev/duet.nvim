@@ -573,6 +573,22 @@ T["location_at"]["a context file: one read-only pane, every line +; the next fil
   })
   eq(got.at, { { side = "+", line = 2 }, "none", "none" })
   eq(got.cursor, { true, { side = "+", line = 3 } })
+  -- An open of a file of the diff that fails leaves the context file alone in its pane.
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      r.show = function()
+        error("boom")
+      end
+      local ok = r:open({ path = "mod.lua", status = "M", added = 1, removed = 1 }, { "a" }, { "b" }, {
+        old_label = "old",
+        new_label = "new",
+      })
+      r.show = nil
+      return { ok or false, r:windows().old ~= nil, #vim.api.nvim_tabpage_list_wins(0) }
+    ]]),
+    { false, false, 2 }
+  )
   child.lua("_G.v:open_file(3)")
   child.lua("_G.shown('mod.lua')")
   got = child.lua(state)

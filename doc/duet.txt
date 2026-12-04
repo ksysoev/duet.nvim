@@ -1806,7 +1806,9 @@ The tools ~
                  changes leave unchanged (e.g. the caller or the
                  interface a change relies on), at the reviewed version
                  (the worktree, the index with `staged`, else the new
-                 ref). The review lists it after the changes; it is
+                 ref); a relative path the project root has no file
+                 at is the repository root's. The review lists it
+                 after the changes; it is
                  shown read-only in one pane (the diff's two windows
                  come back on the next step on the diff), every line on
                  the new side, so an annotation on it is `## path:N (+)`
@@ -1830,7 +1832,7 @@ The tools ~
                (|hl-DuetWalkthroughContext|); the description under the
                label shows the title and the overview, or the current
                step: "Group i/n · Step j/m" (" · context" after it, and
-               the line "Unchanged code, shown for context." for a
+               the line "Not in the diff, shown for context." for a
                context step), its group's and its own title, the group's
                summary and the step's body.
                Changes the tour leaves out: duet diffs every file of the
