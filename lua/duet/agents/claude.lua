@@ -119,13 +119,23 @@ end
 -- The name of the plugin that holds duet's skills: Claude Code shows them as `/duet:<skill>`.
 M.PLUGIN = "duet"
 
----A YAML double-quoted scalar of `text`: `\` and `"` escaped, control characters as `\xNN`.
+---A YAML double-quoted scalar of `text` (valid UTF-8): `\` and `"` escaped, and the characters
+---YAML does not print as they are as escapes: C0 controls and DEL as `\xNN`, C1 controls
+---(U+0080 to U+009F) as `\uNNNN`, U+FFFE and U+FFFF as `￾`, `￿`.
 ---@param text string
 ---@return string
 local function yaml_string(text)
-  local escaped = text:gsub('[\\"]', "\\%0"):gsub("%c", function(c)
-    return ("\\x%02x"):format(c:byte())
-  end)
+  local escaped = text
+    :gsub('[\\"]', "\\%0")
+    :gsub("%c", function(c)
+      return ("\\x%02x"):format(c:byte())
+    end)
+    :gsub("\194([\128-\159])", function(c)
+      return ("\\u%04X"):format(c:byte())
+    end)
+    :gsub("\239\191([\190\191])", function(c)
+      return ("\\u%04X"):format(0xFFC0 + c:byte() - 128)
+    end)
   return '"' .. escaped .. '"'
 end
 
@@ -134,7 +144,7 @@ end
 ---@param skill duet.LaunchSkill
 ---@return string
 local function skill_file(skill)
-  local name = ("skills/%s/SKILL.md"):format(skill.name)
+  local name = ("plugin/skills/%s/SKILL.md"):format(skill.name)
   local bad = utf8.find_invalid({ skill.name, skill.description, skill.content })
   if bad then
     error(("claude: cannot write %s: '%s' is not valid UTF-8"):format(name, utf8.repair(bad)), 0)
@@ -618,7 +628,7 @@ end
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
 ---Then, once that worked and the version has it (M.has_auth_status), whether Claude Code is
 ---signed in: `cmd` plus `auth status` (see M.auth_report). Both run in the environment a session's agent gets: the editor's without
----M.SESSION_ENV (unless `env` sets them), with `env`. With the `skills` option, whether
+---M.SESSION_ENV (unless `env` sets them), with `env`. When a session gets skills, whether
 ---`cmd` plus `--help` lists `--plugin-dir` (M.has_plugin_dir). With `plan.enabled`, also warns
 ---about other ExitPlanMode hooks in Claude Code's settings.
 function M:health()
@@ -665,12 +675,17 @@ function M:health()
     local report = M.auth_report(auth_ok and auth or tostring(auth))
     vim.health[report.level](report.message, report.advice)
   end
-  if version_ok and require("duet.config").get().skills then
+  -- The skills a session gets: none while the option is off (or every skill is empty).
+  local skills = version_ok and require("duet.launch").skills() or nil
+  if skills then
     local help_ok, help = run({ "--help" })
     if not help_ok or help.code ~= 0 then
       vim.health.info("skills not checked: `claude --help` failed")
     elseif M.has_plugin_dir(help.stdout) then
-      vim.health.ok("skills: `--plugin-dir` loads duet's plugin (`/duet:walkthrough`)")
+      local commands = vim.tbl_map(function(skill)
+        return ("`/%s:%s`"):format(M.PLUGIN, skill.name)
+      end, skills)
+      vim.health.ok(("skills: `--plugin-dir` loads duet's plugin (%s)"):format(table.concat(commands, ", ")))
     else
       vim.health.warn("this Claude Code has no `--plugin-dir`: a session with duet's skills cannot start", {
         "Update Claude Code, or set `skills = false`",

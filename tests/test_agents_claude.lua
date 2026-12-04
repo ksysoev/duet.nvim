@@ -405,6 +405,13 @@ T["launch()"]["skills: the frontmatter reads back as YAML"] = function()
   eq(vim.json.decode((line:gsub("\\x09", "\\t"))), skill.description)
 end
 
+-- YAML prints only some characters as they are: the others are escapes (C1 controls, U+FFFE/U+FFFF).
+T["launch()"]["skills: non-printable characters in the description are escaped"] = function()
+  local skill = { name = "fix-it", description = "a\194\133b\194\159c\239\191\190d\127é", content = "x" }
+  local content = raw_files(claude():launch(spec({ skills = { skill } })))[PLUGIN .. "/skills/fix-it/SKILL.md"]
+  eq(vim.split(content --[[@as string]], "\n")[3], [[description: "a\u0085b\u009Fc\uFFFEd\x7fé"]])
+end
+
 T["launch()"]["skills: refuses text that is not UTF-8"] = MiniTest.new_set({
   parametrize = {
     { "a description", { name = "tour", description = "caf\233", content = "c" }, "'caf\239\191\189'" },
@@ -414,7 +421,7 @@ T["launch()"]["skills: refuses text that is not UTF-8"] = MiniTest.new_set({
 
 T["launch()"]["skills: refuses text that is not UTF-8"]["works"] = function(_, skill, shown)
   local ok, err = pcall(claude().launch, claude(), spec({ skills = { skill } }))
-  eq({ ok, err }, { false, ("claude: cannot write skills/tour/SKILL.md: %s is not valid UTF-8"):format(shown) })
+  eq({ ok, err }, { false, ("claude: cannot write plugin/skills/tour/SKILL.md: %s is not valid UTF-8"):format(shown) })
 end
 
 -- `claude --help` of Claude Code 2.1.334 lists `--plugin-dir <path>`.

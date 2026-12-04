@@ -159,21 +159,31 @@ end
 ---@type { name: string, description: string, content: string|fun(): string|nil }[]
 local skills = {}
 
--- A skill's name: lowercase letters, digits and `-`, as agents name skills (and their directories).
-local SKILL_NAME = "^[a-z0-9][a-z0-9%-]*$"
+-- A skill's name, as the Agent Skills format names skills (and their directories): words of
+-- lowercase letters and digits joined by single `-`.
+local SKILL_NAME = "^[a-z0-9]+$"
+
+---Whether `name` is a skill's name: 1 to 64 bytes, words of `a-z` and `0-9` joined by single `-`.
+---@param name any
+---@return boolean
+local function is_skill_name(name)
+  return type(name) == "string"
+    and #name <= 64
+    and vim.iter(vim.split(name, "-", { plain = true })):all(function(word)
+      return word:match(SKILL_NAME) ~= nil
+    end)
+end
 
 ---Add a skill that an agent with `capabilities.skills` gets in each session (`spec.skills`), or
----replace the skill with the same name (it keeps its place). `name` is 1 to 64 lowercase letters,
----digits and `-`, not starting with `-`; `description` says when the agent should use it (agents
+---replace the skill with the same name (it keeps its place). `name` is 1 to 64 bytes: words of
+---lowercase letters and digits joined by single `-`; `description` says when the agent should use it (agents
 ---pick a skill by it). A function `content` is called when a session starts; a nil or empty
 ---result (or an error, logged) leaves the skill out. Throws on a malformed skill: a programmer
 ---error.
 ---@param name string
 ---@param skill { description: string, content: string|fun(): string|nil }
 function M.register_skill(name, skill)
-  vim.validate("name", name, function(v)
-    return type(v) == "string" and #v <= 64 and v:match(SKILL_NAME) ~= nil
-  end, "1 to 64 of a-z, 0-9 and -, not starting with -")
+  vim.validate("name", name, is_skill_name, "1 to 64 bytes: words of a-z and 0-9 joined by single -")
   vim.validate("skill", skill, "table")
   vim.validate("skill.description", skill.description, function(v)
     return type(v) == "string" and vim.trim(v) ~= ""

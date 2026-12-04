@@ -18,7 +18,7 @@ local M = {}
 ---A skill given to the agent: its instructions, which the agent loads when a request matches the
 ---description.
 ---@class duet.LaunchSkill
----@field name string 1 to 64 of `a-z`, `0-9` and `-`, not starting with `-`
+---@field name string 1 to 64 bytes: words of `a-z` and `0-9` joined by single `-`
 ---@field description string when the agent should use it
 ---@field content string its instructions (markdown)
 

@@ -864,6 +864,8 @@ local bad_skills = {
   { "an upper-case name", "Tour", { description = "d", content = "c" } },
   { "a name with a slash", "a/b", { description = "d", content = "c" } },
   { "a name starting with -", "-a", { description = "d", content = "c" } },
+  { "a name ending with -", "tour-", { description = "d", content = "c" } },
+  { "a name with --", "a--b", { description = "d", content = "c" } },
   { "a name of 65 bytes", string.rep("a", 65), { description = "d", content = "c" } },
   { "no description", "a", { content = "c" } },
   { "a blank description", "a", { description = " ", content = "c" } },

@@ -86,7 +86,7 @@ end
 ---@field env? table<string, string> launch env, default {}
 ---@field files? string[] files the launch plan writes: names in the run dir, or absolute paths;
 ---  each holds "content of <name>"
----@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean } default all false
+---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean } default all false
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
 ---@field read_plan? fun(self: duet.Agent, payload: any): duet.HookPlan|nil, string|nil
@@ -102,7 +102,7 @@ function H.fake_agent(spec)
   require("duet.agents").register({
     name = spec.name or "fake",
     cmd = spec.cmd or { "sh", "-c", spec.script },
-    capabilities = spec.capabilities or { mcp = false, plan_hook = false, system_prompt = false },
+    capabilities = spec.capabilities or { mcp = false, plan_hook = false, system_prompt = false, skills = false },
     launch = spec.launch or function(self, launch_spec)
       local list = {}
       for _, f in ipairs(files) do

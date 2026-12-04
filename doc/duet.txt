@@ -1926,7 +1926,7 @@ See the plugin dir with |:Duet-info|.
                                                 *duet.launch.register_skill()*
 require("duet.launch").register_skill({name}, {skill})
     Add a skill, or replace the skill named {name}, which keeps its place.
-    {name} is 1 to 64 of `a-z`, `0-9` and `-`, not starting with `-`.
+    {name} is 1 to 64 bytes: words of `a-z` and `0-9` joined by single `-`.
     {skill} is a table:
     - `description` (string): when the agent should use the skill; the
       agent picks a skill by it.
