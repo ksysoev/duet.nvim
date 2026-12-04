@@ -149,7 +149,8 @@ lua/duet/
   tools/review_document.lua -- MCP tool review_document: its arguments (content or a file), a document review on
                            --   duet.review.waiting
   tools/walkthrough.lua    -- MCP tool walkthrough: its arguments, the changes, the tour checked against them (paths
-                           --   made the diff's, line counts read), duet.review.walkthrough on duet.review.waiting
+                           --   made the diff's; both sides of every file read, 8 at a time), the changes no step
+                           --   covers (diff.hunks), duet.review.walkthrough on duet.review.waiting
   show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
                            --   swap file), one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
@@ -203,8 +204,9 @@ lua/duet/
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
                            --   r), the position and reviewed steps, the current step's range highlighted (mark())
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
-                           --   (against the diff's line counts), steps, files, outline (+ entry kinds), description
-                           --   (pure)
+                           --   (against the diff's line counts), uncovered (the hunks and files no step covers) and
+                           --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
+                           --   files, outline (+ entry kinds), description (pure)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);

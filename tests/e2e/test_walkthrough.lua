@@ -332,6 +332,84 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   eq(answer(1), { APPROVED, false })
 end
 
+-- Changes no step covers (#341) --------------------------------------------------------------
+
+main["changes no step covers: a last group lists them, ]s visits them, the overview counts them"] = function()
+  -- On top of the project's changes, committed: zeta.lua gets two hunks (lines 1 and 4) and
+  -- alpha.lua one (line 3); the steps cover zeta.lua:1 only and never name alpha.lua.
+  h.commit(child.project, "upper-case")
+  h.write_file(child.project, "zeta.lua", { "Y1", "Z2", "Z3", "Y4" })
+  h.write_file(child.project, "alpha.lua", { "A1", "a2", "B3" })
+  connect()
+  call(1, {
+    title = "Upper-case",
+    overview = "Upper-cased some lines.",
+    groups = {
+      {
+        title = "Core",
+        steps = {
+          { title = "The top", body = "Y1.", file = "zeta.lua", line = 1 },
+          { title = "Why", body = "For the demo." },
+        },
+      },
+    },
+  })
+  wait_review()
+  local lines = panel()
+  eq(vim.list_slice(lines, 1, 5), {
+    "uncommitted changes",
+    "Upper-case",
+    "2 changes not covered",
+    "",
+    "Upper-cased some lines.",
+  })
+  eq(vim.list_slice(lines, #lines - 6), {
+    "> Overview",
+    "  1. Core",
+    "    1.1 The top",
+    "    1.2 Why",
+    "  2. Not covered by the walkthrough",
+    "    2.1 alpha.lua:3",
+    "    2.2 zeta.lua:4",
+  })
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 1, { 1, 1 })
+  e.type(child, "]s")
+  eq(
+    h.wait(function()
+      return panel()[2] == "Group 1/2 · Step 2/2"
+    end, e.TIMEOUT),
+    true
+  )
+  -- Past the last step of the agent: the changes it left out.
+  e.type(child, "]s")
+  wait_step("alpha.lua", "new", 3, { 3, 3 })
+  -- The panel wraps the description's long line.
+  eq(panel()[2], "Group 2/2 · Step 1/2")
+  eq(table.concat(vim.list_slice(panel(), 3, 4), " "), "Not covered by the walkthrough › alpha.lua:3")
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 4, { 4, 4 })
+  eq(panel()[2], "Group 2/2 · Step 2/2")
+  e.type(child, "]s")
+  wait_note("walkthrough: this is the last step")
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["a walkthrough that covers every change has no such group and no count"] = function()
+  connect()
+  call(1)
+  wait_review()
+  local lines = panel()
+  eq(vim.list_slice(lines, 2, 3), { "Upper-case", "" })
+  eq(outline(), OUTLINE)
+  for _, line in ipairs(lines) do
+    eq(line:lower():find("not covered", 1, true), nil)
+  end
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- Criterion 3 --------------------------------------------------------------------------------
 
 local QUESTIONS = "Some annotations below are questions, not change requests. First answer every question: call "
