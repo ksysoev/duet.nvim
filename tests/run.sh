@@ -11,8 +11,12 @@
 #   DUET_TEST_TIMES=<x>.lua  print them and write them to <x>.lua
 #
 # The runner gets its own XDG dirs, so in-process tests leave the real stdpath()s alone
-# (child Neovims are isolated by tests/helpers.lua).
+# (child Neovims are isolated by tests/helpers.lua). It also runs without the variables duet
+# gives an agent ($NVIM, $DUET_SESSION, $DUET_LOG_LEVEL), so a run from a duet agent's terminal,
+# or a shell with DUET_LOG_LEVEL=debug, sees what CI sees; the runner and the child Neovims and
+# bridges it starts inherit that. A test that needs one sets it itself.
 set -u
+unset NVIM DUET_SESSION DUET_LOG_LEVEL
 if [ $# -lt 1 ]; then
   echo "usage: sh tests/run.sh unit|e2e [<file>...]" >&2
   exit 2
