@@ -965,6 +965,21 @@ history ~
         :Duet annotate docs/plan.md
         :Duet annotate
 <
+                                                           *:Duet-walkthrough*
+:Duet[!] walkthrough [{what}]
+    Ask the agent to walk you through its changes: send the walkthrough
+    prompt (|duet-prompts-walkthrough|, the protocol of a good walkthrough)
+    with the request to present {what} (free text, e.g. `the last commit`;
+    without it, the uncommitted changes) to the current project's agent,
+    as |:Duet-send| does (started when it does not run); `:Duet!
+    walkthrough` only pastes it, so you can edit it first. The agent then
+    calls the `walkthrough` tool (|duet-tools-walkthrough|). An agent
+    without MCP tools (an adapter without `capabilities.mcp`; Claude Code
+    and Codex CLI have them) cannot show one: an error, and nothing is
+    sent. <Tab> completes a few requests, such as `the last commit`. >vim
+        :Duet walkthrough
+        :Duet walkthrough the last commit
+<
 ==============================================================================
 5. KEYMAPS                                                      *duet-keymaps*
 
@@ -1820,18 +1835,38 @@ The tools ~
                approved the changes."; `Q`, or closing the tab, "The user
                closed the review without comments."
 
-The prompt ~
+The prompts ~
                                                         *duet-prompts-review*
   `review`     "Call request_review for the current changes, apply every
                annotation, then call it again until there are none. If
                the user closes the review without comments, stop and ask
                them how to go on." In Claude Code it is the slash command
                `/mcp__duet__review`.
+                                                   *duet-prompts-walkthrough*
+  `walkthrough` The walkthrough protocol: how to build a good walkthrough
+               and call `walkthrough` (|duet-tools-walkthrough|). Read the
+               diff first and quote code only from tools; an overview
+               (intent, the groups, the risk, what is mechanical); groups
+               of one concern each, mechanical changes last, marked
+               "skim"; the core or riskiest group first, what a part
+               depends on before it, tests first or next to their code,
+               and why that order; small steps of 2 to 5 sentences (what
+               changed, why, what to check), a diagram only when the
+               flow changes; then answer the questions among the
+               annotations with `show` and apply the rest. Its argument
+               `what` (optional) is what to present, e.g. "the last
+               commit"; the prompt ends with "Present: <what>" ("the
+               uncommitted changes" without it). |:Duet-walkthrough| sends the
+               same text. In Claude Code it is the slash command
+               `/mcp__duet__walkthrough`.
 
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
 selection", for longer content to read, when you ask it to request your
 review or to have a document reviewed, or to walk you through its changes.
+With duet's built-in system prompt (|duet-config-system_prompt|), the
+agent also ends its reply after a change to two or more files with a
+line that offers a walkthrough; it never opens one unasked.
 More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 
