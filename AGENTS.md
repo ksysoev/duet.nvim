@@ -507,8 +507,10 @@ its line (that happens once the file is read; a file not in the review: an error
 and then calls `on_select(index)` at once; an entry without a file (a heading) is made current and `on_select` called,
 nothing shown. `view:entry_under_cursor()` is the owner's entry under the panel's cursor (the panel focused).
 `view:set_description(text?)` changes the description at any time, in the panel or the header.
-`view:show(path, side?, line?, done?)` shows a listed file with the cursor on a line (`done(ok)`; at once only
-when no other file is being read; before the files are listed, once they are, the latest call winning), and
+`view:show(path, side?, line?, done?, opts?)` shows a listed file with the cursor on a line (`done(ok)`; with
+`opts.focus = false` the cursor moves in that side's window and the focus stays, as when a walkthrough opens on its
+first step's file; at once only when no other file is being read; before the files are listed, once they are, the
+latest call winning), and
 `view:windows()` gives the diff's windows. A view's help (`?`) drops the line of a single key an owner key
 replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are

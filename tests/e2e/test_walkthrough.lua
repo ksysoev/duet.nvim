@@ -591,16 +591,9 @@ main["each step on the file shown has its marker on its side; the current one mo
   connect()
   call(1)
   wait_review()
-  -- The review shows alpha.lua first: the marker of the step on its old a1.
-  wait_markers("old", { { 1, "▶", "▶ step 2.2: The old a1", STEP } })
-  eq(markers("new"), {})
-  -- Its line is above the first one: the window is scrolled up to it, current or not.
-  eq(
-    child.lua_get([[vim.api.nvim_win_call(require("duet.review.ui").current():windows().old, function()
-      return vim.fn.winsaveview().topfill >= 1
-    end)]]),
-    true
-  )
+  -- The review opens on the first step's file, at the overview: the step's marker, not current.
+  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", STEP } })
+  eq(markers("old"), {})
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
@@ -656,6 +649,72 @@ main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
     answer(id)
     eq({ finish, walkthrough_marks() }, { finish, 0 })
   end
+end
+
+-- Issue #374 ---------------------------------------------------------------------------------
+
+---The cursor line of the current review's `which` window, and whether it is scrolled up to the
+---virtual lines above its first line.
+---@param which "old"|"new"
+---@return table
+local function diff_cursor(which)
+  return child.lua(
+    [[
+    local win = require("duet.review.ui").current():windows()[...]
+    return vim.api.nvim_win_call(win, function()
+      return { vim.api.nvim_win_get_cursor(win)[1], vim.fn.winsaveview().topfill >= 1 }
+    end)
+  ]],
+    { which }
+  )
+end
+
+main["the walkthrough opens at the overview on the first step's file, at its line, the panel focused"] = function()
+  connect()
+  -- The review lists alpha.lua first; the first step is on zeta.lua.
+  call(1)
+  wait_review()
+  eq(
+    h.wait(function()
+      return where()[1] == "zeta.lua"
+    end, e.TIMEOUT),
+    true
+  )
+  eq(where()[2], "panel")
+  eq(outline(), OUTLINE)
+  eq(diff_cursor("new"), { 2, false })
+  -- The overview is current: no range highlighted.
+  eq(highlighted("new"), nil)
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+
+  -- A first step without a file: the first step with one, mid.lua's (listed second). Its marker is
+  -- above the first line: the window is scrolled up to it, though not current.
+  call(2, {
+    title = "Text first",
+    overview = "A text step, then a file.",
+    groups = {
+      {
+        title = "Only",
+        steps = {
+          { title = "Why", body = "For the demo." },
+          { title = "A new file", body = "mid.lua.", file = "mid.lua", line = 1, end_line = 2 },
+        },
+      },
+    },
+  })
+  eq(
+    h.wait(function()
+      local w = where()
+      return w ~= nil and w[1] == "mid.lua"
+    end, e.TIMEOUT),
+    true
+  )
+  eq(where()[2], "panel")
+  wait_markers("new", { { 1, "▶", "▶ step 1.2: A new file", STEP } })
+  eq(diff_cursor("new"), { 1, true })
+  e.type(child, "q")
+  eq(answer(2), { APPROVED, false })
 end
 
 local sign = new_set({ review = { key_guard_ms = 0, walkthrough = { sign = "→" } } })

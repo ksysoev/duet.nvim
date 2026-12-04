@@ -459,7 +459,7 @@ end
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
 ---@field private loading? integer the generation of the listing of the files (load()) in flight
 ---@field private resolving? boolean the latest `R` resolves its spec (reload())
----@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean) }
+---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean), opts?: duet.review.ShowOpts }
 ---the show() asked for before the files were listed, done once they are
 ---@field private error? string
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
@@ -874,6 +874,10 @@ function View:awaiting_files()
   return not self.files and (self.loading ~= nil or self.resolving == true or not self.error)
 end
 
+---@class duet.review.ShowOpts
+---@field focus? boolean false: the cursor moves in that side's window, the focus stays where it
+---is (default true: that window is made current)
+
 ---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
 ---line 1 of the new side), in that side's window: at once when the view shows it, else once it
 ---is read. Before the files are listed, once they are (the latest call wins: an earlier one's
@@ -883,10 +887,16 @@ end
 ---@param line? integer
 ---@param done? fun(ok: boolean) once the cursor is there, or it could not be (not called when a
 ---file asked for later wins over this one, see open_file())
-function View:show(path, side, line, done)
+---@param opts? duet.review.ShowOpts
+function View:show(path, side, line, done, opts)
   local util = require("duet.util")
   local function go()
+    local from = vim.api.nvim_get_current_win()
     local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
+    -- The renderer's goto makes the side's window current: back to the one that was.
+    if opts and opts.focus == false and vim.api.nvim_win_is_valid(from) then
+      vim.api.nvim_set_current_win(from)
+    end
     if not ok then
       util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
     end
@@ -896,7 +906,7 @@ function View:show(path, side, line, done)
   end
   if self:awaiting_files() then
     -- Not listed yet: shown once they are (load()), the latest asked for in place of the others.
-    self.pending_show = { path = path, side = side, line = line, done = done }
+    self.pending_show = { path = path, side = side, line = line, done = done, opts = opts }
     return
   end
   local index = self:index_of(path)
@@ -1280,7 +1290,7 @@ function View:load()
     self.pending_show = nil
     local function show_pending()
       if pending then
-        self:show(pending.path, pending.side, pending.line, pending.done)
+        self:show(pending.path, pending.side, pending.line, pending.done, pending.opts)
       end
     end
     if not files then
@@ -1329,7 +1339,7 @@ function View:load()
         if pending.done then
           pending.done(ok)
         end
-      end)
+      end, pending.opts)
     end
     -- A pending file not listed is a warning.
     show_pending()
@@ -1359,7 +1369,7 @@ function View:reload()
       local pending = not self:awaiting_files() and self.pending_show or nil
       if pending then
         self.pending_show = nil
-        self:show(pending.path, pending.side, pending.line, pending.done)
+        self:show(pending.path, pending.side, pending.line, pending.done, pending.opts)
       end
       return
     end
