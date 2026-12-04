@@ -58,19 +58,34 @@ local function diff_path(path, root, repo, listed)
   return listed[path] and listed[path].path or path
 end
 
--- The reads of read_sides() in flight at once: each may run git.
+-- The reads of read_changes() in flight at once: each may run git.
 local MAX_READS = 8
 
----Read both sides of every file of `files`, a few at a time, then call `cb` with them by path,
----or with an error naming the first file that could not be read.
+---What read_changes() found of a file of the diff: the line count of each side read, and the
+---hunks between them (none when a side could not be read).
+---@class duet.walkthrough.Change
+---@field old? integer
+---@field new? integer
+---@field hunks duet.review.Hunk[]
+
+---Read both sides of every file of `files`, a few at a time, and diff each file once both are in
+---(one file per callback, so a large diff does not hold the editor in one turn); then call `cb`
+---with the changes by path. A file `needed` names that cannot be read (a step has a line on it)
+---fails the call with an error naming it; another is a change with no hunks.
 ---@param source duet.review.SourceLike
 ---@param files duet.review.File[]
----@param cb fun(sides: table<string, { old: string[], new: string[] }>|nil, err: string|nil)
-local function read_sides(source, files, cb)
-  local sides = {} ---@type table<string, { old: string[], new: string[] }>
+---@param needed table<string, true> the paths whose line counts check() needs
+---@param cb fun(changes: table<string, duet.walkthrough.Change>|nil, err: string|nil)
+local function read_changes(source, files, needed, cb)
+  local diff = require("duet.review.diff")
+  local opts = diff.options()
+  local changes = {} ---@type table<string, duet.walkthrough.Change>
+  -- The lines read of each file, until both sides are in; false: a side failed.
+  local lines = {} ---@type table<string, { old?: string[]|false, new?: string[]|false }>
   local reads = {} ---@type { file: duet.review.File, side: "old"|"new" }[]
   for _, file in ipairs(files) do
-    sides[file.path] = { old = {}, new = {} }
+    changes[file.path] = { hunks = {} }
+    lines[file.path] = {}
     reads[#reads + 1] = { file = file, side = "old" }
     reads[#reads + 1] = { file = file, side = "new" }
   end
@@ -78,7 +93,7 @@ local function read_sides(source, files, cb)
   if left == 0 then
     -- On a later turn, as the reads would.
     vim.schedule(function()
-      cb(sides)
+      cb(changes)
     end)
     return
   end
@@ -88,20 +103,31 @@ local function read_sides(source, files, cb)
       return
     end
     next_read = next_read + 1
+    local path = read.file.path
     local method = read.side == "old" and source.old_lines or source.new_lines
-    method(source, read.file, function(lines, err)
+    method(source, read.file, function(got, err)
       if failed then
         return
       end
-      if not lines then
+      if not got and needed[path] then
         failed = true
-        cb(nil, ("%s: %s"):format(read.file.path, err or "cannot read it"))
+        cb(nil, ("%s: %s"):format(path, err or "cannot read it"))
         return
       end
-      sides[read.file.path][read.side] = lines
+      local sides = lines[path]
+      sides[read.side] = got or false
+      if got then
+        changes[path][read.side] = #got
+      end
+      if sides.old ~= nil and sides.new ~= nil then
+        if sides.old and sides.new then
+          changes[path].hunks = diff.hunks(sides.old, sides.new, opts)
+        end
+        lines[path] = nil
+      end
       left = left - 1
       if left == 0 then
-        cb(sides)
+        cb(changes)
       else
         start()
       end
@@ -173,30 +199,29 @@ function M.call(args, req)
           step.file = diff_path(step.file, root, source.root, listed)
         end
       end
-      read_sides(source, files, function(sides, read_err)
+      local needed = {} ---@type table<string, true>
+      for _, step in ipairs(model.steps(walk)) do
+        if step.file and step.line then
+          needed[step.file] = true
+        end
+      end
+      read_changes(source, files, needed, function(changes, read_err)
         if not req:pending() then
           return
         end
-        if not sides then
+        if not changes then
           waiting.reject(req, "walkthrough: " .. (read_err or "cannot read the changes"))
           return
         end
-        local counts = {} ---@type table<string, { old: integer, new: integer }>
-        for path, side in pairs(sides) do
-          counts[path] = { old = #side.old, new = #side.new }
-        end
-        local problems = model.check(walk, counts)
+        local problems = model.check(walk, changes)
         if #problems > 0 then
           waiting.reject(req, "walkthrough: " .. table.concat(problems, "; "))
           return
         end
         -- The changes no step covers: the hunks the view's diff shows, in the review's order.
-        local diff = require("duet.review.diff")
-        local opts = diff.options()
         local diff_files = {} ---@type duet.walkthrough.DiffFile[]
         for _, file in ipairs(files) do
-          local side = sides[file.path]
-          diff_files[#diff_files + 1] = { path = file.path, hunks = diff.hunks(side.old, side.new, opts) }
+          diff_files[#diff_files + 1] = { path = file.path, hunks = changes[file.path].hunks }
         end
         model.add_uncovered(walk, model.uncovered(walk, diff_files))
         -- As request_review: the renderer is resolved before waiting.open() changes anything.
