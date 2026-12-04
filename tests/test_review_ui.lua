@@ -545,6 +545,45 @@ T["location_at"]["hunk_end gives the last line of a change, in the side's number
   )
 end
 
+-- work.lua is unchanged between HEAD~1 and HEAD: a context file (#342), listed last.
+T["location_at"]["a context file: one read-only pane, every line +; the next file of the diff has two"] = function(
+  renderer
+)
+  use(renderer)
+  child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD", context = { "work.lua" } } })
+  child.lua("_G.v:open_file(5)")
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local state = [[
+    local r = _G.v.renderer
+    local wins = r:windows()
+    local got = { old = wins.old ~= nil, count = #vim.api.nvim_tabpage_list_wins(0), tab = _G.wins() }
+    if wins.old then
+      return got
+    end
+    got.at = { r:location_at(wins.new, 2), r:location_at(wins.new, 4) or "none", r:hunk_end("+", 2) or "none" }
+    assert(r["goto"](r, "-", 3))
+    got.cursor = { vim.api.nvim_get_current_win() == wins.new, r:cursor_location() }
+    return got
+  ]]
+  local got = child.lua(state)
+  eq({ got.old, got.count, got.tab[2] }, {
+    false,
+    2,
+    { name = ("duet://review/%s/work.lua"):format(short("HEAD")), filetype = "lua", diff = false, modifiable = false },
+  })
+  eq(got.at, { { side = "+", line = 2 }, "none", "none" })
+  eq(got.cursor, { true, { side = "+", line = 3 } })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  got = child.lua(state)
+  eq({ got.old, got.count, got.tab[2].name, got.tab[3].name }, {
+    true,
+    3,
+    ("duet://review/%s/mod.lua"):format(short("HEAD~1")),
+    ("duet://review/%s/mod.lua"):format(short("HEAD")),
+  })
+end
+
 T["renderer capabilities"] = MiniTest.new_set()
 
 T["renderer capabilities"]["real_buffer = false: the new side is read from the source, no real_path"] = function()

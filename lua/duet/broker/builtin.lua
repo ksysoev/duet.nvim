@@ -222,10 +222,14 @@ M.tools = {
       .. "`groups` of `steps`, in the order to read them: the broad picture first, then the details. "
       .. "A step points at a range of a file of the diff (`file`, `line`, `end_line`; `side` "
       .. '"old" for removed lines, old-file numbering) and explains it in `body`, or is text only '
-      .. '(no `file`). Mark what deserves care with `attention` "focus", and what is routine with '
+      .. "(no `file`). A step may also point at a file the changes leave unchanged (a context step: "
+      .. "e.g. the caller or the interface a change relies on): it is shown read-only at the "
+      .. "reviewed version, new side only, and covers no change. Mark what deserves care with "
+      .. '`attention` "focus", and what is routine with '
       .. '"skim". The changes are the uncommitted ones by default, untracked files included; '
       .. "`base` (and `against`) or `staged` choose others, as git diff does. Every step must fit "
-      .. "the diff (its file in it, its lines in range on its side). The arguments are checked first, "
+      .. "the diff (its file in it, or at the reviewed version for a context step; its lines in range on "
+      .. "its side). The arguments are checked first, "
       .. "then the steps against the diff: each error names every problem it found, each with its "
       .. "step, and nothing opens. The walkthrough opens in a new tab "
       .. "on a review of the changes and the call blocks until the user ends it, which may take many "
@@ -272,12 +276,14 @@ M.tools = {
                     },
                     file = {
                       type = "string",
-                      description = "A file of the diff, relative to the project root; none: a text step.",
+                      description = "A file of the diff, or an unchanged file at the reviewed version (a "
+                        .. "context step, new side only), relative to the project root; none: a text step.",
                     },
                     side = {
                       type = "string",
                       enum = { "new", "old" },
-                      description = 'The side `line` is on: "new" (default) or "old" (removed lines).',
+                      description = 'The side `line` is on: "new" (default) or "old" (removed lines; '
+                        .. "not for a context step).",
                     },
                     line = {
                       type = "integer",

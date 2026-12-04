@@ -448,7 +448,7 @@ main["a walkthrough that does not fit the diff fails, naming each step, and open
   bad.groups[2].steps[2].end_line = 9
   call(1, bad)
   eq(answer(1), {
-    "walkthrough: group 1 step 1: nope.lua is not in the diff; "
+    "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version; "
       .. "group 2 step 2: alpha.lua:1-9 (old side) is past the end (3 lines)",
     true,
   })
@@ -656,6 +656,156 @@ main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
     answer(id)
     eq({ finish, walkthrough_marks() }, { finish, 0 })
   end
+end
+
+-- Context steps (issue #342) -----------------------------------------------------------------
+
+---Commit base.lua (b1 … b5), a file the changes leave unchanged, alone: the worktree keeps the
+---project's changes.
+local function commit_base()
+  h.write_file(child.project, "base.lua", { "b1", "b2", "b3", "b4", "b5" })
+  h.git(child.project, "add", "base.lua")
+  h.git(child.project, "commit", "-q", "-m", "base")
+end
+
+-- WALK with a context step on base.lua:2-4 between the step on zeta.lua and the text step.
+local CONTEXT_WALK = vim.deepcopy(WALK)
+table.insert(CONTEXT_WALK.groups[1].steps, 2, {
+  title = "The caller",
+  body = "Calls zeta.",
+  file = "base.lua",
+  line = 2,
+  end_line = 4,
+})
+
+---The current review's windows: whether it has an old one, how many its tab has, and the new
+---window's buffer name and whether it is modifiable.
+---@return table
+local function panes()
+  return child.lua([[
+    local view = require("duet.review.ui").current()
+    local wins = view:windows()
+    local buf = vim.api.nvim_win_get_buf(wins.new)
+    return {
+      old = wins.old ~= nil and vim.api.nvim_win_is_valid(wins.old),
+      count = #vim.api.nvim_tabpage_list_wins(0),
+      name = vim.api.nvim_buf_get_name(buf),
+      modifiable = vim.bo[buf].modifiable,
+    }
+  ]])
+end
+
+main["a context step shows its unchanged file read-only in one pane; ]s and [s cross it"] = function()
+  commit_base()
+  connect()
+  call(1, CONTEXT_WALK)
+  wait_review()
+  eq(vim.list_slice(panel(), #panel() - 7), {
+    "> Overview",
+    "  1. Core [focus]",
+    "    1.1 The change",
+    "    1.2 The caller [context]",
+    "    1.3 Why",
+    "  2. Around",
+    "    2.1 A new file",
+    "    2.2 The old a1",
+  })
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  eq({ panes().old, panes().count }, { true, 3 })
+  -- The context step: base.lua as it is in the worktree, alone, read-only, at its range.
+  e.type(child, "]s")
+  wait_step("base.lua", "new", 2, { 2, 4 })
+  eq(panes(), { old = false, count = 2, name = "duet://review/worktree/base.lua", modifiable = false })
+  -- The panel wraps the description's line.
+  local lines = panel()
+  eq({ lines[2], lines[3], table.concat(vim.list_slice(lines, 4, 5), " ") }, {
+    "Group 1/2 · Step 2/3 · context",
+    "Core › The caller [focus]",
+    "Unchanged code, shown for context.",
+  })
+  wait_markers("new", { { 2, "▶", "▶ step 1.2: The caller", CURRENT } })
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "b1", "b2", "b3", "b4", "b5" })
+  -- The text step leaves it shown; the next step on the diff has both windows again.
+  e.type(child, "]s")
+  eq(
+    h.wait(function()
+      return panel()[2] == "Group 1/2 · Step 3/3"
+    end, e.TIMEOUT),
+    true
+  )
+  eq(where()[1], "base.lua")
+  e.type(child, "]s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  eq({ panes().old, panes().count }, { true, 3 })
+  -- And back across it.
+  e.type(child, "[s", "[s")
+  wait_step("base.lua", "new", 2, { 2, 4 })
+  eq({ panes().old, panes().count }, { false, 2 })
+  e.type(child, "[s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  eq({ panes().old, panes().count }, { true, 3 })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["an annotation on a context step is handed over in new-file numbering and parses back"] = function()
+  commit_base()
+  connect()
+  call(1, CONTEXT_WALK)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  e.type(child, "]s")
+  wait_step("base.lua", "new", 2, { 2, 4 })
+  -- base.lua's buffer is a scratch one: the review's keys without <LocalLeader>.
+  e.type(child, "3G", "a", "keep this", "<C-s>")
+  e.type(child, "q")
+  local text = "## base.lua:3 (+)\nkeep this\n"
+  eq(answer(1), { text, false })
+  eq(
+    child.lua(
+      [[
+      local format = require("duet.review.format")
+      local records = assert(format.parse(...))
+      return { records[1].file, records[1].side, records[1].start_line, format.format(records) == ... }
+    ]],
+      { text }
+    ),
+    { "base.lua", "+", 3, true }
+  )
+end
+
+main["a context step on a missing file, past its end or on its old side fails, naming the step"] = function()
+  commit_base()
+  connect()
+  local bad = vim.deepcopy(CONTEXT_WALK)
+  bad.groups[1].steps[2].end_line = 9
+  bad.groups[1].steps[3] = { title = "Gone", body = "", file = "gone.lua", line = 1 }
+  bad.groups[2].steps[1] = { title = "Old", body = "", file = "base.lua", side = "old", line = 1 }
+  call(1, bad)
+  eq(answer(1), {
+    "walkthrough: group 1 step 2: base.lua:2-9 is past the end (5 lines); "
+      .. "group 1 step 3: gone.lua is in neither the diff nor the reviewed version; "
+      .. "group 2 step 1: base.lua is not in the diff: a context step shows its new side only",
+    true,
+  })
+  eq(#child.api.nvim_list_tabpages(), 1)
+end
+
+main["a context step covers no change: the changes it is next to stay not covered"] = function()
+  commit_base()
+  connect()
+  local walk = vim.deepcopy(CONTEXT_WALK)
+  -- No step on zeta.lua's changes any more: only the context step before them.
+  table.remove(walk.groups[1].steps, 1)
+  call(1, walk)
+  wait_review()
+  local lines = panel()
+  eq(lines[3], "1 change not covered")
+  eq(vim.list_slice(lines, #lines - 1), { "  3. Not covered by the walkthrough", "    3.1 zeta.lua:2-3" })
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
 end
 
 local sign = new_set({ review = { key_guard_ms = 0, walkthrough = { sign = "→" } } })

@@ -17,14 +17,15 @@ local M = {}
 ---where a line of its windows is in it. Annotations do not depend on which renderer is in
 ---use: duet.review.render.native (diff mode), duet.review.render.codediff and, for a
 ---document, duet.review.render.document. Its factory may lay out its own windows from the
----window it is given (duet.review.NativeOpts).
+---window it is given (duet.review.NativeOpts). A context file (duet.review.File's `context`) it
+---shows alone, read-only, in its new window (no `old` in windows()), every line on the new side.
 ---@class duet.Renderer
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
 ---@field location_at? fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines; without it the view moves the cursor there for cursor_location() and back
 ---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil location_at() of the current window's cursor
 ---@field hunk_end? fun(self, side: duet.Side, line: integer): integer|nil the last line of the change `line` of `side` is in (the "hunk" keyword); without it the view walks location_at() rows
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
----@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document)
+---@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document), or while a context file is shown
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
 ---@field capabilities? duet.RendererCapabilities
 
@@ -563,7 +564,9 @@ end
 ---@package
 ---@param focus boolean
 function View:show_panel(focus)
-  local gone = not self:in_tab(self.renderer:windows().old) or not self:in_tab(self.renderer:windows().new)
+  -- No old window is not gone: a context file is shown in the new one alone.
+  local wins = self.renderer:windows()
+  local gone = not self:in_tab(wins.new) or (wins.old ~= nil and not self:in_tab(wins.old))
   self.panel:show(focus)
   self:layout()
   self:render(true)
@@ -1781,7 +1784,9 @@ function M.open(source, opts)
           self:map_keys(buf, true)
         end,
         anchor = function()
-          return self.renderer:windows().old
+          -- The new window when a context file is shown alone.
+          local wins = self.renderer:windows()
+          return wins.old or wins.new
         end,
       })
     end

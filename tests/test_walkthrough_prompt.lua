@@ -42,6 +42,8 @@ T["text() holds every rule of the protocol"] = function()
     "Say why the order is what it is",
     "2 to 5 sentences",
     "markdown diagram",
+    "(a context step)",
+    "new side only",
     "Call `walkthrough` on the diff you present",
     '`base` "HEAD~1" for the last commit',
     "`staged` for the staged ones",

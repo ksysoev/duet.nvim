@@ -12,16 +12,24 @@ local eq = MiniTest.expect.equality
 local child = h.new_child()
 
 -- In the child: a git project whose zeta.lua (z1 z2 z3) and alpha.lua (a1 a2) have uncommitted
--- changes, a session of the fake agent in `_G.s`, `_G.call(tool, args)`, which submits from it
--- and waits for the result, `_G.walk(args?)`, which submits a walkthrough (default `_G.WALK`)
--- and waits for its review to show a file (returning the request id), and `_G.poll_of(id)`.
+-- changes and ctx.lua (c1 c2 c3) none, a session of the fake agent in `_G.s`,
+-- `_G.call(tool, args)`, which submits from it and waits for the result, `_G.walk(args?)`, which
+-- submits a walkthrough (default `_G.WALK`) and waits for its review to show a file (returning
+-- the request id), and `_G.poll_of(id)`.
 local PRELUDE = [[
   local project = ...
   vim.fn.mkdir(project, "p")
   vim.cmd.cd(project)
   _G.project = vim.fs.normalize(vim.uv.fs_realpath(project))
   h.git_repo({
-    { files = { ["zeta.lua"] = { "z1", "z2", "z3" }, ["alpha.lua"] = { "a1", "a2" } }, message = "initial" },
+    {
+      files = {
+        ["zeta.lua"] = { "z1", "z2", "z3" },
+        ["alpha.lua"] = { "a1", "a2" },
+        ["ctx.lua"] = { "c1", "c2", "c3" },
+      },
+      message = "initial",
+    },
     { files = { ["zeta.lua"] = { "z1", "Z2", "Z3" }, ["alpha.lua"] = { "A1", "a2" } } },
   }, { root = _G.project })
   h.fake_agent({ script = "cat" })
@@ -118,9 +126,29 @@ T["errors"] = MiniTest.new_set({
       "walkthrough: base must be a string",
     },
     {
-      "a file not in the diff",
+      "a file in neither the diff nor the reviewed version",
       patched({ file = "nope.lua" }),
-      "walkthrough: group 1 step 1: nope.lua is not in the diff",
+      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version",
+    },
+    {
+      "lines past the end of a context file",
+      patched({ file = "ctx.lua", line = 2, end_line = 5 }),
+      "walkthrough: group 1 step 1: ctx.lua:2-5 is past the end (3 lines)",
+    },
+    {
+      "the old side of a context file",
+      patched({ file = "ctx.lua", side = "old" }),
+      "walkthrough: group 1 step 1: ctx.lua is not in the diff: a context step shows its new side only",
+    },
+    {
+      "a path outside the repository",
+      patched({ file = "../outside.lua" }),
+      "walkthrough: group 1 step 1: ../outside.lua is not in the repository",
+    },
+    {
+      "a directory of the repository",
+      patched({ file = ".git" }),
+      "walkthrough: group 1 step 1: .git is in neither the diff nor the reviewed version",
     },
     {
       "lines past the end of the new side",
@@ -131,7 +159,7 @@ T["errors"] = MiniTest.new_set({
       "two steps that do not fit",
       "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = 'nope.lua'; "
         .. "w.groups[2].steps[1].line = 5; return w end)()",
-      "walkthrough: group 1 step 1: nope.lua is not in the diff; "
+      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version; "
         .. "group 2 step 1: alpha.lua:5 (old side) is past the end (2 lines)",
     },
   },
@@ -174,6 +202,44 @@ T["a path relative to the project or absolute is the diff's"] = function()
     return _G.poll_of(id)
   ]])
   eq(got, { state = "done", result = "The user closed the review without comments." })
+end
+
+T["a context step: its file listed after the changes, also after R; it covers no change"] = function()
+  local got = child.lua([[
+    -- The step on zeta.lua's changes becomes one on ctx.lua, by its absolute path: zeta.lua's
+    -- changes are not covered.
+    local w = vim.deepcopy(_G.WALK)
+    w.groups[1].steps[1] = { title = "The caller", body = "", file = _G.project .. "/ctx.lua", line = 2, end_line = 3 }
+    local id = _G.walk(w)
+    local view = require("duet.review.ui").current()
+    local function files()
+      return vim.tbl_map(function(file)
+        return { file.path, file.context or false }
+      end, view.files)
+    end
+    local got = { files = files(), panel = vim.list_slice(_G.panel(), 7) }
+    local listed = view.files
+    view:reload()
+    assert(_G.wait(function()
+      return view.files ~= listed and view.files ~= nil
+    end), "not listed again")
+    got.reloaded = files()
+    require("duet.review.session").current():discard()
+    _G.poll_of(id)
+    return got
+  ]])
+  eq(got.files, { { "alpha.lua", false }, { "zeta.lua", false }, { "ctx.lua", true } })
+  eq(got.reloaded, got.files)
+  eq(got.panel, {
+    "> Overview",
+    "  1. Zeta",
+    "    1.1 The caller [context]",
+    "    1.2 Why",
+    "  2. Alpha",
+    "    2.1 Old a1",
+    "  3. Not covered by the walkthrough",
+    "    3.1 zeta.lua:2-3",
+  })
 end
 
 T["a file no step has a line on that cannot be read is not covered; one a step has a line on fails"] = function()

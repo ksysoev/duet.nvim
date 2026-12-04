@@ -3,7 +3,8 @@
 --- them. The panel lists the overview, the groups and their steps in the order given; the view's
 --- description shows the overview, or the current step. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
---- showing its file at its range, highlighted (DuetWalkthroughRange); `<CR>` on a panel entry
+--- showing its file at its range, highlighted (DuetWalkthroughRange; a context step's file, not in
+--- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
 --- goes to it, and `r` marks a step reviewed. Each step on the file shown has a marker at its first
 --- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
 --- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
@@ -29,6 +30,7 @@ local function define_highlights()
     DuetWalkthroughGroup = "Title",
     DuetWalkthroughFocus = "WarningMsg",
     DuetWalkthroughSkim = "Comment",
+    DuetWalkthroughContext = "Comment",
     DuetWalkthroughStep = "Comment",
     DuetWalkthroughStepCurrent = "Title",
   }) do
