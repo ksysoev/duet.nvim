@@ -16,8 +16,12 @@ local M = {}
 ---| "handed" # `q` or `O` gave the annotations to `on_submit`: duet.review.HandedEvent
 ---| "discarded" # `Q` closed the view and cleared the annotations: duet.review.DiscardedEvent
 ---| "closed" # the view went away without `q` or `Q`, e.g. its tab closed with `:tabclose`
+---| "shown" # the view has shown a file: duet.review.ShownEvent (e.g. an owner's marks drawn on it)
 ---| "ended" # the view went away, however it did (after "closed"); on `q` and `Q` it comes before
 ---"handed" and "discarded", since the view closes first: not the last event
+
+---@class duet.review.ShownEvent
+---@field path string the file shown (a listed file's path)
 
 ---@class duet.review.HandedEvent
 ---@field final boolean `q` (the view is closed), not `O`
@@ -102,7 +106,7 @@ function ReviewSession.new(opts)
     closed = false,
     on_submit = opts.on_submit,
     agent_of = opts.agent,
-    listeners = { handed = {}, discarded = {}, closed = {}, ended = {} },
+    listeners = { handed = {}, discarded = {}, closed = {}, shown = {}, ended = {} },
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
   -- The review history: every handover and discard that had annotations.
@@ -149,6 +153,9 @@ function ReviewSession.new(opts)
         end,
       },
     }, opts.keys or {}),
+    on_shown = function(_, path)
+      self:emit("shown", { path = path })
+    end,
     on_teardown = function(v)
       self.closed = true
       by_view[v] = nil
