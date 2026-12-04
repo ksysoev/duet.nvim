@@ -163,6 +163,30 @@ function M.new(opts)
   return M.make(Native, opts)
 end
 
+---The first line of the first change on one side (`s`: 1 the old side, 3 the new one): where
+---it starts, or, for a change without lines on that side, the line its other side's lines go
+---after (at least 1). linematch (see duet.review.diff.options()) splits a change into hunks
+---that touch: one with no lines on the side may come first, and the side's lines start right
+---after it, in a later hunk (a hunk of another change starts after a context line).
+---@param hunks duet.review.Hunk[]
+---@param s integer
+---@return integer
+local function first_line(hunks, s)
+  local first = hunks[1]
+  if not first then
+    return 1
+  end
+  if first[s + 1] > 0 then
+    return first[s]
+  end
+  for _, hunk in ipairs(hunks) do
+    if hunk[s + 1] > 0 and hunk[s] == first[s] + 1 then
+      return hunk[s]
+    end
+  end
+  return math.max(first[s], 1)
+end
+
 ---Put the windows in diff mode, and both cursors on the first change. Called by open() once
 ---the windows show the file's buffers; an error fails the open.
 ---@protected
@@ -170,10 +194,10 @@ function Native:show()
   win_cmd(self.old_win, "diffthis")
   win_cmd(self.new_win, "diffthis")
   -- Both windows to the first change: the old one would stay where it was (e.g. after `R`).
-  local first = self:hunks()[1]
+  local hunks = self:hunks()
   for _, side in ipairs({ { self.old_win, 1 }, { self.new_win, 3 } }) do
     local win = side[1]
-    local line = first and math.max(first[side[2]], 1) or 1
+    local line = first_line(hunks, side[2])
     line = math.min(line, vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)))
     vim.api.nvim_win_set_cursor(win, { line, 0 })
     win_cmd(win, "normal! zv")
@@ -464,6 +488,31 @@ function Native:location_at(win, row)
   -- An added file's old side, or a deleted file's new side, has no lines.
   local count = window == "old" and #self.old_lines or (self.cache and self.cache.new_count or 0)
   return diff.locate(hunks, window, row, count)
+end
+
+---The gap of the other diff window in line with gap `gap` of `win` (see
+---duet.review.diff.across(): gap g is below line g), clamped to that window's lines. Nil for
+---a window not its own, and above the first line: diff mode syncs the other window's
+---'topfill' to its filler lines only, so virtual lines there would never show. Nil on a context
+---file, shown alone.
+---@param win integer
+---@param gap integer
+---@return { win: integer, gap: integer }|nil
+function Native:across(win, gap)
+  local window = (win == self.old_win and "old") or (win == self.new_win and "new") or nil
+  if not window or not self.new_buf or gap < 1 or self.context then
+    return nil
+  end
+  local other = window == "old" and self.new_win or self.old_win
+  if not vim.api.nvim_win_is_valid(other) then
+    return nil
+  end
+  local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(other))
+  local line = math.min(diff.across(self:hunks(), window, gap), count)
+  if line < 1 then
+    return nil
+  end
+  return { win = other, gap = line }
 end
 
 ---Where the cursor is in the review: location_at() of the current window's cursor.

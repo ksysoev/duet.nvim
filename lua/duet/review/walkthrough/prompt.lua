@@ -1,12 +1,13 @@
 ---@brief The walkthrough protocol (|duet-prompts-walkthrough|): how the agent builds a good
 --- walkthrough (|duet-tools-walkthrough|), in one text. The MCP prompt `walkthrough` and
---- |:Duet-walkthrough| send prompt(), which is text() and the user's request; text() and prompt()
---- are pure. cmd() and complete() are the command's handlers.
+--- |:Duet-walkthrough| send prompt(), which is text() and the user's request; the agent's skill
+--- `walkthrough` (|duet-skills|) is skill(). text(), prompt() and skill() are pure. cmd() and
+--- complete() are the command's handlers.
 
 local M = {}
 
--- The protocol, one source for every entry point (the MCP prompt, :Duet walkthrough and,
--- later, the agent's skill). Based on the research in the Walkthrough milestone: order and
+-- The protocol, one source for every entry point (the MCP prompt, :Duet walkthrough and the
+-- agent's skill). Based on the research in the Walkthrough milestone: order and
 -- grouping of the changes matter to the reader.
 local TEXT = table.concat({
   "Walk me through the changes with the `walkthrough` tool of the `duet` MCP server: an ordered, grouped "
@@ -44,6 +45,13 @@ local DEFAULT_WHAT = "the uncommitted changes"
 ---@return string
 function M.text()
   return TEXT
+end
+
+---The body of the agent's skill `walkthrough` (duet.launch's register_skill()): text(), a blank
+---line, then what to present when the user's request names nothing.
+---@return string
+function M.skill()
+  return TEXT .. "\n\nPresent what I asked about; when I named nothing, " .. DEFAULT_WHAT .. "."
 end
 
 ---The prompt of a walkthrough: text(), a blank line, then the request to walk the user through

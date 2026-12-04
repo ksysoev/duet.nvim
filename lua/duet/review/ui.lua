@@ -24,6 +24,7 @@ local M = {}
 ---@field location_at? fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines; without it the view moves the cursor there for cursor_location() and back
 ---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil location_at() of the current window's cursor
 ---@field hunk_end? fun(self, side: duet.Side, line: integer): integer|nil the last line of the change `line` of `side` is in (the "hunk" keyword); without it the view walks location_at() rows
+---@field across? fun(self, win: integer, gap: integer): { win: integer, gap: integer }|nil the gap of the other window in line with gap `gap` of `win` (gap g: below line g, 0: above the first), where virtual lines drawn in `gap` are padded with blank ones (duet.review.pad); nil for none; without it nothing is padded
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
 ---@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document), or while a context file is shown
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
@@ -460,7 +461,7 @@ end
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
 ---@field private loading? integer the generation of the listing of the files (load()) in flight
 ---@field private resolving? boolean the latest `R` resolves its spec (reload())
----@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean) }
+---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean), opts?: duet.review.ShowOpts }
 ---the show() asked for before the files were listed, done once they are
 ---@field private error? string
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
@@ -866,6 +867,9 @@ function View:annotate_target()
     changed = function()
       self:render()
     end,
+    across = function(win, gap)
+      return self:across(win, gap)
+    end,
   }
 end
 
@@ -877,6 +881,31 @@ function View:awaiting_files()
   return not self.files and (self.loading ~= nil or self.resolving == true or not self.error)
 end
 
+---Put the cursor on `line` of `side` in that side's diff window without making it current (no
+---window, tab or mode change: the renderer's goto takes the focus).
+---@private
+---@param side duet.Side
+---@param line integer
+---@return boolean|nil ok
+---@return string|nil err
+function View:place_cursor(side, line)
+  local which, at = require("duet.review.diff").position(side, line)
+  local win = self.renderer:windows()[which]
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return nil, "review: the diff window is gone"
+  end
+  local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
+  vim.api.nvim_win_call(win, function()
+    vim.cmd("normal! zv")
+  end)
+  return true
+end
+
+---@class duet.review.ShowOpts
+---@field focus? boolean false: the cursor moves in that side's window, which is not made current
+---(the window, tab and mode stay as they are); default true: that window is made current
+
 ---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
 ---line 1 of the new side), in that side's window: at once when the view shows it, else once it
 ---is read. Before the files are listed, once they are (the latest call wins: an earlier one's
@@ -886,10 +915,16 @@ end
 ---@param line? integer
 ---@param done? fun(ok: boolean) once the cursor is there, or it could not be (not called when a
 ---file asked for later wins over this one, see open_file())
-function View:show(path, side, line, done)
+---@param opts? duet.review.ShowOpts
+function View:show(path, side, line, done, opts)
   local util = require("duet.util")
   local function go()
-    local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
+    local ok, err
+    if opts and opts.focus == false then
+      ok, err = self:place_cursor(side or "+", line or 1)
+    else
+      ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
+    end
     if not ok then
       util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
     end
@@ -899,7 +934,7 @@ function View:show(path, side, line, done)
   end
   if self:awaiting_files() then
     -- Not listed yet: shown once they are (load()), the latest asked for in place of the others.
-    self.pending_show = { path = path, side = side, line = line, done = done }
+    self.pending_show = { path = path, side = side, line = line, done = done, opts = opts }
     return
   end
   local index = self:index_of(path)
@@ -931,6 +966,19 @@ end
 ---@return { old: integer|nil, new: integer }
 function View:windows()
   return self.renderer:windows()
+end
+
+---The gap of the other diff window in line with gap `gap` of `win` (gap g: below line g), where
+---virtual lines drawn in `gap` are padded (duet.review.pad): the renderer's across(), nil for
+---none or without it.
+---@param win integer
+---@param gap integer
+---@return { win: integer, gap: integer }|nil
+function View:across(win, gap)
+  if self.renderer.across then
+    return self.renderer:across(win, gap)
+  end
+  return nil
 end
 
 ---Draw the panel, or the header without one. With `follow`, the panel's cursor goes to the
@@ -1283,7 +1331,7 @@ function View:load()
     self.pending_show = nil
     local function show_pending()
       if pending then
-        self:show(pending.path, pending.side, pending.line, pending.done)
+        self:show(pending.path, pending.side, pending.line, pending.done, pending.opts)
       end
     end
     if not files then
@@ -1332,7 +1380,7 @@ function View:load()
         if pending.done then
           pending.done(ok)
         end
-      end)
+      end, pending.opts)
     end
     -- A pending file not listed is a warning.
     show_pending()
@@ -1362,7 +1410,7 @@ function View:reload()
       local pending = not self:awaiting_files() and self.pending_show or nil
       if pending then
         self.pending_show = nil
-        self:show(pending.path, pending.side, pending.line, pending.done)
+        self:show(pending.path, pending.side, pending.line, pending.done, pending.opts)
       end
       return
     end

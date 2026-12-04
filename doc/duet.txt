@@ -164,6 +164,7 @@ Defaults: >lua
       agent = "claude",
       agents = {},
       tool_timeout_ms = 3600000,
+      skills = true,
       terminal = {
         layout = "right",
         float = { width = 0.9, height = 0.9, border = "rounded" },
@@ -305,6 +306,18 @@ system_prompt ~
     your Neovim and what duet's tools do (|duet-launch|). A string replaces
     it; `false` or `""` sends none. Read when a session starts: sessions
     already running keep theirs.
+
+                                                          *duet-config-skills*
+skills ~
+    `boolean` (default: `true`)
+    Give the agent duet's skills (|duet-skills|), for an adapter that
+    supports them: instructions the agent loads on its own when a request
+    matches, such as `walkthrough` when you ask it to walk you through its
+    changes. For Claude Code, a plugin named `duet` in the session's run
+    dir, loaded with `--plugin-dir` (its skills are `/duet:<skill>`);
+    nothing is written to `~/.claude` or the project's `.claude/`. `false`
+    gives none. Read when a session starts: sessions already running keep
+    theirs.
 
                                                         *duet-config-terminal*
 terminal ~
@@ -1453,8 +1466,9 @@ An adapter is a table: >lua
 Fields:
 - `name`          `string`
 - `cmd`           `string[]`: the command line before any added arguments.
-- `capabilities`  `{ mcp, plan_hook, system_prompt }`, all `boolean`. duet
-                  turns off features whose capability is `false`.
+- `capabilities`  `{ mcp, plan_hook, system_prompt, skills? }`, all
+                  `boolean`. duet turns off features whose capability is
+                  `false` (or missing, for `skills`).
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
                   `self.env` already include the user's overrides.
@@ -1538,7 +1552,8 @@ Fields:
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
-`hooks.plan_review` (`{ command, timeout_s? }`), `system_prompt` and
+`hooks.plan_review` (`{ command, timeout_s? }`), `system_prompt`, `skills`
+(a list of `{ name, description, content }`: |duet-skills|) and
 `tool_timeout_ms`.
 
 The returned plan (a `duet.LaunchPlan`) has `argv`, and optionally `env`
@@ -1601,6 +1616,9 @@ capabilities allow it:
   (|duet-plan|).
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
+- `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
+  Claude Code, a plugin in the session's run dir, passed with
+  `--plugin-dir`.
 See what a session got with |:Duet-info|.
 
 The agent itself runs with `NVIM` (the editor's socket), `DUET_SESSION`
@@ -1835,7 +1853,12 @@ The tools ~
                step: "Group i/n · Step j/m" (" · context" after it, and
                the line "Not in the diff, shown for context." for a
                context step), its group's and its own title, the group's
-               summary and the step's body.
+               summary and the step's body. The review opens at the
+               overview on the first step's file (of the first step
+               that names one, a context step's too), the cursor on its
+               `line`, the panel focused, so the tour starts where the
+               agent ordered it, not at the first file of the diff's
+               list.
                Changes the tour leaves out: duet diffs every file of the
                review (as the diff shows it) and finds the hunks no
                step's range overlaps on the same side (a step on the
@@ -1857,13 +1880,19 @@ The tools ~
                  it with the cursor on `line` of its side, the range
                  highlighted (|hl-DuetWalkthroughRange|); a text step
                  leaves the diff as it is. On the file's own buffer they
-                 work as typed.
+                 work as typed. The range is highlighted while the review
+                 shows the step's file, in the review's window only:
+                 another file shown (`<Tab>`, `]a`, `<CR>`, …) takes it
+                 away, back on the step's file it is there again.
                Each step on the file shown has a marker at its first line,
                in the diff window of its side (on the file's own buffer
                when the review shows it): a sign
                (|duet-config-review-walkthrough-sign|) and a virtual line
                above, `▶ step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
-               current step's |hl-DuetWalkthroughStepCurrent|). Markers
+               current step's |hl-DuetWalkthroughStepCurrent|). The
+               other window has a blank line where diff mode lines it up
+               with the marker, so the sides stay in line (none above the
+               first line: see |duet-review-annotations|). Markers
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.
@@ -1927,6 +1956,7 @@ reach the agent as U+FFFD (�).
 The MCP config and settings files duet writes for Claude Code hold paths
 (Neovim, the bridge, the editor's socket), which must stay byte-exact: when
 one is not valid UTF-8, the session does not start, and the error names it.
+So does text of a skill (|duet-skills|) that is not valid UTF-8.
 
                                          *duet.launch.register_system_prompt()*
 require("duet.launch").register_system_prompt({name}, {text})
@@ -1936,6 +1966,36 @@ require("duet.launch").register_system_prompt({name}, {text})
     error leaves the part out). The parts are joined with a blank line, in
     the order they were first registered, after duet's own. Not used when
     |duet-config-system_prompt| is set.
+
+Skills                                                           *duet-skills*
+
+A skill is a set of instructions the agent loads on its own when your
+request matches its description, for an adapter with `capabilities.skills`
+and `capabilities.mcp` (Claude Code: the skills call duet's tools), while
+|duet-config-skills| is on. duet's built-in skill:
+- `walkthrough`: the protocol of |duet-prompts-walkthrough|, used when you
+  ask the agent to explain, walk you through or present the changes. In
+  Claude Code it is also the slash command `/duet:walkthrough`, listed
+  with `(duet)` beside the MCP prompt of the same name, listed with
+  `(MCP)`: both send the same protocol.
+For Claude Code, duet writes a plugin named `duet` into the session's run
+dir (`plugin/.claude-plugin/plugin.json` and
+`plugin/skills/<name>/SKILL.md`, mode 0600) and passes `--plugin-dir`, so
+it lasts this session only: nothing is written to `~/.claude` or the
+project's `.claude/`. A Claude Code without `--plugin-dir` cannot start
+with it: `:checkhealth duet` warns; set |duet-config-skills| to `false`.
+See the plugin dir with |:Duet-info|.
+
+                                                *duet.launch.register_skill()*
+require("duet.launch").register_skill({name}, {skill})
+    Add a skill, or replace the skill named {name}, which keeps its place.
+    {name} is 1 to 64 bytes: words of `a-z` and `0-9` joined by single `-`.
+    {skill} is a table:
+    - `description` (string): when the agent should use the skill; the
+      agent picks a skill by it.
+    - `content` (string, or a function called when a session starts that
+      returns one): the instructions, markdown. nil, an empty string or an
+      error leaves the skill out.
 
 ==============================================================================
 10. TERMINAL                                                   *duet-terminal*
@@ -2949,7 +3009,7 @@ file's own buffer is still code: from it, `{this}`, `{selection}` and the
 agent's `get_context` read the file, as from any window. A diff window you
 close (e.g. with |:q|) opens again with the next file, or when `f` shows the
 panel. The changes |duet.Renderer| finds follow 'diffopt' (`icase`,
-`iwhite`, …) as Neovim's internal diff reads it: with an external diff
+`iwhite`, `linematch`, …) as Neovim's internal diff reads it: with an external diff
 ('diffopt' without `internal`, or 'diffexpr' set) diff mode may highlight
 other changes than the ones `cursor_location()` gives. Each time a file is
 shown, also again after `R`, the cursors of both sides start at its first
@@ -3105,6 +3165,11 @@ Each annotation of the file shown has a sign on its lines
 (|duet-config-review-annotation_sign|) and its text, after the sign, in
 virtual lines below its last line: `-` in the old window, the others in the
 new one. A file's annotation shows above the first line of the new window.
+The other window has as many blank lines where diff mode lines it up with the
+text, so the lines below it stay in line on both sides (inside a change whose
+other side has filler lines, the blank lines come before them). A file's
+annotation has none: diff mode would hide lines above the other window's first
+line when it scrolls the windows together.
 When you edit the file's own buffer, the annotations move with their lines,
 and their new lines are saved; an annotation whose lines you delete keeps its
 place and is hidden (undo brings its lines back), and one past the end of the
@@ -3389,6 +3454,12 @@ A renderer has:
                      {side} is in, in that side's numbering (an annotation
                      with the word "hunk"). Without it, the view walks the
                      rows with `location_at()`.
+  `across(win, gap)`   optional: `{ win, gap }`, the gap of the other window
+                     that diff mode shows in line with gap {gap} of {win}
+                     (gap g is below line g, 0 above the first line), or
+                     `nil` for none. The text of an annotation drawn in
+                     {gap} gets as many blank lines there. Without it,
+                     nothing is padded.
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
   `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`

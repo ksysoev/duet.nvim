@@ -84,7 +84,9 @@ lua/duet/
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read; the sign-in
-                           --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only)
+                           --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only);
+                           --   skills as a plugin `duet` in the run dir (`--plugin-dir`, SKILL.md with YAML
+                           --   frontmatter), its health: `--help` lists `--plugin-dir` (has_plugin_dir, pure)
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
@@ -129,7 +131,7 @@ lua/duet/
   open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept,
                            --   closed)
   watch.lua                -- auto checktime; queries of its state (is_active, watched_dirs, pending_dirs, …)
-  launch.lua               -- session options (bridge command, system prompt parts, tool timeout), LaunchSpec
+  launch.lua               -- session options (bridge command, system prompt parts, skills, tool timeout), LaunchSpec
                            --   (parts gated on capabilities), plan check, $NVIM, $DUET_SESSION and
                            --   $DUET_LOG_LEVEL, run dir files, argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
                            --   hook_command (an adapter's command of a duet hook)
@@ -174,7 +176,10 @@ lua/duet/
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
   review/args.lua          -- :Duet diff/review arguments → a source spec (review: --annotations=<file>, the
                            --   revdiff file session.lua preloads); smart_default(repo state) (pure)
-  review/diff.lua          -- hunks of two versions (vim.diff), a window line → side and line, hunk_end (pure)
+  review/diff.lua          -- hunks of two versions (vim.diff, linematch as diff mode pairs lines), a window line →
+                           --   side and line, hunk_end, across (the other window's gap in line with one) (pure)
+  review/pad.lua           -- blank virtual lines in the other diff window in line with the virtual lines of a
+                           --   namespace (an annotation's text), through the renderer's across(); one Pad per owner
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
@@ -206,16 +211,19 @@ lua/duet/
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
-                           --   r), the position and reviewed steps, the current step's range highlighted (mark()),
+                           --   r), the position and reviewed steps, the current step's range highlighted
+                           --   (mark(), while the view shows its file; in the review's window only),
                            --   the step markers (a sign and a virtual line above, in a namespace of each
-                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`)
+                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
+                           --   in the other window with a Pad of its own (review/pad.lua)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
                            --   files, outline (+ entry kinds), description (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
-                           --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete)
+                           --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's
+                           --   skill walkthrough (skill(): pure)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
@@ -258,7 +266,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field cmd string[]                                              -- before any arguments duet adds
 ---@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
 ---@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
----@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean }  -- duet.Capabilities
+---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean }  -- duet.Capabilities
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
 ---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
@@ -283,6 +291,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field mcp? { name: string, command: string[], env: table<string,string> }
 ---@field hooks? { plan_review?: { command: string[], timeout_s?: integer } }  -- plan_review: duet.HookSpec
 ---@field system_prompt? string
+---@field skills? { name: string, description: string, content: string }[]  -- duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
 
 ---@class duet.LaunchPlan              -- returned by the adapter
@@ -304,7 +313,7 @@ neither.
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
-defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt` and
+defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
 0700) and adds `$NVIM`, `$DUET_SESSION` and, unless the plan sets it, `$DUET_LOG_LEVEL` (the MCP bridge's level,
 below) to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
@@ -317,7 +326,12 @@ offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", comm
 env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `hooks.plan_review = { command = launch.hook_command("plan_review"), timeout_s = plan.timeout }`
 while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
-bottom of `launch.lua`; a feature adds its part there and describes only tools that exist). The session keeps the
+bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
+with `capabilities.skills` and `capabilities.mcp` while the `skills` option is on, `skills` (the skills registered with
+`launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in one,
+`walkthrough`, whose body is `review/walkthrough/prompt.lua`'s `skill()`, at the bottom of `launch.lua`). The Claude
+adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
+`plugin/skills/<name>/SKILL.md`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`. The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
 
 **Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
@@ -478,10 +492,13 @@ for a real buffer that leaves); a factory may lay out its own windows from `win`
 `review/diff.lua`'s hunks, context in new-file numbering; no cursor move; nil for a window not its own and on a side
 with no lines; optional: without it the view moves the cursor there for `cursor_location()` and back),
 `cursor_location()` (location_at of the current window's cursor), optional `hunk_end(side, line)`
-(`diff.hunk_end` over its hunks; without it the view walks `location_at` rows), `goto(side, line)` (a Lua keyword:
+(`diff.hunk_end` over its hunks; without it the view walks `location_at` rows), optional `across(win, gap) ->
+{win, gap}` (the other window's gap in line with gap `gap` of `win`, gap g below line g: `diff.across` over its hunks;
+nil above the first line, where diff mode's 'topfill' sync would hide a pad; without it nothing is padded),
+`goto(side, line)` (a Lua keyword:
 `r["goto"](r, side, line)`), `windows()` (`{ old?, new }`: the document renderer, `render/document.lua`, has no
 `old`, nor has the native one, and so codediff, while it shows a context file: `file.context` is shown alone in the
-new window, read-only, every line `"+"` in `location_at`, no `hunk_end`; the next file of the diff opens the old
+new window, read-only, every line `"+"` in `location_at`, no `hunk_end` nor `across`; the next file of the diff opens the old
 window again), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
 gives no `real_path` and reads `source:new_lines()`. `review.renderer` (`native`, `codediff`, `auto`) picks the
 factory through `review/render/init.lua`'s `resolve()`; `ui.open` fails with `nil, err` when the one named cannot
@@ -497,7 +514,11 @@ which renderer is in use.
 the view gives, never on the renderer or `review/ui.lua`, so a document review can reuse it: `file()` (the file shown),
 `location(row?)` (`{side, line}` of a row of the current window, the cursor's by default), `windows()` (`{ old?, new? }`:
 "-" is drawn in old, "+" and " " in new), `files()` (review order, for `]a`/`[a`), `show(file, side?, line?, done?)`,
-optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
+optional `hunk_end(side, line)` (the "hunk" keyword), `changed()` (after each change, e.g. the panel's counts) and
+`across(win, gap)` (the renderer's). Neovim lines up a diff's windows by lines and filler only, so the annotator's
+`Pad` (`review/pad.lua`) draws blank virtual lines in the other window in line with each annotation's text, after
+each render and each edit of a shown buffer; another owner of virtual lines in the diff (the walkthrough's step
+markers) uses a `Pad` of its own, placed with `view:across(win, gap)`.
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
@@ -517,9 +538,11 @@ its line (that happens once the file is read; a file not in the review: an error
 and then calls `on_select(index)` at once; an entry without a file (a heading) is made current and `on_select` called,
 nothing shown. `view:entry_under_cursor()` is the owner's entry under the panel's cursor (the panel focused).
 `view:set_description(text?)` changes the description at any time, in the panel or the header.
-`view:show(path, side?, line?, done?)` shows a listed file with the cursor on a line (`done(ok)`; at once only
-when no other file is being read; before the files are listed, once they are, the latest call winning), and
-`view:windows()` gives the diff's windows. A view's help (`?`) drops the line of a single key an owner key
+`view:show(path, side?, line?, done?, opts?)` shows a listed file with the cursor on a line (`done(ok)`; with
+`opts.focus = false` the cursor moves in that side's window and the focus stays, as when a walkthrough opens on its
+first step's file; at once only when no other file is being read; before the files are listed, once they are, the
+latest call winning), and `view:windows()` gives the diff's windows, and `view:across(win, gap)` the renderer's
+`across()` (nil without it). A view's help (`?`) drops the line of a single key an owner key
 replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
 what they were.
@@ -653,7 +676,7 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   starts, and a later `setup()` does not reach sessions already running: `terminal.keys` (the terminal's own
   mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends),
   `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), `tool_timeout_ms`,
-  `system_prompt` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
+  `system_prompt`, `skills` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
   `plan.timeout` (the plan hook and its timeout in the agent's settings, written when its session starts), and
 `review.walkthrough` (a walkthrough's keys, read when it opens; on the file's own buffer, when a review first shows
 it). Their vimdoc entries say

@@ -4,7 +4,8 @@
 --- into a new run dir (mode 0700) and adds `$NVIM`, `$DUET_SESSION` and `$DUET_LOG_LEVEL` to
 --- its env, which the agent's hooks inherit. The terminal spawns the plan.
 --- M.options() gives what a session offers the agent: duet's MCP server (the bridge,
---- `nvim -l <plugin>/bridge/mcp.lua`), the system prompt and the tool timeout.
+--- `nvim -l <plugin>/bridge/mcp.lua`), the system prompt, the skills (M.register_skill()) and the
+--- tool timeout.
 --- M.hook_command() gives an adapter the command of a duet hook (`bridge/hook.lua`).
 --- See |duet-agents| and |duet-launch|.
 
@@ -15,6 +16,7 @@ local SPEC_GATES = {
   mcp = "mcp",
   tool_timeout_ms = "mcp",
   system_prompt = "system_prompt",
+  skills = "skills",
 }
 
 -- Hooks under `spec.hooks` and the capability each needs.
@@ -153,12 +155,87 @@ function M.system_prompt()
   return table.concat(texts, "\n\n")
 end
 
+-- The skills given to an agent, in the order they were first registered.
+---@type { name: string, description: string, content: string|fun(): string|nil }[]
+local skills = {}
+
+-- A skill's name, as the Agent Skills format names skills (and their directories): words of
+-- lowercase letters and digits joined by single `-`.
+local SKILL_NAME = "^[a-z0-9]+$"
+
+---Whether `name` is a skill's name: 1 to 64 bytes, words of `a-z` and `0-9` joined by single `-`.
+---@param name any
+---@return boolean
+local function is_skill_name(name)
+  return type(name) == "string"
+    and #name <= 64
+    and vim.iter(vim.split(name, "-", { plain = true })):all(function(word)
+      return word:match(SKILL_NAME) ~= nil
+    end)
+end
+
+---Add a skill that an agent with `capabilities.skills` gets in each session (`spec.skills`), or
+---replace the skill with the same name (it keeps its place). `name` is 1 to 64 bytes: words of
+---lowercase letters and digits joined by single `-`; `description` says when the agent should use it (agents
+---pick a skill by it). A function `content` is called when a session starts; a nil or empty
+---result (or an error, logged) leaves the skill out. Throws on a malformed skill: a programmer
+---error.
+---@param name string
+---@param skill { description: string, content: string|fun(): string|nil }
+function M.register_skill(name, skill)
+  vim.validate("name", name, is_skill_name, "1 to 64 bytes: words of a-z and 0-9 joined by single -")
+  vim.validate("skill", skill, "table")
+  vim.validate("skill.description", skill.description, function(v)
+    return type(v) == "string" and vim.trim(v) ~= ""
+  end, "non-blank string")
+  vim.validate("skill.content", skill.content, { "string", "function" })
+  local entry = { name = name, description = skill.description, content = skill.content }
+  for i, existing in ipairs(skills) do
+    if existing.name == name then
+      skills[i] = entry
+      return
+    end
+  end
+  skills[#skills + 1] = entry
+end
+
+---The skills a session gives its agent: none (nil) when the `skills` option is false, else the
+---registered skills whose content is not empty, in order (nil if none).
+---@return duet.LaunchSkill[]|nil
+function M.skills()
+  if not require("duet.config").get().skills then
+    return nil
+  end
+  local out = {}
+  for _, skill in ipairs(skills) do
+    local content = skill.content ---@type unknown a function may give anything: checked below
+    if type(content) == "function" then
+      local ok, result = pcall(content)
+      if not ok then
+        require("duet.log").error("launch: skill %s failed: %s", skill.name, result)
+        result = nil
+      end
+      content = result
+    end
+    if type(content) == "string" and content ~= "" then
+      out[#out + 1] = { name = skill.name, description = skill.description, content = content }
+    elseif content ~= nil and type(content) ~= "string" then
+      require("duet.log").warn("launch: skill %s gave a %s, not a string: left out", skill.name, type(content))
+    end
+  end
+  if #out == 0 then
+    return nil
+  end
+  return out
+end
+
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
 ---with the editor's socket, the session id and the editor's log level in its env), the plan
 ---review hook (`hooks.plan_review`: the hook bridge's command and `plan.timeout`, while
----`plan.enabled`), the system prompt and the tool timeout. M.spec() keeps the parts the adapter's capabilities
----allow; the system prompt (whose parts may be functions) is only built for an agent with
----`capabilities.system_prompt`.
+---`plan.enabled`), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
+---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
+---functions) are only built for an agent with `capabilities.system_prompt`, and with both
+---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools).
 ---@param agent duet.Agent
 ---@param session_id string
 ---@param cwd string
@@ -190,6 +267,8 @@ function M.options(agent, session_id, cwd)
     },
     hooks = hooks,
     system_prompt = caps.system_prompt and M.system_prompt() or nil,
+    -- duet's skills tell the agent to call duet's tools: none for an agent without them.
+    skills = caps.skills and caps.mcp and M.skills() or nil,
     tool_timeout_ms = config.tool_timeout_ms,
   }
 end
@@ -309,11 +388,13 @@ end
 ---@field mcp? { name: string, command: string[], env: table<string, string> }
 ---@field hooks? { plan_review?: duet.HookSpec }
 ---@field system_prompt? string
+---@field skills? duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
 ---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`,
----`hooks.plan_review` needs `plan_hook`, `system_prompt` needs `system_prompt`.
+---`hooks.plan_review` needs `plan_hook`, `system_prompt` needs `system_prompt`, `skills` needs
+---`skills`.
 ---@param agent duet.Agent
 ---@param opts duet.LaunchOpts
 ---@return duet.LaunchSpec
@@ -559,5 +640,16 @@ M.register_system_prompt(
     .. 'with one line that offers a walkthrough, such as "Want a walkthrough of these changes?"; never '
     .. "call `walkthrough` unasked."
 )
+
+-- The built-in skills. A feature adds its skill here, with M.register_skill().
+
+M.register_skill("walkthrough", {
+  description = "Present the changes to the user as a walkthrough in their editor: an ordered, grouped tour "
+    .. "they step through and annotate. Use it when the user asks to explain, walk them through, or "
+    .. "present the changes (yours, the uncommitted ones, a commit or a branch).",
+  content = function()
+    return require("duet.review.walkthrough.prompt").skill()
+  end,
+})
 
 return M

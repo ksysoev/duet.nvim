@@ -1,11 +1,14 @@
 ---@brief A walkthrough on a review view (|duet-tools-walkthrough|): the agent's tour of its
 --- changes (duet.review.walkthrough.model) shown on a review session (duet.review.session) of
 --- them. The panel lists the overview, the groups and their steps in the order given; the view's
---- description shows the overview, or the current step. The step keys
+--- description shows the overview, or the current step. It opens at the overview on the first
+--- step's file (of the first step that names one), the panel focused. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, highlighted (DuetWalkthroughRange; a context step's file, not in
 --- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
---- goes to it, and `r` marks a step reviewed. Each step on the file shown has a marker at its first
+--- goes to it, and `r` marks a step reviewed. The range is highlighted while the view shows the
+--- current step's file (another file shown by any key, it goes; back on that file, it comes back),
+--- in the review's window only. Each step on the file shown has a marker at its first
 --- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
 --- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
 --- DuetWalkthroughStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
@@ -14,10 +17,8 @@
 
 local M = {}
 
--- The current step's range highlight.
-local ns = vim.api.nvim_create_namespace("duet.walkthrough")
--- How many walkthroughs have opened: each has a namespace of its own for its markers, drawn in
--- its view's windows only.
+-- How many walkthroughs have opened: each has namespaces of its own for its markers and its
+-- current step's range highlight, drawn in its view's windows only.
 local opened = 0
 
 -- The priority of a marker's sign: below an annotation's (the default, 4096), so a line with both
@@ -59,13 +60,20 @@ function M.open(walk, opts)
   local shown ---@type { buf: integer, id: integer }|nil
   opened = opened + 1
   local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. opened)
+  local range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. opened)
   -- The buffers the markers are drawn in, and the file the view shows (nil before the first).
   local marked = {} ---@type table<integer, true>
   local shown_path ---@type string|nil
   -- What show_above_first() last scrolled each window up to, by window.
   local scrolled = {} ---@type table<integer, string>
 
+  -- The blank lines in the other window in line with the markers (duet.review.pad).
+  local pad = require("duet.review.pad").Pad.new(function(win, gap)
+    return session and session.view:across(win, gap) or nil
+  end)
+
   local function clear_markers()
+    pad:clear()
     for buf in pairs(marked) do
       if vim.api.nvim_buf_is_valid(buf) then
         vim.api.nvim_buf_clear_namespace(buf, markers_ns, 0, -1)
@@ -103,6 +111,19 @@ function M.open(walk, opts)
     end)
   end
 
+  ---Draw the extmarks of `namespace` in `wins` only, not in other windows of the file's own
+  ---buffer (as the annotations; nvim__ns_set is experimental: without it, in every window).
+  ---@param namespace integer
+  ---@param wins integer[]
+  local function scope(namespace, wins)
+    if vim.api.nvim__ns_set then
+      local ok, err = pcall(vim.api.nvim__ns_set, namespace, { wins = wins })
+      if not ok then
+        require("duet.log").debug("walkthrough: extmarks in every window: %s", err)
+      end
+    end
+  end
+
   ---Draw the markers of the steps on the file shown, each in the diff window of its side, the
   ---current step's with its own highlight.
   local function draw_markers()
@@ -137,14 +158,8 @@ function M.open(walk, opts)
         end
       end
     end
-    -- In the review's windows only, not in other windows of the file's own buffer (as the
-    -- annotations; nvim__ns_set is experimental: without it, in every window).
-    if vim.api.nvim__ns_set then
-      local ok, err = pcall(vim.api.nvim__ns_set, markers_ns, { wins = vim.tbl_keys(drawn_in) })
-      if not ok then
-        require("duet.log").debug("walkthrough: markers in every window: %s", err)
-      end
-    end
+    scope(markers_ns, vim.tbl_keys(drawn_in))
+    pad:draw(markers_ns, vim.tbl_values({ old = wins.old, new = wins.new }))
     -- A marker above the first line shows only scrolled up to: so it is, in a window at its top
     -- (after the annotations of the file shown are drawn, whose lines there count too).
     for win in pairs(at_top) do
@@ -154,15 +169,16 @@ function M.open(walk, opts)
 
   local function clear()
     if shown and vim.api.nvim_buf_is_valid(shown.buf) then
-      pcall(vim.api.nvim_buf_del_extmark, shown.buf, ns, shown.id)
+      pcall(vim.api.nvim_buf_del_extmark, shown.buf, range_ns, shown.id)
     end
     shown = nil
   end
 
-  ---Mark the range of `step` in the diff window of its side, once it shows the step's file.
-  ---(Where a step's markers in the diff would go too.)
+  ---Mark the range of `step` in the diff window of its side, once it shows the step's file; with
+  ---`scroll`, scroll up to the markers above the first line when the range starts there.
   ---@param step duet.walkthrough.Step
-  local function mark(step)
+  ---@param scroll boolean
+  local function mark(step, scroll)
     clear()
     -- Again each time: a :colorscheme clears them.
     define_highlights()
@@ -180,7 +196,7 @@ function M.open(walk, opts)
     local count = vim.api.nvim_buf_line_count(buf)
     local first = math.min(line, count)
     local last = math.min(step.end_line or line, count)
-    local id = vim.api.nvim_buf_set_extmark(buf, ns, first - 1, 0, {
+    local id = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
       end_row = last,
       end_col = 0,
       hl_group = "DuetWalkthroughRange",
@@ -189,7 +205,8 @@ function M.open(walk, opts)
       priority = 200,
     })
     shown = { buf = buf, id = id }
-    if first == 1 then
+    scope(range_ns, { win })
+    if scroll and first == 1 then
       show_above_first(win, true)
     end
   end
@@ -214,8 +231,14 @@ function M.open(walk, opts)
     end
     ---@cast step -?
     view:show(step.file, step.side, step.line, function(ok)
-      if ok and pos == p then
-        mark(step)
+      if pos ~= p then
+        return
+      end
+      -- Not shown: the previous step's range goes all the same.
+      if ok then
+        mark(step, true)
+      else
+        clear()
       end
     end)
   end
@@ -313,7 +336,23 @@ function M.open(walk, opts)
   session:on("shown", function(event)
     shown_path = event.path
     draw_markers()
+    -- The current step's range while the view shows its file (another file shown by <Tab>, ]a,
+    -- <CR>, …: not), drawn again on the buffers shown.
+    local step = steps[pos]
+    if step and step.file == event.path then
+      mark(step, false)
+    else
+      clear()
+    end
   end)
+  -- The walkthrough starts at the overview, on the first step's file (else the view would show
+  -- the first file of its list), the cursor at its line and the panel focused.
+  for _, step in ipairs(steps) do
+    if step.file then
+      session.view:show(step.file, step.side, step.line, nil, { focus = false })
+      break
+    end
+  end
   session:on("ended", function()
     clear()
     clear_markers()

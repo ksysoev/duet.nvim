@@ -291,6 +291,40 @@ T["the text of an annotation shows below its line in its side's window only"] = 
   )
 end
 
+T["the lines below an annotation's text stay in line in both windows (#367)"] = function()
+  open("HEAD~1 HEAD", "mod.lua")
+  ---The screen rows of old line `old` and new line `new`.
+  local function rows(old, new)
+    return child.lua(
+      [[
+        vim.cmd("redraw")
+        local old, new = ...
+        local wins = require("duet.review.ui").current().renderer:windows()
+        return { vim.fn.screenpos(wins.old, old, 1).row, vim.fn.screenpos(wins.new, new, 1).row }
+      ]],
+      { old, new }
+    )
+  end
+  -- c (old 3, new 3) and g (old 6, new 7).
+  local before = { rows(3, 3), rows(6, 7) }
+  eq(before[1][1], before[1][2])
+  eq(before[2][1], before[2][2])
+  -- On B (new 2, changed), on b (old 2), and on f (new 6, added: filler on the old side).
+  e.type(child, "2G", "a")
+  save("note on B")
+  e.type(child, "6G", "a")
+  save("note on f")
+  e.type(child, "<C-w>h", "2G", "a")
+  save("note on b")
+  e.wait_for_screen(child, "» note on b")
+  local c, g = rows(3, 3), rows(6, 7)
+  eq(c[1], c[2])
+  eq(g[1], g[2])
+  -- Each text pushed the lines below it down, on both sides.
+  eq(c[1], before[1][1] + 2)
+  eq(g[1], before[2][1] + 3)
+end
+
 T["review.annotation_sign sets the sign"] = function()
   e.setup(child, { review = { annotation_sign = "!!" } })
   open("HEAD~1 HEAD", "mod.lua")
