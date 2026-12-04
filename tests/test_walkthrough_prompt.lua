@@ -13,8 +13,8 @@ T["prompt()"] = MiniTest.new_set({
   parametrize = {
     { "a request", "Present: the last commit", "the last commit" },
     { "trimmed", "Present: this branch", "  this branch \n" },
-    { "blank", "Present: your latest changes", "  " },
-    { "none", "Present: your latest changes" },
+    { "blank", "Present: the uncommitted changes", "  " },
+    { "none", "Present: the uncommitted changes" },
   },
 })
 
@@ -42,7 +42,9 @@ T["text() holds every rule of the protocol"] = function()
     "Say why the order is what it is",
     "2 to 5 sentences",
     "markdown diagram",
-    "Call `walkthrough`",
+    "Call `walkthrough` on the diff you present",
+    '`base` "HEAD~1" for the last commit',
+    "`staged` for the staged ones",
     "with `show`",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
@@ -92,14 +94,22 @@ T["the protocol is written in one place"] = function()
   eq(hits, { "lua/duet/review/walkthrough/prompt.lua" })
 end
 
-T["complete() offers the usual requests for the first word only"] = function()
+T["complete() offers the usual requests, from the word being completed"] = function()
   local got = child.lua([[
     local p = require("duet.review.walkthrough.prompt")
-    return { p.complete("the ", {}), p.complete("this", {}), p.complete("x", { "the" }) }
+    return {
+      p.complete("th", {}),
+      p.complete("this", {}),
+      p.complete("l", { "the" }),
+      p.complete("", { "the" }),
+      p.complete("x", { "the" }),
+    }
   ]])
   eq(got, {
-    { "the uncommitted changes", "the staged changes", "the last commit" },
+    { "the uncommitted changes", "the staged changes", "the last commit", "this branch" },
     { "this branch" },
+    { "last commit" },
+    { "uncommitted changes", "staged changes", "last commit" },
     {},
   })
 end

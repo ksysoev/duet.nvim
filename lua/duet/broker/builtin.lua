@@ -341,7 +341,7 @@ M.prompts = {
     arguments = {
       {
         name = "what",
-        description = 'What to present, e.g. "the last commit" (default: your latest changes).',
+        description = 'What to present, e.g. "the last commit" (default: the uncommitted changes).',
         required = false,
       },
     },

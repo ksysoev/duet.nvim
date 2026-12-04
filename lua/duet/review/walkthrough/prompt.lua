@@ -27,12 +27,15 @@ local TEXT = table.concat({
     .. '(`file`, `line`, `end_line`; `side` "old" for removed lines) and mark what needs care with '
     .. '`attention` "focus". Add a step on unchanged lines only where they explain a change. Draw a '
     .. "markdown diagram in a body only when the control or data flow changes.",
-  "6. Call `walkthrough`. When it returns my annotations, answer the questions among them with `show` "
-    .. "and apply the change requests, as after a review.",
+  "6. Call `walkthrough` on the diff you present, since every step is checked against it: no `base` "
+    .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
+    .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '
+    .. "annotations, answer the questions among them with `show` and apply the change requests, as after "
+    .. "a review.",
 }, "\n")
 
 -- What the walkthrough presents when the request names nothing.
-local DEFAULT_WHAT = "your latest changes"
+local DEFAULT_WHAT = "the uncommitted changes"
 
 ---The walkthrough protocol: how to build a walkthrough and call the `walkthrough` tool.
 ---@return string
@@ -41,7 +44,7 @@ function M.text()
 end
 
 ---The prompt of a walkthrough: text(), a blank line, then the request to walk the user through
----`what` (free text, e.g. "the last commit"; nil or blank: your latest changes).
+---`what` (free text, e.g. "the last commit"; nil or blank: the uncommitted changes).
 ---@param what? string
 ---@return string
 function M.prompt(what)
@@ -50,8 +53,8 @@ function M.prompt(what)
 end
 
 ---`:Duet walkthrough [what]`: send prompt() with `what` to the current project's agent (started
----when it does not run), as |:Duet-review| sends a prompt. An agent without MCP tools
----(capabilities.mcp) cannot show a walkthrough: an error, nothing sent.
+---when it does not run), as |:Duet-review| sends a prompt; with `!` (opts.bang) only paste it. An
+---agent without MCP tools (capabilities.mcp) cannot show a walkthrough: an error, nothing sent.
 ---@param args string[]
 ---@param opts? duet.CommandOpts
 ---@return boolean|nil ok
@@ -62,7 +65,8 @@ function M.cmd(args, opts)
   if agent and not (agent.capabilities and agent.capabilities.mcp) then
     return nil, ("walkthrough: %s cannot show a walkthrough: duet gives it no MCP tools"):format(agent.name)
   end
-  local ok, err = require("duet.send").send(M.prompt(opts.rest or table.concat(args, " ")))
+  local text = M.prompt(opts.rest or table.concat(args, " "))
+  local ok, err = require("duet.send").send(text, { submit = not opts.bang })
   if not ok then
     return nil, "walkthrough: " .. tostring(err)
   end
@@ -77,17 +81,20 @@ local REQUESTS = {
   "this branch",
 }
 
----Completion of `:Duet walkthrough`: the requests that start with `arglead`, for the first word.
+---Completion of `:Duet walkthrough`: the requests that start with the words typed so far
+---(`args`, then `arglead`), each from the word being completed on, as the command line inserts it.
 ---@param arglead string
 ---@param args string[] the words before arglead
 ---@return string[]
 function M.complete(arglead, args)
-  if #args > 0 then
-    return {}
+  local typed = table.concat(vim.list_extend(vim.list_slice(args), { arglead }), " ")
+  local out = {}
+  for _, request in ipairs(REQUESTS) do
+    if vim.startswith(request, typed) then
+      out[#out + 1] = request:sub(#typed - #arglead + 1)
+    end
   end
-  return vim.tbl_filter(function(request)
-    return vim.startswith(request, arglead)
-  end, REQUESTS)
+  return out
 end
 
 return M

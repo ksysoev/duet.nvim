@@ -966,16 +966,17 @@ history ~
         :Duet annotate
 <
                                                            *:Duet-walkthrough*
-:Duet walkthrough [{what}]
+:Duet[!] walkthrough [{what}]
     Ask the agent to walk you through its changes: send the walkthrough
     prompt (|duet-prompts-walkthrough|, the protocol of a good walkthrough)
     with the request to present {what} (free text, e.g. `the last commit`;
-    without it, the agent's latest changes) to the current project's agent,
-    as |:Duet-send| does (started when it does not run). The agent then
+    without it, the uncommitted changes) to the current project's agent,
+    as |:Duet-send| does (started when it does not run); `:Duet!
+    walkthrough` only pastes it, so you can edit it first. The agent then
     calls the `walkthrough` tool (|duet-tools-walkthrough|). An agent
     without MCP tools (an adapter without `capabilities.mcp`; Claude Code
     and Codex CLI have them) cannot show one: an error, and nothing is
-    sent. <Tab> completes a few requests. >vim
+    sent. <Tab> completes a few requests, such as `the last commit`. >vim
         :Duet walkthrough
         :Duet walkthrough the last commit
 <
@@ -1854,8 +1855,8 @@ The prompts ~
                flow changes; then answer the questions among the
                annotations with `show` and apply the rest. Its argument
                `what` (optional) is what to present, e.g. "the last
-               commit"; the prompt ends with "Present: <what>" ("your
-               latest changes" without it). |:Duet-walkthrough| sends the
+               commit"; the prompt ends with "Present: <what>" ("the
+               uncommitted changes" without it). |:Duet-walkthrough| sends the
                same text. In Claude Code it is the slash command
                `/mcp__duet__walkthrough`.
 
@@ -1863,8 +1864,9 @@ They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
 selection", for longer content to read, when you ask it to request your
 review or to have a document reviewed, or to walk you through its changes.
-After a change to several files, the agent offers a walkthrough in one
-line; it never opens one unasked.
+With duet's built-in system prompt (|duet-config-system_prompt|), the
+agent also offers a walkthrough in one line after a change to several
+files; it never opens one unasked.
 More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 

@@ -32,7 +32,7 @@ claude_set["prompts/list lists walkthrough; prompts/get gives the protocol with 
   eq(listed.walkthrough, {
     {
       name = "what",
-      description = 'What to present, e.g. "the last commit" (default: your latest changes).',
+      description = 'What to present, e.g. "the last commit" (default: the uncommitted changes).',
       required = false,
     },
   })
@@ -42,7 +42,7 @@ claude_set["prompts/list lists walkthrough; prompts/get gives the protocol with 
     { role = "user", content = { type = "text", text = PROTOCOL .. "\n\nPresent: the last commit" } },
   })
   bridge:request(3, "prompts/get", { name = "walkthrough" })
-  eq(bridge:wait_response(3).result.messages[1].content.text, PROTOCOL .. "\n\nPresent: your latest changes")
+  eq(bridge:wait_response(3).result.messages[1].content.text, PROTOCOL .. "\n\nPresent: the uncommitted changes")
   bridge:assert_clean()
 end
 
@@ -50,8 +50,13 @@ claude_set[":Duet walkthrough the last commit sends one prompt: the protocol and
   e.open_claude(child)
   e.cmd(child, "Duet walkthrough the last commit")
   eq(e.wait_for_prompts(child, 1), { PROTOCOL .. "\n\nPresent: the last commit" })
+  -- With !, it is only pasted: the input box holds it, nothing more is submitted.
+  e.cmd(child, "Duet! walkthrough this branch")
+  e.wait_for_terminal(child, "Pasted text")
+  eq(#e.prompts(child), 1)
   -- Completion offers the usual requests.
   eq(child.fn.getcompletion("Duet walkthrough this", "cmdline"), { "this branch" })
+  eq(child.fn.getcompletion("Duet walkthrough the l", "cmdline"), { "last commit" })
 end
 
 claude_set["the system prompt tells the agent to offer a walkthrough, never to open one unasked"] = function()
