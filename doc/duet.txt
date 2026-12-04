@@ -1823,7 +1823,10 @@ The tools ~
                  it with the cursor on `line` of its side, the range
                  highlighted (|hl-DuetWalkthroughRange|); a text step
                  leaves the diff as it is. On the file's own buffer they
-                 work as typed.
+                 work as typed. The range is highlighted while the review
+                 shows the step's file, in the review's window only:
+                 another file shown (`<Tab>`, `]a`, `<CR>`, …) takes it
+                 away, back on the step's file it is there again.
                Each step on the file shown has a marker at its first line,
                in the diff window of its side (on the file's own buffer
                when the review shows it): a sign
