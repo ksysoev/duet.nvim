@@ -35,7 +35,7 @@ local M = {}
 
 M.name = "codex"
 M.cmd = { "codex" }
-M.capabilities = { mcp = true, plan_hook = false, system_prompt = true }
+M.capabilities = { mcp = true, plan_hook = false, system_prompt = true, skills = false }
 
 -- The variables an outer Codex session sets in the commands it runs, which a Neovim started by
 -- one passes on: a `codex` that inherits them would think it runs inside that session's sandbox.

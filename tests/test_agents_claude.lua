@@ -324,6 +324,121 @@ T["launch()"]["requires run_dir"] = function()
   end)
 end
 
+-- Skills: a plugin of the session's own, in the run dir ----------------------------------------
+
+local PLUGIN = RUN .. "/plugin"
+local PLUGIN_JSON = PLUGIN .. "/.claude-plugin/plugin.json"
+local TOUR = { name = "tour", description = "Use it when asked for a tour.", content = "# Tour\n\nShow the code." }
+local PLUGIN_META = { name = "duet", description = "duet.nvim's skills for this session" }
+
+---The plan's files as a map of path to content: as written, a JSON file decoded (its key order
+---is not fixed).
+---@param plan duet.LaunchPlan
+---@return table<string, string|table>
+local function raw_files(plan)
+  local files = {}
+  for _, file in ipairs(plan.files or {}) do
+    files[file.path] = vim.endswith(file.path, ".json") and vim.json.decode(file.content) or file.content
+  end
+  return files
+end
+
+local skill_cases = {
+  {
+    name = "one skill: the plugin duet and its SKILL.md",
+    skills = { TOUR },
+    argv = { "claude", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN_JSON] = PLUGIN_META,
+      [PLUGIN .. "/skills/tour/SKILL.md"] = '---\nname: "tour"\ndescription: "Use it when asked for a tour."\n---\n\n'
+        .. "# Tour\n\nShow the code.\n",
+    },
+  },
+  {
+    name = "two skills, a description with quotes, a colon and a newline",
+    skills = {
+      TOUR,
+      { name = "fix-it", description = 'Say "fix": now\\here\nnext', content = "Fix it.\n" },
+    },
+    argv = { "claude", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN_JSON] = PLUGIN_META,
+      [PLUGIN .. "/skills/tour/SKILL.md"] = '---\nname: "tour"\ndescription: "Use it when asked for a tour."\n---\n\n'
+        .. "# Tour\n\nShow the code.\n",
+      [PLUGIN .. "/skills/fix-it/SKILL.md"] = '---\nname: "fix-it"\ndescription: "Say \\"fix\\": now\\\\here\\x0anext"\n'
+        .. "---\n\nFix it.\n",
+    },
+  },
+  { name = "an empty list: no plugin", skills = {}, argv = { "claude" }, files = {} },
+  { name = "no skills: no plugin", argv = { "claude" }, files = {} },
+}
+
+for _, case in ipairs(skill_cases) do
+  T["launch()"]["skills: " .. case.name] = function()
+    local plan = claude():launch(spec({ skills = case.skills }))
+    eq(plan.argv, case.argv)
+    eq(raw_files(plan), case.files)
+  end
+end
+
+T["launch()"]["skills: --plugin-dir after the settings, before the system prompt"] = function()
+  local plan =
+    claude():launch(spec({ mcp = MCP, hooks = { plan_review = HOOK }, system_prompt = "hi", skills = { TOUR } }))
+  eq(plan.argv, {
+    "claude",
+    "--mcp-config",
+    MCP_PATH,
+    "--settings",
+    SETTINGS_PATH,
+    "--plugin-dir",
+    PLUGIN,
+    "--append-system-prompt",
+    "hi",
+  })
+end
+
+T["launch()"]["skills: the frontmatter reads back as YAML"] = function()
+  local skill = { name = "fix-it", description = 'Say "fix": now\\here\ttab', content = "Fix it." }
+  local content = raw_files(claude():launch(spec({ skills = { skill } })))[PLUGIN .. "/skills/fix-it/SKILL.md"] --[[@as string]]
+  -- A YAML double-quoted scalar of this kind is a JSON string, but for \x09.
+  local line = assert(content:match('\ndescription: (".-")\n%-%-%-\n'))
+  eq(vim.json.decode((line:gsub("\\x09", "\\t"))), skill.description)
+end
+
+-- YAML prints only some characters as they are: the others are escapes (C1 controls, U+FFFE/U+FFFF).
+T["launch()"]["skills: non-printable characters in the description are escaped"] = function()
+  local skill = { name = "fix-it", description = "a\194\133b\194\159c\239\191\190d\127é", content = "x" }
+  local content = raw_files(claude():launch(spec({ skills = { skill } })))[PLUGIN .. "/skills/fix-it/SKILL.md"]
+  eq(vim.split(content --[[@as string]], "\n")[3], [[description: "a\u0085b\u009Fc\uFFFEd\x7fé"]])
+end
+
+T["launch()"]["skills: refuses text that is not UTF-8"] = MiniTest.new_set({
+  parametrize = {
+    { "a description", { name = "tour", description = "caf\233", content = "c" }, "the skill's description" },
+    { "the content", { name = "tour", description = "d", content = "\255" }, "the skill's content" },
+  },
+})
+
+T["launch()"]["skills: refuses text that is not UTF-8"]["works"] = function(_, skill, shown)
+  local ok, err = pcall(claude().launch, claude(), spec({ skills = { skill } }))
+  eq({ ok, err }, { false, ("claude: cannot write plugin/skills/tour/SKILL.md: %s is not valid UTF-8"):format(shown) })
+end
+
+-- `claude --help` of Claude Code 2.1.334 lists `--plugin-dir <path>`.
+T["has_plugin_dir()"] = MiniTest.new_set({
+  parametrize = {
+    { "listed", "  --plugin-dir <path>   Load a plugin from a directory", true },
+    { "named in another flag's help only", "  --bare   … --settings, --agents, --plugin-dir \n", false },
+    { "listed after a line naming it", "  --bare   … --plugin-dir.\n  --plugin-dir <path>  Load", true },
+    { "not listed", "  --plugin-url <url>   Fetch a plugin", false },
+    { "nothing", "", false },
+  },
+})
+
+T["has_plugin_dir()"]["%s"] = function(_, output, want)
+  eq(require("duet.agents.claude").has_plugin_dir(output), want)
+end
+
 -- read_plan(), plan_decision(): the PreToolUse hook of ExitPlanMode ----------------------------
 
 T["read_plan()"] = MiniTest.new_set()
