@@ -201,7 +201,9 @@ lua/duet/
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
-                           --   r), the position and reviewed steps, the current step's range highlighted (mark())
+                           --   r), the position and reviewed steps, the current step's range highlighted (mark()),
+                           --   the step markers (a sign and a virtual line above, in a namespace of each
+                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts), steps, files, outline (+ entry kinds), description
                            --   (pure)
@@ -489,7 +491,7 @@ optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
 `q`, `Q` and `O`) opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
-`on_teardown`, the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
+`on_teardown` and `on_shown` (each time the renderer has shown a file, after its annotations are drawn), the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
 `:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
 `view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
@@ -515,7 +517,8 @@ during an emit), each listener under pcall (an error is shown and logged), in th
 ok, err?, text, annotations }`, after an `O`, or a `q` that closed the view, once `on_submit` has decided, before the
 store is cleared; on `q` it comes after `ended`, as the view closes first; a copy of the annotations), `discarded` (`{ text, annotations }`, after `Q` closed
 the view and cleared the store; after `ended` too), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
-`new()` fails) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
+`new()` fails), `shown` (`{ path }`, each time the view has shown a file: an owner's own marks, such as a
+walkthrough's step markers, are drawn on it) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
 the session adds in `new()`: each hand-over with annotations is saved in the review history (`duet.history.record`,
 unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh, which records it directly: no event), as
 the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the label, or the source's scope

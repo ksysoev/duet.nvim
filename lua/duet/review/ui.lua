@@ -70,6 +70,9 @@ local M = {}
 ---@field keys? duet.review.ExtraKey[] more Normal-mode keys on the panel and the diff's scratch
 ---buffers, mapped after the view's own ones, so they replace them (e.g. `q`); `?` lists them
 ---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
+---@field on_shown? fun(view: duet.review.View, path: string) called each time the renderer has shown a
+---file (the path of a listed file), after its annotations are drawn: e.g. an owner's own marks in
+---the diff's windows, drawn again on the buffers of the file shown
 ---@field exclusive? boolean no other view of the same annotation store may be open with this one:
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
 ---@field guard_ms? integer for this long after opening, every key typed in the view's tab is
@@ -468,6 +471,7 @@ end
 ---@field private laid_size? integer[] the editor's `{ columns, lines }` at the last layout()
 ---@field private keys duet.review.ExtraKey[]
 ---@field private on_teardown? fun(view: duet.review.View)
+---@field private on_shown? fun(view: duet.review.View, path: string)
 local View = {}
 View.__index = View
 
@@ -1041,6 +1045,12 @@ function View:open_file(index, done)
         self.shown, self.stale = file.path, false
         if self.annotator then
           self.annotator:render()
+        end
+        if self.on_shown then
+          local shown_ok, shown_err = pcall(self.on_shown, self, file.path)
+          if not shown_ok then
+            require("duet.log").warn("review: on_shown: %s", shown_err)
+          end
         end
         -- A renderer that opened its window again (closed with `:q`) took rows from the
         -- header: it fits its lines again.
@@ -1749,6 +1759,7 @@ function M.open(source, opts)
     reload_gen = 0,
     keys = opts.keys or {},
     on_teardown = opts.on_teardown,
+    on_shown = opts.on_shown,
     exclusive = opts.exclusive == true,
     superseded = false,
   }, View)
