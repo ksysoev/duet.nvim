@@ -416,6 +416,30 @@ function Native:location_at(win, row)
   return diff.locate(hunks, window, row, count)
 end
 
+---The gap of the other diff window in line with gap `gap` of `win` (see
+---duet.review.diff.across(): gap g is below line g), clamped to that window's lines. Nil for
+---a window not its own, and above the first line: diff mode syncs the other window's
+---'topfill' to its filler lines only, so virtual lines there would never show.
+---@param win integer
+---@param gap integer
+---@return { win: integer, gap: integer }|nil
+function Native:across(win, gap)
+  local window = (win == self.old_win and "old") or (win == self.new_win and "new") or nil
+  if not window or not self.new_buf or gap < 1 then
+    return nil
+  end
+  local other = window == "old" and self.new_win or self.old_win
+  if not vim.api.nvim_win_is_valid(other) then
+    return nil
+  end
+  local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(other))
+  local line = math.min(diff.across(self:hunks(), window, gap), count)
+  if line < 1 then
+    return nil
+  end
+  return { win = other, gap = line }
+end
+
 ---Where the cursor is in the review: location_at() of the current window's cursor.
 ---@return { side: duet.Side, line: integer }|nil
 function Native:cursor_location()

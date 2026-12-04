@@ -22,6 +22,7 @@ local M = {}
 ---@field show fun(file: string, side?: duet.Side, line?: integer, done?: fun()) show `file` (switching to it if needed, maybe later) with the cursor on `line` of `side` (none: the first line of the new side), then call `done`
 ---@field hunk_end? fun(side: duet.Side, line: integer): integer|nil the last line of the change hunk `line` of `side` is in
 ---@field changed? fun() called after each change of the annotations, e.g. to draw the counts
+---@field across? duet.review.Across the gap of the other window in line with a gap of one (the renderer's across()): the annotations' text is padded there with blank lines, so the sides stay in line
 
 local INPUT_NAME = "duet://review/annotation"
 local HL = "DuetAnnotation"
@@ -62,6 +63,7 @@ end
 ---@field store duet.Store
 ---@field target duet.review.AnnotateTarget
 ---@field ns integer the extmark namespace of its marks, its own: two reviews may show one buffer
+---@field private pad duet.review.Pad the blank lines in line with the annotations' text, in the other window
 ---@field private group integer
 ---@field private marks table<integer, table<integer, duet.review.Anchor>> by buffer: anchor extmark -> its annotation
 ---@field private kept table<integer, { buf: integer, anchor: integer, virt: integer, stuck?: boolean, joined?: integer }> by
@@ -88,6 +90,9 @@ function Annotator.new(store, target)
     group = vim.api.nvim_create_augroup("duet.review.annotate." .. count, { clear = true }),
     marks = {},
     kept = {},
+    pad = require("duet.review.pad").Pad.new(function(win, gap)
+      return target.across and target.across(win, gap) or nil
+    end),
   }, Annotator)
 end
 
@@ -726,6 +731,7 @@ function Annotator:clear()
     end
   end
   self.marks = {}
+  self.pad:clear()
   local input = self.input and self.input.buf
   for _, au in ipairs(vim.api.nvim_get_autocmds({ group = self.group })) do
     ---@diagnostic disable-next-line: undefined-field -- Neovim 0.11 has only `buffer` (0.12 adds `buf`)
@@ -883,18 +889,8 @@ function Annotator:render()
       end
     end
   end
-  for buf in pairs(self.marks) do
-    if vim.bo[buf].modifiable then
-      vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
-        group = self.group,
-        buffer = buf,
-        desc = "duet: write the lines of the annotations back to the store",
-        callback = function()
-          self:sync(buf)
-        end,
-      })
-    end
-  end
+  self:watch_edits(shown)
+  self:draw_pads()
   vim.api.nvim_create_autocmd("WinResized", {
     group = self.group,
     desc = "duet: wrap the annotations again for the windows' new width",
@@ -906,6 +902,46 @@ function Annotator:render()
       end
     end,
   })
+end
+
+---Follow the edits of the buffers that can be edited, of the annotations and those `shown`:
+---the lines of their annotations are written back to the store, and the pads are drawn again
+---(an edit changes which lines the sides pair).
+---@private
+---@param shown table<integer, true> the buffers the windows show
+function Annotator:watch_edits(shown)
+  local edited = vim.tbl_extend("keep", {}, shown)
+  for buf in pairs(self.marks) do
+    edited[buf] = true
+  end
+  for buf in pairs(edited) do
+    if vim.bo[buf].modifiable then
+      vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+        group = self.group,
+        buffer = buf,
+        desc = "duet: write the lines of the annotations back to the store, pad their text again",
+        callback = function()
+          if self.marks[buf] then
+            self:sync(buf)
+          end
+          self:draw_pads()
+        end,
+      })
+    end
+  end
+end
+
+---Pad the annotations' text in the other window of the file shown (see duet.review.pad).
+---@private
+function Annotator:draw_pads()
+  local wins = self.target.file() and self.target.windows() or {}
+  local list = {}
+  for _, win in ipairs({ wins.old or false, wins.new or false }) do
+    if win then
+      list[#list + 1] = win
+    end
+  end
+  self.pad:draw(self.ns, list)
 end
 
 ---Clear the annotations drawn, close the input and drop the autocommands.

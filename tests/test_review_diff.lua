@@ -27,8 +27,32 @@ T["hunks"] = MiniTest.new_set({
       { "a", "B", "c", "d", "e", "f" },
       { { 2, 1, 2, 1 }, { 5, 0, 6, 1 } },
     },
+    -- Diff mode pairs b with Z (linematch): the hunks say so.
+    {
+      "a change of unequal sides, as linematch pairs it",
+      { "a", "b", "c" },
+      { "a", "X", "Y", "Z", "c" },
+      { { 1, 0, 2, 2 }, { 2, 1, 4, 1 } },
+    },
   },
 })
+
+T["hunks"]["linematch keeps each line of a change on its side: locate() and hunk_end() as without it"] = function()
+  local old, new = { "a", "b", "c", "d" }, { "a", "X", "Y", "Z", "c", "d" }
+  local plain = diff.hunks(old, new, diff.options("internal"))
+  local matched = diff.hunks(old, new, OPTS)
+  eq(#matched > #plain, true)
+  for _, w in ipairs({ { "old", #old }, { "new", #new } }) do
+    for line = 1, w[2] do
+      eq(diff.locate(matched, w[1], line, w[2]), diff.locate(plain, w[1], line, w[2]))
+    end
+  end
+  for _, side in ipairs({ "+", "-" }) do
+    for line = 1, #new do
+      eq(diff.hunk_end(matched, side, line), diff.hunk_end(plain, side, line))
+    end
+  end
+end
 
 T["hunks"]["%s"] = function(_, old, new, want)
   eq(diff.hunks(old, new, OPTS), want)
@@ -36,7 +60,7 @@ end
 
 T["options"] = MiniTest.new_set({
   parametrize = {
-    { "the default", "internal,filler,closeoff,linematch:40", {} },
+    { "the default", "internal,filler,closeoff,linematch:40", { linematch = 40 } },
     { "an algorithm", "internal,algorithm:patience", { algorithm = "patience" } },
     { "indent-heuristic", "indent-heuristic", { indent_heuristic = true } },
     { "iwhite", "iwhite", { ignore_whitespace_change = true } },
@@ -136,6 +160,35 @@ end
 T["hunk_end"]["follows the hunks of two versions"] = function()
   local hunks = diff.hunks({ "h1", "h2", "h3", "h4" }, { "h1", "H2", "H3", "h4" }, OPTS)
   eq({ diff.hunk_end(hunks, "+", 2), diff.hunk_end(hunks, "-", 3), diff.hunk_end(hunks, "+", 4) }, { 3, 3, nil })
+end
+
+-- Old { a foo(1) c d e } and new { a foo(2) bar baz c d e f }, as diff mode pairs them:
+--   old  a  foo(1)  -    -    c  d  e  -
+--   new  a  foo(2)  bar  baz  c  d  e  f
+local ACROSS = diff.hunks({ "a", "foo(1)", "c", "d", "e" }, { "a", "foo(2)", "bar", "baz", "c", "d", "e", "f" }, OPTS)
+
+T["across"] = MiniTest.new_set({
+  parametrize = {
+    { "above the first line: above the first line", ACROSS, "new", 0, 0 },
+    { "below a context line: below its pair", ACROSS, "new", 1, 1 },
+    { "below a changed line: below the line paired with it", ACROSS, "new", 2, 2 },
+    { "below an added line, filler opposite: below the other side's line before the filler", ACROSS, "new", 3, 2 },
+    { "below the last added line: the same", ACROSS, "new", 4, 2 },
+    { "below a context line after the change: below its pair", ACROSS, "new", 5, 3 },
+    { "below a line added at the end: below the old side's last line", ACROSS, "new", 8, 5 },
+    { "the old side, below a changed line: below the line paired with it", ACROSS, "old", 2, 2 },
+    { "the old side, below a context line after the change: below its pair", ACROSS, "old", 3, 5 },
+    { "the old side, below its last line: before the new side's added line", ACROSS, "old", 5, 7 },
+    { "below a removed line: below the line before the removal", { { 2, 2, 1, 0 } }, "old", 3, 1 },
+    { "below a context line after a removal: below its pair", { { 2, 2, 1, 0 } }, "old", 4, 2 },
+    { "below lines added at the top: above the old side's first line", { { 0, 0, 1, 2 } }, "new", 2, 0 },
+    { "the old side after a top insertion: below its pair", { { 0, 0, 1, 2 } }, "old", 1, 3 },
+    { "no hunks: the same gap", {}, "old", 3, 3 },
+  },
+})
+
+T["across"]["%s"] = function(_, hunks, window, gap, want)
+  eq(diff.across(hunks, window, gap), want)
 end
 
 T["position"] = MiniTest.new_set({
