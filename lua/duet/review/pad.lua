@@ -73,8 +73,9 @@ function Pad:draw(ns, wins)
       local height = details.virt_lines and #details.virt_lines or 0
       if height > 0 and not details.invalid then
         local at = self.across(win, details.virt_lines_above and row or row + 1)
-        if at and vim.api.nvim_win_is_valid(at.win) then
-          local other = vim.api.nvim_win_get_buf(at.win)
+        local other = at and vim.api.nvim_win_is_valid(at.win) and vim.api.nvim_win_get_buf(at.win)
+        -- A gap of the other window's lines (one of another renderer may not be).
+        if at and other and at.gap >= 1 and at.gap <= vim.api.nvim_buf_line_count(other) then
           local blank = {}
           for i = 1, height do
             blank[i] = { { "" } }

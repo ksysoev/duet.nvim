@@ -236,6 +236,29 @@ T["follow"]["edits of the file's own buffer: the pads move with the lines the si
   in_line({ { 3, 4 } })
 end
 
+T["follow"]["typed in Insert mode: the pads move once it ends"] = function()
+  child.lua("_G.open(...)", { {}, "work.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on y' })")
+  child.lua("vim.api.nvim_set_current_win(_G.win('new'))")
+  child.type_keys("gg", "O", "n1", "<CR>", "n2", "<Esc>")
+  eq(child.lua("return _G.pads('new')"), { { 4, 1 } })
+  in_line({ { 3, 5 } })
+end
+
+T["follow"]["the file read again while another window is current (:checktime): the pads move"] = function()
+  child.lua("_G.open(...)", { {}, "work.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on y' })")
+  eq(child.lua("return _G.pads('new')"), { { 2, 1 } })
+  child.lua("vim.api.nvim_set_current_win(_G.win('old'))")
+  -- Its mtime changes with its size: a second later is not needed for :checktime to see it.
+  h.write_file(root, "work.lua", "n1\nn2\nx\nY\nz\nw\n")
+  child.lua("vim.o.autoread = true")
+  child.cmd("checktime")
+  eq(child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.win('new')), 0, -1, false)")[1], "n1")
+  eq(child.lua("return _G.pads('new')"), { { 4, 1 } })
+  in_line({ { 3, 5 } })
+end
+
 T["follow"]["the pads show in the review's windows only, not in another window of the buffer"] = function()
   child.lua("_G.open(...)", { {}, "work.lua" })
   child.lua("_G.add({ side = '-', start_line = 1, text = 'on x' })")

@@ -906,7 +906,9 @@ end
 
 ---Follow the edits of the buffers that can be edited, of the annotations and those `shown`:
 ---the lines of their annotations are written back to the store, and the pads are drawn again
----(an edit changes which lines the sides pair).
+---(an edit changes which lines the sides pair): after a change in Normal mode, when Insert
+---mode ends (not on each key typed) and when the file is read again (|:checktime|, which
+---triggers no TextChanged while the buffer is not the current one).
 ---@private
 ---@param shown table<integer, true> the buffers the windows show
 function Annotator:watch_edits(shown)
@@ -920,10 +922,20 @@ function Annotator:watch_edits(shown)
         group = self.group,
         buffer = buf,
         desc = "duet: write the lines of the annotations back to the store, pad their text again",
-        callback = function()
+        callback = function(ev)
           if self.marks[buf] then
             self:sync(buf)
           end
+          if ev.event == "TextChanged" then
+            self:draw_pads()
+          end
+        end,
+      })
+      vim.api.nvim_create_autocmd({ "InsertLeave", "FileChangedShellPost" }, {
+        group = self.group,
+        buffer = buf,
+        desc = "duet: pad the annotations' text again",
+        callback = function()
           self:draw_pads()
         end,
       })
