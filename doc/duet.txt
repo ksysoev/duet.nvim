@@ -1817,7 +1817,21 @@ The tools ~
                `[skim]`; the description under the label shows the
                title and the overview, or the current step: "Group i/n ·
                Step j/m", its group's and its own title, the group's
-               summary and the step's body. Keys, besides the review's
+               summary and the step's body.
+               Changes the tour leaves out: duet diffs every file of the
+               review (as the diff shows it) and finds the hunks no
+               step's range overlaps on the same side (a step on the
+               new side does not cover removed lines; a step on a file
+               without `line` covers all of it), and the files no step
+               names that have no hunks (a binary file). If there are
+               any, a last group "Not covered by the walkthrough" lists
+               them, in the review's file order, one text-less step each
+               titled by its range (`a.lua:4-9`; removed lines:
+               `a.lua:4-9 (old side)`; a file without hunks: its path),
+               so `]s` visits them after the agent's last step, and the
+               overview's header shows their count ("3 changes not
+               covered"). A tour that covers every change has neither.
+               Keys, besides the review's
                (|duet-review-session|):
                - `]s` / `[s` (|duet-config-review-walkthrough|): the next
                  and the previous step, across the groups; `[s` from the

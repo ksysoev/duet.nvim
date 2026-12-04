@@ -12,6 +12,7 @@ local M = {}
 ---@field title string
 ---@field overview string may be ""
 ---@field groups duet.walkthrough.Group[]
+---@field uncovered? integer the changes no step covers (add_uncovered()); nil: none
 
 ---@class duet.walkthrough.Group
 ---@field title string
@@ -341,6 +342,118 @@ function M.check(walk, files)
   return problems
 end
 
+-- The title of the group duet adds for the changes no step covers.
+M.UNCOVERED_TITLE = "Not covered by the walkthrough"
+
+---A file of the diff for uncovered(): its path and its hunks (diff.hunks(); none for a binary
+---file, a submodule or a file renamed without changes).
+---@class duet.walkthrough.DiffFile
+---@field path string
+---@field hunks duet.review.Hunk[]
+
+---Whether the ranges `a1..a2` and `b1..b2` share a line.
+---@param a1 integer
+---@param a2 integer
+---@param b1 integer
+---@param b2 integer
+---@return boolean
+local function overlaps(a1, a2, b1, b2)
+  return a1 <= b2 and b1 <= a2
+end
+
+---Whether a step's range covers `hunk`: they overlap on the step's side (a hunk with no lines on
+---that side, e.g. removed lines for a step on the new side, is not covered).
+---@param step duet.walkthrough.Step
+---@param hunk duet.review.Hunk
+---@return boolean
+local function covers(step, hunk)
+  local start, count = hunk[3], hunk[4]
+  if step.side == "-" then
+    start, count = hunk[1], hunk[2]
+  end
+  local line = step.line
+  if count == 0 or not line then
+    return false
+  end
+  return overlaps(line, step.end_line or line, start, start + count - 1)
+end
+
+---The changes of the diff no step of `walk` covers, as text-less steps for the group "Not
+---covered by the walkthrough", in the order of `files` (the review's): one per hunk no step's
+---range overlaps on the same side, on the hunk's new side (its old side for removed lines only),
+---titled by its range ("a.lua:4-9", "a.lua:4 (old side)"); and one per file without hunks that
+---no step names (a binary file), on no line. A step on a file without a line covers all of it.
+---@param walk duet.walkthrough.Walkthrough
+---@param files duet.walkthrough.DiffFile[]
+---@return duet.walkthrough.Step[]
+function M.uncovered(walk, files)
+  -- The steps of each file; true: one covers the whole file.
+  local by_file = {} ---@type table<string, duet.walkthrough.Step[]|true>
+  for _, step in ipairs(M.steps(walk)) do
+    if step.file then
+      if not step.line then
+        by_file[step.file] = true
+      elseif by_file[step.file] ~= true then
+        local list = by_file[step.file] or {}
+        ---@cast list duet.walkthrough.Step[]
+        list[#list + 1] = step
+        by_file[step.file] = list
+      end
+    end
+  end
+  local out = {} ---@type duet.walkthrough.Step[]
+  for _, file in ipairs(files) do
+    local steps = by_file[file.path]
+    if steps ~= true then
+      if #file.hunks == 0 then
+        if not steps then
+          out[#out + 1] = { title = file.path, body = "", file = file.path, side = "+", group = 0, index = 0 }
+        end
+      else
+        for _, hunk in ipairs(file.hunks) do
+          local covered = false
+          for _, step in ipairs(steps or {}) do
+            if covers(step, hunk) then
+              covered = true
+              break
+            end
+          end
+          if not covered then
+            local side, start, count = "+", hunk[3], hunk[4]
+            if count == 0 then
+              side, start, count = "-", hunk[1], hunk[2]
+            end
+            ---@type duet.walkthrough.Step
+            local step = { title = "", body = "", file = file.path, side = side, line = start, group = 0, index = 0 }
+            if count > 1 then
+              step.end_line = start + count - 1
+            end
+            step.title = range_of(step)
+            out[#out + 1] = step
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+
+---Add the group "Not covered by the walkthrough" with `steps` (from uncovered()) as the last
+---group of `walk`, and their count (walk.uncovered), which the overview shows; no steps: nothing.
+---@param walk duet.walkthrough.Walkthrough
+---@param steps duet.walkthrough.Step[]
+function M.add_uncovered(walk, steps)
+  if #steps == 0 then
+    return
+  end
+  local group = #walk.groups + 1
+  for i, step in ipairs(steps) do
+    step.group, step.index = group, i
+  end
+  walk.groups[group] = { title = M.UNCOVERED_TITLE, steps = steps }
+  walk.uncovered = #steps
+end
+
 ---The suffix of an attention, and its highlight group.
 ---@param attention? duet.walkthrough.Attention
 ---@return string suffix "" without one
@@ -434,10 +547,14 @@ end
 ---@return string
 function M.description(walk, pos)
   if pos == 0 then
-    if walk.overview == "" then
-      return walk.title
+    local head = walk.title
+    if walk.uncovered then
+      head = ("%s\n%d change%s not covered"):format(head, walk.uncovered, walk.uncovered == 1 and "" or "s")
     end
-    return walk.title .. "\n\n" .. walk.overview
+    if walk.overview == "" then
+      return head
+    end
+    return head .. "\n\n" .. walk.overview
   end
   local step = assert(M.steps(walk)[pos], "walkthrough: no such step")
   local group = walk.groups[step.group]
