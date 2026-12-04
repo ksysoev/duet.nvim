@@ -874,9 +874,30 @@ function View:awaiting_files()
   return not self.files and (self.loading ~= nil or self.resolving == true or not self.error)
 end
 
+---Put the cursor on `line` of `side` in that side's diff window without making it current (no
+---window, tab or mode change: the renderer's goto takes the focus).
+---@private
+---@param side duet.Side
+---@param line integer
+---@return boolean|nil ok
+---@return string|nil err
+function View:place_cursor(side, line)
+  local which, at = require("duet.review.diff").position(side, line)
+  local win = self.renderer:windows()[which]
+  if not (win and vim.api.nvim_win_is_valid(win)) then
+    return nil, "review: the diff window is gone"
+  end
+  local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+  vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
+  vim.api.nvim_win_call(win, function()
+    vim.cmd("normal! zv")
+  end)
+  return true
+end
+
 ---@class duet.review.ShowOpts
----@field focus? boolean false: the cursor moves in that side's window, the focus stays where it
----is (default true: that window is made current)
+---@field focus? boolean false: the cursor moves in that side's window, which is not made current
+---(the window, tab and mode stay as they are); default true: that window is made current
 
 ---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
 ---line 1 of the new side), in that side's window: at once when the view shows it, else once it
@@ -891,11 +912,11 @@ end
 function View:show(path, side, line, done, opts)
   local util = require("duet.util")
   local function go()
-    local from = vim.api.nvim_get_current_win()
-    local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
-    -- The renderer's goto makes the side's window current: back to the one that was.
-    if opts and opts.focus == false and vim.api.nvim_win_is_valid(from) then
-      vim.api.nvim_set_current_win(from)
+    local ok, err
+    if opts and opts.focus == false then
+      ok, err = self:place_cursor(side or "+", line or 1)
+    else
+      ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
     end
     if not ok then
       util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
