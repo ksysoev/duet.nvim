@@ -436,6 +436,52 @@ local function replace_same_keys(keys, user)
   end
 end
 
+-- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r): a
+-- walkthrough's step key may not be one of them, on any of the review's buffers.
+local REVIEW_KEYS = {
+  "q",
+  "Q",
+  "O",
+  "r",
+  "<Tab>",
+  "<S-Tab>",
+  "]a",
+  "[a",
+  "a",
+  "A",
+  "e",
+  "d",
+  "@",
+  "R",
+  "f",
+  "F",
+  "?",
+  "<CR>",
+  "]c",
+  "[c",
+}
+
+---Why the walkthrough's step keys `keys` cannot be used: the same key twice, or a key of the
+---review's own (REVIEW_KEYS), compared as typed (vim.keycode()). nil when they can.
+---@param keys { next_step: string, prev_step: string }
+---@return string|nil err
+function M.check_step_keys(keys)
+  if vim.keycode(keys.next_step) == vim.keycode(keys.prev_step) then
+    return ("review.walkthrough: next_step and prev_step are the same key (%s, %s)"):format(
+      keys.next_step,
+      keys.prev_step
+    )
+  end
+  for _, name in ipairs({ "next_step", "prev_step" }) do
+    for _, own in ipairs(REVIEW_KEYS) do
+      if vim.keycode(keys[name]) == vim.keycode(own) then
+        return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
+      end
+    end
+  end
+  return nil
+end
+
 ---Validate and apply user options over the defaults. Each call starts from the
 ---defaults again, so calling it twice does not stack. On a validation error the
 ---previous config is kept and an error is shown. Unknown options produce one warning.
@@ -455,12 +501,8 @@ function M.setup(opts)
   end
   local merged = merge(vim.deepcopy(M.defaults), opts)
   -- Checks across options, on the merged config.
-  local steps = merged.review.walkthrough
-  if vim.keycode(steps.next_step) == vim.keycode(steps.prev_step) then
-    err = ("review.walkthrough: next_step and prev_step are the same key (%s, %s)"):format(
-      steps.next_step,
-      steps.prev_step
-    )
+  err = M.check_step_keys(merged.review.walkthrough)
+  if err then
     util.notify("invalid config: " .. err, vim.log.levels.ERROR)
     return nil, err
   end

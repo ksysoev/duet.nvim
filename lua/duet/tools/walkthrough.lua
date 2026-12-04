@@ -13,6 +13,28 @@ M.CLOSED = "The user closed the review without comments."
 -- The answer of a `q` in a review that cannot take annotations (its store failed to open).
 M.NO_STORE = "The review could not take annotations: %s. Ask the user for their review."
 
+---The real path of `path`: that of its longest existing parent with the rest appended, so a
+---file that no longer exists (a deleted one) still resolves, also under a symlinked directory
+---(macOS's /tmp). As review.source's, without its async file system calls: a few stats.
+---@param path string absolute and normalized
+---@return string|nil
+local function real_path(path)
+  local rest = {}
+  while true do
+    local real = vim.uv.fs_realpath(path)
+    if real then
+      table.insert(rest, 1, real)
+      return table.concat(rest, "/")
+    end
+    local parent = vim.fs.dirname(path)
+    if not parent or parent == path then
+      return nil
+    end
+    table.insert(rest, 1, vim.fs.basename(path))
+    path = parent
+  end
+end
+
 ---The path of the file of the diff `path` names (a renamed file's new path, also for its old
 ---one): relative to the session's root, or absolute, made relative to the repository's root;
 ---else, when the diff has it as given, relative to the repository's root; else `path` (not in the
@@ -25,7 +47,7 @@ M.NO_STORE = "The review could not take annotations: %s. Ask the user for their 
 local function diff_path(path, root, repo, listed)
   local abs = vim.fs.normalize(path:sub(1, 1) == "/" and path or vim.fs.joinpath(root, path))
   local real_repo = vim.uv.fs_realpath(repo) or repo
-  for _, candidate in ipairs({ abs, vim.uv.fs_realpath(abs) or abs }) do
+  for _, candidate in ipairs({ abs, real_path(abs) or abs }) do
     for _, base in ipairs({ repo, real_repo }) do
       local rel = vim.fs.relpath(base, candidate)
       if rel and listed[rel] then

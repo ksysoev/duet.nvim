@@ -689,9 +689,10 @@ review ~
         walkthrough, they are what they were (e.g. `]s`, the next misspelled
         word). Read when a walkthrough opens: a later |duet.setup()| does
         not reach an open one's keys, and the file's own buffer gets the
-        keys read when a review first shows it. The two must differ
-        (|duet.setup()| fails otherwise). Avoid a key of the review's own
-        (`a`, `]c`, `<Tab>`, …): mapped later, the step key replaces it.
+        keys read when a review first shows it. The two must differ, and
+        neither may be a key of the review's own (`q`, `Q`, `O`, `r`,
+        `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
+        `F`, `?`, `<CR>`, `]c`, `[c`): |duet.setup()| fails otherwise.
                                     *duet-config-review-walkthrough-next_step*
         next_step ~
             `string` (default: `"]s"`)
@@ -1804,10 +1805,11 @@ The tools ~
                - `<CR>` on a panel row goes to that step (a group: its
                  first step; the overview: the overview).
                - `r` (<LocalLeader>r on the file's own buffer, where `r`
-                 is Neovim's): mark the step under the panel's cursor,
-                 else the current one, reviewed (a ✓ in the panel), or
-                 not; once the current step is reviewed, go to the next
-                 one. On another step, the panel's cursor stays there.
+                 is Neovim's): mark the step under the panel's cursor
+                 (on a group or the overview: none, a warning), else the
+                 current one, reviewed (a ✓ in the panel), or not; once
+                 the current step is reviewed, go to the next one. On
+                 another step, the panel's cursor stays there.
                The call waits and answers as `request_review`'s does
                (one review per agent session across `request_review`,
                `review_document` and `walkthrough`; a cancel or

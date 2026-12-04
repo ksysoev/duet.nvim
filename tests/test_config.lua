@@ -285,6 +285,16 @@ T["validation error"] = MiniTest.new_set({
       { review = { walkthrough = { prev_step = "]s" } } },
       "^review.walkthrough: next_step and prev_step are the same key %(%]s, %]s%)",
     },
+    {
+      "a step key of the review's own",
+      { review = { walkthrough = { next_step = "<tab>" } } },
+      "^review.walkthrough.next_step: <tab> is a key of the review",
+    },
+    {
+      "the walkthrough's r as a step key",
+      { review = { walkthrough = { prev_step = "r" } } },
+      "^review.walkthrough.prev_step: r is a key of the review",
+    },
   },
 })
 

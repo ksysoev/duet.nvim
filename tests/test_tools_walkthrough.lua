@@ -436,6 +436,67 @@ T["after a failed listing, a show during R waits for the new listing"] = functio
   eq(got, { true, "zeta.lua" })
 end
 
+T["a failed R while an earlier R lists: a show waits for that listing"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local real = _G.source()
+    -- A failing first listing, so the view has an error.
+    local broken = setmetatable({ files = function(_, cb)
+      vim.schedule(function()
+        cb(nil, "review: listing broke")
+      end)
+    end }, { __index = real })
+    local view = assert(require("duet.review.ui").open(broken, { spec = { cwd = _G.project } }))
+    assert(_G.wait(function()
+      for _, note in ipairs(_G.notes) do
+        if note.msg:find("listing broke", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "the listing did not fail")
+    -- The first R lists slowly (until `release`), the second one fails to resolve.
+    local release
+    local slow = setmetatable({ files = function(self, cb)
+      release = function()
+        real.files(self, cb)
+      end
+    end }, { __index = real })
+    local resolves = { slow }
+    -- selene: allow(incorrect_standard_library_use)
+    source.resolve = function(_, cb)
+      local next_source = table.remove(resolves, 1)
+      vim.schedule(function()
+        cb(next_source, next_source == nil and "review: no such ref" or nil)
+      end)
+    end
+    view:reload()
+    assert(_G.wait(function()
+      return release ~= nil
+    end), "the first R did not list")
+    view:reload()
+    assert(_G.wait(function()
+      for _, note in ipairs(_G.notes) do
+        if note.msg:find("no such ref", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "the second R did not fail")
+    view:show("zeta.lua", "+", 2, function(ok)
+      _G.shown_ok = ok
+    end)
+    local early = _G.shown_ok
+    release()
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil
+    end), "show() never done")
+    return { early, _G.shown_ok, view.shown }
+  ]])
+  eq(got, { vim.NIL, true, "zeta.lua" })
+end
+
 T["a show before the listing that fails: the first file is shown, as without it"] = function()
   child.lua(SOURCE)
   local got = child.lua([[
@@ -495,6 +556,47 @@ T["r on a step under the panel's cursor leaves the cursor there"] = function()
   eq({ got[1][#got[1]], got[2] }, { " ✓   2.1 Old a1", #got[1] })
   -- The current entry is still the overview.
   eq(got[1][#got[1] - 5], ">  Overview")
+end
+
+T["r on the overview's or a group's row in the panel marks nothing"] = function()
+  child.lua([[
+    _G.walk()
+    local view = require("duet.review.ui").current()
+    -- On the first step, then in the panel on the overview's row.
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("new") > 0
+    end), "not on the first step")
+    vim.api.nvim_set_current_win(view:panel_window())
+    for i, line in ipairs(_G.panel()) do
+      if line:find("Overview", 1, true) then
+        vim.api.nvim_win_set_cursor(0, { i, 0 })
+      end
+    end
+  ]])
+  child.type_keys("r")
+  local panel = child.lua_get("_G.panel()")
+  eq(vim.tbl_contains(panel, " ✓   1.1 The change"), false)
+  eq(panel[2], "Group 1/2 · Step 1/2")
+  local notes = child.lua_get("vim.tbl_map(function(n) return n.msg end, _G.notes)")
+  eq(notes[#notes], "[duet] walkthrough: no step here to mark reviewed")
+end
+
+T["a deleted file under a symlinked root is the diff's"] = function()
+  local got = child.lua([[
+    h.write_file(_G.project, "gone.lua", { "g1" })
+    h.git(_G.project, "add", "gone.lua")
+    h.git(_G.project, "commit", "-q", "-m", "gone")
+    os.remove(_G.project .. "/gone.lua")
+    local link = vim.fs.dirname(_G.project) .. "/link"
+    assert(vim.uv.fs_symlink(_G.project, link))
+    local w = vim.deepcopy(_G.WALK)
+    w.groups[2].steps[1].file = link .. "/gone.lua"
+    local id = _G.walk(w)
+    require("duet.review.session").current():discard()
+    return _G.poll_of(id)
+  ]])
+  eq(got, { state = "done", result = "The user closed the review without comments." })
 end
 
 T["in a session of a subdirectory, a path is the subdirectory's first"] = function()

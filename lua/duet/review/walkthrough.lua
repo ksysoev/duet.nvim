@@ -144,9 +144,15 @@ function M.open(walk, opts)
     if not session then
       return
     end
-    local index = session.view:entry_under_cursor()
-    local kind = index and kinds[index]
-    local target = kind and kind.kind == "step" and kind.step or (pos > 0 and pos or nil)
+    local target
+    if vim.api.nvim_get_current_win() == session.view:panel_window() then
+      -- In the panel: the step under its cursor, none on the overview or a group.
+      local index = session.view:entry_under_cursor()
+      local kind = index and kinds[index]
+      target = kind and kind.kind == "step" and kind.step or nil
+    elseif pos > 0 then
+      target = pos
+    end
     if not target then
       util.notify("walkthrough: no step here to mark reviewed")
       return

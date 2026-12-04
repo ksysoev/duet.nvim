@@ -454,7 +454,8 @@ end
 ---could not
 ---@field private description? string
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
----@field private listing? boolean a listing of the files (load()) is in flight
+---@field private loading? integer the generation of the listing of the files (load()) in flight
+---@field private resolving? boolean the latest `R` resolves its spec (reload())
 ---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean) }
 ---the show() asked for before the files were listed, done once they are
 ---@field private error? string
@@ -866,7 +867,7 @@ end
 ---@private
 ---@return boolean
 function View:awaiting_files()
-  return not self.files and (self.listing or not self.error)
+  return not self.files and (self.loading ~= nil or self.resolving == true or not self.error)
 end
 
 ---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
@@ -1249,7 +1250,7 @@ end
 function View:load()
   self.load_gen = self.load_gen + 1
   local gen = self.load_gen
-  self.listing = true
+  self.loading = gen
   local keep = self.files and self.index and self.files[self.index] and self.files[self.index].path
   self.source:describe(function(description, err)
     if self.closed or gen ~= self.load_gen then
@@ -1263,7 +1264,7 @@ function View:load()
     if self.closed or gen ~= self.load_gen then
       return
     end
-    self.listing = false
+    self.loading = nil
     -- A show() asked for before the files were listed: done now, in place of the first file.
     local pending = self.pending_show
     self.pending_show = nil
@@ -1333,20 +1334,21 @@ function View:reload()
   end
   self.reload_gen = self.reload_gen + 1
   local gen = self.reload_gen
-  -- Listing from now on: a show() before the files are listed waits for it.
-  self.listing = true
+  -- Resolving from now on: a show() before the files are listed waits for it.
+  self.resolving = true
   require("duet.review.source").resolve(self.spec, function(source, err)
     -- A later `R` wins over this one.
     if self.closed or gen ~= self.reload_gen then
       return
     end
+    self.resolving = false
     if not source then
       require("duet.util").notify(err or "review: cannot reload", vim.log.levels.ERROR)
-      self.listing = false
-      -- A show() that waited for the listing: not listed (a warning).
-      local pending = self.pending_show
-      self.pending_show = nil
+      -- A show() that waited for the listing, unless an earlier one is still in flight: not
+      -- listed (a warning).
+      local pending = not self:awaiting_files() and self.pending_show or nil
       if pending then
+        self.pending_show = nil
         self:show(pending.path, pending.side, pending.line, pending.done)
       end
       return
