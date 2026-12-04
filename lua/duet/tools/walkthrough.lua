@@ -150,7 +150,11 @@ local function read_changes(source, files, needed, cb)
         changes[path][read.side] = #got
       end
       if read.file.context then
-        changes[path].missing = not got or nil
+        if not got then
+          -- Why, on one line, without the source's prefix.
+          local why = require("duet.util").error_message(err or "cannot read it")
+          changes[path].missing, changes[path].error = true, (why:gsub("^source: ", ""))
+        end
         lines[path] = nil
       elseif sides.old ~= nil and sides.new ~= nil then
         if sides.old and sides.new then
@@ -230,6 +234,7 @@ function M.call(args, req)
       -- A step on a file not in the diff is a context step, on its repository-relative path.
       local context = {} ---@type string[]
       local outside = {} ---@type table<string, true>
+      local in_git = {} ---@type table<string, true>
       -- The listed files by their path in lower case, for a file system that ignores case.
       local lower = {} ---@type table<string, duet.review.File>
       for key, file in pairs(listed) do
@@ -264,7 +269,11 @@ function M.call(args, req)
             step.file = diff
           else
             step.context = true
-            if rel then
+            if rel and ("/" .. rel .. "/"):find("/.git/", 1, true) then
+              -- Git's own files (.git/config, …) are no code to show.
+              step.file = rel
+              in_git[rel] = true
+            elseif rel then
               step.file = rel
               if not vim.tbl_contains(context, rel) then
                 context[#context + 1] = rel
@@ -301,6 +310,9 @@ function M.call(args, req)
         end
         for path in pairs(outside) do
           changes[path] = { hunks = {}, outside = true }
+        end
+        for path in pairs(in_git) do
+          changes[path] = { hunks = {}, git = true }
         end
         local problems = model.check(walk, changes)
         if #problems > 0 then

@@ -210,8 +210,8 @@ lua/duet/
                            --   the step markers (a sign and a virtual line above, in a namespace of each
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
-                           --   (against the diff's line counts; context steps: missing, outside the repo, old side),
-                           --   uncovered (the hunks and files no step covers) and
+                           --   (against the diff's line counts; context steps: missing (and why), outside the repo
+                           --   or in .git, old side), uncovered (the hunks and files no step covers) and
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
                            --   files, outline (+ entry kinds), description (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt

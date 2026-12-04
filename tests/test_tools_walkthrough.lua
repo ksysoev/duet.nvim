@@ -112,6 +112,9 @@ local function patched(patch)
   )
 end
 
+-- Why the worktree has no nope.lua, as a read of it fails ({project}: the project's path).
+local NO_FILE = "ENOENT: no such file or directory: {project}/nope.lua)"
+
 T["errors"] = MiniTest.new_set({
   parametrize = {
     { "a missing title", "{ overview = '', groups = _G.WALK.groups }", "walkthrough: missing title" },
@@ -128,7 +131,8 @@ T["errors"] = MiniTest.new_set({
     {
       "a file in neither the diff nor the reviewed version",
       patched({ file = "nope.lua" }),
-      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version",
+      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
+        .. NO_FILE,
     },
     {
       "lines past the end of a context file",
@@ -146,9 +150,11 @@ T["errors"] = MiniTest.new_set({
       "walkthrough: group 1 step 1: ../outside.lua is not in the repository",
     },
     {
-      "a directory of the repository",
-      patched({ file = ".git" }),
-      "walkthrough: group 1 step 1: .git is in neither the diff nor the reviewed version",
+      "a file of git's own, and its directory",
+      "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = '.git/config'; "
+        .. "w.groups[1].steps[2].file = '.git'; return w end)()",
+      "walkthrough: group 1 step 1: .git/config is in the repository's .git directory; "
+        .. "group 1 step 2: .git is in the repository's .git directory",
     },
     {
       "lines past the end of the new side",
@@ -159,13 +165,19 @@ T["errors"] = MiniTest.new_set({
       "two steps that do not fit",
       "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = 'nope.lua'; "
         .. "w.groups[2].steps[1].line = 5; return w end)()",
-      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version; "
+      "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
+        .. NO_FILE
+        .. "; "
         .. "group 2 step 1: alpha.lua:5 (old side) is past the end (2 lines)",
     },
   },
 })
 
 T["errors"]["%s"] = function(_, args, want)
+  local project = child.lua_get("_G.project")
+  want = want:gsub("{project}", function()
+    return project
+  end)
   local got = child.lua(([[
     local args = %s
     local first = _G.call("walkthrough", args)

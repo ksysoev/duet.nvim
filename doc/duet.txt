@@ -1820,8 +1820,9 @@ The tools ~
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`,
                `end_line` before `line`), then the steps against the diff
-               (a file in neither the diff nor the reviewed version, a
-               path outside the repository, `side` "old" on a context
+               (a file in neither the diff nor the reviewed version,
+               with why it could not be read, a path outside the
+               repository or in its .git directory, `side` "old" on a context
                step, lines past the end of their side). Each
                error names every problem it found, each with its step,
                e.g. "walkthrough: group 1 step 2: lua/x.lua:4-9 is past the

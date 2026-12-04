@@ -15,6 +15,19 @@ local eq = MiniTest.expect.equality
 local APPROVED = "No annotations. The user approved the changes."
 local CLOSED = "The user closed the review without comments."
 
+---The problem of a step on `rel`, a file the project's worktree does not have: why its read failed.
+---@param project string
+---@param rel string
+---@return string
+local function not_there(project, rel)
+  return ("%s is in neither the diff nor the reviewed version (read %s: ENOENT: no such file or directory: %s/%s)"):format(
+    rel,
+    rel,
+    vim.uv.fs_realpath(project),
+    rel
+  )
+end
+
 -- The project, on main: zeta.lua (z1 z2 z3 z4) and alpha.lua (a1 a2 a3) are committed; the
 -- worktree changes z2 z3 to Z2 Z3 and a1 to A1, and adds the untracked file mid.lua, as an
 -- agent does. The review lists alpha.lua, mid.lua, zeta.lua; the walkthrough goes zeta.lua,
@@ -448,8 +461,9 @@ main["a walkthrough that does not fit the diff fails, naming each step, and open
   bad.groups[2].steps[2].end_line = 9
   call(1, bad)
   eq(answer(1), {
-    "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version; "
-      .. "group 2 step 2: alpha.lua:1-9 (old side) is past the end (3 lines)",
+    "walkthrough: group 1 step 1: "
+      .. not_there(child.project, "nope.lua")
+      .. "; group 2 step 2: alpha.lua:1-9 (old side) is past the end (3 lines)",
     true,
   })
   local empty = vim.deepcopy(WALK)
@@ -785,9 +799,10 @@ main["a context step on a missing file, past its end or on its old side fails, n
   bad.groups[2].steps[1] = { title = "Old", body = "", file = "base.lua", side = "old", line = 1 }
   call(1, bad)
   eq(answer(1), {
-    "walkthrough: group 1 step 2: base.lua:2-9 is past the end (5 lines); "
-      .. "group 1 step 3: gone.lua is in neither the diff nor the reviewed version; "
-      .. "group 2 step 1: base.lua is not in the diff: a context step shows its new side only",
+    "walkthrough: group 1 step 2: base.lua:2-9 is past the end (5 lines); " .. "group 1 step 3: " .. not_there(
+      child.project,
+      "gone.lua"
+    ) .. "; " .. "group 2 step 1: base.lua is not in the diff: a context step shows its new side only",
     true,
   })
   eq(#child.api.nvim_list_tabpages(), 1)

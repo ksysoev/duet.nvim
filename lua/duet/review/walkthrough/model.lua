@@ -317,18 +317,21 @@ local function range_of(step)
 end
 
 ---What check() knows of a file a step names: the line count of each side read; for a context
----file (not in the diff), `context`, and `missing` when the reviewed version has no such file;
----`outside` for a path outside the repository.
+---file (not in the diff), `context`, and `missing` when the reviewed version has no such file
+---(`error`: why it could not be read); `outside` for a path outside the repository, `git` for one
+---in its .git directory.
 ---@class duet.walkthrough.FileCounts
 ---@field old? integer
 ---@field new? integer
 ---@field context? true
 ---@field missing? true
+---@field error? string
 ---@field outside? true
+---@field git? true
 
 ---The problems of the steps of `walk` against the diff: a file in neither the diff nor the
----reviewed version (a context file), outside the repository, the old side of a context file, a
----range past the end of its side. `files` has the line counts of each side of the files the
+---reviewed version (a context file; with why it could not be read), outside the repository or in
+---its .git directory, the old side of a context file, a range past the end of its side. `files` has the line counts of each side of the files the
 ---steps name (a path it lacks is not in the diff); a side not read counts as long enough.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param files table<string, duet.walkthrough.FileCounts>
@@ -342,10 +345,13 @@ function M.check(walk, files)
         problems[#problems + 1] = ("%s: %s is not in the diff"):format(where_of(step), step.file)
       elseif counts.outside then
         problems[#problems + 1] = ("%s: %s is not in the repository"):format(where_of(step), step.file)
+      elseif counts.git then
+        problems[#problems + 1] = ("%s: %s is in the repository's .git directory"):format(where_of(step), step.file)
       elseif counts.context and counts.missing then
-        problems[#problems + 1] = ("%s: %s is in neither the diff nor the reviewed version"):format(
+        problems[#problems + 1] = ("%s: %s is in neither the diff nor the reviewed version%s"):format(
           where_of(step),
-          step.file
+          step.file,
+          counts.error and (" (%s)"):format(counts.error) or ""
         )
       elseif counts.context and step.side == "-" then
         problems[#problems + 1] = ("%s: %s is not in the diff: a context step shows its new side only"):format(

@@ -438,6 +438,18 @@ T["context"]["check"] = MiniTest.new_set({
       { "group 1 step 1: zeta.lua is not in the diff: a context step shows its new side only" },
     },
     {
+      "a context file that could not be read: with why",
+      {},
+      { context = true, missing = true, error = "read zeta.lua: ENOENT" },
+      { "group 1 step 1: zeta.lua is in neither the diff nor the reviewed version (read zeta.lua: ENOENT)" },
+    },
+    {
+      "a path in the repository's .git directory",
+      {},
+      { git = true },
+      { "group 1 step 1: zeta.lua is in the repository's .git directory" },
+    },
+    {
       "a path outside the repository",
       {},
       { outside = true },
