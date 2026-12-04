@@ -516,6 +516,13 @@ main["each step on the file shown has its marker on its side; the current one mo
   -- The review shows alpha.lua first: the marker of the step on its old a1.
   wait_markers("old", { { 1, "▶", "▶ step 2.2: The old a1", STEP } })
   eq(markers("new"), {})
+  -- Its line is above the first one: the window is scrolled up to it, current or not.
+  eq(
+    child.lua_get([[vim.api.nvim_win_call(require("duet.review.ui").current():windows().old, function()
+      return vim.fn.winsaveview().topfill >= 1
+    end)]]),
+    true
+  )
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })

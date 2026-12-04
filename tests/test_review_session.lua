@@ -235,6 +235,33 @@ T["exclusive"]["views that are not exclusive share the store"] = function()
   eq(child.lua(TRY_SECOND, { false }), { opened = true, new_tabs = 1 })
 end
 
+T["shown"] = MiniTest.new_set()
+
+T["shown"]["each file the view shows is an event, after its annotations are drawn"] = function()
+  child.lua([[
+    _G.open()
+    _G.events = {}
+    _G.s:on("shown", function(event)
+      local wins = _G.s.view:windows()
+      local buf = vim.api.nvim_win_get_buf(wins.new)
+      local drawn = 0
+      for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+        if vim.startswith(name, "duet.review.annotate.") then
+          drawn = drawn + #vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, {})
+        end
+      end
+      table.insert(_G.events, { event.path, drawn > 0 })
+    end)
+  ]])
+  -- The review shows add.txt first; the annotation is on mod.lua.
+  eq(child.lua_get("_G.s.view.shown"), "add.txt")
+  child.lua('_G.s.view:show("mod.lua")')
+  eq(child.lua_get("_G.wait(function() return #_G.events == 1 end)"), true)
+  child.lua('_G.s.view:show("add.txt")')
+  eq(child.lua_get("_G.wait(function() return #_G.events == 2 end)"), true)
+  eq(child.lua_get("_G.events"), { { "mod.lua", true }, { "add.txt", false } })
+end
+
 T["guard_ms"] = MiniTest.new_set()
 
 local GUARD_NOTE = "[duet] review: keys ignored for a moment: the review opened while you were typing"

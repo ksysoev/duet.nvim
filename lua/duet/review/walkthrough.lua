@@ -70,45 +70,6 @@ function M.open(walk, opts)
     marked = {}
   end
 
-  ---Draw the markers of the steps on the file shown, each in the diff window of its side, the
-  ---current step's with its own highlight.
-  local function draw_markers()
-    clear_markers()
-    if not (session and not session.closed and shown_path) then
-      return
-    end
-    define_highlights()
-    local sign = require("duet.config").get().review.walkthrough.sign
-    local wins = session.view:windows()
-    local drawn_in = {} ---@type table<integer, true>
-    for k, step in ipairs(steps) do
-      local line = step.file == shown_path and step.line or nil
-      local win = line and wins[step.side == "-" and "old" or "new"]
-      if line and win and vim.api.nvim_win_is_valid(win) then
-        local buf = vim.api.nvim_win_get_buf(win)
-        local row = math.min(line, vim.api.nvim_buf_line_count(buf)) - 1
-        local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
-        vim.api.nvim_buf_set_extmark(buf, markers_ns, row, 0, {
-          sign_text = sign,
-          sign_hl_group = hl,
-          virt_lines = { { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } } },
-          virt_lines_above = true,
-          priority = MARKER_PRIORITY,
-        })
-        marked[buf] = true
-        drawn_in[win] = true
-      end
-    end
-    -- In the review's windows only, not in other windows of the file's own buffer (as the
-    -- annotations; nvim__ns_set is experimental: without it, in every window).
-    if vim.api.nvim__ns_set then
-      local ok, err = pcall(vim.api.nvim__ns_set, markers_ns, { wins = vim.tbl_keys(drawn_in) })
-      if not ok then
-        require("duet.log").debug("walkthrough: markers in every window: %s", err)
-      end
-    end
-  end
-
   ---Scroll `win` up to the lines above its first one (the markers there), when it shows the
   ---first line at its top: Neovim shows them only scrolled up to.
   ---@param win integer
@@ -128,6 +89,55 @@ function M.open(walk, opts)
         vim.fn.winrestview(view)
       end
     end)
+  end
+
+  ---Draw the markers of the steps on the file shown, each in the diff window of its side, the
+  ---current step's with its own highlight.
+  local function draw_markers()
+    clear_markers()
+    if not (session and not session.closed and shown_path) then
+      return
+    end
+    define_highlights()
+    local sign = require("duet.config").get().review.walkthrough.sign
+    local wins = session.view:windows()
+    local drawn_in = {} ---@type table<integer, true>
+    -- The windows with a marker above their first line.
+    local at_top = {} ---@type table<integer, true>
+    for k, step in ipairs(steps) do
+      local line = step.file == shown_path and step.line or nil
+      local win = line and wins[step.side == "-" and "old" or "new"]
+      if line and win and vim.api.nvim_win_is_valid(win) then
+        local buf = vim.api.nvim_win_get_buf(win)
+        local row = math.min(line, vim.api.nvim_buf_line_count(buf)) - 1
+        local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
+        vim.api.nvim_buf_set_extmark(buf, markers_ns, row, 0, {
+          sign_text = sign,
+          sign_hl_group = hl,
+          virt_lines = { { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } } },
+          virt_lines_above = true,
+          priority = MARKER_PRIORITY,
+        })
+        marked[buf] = true
+        drawn_in[win] = true
+        if row == 0 then
+          at_top[win] = true
+        end
+      end
+    end
+    -- In the review's windows only, not in other windows of the file's own buffer (as the
+    -- annotations; nvim__ns_set is experimental: without it, in every window).
+    if vim.api.nvim__ns_set then
+      local ok, err = pcall(vim.api.nvim__ns_set, markers_ns, { wins = vim.tbl_keys(drawn_in) })
+      if not ok then
+        require("duet.log").debug("walkthrough: markers in every window: %s", err)
+      end
+    end
+    -- A marker above the first line shows only scrolled up to: so it is, in a window at its top
+    -- (after the annotations of the file shown are drawn, whose lines there count too).
+    for win in pairs(at_top) do
+      show_above_first(win)
+    end
   end
 
   local function clear()
