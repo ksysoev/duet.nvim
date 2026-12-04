@@ -149,6 +149,13 @@ return {
     ["review.questions.instructions"] = {
       case = "tests/e2e/test_review_session.lua: '' sends questions as the other annotations",
     },
+    ["review.walkthrough"] = { reason = "a table of the review.walkthrough.* options, each listed here" },
+    ["review.walkthrough.next_step"] = {
+      case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
+    },
+    ["review.walkthrough.prev_step"] = {
+      case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
+    },
     plan = { reason = "a table of the plan.* options, each listed here" },
     ["plan.enabled"] = {
       case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",

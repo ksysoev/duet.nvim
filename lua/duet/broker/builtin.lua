@@ -1,7 +1,7 @@
 ---@brief The built-in MCP tools, prompts and agent hooks, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
 --- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, the hook
---- plan_review #24, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
+--- plan_review #24, walkthrough #339, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
 
 local M = {}
 
@@ -210,6 +210,114 @@ M.tools = {
     on_timeout = "cancel",
     handler = function(args, req)
       return require("duet.tools.review_document").call(args, req)
+    end,
+  },
+
+  {
+    name = "walkthrough",
+    title = "Walk the user through your changes",
+    description = "Walk the user through your changes in their Neovim editor, as an ordered tour, and wait "
+      .. "for their review. Call it when the user asks you to explain, present or walk them through "
+      .. "your changes. Give a `title`, an `overview` (the big picture: what changed and why) and "
+      .. "`groups` of `steps`, in the order to read them: the broad picture first, then the details. "
+      .. "A step points at a range of a file of the diff (`file`, `line`, `end_line`; `side` "
+      .. '"old" for removed lines, old-file numbering) and explains it in `body`, or is text only '
+      .. '(no `file`). Mark what deserves care with `attention` "focus", and what is routine with '
+      .. '"skim". The changes are the uncommitted ones by default, untracked files included; '
+      .. "`base` (and `against`) or `staged` choose others, as git diff does. Every step must fit "
+      .. "the diff (its file in it, its lines in range on its side): otherwise the call fails with "
+      .. "every problem, each naming its step, and nothing opens. The walkthrough opens in a new tab "
+      .. "on a review of the changes and the call blocks until the user ends it, which may take many "
+      .. "minutes. Returns as request_review does: the user's annotations in the revdiff format "
+      .. '(apply them), "No annotations. The user approved the changes." or "The user closed the '
+      .. 'review without comments." (stop and ask them how to go on). Only one review per session '
+      .. "at a time, with request_review and review_document: a second call while you still wait "
+      .. "for one is an error.",
+    input_schema = {
+      type = "object",
+      properties = {
+        title = { type = "string", description = "The walkthrough's title, one line." },
+        overview = {
+          type = "string",
+          description = "The big picture, shown first: what changed and why, in a few lines (may be empty).",
+        },
+        groups = {
+          type = "array",
+          minItems = 1,
+          description = "The groups of steps, in reading order.",
+          items = {
+            type = "object",
+            properties = {
+              title = { type = "string", description = "The group's title, one line." },
+              summary = { type = "string", description = "What the group's steps do, in a line or two." },
+              attention = {
+                type = "string",
+                enum = { "focus", "skim" },
+                description = '"focus": read it with care; "skim": routine.',
+              },
+              steps = {
+                type = "array",
+                minItems = 1,
+                description = "The group's steps, in reading order.",
+                items = {
+                  type = "object",
+                  properties = {
+                    title = { type = "string", description = "The step's title, one line." },
+                    body = { type = "string", description = "The explanation, markdown (may be empty)." },
+                    attention = {
+                      type = "string",
+                      enum = { "focus", "skim" },
+                      description = "As the group's, for this step.",
+                    },
+                    file = {
+                      type = "string",
+                      description = "A file of the diff, relative to the project root; none: a text step.",
+                    },
+                    side = {
+                      type = "string",
+                      enum = { "new", "old" },
+                      description = 'The side `line` is on: "new" (default) or "old" (removed lines).',
+                    },
+                    line = {
+                      type = "integer",
+                      minimum = 1,
+                      description = "The first line of the range (needs `file`).",
+                    },
+                    end_line = {
+                      type = "integer",
+                      minimum = 1,
+                      description = "The last line of the range (at least `line`; needs `line`).",
+                    },
+                  },
+                  required = { "title", "body" },
+                },
+              },
+            },
+            required = { "title", "steps" },
+          },
+        },
+        base = {
+          type = "string",
+          description = 'Walk through the changes against this ref instead of the uncommitted ones: a ref, "A..B" '
+            .. 'or "A...B"; "default" is the default branch.',
+        },
+        against = { type = "string", description = "The second ref, with `base` (default: the worktree)." },
+        staged = { type = "boolean", description = "The staged changes (the index) instead." },
+        untracked = {
+          type = "boolean",
+          description = "Include untracked files when the worktree is walked through (default true).",
+        },
+      },
+      required = { "title", "overview", "groups" },
+    },
+    -- As request_review: past the agent's own timeout, the review stops waiting as after a
+    -- cancel (the review stays open and `q` sends a prompt).
+    timeout_ms = function()
+      return require("duet.config").get().tool_timeout_ms
+    end,
+    on_timeout = "cancel",
+    handler = function(args, req)
+      return require("duet.tools.walkthrough").call(args, req)
     end,
   },
 }

@@ -225,6 +225,7 @@ Defaults: >lua
           sign = "?",
           instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by the place it refers to (file:line, or the file). Then apply the change requests.",
         },
+        walkthrough = { next_step = "]s", prev_step = "[s" },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
@@ -679,6 +680,24 @@ review ~
             each followed by a blank line. A prompt to an agent without MCP
             (no `show` tool) has none. The annotations' text is unchanged.
             `""`: none.
+                                              *duet-config-review-walkthrough*
+    walkthrough ~
+        `table`
+        The keys of a walkthrough (|duet-tools-walkthrough|), in Normal
+        mode on its panel and diff buffers, and as typed (no
+        <LocalLeader>) on the file's own buffer it shows; there, outside a
+        walkthrough, they are what they were (e.g. `]s`, the next misspelled
+        word). Read when a walkthrough opens: a later |duet.setup()| does
+        not reach an open one's keys, and the file's own buffer gets the
+        keys read when a review first shows it.
+                                    *duet-config-review-walkthrough-next_step*
+        next_step ~
+            `string` (default: `"]s"`)
+            Go to the next step. At the last step, a message says so.
+                                    *duet-config-review-walkthrough-prev_step*
+        prev_step ~
+            `string` (default: `"[s"`)
+            Go to the previous step; from the first step, to the overview.
 
                                                             *duet-config-plan*
 plan ~
@@ -1739,6 +1758,61 @@ The tools ~
                comments." Errors: bad arguments, a missing file, a
                directory, a session duet does not know.
 
+                                                   *duet-tools-walkthrough*
+  `walkthrough` Walk you through the agent's changes as an ordered tour,
+               and wait for your review: a review of the changes opens in a
+               new tab, as for `request_review`, with the tour in it.
+               Arguments:
+               - `title`: the walkthrough's title, one line (required).
+               - `overview`: the big picture (required, may be empty).
+               - `groups`: the groups, in reading order (at least one),
+                 each with a `title`, an optional `summary` and
+                 `attention` (`"focus"`: read with care; `"skim"`:
+                 routine), and `steps` (at least one), each with a
+                 `title`, a `body` (may be empty) and optional `attention`,
+                 and on a range of a file of the diff: `file` (relative to
+                 the project root, or absolute), `side` (`"new"`, the
+                 default, or `"old"` for removed lines, old-file
+                 numbering), `line` and `end_line` (at least `line`). A
+                 step without `file` is text only.
+               - `base`, `against`, `staged`, `untracked`: the changes, as
+                 for `request_review` (default: the uncommitted changes,
+                 untracked files included).
+               duet checks the tour before anything opens: every problem
+               (a missing title, an empty group, a bad `attention`,
+               `end_line` before `line`, a file not in the diff, lines past
+               the end of their side) fails the call with one error that
+               names each step, e.g. "walkthrough: group 1 step 2:
+               lua/x.lua is not in the diff". The panel lists the
+               overview, then each group (`1. <title>`) and its steps
+               (`1.1 <title>`) in the order given, with `[focus]` or
+               `[skim]`; the description under the label shows the
+               title and the overview, or the current step: "Group i/n ·
+               Step j/m", its group's and its own title, the group's
+               summary and the step's body. Keys, besides the review's
+               (|duet-review-session|):
+               - `]s` / `[s` (|duet-config-review-walkthrough|): the next
+                 and the previous step, across the groups; `[s` from the
+                 first step goes to the overview. A step on a file shows
+                 it with the cursor on `line` of its side, the range
+                 highlighted (|hl-DuetWalkthroughRange|); a text step
+                 leaves the diff as it is. On the file's own buffer they
+                 work as typed.
+               - `<CR>` on a panel row goes to that step (a group: its
+                 first step; the overview: the overview).
+               - `r`: mark the step under the panel's cursor, else the
+                 current one, reviewed (a ✓ in the panel), or not; once
+                 the current step is reviewed, go to the next one.
+               The call waits and answers as `request_review`'s does
+               (one review per agent session across `request_review`,
+               `review_document` and `walkthrough`; a cancel or
+               |duet-config-tool_timeout_ms| leaves the review open, and
+               `q` then sends a prompt): `q` returns the annotations
+               (with |duet-config-review-questions-instructions| first
+               when one is a question), or "No annotations. The user
+               approved the changes."; `Q`, or closing the tab, "The user
+               closed the review without comments."
+
 The prompt ~
                                                         *duet-prompts-review*
   `review`     "Call request_review for the current changes, apply every
@@ -1749,9 +1823,10 @@ The prompt ~
 
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
-selection", for longer content to read, or when you ask it to request your
-review or to have a document reviewed. More tools come with upcoming
-features. Add your own with |duet.broker.register_tool()|.
+selection", for longer content to read, when you ask it to request your
+review or to have a document reviewed, or to walk you through its changes.
+More tools come with upcoming features. Add your own with
+|duet.broker.register_tool()|.
 
 Every message the bridge sends is valid UTF-8: invalid bytes in a result,
 such as those of a binary or `++bin` buffer that `get_context` reads,
@@ -2866,6 +2941,19 @@ DuetAnnotation      The sign and the text of an annotation. Linked to
 DuetAnnotationQuestion  The sign and the text of an annotation that asks a
                     question (|duet-review-questions|). Linked to
                     |hl-DiagnosticHint|.
+                                                      *hl-DuetWalkthroughRange*
+DuetWalkthroughRange  The range of the current step of a walkthrough
+                    (|duet-tools-walkthrough|) in the diff. Linked to
+                    |hl-Visual|.
+                                                      *hl-DuetWalkthroughGroup*
+DuetWalkthroughGroup  A walkthrough's overview and group rows in the panel.
+                    Linked to |hl-Title|.
+                                                      *hl-DuetWalkthroughFocus*
+DuetWalkthroughFocus  `[focus]` after a group or step to read with care.
+                    Linked to |hl-WarningMsg|.
+                                                       *hl-DuetWalkthroughSkim*
+DuetWalkthroughSkim   `[skim]` after a routine group or step. Linked to
+                    |hl-Comment|.
 
 Annotations ~
                                                       *duet-annotation-format*

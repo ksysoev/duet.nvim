@@ -76,6 +76,11 @@ M.defaults = {
         .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
         .. "(file:line, or the file). Then apply the change requests.",
     },
+    -- The keys of a walkthrough (the walkthrough tool): the next and the previous step.
+    walkthrough = {
+      next_step = "]s",
+      prev_step = "[s",
+    },
   },
   plan = {
     enabled = true,
@@ -147,6 +152,11 @@ end
 
 local function validate_size(v)
   return type(v) == "number" and v > 0
+end
+
+-- A key to map: a non-empty string without blanks.
+local function validate_key(v)
+  return type(v) == "string" and v ~= "" and not v:find("%s")
 end
 
 local function validate_count(v)
@@ -275,6 +285,9 @@ M.schema = {
   ["review.questions.starts_with"] = { type = is_string_list, desc = "list of strings" },
   ["review.questions.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.questions.instructions"] = { type = "string" },
+  ["review.walkthrough"] = { type = "table" },
+  ["review.walkthrough.next_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.walkthrough.prev_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   plan = { type = "table" },
   ["plan.enabled"] = { type = "boolean" },
   ["plan.approve"] = { type = one_of({ "prompt", "allow" }), desc = '"prompt" or "allow"' },

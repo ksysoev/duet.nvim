@@ -16,7 +16,8 @@ local M = {}
 ---@field [any] any
 
 ---@class duet.review.OverlayOpts
----@field keys duet.review.OverlayKey[]
+---@field keys duet.review.OverlayKey[]|fun(): duet.review.OverlayKey[] the keys, or a function that gives
+---them, called each time a buffer is first held (e.g. keys read from the config)
 ---@field pick fun(holders: table<any, true>, key: duet.review.OverlayKey): any|nil the holder whose
 ---key it is now, nil: the key is what it was
 ---@field run fun(holder: any, key: duet.review.OverlayKey)
@@ -124,7 +125,11 @@ function Overlay:map(buf, holders)
   -- 'maplocalleader' changes meanwhile.
   local leader = vim.fn.keytrans(vim.keycode("<LocalLeader>"))
   local keys = {}
-  for _, key in ipairs(opts.keys) do
+  local list = opts.keys
+  if type(list) == "function" then
+    list = list()
+  end
+  for _, key in ipairs(list) do
     keys[#keys + 1] =
       { mode = key.mode, lhs = (key.lhs:gsub("^<LocalLeader>", function()
         return leader

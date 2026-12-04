@@ -71,6 +71,7 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
+        walkthrough = { next_step = "]s", prev_step = "[s" },
       })
       eq(c.agent, "claude")
     end,
@@ -149,6 +150,7 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
+        walkthrough = { next_step = "]s", prev_step = "[s" },
       })
     end,
   },

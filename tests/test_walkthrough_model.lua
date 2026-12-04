@@ -1,0 +1,277 @@
+-- Unit tests of duet.review.walkthrough.model (issue #339): the walkthrough tool's arguments
+-- parsed and checked against the diff, and the panel's outline and the description of each
+-- position. The tool and its view are in tests/test_tools_walkthrough.lua and
+-- tests/e2e/test_walkthrough.lua.
+
+local MiniTest = require("mini.test")
+local eq = MiniTest.expect.equality
+
+local model = require("duet.review.walkthrough.model")
+
+local T = MiniTest.new_set()
+
+---A valid walkthrough's arguments: two groups (the second on zeta.lua before alpha.lua, not in
+---alphabetical order) and a text step, with `patch` merged over the first step.
+---@param patch? table
+---@return table
+local function args(patch)
+  return {
+    title = "Rename b",
+    overview = "Renamed b to B.",
+    groups = {
+      {
+        title = "Core",
+        attention = "focus",
+        summary = "The rename itself.",
+        steps = {
+          vim.tbl_extend(
+            "force",
+            { title = "The new name", body = "B now.", file = "zeta.lua", line = 2 },
+            patch or {}
+          ),
+          { title = "Why", body = "" },
+        },
+      },
+      {
+        title = "Callers",
+        steps = {
+          { title = "A caller", body = "Uses B.", file = "./alpha.lua", line = 1, end_line = 3, attention = "skim" },
+        },
+      },
+    },
+  }
+end
+
+T["parse"] = MiniTest.new_set()
+
+T["parse"]["a valid walkthrough: its steps in order, ./ dropped, sides and positions"] = function()
+  local walk = assert(model.parse(args()))
+  eq(walk.title, "Rename b")
+  eq(#walk.groups, 2)
+  eq(walk.groups[1].summary, "The rename itself.")
+  local steps = model.steps(walk)
+  eq(
+    vim.tbl_map(function(s)
+      return { s.title, s.file or "", s.side, s.line or 0, s.end_line or 0, s.group, s.index }
+    end, steps),
+    {
+      { "The new name", "zeta.lua", "+", 2, 0, 1, 1 },
+      { "Why", "", "+", 0, 0, 1, 2 },
+      { "A caller", "alpha.lua", "+", 1, 3, 2, 1 },
+    }
+  )
+  eq(model.files(walk), { "zeta.lua", "alpha.lua" })
+end
+
+T["parse"]["side old is the old side; JSON null is as missing"] = function()
+  local walk = assert(model.parse(args({ side = "old", end_line = vim.NIL })))
+  local step = model.steps(walk)[1]
+  eq({ step.side, step.end_line }, { "-", nil })
+end
+
+T["parse"]["errors"] = MiniTest.new_set({
+  parametrize = {
+    { "no arguments", vim.NIL, "walkthrough: missing title; missing overview; no groups" },
+    {
+      "a missing title",
+      { overview = "", groups = args().groups },
+      "walkthrough: missing title",
+    },
+    {
+      "a step without a title",
+      args({ title = vim.NIL }),
+      "walkthrough: group 1 step 1: missing title",
+    },
+    { "a blank step title", args({ title = "  " }), "walkthrough: group 1 step 1: missing title" },
+    { "a step without a body", args({ body = vim.NIL }), "walkthrough: group 1 step 1: missing body" },
+    {
+      "a bad attention",
+      args({ attention = "skip" }),
+      'walkthrough: group 1 step 1: attention must be "focus" or "skim"',
+    },
+    {
+      "end_line before line",
+      args({ line = 9, end_line = 5 }),
+      "walkthrough: group 1 step 1: end_line 5 is before line 9",
+    },
+    { "line zero", args({ line = 0 }), "walkthrough: group 1 step 1: line must be an integer of at least 1" },
+    {
+      "a fractional line",
+      args({ line = 1.5 }),
+      "walkthrough: group 1 step 1: line must be an integer of at least 1",
+    },
+    { "a number file", args({ file = 3 }), "walkthrough: group 1 step 1: file must be a non-empty string" },
+    { "a bad side", args({ side = "left" }), 'walkthrough: group 1 step 1: side must be "new" or "old"' },
+    {
+      "line without file",
+      args({ file = vim.NIL, line = 2 }),
+      "walkthrough: group 1 step 1: line needs file",
+    },
+    {
+      "end_line without line",
+      args({ line = vim.NIL, end_line = 2 }),
+      "walkthrough: group 1 step 1: end_line needs line",
+    },
+    { "a table body", args({ body = { "x" } }), "walkthrough: group 1 step 1: body must be a string" },
+    {
+      "an empty group",
+      { title = "t", overview = "", groups = { { title = "Empty", steps = {} } } },
+      "walkthrough: group 1: no steps",
+    },
+    {
+      "a group without a title",
+      { title = "t", overview = "", groups = { { steps = { { title = "s", body = "" } } } } },
+      "walkthrough: group 1: missing title",
+    },
+    {
+      "a bad group attention",
+      {
+        title = "t",
+        overview = "",
+        groups = { { title = "g", attention = 1, steps = { { title = "s", body = "" } } } },
+      },
+      'walkthrough: group 1: attention must be "focus" or "skim"',
+    },
+    {
+      "groups not an array",
+      { title = "t", overview = "", groups = { a = 1 } },
+      "walkthrough: groups must be an array",
+    },
+    {
+      "a step that is not an object",
+      { title = "t", overview = "", groups = { { title = "g", steps = { "s" } } } },
+      "walkthrough: group 1 step 1: must be an object",
+    },
+    {
+      "several problems, each named",
+      {
+        title = "t",
+        overview = "",
+        groups = {
+          { title = "g", steps = { { body = "" }, { title = "s", body = "", attention = "x" } } },
+          { title = "h", steps = {} },
+        },
+      },
+      'walkthrough: group 1 step 1: missing title; group 1 step 2: attention must be "focus" or "skim"; '
+        .. "group 2: no steps",
+    },
+  },
+})
+
+T["parse"]["errors"]["%s"] = function(_, input, want)
+  local walk, err = model.parse(input)
+  eq({ walk, err }, { nil, want })
+end
+
+T["check"] = MiniTest.new_set({
+  parametrize = {
+    { "every step fits", {}, { ["zeta.lua"] = { new = 3 }, ["alpha.lua"] = { new = 3 } }, {} },
+    {
+      "a file not in the diff",
+      {},
+      { ["zeta.lua"] = { new = 3 } },
+      { "group 2 step 1: alpha.lua is not in the diff" },
+    },
+    {
+      "a range past the end of the new side",
+      {},
+      { ["zeta.lua"] = { new = 3 }, ["alpha.lua"] = { new = 2 } },
+      { "group 2 step 1: alpha.lua:1-3 is past the end (2 lines)" },
+    },
+    {
+      "a line past the end of the old side",
+      { side = "old", line = 4 },
+      { ["zeta.lua"] = { old = 1, new = 9 }, ["alpha.lua"] = { new = 3 } },
+      { "group 1 step 1: zeta.lua:4 (old side) is past the end (1 line)" },
+    },
+    {
+      "the old side of an added file has no lines",
+      { side = "old", line = 1 },
+      { ["zeta.lua"] = { old = 0, new = 9 }, ["alpha.lua"] = { new = 3 } },
+      { "group 1 step 1: zeta.lua:1 (old side) is past the end (0 lines)" },
+    },
+    {
+      "a step on a file without a line needs the file only",
+      { line = vim.NIL },
+      { ["zeta.lua"] = {}, ["alpha.lua"] = { new = 3 } },
+      {},
+    },
+  },
+})
+
+T["check"]["%s"] = function(_, patch, files, want)
+  eq(model.check(assert(model.parse(args(patch))), files), want)
+end
+
+T["outline"] = MiniTest.new_set()
+
+T["outline"]["the overview, the groups and the steps in the order given, with reviewed marks"] = function()
+  local walk = assert(model.parse(args()))
+  local entries, kinds = model.outline(walk, { [3] = true })
+  eq(
+    vim.tbl_map(function(entry)
+      return { entry.label, entry.indent or 0, entry.marks or "", entry.file or "", entry.line or 0 }
+    end, entries),
+    {
+      { "Overview", 0, "", "", 0 },
+      { "1. Core [focus]", 0, "", "", 0 },
+      { "1.1 The new name", 1, "", "zeta.lua", 2 },
+      { "1.2 Why", 1, "", "", 0 },
+      { "2. Callers", 0, "", "", 0 },
+      { "2.1 A caller [skim]", 1, "✓", "alpha.lua", 1 },
+    }
+  )
+  eq(kinds, {
+    { kind = "overview" },
+    { kind = "group", group = 1 },
+    { kind = "step", step = 1, group = 1 },
+    { kind = "step", step = 2, group = 1 },
+    { kind = "group", group = 2 },
+    { kind = "step", step = 3, group = 2 },
+  })
+  -- The attention's highlight is on its suffix.
+  eq(entries[2].highlights, { { 0, 7, "DuetWalkthroughGroup" }, { 8, 15, "DuetWalkthroughFocus" } })
+  eq(entries[6].line_hl, "DuetReviewReviewed")
+end
+
+T["outline"]["positions and entries"] = MiniTest.new_set({
+  parametrize = {
+    { "the overview", 1, 0 },
+    { "a group: its first step", 2, 1 },
+    { "a step", 4, 2 },
+    { "the second group: its first step", 5, 3 },
+  },
+})
+
+T["outline"]["positions and entries"]["%s"] = function(_, index, pos)
+  local walk = assert(model.parse(args()))
+  local _, kinds = model.outline(walk, {})
+  eq(model.position_of(walk, kinds[index]), pos)
+  eq(model.entry_of(kinds, 0), 1)
+  eq(model.entry_of(kinds, 3), 6)
+end
+
+T["description"] = MiniTest.new_set({
+  parametrize = {
+    { "the overview", 0, "Rename b\n\nRenamed b to B." },
+    {
+      "a step: where it is, its group's attention and summary, its body",
+      1,
+      "Group 1/2 · Step 1/2\nCore › The new name [focus]\nThe rename itself.\n\nB now.",
+    },
+    { "a step without a body", 2, "Group 1/2 · Step 2/2\nCore › Why [focus]\nThe rename itself." },
+    { "a step's own attention", 3, "Group 2/2 · Step 1/1\nCallers › A caller [skim]\n\nUses B." },
+  },
+})
+
+T["description"]["%s"] = function(_, pos, want)
+  eq(model.description(assert(model.parse(args())), pos), want)
+end
+
+T["description"]["an empty overview: the title only"] = function()
+  local input = args()
+  input.overview = ""
+  eq(model.description(assert(model.parse(input)), 0), "Rename b")
+end
+
+return T

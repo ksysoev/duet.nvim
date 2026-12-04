@@ -117,4 +117,26 @@ T["session()"] = function()
   assert(ok, err)
 end
 
+T["review_spec()"] = MiniTest.new_set({
+  parametrize = {
+    { "none: the uncommitted changes with untracked files", vim.NIL, { cwd = "/r", untracked = true } },
+    {
+      "refs, staged and no untracked files",
+      { base = "main", against = "HEAD", staged = true, untracked = false },
+      { cwd = "/r", base = "main", against = "HEAD", staged = true, untracked = false },
+    },
+    { "empty refs are missing", { base = "", against = "" }, { cwd = "/r", untracked = true } },
+    { "staged false is missing", { staged = false }, { cwd = "/r", untracked = true } },
+    { "a number base", { base = 1 }, false, "t: base must be a string" },
+    { "against without base", { against = "HEAD" }, false, "t: against needs base" },
+    { "a string untracked", { untracked = "no" }, false, "t: untracked must be a boolean" },
+  },
+})
+
+T["review_spec()"]["%s"] = function(_, args, want, want_err)
+  local spec, err = require("duet.tools.common").review_spec("t", args, "/r")
+  -- false: none (a nil would end the parameters).
+  eq({ spec or false, err or false }, { want, want_err or false })
+end
+
 return T

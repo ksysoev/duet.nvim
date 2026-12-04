@@ -170,6 +170,41 @@ T["overlay"]["<LocalLeader> is resolved when the buffer is first held and delete
   eq(child.lua("return { _G.map(',a') == nil, _G.map(';a') == nil, _G.map('<Tab>') == nil }"), { true, true, true })
 end
 
+T["overlay"]["keys given by a function are read each time a buffer is first held"] = function()
+  child.lua([[
+    _G.keys = { { mode = "n", lhs = "<Tab>", desc = "tab" } }
+    _G.o = require("duet.review.overlay").Overlay.new({
+      keys = function()
+        return _G.keys
+      end,
+      pick = function()
+        return nil
+      end,
+      run = function() end,
+    })
+    _G.first = vim.api.nvim_get_current_buf()
+    _G.second = vim.api.nvim_create_buf(true, false)
+    _G.o:hold(_G.first, "a")
+    _G.keys = { { mode = "n", lhs = "gX", desc = "gx" } }
+    _G.o:hold(_G.second, "a")
+    -- Held again: the first buffer keeps the keys it was mapped with.
+    _G.o:hold(_G.first, "b")
+  ]])
+  local function maps(buf)
+    return child.lua(
+      [[return vim.api.nvim_buf_call(_G[...], function()
+        return { _G.map("<Tab>") ~= nil, _G.map("gX") ~= nil }
+      end)]],
+      { buf }
+    )
+  end
+  eq(maps("first"), { true, false })
+  eq(maps("second"), { false, true })
+  child.lua("_G.o:release_all('a'); _G.o:release_all('b')")
+  eq(maps("first"), { false, false })
+  eq(maps("second"), { false, false })
+end
+
 T["overlay"]["a key that cannot be mapped leaves the buffer as it was"] = function()
   -- The third key's empty lhs makes vim.keymap.set throw after <Tab> and ,a are set.
   child.lua([[
@@ -248,6 +283,23 @@ T["review"]["the user's mappings on the file's buffer come back after q"] = func
   -- The focus is on the panel, where q closes the review.
   child.type_keys("q")
   expect_restored()
+end
+
+T["review"]["a walkthrough's step key on the file's buffer is what it was in a review without one"] = function()
+  child.lua([[
+    vim.keymap.set("n", "]s", function()
+      vim.g.next_spell = (vim.g.next_spell or 0) + 1
+    end)
+    _G.open()
+    vim.api.nvim_set_current_win(_G.v:windows().new)
+    _G.held = _G.map("]s").desc
+  ]])
+  eq(
+    child.lua("return { vim.fs.basename(vim.fn.bufname()), _G.held }"),
+    { "work.lua", "duet: the review's ]s, in the review's tab" }
+  )
+  child.type_keys("]s")
+  eq(child.lua("return vim.g.next_spell"), 1)
 end
 
 T["review"]["the user's mappings on the file's buffer come back after :tabclose"] = function()
