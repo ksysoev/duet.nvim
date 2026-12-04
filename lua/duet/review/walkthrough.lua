@@ -60,6 +60,8 @@ function M.open(walk, opts)
   -- The buffers the markers are drawn in, and the file the view shows (nil before the first).
   local marked = {} ---@type table<integer, true>
   local shown_path ---@type string|nil
+  -- What show_above_first() last scrolled each window up to, by window.
+  local scrolled = {} ---@type table<integer, string>
 
   local function clear_markers()
     for buf in pairs(marked) do
@@ -71,9 +73,12 @@ function M.open(walk, opts)
   end
 
   ---Scroll `win` up to the lines above its first one (the markers there), when it shows the
-  ---first line at its top: Neovim shows them only scrolled up to.
+  ---first line at its top: Neovim shows them only scrolled up to. Once per window, file and count
+  ---of those lines, so a scroll of the user's stays on the next step's draw; with `force` (a move
+  ---to a step there), again.
   ---@param win integer
-  local function show_above_first(win)
+  ---@param force? boolean
+  local function show_above_first(win, force)
     local buf = vim.api.nvim_win_get_buf(win)
     local above = 0
     for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, { 0, 0 }, { 0, -1 }, { details = true })) do
@@ -82,9 +87,14 @@ function M.open(walk, opts)
         above = above + #details.virt_lines
       end
     end
+    local key = ("%s\n%d\n%d"):format(shown_path or "", buf, above)
+    if not force and scrolled[win] == key then
+      return
+    end
     vim.api.nvim_win_call(win, function()
       local view = vim.fn.winsaveview()
       if view.topline == 1 and above > 0 then
+        scrolled[win] = key
         view.topfill = above + vim.fn.diff_filler(1)
         vim.fn.winrestview(view)
       end
@@ -178,7 +188,7 @@ function M.open(walk, opts)
     })
     shown = { buf = buf, id = id }
     if first == 1 then
-      show_above_first(win)
+      show_above_first(win, true)
     end
   end
 
