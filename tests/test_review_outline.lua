@@ -180,7 +180,7 @@ T["outline"]["<CR> on an entry whose file is not in the review says so"] = funct
   })
 end
 
-T["outline"]["<CR> on an entry before the files are listed warns, and shows nothing"] = function()
+T["outline"]["<CR> on an entry before the files are listed makes it current; its file waits for them"] = function()
   child.lua([[
     local src = _G.source()
     -- The files never come.
@@ -190,13 +190,12 @@ T["outline"]["<CR> on an entry before the files are listed warns, and shows noth
   ]])
   eq(child.lua("return _G.panel_lines()"), { LABEL, "? help", "loading files…", ">  intro", " •   step" })
   child.lua("_G.enter(5)")
-  child.lua("assert(_G.wait(function() return #_G.notes > 0 end), 'no notice')")
-  eq(child.lua("return { _G.notes[#_G.notes].msg, _G.notes[#_G.notes].level, _G.selected, _G.v.shown == nil }"), {
-    "[duet] review: the files are not listed yet",
-    vim.log.levels.WARN,
-    {},
-    true,
-  })
+  child.lua([[assert(_G.wait(function() return #_G.selected == 1 end), "not selected")]])
+  -- Nothing to show yet, and nothing to warn of: the file is shown once the files are listed.
+  eq(
+    child.lua("return { _G.selected, _G.v.shown == nil, #_G.notes, _G.panel_lines()[5] }"),
+    { { 2 }, true, 0, ">•   step" }
+  )
 end
 
 T["files"] = MiniTest.new_set()

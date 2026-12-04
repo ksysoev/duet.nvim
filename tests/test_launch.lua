@@ -495,11 +495,12 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  -- The built-in parts (duet's, then the review loop's), then the registered ones.
-  eq(#parts, 4)
+  -- The built-in parts (duet's, the review loop's, the walkthrough's), then the registered ones.
+  eq(#parts, 5)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
   eq(parts[2]:find("request_review", 1, true) ~= nil, true)
-  eq({ parts[3], parts[4] }, { "first part, replaced", "second part" })
+  eq(parts[3]:find("`walkthrough`", 1, true) ~= nil, true)
+  eq({ parts[4], parts[5] }, { "first part, replaced", "second part" })
   -- A string option replaces them all.
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
 end

@@ -25,7 +25,8 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---@field highlights? { [1]: integer, [2]: integer, [3]: string }[] byte ranges of the label
 ---(start, end) and their highlight group
 ---@field line_hl? string a highlight group for the whole row, under the others
----@field file string the path of the file it targets (a duet.review.File's path)
+---@field file? string the path of the file it targets (a duet.review.File's path); nil: an entry
+---that targets no file (a heading, or text): `<CR>` makes it current and shows nothing
 ---@field side? duet.Side with `line`: the side of the diff it is on, default "+" (the new side)
 ---@field line? integer a line of the file, in the side's numbering
 

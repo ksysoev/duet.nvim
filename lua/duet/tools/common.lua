@@ -77,6 +77,42 @@ function M.check(tool, args, specs)
   return values
 end
 
+---The review spec of a tool's diff range arguments, from `root`: `base`, `against` (needs
+---`base`), `staged` and `untracked` (default true: an agent creates files), as for |:Duet-diff|.
+---"" is as missing.
+---@param tool string the tool's name, for the error
+---@param args table|userdata|nil the call's arguments
+---@param root string the session's root, the spec's cwd
+---@return duet.review.Spec|nil spec
+---@return string|nil err "<tool>: <name> must be <desc>", or "<tool>: against needs base"
+function M.review_spec(tool, args, root)
+  local values, err = M.check(tool, args, {
+    { name = "base", kind = "string" },
+    { name = "against", kind = "string" },
+    { name = "staged", kind = "boolean" },
+    { name = "untracked", kind = "boolean" },
+  })
+  if not values then
+    return nil, err
+  end
+  for _, name in ipairs({ "base", "against" }) do
+    if values[name] == "" then
+      values[name] = nil
+    end
+  end
+  if values.against and not values.base then
+    return nil, tool .. ": against needs base"
+  end
+  return {
+    cwd = root,
+    base = values.base,
+    against = values.against,
+    staged = values.staged or nil,
+    -- An agent creates files: they are in its review unless it says otherwise.
+    untracked = values.untracked ~= false,
+  }
+end
+
 ---@alias duet.tools.SessionMode
 ---| "strict" # an unknown session is an error
 ---| "fallback" # an unknown session has the current tab's project root

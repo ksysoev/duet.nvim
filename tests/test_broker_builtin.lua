@@ -21,11 +21,11 @@ T["the built-in tools are listed; duet_ping returns pong with the Neovim version
     end)
     return { names = names, poll = poll, version = tostring(vim.version()) }
   ]])
-  eq(got.names, { "duet_ping", "get_context", "open_file", "request_review", "review_document", "show" })
+  eq(got.names, { "duet_ping", "get_context", "open_file", "request_review", "review_document", "show", "walkthrough" })
   eq(got.poll, { state = "done", result = "pong (Neovim " .. got.version .. ")" })
 end
 
-T["open_file, get_context, show, request_review and review_document have descriptions and input schemas that encode as JSON objects"] = function()
+T["open_file, get_context, show, request_review, review_document and walkthrough have descriptions and input schemas that encode as JSON objects"] = function()
   local got = child.lua([[
     local out = {}
     for _, tool in ipairs(require("duet.broker").list_tools()) do
@@ -62,6 +62,12 @@ T["open_file, get_context, show, request_review and review_document have descrip
       properties = { "against", "base", "description", "files", "staged", "untracked" },
     },
     review_document = { described = true, type = "object", properties = { "content", "path", "title" } },
+    walkthrough = {
+      described = true,
+      type = "object",
+      properties = { "against", "base", "groups", "overview", "staged", "title", "untracked" },
+      required = { "title", "overview", "groups" },
+    },
   })
 end
 
@@ -93,9 +99,10 @@ T["the tools load nothing until they are called"] = function()
         package.loaded["duet.show"] ~= nil,
         package.loaded["duet.tools.request_review"] ~= nil,
         package.loaded["duet.tools.review_document"] ~= nil,
+        package.loaded["duet.tools.walkthrough"] ~= nil,
         package.loaded["duet.review.session"] ~= nil,
       }]]),
-    { false, false, false, false, false, false, false }
+    { false, false, false, false, false, false, false, false }
   )
 end
 
@@ -142,7 +149,7 @@ T["the tools and prompts listed are the recorded ones"] = function()
     local listed = vim.json.decode(vim.json.encode({ tools = broker.list_tools(), prompts = broker.list_prompts() }))
     return { want = want, listed = listed }
   ]])
-  eq(#got.listed.tools, 6)
+  eq(#got.listed.tools, 7)
   eq(got.listed, got.want)
 end
 

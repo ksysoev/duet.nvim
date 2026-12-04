@@ -55,6 +55,8 @@ local M = {}
 ---the window the review took the focus from (0 or nil: none; duet.review.ViewOpts.guard_ms)
 ---@field agent? fun(): string|nil the name of the agent the annotations go to, for the review
 ---history (|duet-review-history|; nil: "none")
+---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after `q`, `Q` and `O` (see
+---duet.review.ViewOpts.keys), e.g. a walkthrough's step keys
 
 ---@class duet.review.ReviewSession
 ---@field view duet.review.View
@@ -124,7 +126,7 @@ function ReviewSession.new(opts)
     outline = opts.outline,
     exclusive = opts.exclusive,
     guard_ms = opts.guard_ms,
-    keys = {
+    keys = vim.list_extend({
       {
         lhs = "q",
         desc = "submit the annotations and close the review",
@@ -146,7 +148,7 @@ function ReviewSession.new(opts)
           self:flush()
         end,
       },
-    },
+    }, opts.keys or {}),
     on_teardown = function(v)
       self.closed = true
       by_view[v] = nil

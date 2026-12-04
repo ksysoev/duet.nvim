@@ -21,26 +21,21 @@ M.NO_STORE = "The review could not take annotations: %s. Ask the user for their 
 ---@return string|nil err
 local function parse(args, root)
   local common = require("duet.tools.common")
+  local spec, spec_err = common.review_spec("request_review", args, root)
+  if not spec then
+    return nil, nil, spec_err
+  end
   local values, err = common.check("request_review", args, {
-    { name = "base", kind = "string" },
-    { name = "against", kind = "string" },
     { name = "description", kind = "string" },
-    { name = "staged", kind = "boolean" },
-    { name = "untracked", kind = "boolean" },
   })
   if not values then
     return nil, nil, err
   end
-  for _, name in ipairs({ "base", "against", "description" }) do
-    if values[name] == "" then
-      values[name] = nil
-    end
+  if values.description == "" then
+    values.description = nil
   end
   if values.description then
     values.description = values.description:gsub("\r\n?", "\n")
-  end
-  if values.against and not values.base then
-    return nil, nil, "request_review: against needs base"
   end
   local list, files_err = common.check("request_review", args, {
     { name = "files", kind = "strings", non_empty = true, desc = "an array of paths" },
@@ -52,16 +47,8 @@ local function parse(args, root)
   if files and #files == 0 then
     files = nil
   end
-  return {
-    cwd = root,
-    base = values.base,
-    against = values.against,
-    staged = values.staged or nil,
-    files = files,
-    -- An agent creates files: they are in its review unless it says otherwise.
-    untracked = values.untracked ~= false,
-  },
-    values.description
+  spec.files = files
+  return spec, values.description
 end
 
 ---Run `request_review`: resolve the changes to review and open them; the request is settled

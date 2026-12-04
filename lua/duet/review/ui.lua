@@ -218,8 +218,9 @@ end
 
 -- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
 -- after <LocalLeader>: there they run the view's key of that lhs; a view without one leaves
--- them to what they were (see the overlay below).
-local REAL_EXTRA = { "q", "Q", "O" }
+-- them to what they were (see the overlay below). `r` is a walkthrough's (mark the step
+-- reviewed): a review of files has no `r` there.
+local REAL_EXTRA = { "q", "Q", "O", "r" }
 for _, lhs in ipairs(REAL_EXTRA) do
   REAL_KEYS[#REAL_KEYS + 1] = {
     mode = "n",
@@ -235,12 +236,51 @@ for _, lhs in ipairs(REAL_EXTRA) do
   }
 end
 
--- REAL_KEYS on the file's own buffers the reviews show on their new side: in the tab of a view
--- that shows the buffer, they act on its review (`<Tab>` moves through its files, …);
--- elsewhere they are what they were (see duet.review.overlay). A key of REAL_EXTRA acts only
--- when the view has a key of that lhs.
+---The keys of a view's owner that the file's own buffer gets as typed (no <LocalLeader>): the
+---walkthrough's step keys (|duet-config-review-walkthrough|), as they are now. Like REAL_EXTRA,
+---each runs the view's key of that lhs, and a view without one leaves it to what it was (e.g.
+---`]s`, the next misspelled word).
+---@return string[]
+local function plain_extra()
+  local keys = require("duet.config").get().review.walkthrough
+  return { keys.next_step, keys.prev_step }
+end
+
+---REAL_KEYS, then the keys of plain_extra() not among them (the same key, or one given twice, is
+---left out).
+---@return duet.review.Key[]
+local function real_keys()
+  local keys = vim.list_extend({}, REAL_KEYS)
+  local taken = {}
+  for _, key in ipairs(REAL_KEYS) do
+    taken[key.mode .. vim.keycode(key.lhs)] = true
+  end
+  for _, lhs in ipairs(plain_extra()) do
+    if not taken["n" .. vim.keycode(lhs)] then
+      taken["n" .. vim.keycode(lhs)] = true
+      keys[#keys + 1] = {
+        mode = "n",
+        lhs = lhs,
+        desc = "the review's " .. lhs,
+        extra = lhs,
+        run = function(view)
+          local key = view:extra_key(lhs)
+          if key then
+            key.run(view)
+          end
+        end,
+      }
+    end
+  end
+  return keys
+end
+
+-- REAL_KEYS and the keys of plain_extra() on the file's own buffers the reviews show on their
+-- new side: in the tab of a view that shows the buffer, they act on its review (`<Tab>` moves
+-- through its files, …); elsewhere they are what they were (see duet.review.overlay). A key of
+-- REAL_EXTRA or plain_extra() acts only when the view has a key of that lhs.
 local overlay = require("duet.review.overlay").Overlay.new({
-  keys = REAL_KEYS,
+  keys = real_keys,
   desc_suffix = ", in the review's tab",
   pick = function(holders, key)
     local view = M.current()
@@ -414,6 +454,10 @@ end
 ---could not
 ---@field private description? string
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
+---@field private loading? integer the generation of the listing of the files (load()) in flight
+---@field private resolving? boolean the latest `R` resolves its spec (reload())
+---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean) }
+---the show() asked for before the files were listed, done once they are
 ---@field private error? string
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
 ---@field package panel? duet.review.Panel nil without one
@@ -480,14 +524,16 @@ function View:model()
 end
 
 ---List `outline` in the panel in place of the files, or the files again (nil). The panel's
----cursor goes to its current entry. Nothing is listed without a panel.
+---cursor goes to its current entry, or with `opts.keep_cursor` stays on the entry it is on (by
+---its index), e.g. after a mark changed on another one. Nothing is listed without a panel.
 ---@param outline? duet.review.Outline
-function View:set_outline(outline)
+---@param opts? { keep_cursor?: boolean }
+function View:set_outline(outline, opts)
   if not self.has_panel then
     return
   end
   self.outline = outline and vim.tbl_extend("force", {}, outline) or nil
-  self:render(true)
+  self:render(not (opts and opts.keep_cursor))
 end
 
 ---Make the entry at `index` of the owner's outline current (nil: none), and move the panel's
@@ -772,15 +818,6 @@ function View:annotate_target()
     end
     return location_at(vim.api.nvim_get_current_win(), row)
   end
-  local function go(side, line, done)
-    local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
-    if not ok then
-      return require("duet.util").notify(err or "review: cannot go there", vim.log.levels.ERROR)
-    end
-    if done then
-      done()
-    end
-  end
   return {
     file = function()
       return self.shown
@@ -795,16 +832,9 @@ function View:annotate_target()
       end, self.files or {})
     end,
     show = function(file, side, line, done)
-      if self.shown == file and not self.stale then
-        return go(side, line, done)
-      end
-      local index = self:index_of(file)
-      if not index then
-        return require("duet.util").notify(("review: %s is not in this review"):format(file), vim.log.levels.WARN)
-      end
-      self:open_file(index, function(ok)
+      self:show(file, side, line, done and function(ok)
         if ok then
-          go(side, line, done)
+          done()
         end
       end)
     end,
@@ -830,6 +860,70 @@ function View:annotate_target()
       self:render()
     end,
   }
+end
+
+---Whether the files are not listed yet and a listing is in flight (the first, or an `R` after one
+---that failed): show() waits for it.
+---@private
+---@return boolean
+function View:awaiting_files()
+  return not self.files and (self.loading ~= nil or self.resolving == true or not self.error)
+end
+
+---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
+---line 1 of the new side), in that side's window: at once when the view shows it, else once it
+---is read. Before the files are listed, once they are (the latest call wins: an earlier one's
+---`done` is not called). A file not listed is a warning.
+---@param path string
+---@param side? duet.Side
+---@param line? integer
+---@param done? fun(ok: boolean) once the cursor is there, or it could not be (not called when a
+---file asked for later wins over this one, see open_file())
+function View:show(path, side, line, done)
+  local util = require("duet.util")
+  local function go()
+    local ok, err = self.renderer["goto"](self.renderer, side or "+", line or 1)
+    if not ok then
+      util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
+    end
+    if done then
+      done(ok == true)
+    end
+  end
+  if self:awaiting_files() then
+    -- Not listed yet: shown once they are (load()), the latest asked for in place of the others.
+    self.pending_show = { path = path, side = side, line = line, done = done }
+    return
+  end
+  local index = self:index_of(path)
+  -- The file shown, with no other one being read (open_file() sets the index first): at once.
+  if index and self.shown == path and not self.stale and self.index == index then
+    go()
+    return
+  end
+  if not index then
+    util.notify(
+      self.files and ("review: %s is not in this review"):format(path) or "review: the files could not be listed",
+      vim.log.levels.WARN
+    )
+    if done then
+      done(false)
+    end
+    return
+  end
+  self:open_file(index, function(ok)
+    if ok then
+      go()
+    elseif done then
+      done(false)
+    end
+  end)
+end
+
+---The diff's windows (see duet.Renderer.windows): `old` (none for a document) and `new`.
+---@return { old: integer|nil, new: integer }
+function View:windows()
+  return self.renderer:windows()
 end
 
 ---Draw the panel, or the header without one. With `follow`, the panel's cursor goes to the
@@ -1035,15 +1129,56 @@ function View:panel_index()
   return entry and self:index_of(entry.file) or nil
 end
 
+---The index of the entry of the owner's outline under the panel's cursor, when the panel is the
+---current window; nil otherwise, or without an outline of the owner's.
+---@return integer|nil
+function View:entry_under_cursor()
+  if not self.outline then
+    return nil
+  end
+  return (self:panel_entry())
+end
+
+---Call the owner's `on_select` of the entry at `i`, showing an error it raises.
+---@private
+---@param i integer
+function View:selected(i)
+  local outline = self.outline
+  if outline and outline.on_select then
+    local ok, err = pcall(outline.on_select, i)
+    if not ok then
+      local util = require("duet.util")
+      util.notify(util.error_line("review: on_select", err), vim.log.levels.ERROR)
+    end
+  end
+end
+
 ---Open the file of the entry under the panel's cursor and go to its diff, at the entry's line
 ---if it has one (`<CR>`). An entry of the owner's outline becomes current, then its
----`on_select` is called.
+---`on_select` is called. An entry without a file (a heading) shows nothing else.
 function View:open_under_cursor()
   local i, entry = self:panel_entry()
   if not (i and entry) then
     return
   end
   local util = require("duet.util")
+  if not entry.file then
+    if self.outline then
+      self.outline.current = i
+      self:render(true)
+      self:selected(i)
+    end
+    return
+  end
+  if self:awaiting_files() and self.outline then
+    -- An entry of the owner's: shown once the files are listed (show() waits for them).
+    self.outline.current = i
+    self:render(true)
+    pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
+    self:show(entry.file, entry.side or "+", entry.line or 1)
+    self:selected(i)
+    return
+  end
   if not self.files then
     -- Still loading, or the listing failed: no entry's file can be told apart from one not
     -- in the review.
@@ -1079,12 +1214,7 @@ function View:open_under_cursor()
   else
     go()
   end
-  if outline and outline.on_select then
-    local ok, err = pcall(outline.on_select, i)
-    if not ok then
-      util.notify(util.error_line("review: on_select", err), vim.log.levels.ERROR)
-    end
-  end
+  self:selected(i)
 end
 
 ---Mark the file reviewed, or not (`r`): the one under the panel's cursor, else the current
@@ -1120,6 +1250,7 @@ end
 function View:load()
   self.load_gen = self.load_gen + 1
   local gen = self.load_gen
+  self.loading = gen
   local keep = self.files and self.index and self.files[self.index] and self.files[self.index].path
   self.source:describe(function(description, err)
     if self.closed or gen ~= self.load_gen then
@@ -1133,10 +1264,20 @@ function View:load()
     if self.closed or gen ~= self.load_gen then
       return
     end
+    self.loading = nil
+    -- A show() asked for before the files were listed: done now, in place of the first file.
+    local pending = self.pending_show
+    self.pending_show = nil
+    local function show_pending()
+      if pending then
+        self:show(pending.path, pending.side, pending.line, pending.done)
+      end
+    end
     if not files then
       self.error = err or "review: cannot list the files"
       require("duet.util").notify(err or "review: cannot list the files", vim.log.levels.ERROR)
-      return self:render()
+      self:render()
+      return show_pending()
     end
     self.error = nil
     local reviewed, index = {}, nil
@@ -1163,10 +1304,26 @@ function View:load()
         ---@cast close_err string
         require("duet.util").notify(close_err, vim.log.levels.ERROR)
       end
-      return self:render()
+      self:render()
+      return show_pending()
     end
     -- The same file, else the first one (not reviewed, with the filter on).
-    self:open_file(index or self:next_index(0, 1) or 1)
+    local first = index or self:next_index(0, 1) or 1
+    local pending_index = pending and self:index_of(pending.path)
+    if pending and pending_index then
+      -- When it cannot be shown, the first file is, as without it.
+      return self:show(pending.path, pending.side, pending.line, function(ok)
+        if not ok and not self.closed and self.shown == nil and first ~= pending_index then
+          self:open_file(first)
+        end
+        if pending.done then
+          pending.done(ok)
+        end
+      end)
+    end
+    -- A pending file not listed is a warning.
+    show_pending()
+    self:open_file(first)
   end)
 end
 
@@ -1177,13 +1334,23 @@ function View:reload()
   end
   self.reload_gen = self.reload_gen + 1
   local gen = self.reload_gen
+  -- Resolving from now on: a show() before the files are listed waits for it.
+  self.resolving = true
   require("duet.review.source").resolve(self.spec, function(source, err)
     -- A later `R` wins over this one.
     if self.closed or gen ~= self.reload_gen then
       return
     end
+    self.resolving = false
     if not source then
       require("duet.util").notify(err or "review: cannot reload", vim.log.levels.ERROR)
+      -- A show() that waited for the listing, unless an earlier one is still in flight: not
+      -- listed (a warning).
+      local pending = not self:awaiting_files() and self.pending_show or nil
+      if pending then
+        self.pending_show = nil
+        self:show(pending.path, pending.side, pending.line, pending.done)
+      end
       return
     end
     self.source = source
@@ -1251,17 +1418,29 @@ function View:map_keys(buf, panel)
   end
 end
 
----The lines of the help (`?`): HELP with the keys of the view's owner in place of `q` (the
----default `q` goes when they replace it), without the panel's keys when there is no panel.
+---The lines of the help (`?`): HELP with the keys of the view's owner in place of `q`, without
+---the panel's keys when there is no panel. The line of a single key the owner replaces (`q`,
+---`r`, …) goes.
 ---@return string[]
 function View:help()
-  local lines, extra, replaced, real = {}, {}, false, {}
+  local lines, extra, owned, real, plain = {}, {}, {}, {}, {}
+  local plain_keys = plain_extra()
   for _, key in ipairs(self.keys) do
     extra[#extra + 1] = ("  %-15s%s"):format(key.lhs, key.desc)
-    replaced = replaced or key.lhs == "q"
+    owned[key.lhs] = true
     if vim.tbl_contains(REAL_EXTRA, key.lhs) then
       real[#real + 1] = key.lhs
+    elseif vim.tbl_contains(plain_keys, key.lhs) then
+      plain[#plain + 1] = key.lhs
     end
+  end
+  ---Whether `line` is the line of a single key the owner replaces.
+  ---@param line string
+  ---@return boolean
+  local function replaced(line)
+    -- The key column: two blanks, then 15 cells.
+    local lhs = vim.startswith(line, "  ") and vim.trim(line:sub(3, 17)) or ""
+    return lhs ~= "" and not lhs:find(" ", 1, true) and owned[lhs] == true
   end
   local function panel_line(line)
     for _, prefix in ipairs(PANEL_HELP) do
@@ -1277,14 +1456,19 @@ function View:help()
   end, HELP)
   for _, line in ipairs(help) do
     if line:match("^  q ") then
-      if not replaced then
+      if not replaced(line) then
         lines[#lines + 1] = line
       end
       vim.list_extend(lines, extra)
-    else
+    elseif not replaced(line) then
       lines[#lines + 1] = line
-      if #real > 0 and vim.startswith(line, "on the file's own buffer:") then
-        lines[#lines + 1] = "  and <LocalLeader> before " .. table.concat(real, " ")
+      if vim.startswith(line, "on the file's own buffer:") then
+        if #real > 0 then
+          lines[#lines + 1] = "  and <LocalLeader> before " .. table.concat(real, " ")
+        end
+        if #plain > 0 then
+          lines[#lines + 1] = "  and " .. table.concat(plain, " ")
+        end
       end
     end
   end

@@ -137,16 +137,19 @@ lua/duet/
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
                            --   specs on the registry's first use
   broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
-                           --   request_review; the prompt review; the hook plan_review), handlers that require
-                           --   their module when they run
+                           --   request_review, review_document, walkthrough; the prompt review; the hook
+                           --   plan_review), handlers that require their module when they run
   tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
-                           --   type spec), session (the call's session and root, strict or with a fallback)
+                           --   type spec), session (the call's session and root, strict or with a fallback),
+                           --   review_spec (base, against, staged, untracked → a review spec)
   tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
   tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
   tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
   tools/request_review.lua -- MCP tool request_review: its arguments and the changes, a review on duet.review.waiting
   tools/review_document.lua -- MCP tool review_document: its arguments (content or a file), a document review on
                            --   duet.review.waiting
+  tools/walkthrough.lua    -- MCP tool walkthrough: its arguments, the changes, the tour checked against them (paths
+                           --   made the diff's, line counts read), duet.review.walkthrough on duet.review.waiting
   show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
                            --   swap file), one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
@@ -197,6 +200,11 @@ lua/duet/
                            --   questions_block/with_questions (review.questions.instructions), target_agent()
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
+  review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
+                           --   r), the position and reviewed steps, the current step's range highlighted (mark())
+  review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
+                           --   (against the diff's line counts), steps, files, outline (+ entry kinds), description
+                           --   (pure)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
@@ -476,7 +484,8 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword) and `changed()` (after each change, e.g. the panel's counts).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
-description?, panel?, outline?, on_submit, exclusive?, guard_ms?, agent? }` opens the annotation store first
+description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
+`q`, `Q` and `O`) opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
 `on_teardown`, the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
 `:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
@@ -484,13 +493,20 @@ description?, panel?, outline?, on_submit, exclusive?, guard_ms?, agent? }` open
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
 since: `Store:restore(list)`, which gives how many it skipped), `view:root()`, `view:title()` and `view:describe(cb)` (the title once the source has described itself).
 The panel lists an outline (`duet.review.Outline`: `entries`, `current?`, `on_select?`; each `duet.review.OutlineEntry`
-has a `label`, `marks?`, `indent?`, `highlights?`, `line_hl?`, the `file` it targets and an optional `side` (default
+has a `label`, `marks?`, `indent?`, `highlights?`, `line_hl?`, the `file?` it targets and an optional `side` (default
 `"+"`) and `line`); the file list is the one the view builds. An owner gives its own with `outline` (a `ui.open` and
-`ReviewSession.new` option; ignored with `panel = false`) and changes it with `view:set_outline(outline?)` (nil: the
+`ReviewSession.new` option; ignored with `panel = false`) and changes it with `view:set_outline(outline?, { keep_cursor? })` (nil: the
 files again) and `view:set_current(index?)`; `<CR>` on an entry makes it current, asks the view to show its file at
 its line (that happens once the file is read; a file not in the review: an error; files not listed yet: a warning)
-and then calls `on_select(index)` at once. `view:set_description(text?)` changes the
-description at any time, in the panel or the header.
+and then calls `on_select(index)` at once; an entry without a file (a heading) is made current and `on_select` called,
+nothing shown. `view:entry_under_cursor()` is the owner's entry under the panel's cursor (the panel focused).
+`view:set_description(text?)` changes the description at any time, in the panel or the header.
+`view:show(path, side?, line?, done?)` shows a listed file with the cursor on a line (`done(ok)`; at once only
+when no other file is being read; before the files are listed, once they are, the latest call winning), and
+`view:windows()` gives the diff's windows. A view's help (`?`) drops the line of a single key an owner key
+replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
+(`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
+what they were.
 `on_submit` is the one decider of what becomes of the annotations; owners hear the rest through events:
 `session:on(event, fn)` (an unknown event is a programmer error; gives `off()`, which stops `fn` at once, also
 during an emit), each listener under pcall (an error is shown and logged), in the order added: `handed` (`{ final,
@@ -536,7 +552,7 @@ handler that returns `""`, with one notice), mapped or not, that long after open
 agent's review taking the focus from typing: `review.key_guard_ms`).
 
 **Waiting review** (`lua/duet/review/waiting.lua`): the state machine of a review an agent waits on, for any tool or
-hook (`request_review`, `review_document` and the hook `plan_review`). The owner parses its arguments and resolves
+hook (`request_review`, `review_document`, `walkthrough` and the hook `plan_review`). The owner parses its arguments and resolves
 what to review; the module keeps which agent sessions wait (by session id, one at a time across owners) and the
 reviews they no longer wait for. `busy(session_id)` (the owner refuses a second request; a held request no longer `connected()` is cancelled
 there and the session is free), `hold(req)` (waiting from
@@ -621,7 +637,9 @@ review's fallback, `:Duet history resend`), and `deliver.with_questions` for the
   mappings), `links.highlight` (the highlighter), `watch.enabled` (read when a session starts or ends),
   `watch.autoread` (read when watching starts, i.e. when a session starts while none runs), `tool_timeout_ms`,
   `system_prompt` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
-  `plan.timeout` (the plan hook and its timeout in the agent's settings, written when its session starts). Their vimdoc entries say
+  `plan.timeout` (the plan hook and its timeout in the agent's settings, written when its session starts), and
+`review.walkthrough` (a walkthrough's keys, read when it opens; on the file's own buffer, when a review first shows
+it). Their vimdoc entries say
   so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.

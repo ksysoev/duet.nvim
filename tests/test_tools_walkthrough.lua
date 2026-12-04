@@ -1,0 +1,679 @@
+-- Integration tests of the walkthrough tool (issue #339) through the broker (submit, then poll)
+-- in a child Neovim, with no agent on the other end: a fake agent (`cat`) runs in the terminal so
+-- the calls come from a real session. Its errors (shape and diff), its answers, the one review
+-- per session it shares with request_review, and its view: the outline, the description, the
+-- range highlight and the help. The user's walk through it, with keys, is in
+-- tests/e2e/test_walkthrough.lua; the model's rules in tests/test_walkthrough_model.lua.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+-- In the child: a git project whose zeta.lua (z1 z2 z3) and alpha.lua (a1 a2) have uncommitted
+-- changes, a session of the fake agent in `_G.s`, `_G.call(tool, args)`, which submits from it
+-- and waits for the result, `_G.walk(args?)`, which submits a walkthrough (default `_G.WALK`)
+-- and waits for its review to show a file (returning the request id), and `_G.poll_of(id)`.
+local PRELUDE = [[
+  local project = ...
+  vim.fn.mkdir(project, "p")
+  vim.cmd.cd(project)
+  _G.project = vim.fs.normalize(vim.uv.fs_realpath(project))
+  h.git_repo({
+    { files = { ["zeta.lua"] = { "z1", "z2", "z3" }, ["alpha.lua"] = { "a1", "a2" } }, message = "initial" },
+    { files = { ["zeta.lua"] = { "z1", "Z2", "Z3" }, ["alpha.lua"] = { "A1", "a2" } } },
+  }, { root = _G.project })
+  h.fake_agent({ script = "cat" })
+  require("duet").setup({ agent = "fake", review = { key_guard_ms = 0 } })
+  _G.s = assert(require("duet.terminal").open())
+  _G.WALK = {
+    title = "Rename",
+    overview = "Upper-cased lines.",
+    groups = {
+      {
+        title = "Zeta",
+        steps = {
+          { title = "The change", body = "Z2 and Z3.", file = "zeta.lua", line = 2, end_line = 3 },
+          { title = "Why", body = "Because." },
+        },
+      },
+      { title = "Alpha", steps = { { title = "Old a1", body = "Was a1.", file = "alpha.lua", side = "old", line = 1 } } },
+    },
+  }
+  _G.call = function(tool, args, session_id)
+    local broker = require("duet.broker")
+    local id = assert(broker.submit(session_id or _G.s.id, tool, args or vim.NIL))
+    local poll
+    assert(_G.wait(function()
+      poll = broker.poll(id)
+      return poll.state ~= "pending"
+    end))
+    return poll
+  end
+  _G.walk = function(args)
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(_G.s.id, "walkthrough", args or _G.WALK))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review")
+    return id
+  end
+  _G.poll_of = function(id)
+    local poll
+    assert(_G.wait(function()
+      poll = require("duet.broker").poll(id)
+      return poll.state ~= "pending"
+    end))
+    return poll
+  end
+  -- The lines of the range highlight in the buffer of the review's window `which` (1-based).
+  _G.highlighted = function(which)
+    local view = require("duet.review.ui").current()
+    local buf = vim.api.nvim_win_get_buf(view:windows()[which])
+    local ns = vim.api.nvim_create_namespace("duet.walkthrough")
+    local out = {}
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+      out[#out + 1] = { mark[2] + 1, mark[4].end_row, mark[4].hl_group }
+    end
+    return out
+  end
+  _G.panel = function()
+    local view = require("duet.review.ui").current()
+    return vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
+  end
+]]
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua(PRELUDE, { child.home .. "/project" })
+    end,
+    post_case = child.stop,
+  },
+})
+
+---`_G.WALK` with the first step of the first group's fields replaced by `patch`.
+---@param patch table
+---@return string lua code that gives the arguments
+local function patched(patch)
+  return ("(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1] = vim.tbl_extend('force', w.groups[1].steps[1], %s); return w end)()"):format(
+    vim.inspect(patch)
+  )
+end
+
+T["errors"] = MiniTest.new_set({
+  parametrize = {
+    { "a missing title", "{ overview = '', groups = _G.WALK.groups }", "walkthrough: missing title" },
+    {
+      "an empty group",
+      "{ title = 't', overview = '', groups = { { title = 'g', steps = {} } } }",
+      "walkthrough: group 1: no steps",
+    },
+    {
+      "a bad base",
+      "{ base = 1, title = 't', overview = '', groups = _G.WALK.groups }",
+      "walkthrough: base must be a string",
+    },
+    {
+      "a file not in the diff",
+      patched({ file = "nope.lua" }),
+      "walkthrough: group 1 step 1: nope.lua is not in the diff",
+    },
+    {
+      "lines past the end of the new side",
+      patched({ line = 3, end_line = 7 }),
+      "walkthrough: group 1 step 1: zeta.lua:3-7 is past the end (3 lines)",
+    },
+    {
+      "two steps that do not fit",
+      "(function() local w = vim.deepcopy(_G.WALK); w.groups[1].steps[1].file = 'nope.lua'; "
+        .. "w.groups[2].steps[1].line = 5; return w end)()",
+      "walkthrough: group 1 step 1: nope.lua is not in the diff; "
+        .. "group 2 step 1: alpha.lua:5 (old side) is past the end (2 lines)",
+    },
+  },
+})
+
+T["errors"]["%s"] = function(_, args, want)
+  local got = child.lua(([[
+    local args = %s
+    local first = _G.call("walkthrough", args)
+    return { first, #vim.api.nvim_list_tabpages(), _G.call("walkthrough", args), require("duet.review.waiting").state() }
+  ]]):format(args))
+  -- Nothing opened, and the next call is not refused as a second one.
+  eq(got, {
+    { state = "error", result = want },
+    1,
+    { state = "error", result = want },
+    { pending = {}, prompting = {} },
+  })
+end
+
+T["a path relative to the project or absolute is the diff's"] = function()
+  local got = child.lua([[
+    local w = vim.deepcopy(_G.WALK)
+    w.groups[1].steps[1].file = "./zeta.lua"
+    w.groups[2].steps[1].file = _G.project .. "/alpha.lua"
+    local id = _G.walk(w)
+    local view = require("duet.review.ui").current()
+    -- The review opens on alpha.lua, the first file: the first step shows zeta.lua, the last
+    -- one alpha.lua.
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return view.shown == "zeta.lua"
+    end), "not on zeta.lua")
+    view:extra_key("]s").run(view)
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return view.shown == "alpha.lua"
+    end), "not on alpha.lua")
+    require("duet.review.session").current():discard()
+    return _G.poll_of(id)
+  ]])
+  eq(got, { state = "done", result = "The user closed the review without comments." })
+end
+
+T["q answers: annotations with questions, approval; Q and :tabclose answer closed"] = function()
+  local got = child.lua([[
+    local out = {}
+    local id = _G.walk()
+    local review = require("duet.review.session").current()
+    assert(review.view.store:add({ file = "zeta.lua", side = "+", start_line = 2, text = "why Z2??" }))
+    review:submit()
+    out.annotated = _G.poll_of(id)
+    id = _G.walk()
+    require("duet.review.session").current():submit()
+    out.approved = _G.poll_of(id)
+    id = _G.walk()
+    require("duet.review.session").current():discard()
+    out.discarded = _G.poll_of(id)
+    id = _G.walk()
+    vim.cmd.tabclose()
+    out.closed = _G.poll_of(id)
+    return out
+  ]])
+  local questions = child.lua_get("require('duet.config').get().review.questions.instructions")
+  eq(got.annotated, { state = "done", result = questions .. "\n\n## zeta.lua:2 (+)\nwhy Z2??\n" })
+  eq(got.approved, { state = "done", result = "No annotations. The user approved the changes." })
+  eq(got.discarded, { state = "done", result = "The user closed the review without comments." })
+  eq(got.closed, { state = "done", result = "The user closed the review without comments." })
+end
+
+T["one review per session, with request_review"] = function()
+  local got = child.lua([[
+    local id = _G.walk()
+    local out = { _G.call("walkthrough"), _G.call("request_review") }
+    require("duet.review.session").current():submit()
+    out[3] = _G.poll_of(id)
+    -- And the other way round.
+    local before = require("duet.review.session").current()
+    local rid = assert(require("duet.broker").submit(_G.s.id, "request_review", vim.NIL))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end))
+    out[4] = _G.call("walkthrough", _G.WALK)
+    require("duet.review.session").current():submit()
+    out[5] = _G.poll_of(rid).state
+    return out
+  ]])
+  local busy = "a review is already open for this session; wait for the user to finish it"
+  eq(got, {
+    { state = "error", result = "walkthrough: " .. busy },
+    { state = "error", result = "request_review: " .. busy },
+    { state = "done", result = "No annotations. The user approved the changes." },
+    { state = "error", result = "walkthrough: " .. busy },
+    "done",
+  })
+end
+
+T["the view: the outline and the overview, steps with their range highlighted, text steps without"] = function()
+  child.lua("_G.walk()")
+  local panel = child.lua_get("_G.panel()")
+  eq(vim.list_slice(panel, 1, 4), { "uncommitted changes", "Rename", "", "Upper-cased lines." })
+  eq(vim.list_slice(panel, #panel - 5), {
+    "> Overview",
+    "  1. Zeta",
+    "    1.1 The change",
+    "    1.2 Why",
+    "  2. Alpha",
+    "    2.1 Old a1",
+  })
+  -- The first step: zeta.lua at lines 2-3 of the new side, highlighted.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(
+    h.wait(function()
+      return #child.lua_get("_G.highlighted('new')") > 0
+    end),
+    true
+  )
+  eq(child.lua_get("_G.highlighted('new')"), { { 2, 3, "DuetWalkthroughRange" } })
+  eq(child.lua_get("vim.api.nvim_win_get_cursor(require('duet.review.ui').current():windows().new)[1]"), 2)
+  eq(child.lua_get("_G.panel()[2]"), "Group 1/2 · Step 1/2")
+  -- A text step: the diff stays, its highlight goes.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(child.lua_get("{ _G.highlighted('new'), _G.panel()[2], require('duet.review.ui').current().shown }"), {
+    {},
+    "Group 1/2 · Step 2/2",
+    "zeta.lua",
+  })
+  -- A step on the old side: alpha.lua's line 1 there.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().shown") == "alpha.lua"
+        and #child.lua_get("_G.highlighted('old')") > 0
+    end),
+    true
+  )
+  eq(child.lua_get("_G.highlighted('old')"), { { 1, 1, "DuetWalkthroughRange" } })
+  -- Closed: the highlight goes from the buffer it is in.
+  child.lua([[
+    _G.old_buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().old)
+    require("duet.review.session").current():discard()
+  ]])
+  eq(
+    child.lua_get(
+      [[vim.api.nvim_buf_is_valid(_G.old_buf)
+      and #vim.api.nvim_buf_get_extmarks(_G.old_buf, vim.api.nvim_create_namespace("duet.walkthrough"), 0, -1, {}) or 0]]
+    ),
+    0
+  )
+end
+
+T["<CR> on a group goes to its first step; on the overview, to the overview"] = function()
+  child.lua("_G.walk()")
+  child.lua([[
+    local view = require("duet.review.ui").current()
+    vim.api.nvim_set_current_win(view:panel_window())
+    local lines = _G.panel()
+    vim.api.nvim_win_set_cursor(0, { #lines - 1, 0 })
+    view:open_under_cursor()
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().shown") == "alpha.lua"
+    end),
+    true
+  )
+  eq(child.lua_get("{ _G.panel()[2], _G.panel()[#_G.panel()] }"), { "Group 2/2 · Step 1/1", ">   2.1 Old a1" })
+  child.lua([[
+    local view = require("duet.review.ui").current()
+    vim.api.nvim_set_current_win(view:panel_window())
+    local lines = _G.panel()
+    vim.api.nvim_win_set_cursor(0, { #lines - 5, 0 })
+    view:open_under_cursor()
+  ]])
+  eq(child.lua_get("{ _G.panel()[2], _G.panel()[#_G.panel() - 5], _G.highlighted('old') }"), {
+    "Rename",
+    "> Overview",
+    {},
+  })
+end
+
+T["two step keys at once: the second step's file stays, not the first one read late"] = function()
+  child.lua([[
+    local w = vim.deepcopy(_G.WALK)
+    w.groups = {
+      {
+        title = "Two",
+        steps = {
+          { title = "Zeta", body = "", file = "zeta.lua", line = 2 },
+          { title = "Alpha", body = "", file = "alpha.lua", side = "old", line = 1 },
+        },
+      },
+    }
+    _G.walk(w)
+    -- The review shows alpha.lua, its first file; zeta.lua is being read when the second key
+    -- asks for alpha.lua again.
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    view:extra_key("]s").run(view)
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().shown") == "alpha.lua"
+        and #child.lua_get("_G.highlighted('old')") > 0
+    end),
+    true
+  )
+  -- Long enough for zeta.lua's read to end.
+  h.settle(300)
+  eq(child.lua_get("{ require('duet.review.ui').current().shown, _G.highlighted('old') }"), {
+    "alpha.lua",
+    { { 1, 1, "DuetWalkthroughRange" } },
+  })
+end
+
+T["a show before the files are listed shows its file once they are"] = function()
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve({ cwd = _G.project }, cb)
+    end))
+    local view = assert(require("duet.review.ui").open(src, {}))
+    local listed = view.files ~= nil
+    view:show("zeta.lua", "+", 3, function(ok)
+      _G.shown_ok = ok
+    end)
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil
+    end), "show() never done")
+    return { listed, _G.shown_ok, view.shown, vim.api.nvim_win_get_cursor(view:windows().new)[1] }
+  ]])
+  eq(got, { false, true, "zeta.lua", 3 })
+end
+
+-- In the child: `_G.source()`, the uncommitted changes of the project resolved.
+local SOURCE = [[
+  _G.source = function()
+    local source = require("duet.review.source")
+    return assert(source.wait(function(cb)
+      source.resolve({ cwd = _G.project }, cb)
+    end))
+  end
+]]
+
+T["<CR> on an entry of an outline before the files are listed shows it once they are"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local view = assert(require("duet.review.ui").open(_G.source(), {
+      outline = {
+        entries = { { label = "the step", file = "zeta.lua", line = 3 } },
+        on_select = function(i)
+          _G.selected = i
+        end,
+      },
+    }))
+    local listed = view.files ~= nil
+    -- The entry's row: the last of the panel.
+    vim.api.nvim_win_set_cursor(view:panel_window(), { vim.api.nvim_buf_line_count(view:panel_buffer()), 0 })
+    view:open_under_cursor()
+    assert(_G.wait(function()
+      return view.shown == "zeta.lua"
+    end), "zeta.lua not shown")
+    return { listed, _G.selected, vim.api.nvim_win_get_cursor(view:windows().new)[1] }
+  ]])
+  eq(got, { false, 1, 3 })
+end
+
+T["after a failed listing, a show during R waits for the new listing"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local src = _G.source()
+    local files = src.files
+    local fail = true
+    src.files = function(self, cb)
+      if fail then
+        fail = false
+        return vim.schedule(function()
+          cb(nil, "review: listing broke")
+        end)
+      end
+      return files(self, cb)
+    end
+    local view = assert(require("duet.review.ui").open(src, {}))
+    assert(_G.wait(function()
+      for _, note in ipairs(_G.notes) do
+        if note.msg:find("listing broke", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "the listing did not fail")
+    view:reload()
+    view:show("zeta.lua", "+", 2, function(ok)
+      _G.shown_ok = ok
+    end)
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil
+    end), "show() never done")
+    return { _G.shown_ok, view.shown }
+  ]])
+  eq(got, { true, "zeta.lua" })
+end
+
+T["a failed R while an earlier R lists: a show waits for that listing"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local real = _G.source()
+    -- A failing first listing, so the view has an error.
+    local broken = setmetatable({ files = function(_, cb)
+      vim.schedule(function()
+        cb(nil, "review: listing broke")
+      end)
+    end }, { __index = real })
+    local view = assert(require("duet.review.ui").open(broken, { spec = { cwd = _G.project } }))
+    assert(_G.wait(function()
+      for _, note in ipairs(_G.notes) do
+        if note.msg:find("listing broke", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "the listing did not fail")
+    -- The first R lists slowly (until `release`), the second one fails to resolve.
+    local release
+    local slow = setmetatable({ files = function(self, cb)
+      release = function()
+        real.files(self, cb)
+      end
+    end }, { __index = real })
+    local resolves = { slow }
+    -- selene: allow(incorrect_standard_library_use)
+    source.resolve = function(_, cb)
+      local next_source = table.remove(resolves, 1)
+      vim.schedule(function()
+        cb(next_source, next_source == nil and "review: no such ref" or nil)
+      end)
+    end
+    view:reload()
+    assert(_G.wait(function()
+      return release ~= nil
+    end), "the first R did not list")
+    view:reload()
+    assert(_G.wait(function()
+      for _, note in ipairs(_G.notes) do
+        if note.msg:find("no such ref", 1, true) then
+          return true
+        end
+      end
+      return false
+    end), "the second R did not fail")
+    view:show("zeta.lua", "+", 2, function(ok)
+      _G.shown_ok = ok
+    end)
+    local early = _G.shown_ok
+    release()
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil
+    end), "show() never done")
+    return { early, _G.shown_ok, view.shown }
+  ]])
+  eq(got, { vim.NIL, true, "zeta.lua" })
+end
+
+T["a show before the listing that fails: the first file is shown, as without it"] = function()
+  child.lua(SOURCE)
+  local got = child.lua([[
+    local src = _G.source()
+    local old_lines = src.old_lines
+    src.old_lines = function(self, file, cb)
+      if file.path == "zeta.lua" then
+        return vim.schedule(function()
+          cb(nil, "unreadable")
+        end)
+      end
+      return old_lines(self, file, cb)
+    end
+    local view = assert(require("duet.review.ui").open(src, {}))
+    view:show("zeta.lua", "+", 2, function(ok)
+      _G.shown_ok = ok
+    end)
+    assert(_G.wait(function()
+      return _G.shown_ok ~= nil and view.shown ~= nil
+    end), "nothing shown")
+    return { _G.shown_ok, view.shown }
+  ]])
+  eq(got, { false, "alpha.lua" })
+end
+
+T["<LocalLeader>r on the file's own buffer marks the current step reviewed"] = function()
+  child.lua([[
+    vim.g.maplocalleader = ","
+    _G.walk()
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("new") > 0
+    end), "not on the first step")
+  ]])
+  eq(child.lua_get("vim.fs.basename(vim.api.nvim_buf_get_name(0))"), "zeta.lua")
+  child.type_keys(",r")
+  eq(
+    h.wait(function()
+      return child.lua_get("_G.panel()[2]") == "Group 1/2 · Step 2/2"
+    end),
+    true
+  )
+  local panel = child.lua_get("_G.panel()")
+  eq(panel[#panel - 3], " ✓   1.1 The change")
+end
+
+T["r on a step under the panel's cursor leaves the cursor there"] = function()
+  child.lua([[
+    _G.walk()
+    local view = require("duet.review.ui").current()
+    vim.api.nvim_set_current_win(view:panel_window())
+    vim.api.nvim_win_set_cursor(0, { #_G.panel(), 0 })
+  ]])
+  child.type_keys("r")
+  local got = child.lua_get("{ _G.panel(), vim.api.nvim_win_get_cursor(0)[1] }")
+  eq({ got[1][#got[1]], got[2] }, { " ✓   2.1 Old a1", #got[1] })
+  -- The current entry is still the overview.
+  eq(got[1][#got[1] - 5], ">  Overview")
+end
+
+T["r on the overview's or a group's row in the panel marks nothing"] = function()
+  child.lua([[
+    _G.walk()
+    local view = require("duet.review.ui").current()
+    -- On the first step, then in the panel on the overview's row.
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("new") > 0
+    end), "not on the first step")
+    vim.api.nvim_set_current_win(view:panel_window())
+    for i, line in ipairs(_G.panel()) do
+      if line:find("Overview", 1, true) then
+        vim.api.nvim_win_set_cursor(0, { i, 0 })
+      end
+    end
+  ]])
+  child.type_keys("r")
+  local panel = child.lua_get("_G.panel()")
+  eq(vim.tbl_contains(panel, " ✓   1.1 The change"), false)
+  eq(panel[2], "Group 1/2 · Step 1/2")
+  local notes = child.lua_get("vim.tbl_map(function(n) return n.msg end, _G.notes)")
+  eq(notes[#notes], "[duet] walkthrough: no step here to mark reviewed")
+end
+
+T["a deleted file under a symlinked root is the diff's"] = function()
+  local got = child.lua([[
+    h.write_file(_G.project, "gone.lua", { "g1" })
+    h.git(_G.project, "add", "gone.lua")
+    h.git(_G.project, "commit", "-q", "-m", "gone")
+    os.remove(_G.project .. "/gone.lua")
+    local link = vim.fs.dirname(_G.project) .. "/link"
+    assert(vim.uv.fs_symlink(_G.project, link))
+    local w = vim.deepcopy(_G.WALK)
+    w.groups[2].steps[1].file = link .. "/gone.lua"
+    local id = _G.walk(w)
+    require("duet.review.session").current():discard()
+    return _G.poll_of(id)
+  ]])
+  eq(got, { state = "done", result = "The user closed the review without comments." })
+end
+
+T["in a session of a subdirectory, a path is the subdirectory's first"] = function()
+  local got = child.lua([[
+    vim.fn.mkdir(_G.project .. "/sub", "p")
+    h.git_repo({
+      { files = { ["package.json"] = { "{}" }, ["sub/package.json"] = { "{}" } }, message = "packages" },
+      { files = { ["package.json"] = { "{ }" }, ["sub/package.json"] = { "{ }" } } },
+    }, { root = _G.project })
+    local sub = assert(require("duet.terminal").Session.new(require("duet.agents").get("fake"), {
+      root = _G.project .. "/sub",
+      hidden = true,
+    }))
+    local walk = {
+      title = "Packages",
+      overview = "",
+      groups = { { title = "One", steps = { { title = "This one", body = "", file = "package.json", line = 1 } } } },
+    }
+    local before = require("duet.review.session").current()
+    local id = assert(require("duet.broker").submit(sub.id, "walkthrough", walk))
+    assert(_G.wait(function()
+      local review = require("duet.review.session").current()
+      return review ~= nil and review ~= before and review.view.shown ~= nil
+    end), "no review: " .. vim.inspect(require("duet.broker").poll(id)))
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("new") > 0
+    end), "not on the step")
+    return view.shown
+  ]])
+  eq(got, "sub/package.json")
+end
+
+T["a renamed file's old path names the file, on its old side"] = function()
+  local got = child.lua([[
+    h.commit(_G.project, "changes")
+    h.git(_G.project, "mv", "alpha.lua", "beta.lua")
+    h.commit(_G.project, "rename")
+    local walk = {
+      title = "Rename",
+      overview = "",
+      base = "HEAD~1",
+      against = "HEAD",
+      groups = {
+        { title = "One", steps = { { title = "Was alpha", body = "", file = "alpha.lua", side = "old", line = 2 } } },
+      },
+    }
+    _G.walk(walk)
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+    assert(_G.wait(function()
+      return #_G.highlighted("old") > 0
+    end), "not on the step")
+    return { view.shown, _G.highlighted("old") }
+  ]])
+  eq(got, { "beta.lua", { { 2, 2, "DuetWalkthroughRange" } } })
+end
+
+T["the help lists the step keys and r in place of the file's"] = function()
+  child.lua("_G.walk()")
+  local help = child.lua_get("require('duet.review.ui').current():help()")
+  local function has(prefix)
+    for _, line in ipairs(help) do
+      if vim.startswith(line, prefix) then
+        return true
+      end
+    end
+    return false
+  end
+  eq({
+    has("  ]s             next step of the walkthrough"),
+    has("  [s             previous step of the walkthrough"),
+    has("  r              mark the step reviewed"),
+    has("  r              mark the file reviewed"),
+    has("  and ]s [s"),
+  }, { true, true, true, false, true })
+end
+
+return T

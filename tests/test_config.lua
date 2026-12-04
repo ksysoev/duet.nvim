@@ -71,6 +71,7 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
+        walkthrough = { next_step = "]s", prev_step = "[s" },
       })
       eq(c.agent, "claude")
     end,
@@ -149,6 +150,7 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
+        walkthrough = { next_step = "]s", prev_step = "[s" },
       })
     end,
   },
@@ -277,6 +279,21 @@ T["validation error"] = MiniTest.new_set({
       "key action under a dotted lhs",
       { terminal = { keys = { ["<M-.>"] = "hid" } } },
       "^terminal.keys.<M%-.>: expected",
+    },
+    {
+      "the same key for the next and the previous step",
+      { review = { walkthrough = { prev_step = "]s" } } },
+      "^review.walkthrough: next_step and prev_step are the same key %(%]s, %]s%)",
+    },
+    {
+      "a step key of the review's own",
+      { review = { walkthrough = { next_step = "<tab>" } } },
+      "^review.walkthrough.next_step: <tab> is a key of the review",
+    },
+    {
+      "the walkthrough's r as a step key",
+      { review = { walkthrough = { prev_step = "r" } } },
+      "^review.walkthrough.prev_step: r is a key of the review",
     },
   },
 })
