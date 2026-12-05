@@ -267,6 +267,17 @@ bridge/                    -- the bridge processes, run with `nvim -l`
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
 scripts/release.sh         -- the release workflow's checks (POSIX sh): classify a tag, on main, CI succeeded (waits)
+scripts/site.lua           -- builds the documentation site from doc/duet.txt (`mise run site`, into .site/): reads
+                           --   the manual and $VIMRUNTIME/doc/tags, writes the pages; the link check's errors: exit 1
+scripts/site/              -- the site generator's modules (pure) and assets, loaded with dofile()
+  vimdoc.lua               -- the manual parsed (vimdoc tree-sitter) into sections, blocks and inline runs; the
+                           --   parser's problems (a code span wrapped onto the next line: unclosed)
+  tags.lua                 -- the tag index (page, anchor id: neovim.io's encoding), links resolved (duet's anchors,
+                           --   else neovim.io), the link check (no target, duplicate tag or anchor)
+  html.lua                 -- the pages: index, one per section (sidebar, previous/next), relative links
+  search.lua               -- the search index (sections, headings, tags) as search-index.js; find: search.js's
+                           --   ranking in Lua, for the tests (keep the two alike)
+  style.css  search.js     -- the stylesheet (light and dark) and the search box (no other JS)
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
                            --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
                            --   child set-up
@@ -735,6 +746,13 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
   at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
+- **Site**: the manual's one source is `doc/duet.txt`; the site on GitHub Pages (https://ksysoev.github.io/duet.nvim/)
+  is generated from it, one page per numbered section. `mise run site` builds it into `.site/` (ignored; open
+  `.site/index.html`) with `scripts/site.lua`, which fails, naming the line, on a `|tag|` or `'option'` with no target
+  (duet's tags, else Neovim's from `$VIMRUNTIME/doc/tags`, linked to neovim.io), on a duplicate tag or anchor and on
+  a code span the parser cannot close (keep a code span on one line of the manual). The
+  workflow `site.yml` builds it on a PR that changes the manual or the generator, and builds and deploys it on a push
+  to main. The generator's modules are pure and tested by `tests/test_site.lua`.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene, lua-language-server, actionlint and
   zizmor and defines the tasks. Run `mise trust && mise install` once.
 - **Workflow lint**: `mise run lint` (so `check` and CI's lint job) runs `mise run lint:workflows` on `.github/`:

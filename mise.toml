@@ -13,6 +13,7 @@
 #     .tests/coverage/lcov.info and summary.txt (tests/coverage.sh, tests/linecov.lua).
 #     DUET_COVERAGE=1 on `mise run test` (or test:e2e) collects the stats alone, once
 #     `mise run deps:coverage` has installed luacov.
+#   mise run site    -- build the documentation site from doc/duet.txt into .site/ (scripts/site.lua)
 #   mise run demo    -- record the README's clips into demo/out/ (needs vhs and a logged-in claude)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
 # (Don't use $NVIM for this: inside a Neovim terminal it holds the parent's socket path.)
@@ -120,6 +121,12 @@ description = "Run lint, the tests and the acceptance tests"
 # child Neovims, and the e2e waits are timed.
 depends = ["lint", "test"]
 run = [{ task = "test:e2e" }]
+
+[tasks.site]
+description = "Build the documentation site (GitHub Pages) from doc/duet.txt into .site/"
+# Links to Neovim's help come from the tags of this nvim's runtime ($VIMRUNTIME/doc/tags). A link
+# with no target or a duplicate anchor fails the build (.github/workflows/site.yml runs it too).
+run = "${DUET_NVIM_BIN:-nvim} --clean -l scripts/site.lua .site"
 
 [tasks.demo]
 description = "Record the README's demo clips (demo/*.tape) into demo/out/: needs vhs and a logged-in claude"

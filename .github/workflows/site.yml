@@ -1,0 +1,81 @@
+name: Site
+
+# The documentation site on GitHub Pages (https://ksysoev.github.io/duet.nvim/): the manual,
+# doc/duet.txt, one page per section, built by scripts/site.lua (`mise run site`, into .site/).
+# A PR that changes the manual or the generator builds the site, which fails on a link with no
+# target or a duplicate anchor; nothing is deployed. A push to main (and a manual run on main)
+# builds it and deploys it to Pages.
+
+on:
+  # The same paths for both: the manual, the generator and how it runs.
+  pull_request:
+    paths:
+      - doc/duet.txt
+      - scripts/site.lua
+      - scripts/site/**
+      - .github/workflows/site.yml
+      - mise.toml
+  push:
+    branches: [main]
+    paths:
+      - doc/duet.txt
+      - scripts/site.lua
+      - scripts/site/**
+      - .github/workflows/site.yml
+      - mise.toml
+  workflow_dispatch:
+
+permissions: {}
+
+# One deploy at a time, and a running one is never cancelled: a newer run waits behind it (of the
+# runs waiting, GitHub keeps the newest). A newer push cancels a PR's build.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('site-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No step pushes or calls the API with the job token: keep it out of .git/config.
+          persist-credentials: false
+      # Links to Neovim's help come from this Neovim's help tags: the version CI's lint job pins.
+      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
+        with:
+          neovim: true
+          version: v0.12.6
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          # mise 2026.11.16 rejects the lockfile's checksums, which match the release assets.
+          version: 2026.11.14
+          # No cache in a workflow that deploys: a PR's run could otherwise fill the cache main uses.
+          cache: false
+      - run: mise run site
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: .site
+
+  deploy:
+    name: Deploy
+    needs: build
+    # main only: a manual run on another branch builds and stops there, whatever the
+    # github-pages environment's branch rule says.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write # deploy to Pages
+      id-token: write # the OIDC token deploy-pages proves the deployment's origin with
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

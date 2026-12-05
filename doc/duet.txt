@@ -1065,13 +1065,13 @@ history ~
     Ask the agent to walk you through its changes: send the walkthrough
     prompt (|duet-prompts-walkthrough|, the protocol of a good walkthrough)
     with the request to present {what} (free text, e.g. `the last commit`;
-    without it, the uncommitted changes) to the current project's agent,
-    as |:Duet-send| does (started when it does not run); `:Duet!
-    walkthrough` only pastes it, so you can edit it first. The agent then
-    calls the `walkthrough` tool (|duet-tools-walkthrough|). An agent
-    without MCP tools (an adapter without `capabilities.mcp`; Claude Code
-    and Codex CLI have them) cannot show one: an error, and nothing is
-    sent. <Tab> completes a few requests, such as `the last commit`. >vim
+    without it, the uncommitted changes) to the current project's agent, as
+    |:Duet-send| does (started when it does not run); `:Duet! walkthrough`
+    only pastes it, so you can edit it first. The agent then calls the
+    `walkthrough` tool (|duet-tools-walkthrough|). An agent without MCP tools
+    (an adapter without `capabilities.mcp`; Claude Code and Codex CLI have
+    them) cannot show one: an error, and nothing is sent. <Tab> completes a
+    few requests, such as `the last commit`. >vim
         :Duet walkthrough
         :Duet walkthrough the last commit
 <
@@ -1089,9 +1089,9 @@ history ~
     review from your annotations and opens it with `review_document`; it
     posts the review with `gh`, as comments only, once you approve the
     draft, and never edits the PR's code. An agent without MCP tools (an
-    adapter without `capabilities.mcp`) cannot show the tour: an error,
-    and nothing is sent. <Tab> completes `the current branch against the
-    default one`, `PR ` and `branch `. >vim
+    adapter without `capabilities.mcp`) cannot show the tour: an error, and
+    nothing is sent. <Tab> completes
+    `the current branch against the default one`, `PR ` and `branch `. >vim
         :Duet review-pr
         :Duet review-pr PR 42
         :Duet review-pr branch feat/login
@@ -1623,29 +1623,28 @@ Fields:
                   is.
 - `health`        (optional) `fun(self)`: extra |vim.health| reports, such
                   as the version.
-- `read_plan`     (required with `plan_hook`) `fun(self, payload):
-                  plan|nil, err`: the plan in the input of the agent's
-                  hook `plan_review` (|duet-plan|), decoded from JSON (JSON
-                  null is `vim.NIL`). `plan` is `{ text = string }`, or
-                  `{ path = string }` for a file that holds it (absolute,
-                  or relative to the project), which duet reads. Return
-                  `nil` and a message (`"plan: …"`) when the input has no
-                  plan (a blank `text` counts as none): the hook then
-                  gives no decision. Must be pure.
-                  Claude Code's adapter reads `tool_input.plan`, else
-                  `tool_input.planFilePath`.
-- `plan_decision` (required with `plan_hook`) `fun(self, decision?,
-                  reason?, payload?): result`: the hook's answer in the
-                  agent's format. `decision` is `"allow"`, `"deny"` or
-                  `nil` (no decision: the agent goes on as without duet);
-                  `reason` is a string with the first two; `payload` is
-                  the hook's input, as `read_plan` got it. `result` is
-                  `{ exit_code, stdout? }`: the hook bridge writes `stdout`
-                  and exits with `exit_code` (0 to 255). Must be pure. If
-                  it fails, or returns something else, the hook gives no
-                  decision (exit 0, no output). Claude Code's adapter
-                  writes its PreToolUse decision as one line of JSON; an
-                  allow echoes `tool_input` as `updatedInput`.
+- `read_plan`     (required with `plan_hook`)
+                  `fun(self, payload): plan|nil, err`: the plan in the input
+                  of the agent's hook `plan_review` (|duet-plan|), decoded
+                  from JSON (JSON null is `vim.NIL`). `plan` is
+                  `{ text = string }`, or `{ path = string }` for a file that
+                  holds it (absolute, or relative to the project), which duet
+                  reads. Return `nil` and a message (`"plan: …"`) when the
+                  input has no plan (a blank `text` counts as none): the hook
+                  then gives no decision. Must be pure. Claude Code's adapter
+                  reads `tool_input.plan`, else `tool_input.planFilePath`.
+- `plan_decision` (required with `plan_hook`)
+                  `fun(self, decision?, reason?, payload?): result`: the
+                  hook's answer in the agent's format. `decision` is
+                  `"allow"`, `"deny"` or `nil` (no decision: the agent goes on
+                  as without duet); `reason` is a string with the first two;
+                  `payload` is the hook's input, as `read_plan` got it.
+                  `result` is `{ exit_code, stdout? }`: the hook bridge writes
+                  `stdout` and exits with `exit_code` (0 to 255). Must be
+                  pure. If it fails, or returns something else, the hook gives
+                  no decision (exit 0, no output). Claude Code's adapter
+                  writes its PreToolUse decision as one line of JSON; an allow
+                  echoes `tool_input` as `updatedInput`.
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
@@ -2356,10 +2355,11 @@ session:poll({timeout_ms}, {check}, {cb} [, {opts}])
     The handle is returned even when the first check settles the poll at
     once, after {cb} was called: `pending()` is then `false`.
 
-    The poll itself is `require("duet.util").poll(`{timeout_ms}`, `{check}`,
-    `{cb}` [, `{opts}`])`, with no session: {timeout_ms} may be `nil` (no
-    timeout) and {opts} also takes `interval_ms` (default 50) and `name`,
-    which starts its error messages (default `"poll"`).
+    The poll itself is
+    `require("duet.util").poll({timeout_ms}, {check}, {cb} [, {opts}])`, with
+    no session: {timeout_ms} may be `nil` (no timeout) and {opts} also takes
+    `interval_ms` (default 50) and `name`, which starts its error messages
+    (default `"poll"`).
 
 ==============================================================================
 11. SENDING TEXT                                                   *duet-send*
@@ -2380,13 +2380,13 @@ responsive. Texts sent to the same agent arrive in the order they were
 sent, each one whole. Don't type in the agent's terminal while a send is
 running: your keys could end up in the text, or be submitted with it.
 
-The text is typed as it is, so the agent reads it as if you had typed it:
-for Claude Code, text starting with `/` runs that command, and text
-starting with `!` runs in its shell mode. Typing `/` opens Claude Code's
-command menu, and <Enter> runs the entry it highlights rather than exactly
-what was typed. Send a command's full name (`/clear`, `/compact keep the
-tests`): Claude Code highlights an exact match, while a prefix such as
-`/co` runs the first match (`/copy`).
+The text is typed as it is, so the agent reads it as if you had typed it: for
+Claude Code, text starting with `/` runs that command, and text starting with
+`!` runs in its shell mode. Typing `/` opens Claude Code's command menu, and
+<Enter> runs the entry it highlights rather than exactly what was typed. Send
+a command's full name (`/clear`, `/compact keep the tests`): Claude Code
+highlights an exact match, while a prefix such as `/co` runs the first match
+(`/copy`).
 
 Each send waits until the agent is ready for input: its input prompt is on
 screen, not a dialog (see |duet-config-send-ready_timeout_ms|). Text never
@@ -2572,7 +2572,7 @@ References duet recognizes ~
     `init.lua:10-20`  `a.lua:L10-L20`  range
     `a.lua#L10`  `a.lua#L10-L20`  `a.lua#L10C5`
     `@lua/duet/init.lua`  `@a.lua (lines 10-20)`  as duet sends them
-    `` `Makefile` ``                  any name in backticks
+    `Makefile` in backticks           any name in backticks
     `a.lua:12:text`  `a.lua:12:5:text`  grep and ripgrep matches
     `a.lua-12-text`                 their context lines (`-C`)
     `File "a.py", line 10`          Python tracebacks
@@ -2598,7 +2598,7 @@ spaces, so it is joined only for a reference too long to fit on a row.
 A relative path is looked up in the session's project root (|duet-terminal|),
 then in the git root that contains it. A reference to a file that does not
 exist is not a link: `gf` on it shows a message, and `]l` and `[l` skip it.
-A directory opens in whatever handles directories (|netrw|, a file
+A directory opens in whatever handles directories (netrw, a file
 explorer plugin).
 
 Where the file opens: in the current window if it shows a file (as when
@@ -2741,7 +2741,7 @@ Paths with spaces are only recognized as OSC 8 targets or `file://` URIs
 
                                                                  *hl-DuetLink*
 DuetLink          Links underlined with |duet-config-links-highlight|.
-                  Linked to |hl-Underlined|.
+                  Linked to `Underlined`.
                                                             *hl-DuetLinkFlash*
 DuetLinkFlash     The line or range briefly highlighted when a link opens.
                   Linked to |hl-IncSearch|.
@@ -3045,14 +3045,15 @@ require("duet.broker").unregister_hook({name})
                                                *duet.broker.register_prompt()*
 require("duet.broker").register_prompt({spec})
     Add an MCP prompt, or replace the one with the same name. {spec} has
-    `name` (the same rule as a tool's), `title`, `description` as for a
-    tool, `arguments` (optional, a list of `{ name, description?,
-    required? }`: a non-empty string, a string, a boolean) and `handler`, a `fun(args: table<string, string>)` that
-    returns the prompt text, a whole MCP `prompts/get` result
-    (`{ description?, messages }`), or `nil, err` and optionally a kind,
-    `"unknown"` or `"invalid_params"` (see |duet.broker.get_prompt()|). It
-    runs when the prompt is asked for, so keep it quick. duet keeps a copy
-    of {spec} (and of a tool's): changing the table later changes nothing.
+    `name` (the same rule as a tool's), `title`, `description` as for a tool,
+    `arguments` (optional, a list of `{ name, description?, required? }`: a
+    non-empty string, a string, a boolean) and `handler`, a
+    `fun(args: table<string, string>)` that returns the prompt text, a whole
+    MCP `prompts/get` result (`{ description?, messages }`), or `nil, err` and
+    optionally a kind, `"unknown"` or `"invalid_params"` (see
+    |duet.broker.get_prompt()|). It runs when the prompt is asked for, so keep
+    it quick. duet keeps a copy of {spec} (and of a tool's): changing the
+    table later changes nothing.
                                              *duet.broker.unregister_prompt()*
 require("duet.broker").unregister_prompt({name})
     Remove a prompt.
@@ -3309,23 +3310,23 @@ Highlights ~
 DuetReviewHeader    The panel's first line; in a review without a panel, the
                     label in its header. Linked to |hl-Title|.
                                                            *hl-DuetReviewAdded*
-DuetReviewAdded     Status `A` and the lines added. Linked to |hl-Added|.
+DuetReviewAdded     Status `A` and the lines added. Linked to `Added`.
                                                         *hl-DuetReviewModified*
-DuetReviewModified  Status `M`. Linked to |hl-Changed|.
+DuetReviewModified  Status `M`. Linked to `Changed`.
                                                          *hl-DuetReviewDeleted*
-DuetReviewDeleted   Status `D` and the lines removed. Linked to |hl-Removed|.
+DuetReviewDeleted   Status `D` and the lines removed. Linked to `Removed`.
                                                          *hl-DuetReviewRenamed*
-DuetReviewRenamed   Status `R`. Linked to |hl-Changed|.
+DuetReviewRenamed   Status `R`. Linked to `Changed`.
                                                         *hl-DuetReviewReviewed*
-DuetReviewReviewed  The row of a reviewed file. Linked to |hl-Comment|.
+DuetReviewReviewed  The row of a reviewed file. Linked to `Comment`.
                                                          *hl-DuetReviewContext*
 DuetReviewContext   `[context]` after a context file's path in the file
-                    panel (|duet-review-unlisted|). Linked to |hl-Comment|.
+                    panel (|duet-review-unlisted|). Linked to `Comment`.
                                                      *hl-DuetReviewDescription*
 DuetReviewDescription  The description under the panel's first line, of a
                     review the agent asked for (|duet-tools-request_review|);
                     in a review without a panel, the description in its
-                    header. Linked to |hl-Comment|.
+                    header. Linked to `Comment`.
                                                             *hl-DuetAnnotation*
 DuetAnnotation      The sign and the text of an annotation. Linked to
                     |hl-DiagnosticInfo|.
@@ -3351,14 +3352,14 @@ DuetWalkthroughFocus  `[focus]` (or `[focus: <reason>]`) after a group or
                     Linked to |hl-WarningMsg|.
                                                        *hl-DuetWalkthroughSkim*
 DuetWalkthroughSkim   `[skim]` (or `[skim: <reason>]`) after a routine group
-                    or step. Linked to |hl-Comment|. A reason without an
+                    or step. Linked to `Comment`. A reason without an
                     attention, `[<reason>]`, has no highlight.
                                                     *hl-DuetWalkthroughContext*
 DuetWalkthroughContext  `[context]` after a walkthrough's context step in
-                    the panel. Linked to |hl-Comment|.
+                    the panel. Linked to `Comment`.
                                                        *hl-DuetWalkthroughStep*
 DuetWalkthroughStep   The sign and the virtual line of a walkthrough step's
-                    marker in the diff. Linked to |hl-Comment|.
+                    marker in the diff. Linked to `Comment`.
                                                 *hl-DuetWalkthroughStepCurrent*
 DuetWalkthroughStepCurrent  The marker of the current step. Linked to
                     |hl-Title|.
@@ -3587,30 +3588,29 @@ over:
   `discard`  `Q` with annotations, or "Start fresh" (|duet-review-session|)
            over saved ones
 `purpose` is there only for a walkthrough with `purpose` `"review"`
-(|duet-tools-walkthrough|: changes you review and the agent must not
-edit, such as someone else's pull request), whatever the outcome. `:Duet
-history resend` of such an entry sends that walkthrough's prompt (its
-review header, the instructions never to edit the code under review, to
-answer the questions with `show` and to draft review comments, then the
-annotations) in place of |duet-config-review-header| and
+(|duet-tools-walkthrough|: changes you review and the agent must not edit,
+such as someone else's pull request), whatever the outcome.
+`:Duet history resend` of such an entry sends that walkthrough's prompt (its
+review header, the instructions never to edit the code under review, to answer
+the questions with `show` and to draft review comments, then the annotations)
+in place of |duet-config-review-header| and
 |duet-config-review-questions-instructions|, whatever the agent it goes to
-(its instructions name the `show` and `review_document` tools). An entry without the key (any
-other review, or a file saved before duet knew it) is resent with those;
-a `purpose` value duet does not know counts as none, and so do keys it
-does not know.
+(its instructions name the `show` and `review_document` tools). An entry
+without the key (any other review, or a file saved before duet knew it) is
+resent with those; a `purpose` value duet does not know counts as none, and so
+do keys it does not know.
 The outcome is saved when the key is pressed. A send that fails after that
 (the agent exits before it takes the prompt) puts the annotations back in
 the review, to resume, and the entry keeps `submit` or `flush`.
 A review without annotations saves nothing. |:Duet-history| shows a saved
-review, the newest first (by the file's modification time, so a clock set
-back does not put new reviews below older ones), and `:Duet history
-resend` sends one to the agent again; a resend left in the agent's input
-box (it is asking something) says so: Enter there sends it. `:Duet review
---annotations={file}` opens a review with a saved review's annotations
-(|:Duet-review|), e.g. those of a `discard` or `failed` entry, as an
-ordinary review: the entry's `purpose` is not carried over. Files
-older than |duet-config-history-keep_days| days are removed;
-|duet-config-history-enabled| `false` saves none.
+review, the newest first (by the file's modification time, so a clock set back
+does not put new reviews below older ones), and `:Duet history resend` sends
+one to the agent again; a resend left in the agent's input box (it is asking
+something) says so: Enter there sends it. `:Duet review --annotations={file}`
+opens a review with a saved review's annotations (|:Duet-review|), e.g. those
+of a `discard` or `failed` entry, as an ordinary review: the entry's `purpose`
+is not carried over. Files older than |duet-config-history-keep_days| days are
+removed; |duet-config-history-enabled| `false` saves none.
 
 Documents ~
                                                         *duet-review-document*
