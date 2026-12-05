@@ -269,11 +269,13 @@ scripts/release.sh         -- the release workflow's checks (POSIX sh): classify
 scripts/site.lua           -- builds the documentation site from doc/duet.txt (`mise run site`, into .site/): reads
                            --   the manual and $VIMRUNTIME/doc/tags, writes the pages; the link check's errors: exit 1
 scripts/site/              -- the site generator's modules (pure) and assets, loaded with dofile()
-  vimdoc.lua               -- the manual parsed (vimdoc tree-sitter) into sections, blocks and inline runs
+  vimdoc.lua               -- the manual parsed (vimdoc tree-sitter) into sections, blocks and inline runs; the
+                           --   parser's problems (a code span wrapped onto the next line: unclosed)
   tags.lua                 -- the tag index (page, anchor id: neovim.io's encoding), links resolved (duet's anchors,
                            --   else neovim.io), the link check (no target, duplicate tag or anchor)
   html.lua                 -- the pages: index, one per section (sidebar, previous/next), relative links
-  search.lua               -- the search index (sections, headings, tags) as search-index.js
+  search.lua               -- the search index (sections, headings, tags) as search-index.js; find: search.js's
+                           --   ranking in Lua, for the tests (keep the two alike)
   style.css  search.js     -- the stylesheet (light and dark) and the search box (no other JS)
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
                            --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
@@ -745,7 +747,8 @@ it). Their vimdoc entries say
 - **Site**: the manual's one source is `doc/duet.txt`; the site on GitHub Pages (https://ksysoev.github.io/duet.nvim/)
   is generated from it, one page per numbered section. `mise run site` builds it into `.site/` (ignored; open
   `.site/index.html`) with `scripts/site.lua`, which fails, naming the line, on a `|tag|` or `'option'` with no target
-  (duet's tags, else Neovim's from `$VIMRUNTIME/doc/tags`, linked to neovim.io) and on a duplicate tag or anchor. The
+  (duet's tags, else Neovim's from `$VIMRUNTIME/doc/tags`, linked to neovim.io), on a duplicate tag or anchor and on
+  a code span the parser cannot close (keep a code span on one line of the manual). The
   workflow `site.yml` builds it on a PR that changes the manual or the generator, and builds and deploys it on a push
   to main. The generator's modules are pure and tested by `tests/test_site.lua`.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene, lua-language-server, actionlint and

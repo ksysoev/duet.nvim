@@ -138,12 +138,14 @@ function M.blocks(blocks, resolve)
           vim.list_extend(tags_of, below.tags)
           i = i + 1
         end
+        -- The tags first: floated to the right of the text, or above it on a narrow screen,
+        -- so a jump to one shows the heading's text below it.
         out[#out + 1] = ('<%s id="%s"%s>%s%s</%s>'):format(
           el,
           esc(b.id),
           attr,
+          #tags_of > 0 and ('<span class="tags">%s</span>'):format(tags_html(tags_of, resolve)) or "",
           runs_html(b.runs, resolve),
-          #tags_of > 0 and (' <span class="tags">%s</span>'):format(tags_html(tags_of, resolve)) or "",
           el
         )
       elseif b.kind == "tags" and blocks[i + 1] and blocks[i + 1].kind == "heading" then

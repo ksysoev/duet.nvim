@@ -127,6 +127,37 @@ function M.build(doc, source)
   return index, errors
 end
 
+---The parser's problems (an unclosed code span, …) as errors.
+---@param doc site.Doc
+---@param source string
+---@return string[]
+function M.problems(doc, source)
+  return vim.tbl_map(function(p)
+    return ("%s:%d: %s"):format(source, p.line, p.msg)
+  end, doc.errors or {})
+end
+
+---Errors (`<source>:<line>: …`) by line, in the order given on a line.
+---@param errors string[]
+---@param source string
+---@return string[]
+function M.sort(errors, source)
+  local keyed = {}
+  for i, msg in ipairs(errors) do
+    local line = tonumber(msg:sub(#source + 2):match("^(%d+):")) or 0
+    keyed[i] = { line = line, i = i, msg = msg }
+  end
+  table.sort(keyed, function(a, b)
+    if a.line ~= b.line then
+      return a.line < b.line
+    end
+    return a.i < b.i
+  end)
+  return vim.tbl_map(function(e)
+    return e.msg
+  end, keyed)
+end
+
 ---Where a link goes from `page`: `#id` on the same page, `<page>#id` on another, Neovim's help
 ---on neovim.io, or nil when nothing has the tag.
 ---@param index site.Index

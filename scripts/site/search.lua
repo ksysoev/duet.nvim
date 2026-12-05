@@ -1,6 +1,7 @@
 -- The site's search index: one entry per section, heading and tag, written as JSON in
 -- search-index.js (`window.DUET_SEARCH_INDEX = [...]`), which the pages load with a <script>
--- tag, so search works from file:// too. search.js does the matching. Pure.
+-- tag, so search works from file:// too. search.js does the matching (M.find is its ranking,
+-- for the tests). Pure.
 
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
 ---@type site.Tags
@@ -68,6 +69,79 @@ function M.json(entries)
     )
   end
   return "[\n" .. table.concat(lines, ",\n") .. "\n]"
+end
+
+-- The ranking of search.js, in Lua, so the tests can check it: keep the two alike.
+
+---A text as matched: without leading punctuation (`:Duet`, `'option'`, `<Plug>`), each run of
+---`-`, `_` and spaces one space.
+---@param s string
+---@return string
+function M.fold(s)
+  return vim.trim((s:gsub("^[^A-Za-z0-9]+", ""):gsub("[-_%s]+", " ")))
+end
+
+---Where `q` is in `key`: 0 at its start, 1 at a word's start, 2 elsewhere, -1 not at all.
+---@param key string
+---@param q string
+---@return integer
+function M.rank(key, q)
+  local at = key:find(q, 1, true)
+  if not at then
+    return -1
+  elseif at == 1 then
+    return 0
+  end
+  while at do
+    if key:sub(at - 1, at - 1):find("[^A-Za-z0-9]") then
+      return 1
+    end
+    at = key:find(q, at + 1, true)
+  end
+  return 2
+end
+
+local KIND = { tag = 0, heading = 1, section = 2 }
+
+---The entries a query finds, best first: by `rank` ignoring case, then a match in the case
+---typed before one in another case, tags before headings before sections, shorter texts first,
+---the manual's order.
+---@param entries site.Entry[]
+---@param query string
+---@param max? integer
+---@return site.Entry[]
+function M.find(entries, query, max)
+  local q = M.fold(query)
+  if q == "" then
+    return {}
+  end
+  local lq = q:lower()
+  local found = {}
+  for i, e in ipairs(entries) do
+    local key = M.fold(e.t)
+    local r = M.rank(key:lower(), lq)
+    if r >= 0 then
+      local case = M.rank(key, q) == r and 0 or 1
+      found[#found + 1] = { e = e, r = r, case = case, len = #key, i = i }
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.r ~= b.r then
+      return a.r < b.r
+    elseif a.case ~= b.case then
+      return a.case < b.case
+    elseif KIND[a.e.k] ~= KIND[b.e.k] then
+      return KIND[a.e.k] < KIND[b.e.k]
+    elseif a.len ~= b.len then
+      return a.len < b.len
+    end
+    return a.i < b.i
+  end)
+  local out = {}
+  for n = 1, math.min(#found, max or 12) do
+    out[n] = found[n].e
+  end
+  return out
 end
 
 ---search-index.js: the JSON index as a script.

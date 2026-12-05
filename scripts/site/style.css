@@ -341,10 +341,12 @@ pre {
   border-radius: 6px;
 }
 
+/* Text kept in columns: a frame rather than a background, so a block wider than the screen
+   reads as one that scrolls. */
 pre.text {
   background: none;
-  padding: 0.25rem 0;
-  border-radius: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
 }
 
 /* Inside a block, code and keys keep the columns: no box. */
@@ -451,7 +453,7 @@ pre.text a.tag {
   h3 .tags {
     float: none;
     display: flex;
-    margin: 0.25rem 0 0;
+    margin: 0 0 0.25rem;
   }
 
   [style*="--in"] {

@@ -57,10 +57,12 @@ local NVIM = {
 ---@return string[] errors of the index and the link check
 local function build(text)
   local doc = vimdoc.parse(text)
-  local index, errors = tags.build(doc, "t.txt")
+  local index, index_errors = tags.build(doc, "t.txt")
   index.nvim = NVIM
+  local errors = tags.problems(doc, "t.txt")
+  vim.list_extend(errors, index_errors)
   vim.list_extend(errors, tags.check(doc, index, "t.txt"))
-  return doc, index, errors
+  return doc, index, tags.sort(errors, "t.txt")
 end
 
 ---The HTML of the first section's blocks, for a body; a second section `duet-second` exists.
@@ -84,7 +86,7 @@ T["vimdoc element"] = MiniTest.new_set({
     {
       "tags above a heading go into it",
       right("", "*duet-opt*") .. "\nopt ~\n    Text.",
-      { '<h2 id="_opt">opt <span class="tags"><a class="tag" id="duet-opt" href="#duet-opt">duet-opt</a></span></h2>' },
+      { '<h2 id="_opt"><span class="tags"><a class="tag" id="duet-opt" href="#duet-opt">duet-opt</a></span>opt</h2>' },
     },
     {
       "tag row before text",
@@ -132,6 +134,7 @@ T["vimdoc element"] = MiniTest.new_set({
     { "codespan", "Run `:Duet review` now.", { "<p>Run <code>:Duet review</code> now.</p>" } },
     { "argument", "Give {base} here.", { '<p>Give <code class="arg">{base}</code> here.</p>' } },
     { "keycodes", "Press <CR> or CTRL-W.", { "<p>Press <kbd>&lt;CR&gt;</kbd> or <kbd>CTRL-W</kbd>.</p>" } },
+    { "a key name and letters, one key", "A CTRL-click opens it.", { "<p>A <kbd>CTRL-click</kbd> opens it.</p>" } },
     {
       "url",
       "Docs: https://example.com/a?b=1&c=2 there.",
@@ -188,6 +191,14 @@ T["vimdoc element"]["renders"] = function(_, body, expected)
       error(("missing %q in:\n%s"):format(fragment, out))
     end
   end
+end
+
+T["vimdoc element"]["the modeline left out"] = function()
+  local doc, index = build(help({ { "A", "duet-a", "Last words.\n\n vim:tw=78:ts=8:noet:ft=help:norl:" } }))
+  local out = html.blocks(doc.sections[1].blocks, function(name)
+    return tags.resolve(index, name, "a.html")
+  end)
+  eq(out, "<p>Last words.</p>")
 end
 
 T["sections"] = function()
@@ -286,6 +297,21 @@ T["link check"] = MiniTest.new_set({
       { "t.txt:12: duplicate tag *duet-x*, also at line 11" },
     },
     {
+      "a code span wrapped onto the next line",
+      "Run `:Duet\nreview` now.",
+      { "t.txt:11: unclosed code span `:Duet" },
+    },
+    {
+      "backticks around the arguments of a wrapped code span",
+      "    Call `f(`{x}`, `{y}`,\n    `{z}` [, `{o}`])`, once.",
+      { "t.txt:11: unclosed code span `,", "t.txt:12: unclosed code span `, once." },
+    },
+    {
+      "errors by line, whatever found them",
+      "|nope|\n*duet-x* *duet-x*",
+      { "t.txt:11: no target for |nope|", "t.txt:12: duplicate tag *duet-x*, also at line 12" },
+    },
+    {
       "a tag and a heading with one id",
       "Options ~\nText *_options*.",
       { 't.txt:11: duplicate anchor "_options" on a.html: heading "Options", also *_options* at line 12' },
@@ -320,6 +346,44 @@ T["search index"] = function()
   eq(script:sub(-2), ";\n")
   eq(vim.json.decode(script:match("= (.*);\n$")), entries)
   eq(search.json({ entries[1] }), '[\n{"t":"t.txt","k":"tag","h":"index.html#t.txt","s":""}\n]')
+end
+
+-- The search box's ranking (search.js; search.find is the same in Lua).
+local ENTRIES = {
+  { t = "duet-review", k = "tag", h = "a", s = "" },
+  { t = ":Duet-review", k = "tag", h = "b", s = "" },
+  { t = "Sending a review", k = "heading", h = "c", s = "" },
+  { t = "review", k = "heading", h = "d", s = "" },
+  { t = "16. Review", k = "section", h = "e", s = "" },
+  { t = "prereview", k = "tag", h = "f", s = "" },
+  { t = "'runtimepath'", k = "tag", h = "g", s = "" },
+  { t = "<Plug>(duet-send)", k = "tag", h = "h", s = "" },
+}
+
+T["search ranking"] = MiniTest.new_set({
+  parametrize = {
+    { "the case typed first", "Duet rev", { "b", "a" } },
+    { "else the manual's order", "duet rev", { "a", "b" } },
+    { "leading punctuation ignored, - as a space", ":duet review", { "a", "b" } },
+    { "a quote ignored", "'runtime", { "g" } },
+    { "a < ignored", "<plug>", { "h" } },
+    {
+      "a prefix, a word's start, elsewhere; then the case typed, the kind",
+      "review",
+      { "d", "a", "b", "c", "e", "f" },
+    },
+    { "no match", "nothing", {} },
+    { "an empty query", " - ", {} },
+  },
+})
+
+T["search ranking"]["finds"] = function(_, query, hrefs)
+  eq(
+    vim.tbl_map(function(e)
+      return e.h
+    end, search.find(ENTRIES, query)),
+    hrefs
+  )
 end
 
 ---@param page string
@@ -364,12 +428,13 @@ T["page shell"] = function()
   MiniTest.expect.equality(index_page:find("A test manual", 1, true) ~= nil, true)
 end
 
----Run scripts/site.lua into a new directory, on `help_file` when given.
+---Run scripts/site.lua into `out` (default a new directory), on `help_file` when given.
 ---@param help_file? string
+---@param out? string
 ---@return vim.SystemCompleted result
 ---@return string out the output directory
-local function run_script(help_file)
-  local out = h.tmp_dir() .. "/site"
+local function run_script(help_file, out)
+  out = out or h.tmp_dir() .. "/site"
   local cmd = { vim.v.progpath, "--clean", "-l", "scripts/site.lua", out }
   if help_file then
     cmd[#cmd + 1] = help_file
@@ -423,6 +488,25 @@ T["the script builds the real manual"] = function()
   end
   eq(hrefs[":Duet-review"], "commands.html#%3ADuet-review")
   eq(hrefs["duet-config-review-renderer"], "config.html#duet-config-review-renderer")
+  -- Typing part of them puts them first, where Enter goes.
+  eq(search.find(entries, "Duet rev")[1].t, ":Duet-review")
+  eq(search.find(entries, ":Duet review")[1].t, ":Duet-review")
+  eq(search.find(entries, "config-review-ren")[1].t, "duet-config-review-renderer")
+end
+
+T["the script removes the pages an earlier build had, and nothing else"] = function()
+  local dir = h.tmp_dir()
+  h.write_file(dir, "t.txt", help({ { "A", "duet-a", "Text." } }))
+  local out = dir .. "/site"
+  h.write_file(out, "old.html", "<p>a section since renamed</p>")
+  h.write_file(out, "a.html", "<p>stale</p>")
+  h.write_file(out, "notes.txt", "kept")
+  local result = run_script(dir .. "/t.txt", out)
+  eq({ result.code, result.stderr }, { 0, "" })
+  eq(vim.fn.filereadable(out .. "/old.html"), 0)
+  eq(vim.fn.readfile(out .. "/notes.txt"), { "kept" })
+  eq(table.concat(vim.fn.readfile(out .. "/a.html"), "\n"):find("stale", 1, true), nil)
+  eq(vim.fn.filereadable(out .. "/index.html"), 1)
 end
 
 T["the script fails on a link with no target, writing nothing"] = function()
@@ -432,8 +516,8 @@ T["the script fails on a link with no target, writing nothing"] = function()
   local result, out = run_script(file)
   eq(result.code, 1)
   eq(vim.split(vim.trim(result.stderr), "\n"), {
-    file .. ":12: duplicate tag *duet-a*, also at line 9",
     file .. ":11: no target for |nope|",
+    file .. ":12: duplicate tag *duet-a*, also at line 9",
     "site: 2 error(s), nothing written",
   })
   eq(vim.fn.isdirectory(out), 0)

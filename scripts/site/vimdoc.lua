@@ -38,8 +38,14 @@
 ---@field tags site.Tag[] every tag in it, its heading's first
 ---@field blocks site.Block[]
 
+---@class site.Problem something the parser could not make sense of
+---@field line integer
+---@field col integer
+---@field msg string
+
 ---@class site.Doc
 ---@field tagline string the first line's text after its tag
+---@field errors site.Problem[] e.g. a code span not closed on its row, in line order
 ---@field index_tags site.Tag[] the tags before the first numbered section (the index page's)
 ---@field sections site.Section[]
 
@@ -65,7 +71,7 @@ local INLINE = {
 ---@field s string
 
 ---@class site.RowInfo what the tree says about one row
----@field skip? boolean a heading's `====`/`----` rule
+---@field skip? boolean a heading's `====`/`----` rule, the modeline
 ---@field heading? { level: integer, sc: integer, ec: integer, h1: boolean }
 ---@field li? { col: integer, ecol: integer, marker: string }
 ---@field code_start? { col: integer, lang?: string, rows: integer[] }
@@ -85,14 +91,28 @@ local function indent_of(s)
   return #s:match("^ *")
 end
 
----Walk the tree and record, per row (0-based), what it is and its inline elements.
+-- What an inline element the parser could not close is called in an error.
+local UNCLOSED = {
+  codespan = "code span",
+  argument = "argument",
+  taglink = "link",
+  tag = "tag",
+}
+
+---Walk the tree and record, per row (0-based), what it is and its inline elements; and the
+---inline elements the parser closed only by assuming the closing mark (a code span wrapped
+---onto the next row: vimdoc ends it with the row) or found in a syntax error.
 ---@param root TSNode
 ---@param text string
 ---@param nrows integer
 ---@return table<integer, site.RowInfo>
+---@return site.Problem[]
 local function row_infos(root, text, nrows)
   ---@type table<integer, site.RowInfo>
   local infos = {}
+  ---@type site.Problem[]
+  local problems = {}
+  local lines = vim.split(text, "\n", { plain = true })
   for r = 0, nrows - 1 do
     infos[r] = { specials = {} }
   end
@@ -109,16 +129,47 @@ local function row_infos(root, text, nrows)
     return nil
   end
 
+  ---An inline element: a special of its row, or a problem.
   ---@param node TSNode
-  local function walk(node)
+  ---@param t string its type, a key of INLINE
+  ---@param in_error boolean
+  local function inline(node, t, in_error)
+    local sr, sc, er, ec = node:range()
+    local what = UNCLOSED[t] or t
+    local s = vim.treesitter.get_node_text(node, text)
+    if in_error then
+      problems[#problems + 1] = { line = sr + 1, col = sc, msg = ("%s %s in a syntax error"):format(what, s) }
+    elseif node:has_error() then
+      problems[#problems + 1] = { line = sr + 1, col = sc, msg = ("unclosed %s %s"):format(what, s) }
+    elseif sr == er and infos[sr] then
+      local k = INLINE[t].k
+      local strip = INLINE[t].strip
+      s = s:sub(1 + strip, #s - strip)
+      -- A key name with letters right after it is one word: CTRL-click, not CTRL-c + "lick".
+      if k == "key" and s:find("%w$") then
+        local more = lines[sr + 1]:match("^%w+", ec + 1)
+        if more then
+          s, ec = s .. more, ec + #more
+        end
+      end
+      table.insert(infos[sr].specials, { sc = sc, ec = ec, k = k, s = s })
+    end
+  end
+
+  ---@param node TSNode
+  ---@param in_error boolean
+  local function walk(node, in_error)
     local t = node:type()
     local sr, sc, er, ec = node:range()
     if INLINE[t] then
-      if sr == er and infos[sr] then
-        local s = vim.treesitter.get_node_text(node, text)
-        local strip = INLINE[t].strip
-        s = s:sub(1 + strip, #s - strip)
-        table.insert(infos[sr].specials, { sc = sc, ec = ec, k = INLINE[t].k, s = s })
+      inline(node, t, in_error)
+      return
+    end
+    if t == "modeline" then
+      for r = sr, ec == 0 and er - 1 or er do
+        if infos[r] then
+          infos[r].skip = true
+        end
       end
       return
     end
@@ -165,18 +216,21 @@ local function row_infos(root, text, nrows)
     end
     for child in node:iter_children() do
       if child:named() then
-        walk(child)
+        walk(child, in_error or t == "ERROR")
       end
     end
   end
 
-  walk(root)
+  walk(root, false)
   for r = 0, nrows - 1 do
     table.sort(infos[r].specials, function(a, b)
       return a.sc < b.sc
     end)
   end
-  return infos
+  table.sort(problems, function(a, b)
+    return a.line < b.line or a.line == b.line and a.col < b.col
+  end)
+  return infos, problems
 end
 
 ---The runs of row `r` between byte columns `c0` and `c1` (0-based, end exclusive).
@@ -489,10 +543,10 @@ function M.parse(text)
   local source = table.concat(lines, "\n") .. "\n"
   local parser = vim.treesitter.get_string_parser(source, "vimdoc")
   local tree = parser:parse()[1]
-  local infos = row_infos(tree:root(), source, #lines)
+  local infos, problems = row_infos(tree:root(), source, #lines)
 
   ---@type site.Doc
-  local doc = { tagline = "", index_tags = {}, sections = {} }
+  local doc = { tagline = "", index_tags = {}, sections = {}, errors = problems }
   -- The CONTENTS entries: a section's tag → its label ("Lua API").
   local labels = {} ---@type table<string, string>
   local slugs = {} ---@type table<string, boolean>

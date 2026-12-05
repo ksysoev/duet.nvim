@@ -1,8 +1,10 @@
 // duet.nvim manual: the search box. The index (search-index.js) is a list of
 // { t: text, k: "section"|"heading"|"tag", h: href, s: section }. A query matches an entry
-// whose text contains it, ignoring case and treating "-", "_" and spaces alike (":duet review"
-// finds the tag :Duet-review). Prefix matches come first, then matches at a word's start, then
-// the rest; tags before headings and sections; shorter texts first.
+// whose text contains it, ignoring case and leading punctuation and treating "-", "_" and
+// spaces alike ("Duet rev" finds the tag :Duet-review). Prefix matches come first, then
+// matches at a word's start, then the rest; then a match in the case typed; tags before
+// headings and sections; shorter texts first. scripts/site/search.lua has the same ranking in
+// Lua (M.find), which the tests check: keep the two alike.
 (function () {
   "use strict";
 
@@ -19,12 +21,16 @@
   var results = [];
   var selected = -1;
 
-  function norm(s) {
-    return s.toLowerCase().replace(/[-_\s]+/g, " ").trim();
+  // Without leading punctuation (:Duet, 'option', <Plug>); "-", "_" and spaces one space.
+  function fold(s) {
+    return s
+      .replace(/^[^A-Za-z0-9]+/, "")
+      .replace(/[-_\s]+/g, " ")
+      .trim();
   }
 
   var keys = index.map(function (e) {
-    return norm(e.t);
+    return fold(e.t);
   });
 
   // 0: prefix, 1: at a word's start, 2: elsewhere, -1: no match.
@@ -37,7 +43,7 @@
       return 0;
     }
     while (at > 0) {
-      if (/[^a-z0-9]/.test(key.charAt(at - 1))) {
+      if (/[^A-Za-z0-9]/.test(key.charAt(at - 1))) {
         return 1;
       }
       at = key.indexOf(q, at + 1);
@@ -46,22 +52,25 @@
   }
 
   function find(query) {
-    var q = norm(query);
+    var q = fold(query);
     if (!q) {
       return [];
     }
+    var lq = q.toLowerCase();
     var found = [];
     for (var i = 0; i < index.length; i++) {
-      var r = rank(keys[i], q);
+      var r = rank(keys[i].toLowerCase(), lq);
       if (r >= 0) {
-        found.push({ e: index[i], r: r, i: i });
+        var c = rank(keys[i], q) === r ? 0 : 1;
+        found.push({ e: index[i], r: r, c: c, n: keys[i].length, i: i });
       }
     }
     found.sort(function (a, b) {
       return (
         a.r - b.r ||
+        a.c - b.c ||
         KIND[a.e.k] - KIND[b.e.k] ||
-        a.e.t.length - b.e.t.length ||
+        a.n - b.n ||
         a.i - b.i
       );
     });

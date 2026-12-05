@@ -4,8 +4,9 @@
 --
 -- One page per numbered section, an index, the stylesheet, search.js and the search index.
 -- Links to Neovim's own help go to neovim.io, from the tags of the running Neovim
--- ($VIMRUNTIME/doc/tags). A link with no target or two anchors with one id fail the build:
--- each error on stderr (`doc/duet.txt:<line>: …`), exit 1, nothing written.
+-- ($VIMRUNTIME/doc/tags). A link with no target, two anchors with one id or a code span the
+-- parser could not close (one wrapped onto the next line) fail the build: each error on
+-- stderr, by line (`doc/duet.txt:<line>: …`), exit 1, nothing written.
 -- The modules in scripts/site/ do the work (pure); this file reads and writes.
 
 local here = vim.fn.fnamemodify(arg[0], ":p:h")
@@ -61,9 +62,12 @@ if vim.fn.filereadable(nvim_tags) == 0 then
 end
 
 local doc = vimdoc.parse(read(arg[2] or (root .. "/" .. SOURCE)))
-local index, errors = tags.build(doc, SOURCE)
+local index, index_errors = tags.build(doc, SOURCE)
 index.nvim = tags.parse_nvim(read(nvim_tags))
+local errors = tags.problems(doc, SOURCE)
+vim.list_extend(errors, index_errors)
 vim.list_extend(errors, tags.check(doc, index, SOURCE))
+errors = tags.sort(errors, SOURCE)
 if #errors > 0 then
   fail(table.concat(errors, "\n") .. ("\nsite: %d error(s), nothing written"):format(#errors))
 end
