@@ -3173,7 +3173,9 @@ virtual lines below its last line: `-` in the old window, the others in the
 new one. A file's annotation shows above the first line of the new window.
 The other window has as many blank lines where diff mode lines it up with the
 text, so the lines below it stay in line on both sides (inside a change whose
-other side has filler lines, the blank lines come before them). A file's
+other side has filler lines, the blank lines come before them). Where the
+line diff mode pairs it with has an annotation too, the two texts share their
+rows: each side shows as many as the taller text. A file's
 annotation has none: diff mode would hide lines above the other window's first
 line when it scrolls the windows together.
 When you edit the file's own buffer, the annotations move with their lines,
@@ -3466,8 +3468,9 @@ A renderer has:
                      that diff mode shows in line with gap {gap} of {win}
                      (gap g is below line g, 0 above the first line), or
                      `nil` for none. The text of an annotation drawn in
-                     {gap} gets as many blank lines there. Without it,
-                     nothing is padded.
+                     {gap} gets as many blank lines there, less the other
+                     side's text there when `across()` of that gap gives
+                     {gap} of {win} back. Without it, nothing is padded.
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
   `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`
