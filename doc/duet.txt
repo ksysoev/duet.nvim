@@ -711,8 +711,11 @@ review ~
             over include a question: in the prompt of |:Duet-review| and
             |:Duet-annotate| (after |duet-config-review-header| and a blank
             line; also |:Duet-history| `resend` and the prompt a waiting
-            review sends once the agent stops waiting), and in the answer
-            of |duet-tools-request_review| and |duet-tools-review_document|,
+            review sends once the agent stops waiting, except a
+            walkthrough's with `purpose` "review", which has its own
+            instructions), and in the answer of
+            |duet-tools-request_review|, |duet-tools-review_document| and
+            |duet-tools-walkthrough| (not with `purpose` "review"),
             each followed by a blank line. A prompt to an agent without MCP
             (no `show` tool) has none. The annotations' text is unchanged.
             `""`: none.

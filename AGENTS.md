@@ -663,8 +663,9 @@ rule: contains `??`, or starts with explain, what is, …). The annotator draws 
 `DuetAnnotationQuestion`. A hand-over with a question gets `review.questions.instructions` and a blank line before the
 revdiff text, once, which stays byte-identical: `deliver.review_prompt(text, annotations, agent)` (after the header;
 only for an agent with `capabilities.mcp`, which has `show`) for prompts (`:Duet review`, `:Duet annotate`, a waiting
-review's fallback, `:Duet history resend`), and `deliver.with_questions` for the `request_review` and
-`review_document` answers. The plan hook's deny reason never has it.
+review's fallback, `:Duet history resend`), and `deliver.with_questions` for the `request_review`,
+`review_document` and `walkthrough` answers. A walkthrough with `purpose = "review"` has its own instructions in its
+answers and fallback prompt instead (`tools/walkthrough.lua`). The plan hook's deny reason never has it.
 
 ## Conventions
 

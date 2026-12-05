@@ -249,6 +249,11 @@ function M.call(args, req)
   if not root then
     return nil, root_err
   end
+  -- As `base`: an argument of its own, checked before the tour.
+  local purpose = common.arg(args.purpose) or "changes"
+  if not PURPOSES[purpose] then
+    return nil, 'walkthrough: purpose must be "changes" or "review"'
+  end
   local spec, spec_err = common.review_spec("walkthrough", args, root)
   if not spec then
     return nil, spec_err
@@ -257,10 +262,6 @@ function M.call(args, req)
   local walk, err = model.parse(args)
   if not walk then
     return nil, err
-  end
-  local purpose = common.arg(args.purpose) or "changes"
-  if not PURPOSES[purpose] then
-    return nil, 'walkthrough: purpose must be "changes" or "review"'
   end
   local answers, prompt = answers_for(purpose)
   waiting.hold(req)

@@ -244,4 +244,21 @@ set["review: once the agent stopped waiting, q sends the annotations with the re
   eq(bridge:response(1), nil)
 end
 
+set["review: after an O that answered, q sends further annotations with the review wording"] = function()
+  connect()
+  call(1, "review")
+  wait_review()
+  annotate()
+  e.type(child, ",O")
+  eq(answer(1), { REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT, false })
+  wait_note("q now sends further annotations as a prompt")
+  e.type(child, "4G", ",a", "and z4", "<C-s>")
+  e.type(child, ",q")
+  eq(
+    e.wait_for_prompts(child, 1),
+    { REVIEW_HEADER .. "\n\n" .. REVIEW_INSTRUCTIONS .. "\n\n## zeta.lua:4 ( )\nand z4\n" }
+  )
+  wait_closed()
+end
+
 return T
