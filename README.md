@@ -34,6 +34,11 @@ duet is agent-agnostic; Claude Code and Codex CLI are built in.
 - **PR review.** `:Duet review-pr PR 123` (or the `review-pr` skill and MCP prompt) has the agent walk you through a
   pull request, anyone's, ordered by risk: its concerns checked first, the low-risk files last with reasons. Your
   annotations become a draft PR review, posted with `gh` only once you approve it.
+- **Walkthrough.** Ask the agent to walk you through its change (or run `:Duet walkthrough`): the review tab lists
+  its tour, the overview, then groups of steps, each marked in the diff with its range highlighted. Step through with
+  `]s`/`[s`, annotate as you go, and `q` hands your notes back to the agent.
+
+<img width="1280" alt="duet: Claude walks the user through its change step by step, a note is added and handed back, Claude acts on it" src="https://github.com/user-attachments/assets/1afb54f6-7be9-4ea4-b353-f2f6cd73c18d" />
 
 ## Requirements
 
@@ -169,10 +174,11 @@ Tests use [mini.test](https://github.com/nvim-mini/mini.nvim), which is cloned i
 the `nvim` on your `PATH`; set `DUET_NVIM_BIN` to test another binary. To try the plugin in a clean editor:
 `nvim --clean -u tests/minimal_init.lua`.
 
-The demo clips above are recorded from the [VHS](https://github.com/charmbracelet/vhs) tapes in `demo/`, with a
-real Claude Code session in a scratch project at `/tmp/duet-demo`. With `vhs` (`brew install vhs`) and a logged-in
-`claude`, `mise run demo` renders `demo/out/hero.gif` and `demo/out/drive.gif` (`mise run demo hero` renders
-one). Claude's answers vary, so watch each take and record it again until it reads well. The clips are not committed:
-drag them into a GitHub PR or issue comment to upload them, and put the `user-attachments` links in this README.
+The demo clips above are recorded from the [VHS](https://github.com/charmbracelet/vhs) tapes in `demo/`, with a real
+Claude Code session in a scratch project at `/tmp/duet-demo`. With `vhs` (`brew install vhs`) and a logged-in
+`claude`, `mise run demo` renders `demo/out/hero.gif`, `demo/out/drive.gif` and `demo/out/walkthrough.gif`
+(`mise run demo hero` renders one). Claude's answers vary, so watch each take and record it again until it reads
+well. The clips are not committed: drag them into a GitHub PR or issue comment to upload them, and put the
+`user-attachments` links in this README.
 
 See [AGENTS.md](AGENTS.md) for architecture and contribution guidelines.

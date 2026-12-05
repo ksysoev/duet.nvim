@@ -29,7 +29,7 @@ local opts = {
         "--permission-mode",
         "acceptEdits",
         "--allowedTools",
-        "mcp__duet__open_file,mcp__duet__show,mcp__duet__request_review,mcp__duet__get_context,Bash(git *)",
+        "mcp__duet__open_file,mcp__duet__show,mcp__duet__request_review,mcp__duet__walkthrough,mcp__duet__get_context,Bash(git *)",
         -- Nothing of the user's own Claude Code setup on screen: no user settings (status
         -- line, plugins, hooks) and no MCP servers but duet's.
         "--setting-sources",
