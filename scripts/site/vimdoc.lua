@@ -102,12 +102,30 @@ local UNCLOSED = {
 ---Walk the tree and record, per row (0-based), what it is and its inline elements; and the
 ---inline elements the parser closed only by assuming the closing mark (a code span wrapped
 ---onto the next row: vimdoc ends it with the row) or found in a syntax error.
+-- A parser without `prefix` (Neovim 0.11's) marks "- " items only, and not where the marker
+-- ends: read the marker from the row as the newer parser does, "-", "•" or "1.".
+local LI_PATTERNS = { "^(%s*)(%-)(%s+)%S", "^(%s*)(•)(%s+)%S", "^(%s*)(%d+%.)(%s+)%S" }
+
+---A list item's marker at the start of a row, for a parser without `prefix`.
+---@param line string
+---@return { col: integer, ecol: integer, marker: string }|nil
+local function li_of(line)
+  for _, pattern in ipairs(LI_PATTERNS) do
+    local lead, marker, gap = line:match(pattern)
+    if lead then
+      return { col = #lead, ecol = #lead + #marker + #gap, marker = marker }
+    end
+  end
+  return nil
+end
+
 ---@param root TSNode
 ---@param text string
 ---@param nrows integer
 ---@return table<integer, site.RowInfo>
+---@param has_prefix boolean the parser marks a list item's marker (`prefix`)
 ---@return site.Problem[]
-local function row_infos(root, text, nrows)
+local function row_infos(root, text, nrows, has_prefix)
   ---@type table<integer, site.RowInfo>
   local infos = {}
   ---@type site.Problem[]
@@ -206,13 +224,15 @@ local function row_infos(root, text, nrows)
         local level = t == "column_heading" and (hsc > 0 and 3 or 2) or 2
         infos[hr].heading = { level = level, sc = hsc, ec = hec, h1 = t == "h1" }
       end
-    elseif t == "line_li" then
+    elseif t == "line_li" and has_prefix then
       local prefix = child_of(node, "prefix")
       if prefix then
         local pr, psc, _, pec = prefix:range()
         local marker = trim(vim.treesitter.get_node_text(prefix, text))
         infos[pr].li = { col = psc, ecol = pec, marker = marker }
       end
+    elseif (t == "line_li" or t == "line") and not has_prefix and infos[sr] then
+      infos[sr].li = infos[sr].li or li_of(lines[sr + 1])
     end
     for child in node:iter_children() do
       if child:named() then
@@ -533,9 +553,19 @@ local function slug_of(tags, number, used)
 end
 
 ---Parse a help file into the site's model.
+---@class site.ParseOpts
+---@field has_prefix? boolean the parser marks list markers (default: as M.has_prefix() says; tests set it)
+
+---Whether this Neovim's vimdoc parser has the node `prefix` (a list item's marker; not in 0.11).
+---@return boolean
+function M.has_prefix()
+  return (pcall(vim.treesitter.query.parse, "vimdoc", "(prefix)"))
+end
+
 ---@param text string the help file
+---@param opts? site.ParseOpts
 ---@return site.Doc
-function M.parse(text)
+function M.parse(text, opts)
   local lines = vim.split(text, "\n", { plain = true })
   if lines[#lines] == "" then
     lines[#lines] = nil
@@ -543,7 +573,11 @@ function M.parse(text)
   local source = table.concat(lines, "\n") .. "\n"
   local parser = vim.treesitter.get_string_parser(source, "vimdoc")
   local tree = parser:parse()[1]
-  local infos, problems = row_infos(tree:root(), source, #lines)
+  local has_prefix = opts and opts.has_prefix
+  if has_prefix == nil then
+    has_prefix = M.has_prefix()
+  end
+  local infos, problems = row_infos(tree:root(), source, #lines, has_prefix)
 
   ---@type site.Doc
   local doc = { tagline = "", index_tags = {}, sections = {}, errors = problems }

@@ -86,7 +86,10 @@ for n, section in ipairs(doc.sections) do
   files[section.slug] = html.section(doc, n, resolve)
 end
 
-vim.fn.mkdir(out, "p")
+local made, mkdir_err = pcall(vim.fn.mkdir, out, "p")
+if not made or vim.fn.isdirectory(out) == 0 then
+  fail(("site: cannot make the output folder %s: %s"):format(out, mkdir_err or "not a folder"))
+end
 -- Pages of an earlier build that this one has not (a section renamed) go.
 for name, kind in vim.fs.dir(out) do
   if kind == "file" and name:find("%.html$") and not files[name] then

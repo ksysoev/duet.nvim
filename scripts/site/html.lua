@@ -210,7 +210,7 @@ function M.page(o)
     '<header class="top">',
     '<a class="brand" href="index.html">duet.nvim</a>',
     '<div class="search" role="search" hidden>',
-    '<input id="search" type="search" placeholder="Search the manual" aria-label="Search the manual"'
+    '<input id="search" type="search" role="combobox" placeholder="Search the manual" aria-label="Search the manual"'
       .. ' autocomplete="off" spellcheck="false" aria-controls="search-results" aria-expanded="false">',
     '<ul id="search-results" role="listbox" hidden></ul>',
     "</div>",

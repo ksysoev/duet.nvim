@@ -113,11 +113,14 @@
     if (results.length === 0) {
       var none = document.createElement("li");
       none.className = "none";
+      none.setAttribute("role", "none");
       none.textContent = "No results";
       list.appendChild(none);
     }
     results.forEach(function (e, i) {
       var li = document.createElement("li");
+      // The listbox's options are the links, so the items are not list items.
+      li.setAttribute("role", "none");
       var a = document.createElement("a");
       a.href = e.h;
       a.id = "search-result-" + i;

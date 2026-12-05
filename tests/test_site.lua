@@ -55,8 +55,9 @@ local NVIM = {
 ---@return site.Doc doc
 ---@return site.Index index
 ---@return string[] errors of the index and the link check
-local function build(text)
-  local doc = vimdoc.parse(text)
+---@param opts? site.ParseOpts given to vimdoc.parse
+local function build(text, opts)
+  local doc = vimdoc.parse(text, opts)
   local index, index_errors = tags.build(doc, "t.txt")
   index.nvim = NVIM
   local errors = tags.problems(doc, "t.txt")
@@ -67,9 +68,10 @@ end
 
 ---The HTML of the first section's blocks, for a body; a second section `duet-second` exists.
 ---@param body string
+---@param opts? site.ParseOpts given to vimdoc.parse
 ---@return string
-local function render(body)
-  local doc, index = build(help({ { "First", "duet-first", body }, { "Second", "duet-second", "Text." } }))
+local function render(body, opts)
+  local doc, index = build(help({ { "First", "duet-first", body }, { "Second", "duet-second", "Text." } }), opts)
   local page = doc.sections[1].slug
   return html.blocks(doc.sections[1].blocks, function(name)
     return tags.resolve(index, name, page)
@@ -190,6 +192,23 @@ T["vimdoc element"]["renders"] = function(_, body, expected)
     if not out:find(fragment, 1, true) then
       error(("missing %q in:\n%s"):format(fragment, out))
     end
+  end
+end
+
+-- Neovim 0.11's vimdoc parser has no `prefix` node: the marker is read from the text instead.
+T["lists, with a parser without prefix"] = MiniTest.new_set({
+  parametrize = {
+    { "- one\n- two, which\n  goes on", "<ul>\n<li>one</li>\n<li>two, which\ngoes on</li>\n</ul>" },
+    { "1. one\n2. two", "<ol>\n<li>one</li>\n<li>two</li>\n</ol>" },
+    { "• one\n• two", "<ul>\n<li>one</li>\n<li>two</li>\n</ul>" },
+    { "-1 is not an item.", "<p>-1 is not an item.</p>" },
+  },
+})
+
+T["lists, with a parser without prefix"]["read the marker"] = function(body, expected)
+  local out = render(body, { has_prefix = false })
+  if not out:find(expected, 1, true) then
+    error(("missing %q in:\n%s"):format(expected, out))
   end
 end
 
