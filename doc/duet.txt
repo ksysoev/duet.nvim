@@ -735,8 +735,9 @@ review ~
         `F`, `?`, `<CR>`, `]c`, `[c`). Nor may one be the start of
         another of these keys, or start with one, as typed (e.g. `]` and
         `]a`): the review maps its keys with |:map-nowait|, so the shorter
-        key would make the longer one unreachable. |duet.setup()| fails
-        otherwise. A group key you did not set whose default is the key
+        key would make the longer one unreachable (and a key that starts
+        with diff mode's `]c` would make `]c` wait for 'timeoutlen').
+        |duet.setup()| fails otherwise. A group key you did not set whose default is the key
         you set as a step key, its start or a key that starts with it
         (e.g. `next_step = "]g"`, `prev_step = "g"`), is left out
         instead: that action has no key until you give it one.

@@ -449,8 +449,9 @@ local function replace_same_keys(keys, user)
   end
 end
 
--- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r): a
--- walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, on any of the review's buffers.
+-- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r, and
+-- diff mode's ]c and [c): a walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, the start
+-- of one or start with one (overlap()), on any of the review's buffers.
 local REVIEW_KEYS = {
   "q",
   "Q",
@@ -474,12 +475,14 @@ local REVIEW_KEYS = {
   "[c",
 }
 
--- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ.
+-- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ, none the start
+-- of another.
 local WALKTHROUGH_KEYS = { "next_step", "prev_step", "next_group", "prev_group", "mark_group" }
 
 ---How keys `a` and `b` overlap, as typed (vim.keycode()): "same", "prefix" (`a` is the start of
 ---`b`) or "extends" (`b` is the start of `a`); nil when they do not. The review maps its keys with
----`nowait`, so a key that is the start of another makes that one unreachable.
+---`nowait`, so a key that is the start of another makes that one unreachable; a mapped key that
+---starts with diff mode's `]c` or `[c` makes that one wait for 'timeoutlen'.
 ---@param a string
 ---@param b string
 ---@return "same"|"prefix"|"extends"|nil
@@ -496,7 +499,7 @@ local function overlap(a, b)
 end
 
 -- The walkthrough's group keys, added after its step keys: a default of these yields to a step key
--- the user set to the same key (a config written before them keeps working).
+-- the user set that overlaps it (overlap(): a config written before them keeps working).
 local GROUP_KEYS = { "next_group", "prev_group", "mark_group" }
 
 ---Leave out of the merged walkthrough keys `keys` each group key the user did not set whose
