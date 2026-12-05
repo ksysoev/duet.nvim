@@ -8,8 +8,8 @@ name: Release
 # Check stops a tag that is neither (any other v* tag), one on a commit not on main, and one whose CI
 # failed or never ran; it waits (an hour at most) while that CI is still running. The checks are in
 # scripts/release.sh (tests/test_release.lua).
-# A PR that changes this workflow or the script builds the rock and installs it locally (the
-# action's test mode: no upload, no secret).
+# A PR that changes this workflow, the script or what the rock ships builds the rock and installs it
+# locally (the action's test mode: no upload, no secret), since a published version cannot be replaced.
 # Re-running a release is safe: the action skips a version luarocks.org has, and Publish skips a
 # GitHub Release that exists.
 
@@ -17,9 +17,34 @@ on:
   push:
     tags: ["v*"]
   pull_request:
+    # This workflow and its script, then what the rock ships: lua/ (its modules), bridge/ and the
+    # Neovim runtime directories the action copies ({{ neovim.plugin.dirs }}, as its README lists
+    # them in v9.17.0), so a PR that adds one of those builds the rock too. Keep the list in step
+    # with copy_directories below.
     paths:
       - .github/workflows/release.yml
       - scripts/release.sh
+      - lua/**
+      - bridge/**
+      - autoload/**
+      - colors/**
+      - compiler/**
+      - doc/**
+      - filetype.lua
+      - ftdetect/**
+      - ftplugin/**
+      - indent/**
+      - keymap/**
+      - lang/**
+      - lsp/**
+      - menu.vim
+      - parser/**
+      - plugin/**
+      - queries/**
+      - query/**
+      - rplugin/**
+      - spell/**
+      - syntax/**
 
 permissions: {}
 
