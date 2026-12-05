@@ -367,17 +367,22 @@ T["validation error"] = MiniTest.new_set({
     {
       "a step key that is the start of the file's own buffer keys (the default local leader)",
       { review = { walkthrough = { next_step = "\\" } } },
-      "^review.walkthrough.next_step: \\ is the start of the review's key <LocalLeader>q$",
+      "^review.walkthrough.next_step: \\ is the start of the review's key <LocalLeader>q %(\\q%)$",
     },
     {
       "a group key of the file's own buffer",
       { review = { walkthrough = { mark_group = "<LocalLeader>@" } } },
-      "^review.walkthrough.mark_group: <LocalLeader>@ is a key of the review$",
+      "^review.walkthrough.mark_group: <LocalLeader>@ is the review's key <LocalLeader>@ %(\\@%)$",
+    },
+    {
+      "a group key that is a key of the file's own buffer as typed",
+      { review = { walkthrough = { next_group = "\\a" } } },
+      "^review.walkthrough.next_group: \\a is the review's key <LocalLeader>a %(\\a%)$",
     },
     {
       "a group key that starts with a key of the file's own buffer",
       { review = { walkthrough = { prev_group = "\\rx" } } },
-      "^review.walkthrough.prev_group: \\rx starts with the review's key <LocalLeader>r$",
+      "^review.walkthrough.prev_group: \\rx starts with the review's key <LocalLeader>r %(\\r%)$",
     },
     {
       "a group key that is not a key",

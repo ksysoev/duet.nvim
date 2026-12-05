@@ -532,41 +532,6 @@ local function yield_group_defaults(keys, user)
   end
 end
 
----Why the walkthrough's keys `keys` cannot be used: a key of the review's own (REVIEW_KEYS), the
----same key twice, or a key that is the start of another of them (overlap()), which the review's
----`nowait` mappings would make unreachable; a key left out (nil) is not compared. nil when they
----can.
----@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string }
----@return string|nil err
-function M.check_walkthrough_keys(keys)
-  for _, name in ipairs(WALKTHROUGH_KEYS) do
-    for _, own in ipairs(REVIEW_KEYS) do
-      local how = keys[name] and overlap(keys[name], own)
-      if how == "same" then
-        return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
-      elseif how == "prefix" then
-        return ("review.walkthrough.%s: %s is the start of the review's key %s"):format(name, keys[name], own)
-      elseif how == "extends" then
-        return ("review.walkthrough.%s: %s starts with the review's key %s"):format(name, keys[name], own)
-      end
-    end
-  end
-  for i, a in ipairs(WALKTHROUGH_KEYS) do
-    for j = i + 1, #WALKTHROUGH_KEYS do
-      local b = WALKTHROUGH_KEYS[j]
-      local how = keys[a] and keys[b] and overlap(keys[a], keys[b])
-      if how == "same" then
-        return ("review.walkthrough: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
-      elseif how == "prefix" then
-        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(a, keys[a], b, keys[b])
-      elseif how == "extends" then
-        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(b, keys[b], a, keys[a])
-      end
-    end
-  end
-  return nil
-end
-
 -- The leaders a key may name: how it is written (lower case), the option and the key itself.
 local LEADERS = {
   { "<leader>", "mapleader", "<Leader>" },
@@ -598,6 +563,45 @@ local function typed(lhs)
     return lhs
   end
   return ("%s (%s)"):format(lhs, vim.fn.keytrans(vim.keycode(lhs)))
+end
+
+---Why the walkthrough's keys `keys` cannot be used: a key of the review's own (REVIEW_KEYS), the
+---same key twice, or a key that is the start of another of them (overlap()), which the review's
+---`nowait` mappings would make unreachable; a key left out (nil) is not compared. nil when they
+---can.
+---@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string }
+---@return string|nil err
+function M.check_walkthrough_keys(keys)
+  for _, name in ipairs(WALKTHROUGH_KEYS) do
+    for _, own in ipairs(REVIEW_KEYS) do
+      local how = keys[name] and overlap(keys[name], own)
+      if how == "same" then
+        -- A key of the review that names a leader is named, with what it is as typed now.
+        if leaders_of({ own }) ~= "" then
+          return ("review.walkthrough.%s: %s is the review's key %s"):format(name, keys[name], typed(own))
+        end
+        return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
+      elseif how == "prefix" then
+        return ("review.walkthrough.%s: %s is the start of the review's key %s"):format(name, keys[name], typed(own))
+      elseif how == "extends" then
+        return ("review.walkthrough.%s: %s starts with the review's key %s"):format(name, keys[name], typed(own))
+      end
+    end
+  end
+  for i, a in ipairs(WALKTHROUGH_KEYS) do
+    for j = i + 1, #WALKTHROUGH_KEYS do
+      local b = WALKTHROUGH_KEYS[j]
+      local how = keys[a] and keys[b] and overlap(keys[a], keys[b])
+      if how == "same" then
+        return ("review.walkthrough: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
+      elseif how == "prefix" then
+        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(a, keys[a], b, keys[b])
+      elseif how == "extends" then
+        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(b, keys[b], a, keys[a])
+      end
+    end
+  end
+  return nil
 end
 
 local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }

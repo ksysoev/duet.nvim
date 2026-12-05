@@ -251,10 +251,11 @@ end
 ---`]s`, the next misspelled word).
 ---@return string[]
 local function plain_extra()
-  -- Checked with the leaders of now, as a walkthrough does when it opens (which warns).
-  local keys = require("duet.config").walkthrough_keys()
+  -- A key a walkthrough left out when it opened (duet.config.walkthrough_keys()) is no key of
+  -- its view: here it is what it was.
+  local keys = require("duet.config").get().review.walkthrough
   local out = {}
-  -- A key may be left out (nil): see duet.config.
+  -- A group key may be left out (nil): see duet.config.
   for _, name in ipairs({ "next_step", "prev_step", "next_group", "prev_group", "mark_group" }) do
     if keys[name] then
       out[#out + 1] = keys[name]
