@@ -2585,7 +2585,7 @@ spaces, so it is joined only for a reference too long to fit on a row.
 A relative path is looked up in the session's project root (|duet-terminal|),
 then in the git root that contains it. A reference to a file that does not
 exist is not a link: `gf` on it shows a message, and `]l` and `[l` skip it.
-A directory opens in whatever handles directories (|netrw|, a file
+A directory opens in whatever handles directories (netrw, a file
 explorer plugin).
 
 Where the file opens: in the current window if it shows a file (as when
@@ -2728,7 +2728,7 @@ Paths with spaces are only recognized as OSC 8 targets or `file://` URIs
 
                                                                  *hl-DuetLink*
 DuetLink          Links underlined with |duet-config-links-highlight|.
-                  Linked to |hl-Underlined|.
+                  Linked to `Underlined`.
                                                             *hl-DuetLinkFlash*
 DuetLinkFlash     The line or range briefly highlighted when a link opens.
                   Linked to |hl-IncSearch|.
@@ -3296,23 +3296,23 @@ Highlights ~
 DuetReviewHeader    The panel's first line; in a review without a panel, the
                     label in its header. Linked to |hl-Title|.
                                                            *hl-DuetReviewAdded*
-DuetReviewAdded     Status `A` and the lines added. Linked to |hl-Added|.
+DuetReviewAdded     Status `A` and the lines added. Linked to `Added`.
                                                         *hl-DuetReviewModified*
-DuetReviewModified  Status `M`. Linked to |hl-Changed|.
+DuetReviewModified  Status `M`. Linked to `Changed`.
                                                          *hl-DuetReviewDeleted*
-DuetReviewDeleted   Status `D` and the lines removed. Linked to |hl-Removed|.
+DuetReviewDeleted   Status `D` and the lines removed. Linked to `Removed`.
                                                          *hl-DuetReviewRenamed*
-DuetReviewRenamed   Status `R`. Linked to |hl-Changed|.
+DuetReviewRenamed   Status `R`. Linked to `Changed`.
                                                         *hl-DuetReviewReviewed*
-DuetReviewReviewed  The row of a reviewed file. Linked to |hl-Comment|.
+DuetReviewReviewed  The row of a reviewed file. Linked to `Comment`.
                                                          *hl-DuetReviewContext*
 DuetReviewContext   `[context]` after a context file's path in the file
-                    panel (|duet-review-unlisted|). Linked to |hl-Comment|.
+                    panel (|duet-review-unlisted|). Linked to `Comment`.
                                                      *hl-DuetReviewDescription*
 DuetReviewDescription  The description under the panel's first line, of a
                     review the agent asked for (|duet-tools-request_review|);
                     in a review without a panel, the description in its
-                    header. Linked to |hl-Comment|.
+                    header. Linked to `Comment`.
                                                             *hl-DuetAnnotation*
 DuetAnnotation      The sign and the text of an annotation. Linked to
                     |hl-DiagnosticInfo|.
@@ -3338,14 +3338,14 @@ DuetWalkthroughFocus  `[focus]` (or `[focus: <reason>]`) after a group or
                     Linked to |hl-WarningMsg|.
                                                        *hl-DuetWalkthroughSkim*
 DuetWalkthroughSkim   `[skim]` (or `[skim: <reason>]`) after a routine group
-                    or step. Linked to |hl-Comment|. A reason without an
+                    or step. Linked to `Comment`. A reason without an
                     attention, `[<reason>]`, has no highlight.
                                                     *hl-DuetWalkthroughContext*
 DuetWalkthroughContext  `[context]` after a walkthrough's context step in
-                    the panel. Linked to |hl-Comment|.
+                    the panel. Linked to `Comment`.
                                                        *hl-DuetWalkthroughStep*
 DuetWalkthroughStep   The sign and the virtual line of a walkthrough step's
-                    marker in the diff. Linked to |hl-Comment|.
+                    marker in the diff. Linked to `Comment`.
                                                 *hl-DuetWalkthroughStepCurrent*
 DuetWalkthroughStepCurrent  The marker of the current step. Linked to
                     |hl-Title|.
