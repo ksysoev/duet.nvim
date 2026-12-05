@@ -3138,6 +3138,9 @@ DuetReviewDeleted   Status `D` and the lines removed. Linked to |hl-Removed|.
 DuetReviewRenamed   Status `R`. Linked to |hl-Changed|.
                                                         *hl-DuetReviewReviewed*
 DuetReviewReviewed  The row of a reviewed file. Linked to |hl-Comment|.
+                                                         *hl-DuetReviewContext*
+DuetReviewContext   `[context]` after a context file's path in the file
+                    panel (|duet-review-unlisted|). Linked to |hl-Comment|.
                                                      *hl-DuetReviewDescription*
 DuetReviewDescription  The description under the panel's first line, of a
                     review the agent asked for (|duet-tools-request_review|);
@@ -3348,6 +3351,25 @@ annotations are saved, when a review of the same store is already open, for
 |:Duet-diff|, or for a review the agent asks for (|duet-tools-request_review|,
 |duet-tools-review_document|, |duet-plan|): those show the saved
 annotations as they are.
+
+                                                   *duet-review-unlisted*
+A review's store can hold annotations on files the review does not
+otherwise show: a walkthrough's context file (the store is the one of the
+same changes, see |duet-tools-walkthrough|) whose annotations were not
+handed over, or a file annotated and then reverted. Each time a review
+lists its files (on open and on `R`), it lists those files after the
+changes as context files, when the reviewed version has them (in the
+panel, with no status nor counts and `[context]` after the path): shown
+new side only, read-only, every line `+`, as a walkthrough's context step.
+`]a`, `[a` and `@` reach their annotations, and `q` hands them over with
+the others. An annotation that cannot be shown, on the old side `(-)` of
+such a file or on a file the reviewed version does not have (a file gone,
+or one it cannot show: a directory, a file you cannot read), is kept:
+`]a` and `[a` skip it, `@` lists it and says why it cannot go there, `q`
+hands it over, and a message when the review lists its files says how
+many there are (again only when that number changes). When duet cannot
+tell which of those files the reviewed version has, it says so in a
+warning and lists none of them.
 
 History ~
                                                          *duet-review-history*
