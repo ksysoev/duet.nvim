@@ -226,7 +226,7 @@ M.tools = {
       .. "e.g. the caller or the interface a change relies on): it is shown read-only at the "
       .. "reviewed version, new side only, and covers no change. Mark what deserves care with "
       .. '`attention` "focus", and what is routine with '
-      .. '"skim". The changes are the uncommitted ones by default, untracked files included; '
+      .. '"skim", each with an optional short `reason` (e.g. "concurrency", "generated"). The changes are the uncommitted ones by default, untracked files included; '
       .. "`base` (and `against`) or `staged` choose others, as git diff does. Every step must fit "
       .. "the diff (its file in it, or at the reviewed version for a context step; its lines in range on "
       .. "its side). The arguments are checked first, "

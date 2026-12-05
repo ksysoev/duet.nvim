@@ -1874,7 +1874,8 @@ The tools ~
                  `attention` (`"focus"`: read with care; `"skim"`:
                  routine), an optional `reason` (why, in a few words,
                  e.g. `"concurrency"`: a string, not blank, at most 40
-                 characters, shown in the attention's mark:
+                 characters, on one line (each run of blanks and line
+                 breaks a space), shown in the attention's mark:
                  `[focus: concurrency]`, or `[concurrency]` alone), and
                  `steps` (at least one), each with a `title`, a `body`
                  (may be empty), optional `attention` and `reason`, and

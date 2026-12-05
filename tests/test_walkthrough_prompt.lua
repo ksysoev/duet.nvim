@@ -37,6 +37,8 @@ T["text() holds every rule of the protocol"] = function()
     "Overview",
     "one concern each",
     '"skim", last',
+    'with a `reason` (e.g. "generated"',
+    "a short `reason` (a few words on why it needs care",
     "the core or riskiest group first",
     "Tests come first",
     "Say why the order is what it is",
