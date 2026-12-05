@@ -171,7 +171,7 @@ the `nvim` on your `PATH`; set `DUET_NVIM_BIN` to test another binary. To try th
 
 The demo clips above are recorded from the [VHS](https://github.com/charmbracelet/vhs) tapes in `demo/`, with a
 real Claude Code session in a scratch project at `/tmp/duet-demo`. With `vhs` (`brew install vhs`) and a logged-in
-`claude`, `mise run demo` renders `demo/out/hero.gif` and `demo/out/walkthrough.mp4` (`mise run demo hero` renders
+`claude`, `mise run demo` renders `demo/out/hero.gif` and `demo/out/drive.gif` (`mise run demo hero` renders
 one). Claude's answers vary, so watch each take and record it again until it reads well. The clips are not committed:
 drag them into a GitHub PR or issue comment to upload them, and put the `user-attachments` links in this README.
 

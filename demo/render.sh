@@ -1,13 +1,13 @@
 #!/bin/sh
 # Render the README's demo clips from the VHS tapes in demo/ (mise run demo):
 #   demo/out/hero.gif          -- the review loop (about 15 s with quick model replies)
-#   demo/out/walkthrough.mp4   -- the agent driving the editor (about 45 s)
+#   demo/out/drive.gif         -- the agent driving the editor (about 25 s)
 # The tapes record while Claude works, so a slow reply makes a longer clip: record it again.
 # Needs vhs (brew install vhs: brings ttyd and ffmpeg), nvim and a logged-in claude. Each take
 # runs a real Claude Code session in a scratch project at /tmp/duet-demo and makes model calls.
 #
 #   sh demo/render.sh                 -- both clips
-#   sh demo/render.sh hero            -- one of them (hero, walkthrough)
+#   sh demo/render.sh hero            -- one of them (hero, drive)
 # DUET_DEMO_MODEL picks Claude's model (default sonnet).
 set -eu
 
@@ -25,12 +25,12 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 
-scenes=${*:-hero walkthrough}
+scenes=${*:-hero drive}
 for scene in $scenes; do
   case "$scene" in
-  hero | walkthrough) ;;
+  hero | drive) ;;
   *)
-    echo "demo: unknown clip '$scene' (hero or walkthrough)" >&2
+    echo "demo: unknown clip '$scene' (hero or drive)" >&2
     exit 1
     ;;
   esac
