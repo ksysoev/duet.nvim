@@ -449,8 +449,9 @@ local function replace_same_keys(keys, user)
   end
 end
 
--- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r): a
--- walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, on any of the review's buffers.
+-- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r, and
+-- diff mode's ]c and [c): a walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, the start
+-- of one or start with one (overlap()), on any of the review's buffers.
 local REVIEW_KEYS = {
   "q",
   "Q",
@@ -474,15 +475,35 @@ local REVIEW_KEYS = {
   "[c",
 }
 
--- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ.
+-- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ, none the start
+-- of another.
 local WALKTHROUGH_KEYS = { "next_step", "prev_step", "next_group", "prev_group", "mark_group" }
 
+---How keys `a` and `b` overlap, as typed (vim.keycode()): "same", "prefix" (`a` is the start of
+---`b`) or "extends" (`b` is the start of `a`); nil when they do not. The review maps its keys with
+---`nowait`, so a key that is the start of another makes that one unreachable; a mapped key that
+---starts with diff mode's `]c` or `[c` makes that one wait for 'timeoutlen'.
+---@param a string
+---@param b string
+---@return "same"|"prefix"|"extends"|nil
+local function overlap(a, b)
+  local ka, kb = vim.keycode(a), vim.keycode(b)
+  if ka == kb then
+    return "same"
+  elseif vim.startswith(kb, ka) then
+    return "prefix"
+  elseif vim.startswith(ka, kb) then
+    return "extends"
+  end
+  return nil
+end
+
 -- The walkthrough's group keys, added after its step keys: a default of these yields to a step key
--- the user set to the same key (a config written before them keeps working).
+-- the user set that overlaps it (overlap(): a config written before them keeps working).
 local GROUP_KEYS = { "next_group", "prev_group", "mark_group" }
 
 ---Leave out of the merged walkthrough keys `keys` each group key the user did not set whose
----default is the same key, as typed, as a step key the user set: that action has no key.
+---default overlaps (overlap()) a step key the user set: that action has no key.
 ---@param keys table<string, string|nil> merged review.walkthrough, changed in place
 ---@param user table|nil the user's review.walkthrough
 local function yield_group_defaults(keys, user)
@@ -492,7 +513,7 @@ local function yield_group_defaults(keys, user)
   for _, group in ipairs(GROUP_KEYS) do
     if user[group] == nil then
       for _, step in ipairs({ "next_step", "prev_step" }) do
-        if user[step] ~= nil and vim.keycode(user[step]) == vim.keycode(keys[group]) then
+        if user[step] ~= nil and overlap(user[step], keys[group]) then
           keys[group] = nil
           break
         end
@@ -501,24 +522,35 @@ local function yield_group_defaults(keys, user)
   end
 end
 
----Why the walkthrough's keys `keys` cannot be used: the same key twice, or a key of the review's
----own (REVIEW_KEYS), compared as typed (vim.keycode()); a key left out (nil) is not compared. nil
----when they can.
+---Why the walkthrough's keys `keys` cannot be used: a key of the review's own (REVIEW_KEYS), the
+---same key twice, or a key that is the start of another of them (overlap()), which the review's
+---`nowait` mappings would make unreachable; a key left out (nil) is not compared. nil when they
+---can.
 ---@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string }
 ---@return string|nil err
 function M.check_walkthrough_keys(keys)
-  for i, a in ipairs(WALKTHROUGH_KEYS) do
-    for j = i + 1, #WALKTHROUGH_KEYS do
-      local b = WALKTHROUGH_KEYS[j]
-      if keys[a] and keys[b] and vim.keycode(keys[a]) == vim.keycode(keys[b]) then
-        return ("review.walkthrough: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
+  for _, name in ipairs(WALKTHROUGH_KEYS) do
+    for _, own in ipairs(REVIEW_KEYS) do
+      local how = keys[name] and overlap(keys[name], own)
+      if how == "same" then
+        return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
+      elseif how == "prefix" then
+        return ("review.walkthrough.%s: %s is the start of the review's key %s"):format(name, keys[name], own)
+      elseif how == "extends" then
+        return ("review.walkthrough.%s: %s starts with the review's key %s"):format(name, keys[name], own)
       end
     end
   end
-  for _, name in ipairs(WALKTHROUGH_KEYS) do
-    for _, own in ipairs(REVIEW_KEYS) do
-      if keys[name] and vim.keycode(keys[name]) == vim.keycode(own) then
-        return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
+  for i, a in ipairs(WALKTHROUGH_KEYS) do
+    for j = i + 1, #WALKTHROUGH_KEYS do
+      local b = WALKTHROUGH_KEYS[j]
+      local how = keys[a] and keys[b] and overlap(keys[a], keys[b])
+      if how == "same" then
+        return ("review.walkthrough: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
+      elseif how == "prefix" then
+        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(a, keys[a], b, keys[b])
+      elseif how == "extends" then
+        return ("review.walkthrough: %s (%s) is the start of %s (%s)"):format(b, keys[b], a, keys[a])
       end
     end
   end

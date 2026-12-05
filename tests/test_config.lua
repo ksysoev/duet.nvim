@@ -335,6 +335,36 @@ T["validation error"] = MiniTest.new_set({
       "^review.walkthrough: next_group and prev_group are the same key %(<C%-g>, <c%-G>%)",
     },
     {
+      "a step key that is the start of the review's keys",
+      { review = { walkthrough = { next_step = "]" } } },
+      "^review.walkthrough.next_step: %] is the start of the review's key %]a",
+    },
+    {
+      "a group key that is the start of the review's keys",
+      { review = { walkthrough = { prev_group = "[" } } },
+      "^review.walkthrough.prev_group: %[ is the start of the review's key %[a",
+    },
+    {
+      "a step key that starts with a review key",
+      { review = { walkthrough = { prev_step = "]cx" } } },
+      "^review.walkthrough.prev_step: %]cx starts with the review's key %]c",
+    },
+    {
+      "a step key that is the start of a group key",
+      { review = { walkthrough = { prev_step = "g", mark_group = "gR" } } },
+      "^review.walkthrough: prev_step %(g%) is the start of mark_group %(gR%)",
+    },
+    {
+      "a group key that starts with a step key",
+      { review = { walkthrough = { next_group = "]sg" } } },
+      "^review.walkthrough: next_step %(%]s%) is the start of next_group %(%]sg%)",
+    },
+    {
+      "group keys, one the start of the other as typed",
+      { review = { walkthrough = { next_group = "<C-g>", prev_group = "<c-G>x" } } },
+      "^review.walkthrough: next_group %(<C%-g>%) is the start of prev_group %(<c%-G>x%)",
+    },
+    {
       "a group key that is not a key",
       { review = { walkthrough = { prev_group = "a b" } } },
       "^review.walkthrough.prev_group: expected",
@@ -381,6 +411,16 @@ T["the walkthrough's keys: a group key's default yields to a step key set"] = Mi
       { next_step = "]G", prev_step = "gr", next_group = "]g", prev_group = "[g", mark_group = "gR" },
     },
     {
+      "prev_step on the start of gR",
+      { prev_step = "g" },
+      { next_step = "]s", prev_step = "g", next_group = "]g", prev_group = "[g" },
+    },
+    {
+      "next_step on a key that starts with ]g",
+      { next_step = "]gg" },
+      { next_step = "]gg", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
+    },
+    {
       "two step keys on two group keys",
       { next_step = "]g", prev_step = "[g" },
       { next_step = "]g", prev_step = "[g", mark_group = "gR" },
@@ -398,6 +438,9 @@ T["the walkthrough's keys: a group key set never yields"] = function()
   local ok, err = config().setup({ review = { walkthrough = { next_step = "]g", next_group = "]g" } } })
   eq(ok, nil)
   eq(err, "review.walkthrough: next_step and next_group are the same key (]g, ]g)")
+  ok, err = config().setup({ review = { walkthrough = { prev_step = "g", mark_group = "gR" } } })
+  eq(ok, nil)
+  eq(err, "review.walkthrough: prev_step (g) is the start of mark_group (gR)")
 end
 
 T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()

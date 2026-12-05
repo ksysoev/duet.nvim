@@ -496,6 +496,7 @@ keys["an invalid group key fails setup() naming it"] = function()
       { next_group = "]s" },
       "review.walkthrough: next_step and next_group are the same key (]s, ]s)",
     },
+    { { prev_group = "[" }, "review.walkthrough.prev_group: [ is the start of the review's key [a" },
   }) do
     local got = child.lua(
       [[
