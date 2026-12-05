@@ -59,6 +59,8 @@ local M = {}
 ---the window the review took the focus from (0 or nil: none; duet.review.ViewOpts.guard_ms)
 ---@field agent? fun(): string|nil the name of the agent the annotations go to, for the review
 ---history (|duet-review-history|; nil: "none")
+---@field purpose? duet.history.Purpose saved with each entry of the review history, so a resend
+---words the annotations as the owner did (a walkthrough with `purpose` "review")
 ---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after `q`, `Q` and `O` (see
 ---duet.review.ViewOpts.keys), e.g. a walkthrough's step keys
 
@@ -69,6 +71,7 @@ local M = {}
 ---@field private listeners table<duet.review.SessionEvent, { fn: fun(event?: table) }[]> one entry per on()
 ---@field package ended? boolean `q` or `Q` closes the view: "closed" is not emitted
 ---@field private agent_of? fun(): string|nil
+---@field private purpose? duet.history.Purpose
 ---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession
@@ -106,6 +109,7 @@ function ReviewSession.new(opts)
     closed = false,
     on_submit = opts.on_submit,
     agent_of = opts.agent,
+    purpose = opts.purpose,
     listeners = { handed = {}, discarded = {}, closed = {}, shown = {}, ended = {} },
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
@@ -269,6 +273,7 @@ function ReviewSession:record(outcome, text, scope)
       agent = agent,
       outcome = outcome,
       text = text,
+      purpose = self.purpose,
     })
   end)
   if not ok or not path then

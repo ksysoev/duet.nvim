@@ -78,23 +78,59 @@ local Annotator = {}
 Annotator.__index = Annotator
 M.Annotator = Annotator
 
+---Put the blank lines `blank` of the pad after the text of the annotation drawn below row
+---`row` of `buf`, in place of those it had (see duet.review.Fit): in the text's own mark, so
+---they come after it on screen.
+---@package
+---@param buf integer
+---@param row integer
+---@param blank table[]
+---@return boolean drawn whether an annotation's text is drawn there
+function Annotator:fit(buf, row, blank)
+  local found
+  for _, m in pairs(self.marks[buf] or {}) do
+    local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, m.virt, { details = true })
+    local details = pos[3]
+    if
+      pos[1] == row
+      and details
+      and details.virt_lines
+      and not details.virt_lines_above
+      and not details.invalid
+      and (not found or m.virt > found.id)
+    then
+      found = { id = m.virt, col = pos[2], virt_lines = details.virt_lines }
+    end
+  end
+  if not found then
+    return false
+  end
+  local virt = require("duet.review.pad").own(found.virt_lines)
+  vim.list_extend(virt, blank)
+  vim.api.nvim_buf_set_extmark(buf, self.ns, row, found.col, { id = found.id, virt_lines = virt, invalidate = true })
+  return true
+end
+
 ---An annotator of the annotations in `store`, for the view that gives `target`.
 ---@param store duet.Store
 ---@param target duet.review.AnnotateTarget
 ---@return duet.review.Annotator
 function Annotator.new(store, target)
   count = count + 1
-  return setmetatable({
+  local self = setmetatable({
     store = store,
     target = target,
     ns = vim.api.nvim_create_namespace("duet.review.annotate." .. count),
     group = vim.api.nvim_create_augroup("duet.review.annotate." .. count, { clear = true }),
     marks = {},
     kept = {},
-    pad = require("duet.review.pad").Pad.new(function(win, gap)
-      return target.across and target.across(win, gap) or nil
-    end),
   }, Annotator)
+  self.pad = require("duet.review.pad").Pad.new(function(win, gap)
+    return target.across and target.across(win, gap) or nil
+  end, function(buf, row, blank)
+    return self:fit(buf, row, blank)
+  end)
+  return self
 end
 
 ---Draw again and tell the view.
@@ -737,6 +773,8 @@ end
 ---Clear what render() drew and its autocommands, but the marks of the kept anchors.
 ---@private
 function Annotator:clear()
+  -- First, while the marks are known: a kept text drops the pad's blank lines.
+  self.pad:clear()
   local keep = {}
   for _, k in pairs(self.kept) do
     keep[k.anchor], keep[k.virt] = true, true
@@ -751,7 +789,6 @@ function Annotator:clear()
     end
   end
   self.marks = {}
-  self.pad:clear()
   local input = self.input and self.input.buf
   for _, au in ipairs(vim.api.nvim_get_autocmds({ group = self.group })) do
     ---@diagnostic disable-next-line: undefined-field -- Neovim 0.11 has only `buffer` (0.12 adds `buf`)

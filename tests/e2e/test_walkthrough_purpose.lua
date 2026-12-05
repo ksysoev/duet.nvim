@@ -2,7 +2,8 @@
 -- `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent,
 -- with an optional `purpose`. "review" (changes the user reviews, not the agent's to edit) words
 -- the answers, and the prompt `q` sends once the agent stopped waiting, for a review; "changes"
--- (the default) answers as without it. The agent's terminal runs the Claude-like fake. The rest
+-- (the default) answers as without it. The history records "review" (#408), so `:Duet history
+-- resend` keeps its wording. The agent's terminal runs the Claude-like fake. The rest
 -- of the walkthrough is in tests/e2e/test_walkthrough.lua and its siblings.
 
 local MiniTest = require("mini.test")
@@ -228,6 +229,78 @@ set["an unknown purpose fails the call and opens nothing"] = function()
   wait_review()
   e.type(child, "q")
   eq(answer(3), { REVIEW_APPROVED, false })
+end
+
+---The project's one history entry, once saved: its file's text and its purpose (nil: none).
+---@return { content: string, purpose?: string }
+local function history_entry()
+  local got
+  if
+    not h.wait(function()
+      got = child.lua([[
+      local entries = require("duet.history").list(require("duet.terminal").root())
+      if #entries ~= 1 then
+        return vim.NIL
+      end
+      local fd = assert(vim.uv.fs_open(entries[1].path, "r", 0))
+      local data = vim.uv.fs_read(fd, vim.uv.fs_fstat(fd).size, 0)
+      vim.uv.fs_close(fd)
+      return { content = data, purpose = entries[1].purpose }
+    ]])
+      return got ~= vim.NIL
+    end, e.TIMEOUT)
+  then
+    error("no history entry was saved", 2)
+  end
+  return got
+end
+
+---Resend the project's one history entry with `:Duet history resend` (the picker's first item).
+local function resend()
+  if e.mode(child) == "t" then
+    e.normal_mode(child)
+  end
+  e.type(child, ":Duet history resend<CR>")
+  e.wait_for_screen(child, "Resend which review?")
+  e.type(child, "1<CR>")
+end
+
+-- #408: the history records a review walkthrough's purpose, and a resend words it as a review.
+set["review: q saves purpose review in the history, and :Duet history resend sends the review wording"] = function()
+  connect()
+  call(1, "review")
+  wait_review()
+  annotate()
+  e.type(child, ",q")
+  eq(answer(1), { REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT, false })
+  local entry = history_entry()
+  eq(entry.purpose, "review")
+  eq(entry.content:match("^%-%-%-\n.-\noutcome: submit\ndate: [^\n]*\npurpose: review\n%-%-%-\n\n") ~= nil, true)
+  resend()
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  eq(prompt, REVIEW_HEADER .. "\n\n" .. REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT)
+  eq(prompt:find(child.lua_get("require('duet.config').get().review.header"), 1, true), nil)
+  eq(prompt:find("apply the change requests", 1, true), nil)
+end
+
+set["changes, and no purpose: no purpose in the history, and a resend as a review's"] = function()
+  local header = child.lua_get("require('duet.config').get().review.header")
+  connect()
+  -- "none": no purpose argument.
+  for i, given in ipairs({ "changes", "none" }) do
+    call(i, given ~= "none" and given or nil)
+    wait_review()
+    annotate()
+    e.type(child, ",q")
+    eq(answer(i), { QUESTIONS .. "\n\n" .. TEXT, false })
+    local entry = history_entry()
+    eq(entry.purpose, nil)
+    eq(entry.content:find("purpose", 1, true), nil)
+    resend()
+    eq(e.wait_for_prompts(child, i)[i], header .. "\n\n" .. QUESTIONS .. "\n\n" .. TEXT)
+    -- The next round's entry is the only one.
+    child.lua("vim.fn.delete(require('duet.history').repo_dir(require('duet.terminal').root()), 'rf')")
+  end
 end
 
 set["review: once the agent stopped waiting, q sends the annotations with the review wording"] = function()
