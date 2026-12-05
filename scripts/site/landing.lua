@@ -101,14 +101,17 @@ function M.snippets(doc)
   return out
 end
 
+---A clip, lazy-loaded unless it is the `hero` (above the fold, so it loads first).
 ---@param gif site.Gif
+---@param hero? boolean
 ---@return string
-function M.img(gif)
-  return ('<img src="%s" alt="%s" width="%d" height="%d" loading="lazy" decoding="async">'):format(
+function M.img(gif, hero)
+  return ('<img src="%s" alt="%s" width="%d" height="%d" %s decoding="async">'):format(
     esc(gif.url),
     esc(gif.alt),
     gif.width,
-    gif.height
+    gif.height,
+    hero and 'fetchpriority="high"' or 'loading="lazy"'
   )
 end
 
@@ -164,7 +167,7 @@ function M.main(doc, resolve)
   local function feature(gif, title, body, more, class)
     return table.concat({
       ('<section class="feature%s">'):format(class and " " .. class or ""),
-      ("<figure>%s</figure>"):format(M.img(gif)),
+      ("<figure>%s</figure>"):format(M.img(gif, class == "hero")),
       '<div class="text">',
       ("<h2>%s</h2>"):format(title),
       ("<p>%s</p>"):format(body),
@@ -237,7 +240,7 @@ function M.main(doc, resolve)
     "<h2>Install</h2>",
     "<p>Requirements:</p>",
     "<ul>",
-    "<li>Neovim &gt;= 0.11, with no other plugin</li>",
+    "<li>Neovim &gt;= 0.11 (no other plugin needed)</li>",
     "<li><code>git</code>, for reviews</li>",
     "<li>An agent CLI: Claude Code (<code>claude</code>, the default) or Codex CLI (<code>codex</code>)</li>",
     "</ul>",

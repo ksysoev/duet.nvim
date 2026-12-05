@@ -475,17 +475,18 @@ end
 
 T["landing page"] = function()
   local page = assert(landing_page(LANDING_BODY))
-  -- The tagline, the three clips, each with its alt text and size, lazy-loaded.
+  -- The tagline, the three clips, each with its alt text and size; all but the hero lazy-loaded.
   eq(page:find(html.escape(landing.TAGLINE), 1, true) ~= nil, true)
   local imgs = all(page, "<img [^>]*>")
   eq(#imgs, 3)
   for i, key in ipairs({ "review", "drive", "walkthrough" }) do
     local gif = landing.GIFS[key]
-    eq(imgs[i], landing.img(gif))
+    eq(imgs[i], landing.img(gif, i == 1))
     for _, attr in ipairs({ 'src="https://github.com/user%-attachments/assets/', ' alt="[^"]+"', ' width="%d+"' }) do
       eq({ key, attr, imgs[i]:find(attr) ~= nil }, { key, attr, true })
     end
-    eq(imgs[i]:find(' height="%d+"') ~= nil and imgs[i]:find(' loading="lazy"') ~= nil, true)
+    eq(imgs[i]:find(' height="%d+"') ~= nil, true)
+    eq(imgs[i]:find(i == 1 and ' fetchpriority="high"' or ' loading="lazy"', 1, true) ~= nil, true)
   end
   -- The install snippets, as the manual has them.
   eq(
@@ -574,7 +575,9 @@ T["the script builds the real manual"] = function()
 
   -- The landing page: its install snippets are Setup's, every local link has its page and anchor.
   local index_html = table.concat(vim.fn.readfile(out .. "/index.html"), "\n")
-  local rocks = lines[vim.fn.index(lines, "release tag `vX.Y.Z` is the rock version `X.Y.Z`): >vim") + 2]:sub(5)
+  local rocks_at = vim.fn.index(lines, "release tag `vX.Y.Z` is the rock version `X.Y.Z`): >vim")
+  eq(rocks_at >= 0, true)
+  local rocks = lines[rocks_at + 2]:sub(5)
   eq(rocks, ":Rocks install duet.nvim")
   eq(index_html:find('<code class="language-lua">' .. escaped .. "</code>", 1, true) ~= nil, true)
   eq(index_html:find('<code class="language-vim">' .. html.escape(rocks) .. "</code>", 1, true) ~= nil, true)

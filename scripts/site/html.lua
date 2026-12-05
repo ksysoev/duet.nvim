@@ -12,7 +12,7 @@ local landing = dofile(here .. "/landing.lua")
 ---@class site.Html
 local M = {}
 
-M.REPO = "https://github.com/ksysoev/duet.nvim"
+M.REPO = landing.REPO
 
 ---@param s string
 ---@return string
