@@ -296,10 +296,12 @@ function ReviewSession:start_fresh()
   end)
 end
 
----Annotations from a revdiff file a review opens with (|:Duet-review| `--annotations`).
+---Annotations from a revdiff file a review opens with (|:Duet-review| `--annotations`), or from
+---the body of a review history file.
 ---@class duet.review.Preload
 ---@field name string the file as the user gave it, for messages
 ---@field records duet.AnnotationRecord[]
+---@field scope? string a history file's scope (its front matter's; nil: none, or a revdiff file)
 
 ---Add the annotations of `preload` to the review's store (every view of it is drawn again), but
 ---not at a place that holds one already: that one stays. Say how many were added and left out.
@@ -310,6 +312,22 @@ function ReviewSession:preload(preload)
   if total == 0 then
     util.notify(("review: no annotations in %s"):format(preload.name), vim.log.levels.WARN)
     return
+  end
+  if preload.scope then
+    -- What the history records as the scope: the view's title once the source has described
+    -- itself. A mismatch only warns: the annotations go where their headers say.
+    self.view:describe(function(title)
+      if title ~= preload.scope then
+        util.notify(
+          ("review: %s was saved for %q, this review is %q; its annotations are added anyway"):format(
+            preload.name,
+            preload.scope,
+            title
+          ),
+          vim.log.levels.WARN
+        )
+      end
+    end)
   end
   local before = #(self.view:annotations() or {})
   local _, err = self.view:restore_annotations(preload.records)
@@ -569,7 +587,10 @@ local function start(spec, preload)
   end)
 end
 
----Read the revdiff file `path` (relative to `cwd`, or absolute) for `--annotations`.
+---Read the file `path` (relative to `cwd`, or absolute) for `--annotations`: a revdiff file, or
+---a review history file (|duet-review-history|), told by its content, a first line `---` (a
+---revdiff file starts with a header): its front matter is dropped and its body read as a revdiff
+---file, with its scope kept for the warning of ReviewSession:preload().
 ---@param path string
 ---@param cwd string
 ---@return duet.review.Preload|nil
@@ -579,17 +600,29 @@ local function read_preload(path, cwd)
   if not lines then
     return nil, abs
   end
-  local records, err = require("duet.review.format").parse(table.concat(lines, "\n"))
+  local text = table.concat(lines, "\n")
+  local scope
+  if lines[1] == "---" then
+    -- The line ends document.read() dropped, back: the front matter ends with one.
+    local entry, history_err = require("duet.history").parse(text .. "\n")
+    if not entry then
+      return nil, ("review: %s: history: %s"):format(abs, history_err)
+    end
+    text = entry.text
+    scope = entry.scope ~= "" and entry.scope or nil
+  end
+  local records, err = require("duet.review.format").parse(text)
   if not records then
     return nil, ("review: %s: %s"):format(abs, err)
   end
-  return { name = path, records = records }
+  return { name = path, records = records, scope = scope }
 end
 
 ---`:Duet review [base] [against] [flags]`: the arguments of |:Duet-diff|; without refs or
 ---`--staged`, the smart default (duet.review.args.smart_default()) picks the scope, or asks.
----With `--annotations=<file>`, the review opens with the annotations of that revdiff file, read
----before anything opens. `q` sends the annotations to the agent. Errors are shown.
+---With `--annotations=<file>`, the review opens with the annotations of that revdiff file (or
+---review history file), read before anything opens. `q` sends the annotations to the agent.
+---Errors are shown.
 ---@param args string[]
 ---@return boolean|nil ok
 ---@return string|nil err

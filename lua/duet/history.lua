@@ -156,6 +156,35 @@ function M.record(entry)
   return nil, ("history: cannot write %s: too many entries of the same name"):format(path)
 end
 
+---Split the text of a history file into its front matter's fields and its revdiff text: a
+---first line `---`, the fields (one `key: value` per line), a line `---`, a blank line (none
+---before an empty text: an editor may drop it) and the text. Any other line before the first
+---`---` after the opening one means the front matter is not closed, e.g. a rule in the text. Pure.
+---@param data string the file's text
+---@return { scope: string, agent: string, outcome: string, date: string, text: string }|nil fields
+---@return string|nil err "no front matter"
+function M.parse(data)
+  local head, rest = data:match("^%-%-%-\n(.-\n)%-%-%-\n(.*)$")
+  if not head then
+    return nil, "no front matter"
+  end
+  local fields = {}
+  for line in head:gmatch("([^\n]*)\n") do
+    local key, value = line:match("^(%w+): ?(.*)$")
+    if not key then
+      return nil, "no front matter"
+    end
+    fields[key] = value
+  end
+  return {
+    scope = fields.scope or "",
+    agent = fields.agent or "none",
+    outcome = fields.outcome or "",
+    date = fields.date or "",
+    text = (rest:gsub("^\n", "", 1)),
+  }
+end
+
 ---Read a history file.
 ---@param path string
 ---@return duet.history.Entry|nil entry
@@ -171,25 +200,13 @@ function M.read(path)
   if not data then
     return nil, ("history: cannot read %s"):format(path)
   end
-  local head, text = data:match("^%-%-%-\n(.-\n)%-%-%-\n\n(.*)$")
-  if not head then
-    return nil, ("history: %s: no front matter"):format(path)
+  local fields, err = M.parse(data)
+  if not fields then
+    return nil, ("history: %s: %s"):format(path, err)
   end
-  local fields = {}
-  for line in head:gmatch("([^\n]*)\n") do
-    local key, value = line:match("^(%w+): ?(.*)$")
-    if key then
-      fields[key] = value
-    end
-  end
-  return {
-    path = path,
-    scope = fields.scope or "",
-    agent = fields.agent or "none",
-    outcome = fields.outcome or "",
-    date = fields.date or "",
-    text = text,
-  }
+  local entry = fields --[[@as duet.history.Entry]]
+  entry.path = path
+  return entry
 end
 
 ---The history files of the directory `dir`, by name.

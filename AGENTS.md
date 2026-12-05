@@ -231,7 +231,8 @@ lua/duet/
   history.lua              -- review history: each review handed over saved as a revdiff markdown file (front
                            --   matter: scope, agent, outcome) under stdpath("state")/duet/history/<repo>/ (the
                            --   root resolved), pruned by mtime (history.keep_days); list (newest mtime first),
-                           --   read; :Duet history [resend]
+                           --   read, parse (pure: front matter and text; :Duet review --annotations reads a
+                           --   history file with it); :Duet history [resend]
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
   rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check

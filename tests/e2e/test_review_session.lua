@@ -587,4 +587,75 @@ main["--annotations with a missing or malformed file is an error, and nothing op
   eq(#child.api.nvim_list_tabpages(), 1)
 end
 
+-- #316: --annotations=<history file> ------------------------------------------------------------
+
+main["--annotations=<history file> brings back a discarded review, and q sends it"] = function()
+  notes_file()
+  open("HEAD~1 HEAD --annotations=notes.md", "mod.lua")
+  e.type(child, "Q")
+  e.wait_for_screen(child, "Discard 2 annotations?")
+  e.type(child, "1<CR>")
+  wait_closed()
+  -- The discard is in the history, under its directory.
+  local path = child.lua(
+    [[
+    local entries = require("duet.history").list(...)
+    return #entries == 1 and entries[1].outcome == "discard" and entries[1].path or vim.NIL
+  ]],
+    { child.project }
+  )
+  eq(type(path), "string")
+  open("HEAD~1 HEAD --annotations=" .. path, "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" }, { "mod.lua", "+", 6, "why f?" } })
+  eq(notified("review: added 2 annotations from " .. path), true)
+  -- Saved for this review's scope: no warning, once the review has its title.
+  child.lua([[
+    _G.described = nil
+    require("duet.review.ui").current():describe(function(title)
+      _G.described = title
+    end)
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua("return _G.described ~= nil")
+    end),
+    true
+  )
+  h.settle(200)
+  eq(notified("was saved for"), false)
+  e.type(child, "q")
+  eq(e.wait_for_prompts(child, 1), { HEADER .. "\n\n" .. TWO })
+  wait_closed()
+end
+
+main["--annotations=<history file> copied out of the history, of another scope, warns and adds them"] = function()
+  local lines = { "---", "scope: some other review", "agent: claude", "outcome: failed", "date: 2026-12-03 10:15:00" }
+  vim.list_extend(lines, { "---", "" })
+  vim.list_extend(lines, vim.split(TWO, "\n", { plain = true }))
+  e.write_file(child, "old.md", lines)
+  open("HEAD~1 HEAD --annotations=old.md", "mod.lua")
+  eq(annotations(), { { "mod.lua", "+", 2, "rename B" }, { "mod.lua", "+", 6, "why f?" } })
+  eq(notified("review: added 2 annotations from old.md"), true)
+  eq(
+    h.wait(function()
+      return notified('review: old.md was saved for "some other review", this review is "')
+    end),
+    true
+  )
+  eq(notified("its annotations are added anyway"), true)
+end
+
+main["--annotations=<history file>: an empty body only warns, a broken front matter is an error"] = function()
+  e.write_file(child, "broken.md", { "---", "scope: x", "", "## mod.lua:2 (+)", "x" })
+  e.cmd(child, "Duet review HEAD~1 HEAD --annotations=broken.md")
+  eq(notified("review: " .. child.project .. "/broken.md: history: no front matter"), true)
+  h.settle(200)
+  eq(where(), nil)
+  eq(#child.api.nvim_list_tabpages(), 1)
+  e.write_file(child, "empty.md", { "---", "scope: x", "---", "" })
+  open("HEAD~1 HEAD --annotations=empty.md", "mod.lua")
+  eq(annotations(), {})
+  eq(notified("review: no annotations in empty.md"), true)
+end
+
 return T

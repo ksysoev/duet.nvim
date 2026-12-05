@@ -954,9 +954,15 @@ history ~
     with the annotations of {file}, a file in revdiff's format
     (|duet-review-annotations|; e.g. one revdiff wrote), relative to the
     current directory or absolute; escape a space in it with `\`. A file
-    of |duet-review-history| starts with a front matter, which is not
-    revdiff's format. The file is read before the review opens: a missing
-    file or one that does not parse is an error, and nothing opens. The
+    of |duet-review-history| works too, in that directory or copied out of
+    it: a file whose first line is `---` is read as one, its front matter
+    dropped and the annotations after it read as a revdiff file. When the
+    front matter's `scope` is not the title of the review that opens (what
+    the history would record for it), a warning names both, and the
+    annotations are added anyway. The file is read before the review
+    opens: a missing file, one that does not parse, or one that starts
+    with `---` without a front matter (`key: value` lines closed by a
+    second `---` line) is an error, and nothing opens. The
     annotations are added after the resume question (Resume or Start
     fresh) and the review's saved annotations: a place that holds one
     already keeps it, and of two in {file} at one place the later one is
@@ -3326,7 +3332,9 @@ A review without annotations saves nothing. |:Duet-history| shows a saved
 review, the newest first (by the file's modification time, so a clock set
 back does not put new reviews below older ones), and `:Duet history
 resend` sends one to the agent again; a resend left in the agent's input
-box (it is asking something) says so: Enter there sends it. Files
+box (it is asking something) says so: Enter there sends it. `:Duet review
+--annotations={file}` opens a review with a saved review's annotations
+(|:Duet-review|), e.g. those of a `discard` or `failed` entry. Files
 older than |duet-config-history-keep_days| days are removed;
 |duet-config-history-enabled| `false` saves none.
 
