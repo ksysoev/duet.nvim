@@ -142,7 +142,8 @@ lua/duet/
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
                            --   specs on the registry's first use
   broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
-                           --   request_review, review_document, walkthrough; the prompts review and walkthrough; the hook
+                           --   request_review, review_document, walkthrough; the prompts review, walkthrough and
+                           --   review-pr; the hook
                            --   plan_review), handlers that require their module when they run
   tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
                            --   type spec), session (the call's session and root, strict or with a fallback),
@@ -237,6 +238,10 @@ lua/duet/
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
                            --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's
                            --   skill walkthrough (skill(): pure)
+  review/review_pr.lua     -- the review-pr protocol (a PR, anyone's, as a walkthrough ordered by risk, concerns
+                           --   verified first, a draft review posted once approved), one text (text, prompt(what),
+                           --   skill(): pure), for the MCP prompt review-pr, :Duet review-pr (cmd: MCP agents only;
+                           --   complete) and the agent's skill review-pr
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
@@ -351,8 +356,9 @@ while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `ca
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
 with `capabilities.skills` and `capabilities.mcp` while the `skills` option is on, `skills` (the skills registered with
-`launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in one,
-`walkthrough`, whose body is `review/walkthrough/prompt.lua`'s `skill()`, at the bottom of `launch.lua`). The Claude
+`launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in ones,
+`walkthrough` and `review-pr`, whose bodies are `review/walkthrough/prompt.lua`'s and `review/review_pr.lua`'s
+`skill()`, at the bottom of `launch.lua`). The Claude
 adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
 `plugin/skills/<name>/SKILL.md`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`. The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.

@@ -163,7 +163,7 @@ T["tool_timeout_ms and system_prompt from setup()"]["%s"] = function(_, opts, ti
 end
 
 -- #344: the skills, in a plugin of the session's own.
-T[":Duet gives Claude Code the walkthrough skill in a plugin in the run dir"] = function()
+T[":Duet gives Claude Code the skills walkthrough and review-pr in a plugin in the run dir"] = function()
   local session, info = open()
   local plugin = session.run_dir .. "/plugin"
   local at = vim.fn.index(info.args, "--plugin-dir") + 1
@@ -172,6 +172,8 @@ T[":Duet gives Claude Code the walkthrough skill in a plugin in the run dir"] = 
     ".claude-plugin",
     ".claude-plugin/plugin.json",
     "skills",
+    "skills/review-pr",
+    "skills/review-pr/SKILL.md",
     "skills/walkthrough",
     "skills/walkthrough/SKILL.md",
   })
@@ -244,12 +246,13 @@ T[":Duet info shows the session, its command line with the secret hidden, and it
     "  " .. plugin,
     "  --append-system-prompt",
   })
-  eq(vim.list_slice(lines, #lines - 4), {
+  eq(vim.list_slice(lines, #lines - 5), {
     "files:",
     "  " .. config,
     "  " .. settings,
     "  " .. plugin .. "/.claude-plugin/plugin.json",
     "  " .. plugin .. "/skills/walkthrough/SKILL.md",
+    "  " .. plugin .. "/skills/review-pr/SKILL.md",
   })
   local text = table.concat(lines, "\n")
   eq(text:find(SECRET, 1, true), nil)

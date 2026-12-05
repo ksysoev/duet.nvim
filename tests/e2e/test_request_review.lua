@@ -442,7 +442,7 @@ main["the review prompt and the system prompt describe the loop"] = function()
     vim.tbl_map(function(p)
       return p.name
     end, bridge:wait_response(1).result.prompts),
-    { "review", "walkthrough" }
+    { "review", "review-pr", "walkthrough" }
   )
   bridge:request(2, "prompts/get", { name = "review" })
   eq(bridge:wait_response(2).result.messages, {

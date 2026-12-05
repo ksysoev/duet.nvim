@@ -527,12 +527,14 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   end)
   L.register_system_prompt("one", "first part, replaced")
   local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
-  -- The built-in parts (duet's, the review loop's, the walkthrough's), then the registered ones.
-  eq(#parts, 5)
+  -- The built-in parts (duet's, the review loop's, the walkthrough's, review-pr's), then the
+  -- registered ones.
+  eq(#parts, 6)
   eq(parts[1]:find("duet_ping", 1, true) ~= nil, true)
   eq(parts[2]:find("request_review", 1, true) ~= nil, true)
   eq(parts[3]:find("`walkthrough`", 1, true) ~= nil, true)
-  eq({ parts[4], parts[5] }, { "first part, replaced", "second part" })
+  eq(parts[4]:find("`review-pr` protocol", 1, true) ~= nil, true)
+  eq({ parts[5], parts[6] }, { "first part, replaced", "second part" })
   -- A string option replaces them all.
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
 end
@@ -571,14 +573,19 @@ T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the skil
   eq(plan.env.MCP_TOOL_TIMEOUT, "7000")
   eq(plan.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "7000")
   eq(plan.env.CLAUDECODE, vim.NIL)
-  eq(#plan.files, 4)
-  -- The built-in skill, walkthrough, in the plugin duet: its body is the walkthrough protocol.
+  eq(#plan.files, 5)
+  -- The built-in skills, walkthrough and review-pr, in the plugin duet: their bodies are the
+  -- protocols.
   eq(plan.files[3].path, plugin .. "/.claude-plugin/plugin.json")
   eq(vim.json.decode(plan.files[3].content).name, "duet")
   eq(plan.files[4].path, plugin .. "/skills/walkthrough/SKILL.md")
   local skill = plan.files[4].content
   eq(vim.startswith(skill, '---\nname: "walkthrough"\ndescription: "Present the changes'), true)
   eq(skill:find(require("duet.review.walkthrough.prompt").text(), 1, true) ~= nil, true)
+  eq(plan.files[5].path, plugin .. "/skills/review-pr/SKILL.md")
+  local review_pr = plan.files[5].content
+  eq(vim.startswith(review_pr, '---\nname: "review-pr"\ndescription: "Review a pull request'), true)
+  eq(review_pr:find(require("duet.review.review_pr").text(), 1, true) ~= nil, true)
   eq(plan.files[2].path, settings)
   local hook = vim.json.decode(plan.files[2].content).hooks.PreToolUse[1]
   eq(hook.matcher, "ExitPlanMode")
@@ -881,6 +888,15 @@ T["options()"]["the built-in skill walkthrough: its description and the walkthro
   eq(vim.startswith(skills[1].content, require("duet.review.walkthrough.prompt").text()), true)
 end
 
+T["options()"]["the built-in skill review-pr: its description and the review-pr protocol"] = function()
+  local skills = assert(options().skills, "no skills")
+  eq(skills[2].name, "review-pr")
+  local when = "Use it when the user asks to review a PR, a branch or a teammate's change."
+  eq(skills[2].description:find(when, 1, true) ~= nil, true)
+  eq(skills[2].content, require("duet.review.review_pr").skill())
+  eq(vim.startswith(skills[2].content, require("duet.review.review_pr").text()), true)
+end
+
 T["options()"]["skills = false gives none"] = function()
   eq(skill_names({ skills = false }), nil)
 end
@@ -912,7 +928,7 @@ T["options()"]["adds registered skills, in order, a replaced one in its place"] 
     { name = "one", description = "first, replaced", content = "first skill, replaced" },
     { name = "two", description = "second", content = "second skill" },
   })
-  eq(skills[1].name, "walkthrough")
+  eq({ skills[1].name, skills[2].name }, { "walkthrough", "review-pr" })
 end
 
 T["options()"]["warns in the log about a skill that is not a string"] = function()

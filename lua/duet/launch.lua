@@ -708,6 +708,14 @@ M.register_system_prompt(
     .. "call `walkthrough` unasked."
 )
 
+M.register_system_prompt(
+  "review-pr",
+  "When the user asks you to review a pull request, a branch or a teammate's change with them, follow "
+    .. "the `review-pr` protocol when you have it (the user sends it, or a skill of that name): a walkthrough ordered by risk with "
+    .. '`purpose` "review". The code is someone else\'s: never edit it, and post a review only once the '
+    .. "user has approved its draft."
+)
+
 -- The built-in skills. A feature adds its skill here, with M.register_skill().
 
 M.register_skill("walkthrough", {
@@ -716,6 +724,15 @@ M.register_skill("walkthrough", {
     .. "present the changes (yours, the uncommitted ones, a commit or a branch).",
   content = function()
     return require("duet.review.walkthrough.prompt").skill()
+  end,
+})
+
+M.register_skill("review-pr", {
+  description = "Review a pull request with the user in their editor: a walkthrough ordered by risk, your "
+    .. "concerns verified first, then a draft PR review posted only once they approve it. Use it when the "
+    .. "user asks to review a PR, a branch or a teammate's change.",
+  content = function()
+    return require("duet.review.review_pr").skill()
   end,
 })
 

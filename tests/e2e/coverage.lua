@@ -43,6 +43,9 @@ return {
     walkthrough = {
       case = "tests/e2e/test_walkthrough_prompt.lua: :Duet walkthrough the last commit sends one prompt: the protocol and the request",
     },
+    ["review-pr"] = {
+      case = "tests/e2e/test_review_pr.lua: :Duet review-pr PR 42 sends one prompt: the protocol and the request",
+    },
   },
 
   -- require("duet.config").schema

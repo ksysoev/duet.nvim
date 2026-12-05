@@ -336,11 +336,11 @@ skills ~
     Give the agent duet's skills (|duet-skills|), for an adapter that
     supports them: instructions the agent loads on its own when a request
     matches, such as `walkthrough` when you ask it to walk you through its
-    changes. For Claude Code, a plugin named `duet` in the session's run
-    dir, loaded with `--plugin-dir` (its skills are `/duet:<skill>`);
-    nothing is written to `~/.claude` or the project's `.claude/`. `false`
-    gives none. Read when a session starts: sessions already running keep
-    theirs.
+    changes, or `review-pr` when you ask it to review a pull request. For
+    Claude Code, a plugin named `duet` in the session's run dir, loaded
+    with `--plugin-dir` (its skills are `/duet:<skill>`); nothing is
+    written to `~/.claude` or the project's `.claude/`. `false` gives none.
+    Read when a session starts: sessions already running keep theirs.
 
                                                         *duet-config-terminal*
 terminal ~
@@ -1057,6 +1057,27 @@ history ~
     sent. <Tab> completes a few requests, such as `the last commit`. >vim
         :Duet walkthrough
         :Duet walkthrough the last commit
+<
+                                                             *:Duet-review-pr*
+:Duet[!] review-pr [{what}]
+    Ask the agent to review a pull request with you: send the review-pr
+    prompt (|duet-prompts-review-pr|) with the request to review {what}
+    (free text: `PR 123`, a PR's URL or `branch feat/x`; without it, the
+    current branch against the default one) to the current project's
+    agent, as |:Duet-walkthrough| does (started when it does not run);
+    `:Duet! review-pr` only pastes it. The PR may be anyone's. The agent
+    resolves it (with `gh` when it is installed, else git), checks its
+    concerns, walks you through the changes ordered by risk
+    (|duet-tools-walkthrough| with `purpose` "review"), then drafts a PR
+    review from your annotations and opens it with `review_document`; it
+    posts the review with `gh`, as comments only, once you approve the
+    draft, and never edits the PR's code. An agent without MCP tools (an
+    adapter without `capabilities.mcp`) cannot show the tour: an error,
+    and nothing is sent. <Tab> completes `the current branch against the
+    default one`, `PR ` and `branch `. >vim
+        :Duet review-pr
+        :Duet review-pr PR 42
+        :Duet review-pr branch feat/login
 <
 ==============================================================================
 5. KEYMAPS                                                      *duet-keymaps*
@@ -2067,6 +2088,37 @@ The prompts ~
                uncommitted changes" without it). |:Duet-walkthrough| sends the
                same text. In Claude Code it is the slash command
                `/mcp__duet__walkthrough`.
+                                                     *duet-prompts-review-pr*
+  `review-pr`  The review-pr protocol: how to review a pull request,
+               anyone's, with you, as a checklist the agent works through.
+               1. Resolve the PR ("PR 123", a URL, a branch, or nothing:
+               the current branch against the default one), with `gh` when
+               present (the description, the head fetched without a
+               checkout), else git, to a merge-base range `<base>...<head>`;
+               stop when it cannot. 2. State what the PR claims to do,
+               triage with cheap signals first, and scale the effort. 3.
+               Candidate concerns in the high-risk areas (security,
+               concurrency, error paths, public API, wire formats,
+               migrations, untested behavior changes), not pre-existing
+               issues, lint or style. 4. Verify each with a subagent (or
+               inline) given a neutral question, never the claim, that
+               must return evidence; drop what is not confirmed. 5. Call
+               `walkthrough` (|duet-tools-walkthrough|) with `purpose`
+               "review" on the range: an overview with the tally "N
+               concerns checked, M kept", groups ordered by risk, each
+               kept concern a "focus" step with its evidence, and a last
+               "skim" group of the low-risk files, each with why it is
+               probably safe (mark the group reviewed to skip it). 6.
+               Answer questions with `show`, verify what an annotation
+               asks to, draft the PR review and open it with
+               `review_document` until you approve it, then post it with
+               `gh` as comments only (never an approval or a request for
+               changes), or stop at the approved draft. It never edits the
+               PR's code. Its argument `what` (optional) is what to
+               review; the prompt ends with "Review: <what>" ("the current
+               branch against the default one" without it).
+               |:Duet-review-pr| sends the same text. In Claude Code it is
+               the slash command `/mcp__duet__review-pr`.
 
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
@@ -2074,7 +2126,9 @@ selection", for longer content to read, when you ask it to request your
 review or to have a document reviewed, or to walk you through its changes.
 With duet's built-in system prompt (|duet-config-system_prompt|), the
 agent also ends its reply after a change to two or more files with a
-line that offers a walkthrough; it never opens one unasked.
+line that offers a walkthrough; it never opens one unasked. It also
+knows that `review-pr` reviews someone else's pull request: it never
+edits its code, and posts a review only once you approve its draft.
 More tools come with upcoming features. Add your own with
 |duet.broker.register_tool()|.
 
@@ -2100,12 +2154,15 @@ Skills                                                           *duet-skills*
 A skill is a set of instructions the agent loads on its own when your
 request matches its description, for an adapter with `capabilities.skills`
 and `capabilities.mcp` (Claude Code: the skills call duet's tools), while
-|duet-config-skills| is on. duet's built-in skill:
+|duet-config-skills| is on. duet's built-in skills:
 - `walkthrough`: the protocol of |duet-prompts-walkthrough|, used when you
   ask the agent to explain, walk you through or present the changes. In
   Claude Code it is also the slash command `/duet:walkthrough`, listed
   with `(duet)` beside the MCP prompt of the same name, listed with
   `(MCP)`: both send the same protocol.
+- `review-pr`: the protocol of |duet-prompts-review-pr|, used when you
+  ask the agent to review a pull request, a branch or a teammate's change.
+  In Claude Code it is also the slash command `/duet:review-pr`.
 For Claude Code, duet writes a plugin named `duet` into the session's run
 dir (`plugin/.claude-plugin/plugin.json` and
 `plugin/skills/<name>/SKILL.md`, mode 0600) and passes `--plugin-dir`, so
