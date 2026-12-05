@@ -401,12 +401,15 @@ function M.open(walk, opts)
     end
   end
 
-  local keys = require("duet.config").get().review.walkthrough
+  -- The keys checked again with the leaders of now: one that clashes is left out (a warning once
+  -- the walkthrough opens).
+  local keys, left_out = require("duet.config").walkthrough_keys()
   local err
   session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = { entries = entries, current = 1, on_select = on_select },
     description = model.description(walk, 0),
-    -- A group key left out (its default yields to a step key the user set) is not mapped.
+    -- A group key left out (its default yields to a step key the user set, or it clashes with
+    -- the leaders of now) is not mapped.
     keys = vim.list_extend(
       vim.list_extend({}, opts.keys or {}),
       vim.tbl_filter(function(key)
@@ -455,6 +458,12 @@ function M.open(walk, opts)
   }))
   if not session then
     return nil, err
+  end
+  if #left_out > 0 then
+    require("duet.util").notify(
+      "walkthrough: a key left out, its action has no key here:\n" .. table.concat(left_out, "\n"),
+      vim.log.levels.WARN
+    )
   end
   session:on("shown", function(event)
     shown_path = event.path
