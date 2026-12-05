@@ -13,6 +13,12 @@
 --- Each owner of virtual lines in the diff (the annotator, the walkthrough's step markers)
 --- has a Pad of its own and draws it again after its own lines: the pads of two owners add up
 --- at a place.
+---
+--- Where a pad meets the owner's own lines below a line (the shorter of two paired notes),
+--- its blank lines go after them in the owner's own mark, through the owner's `fit`: Neovim
+--- does not keep two marks at one place in the order they were made (a third mark there, such
+--- as a note's anchor, changes it), so a mark of their own could draw above the note. Those
+--- blank lines have the highlight `DuetPadBlank`, by which the heights leave them out.
 
 local M = {}
 
@@ -20,10 +26,17 @@ local M = {}
 ---for none. The renderer's across() (|duet.Renderer|).
 ---@alias duet.review.Across fun(win: integer, gap: integer): { win: integer, gap: integer }|nil
 
+---The owner's own lines below row `row` (0-based) of `buf` followed by the blank lines `blank`
+---(a pad's, each with the highlight `DuetPadBlank`) in place of those it had: true when it has
+---lines there, so the pad draws none of its own. Given an empty `blank`, it drops them.
+---@alias duet.review.Fit fun(buf: integer, row: integer, blank: table[]): boolean
+
 ---@class duet.review.Pad
 ---@field ns integer the namespace of its blank lines, its own
 ---@field private across duet.review.Across
+---@field private fit? duet.review.Fit
 ---@field private bufs table<integer, true> the buffers its lines are in
+---@field private fitted table<integer, table<integer, true>> the rows, by buffer, of the owner's lines it added blank lines to
 local Pad = {}
 Pad.__index = Pad
 M.Pad = Pad
@@ -31,15 +44,45 @@ M.Pad = Pad
 -- Makes each pad's namespace unique.
 local count = 0
 
----A pad that places its lines with `across`.
+-- The highlight of a pad's blank lines (empty: it shows nothing), by which they are told from
+-- the owner's own lines.
+local BLANK = "DuetPadBlank"
+M.BLANK = BLANK
+
+---Whether `line`, a line of virt_lines, is a pad's blank line.
+---@param line table[] its chunks
+---@return boolean
+local function is_blank(line)
+  local hl = line[1] and line[1][2]
+  if type(hl) == "table" then
+    hl = hl[#hl]
+  end
+  return #line == 1 and line[1][1] == "" and hl == BLANK
+end
+
+---The lines of `virt_lines` without a pad's blank lines.
+---@param virt_lines table[]
+---@return table[]
+function M.own(virt_lines)
+  return vim.tbl_filter(function(line)
+    return not is_blank(line)
+  end, virt_lines)
+end
+
+---A pad that places its lines with `across`; with `fit`, its blank lines at the owner's own
+---lines below a line go after them.
 ---@param across duet.review.Across
+---@param fit? duet.review.Fit
 ---@return duet.review.Pad
-function Pad.new(across)
+function Pad.new(across, fit)
   count = count + 1
+  vim.api.nvim_set_hl(0, BLANK, { default = true })
   return setmetatable({
     ns = vim.api.nvim_create_namespace("duet.review.pad." .. count),
     across = across,
+    fit = fit,
     bufs = {},
+    fitted = {},
   }, Pad)
 end
 
@@ -54,7 +97,7 @@ local function gap_heights(win, ns)
   for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
     -- Always there: asked for with `details`.
     local row, details = m[2], m[4] or {}
-    local height = details.virt_lines and #details.virt_lines or 0
+    local height = details.virt_lines and #M.own(details.virt_lines) or 0
     if height > 0 and not details.invalid then
       local gap = details.virt_lines_above and row or row + 1
       heights[gap] = (heights[gap] or 0) + height
@@ -63,8 +106,16 @@ local function gap_heights(win, ns)
   return heights
 end
 
----Remove the blank lines drawn.
+---Remove the blank lines drawn, those after the owner's lines too.
 function Pad:clear()
+  for buf, rows in pairs(self.fitted) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      for row in pairs(rows) do
+        self.fit(buf, row, {})
+      end
+    end
+  end
+  self.fitted = {}
   for buf in pairs(self.bufs) do
     if vim.api.nvim_buf_is_valid(buf) then
       vim.api.nvim_buf_clear_namespace(buf, self.ns, 0, -1)
@@ -110,10 +161,16 @@ function Pad:draw(ns, wins)
         if height > 0 then
           local blank = {}
           for i = 1, height do
-            blank[i] = { { "" } }
+            blank[i] = { { "", BLANK } }
           end
-          vim.api.nvim_buf_set_extmark(other, self.ns, at.gap - 1, 0, { virt_lines = blank })
-          self.bufs[other] = true
+          local row = at.gap - 1
+          if self.fit and self.fit(other, row, blank) then
+            self.fitted[other] = self.fitted[other] or {}
+            self.fitted[other][row] = true
+          else
+            vim.api.nvim_buf_set_extmark(other, self.ns, row, 0, { virt_lines = blank })
+            self.bufs[other] = true
+          end
         end
       end
     end
