@@ -207,6 +207,16 @@ function E.start(child)
   if opts.bare then
     return
   end
+  E.setup_agent(child)
+end
+
+---Register the set's agent and set duet up, as `E.start` does for a child that is not `bare`:
+---the fake agent (or, with `claude` or `codex`, the real adapters running it), with the set's
+---`agent_env` and `config`. For a `bare` child once a case has made duet loadable its own way
+---(e.g. a LuaRocks layout).
+---@param child table made by `E.new_child`, started
+function E.setup_agent(child)
+  local opts = child.e2e or {}
   local agent_env = vim.tbl_extend("force", {
     FAKE_AGENT_RECORD = E.record_path(child),
     FAKE_AGENT_EVENTS = E.events_path(child),

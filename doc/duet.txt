@@ -100,6 +100,18 @@ Or clone it into a package directory (|packages|) and build its help tags: >sh
       ~/.local/share/nvim/site/pack/duet/start/duet.nvim
     nvim -c "helptags ALL" -c q
 <
+                                                              *duet-rocks*
+duet also runs from a LuaRocks install (rocks.nvim). A rock puts duet's Lua
+modules in the tree's `share/lua/5.1/` and its other directories
+(`bridge/`, `plugin/`, `doc/`) in
+`lib/luarocks/rocks-5.1/duet.nvim/<version>-<rev>/`, which rocks.nvim links
+as `site/pack/luarocks/opt/duet.nvim` and loads with |:packadd|. duet looks
+for its bridge scripts (|duet-bridge|) next to its Lua modules first (a git
+install), then on 'runtimepath', and tells each bridge where its Lua modules
+are (`DUET_LUA_DIR`). Its version comes from that install path
+(|duet-version|). `:checkhealth duet` finds duet's check through the
+`rocks_rtp` entry rocks.nvim adds to 'runtimepath' (its `lua/` links to
+`share/lua/5.1/`).
                                                                 *duet-lazyvim*
 In LazyVim, put the spec in `lua/plugins/duet.lua`, with a which-key group
 for its keys: >lua
@@ -1077,8 +1089,10 @@ Run `:checkhealth duet` to check:
   codediff, its version, or why it cannot be used (not installed, its diff
   library missing or out of date, or a failed load): an error when
   review.renderer is `"codediff"`, the native renderer with `"auto"`,
-- that the MCP bridge's script, `bridge/mcp.lua`, can be read
-  (|duet-bridge|),
+- duet's version (|duet-version|),
+- the MCP bridge's script in use, `bridge/mcp.lua` (|duet-bridge|): an
+  error when there is none, next to duet's Lua modules or in duet's
+  directory on 'runtimepath',
 - that 'mouse' lets the terminal get clicks when a key opens links with one,
   and that such a key is a mouse click
   (|duet-links-mouse|),
@@ -1605,9 +1619,10 @@ Each session offers the agent these, each only when its adapter's
 capabilities allow it:
 - `mcp`: duet's MCP server, named `duet`: the bridge (|duet-bridge|), run
   by the Neovim you use (|v:progpath|) as a Lua interpreter, so it needs
-  nothing else installed: `nvim -l <plugin>/bridge/mcp.lua`, with `NVIM`
-  (the editor's socket), `DUET_SESSION` (the session id) and
-  `DUET_LOG_LEVEL` (the editor's log level, or the one in
+  nothing else installed: `nvim -l <bridge>/mcp.lua` (see |duet-bridge|
+  for where duet finds it), with `NVIM` (the editor's socket),
+  `DUET_SESSION` (the session id), `DUET_LUA_DIR` (the directory of duet's
+  Lua modules) and `DUET_LOG_LEVEL` (the editor's log level, or the one in
   |duet-config-agents-env|) in its environment. For Claude
   Code, it is written to the session's `mcp.json` and passed with
   `--mcp-config`; `/mcp` in Claude Code then lists `duet`. For Codex, it is
@@ -1627,16 +1642,23 @@ capabilities allow it:
   `--plugin-dir`.
 See what a session got with |:Duet-info|.
 
+When duet finds no bridge (|duet-bridge|), the session still starts the
+agent, with a notification that says why: without `mcp`, `hooks` and
+`skills`, and of the system prompt only a string you set in
+|duet-config-system_prompt|: no registered part, built-in or added with
+`register_system_prompt()`, since they describe duet's tools.
+`:checkhealth duet` reports it as an error.
+
 The agent itself runs with `NVIM` (the editor's socket), `DUET_SESSION`
-(the session id) and `DUET_LOG_LEVEL` (the bridge's level, above; unless the
-adapter sets it) in its environment, so the hooks it runs inherit them: that
+(the session id), `DUET_LUA_DIR` and `DUET_LOG_LEVEL` (the bridge's level,
+above; unless the adapter sets it) in its environment, so the hooks it runs inherit them: that
 is how a duet hook (|duet-hook-bridge|) reaches the editor and logs at your
 level.
 
                                                 *duet.launch.hook_command()*
 require("duet.launch").hook_command({name})
     The command of duet's hook {name}, for an adapter to give the agent as
-    a hook: `{ v:progpath, "-l", "<plugin>/bridge/hook.lua", name }`. It
+    a hook: `{ v:progpath, "-l", "<bridge>/hook.lua", name }`. It
     runs the hook registered with |duet.broker.register_hook()|.
 
 A Neovim started from a Claude Code session (in its shell, or one of its
@@ -2912,8 +2934,13 @@ gives the default.
 The bridge ~
                                                                *duet-bridge*
 The bridge is duet's MCP server, the process the agent starts: >sh
-    nvim -l <plugin>/bridge/mcp.lua
+    nvim -l <bridge>/mcp.lua
 <
+`<bridge>` is the `bridge/` directory next to duet's Lua modules (`lua/`)
+when it has `mcp.lua`, as in a git install, else the `bridge/` of the first
+'runtimepath' entry that is duet's (with `bridge/mcp.lua`, `bridge/hook.lua`,
+`bridge/boot.lua` and `plugin/duet.lua`), as in a LuaRocks install
+(|duet-rocks|).
 It speaks MCP (newline-delimited JSON-RPC) on stdin and stdout, and serves
 the broker's tools and prompts over the editor's socket. Its environment:
   `NVIM`            the editor's socket; duet sets it for the agent.
@@ -2921,13 +2948,24 @@ the broker's tools and prompts over the editor's socket. Its environment:
                     request's `session_id`).
   `DUET_LOG_LEVEL`  the log level (|duet-log|); the bridge logs to the same
                     file as the editor, tagged `bridge:<pid>`.
+  `DUET_LUA_DIR`    the directory of duet's Lua modules, the one that holds
+                    `duet/launch.lua`; duet sets it. The bridge uses it only
+                    when `<bridge>/../lua` has no duet modules (a LuaRocks
+                    install): a bridge of a checkout uses the checkout's.
   `DUET_RPC_TIMEOUT_MS`  how long the editor gets to answer each call of the
                     bridge, in ms (default 5000; 4 times as long to
                     connect). duet does not set it: it is for tests and
                     debugging.
 Without `NVIM` or `DUET_SESSION`, or when it cannot connect (or the editor
 does not answer in time), it says why on stderr and exits 1. Its stdout
-carries the protocol only.
+carries the protocol only. Its `initialize` answer gives duet's version as
+`serverInfo.version` (|duet-version|).
+
+                                                              *duet-version*
+duet's version is read from where it is installed: a LuaRocks install's
+path, `…/rocks-5.1/duet.nvim/<version>-<rev>/` (through rocks.nvim's link,
+resolved), gives `<version>`; any other install is `dev`.
+`:checkhealth duet` shows it, and so does the bridge's `serverInfo`.
 
 A tool call is submitted to the broker (|duet.broker.submit()|) and polled
 until it is settled, first after 25 ms and then less often, up to every
@@ -2955,14 +2993,15 @@ The hook bridge ~
                                                           *duet-hook-bridge*
 The hook bridge is the command the agent runs for a duet hook
 (|duet.launch.hook_command()|): >sh
-    nvim -l <plugin>/bridge/hook.lua <name>
+    nvim -l <bridge>/hook.lua <name>
 <
 It reads the hook's JSON payload (an object, or nothing) on stdin until it
 is closed, submits it to the broker as the hook <name>
 (|duet.broker.register_hook()|), polls the request as the bridge polls a
 tool call, then writes the handler's `stdout` and exits with its
 `exit_code`. Its environment is the bridge's (|duet-bridge|): the agent's,
-which has `NVIM`, `DUET_SESSION` and `DUET_LOG_LEVEL` (|duet-launch|).
+which has `NVIM`, `DUET_SESSION`, `DUET_LUA_DIR` and `DUET_LOG_LEVEL`
+(|duet-launch|).
 
 It fails open: whatever goes wrong (no `NVIM` or `DUET_SESSION`, no editor,
 no hook name, a payload that is not a JSON object, an unknown hook, a
