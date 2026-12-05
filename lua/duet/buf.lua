@@ -54,6 +54,40 @@ function M.set_lines(buf, lines)
   end
 end
 
+---A window of the current tab that does not show a terminal, one that does not float first.
+---@return integer|nil
+local function window_without_terminal()
+  local float ---@type integer|nil
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if vim.bo[vim.api.nvim_win_get_buf(win)].buftype ~= "terminal" then
+      if vim.api.nvim_win_get_config(win).relative == "" then
+        return win
+      end
+      float = float or win
+    end
+  end
+  return float
+end
+
+---Run `fn` (one return value) with a current window that does not show a terminal, when the
+---current one does. An option of a buffer that no window shows, its filetype or its load goes
+---through Neovim's autocmd window, which shows the current buffer first and so resizes a
+---terminal's pty to the whole editor, until the terminal's window is resized again: the agent
+---then draws wider than its window. When every window of the tab shows a terminal, `fn` runs
+---as is.
+---@param fn function
+---@return any value fn's first return value
+function M.away_from_terminal(fn)
+  if vim.bo.buftype ~= "terminal" then
+    return fn()
+  end
+  local win = window_without_terminal()
+  if not win then
+    return fn()
+  end
+  return vim.api.nvim_win_call(win, fn)
+end
+
 ---@class duet.buf.ScratchOpts
 ---@field name? string the name, made unique (see unique_name()); none when nil
 ---@field lines? string[] the buffer's lines
@@ -63,13 +97,14 @@ end
 ---@field modifiable? boolean default false
 
 ---A new unlisted scratch buffer without a swap file, unmodified, with the given name, lines
----and options. A step that fails (e.g. a filetype plugin) wipes the buffer and raises.
+---and options, made away from a terminal (see away_from_terminal()). A step that fails (e.g. a
+---filetype plugin) wipes the buffer and raises.
 ---@param opts? duet.buf.ScratchOpts
 ---@return integer buf
 function M.scratch(opts)
   opts = opts or {}
   local buf = vim.api.nvim_create_buf(false, true)
-  local ok, err = pcall(function()
+  local ok, err = pcall(M.away_from_terminal, function()
     vim.bo[buf].buftype = opts.buftype or "nofile"
     vim.bo[buf].bufhidden = opts.bufhidden or "hide"
     vim.bo[buf].swapfile = false
@@ -195,7 +230,7 @@ end
 ---The buffer of the file at `path`, loaded (`bufload()`), unless the file has a swap file
 ---(see swap_file()): then it is not loaded, so neither the ATTENTION prompt nor a new swap
 ---file comes from duet's load, and the user's own `:edit` asks as ever. A buffer duet added
----for a load that fails is wiped again.
+---for a load that fails is wiped again. It loads away from a terminal (see away_from_terminal()).
 ---@param path string absolute
 ---@return integer|nil buf
 ---@return string|nil err the swap file's name, or the load's error
@@ -209,7 +244,9 @@ function M.load_file(path)
   local swap = M.swap_file(vim.api.nvim_buf_get_name(buf))
   local ok, err = true, nil
   if not swap then
-    ok, err = pcall(vim.fn.bufload, buf)
+    ok, err = pcall(M.away_from_terminal, function()
+      vim.fn.bufload(buf)
+    end)
     -- Loaded, though an autocommand of the load may have failed: the file is there.
     if vim.api.nvim_buf_is_loaded(buf) then
       return buf

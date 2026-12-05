@@ -176,15 +176,18 @@ local function map_q_file(buf)
 end
 
 ---Put `lines` in the content buffer `buf`, which is not modifiable otherwise, also when
----setting them fails (raised).
+---setting them fails (raised). Away from a terminal: see duet.buf.away_from_terminal().
 ---@param buf integer
 ---@param lines string[]
 ---@param filetype string
 local function set_content(buf, lines, filetype)
-  require("duet.buf").set_lines(buf, lines)
-  if vim.bo[buf].filetype ~= filetype then
-    vim.bo[buf].filetype = filetype
-  end
+  local dbuf = require("duet.buf")
+  dbuf.away_from_terminal(function()
+    dbuf.set_lines(buf, lines)
+    if vim.bo[buf].filetype ~= filetype then
+      vim.bo[buf].filetype = filetype
+    end
+  end)
 end
 
 ---The content buffer for `title`: the last one, with the content replaced, when `reuse`;
