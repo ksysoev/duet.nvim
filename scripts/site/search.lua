@@ -71,7 +71,8 @@ function M.json(entries)
   return "[\n" .. table.concat(lines, ",\n") .. "\n]"
 end
 
--- The ranking of search.js, in Lua, so the tests can check it: keep the two alike.
+-- The ranking of search.js, in Lua, so the tests can check it: keep the two alike. They agree
+-- on ASCII text (the manual's tags and headings); on other text, case, spaces and lengths differ.
 
 ---A text as matched: without leading punctuation (`:Duet`, `'option'`, `<Plug>`), each run of
 ---`-`, `_` and spaces one space.

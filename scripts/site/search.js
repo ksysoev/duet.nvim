@@ -4,7 +4,8 @@
 // spaces alike ("Duet rev" finds the tag :Duet-review). Prefix matches come first, then
 // matches at a word's start, then the rest; then a match in the case typed; tags before
 // headings and sections; shorter texts first. scripts/site/search.lua has the same ranking in
-// Lua (M.find), which the tests check: keep the two alike.
+// Lua (M.find), which the tests check: keep the two alike. They agree on ASCII text (the
+// manual's tags and headings); on other text JavaScript's case, spaces and lengths differ.
 (function () {
   "use strict";
 
@@ -98,6 +99,8 @@
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
     selected = -1;
+    // An Enter on the box after Escape must not jump to an earlier query's result.
+    results = [];
   }
 
   function show() {
