@@ -538,6 +538,14 @@ local LEADERS = {
   { "<localleader>", "maplocalleader", "<LocalLeader>" },
 }
 
+---Key `lhs` as typed now, written as a key (keytrans()), with `\` as itself: Neovim nightly
+---(0.13) writes it `<Bslash>`, 0.11 and 0.12 do not.
+---@param lhs string
+---@return string
+local function as_typed(lhs)
+  return (vim.fn.keytrans(vim.keycode(lhs)):gsub("<Bslash>", "\\"))
+end
+
 ---The leaders the keys `lhs` name (<Leader>, <LocalLeader>, in any case), as they are now, e.g.
 ---`mapleader "]"`; "" when they name none.
 ---@param lhs string[]
@@ -547,7 +555,7 @@ local function leaders_of(lhs)
   for _, leader in ipairs(LEADERS) do
     for _, key in ipairs(lhs) do
       if key:lower():find(leader[1], 1, true) then
-        out[#out + 1] = ('%s "%s"'):format(leader[2], vim.fn.keytrans(vim.keycode(leader[3])))
+        out[#out + 1] = ('%s "%s"'):format(leader[2], as_typed(leader[3]))
         break
       end
     end
@@ -562,7 +570,7 @@ local function typed(lhs)
   if leaders_of({ lhs }) == "" then
     return lhs
   end
-  return ("%s (%s)"):format(lhs, vim.fn.keytrans(vim.keycode(lhs)))
+  return ("%s (%s)"):format(lhs, as_typed(lhs))
 end
 
 ---Why the walkthrough's keys `keys` cannot be used: a key of the review's own (REVIEW_KEYS), the
