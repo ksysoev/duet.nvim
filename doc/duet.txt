@@ -3024,6 +3024,15 @@ shown, also again after `R`, the cursors of both sides start at its first
 change. A second review of the same diff names its buffers with
 ` (2)`.
 
+While the two windows show a file, they have a sign column of the same
+width, so a sign on one side only (an annotation, a walkthrough's step
+marker) does not move its text sideways against the other side's. An `auto`
+'signcolumn' becomes the widest it allows: `auto` becomes `yes:1`, `auto:N`
+becomes `yes:N` and `auto:N-M` becomes `yes:M`. Each window gets its own
+value back when the file leaves it (another file, a context file shown
+alone, the review closing). An explicit value (`yes`, `yes:N`, `no`,
+`number`) is left as it is. Both renderers do this.
+
 With the codediff renderer (|duet-review-renderers|), both sides are
 read-only scratch buffers, also for the worktree, highlighted by
 codediff.nvim instead of diff mode.

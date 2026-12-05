@@ -1,6 +1,6 @@
 -- The renderer contract of the review view (issue #27), split from tests/test_review_ui.lua:
--- goto, the first change, location_at and hunk_end, and a context file (#342), for each
--- renderer, in a child Neovim on the fixture repository of tests/review_ui_helpers.lua. The
+-- goto, the first change, location_at and hunk_end, a context file (#342) and the sign column
+-- (#379), for each renderer, in a child Neovim on the fixture repository of tests/review_ui_helpers.lua. The
 -- codediff cases are skipped when the child cannot load codediff.nvim (see
 -- $DUET_TEST_CODEDIFF in tests/minimal_init.lua).
 
@@ -297,6 +297,111 @@ T["location_at"]["a context file: one read-only pane, every line +; the next fil
     ("duet://review/%s/mod.lua"):format(short("HEAD~1")),
     ("duet://review/%s/mod.lua"):format(short("HEAD")),
   })
+end
+
+-- With an `auto` 'signcolumn', a sign on one side only would move its text sideways: both diff
+-- windows get the widest sign column the value allows while they show a file, and their own
+-- value back once the file leaves them (#379). An explicit value is left alone.
+T["signcolumn"] = MiniTest.new_set({ parametrize = RENDERERS })
+
+T["signcolumn"]["of both diff windows"] = MiniTest.new_set({
+  parametrize = {
+    { "auto", "yes:1" },
+    { "auto:2", "yes:2" },
+    { "auto:1-3", "yes:3" },
+    { "no", "no" },
+    { "yes:2", "yes:2" },
+    { "number", "number" },
+  },
+})
+
+T["signcolumn"]["of both diff windows"]["the widest an auto value allows; its own value back once the file leaves"] = function(
+  renderer,
+  own,
+  want
+)
+  use(renderer)
+  child.lua("vim.o.signcolumn = ...", { own })
+  child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD", context = { "work.lua" } } })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  -- A sign on the new side only.
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local ns = vim.api.nvim_create_namespace("test.signcolumn")
+    vim.api.nvim_buf_set_extmark(vim.api.nvim_win_get_buf(wins.new), ns, 0, 0, { sign_text = "S" })
+    vim.cmd("redraw")
+    return {
+      old = vim.wo[wins.old].signcolumn,
+      new = vim.wo[wins.new].signcolumn,
+      textoff = vim.fn.getwininfo(wins.old)[1].textoff == vim.fn.getwininfo(wins.new)[1].textoff,
+    }
+  ]])
+  -- `number` without 'number' shows signs as `auto` does: an explicit choice, left alone.
+  eq(got, { old = want, new = want, textoff = own ~= "number" or got.textoff })
+  -- A context file, shown alone: its window is no diff side.
+  child.lua("_G.v:open_file(5)")
+  child.lua("_G.shown('work.lua')")
+  eq(child.lua("return vim.wo[_G.v.renderer:windows().new].signcolumn"), own)
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(child.lua("return vim.wo[_G.v.renderer:windows().old].signcolumn"), want)
+  -- The review closing.
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      local wins = r:windows()
+      assert(r:close())
+      return { vim.wo[wins.old].signcolumn, vim.wo[wins.new].signcolumn }
+    ]]),
+    { own, own }
+  )
+end
+
+-- The file's own buffer keeps the options of the windows it leaves, and gives them to a window
+-- that shows it later: a review closed with `q` (its tab closed with the fixed value), or a
+-- window that shows the file while the review does, must not get the review's `yes:1` (#379).
+T["signcolumn"]["the file's own buffer: no fixed value in other windows, during or after"] = function(renderer)
+  if renderer ~= "native" then
+    -- codediff shows the worktree as a scratch buffer.
+    return
+  end
+  use(renderer)
+  child.lua("vim.o.signcolumn = 'auto'")
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local buf = vim.api.nvim_win_get_buf(wins.new)
+    local out = { real = vim.api.nvim_buf_get_name(buf) == _G.root .. "/work.lua", review = vim.wo[wins.new].signcolumn }
+    -- Another tab shows the file while the review does.
+    vim.cmd("tabnew")
+    vim.api.nvim_win_set_buf(0, buf)
+    out.during = vim.wo.signcolumn
+    vim.cmd("tabclose")
+    -- The review closed with q, then the file in a new window.
+    _G.v:close()
+    vim.cmd("vsplit")
+    vim.api.nvim_win_set_buf(0, buf)
+    out.after = vim.wo.signcolumn
+    return out
+  ]])
+  eq(got, { real = true, review = "yes:1", during = "auto", after = "auto" })
+end
+
+-- The table of fixed_signcolumn(), the value a diff window gets.
+T["fixed_signcolumn"] = function()
+  eq(
+    child.lua([[
+      local f = require("duet.review.render.native").fixed_signcolumn
+      local out = {}
+      for _, v in ipairs({ "auto", "auto:1", "auto:9", "auto:2-4", "auto:1-9", "yes", "yes:3", "no", "number" }) do
+        out[#out + 1] = f(v) or "keep"
+      end
+      return out
+    ]]),
+    { "yes:1", "yes:1", "yes:9", "yes:4", "yes:9", "keep", "keep", "keep", "keep" }
+  )
 end
 
 return T

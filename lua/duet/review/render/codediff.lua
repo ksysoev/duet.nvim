@@ -443,6 +443,7 @@ function Codediff:show()
     set_local(win, "cursorbind", false)
     set_local(win, "wrap", false)
   end
+  self:fix_signcolumn()
   self:bind(self:first_change())
   for _, win in ipairs({ self.old_win, self.new_win }) do
     vim.api.nvim_win_call(win, function()
@@ -451,11 +452,12 @@ function Codediff:show()
   end
 end
 
----Stop scrolling `win` with the other window: its 'scrollbind', 'cursorbind' and 'wrap' are
----what they were before show().
+---Stop scrolling `win` with the other window: its 'scrollbind', 'cursorbind', 'wrap' and
+---'signcolumn' are what they were before show().
 ---@protected
 ---@param win integer
 function Codediff:unshow(win)
+  self:restore_signcolumn(win)
   local values = self.saved and self.saved[win]
   if not values then
     return
@@ -492,6 +494,7 @@ function Codediff:reshow()
     self:save_options(win)
     set_local(win, "wrap", false)
   end
+  self:fix_signcolumn()
   self:hunks()
   self:bind(vim.api.nvim_win_get_cursor(self.old_win)[1], vim.api.nvim_win_get_cursor(self.new_win)[1])
 end
