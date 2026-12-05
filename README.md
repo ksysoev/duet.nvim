@@ -18,7 +18,7 @@ context (files, selections, diagnostics, prompt templates). It lets the agent dr
 by line, and hand the result back to the agent in the [revdiff](https://github.com/umputun/revdiff) annotation format.
 duet is agent-agnostic; Claude Code and Codex CLI are built in.
 
-https://github.com/user-attachments/assets/a359a542-f69b-4669-b12a-3680368288fb
+<img width="1280" alt="duet: Claude opens the file at the lines it means and shows its explanation in a buffer" src="https://github.com/user-attachments/assets/7676439b-f32a-4c11-b22b-a4a5b0559524" />
 
 ## What it does
 
