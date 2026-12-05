@@ -1,0 +1,150 @@
+name: Release
+
+# A tag is a release (see AGENTS.md, Releasing). The tag is the only version: nothing in the repo
+# holds one.
+# - vX.Y.Z on a commit of main whose CI succeeded: the rock duet.nvim X.Y.Z on luarocks.org, then a
+#   GitHub Release with generated notes.
+# - vX.Y.Z-<pre> (e.g. v1.2.0-rc.1): a GitHub pre-release, no rock.
+# Check stops a tag that is neither (any other v* tag), one on a commit not on main, and one whose CI
+# failed or never ran; it waits (an hour at most) while that CI is still running. The checks are in
+# scripts/release.sh (tests/test_release.lua).
+# A PR that changes this workflow or the script builds the rock and installs it locally (the
+# action's test mode: no upload, no secret).
+# Re-running a release is safe: the action skips a version luarocks.org has, and Publish skips a
+# GitHub Release that exists.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release.sh
+
+permissions: {}
+
+# One run per tag (or PR) at a time. A newer push cancels a PR's run; a tag's running release is
+# never cancelled, so it never stops half-way (of the runs waiting behind it, GitHub keeps the newest).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check
+    # Not the push that deletes a tag.
+    if: github.event_name == 'push' && !github.event.deleted
+    runs-on: ubuntu-latest
+    # The CI wait (RELEASE_CI_TIMEOUT, an hour) and some slack.
+    timeout-minutes: 70
+    permissions:
+      contents: read # checkout, and the compare API (is the commit on main?)
+      actions: read # the CI runs of the commit
+    outputs:
+      kind: ${{ steps.classify.outputs.kind }}
+      version: ${{ steps.classify.outputs.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gh reads GH_TOKEN; git never pushes: keep the token out of .git/config.
+          persist-credentials: false
+      - id: classify
+        name: Classify the tag
+        run: sh scripts/release.sh classify "$TAG" >> "$GITHUB_OUTPUT"
+      - name: Check the commit is on main
+        run: sh scripts/release.sh on-main "$SHA"
+      - name: Wait for CI on the commit
+        run: sh scripts/release.sh ci "$SHA"
+
+  luarocks:
+    name: LuaRocks
+    needs: check
+    if: needs.check.outputs.kind == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # The environment holds the secret LUX_API_KEY (a luarocks.org API key).
+    environment: luarocks
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The rock duet.nvim <version>: lua/ as its modules, Neovim's runtime directories and bridge/
+      # (the bridge scripts) copied into it.
+      - uses: lumen-oss/luarocks-tag-release@e9f75711b58b8ac273f9ec64d41567f5962732de # v9.17.0
+        env:
+          LUX_API_KEY: ${{ secrets.LUX_API_KEY }}
+        with:
+          name: duet.nvim
+          version: ${{ needs.check.outputs.version }}
+          labels: neovim
+          copy_directories: |
+            {{ neovim.plugin.dirs }}
+            bridge
+
+  rock:
+    name: Rock (test mode)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # On a pull_request the action builds the rock as version 0.0.0 and installs it locally; its
+      # upload steps are skipped. Keep the inputs those of the luarocks job.
+      - uses: lumen-oss/luarocks-tag-release@e9f75711b58b8ac273f9ec64d41567f5962732de # v9.17.0
+        with:
+          name: duet.nvim
+          labels: neovim
+          copy_directories: |
+            {{ neovim.plugin.dirs }}
+            bridge
+
+  publish:
+    name: Publish
+    needs: [check, luarocks]
+    # A release after its rock; a pre-release, whose luarocks job is skipped, after Check alone
+    # (hence not the default success(), which a skipped need fails). Never after a cancel.
+    if: >-
+      !cancelled()
+      && needs.check.result == 'success'
+      && (needs.luarocks.result == 'success'
+        || (needs.luarocks.result == 'skipped' && needs.check.outputs.kind == 'prerelease'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the GitHub Release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      KIND: ${{ needs.check.outputs.kind }}
+    steps:
+      - name: Create the GitHub Release
+        run: |
+          # Found: a re-run, nothing to do. Not found: create it. Any other error (auth, network): fail.
+          if err=$(gh release view "$TAG" 2>&1 > /dev/null); then
+            echo "::notice::release: the GitHub Release $TAG exists; nothing to do"
+            exit 0
+          fi
+          case $err in
+            *"release not found"*) ;;
+            *)
+              echo "::error::release: cannot tell whether the GitHub Release $TAG exists: $err"
+              exit 1
+              ;;
+          esac
+          if [ "$KIND" = prerelease ]; then
+            gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" --prerelease
+          else
+            gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"
+          fi
