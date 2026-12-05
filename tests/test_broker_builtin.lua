@@ -65,7 +65,7 @@ T["open_file, get_context, show, request_review, review_document and walkthrough
     walkthrough = {
       described = true,
       type = "object",
-      properties = { "against", "base", "groups", "overview", "staged", "title", "untracked" },
+      properties = { "against", "base", "groups", "overview", "purpose", "staged", "title", "untracked" },
       required = { "title", "overview", "groups" },
     },
   })

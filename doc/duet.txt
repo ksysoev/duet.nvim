@@ -711,8 +711,11 @@ review ~
             over include a question: in the prompt of |:Duet-review| and
             |:Duet-annotate| (after |duet-config-review-header| and a blank
             line; also |:Duet-history| `resend` and the prompt a waiting
-            review sends once the agent stops waiting), and in the answer
-            of |duet-tools-request_review| and |duet-tools-review_document|,
+            review sends once the agent stops waiting, except a
+            walkthrough's with `purpose` "review", which has its own
+            instructions), and in the answer of
+            |duet-tools-request_review|, |duet-tools-review_document| and
+            |duet-tools-walkthrough| (not with `purpose` "review"),
             each followed by a blank line. A prompt to an agent without MCP
             (no `show` tool) has none. The annotations' text is unchanged.
             `""`: none.
@@ -1863,9 +1866,10 @@ The tools ~
                directory, a session duet does not know.
 
                                                    *duet-tools-walkthrough*
-  `walkthrough` Walk you through the agent's changes as an ordered tour,
-               and wait for your review: a review of the changes opens in a
-               new tab, as for `request_review`, with the tour in it.
+  `walkthrough` Walk you through changes as an ordered tour, the agent's
+               own or changes you review (`purpose`), and wait for your
+               review: a review of the changes opens in a new tab, as for
+               `request_review`, with the tour in it.
                Arguments:
                - `title`: the walkthrough's title, one line (required).
                - `overview`: the big picture (required, may be empty).
@@ -1896,12 +1900,17 @@ The tools ~
                  the new side, so an annotation on it is `## path:N (+)`
                  in new-file numbering. Its new side only: `side` "old"
                  is an error. It covers no change.
+               - `purpose`: whose changes these are: `"changes"` (the
+                 default) the agent's own, `"review"` changes you review
+                 that the agent must not edit (e.g. someone else's pull
+                 request). It words the answers (below).
                - `base`, `against`, `staged`, `untracked`: the changes, as
                  for `request_review` (default: the uncommitted changes,
                  untracked files included).
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`
-               or `reason`, `end_line` before `line`), then the steps
+               or `reason`, `end_line` before `line`, a `purpose` other
+               than `"changes"` or `"review"`), then the steps
                against the diff
                (a file in neither the diff nor the reviewed version,
                with why it could not be read, a path outside the
@@ -1998,11 +2007,35 @@ The tools ~
                (one review per agent session across `request_review`,
                `review_document` and `walkthrough`; a cancel or
                |duet-config-tool_timeout_ms| leaves the review open, and
-               `q` then sends a prompt): `q` returns the annotations
-               (with |duet-config-review-questions-instructions| first
-               when one is a question), or "No annotations. The user
-               approved the changes."; `Q`, or closing the tab, "The user
-               closed the review without comments."
+               `q` then sends a prompt). With `purpose` `"changes"`, or
+               none: `q` returns the annotations (with
+               |duet-config-review-questions-instructions| first when one
+               is a question), or "No annotations. The user approved the
+               changes."; `Q`, or closing the tab, "The user closed the
+               review without comments."; the prompt `q` sends once the
+               agent no longer waits is |:Duet-review|'s. With `purpose`
+               `"review"`: `q` returns the annotations after these
+               instructions and a blank line, whether or not one is a
+               question (in place of
+               |duet-config-review-questions-instructions|):
+               "These annotations are the user's review of changes that
+               are not yours to change: never edit the code under
+               review. First answer every question among them: call
+               `show` once with a markdown document, one section per
+               question, each headed by the place it refers to
+               (file:line, or the file). Then turn the other annotations
+               into review comments, each with its file:line and a body,
+               and show them to the user as a draft.", or "The user
+               reviewed the changes and left no annotations."; `Q`, or
+               closing the tab, "The user closed the review without
+               comments. Do not edit the code under review."; the prompt
+               `q` sends once the agent no longer waits is "The user's
+               review of the changes you walked them through. Line refs:
+               (+) new file, (-) old file, ( ) unchanged or document
+               line.", a blank line, the same instructions, a blank line
+               and the annotations (in place of
+               |duet-config-review-header|). The revdiff text is the same
+               for both purposes.
 
 The prompts ~
                                                         *duet-prompts-review*

@@ -148,6 +148,16 @@ T["errors"] = MiniTest.new_set({
       "walkthrough: base must be a string",
     },
     {
+      "an unknown purpose",
+      "{ purpose = 'mine', title = 't', overview = '', groups = _G.WALK.groups }",
+      'walkthrough: purpose must be "changes" or "review"',
+    },
+    {
+      "a purpose that is not a string",
+      "{ purpose = 1, title = 't', overview = '', groups = _G.WALK.groups }",
+      'walkthrough: purpose must be "changes" or "review"',
+    },
+    {
       "a file in neither the diff nor the reviewed version",
       patched({ file = "nope.lua" }),
       "walkthrough: group 1 step 1: nope.lua is in neither the diff nor the reviewed version (read nope.lua: "
@@ -333,6 +343,41 @@ T["q answers: annotations with questions, approval; Q and :tabclose answer close
   eq(got.approved, { state = "done", result = "No annotations. The user approved the changes." })
   eq(got.discarded, { state = "done", result = "The user closed the review without comments." })
   eq(got.closed, { state = "done", result = "The user closed the review without comments." })
+end
+
+T["purpose: changes answers as without it; review words every answer for a review"] = function()
+  local got = child.lua([[
+    local out = {}
+    for _, purpose in ipairs({ "changes", "review" }) do
+      local args = vim.tbl_extend("force", _G.WALK, { purpose = purpose })
+      local id = _G.walk(args)
+      local review = require("duet.review.session").current()
+      assert(review.view.store:add({ file = "zeta.lua", side = "+", start_line = 2, text = "why Z2??" }))
+      assert(review.view.store:add({ file = "zeta.lua", side = "+", start_line = 3, text = "Z3 is wrong" }))
+      review:submit()
+      local annotated = _G.poll_of(id)
+      id = _G.walk(args)
+      require("duet.review.session").current():submit()
+      local approved = _G.poll_of(id)
+      id = _G.walk(args)
+      vim.cmd.tabclose()
+      out[purpose] = { annotated, approved, _G.poll_of(id) }
+    end
+    return out
+  ]])
+  local questions = child.lua_get("require('duet.config').get().review.questions.instructions")
+  local text = "## zeta.lua:2 (+)\nwhy Z2??\n\n## zeta.lua:3 (+)\nZ3 is wrong\n"
+  eq(got.changes, {
+    { state = "done", result = questions .. "\n\n" .. text },
+    { state = "done", result = "No annotations. The user approved the changes." },
+    { state = "done", result = "The user closed the review without comments." },
+  })
+  local instructions = child.lua_get("require('duet.tools.walkthrough').REVIEW_INSTRUCTIONS")
+  eq(got.review, {
+    { state = "done", result = instructions .. "\n\n" .. text },
+    { state = "done", result = "The user reviewed the changes and left no annotations." },
+    { state = "done", result = "The user closed the review without comments. Do not edit the code under review." },
+  })
 end
 
 T["one review per session, with request_review"] = function()

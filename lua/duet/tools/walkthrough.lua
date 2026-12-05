@@ -4,7 +4,10 @@
 --- changes, shown read-only in one pane) or text only). duet checks the tour against the diff and
 --- shows it on a review of the changes (duet.review.walkthrough): the panel lists the steps, the
 --- description shows the overview or the current step. The call waits as `request_review`'s does (duet.tools.request_review):
---- duet.review.waiting owns the waiting, one review per agent session across the tools. See
+--- duet.review.waiting owns the waiting, one review per agent session across the tools. Its
+--- `purpose` says whose changes these are: the agent's own ("changes", the default: the answers
+--- are request_review's) or changes the user reviews and the agent must not edit ("review": the
+--- answers, and the prompt once the agent stops waiting, ask for answers and review comments). See
 --- |duet-tools-walkthrough|.
 
 local M = {}
@@ -13,6 +16,57 @@ M.APPROVED = "No annotations. The user approved the changes."
 M.CLOSED = "The user closed the review without comments."
 -- The answer of a `q` in a review that cannot take annotations (its store failed to open).
 M.NO_STORE = "The review could not take annotations: %s. Ask the user for their review."
+
+-- The answers of a walkthrough with `purpose` "review": changes the user reviews, which the
+-- agent must not edit (e.g. someone else's pull request).
+M.REVIEW_APPROVED = "The user reviewed the changes and left no annotations."
+M.REVIEW_CLOSED = "The user closed the review without comments. Do not edit the code under review."
+-- Before the annotations (the revdiff text) of a walkthrough with `purpose` "review", in its
+-- answer and in the prompt `q` sends once the agent no longer waits.
+M.REVIEW_INSTRUCTIONS = "These annotations are the user's review of changes that are not yours to change: "
+  .. "never edit the code under review. First answer every question among them: call `show` once with a "
+  .. "markdown document, one section per question, each headed by the place it refers to (file:line, or the "
+  .. "file). Then turn the other annotations into review comments, each with its file:line and a body, and "
+  .. "show them to the user as a draft."
+-- The first line of the prompt of a walkthrough with `purpose` "review", once the agent no
+-- longer waits (in place of the review.header option, which asks to address the comments).
+M.REVIEW_HEADER = "The user's review of the changes you walked them through. Line refs: (+) new file, "
+  .. "(-) old file, ( ) unchanged or document line."
+
+-- The values of `purpose`.
+local PURPOSES = { changes = true, review = true }
+
+---What the review of a walkthrough answers, and the prompt it sends once the agent no longer
+---waits (nil: the default one), for `purpose`.
+---@param purpose "changes"|"review"
+---@return duet.review.WaitingAnswers answers
+---@return duet.review.PromptFn|nil prompt
+local function answers_for(purpose)
+  local no_store = function(store_err)
+    return M.NO_STORE:format(store_err)
+  end
+  if purpose == "review" then
+    return {
+      approved = M.REVIEW_APPROVED,
+      closed = M.REVIEW_CLOSED,
+      no_store = no_store,
+      annotated = function(text)
+        return M.REVIEW_INSTRUCTIONS .. "\n\n" .. text
+      end,
+    }, function(text)
+      return M.REVIEW_HEADER .. "\n\n" .. M.REVIEW_INSTRUCTIONS .. "\n\n" .. text
+    end
+  end
+  return {
+    approved = M.APPROVED,
+    closed = M.CLOSED,
+    no_store = no_store,
+    -- Questions among them: the instructions to answer them come first.
+    annotated = function(text, annotations)
+      return require("duet.review.deliver").with_questions(text, annotations)
+    end,
+  }
+end
 
 ---The real path of `path`: that of its longest existing parent with the rest appended, so a
 ---file that no longer exists (a deleted one) still resolves, also under a symlinked directory
@@ -180,7 +234,7 @@ end
 ---nothing (the request settles later) or `nil, err` for bad arguments or a review already
 ---open for this session; a tour that does not fit the diff rejects the request later, with
 ---every problem, and opens nothing.
----@param args table the tool's arguments: title, overview, groups, base, against, staged, untracked
+---@param args table the tool's arguments: title, overview, groups, purpose, base, against, staged, untracked
 ---@param req duet.broker.Request
 ---@return nil
 ---@return string|nil err
@@ -195,6 +249,11 @@ function M.call(args, req)
   if not root then
     return nil, root_err
   end
+  -- As `base`: an argument of its own, checked before the tour.
+  local purpose = common.arg(args.purpose) or "changes"
+  if not PURPOSES[purpose] then
+    return nil, 'walkthrough: purpose must be "changes" or "review"'
+  end
   local spec, spec_err = common.review_spec("walkthrough", args, root)
   if not spec then
     return nil, spec_err
@@ -204,6 +263,7 @@ function M.call(args, req)
   if not walk then
     return nil, err
   end
+  local answers, prompt = answers_for(purpose)
   waiting.hold(req)
   require("duet.review.source").resolve(spec, function(source, resolve_err)
     if not req:pending() then
@@ -334,17 +394,8 @@ function M.call(args, req)
         waiting.open(req, {
           name = "walkthrough",
           source = source,
-          answers = {
-            approved = M.APPROVED,
-            closed = M.CLOSED,
-            no_store = function(store_err)
-              return M.NO_STORE:format(store_err)
-            end,
-            -- Questions among them: the instructions to answer them come first.
-            annotated = function(text, annotations)
-              return require("duet.review.deliver").with_questions(text, annotations)
-            end,
-          },
+          answers = answers,
+          prompt = prompt,
           open = function(hooks)
             return require("duet.review.walkthrough").open(
               walk,
