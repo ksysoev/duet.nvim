@@ -251,6 +251,8 @@ end
 ---`]s`, the next misspelled word).
 ---@return string[]
 local function plain_extra()
+  -- A key a walkthrough left out when it opened (duet.config.walkthrough_keys()) is no key of
+  -- its view: here it is what it was.
   local keys = require("duet.config").get().review.walkthrough
   local out = {}
   -- A group key may be left out (nil): see duet.config.

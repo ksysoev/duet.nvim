@@ -450,8 +450,9 @@ local function replace_same_keys(keys, user)
 end
 
 -- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r, and
--- diff mode's ]c and [c): a walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, the start
--- of one or start with one (overlap()), on any of the review's buffers.
+-- diff mode's ]c and [c), and those of the file's own buffer that follow <LocalLeader> (the review's
+-- q, Q, O and r, and the annotation keys): a walkthrough's key (WALKTHROUGH_KEYS) may not be one of
+-- them, the start of one or start with one (overlap()), on any of the review's buffers.
 local REVIEW_KEYS = {
   "q",
   "Q",
@@ -473,6 +474,15 @@ local REVIEW_KEYS = {
   "<CR>",
   "]c",
   "[c",
+  "<LocalLeader>q",
+  "<LocalLeader>Q",
+  "<LocalLeader>O",
+  "<LocalLeader>r",
+  "<LocalLeader>a",
+  "<LocalLeader>A",
+  "<LocalLeader>e",
+  "<LocalLeader>d",
+  "<LocalLeader>@",
 }
 
 -- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ, none the start
@@ -522,6 +532,47 @@ local function yield_group_defaults(keys, user)
   end
 end
 
+-- The leaders a key may name: how it is written (lower case), the option and the key itself.
+local LEADERS = {
+  { "<leader>", "mapleader", "<Leader>" },
+  { "<localleader>", "maplocalleader", "<LocalLeader>" },
+}
+
+---Key `lhs` as typed now, written as a key (keytrans()), with `\` as itself: Neovim nightly
+---(0.13) writes it `<Bslash>`, 0.11 and 0.12 do not.
+---@param lhs string
+---@return string
+local function as_typed(lhs)
+  return (vim.fn.keytrans(vim.keycode(lhs)):gsub("<Bslash>", "\\"))
+end
+
+---The leaders the keys `lhs` name (<Leader>, <LocalLeader>, in any case), as they are now, e.g.
+---`mapleader "]"`; "" when they name none.
+---@param lhs string[]
+---@return string
+local function leaders_of(lhs)
+  local out = {}
+  for _, leader in ipairs(LEADERS) do
+    for _, key in ipairs(lhs) do
+      if key:lower():find(leader[1], 1, true) then
+        out[#out + 1] = ('%s "%s"'):format(leader[2], as_typed(leader[3]))
+        break
+      end
+    end
+  end
+  return table.concat(out, ", ")
+end
+
+---`lhs`, and what it is as typed now when it names a leader: `<Leader>a (]a)`.
+---@param lhs string
+---@return string
+local function typed(lhs)
+  if leaders_of({ lhs }) == "" then
+    return lhs
+  end
+  return ("%s (%s)"):format(lhs, as_typed(lhs))
+end
+
 ---Why the walkthrough's keys `keys` cannot be used: a key of the review's own (REVIEW_KEYS), the
 ---same key twice, or a key that is the start of another of them (overlap()), which the review's
 ---`nowait` mappings would make unreachable; a key left out (nil) is not compared. nil when they
@@ -533,11 +584,15 @@ function M.check_walkthrough_keys(keys)
     for _, own in ipairs(REVIEW_KEYS) do
       local how = keys[name] and overlap(keys[name], own)
       if how == "same" then
+        -- A key of the review that names a leader is named, with what it is as typed now.
+        if leaders_of({ own }) ~= "" then
+          return ("review.walkthrough.%s: %s is the review's key %s"):format(name, keys[name], typed(own))
+        end
         return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
       elseif how == "prefix" then
-        return ("review.walkthrough.%s: %s is the start of the review's key %s"):format(name, keys[name], own)
+        return ("review.walkthrough.%s: %s is the start of the review's key %s"):format(name, keys[name], typed(own))
       elseif how == "extends" then
-        return ("review.walkthrough.%s: %s starts with the review's key %s"):format(name, keys[name], own)
+        return ("review.walkthrough.%s: %s starts with the review's key %s"):format(name, keys[name], typed(own))
       end
     end
   end
@@ -555,6 +610,61 @@ function M.check_walkthrough_keys(keys)
     end
   end
   return nil
+end
+
+local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }
+
+---The walkthrough's keys (review.walkthrough) as a walkthrough maps them now: setup()'s check
+---(check_walkthrough_keys()) again, with <Leader> and <LocalLeader> as they are now, since a
+---leader set after setup() can make a key clash. A key that clashes is left out (nil: its action
+---has no key), with why: it is one of the review's own keys (REVIEW_KEYS) or a walkthrough key
+---before it in WALKTHROUGH_KEYS (the later one is left out), the start of one, or starts with one
+---(overlap()).
+---@return table<string, string|nil> keys a copy of review.walkthrough, the keys that clash left out
+---@return string[] problems one line per key left out: the key, what it clashes with, the leaders
+function M.walkthrough_keys()
+  local keys = vim.deepcopy(M.get().review.walkthrough)
+  local problems = {} ---@type string[]
+  local kept = {} ---@type string[]
+  for _, name in ipairs(WALKTHROUGH_KEYS) do
+    local lhs = keys[name]
+    if lhs then
+      local how, what, other
+      for _, own in ipairs(REVIEW_KEYS) do
+        how = overlap(lhs, own)
+        if how then
+          what, other = "the review's key " .. typed(own), own
+          break
+        end
+      end
+      if not how then
+        for _, prev in ipairs(kept) do
+          how = overlap(lhs, keys[prev])
+          if how then
+            what, other = ("%s %s"):format(prev, typed(keys[prev])), keys[prev]
+            if how == "same" then
+              what = "the same key as " .. what
+            end
+            break
+          end
+        end
+      end
+      if how then
+        keys[name] = nil
+        local leaders = leaders_of({ lhs, other })
+        problems[#problems + 1] = ("review.walkthrough.%s: %s %s %s%s: left out"):format(
+          name,
+          typed(lhs),
+          HOW[how],
+          what,
+          leaders ~= "" and (", with %s"):format(leaders) or ""
+        )
+      else
+        kept[#kept + 1] = name
+      end
+    end
+  end
+  return keys, problems
 end
 
 ---Validate and apply user options over the defaults. Each call starts from the

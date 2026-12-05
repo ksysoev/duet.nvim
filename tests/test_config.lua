@@ -365,6 +365,26 @@ T["validation error"] = MiniTest.new_set({
       "^review.walkthrough: next_group %(<C%-g>%) is the start of prev_group %(<c%-G>x%)",
     },
     {
+      "a step key that is the start of the file's own buffer keys (the default local leader)",
+      { review = { walkthrough = { next_step = "\\" } } },
+      "^review.walkthrough.next_step: \\ is the start of the review's key <LocalLeader>q %(\\q%)$",
+    },
+    {
+      "a group key of the file's own buffer",
+      { review = { walkthrough = { mark_group = "<LocalLeader>@" } } },
+      "^review.walkthrough.mark_group: <LocalLeader>@ is the review's key <LocalLeader>@ %(\\@%)$",
+    },
+    {
+      "a group key that is a key of the file's own buffer as typed",
+      { review = { walkthrough = { next_group = "\\a" } } },
+      "^review.walkthrough.next_group: \\a is the review's key <LocalLeader>a %(\\a%)$",
+    },
+    {
+      "a group key that starts with a key of the file's own buffer",
+      { review = { walkthrough = { prev_group = "\\rx" } } },
+      "^review.walkthrough.prev_group: \\rx starts with the review's key <LocalLeader>r %(\\r%)$",
+    },
+    {
       "a group key that is not a key",
       { review = { walkthrough = { prev_group = "a b" } } },
       "^review.walkthrough.prev_group: expected",
@@ -441,6 +461,102 @@ T["the walkthrough's keys: a group key set never yields"] = function()
   ok, err = config().setup({ review = { walkthrough = { prev_step = "g", mark_group = "gR" } } })
   eq(ok, nil)
   eq(err, "review.walkthrough: prev_step (g) is the start of mark_group (gR)")
+end
+
+-- The walkthrough's keys as a walkthrough maps them (walkthrough_keys()): setup()'s check again
+-- with the leaders of now. Each case sets the leaders, runs setup(), sets the leaders again, then
+-- checks the keys kept and the problems.
+T["the walkthrough's keys at map time"] = MiniTest.new_set({
+  hooks = {
+    post_case = function()
+      vim.g.mapleader = nil
+      vim.g.maplocalleader = nil
+    end,
+  },
+  parametrize = {
+    {
+      "no leader change: every key, no problem",
+      { leader = " " },
+      { next_group = "<Leader>a" },
+      { leader = " " },
+      { next_step = "]s", prev_step = "[s", next_group = "<Leader>a", prev_group = "[g", mark_group = "gR" },
+      {},
+    },
+    {
+      "a mapleader set later makes a key the review's ]a",
+      { leader = " " },
+      { next_group = "<Leader>a" },
+      { leader = "]" },
+      { next_step = "]s", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
+      { 'review.walkthrough.next_group: <Leader>a (]a) is the review\'s key ]a, with mapleader "]": left out' },
+    },
+    {
+      "a mapleader set later makes a key the start of a review key",
+      { leader = " " },
+      { prev_step = "<Leader>" },
+      { leader = "[" },
+      { next_step = "]s", next_group = "]g", prev_group = "[g", mark_group = "gR" },
+      {
+        'review.walkthrough.prev_step: <Leader> ([) is the start of the review\'s key [a, with mapleader "[": left out',
+      },
+    },
+    {
+      "a key that starts with the file's own buffer key once maplocalleader changes",
+      { localleader = "," },
+      { mark_group = "\\qx" },
+      { localleader = "\\" },
+      { next_step = "]s", prev_step = "[s", next_group = "]g", prev_group = "[g" },
+      {
+        "review.walkthrough.mark_group: \\qx starts with the review's key <LocalLeader>q (\\q), "
+          .. 'with maplocalleader "\\": left out',
+      },
+    },
+    {
+      "two walkthrough keys the same once the leader changes: the later one is left out",
+      { leader = " " },
+      { next_step = "<Leader>s", prev_group = "gs" },
+      { leader = "g" },
+      { next_step = "<Leader>s", prev_step = "[s", next_group = "]g", mark_group = "gR" },
+      { 'review.walkthrough.prev_group: gs is the same key as next_step <Leader>s (gs), with mapleader "g": left out' },
+    },
+    {
+      "a walkthrough key the start of an earlier one",
+      { leader = " " },
+      { next_step = "<Leader>sx", mark_group = "zs" },
+      { leader = "z" },
+      { next_step = "<Leader>sx", prev_step = "[s", next_group = "]g", prev_group = "[g" },
+      { 'review.walkthrough.mark_group: zs is the start of next_step <Leader>sx (zsx), with mapleader "z": left out' },
+    },
+  },
+})
+
+---Set the leaders `l` (`leader`, `localleader`; nil: unset).
+---@param l { leader?: string, localleader?: string }
+local function set_leaders(l)
+  vim.g.mapleader = l.leader
+  vim.g.maplocalleader = l.localleader
+end
+
+T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after, keys, problems)
+  set_leaders(before)
+  eq(config().setup({ review = { walkthrough = user } }), true)
+  set_leaders(after)
+  local got, why = config().walkthrough_keys()
+  eq(got, vim.tbl_extend("force", keys, { sign = "▶" }))
+  eq(why, problems)
+  -- The config itself is not changed.
+  eq(
+    config().get().review.walkthrough,
+    vim.tbl_extend("force", {
+      next_step = "]s",
+      prev_step = "[s",
+      next_group = "]g",
+      prev_group = "[g",
+      mark_group = "gR",
+      sign = "▶",
+    }, user)
+  )
+  eq(capture.messages, {})
 end
 
 T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()
