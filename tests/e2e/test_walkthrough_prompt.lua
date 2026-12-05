@@ -4,7 +4,7 @@
 -- system prompt.
 --
 -- Criterion 6 (Claude Code offers a walkthrough after a multi-file change, and
--- /mcp__duet__walkthrough makes it call `walkthrough`) needs the real CLI: see "Manual E2E" in
+-- /duet:walkthrough makes it call `walkthrough`) needs the real CLI: see "Manual E2E" in
 -- the PR.
 
 local MiniTest = require("mini.test")

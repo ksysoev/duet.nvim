@@ -2070,7 +2070,7 @@ The prompts ~
                annotation, then call it again until there are none. If
                the user closes the review without comments, stop and ask
                them how to go on." In Claude Code it is the slash command
-               `/mcp__duet__review`.
+               `/duet:review`, listed with `(MCP)` (Claude Code 2.1.336).
                                                    *duet-prompts-walkthrough*
   `walkthrough` The walkthrough protocol: how to build a good walkthrough
                and call `walkthrough` (|duet-tools-walkthrough|). Read the
@@ -2088,7 +2088,8 @@ The prompts ~
                commit"; the prompt ends with "Present: <what>" ("the
                uncommitted changes" without it). |:Duet-walkthrough| sends the
                same text. In Claude Code it is the slash command
-               `/mcp__duet__walkthrough`.
+               `/duet:walkthrough`, listed with `(MCP)` beside the skill
+               of the same name (|duet-skills|).
                                                      *duet-prompts-review-pr*
   `review-pr`  The review-pr protocol: how to review a pull request,
                anyone's, with you, as a checklist the agent works through.
@@ -2119,7 +2120,8 @@ The prompts ~
                review; the prompt ends with "Review: <what>" ("the current
                branch against the default one" without it).
                |:Duet-review-pr| sends the same text. In Claude Code it is
-               the slash command `/mcp__duet__review-pr`.
+               the slash command `/duet:review-pr`, listed with `(MCP)`
+               beside the skill of the same name (|duet-skills|).
 
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
@@ -2163,7 +2165,9 @@ and `capabilities.mcp` (Claude Code: the skills call duet's tools), while
   `(MCP)`: both send the same protocol.
 - `review-pr`: the protocol of |duet-prompts-review-pr|, used when you
   ask the agent to review a pull request, a branch or a teammate's change.
-  In Claude Code it is also the slash command `/duet:review-pr`.
+  In Claude Code it is also the slash command `/duet:review-pr`, listed
+  with `(duet)` beside the MCP prompt of the same name, listed with
+  `(MCP)`: both send the same protocol.
 For Claude Code, duet writes a plugin named `duet` into the session's run
 dir (`plugin/.claude-plugin/plugin.json` and
 `plugin/skills/<name>/SKILL.md`, mode 0600) and passes `--plugin-dir`, so
