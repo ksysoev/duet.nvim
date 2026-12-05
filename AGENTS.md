@@ -161,7 +161,8 @@ lua/duet/
                            --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default;
                            --   context files (spec.context, set_context()) listed after the changes;
                            --   context_files(paths) (the annotated files the review does not list that the
-                           --   new side has: worktree lstat, else one `cat-file --batch-check`)
+                           --   new side has: in the worktree a readable file (lstat) not through a symlinked
+                           --   directory out of the repo, else one `cat-file --batch-check`; no `.git` segment)
   review/store.lua         -- annotation model (add replaces at the same place), saved as JSON in stdpath("state")
                            --   (debounced, flushed on exit), one Store per key; key(root, scope) names a review;
                            --   comment text repaired to UTF-8, a file name that is not UTF-8 refused (on load:
@@ -488,7 +489,8 @@ cb)`, `new_lines(file, cb)`, `labels()` (the old and new side's buffer labels) a
 path for an editable new side, or nil; git's: `review.worktree_buffer`, a worktree side, a regular file), and the
 optional `context_files(paths, cb)` (#382: of the files the store has annotations on that `files()` does not list,
 those the new side has as a file, as context files in the order given; the view asks it each time it lists the files,
-adds them after the files, and keeps the others as gone; a source without it lists none). Callbacks
+adds them after the files (in the panel: no status nor counts, ` [context]` after the path), keeps the others as
+gone and, when it fails, warns and lists none; a source without it lists none). Callbacks
 run on the main loop, on a later turn. The view (`review/ui.lua`) and the review session call these only and read no
 other field (no `mode`, refs, `filter` or side `kind`), so a document review is another source, not a branch
 (`review/document.lua`'s: one file, the title, with no old lines).
@@ -523,8 +525,9 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 `location(row?)` (`{side, line}` of a row of the current window, the cursor's by default), `windows()` (`{ old?, new? }`:
 "-" is drawn in old, "+" and " " in new), `files()` (review order, for `]a`/`[a`), `show(file, side?, line?, done?)`,
 optional `hunk_end(side, line)` (the "hunk" keyword), `changed()` (after each change, e.g. the panel's counts),
-`hidden(a)` (why an annotation cannot be shown, nil when it can: the view's says a file not listed, one gone at the
-reviewed version, or the old side of a context file; `]a` skips it, `@` says why, the view counts them in a message
+`hidden(a)` (why an annotation cannot be shown, nil when it can: the view's says the files still being listed, a
+file not listed, one the reviewed version does not have as a file it can show, or the old side of a context file;
+`]a` skips it, `@` says why, the view counts them in a message
 when it lists its files; without it: shown when its file is in `files()`) and
 `across(win, gap)` (the renderer's). A "-" annotation is drawn only when there is an old window. Neovim lines up a diff's windows by lines and filler only, so the annotator's
 `Pad` (`review/pad.lua`) draws blank virtual lines in the other window in line with each annotation's text, after

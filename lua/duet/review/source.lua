@@ -931,7 +931,7 @@ function Source:set_context(paths)
 end
 
 ---Whether `path` can name a file of the repository: relative, without a `..` segment or a
----newline, and not in `.git`.
+---newline, and with no `.git` segment (in any case: a case-insensitive file system has one).
 ---@param path string
 ---@return boolean
 local function plain_path(path)
@@ -939,16 +939,40 @@ local function plain_path(path)
     return false
   end
   for segment in vim.gsplit(path, "/", { plain = true }) do
-    if segment == ".." then
+    if segment == ".." or segment:lower() == ".git" then
       return false
     end
   end
-  return path ~= ".git" and not vim.startswith(path, ".git/")
+  return true
+end
+
+---Of the repo-relative `paths`, those that are a file in the worktree at `root` the user can
+---read (a regular file or a symlink, see readable()), under a directory that is in the
+---repository (not through a symlinked directory that leads out of it).
+---@param root string
+---@param paths string[]
+---@return string[] in the order given
+---@async
+local function worktree_files(root, paths)
+  local root_real = real_path(root)
+  local found = {}
+  for _, path in ipairs(paths) do
+    local full = vim.fs.joinpath(root, path)
+    local stat = fs("fs_lstat", full)
+    if stat and (stat.type == "file" or stat.type == "link") then
+      local parent = root_real and real_path(vim.fs.dirname(full))
+      if parent and (parent == root_real or vim.startswith(parent, root_real .. "/")) then
+        found[#found + 1] = path
+      end
+    end
+  end
+  return readable(root, found)
 end
 
 ---Of the repo-relative `paths` (files the review does not list), those the new side has as a
----file (a regular file or a symlink; at a ref or in the index, a blob), as context files
----(duet.review.File's `context`), in the order given; `cb(files)` or `cb(nil, err)`.
+---file (in the worktree, one the user can read, a regular file or a symlink, not through a
+---symlinked directory leading out of the repository; at a ref or in the index, a blob), as
+---context files (duet.review.File's `context`), in the order given; `cb(files)` or `cb(nil, err)`.
 ---@param paths string[]
 ---@param cb fun(files: duet.review.File[]|nil, err: string|nil)
 function Source:context_files(paths, cb)
@@ -960,9 +984,8 @@ function Source:context_files(paths, cb)
       return {}
     end
     if self.new.kind == "worktree" then
-      for _, path in ipairs(wanted_paths) do
-        local stat = fs("fs_lstat", vim.fs.joinpath(self.root, path))
-        there[path] = stat ~= nil and (stat.type == "file" or stat.type == "link")
+      for _, path in ipairs(worktree_files(self.root, wanted_paths)) do
+        there[path] = true
       end
     else
       local prefix = self.new.kind == "index" and ":0:" or (self.new.rev .. ":")

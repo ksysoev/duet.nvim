@@ -90,6 +90,10 @@ T["context files"]["a file annotated that the review does not list is listed las
   eq(child.lua("return _G.paths()"), with("work.lua [context]"))
   eq(child.lua("return _G.asked"), 1)
   eq(child.lua("return _G.messages()"), {})
+  -- In the panel: no status nor counts, the path in line with the others', then the tag.
+  local lines = child.lua("return _G.panel_lines()")
+  local mod_col = assert(lines[#lines - 2]:find("mod.lua", 1, true))
+  eq(lines[#lines], (" "):rep(mod_col - 1) .. "work.lua [context]  [1]")
   -- ]a reaches it after the changes, shown alone in its pane at its line.
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
   child.type_keys("]a")
@@ -161,7 +165,7 @@ T["context files"]["a file gone and the old side of a context file: counted once
   child.lua("_G.pick = 2")
   child.type_keys("@")
   eq(child.lua("return _G.messages()"), {
-    ("[duet] review: gone.lua no longer exists (%s): its annotation cannot be shown"):format(ui.short(root, "HEAD")),
+    ("[duet] review: gone.lua is not in %s: its annotation cannot be shown"):format(ui.short(root, "HEAD")),
     "[duet] review: work.lua:1-2 (-) is on the old side of a file shown for context only",
   })
   -- Every annotation is kept.
@@ -173,12 +177,37 @@ T["context files"]["the source failing to tell: the changes listed alone, the an
   child.lua("_G.seeded(...)", { RANGE, { { file = "work.lua", side = "+", start_line = 1, text = "x" } } })
   eq(child.lua("return { _G.paths(), _G.asked }"), { CHANGES, 1 })
   eq(child.lua("return _G.messages()"), {
+    "[duet] review: cannot list the annotated files: source: boom",
     "[duet] review: 1 annotation cannot be shown here; @ lists them and says why, q hands them over",
   })
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
   child.lua("h.record_notify()")
   child.type_keys("]a")
   eq(child.lua("return _G.messages()"), { "[duet] review: no annotation can be shown here (@ lists them)" })
+end
+
+T["context files"]["only context files listed: the first one is shown"] = function()
+  -- Nothing staged: the index has no changes, and the annotated file is still reachable.
+  child.lua("_G.seeded(...)", { { staged = true }, { { file = "work.lua", side = "+", start_line = 2, text = "y" } } })
+  eq(child.lua("return { _G.paths(), _G.v.shown }"), { { "work.lua [context]" }, "work.lua" })
+  eq(child.lua("return _G.panel_lines()[3]"), ">  work.lua [context]  [1]")
+end
+
+T["context files"]["while the files are being listed, @ says so"] = function()
+  child.lua("_G.seeded(...)", { RANGE, { { file = "work.lua", side = "+", start_line = 2, text = "y" } } })
+  -- A listing that never ends: the source never tells the context files.
+  child.lua([[
+    _G.v.source.context_files = function() end
+    _G.v.files = nil
+    _G.v:load()
+    vim.ui.select = function(items, _, cb)
+      cb(items[1])
+    end
+    h.record_notify()
+    vim.api.nvim_set_current_win(_G.v.renderer:windows().new)
+  ]])
+  child.type_keys("@")
+  eq(child.lua("return _G.messages()"), { "[duet] review: the files are still being listed" })
 end
 
 return T

@@ -646,10 +646,11 @@ end
 
 -- context_files(): the paths the new side has as a file, as context files, in the order given.
 -- keep.txt and mod.txt are files everywhere; dir is a directory; untracked.txt is in the
--- worktree only; staged.txt in the index and the worktree; nope.txt nowhere.
+-- worktree only; staged.txt in the index and the worktree; nope.txt nowhere; in the worktree
+-- only, inner is a symlink to dir and out one to a directory outside the repository.
 T["context files"]["context_files"] = MiniTest.new_set({
   parametrize = {
-    { "worktree", {}, { "untracked.txt", "keep.txt", "staged.txt", "link.txt" } },
+    { "worktree", {}, { "untracked.txt", "keep.txt", "staged.txt", "link.txt", "inner/a.txt" } },
     { "index", { staged = true }, { "keep.txt", "staged.txt" } },
     { "ref", { base = "v1", against = "feature" }, { "keep.txt" } },
   },
@@ -661,6 +662,10 @@ T["context files"]["context_files"]["%s: the new side's files, in the order give
   h.write_file(root, "staged.txt", "s\n")
   h.git(root, "add", "staged.txt")
   vim.uv.fs_symlink("keep.txt", root .. "/link.txt")
+  vim.uv.fs_symlink("dir", root .. "/inner")
+  local outside = h.tmp_dir()
+  h.write_file(outside, "f.txt", "outside\n")
+  vim.uv.fs_symlink(outside, root .. "/out")
   local src = must_resolve(vim.tbl_extend("force", { cwd = root }, spec))
   local asked = {
     "untracked.txt",
@@ -675,6 +680,10 @@ T["context files"]["context_files"]["%s: the new side's files, in the order give
     root .. "/keep.txt",
     ".git/HEAD",
     ".git",
+    ".GIT/HEAD",
+    "dir/.Git/config",
+    "inner/a.txt",
+    "out/f.txt",
     "a\nb",
     "",
   }
@@ -688,6 +697,18 @@ T["context files"]["context_files"]["%s: the new side's files, in the order give
       return { path = path, status = "M", added = 0, removed = 0, context = true }
     end, want)
   )
+end
+
+T["context files"]["context_files in the worktree leaves out a file the user cannot read"] = function()
+  local root = fixture()
+  h.write_file(root, "secret.txt", "s\n")
+  unreadable(root, "secret.txt")
+  local src = must_resolve({ cwd = root })
+  local files, err = wait(function(cb)
+    src:context_files({ "secret.txt", "keep.txt" }, cb)
+  end)
+  eq(err, nil)
+  eq(files, { { path = "keep.txt", status = "M", added = 0, removed = 0, context = true } })
 end
 
 T["context files"]["context_files with no path to look up calls back on a later turn, without git"] = function()

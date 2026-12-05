@@ -333,8 +333,12 @@ local STATUS_HL = {
   R = "DuetReviewRenamed",
 }
 
+-- After a context file's path in the file list.
+local CONTEXT_TAG = " [context]"
+
 ---The file list as an outline: each file's status, `+N -M`, path and number of annotations, a ✓
----once reviewed; with `filter`, the reviewed files are left out, except the current one.
+---once reviewed (a context file: no status nor counts, its path followed by ` [context]`); with
+---`filter`, the reviewed files are left out, except the current one.
 ---@param files duet.review.File[]
 ---@param reviewed table<string, true> by path
 ---@param counts table<string, integer> annotations by path
@@ -345,27 +349,38 @@ local STATUS_HL = {
 local function file_outline(files, reviewed, counts, filter, index)
   local stats, width = {}, 0
   for i, file in ipairs(files) do
-    stats[i] = file.binary and "bin" or ("+%d -%d"):format(file.added, file.removed)
-    width = math.max(width, #stats[i])
+    if not file.context then
+      stats[i] = file.binary and "bin" or ("+%d -%d"):format(file.added, file.removed)
+      width = math.max(width, #stats[i])
+    end
   end
   local entries, current = {}, nil
   for i, file in ipairs(files) do
     local done = reviewed[file.path] == true
     if not filter or not done or i == index then
-      local stat = stats[i] .. (" "):rep(width - #stats[i])
       local path = file.old_path and (file.old_path .. " → " .. file.path) or file.path
       local n = counts[file.path] or 0
       local highlights = {}
-      if STATUS_HL[file.status] then
-        highlights[#highlights + 1] = { 0, 1, STATUS_HL[file.status] }
-      end
-      if not file.binary then
-        local added = ("+%d"):format(file.added)
-        highlights[#highlights + 1] = { 2, 2 + #added, "DuetReviewAdded" }
-        highlights[#highlights + 1] = { 3 + #added, 2 + #stats[i], "DuetReviewDeleted" }
+      local head
+      if file.context then
+        -- In line with the paths of the changes (when there are any), then the tag.
+        head = (" "):rep(width > 0 and width + 3 or 0) .. path
+        highlights[#highlights + 1] = { #head + 1, #head + #CONTEXT_TAG, "DuetReviewContext" }
+        head = head .. CONTEXT_TAG
+      else
+        local stat = stats[i] .. (" "):rep(width - #stats[i])
+        if STATUS_HL[file.status] then
+          highlights[#highlights + 1] = { 0, 1, STATUS_HL[file.status] }
+        end
+        if not file.binary then
+          local added = ("+%d"):format(file.added)
+          highlights[#highlights + 1] = { 2, 2 + #added, "DuetReviewAdded" }
+          highlights[#highlights + 1] = { 3 + #added, 2 + #stats[i], "DuetReviewDeleted" }
+        end
+        head = file.status .. " " .. stat .. " " .. path
       end
       entries[#entries + 1] = {
-        label = file.status .. " " .. stat .. " " .. path .. (n > 0 and ("  [%d]"):format(n) or ""),
+        label = head .. (n > 0 and ("  [%d]"):format(n) or ""),
         marks = done and "✓" or " ",
         highlights = highlights,
         line_hl = done and "DuetReviewReviewed" or nil,
@@ -387,6 +402,7 @@ local function define_highlights()
     DuetReviewDeleted = "Removed",
     DuetReviewRenamed = "Changed",
     DuetReviewReviewed = "Comment",
+    DuetReviewContext = "Comment",
     DuetReviewDescription = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
@@ -468,8 +484,8 @@ end
 ---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean), opts?: duet.review.ShowOpts }
 ---the show() asked for before the files were listed, done once they are
 ---@field private error? string
----@field private gone? table<string, true> files the store has annotations on that the new side no
----longer has (see load())
+---@field private gone? table<string, true> files the store has annotations on that the new side
+---does not have as a file the review can show (see load())
 ---@field private hidden_count? integer how many annotations could not be shown at the last listing
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
 ---@field package panel? duet.review.Panel nil without one
@@ -1413,6 +1429,10 @@ function View:load()
       self.gone = {}
       if not extra then
         require("duet.log").warn("review: cannot list the annotated files: %s", extra_err)
+        require("duet.util").notify(
+          ("review: cannot list the annotated files: %s"):format(extra_err),
+          vim.log.levels.WARN
+        )
         return listed(files)
       end
       local found = {}
@@ -1447,19 +1467,22 @@ function View:unlisted_annotated(files)
   end, self.store:files())
 end
 
----Why annotation `a` cannot be shown in the review, nil when it can: its file is not listed (or
----no longer exists at the reviewed version), or it is on the old side of a context file.
+---Why annotation `a` cannot be shown in the review, nil when it can: the files are not listed
+---(yet), its file is not listed (or not a file the new side has, see load()), or it is on the old
+---side of a context file.
 ---@private
 ---@param a duet.Annotation
 ---@return string|nil
 function View:hidden_reason(a)
   local index = self:index_of(a.file)
   if not index then
-    if not self.files then
+    if self:awaiting_files() then
+      return "review: the files are still being listed"
+    elseif not self.files then
       return "review: the files could not be listed"
     elseif self.gone and self.gone[a.file] then
       local _, new = self.source:labels()
-      return ("review: %s no longer exists (%s): its annotation cannot be shown"):format(a.file, new)
+      return ("review: %s is not in %s: its annotation cannot be shown"):format(a.file, new)
     end
     return ("review: %s is not in this review"):format(a.file)
   end

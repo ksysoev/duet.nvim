@@ -450,7 +450,7 @@ main["a reverted file annotated is listed as context; annotations that cannot be
   h.wait(function()
     return notified("work.lua:2 (-) is on the old side of a file shown for context only")
   end, e.TIMEOUT)
-  eq(notified("review: new.lua no longer exists (worktree): its annotation cannot be shown"), true)
+  eq(notified("review: new.lua is not in worktree: its annotation cannot be shown"), true)
   eq(notified("review: work.lua:2 (-) is on the old side of a file shown for context only"), true)
   -- q hands all three over.
   e.type(child, "q")
