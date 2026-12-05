@@ -99,6 +99,23 @@ T["parse"]["errors"] = MiniTest.new_set({
       args({ attention = "skip" }),
       'walkthrough: group 1 step 1: attention must be "focus" or "skim"',
     },
+    { "a number reason", args({ reason = 3 }), "walkthrough: group 1 step 1: reason must be a string" },
+    { "a blank reason", args({ reason = " \n " }), "walkthrough: group 1 step 1: reason must not be blank" },
+    { "an empty reason", args({ reason = "" }), "walkthrough: group 1 step 1: reason must not be blank" },
+    {
+      "a reason of 41 characters",
+      args({ reason = string.rep("x", 41) }),
+      "walkthrough: group 1 step 1: reason is longer than 40 characters",
+    },
+    {
+      "a bad group reason",
+      {
+        title = "t",
+        overview = "",
+        groups = { { title = "g", reason = { "x" }, steps = { { title = "s", body = "" } } } },
+      },
+      "walkthrough: group 1: reason must be a string",
+    },
     {
       "end_line before line",
       args({ line = 9, end_line = 5 }),
@@ -171,6 +188,22 @@ T["parse"]["errors"] = MiniTest.new_set({
 T["parse"]["errors"]["%s"] = function(_, input, want)
   local walk, err = model.parse(input)
   eq({ walk, err }, { nil, want })
+end
+
+T["parse"]["reasons"] = MiniTest.new_set({
+  parametrize = {
+    { "none", vim.NIL, nil },
+    { "trimmed", "  concurrency  ", "concurrency" },
+    { "a line break: a space", "error\n  path", "error path" },
+    { "40 characters", string.rep("x", 40), string.rep("x", 40) },
+    -- Characters, not bytes: 40 of "é" are 80 bytes.
+    { "40 multibyte characters", string.rep("é", 40), string.rep("é", 40) },
+  },
+})
+
+T["parse"]["reasons"]["%s"] = function(_, reason, want)
+  local walk = assert(model.parse(args({ reason = reason })))
+  eq(walk.groups[1].steps[1].reason, want)
 end
 
 T["check"] = MiniTest.new_set({
@@ -366,6 +399,37 @@ T["outline"]["the overview, the groups and the steps in the order given, with re
   eq(entries[5].line_hl, "DuetReviewReviewed")
 end
 
+---args() with reasons: on group 1 (focus), on its first step (no attention) and on group 2's
+---step (skim); group 1's second step has none of its own.
+---@return table
+local function reason_args()
+  local input = args({ reason = "public API" })
+  input.groups[1].reason = "concurrency"
+  input.groups[2].steps[1].reason = "generated"
+  return input
+end
+
+T["outline"]["reasons: in the attention's mark, or alone, highlighted as the attention"] = function()
+  local entries = model.outline(assert(model.parse(reason_args())), {})
+  eq(
+    vim.tbl_map(function(entry)
+      return entry.label
+    end, entries),
+    {
+      "Overview",
+      "1. Core [focus: concurrency]",
+      "1.1 The new name [public API]",
+      "1.2 Why",
+      "2. Callers",
+      "2.1 A caller [skim: generated]",
+    }
+  )
+  eq(entries[2].highlights, { { 0, 7, "DuetWalkthroughGroup" }, { 8, 28, "DuetWalkthroughFocus" } })
+  -- A reason alone has no attention to be highlighted as.
+  eq(entries[3].highlights, nil)
+  eq(entries[6].highlights, { { 13, 30, "DuetWalkthroughSkim" } })
+end
+
 T["outline"]["a group's reviewed mark"] = MiniTest.new_set({
   parametrize = {
     { "no step reviewed", {}, { false, false } },
@@ -440,6 +504,34 @@ T["description"]["an empty overview: the title only"] = function()
   local input = args()
   input.overview = ""
   eq(model.description(assert(model.parse(input)), 0), "Rename b")
+end
+
+T["description reasons"] = MiniTest.new_set()
+
+T["description reasons"]["each the step's, else its group's"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "the step's own reason, its group's attention",
+      1,
+      "Group 1/2 · Step 1/2\nCore › The new name [focus: public API]\nThe rename itself.\n\nB now.",
+    },
+    { "its group's reason", 2, "Group 1/2 · Step 2/2\nCore › Why [focus: concurrency]\nThe rename itself." },
+    { "its own of both", 3, "Group 2/2 · Step 1/1\nCallers › A caller [skim: generated]\n\nUses B." },
+  },
+})
+
+T["description reasons"]["each the step's, else its group's"]["%s"] = function(_, pos, want)
+  eq(model.description(assert(model.parse(reason_args())), pos), want)
+end
+
+T["description reasons"]["a reason without an attention"] = function()
+  local input = args()
+  input.groups[1].attention = nil
+  input.groups[1].reason = "migration"
+  eq(
+    model.description(assert(model.parse(input)), 2),
+    "Group 1/2 · Step 2/2\nCore › Why [migration]\nThe rename itself."
+  )
 end
 
 -- Context steps: the tool marks a step on a file not in the diff (step.context); args()'s first

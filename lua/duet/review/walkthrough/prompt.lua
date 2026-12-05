@@ -26,7 +26,9 @@ local TEXT = table.concat({
   "5. Steps: small, with related hunks together. Each has a `title` and a `body` of 2 to 5 sentences: "
     .. "what changed, why, and what to check (risks, invariants, edge cases). Point it at its range "
     .. '(`file`, `line`, `end_line`; `side` "old" for removed lines) and mark what needs care with '
-    .. '`attention` "focus". Add a step on unchanged lines only where they explain a change. A step '
+    .. '`attention` "focus", with a short `reason` (a few words: why it needs care, or why it is safe '
+    .. 'to skim, e.g. "concurrency", "generated"). Add a step on unchanged lines only where they explain a '
+    .. "change. A step "
     .. "may also point at a file the changes leave unchanged (a context step), e.g. the caller or "
     .. "the interface a change relies on, placed right before the change that needs it; it shows "
     .. 'that file read-only at the reviewed version, new side only (no `side` "old"), and covers no '

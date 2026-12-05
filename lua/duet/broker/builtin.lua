@@ -260,6 +260,12 @@ M.tools = {
                 enum = { "focus", "skim" },
                 description = '"focus": read it with care; "skim": routine.',
               },
+              reason = {
+                type = "string",
+                maxLength = 40,
+                description = 'Why the attention, a few words (e.g. "concurrency", "generated"); at most 40 '
+                  .. "characters. Shown with it: [focus: concurrency].",
+              },
               steps = {
                 type = "array",
                 minItems = 1,
@@ -272,6 +278,11 @@ M.tools = {
                     attention = {
                       type = "string",
                       enum = { "focus", "skim" },
+                      description = "As the group's, for this step.",
+                    },
+                    reason = {
+                      type = "string",
+                      maxLength = 40,
                       description = "As the group's, for this step.",
                     },
                     file = {

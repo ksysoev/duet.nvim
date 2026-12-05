@@ -18,6 +18,7 @@ local M = {}
 ---@class duet.walkthrough.Group
 ---@field title string
 ---@field attention? duet.walkthrough.Attention
+---@field reason? string why the attention: free text, one line (at most REASON_MAX characters)
 ---@field summary? string
 ---@field steps duet.walkthrough.Step[]
 
@@ -25,6 +26,7 @@ local M = {}
 ---@field title string
 ---@field body string may be ""
 ---@field attention? duet.walkthrough.Attention
+---@field reason? string as the group's, for this step
 ---@field file? string a path of the diff, or of an unchanged file (a context step); repo-relative
 ---once the tool has resolved it; nil: a text step
 ---@field side "+"|"-" the side of the diff `line` is on: "+" the new file, "-" the old one
@@ -40,6 +42,9 @@ local M = {}
 ---@field kind "overview"|"group"|"step"
 ---@field step? integer the step's position in steps() (kind "step")
 ---@field group? integer the group's position (kinds "group" and "step")
+
+-- The most characters a reason may have: it is shown in a row of the panel.
+M.REASON_MAX = 40
 
 -- The sides a step may name, and the diff's side of each.
 local SIDES = { new = "+", old = "-" }
@@ -146,6 +151,35 @@ local function attention_of(problems, where, t)
   return value
 end
 
+---The reason field of `t`, nil when missing: a non-blank string of at most REASON_MAX characters,
+---on one line.
+---@param problems duet.walkthrough.Problems
+---@param where string
+---@param t table
+---@return string|nil
+local function reason_of(problems, where, t)
+  local value = arg(t.reason)
+  if value == nil then
+    return nil
+  end
+  if type(value) ~= "string" then
+    problems:add(where, "reason must be a string")
+    return nil
+  end
+  local reason = vim.trim((value:gsub("%s*[\r\n]+%s*", " ")))
+  if reason == "" then
+    problems:add(where, "reason must not be blank")
+    return nil
+  end
+  -- Characters, not bytes: each UTF-8 sequence counts once (its continuation bytes do not).
+  local chars = #reason - select(2, reason:gsub("[\128-\191]", ""))
+  if chars > M.REASON_MAX then
+    problems:add(where, ("reason is longer than %d characters"):format(M.REASON_MAX))
+    return nil
+  end
+  return reason
+end
+
 ---The step `t`, at `where`.
 ---@param problems duet.walkthrough.Problems
 ---@param where string
@@ -162,6 +196,7 @@ local function parse_step(problems, where, t, group, index)
     title = title_of(problems, where, t, "title") or "",
     body = text_of(problems, where, t, "body", true) or "",
     attention = attention_of(problems, where, t),
+    reason = reason_of(problems, where, t),
     side = "+",
     group = group,
     index = index,
@@ -221,6 +256,7 @@ local function parse_group(problems, t, i)
   local group = {
     title = title_of(problems, where, t, "title") or "",
     attention = attention_of(problems, where, t),
+    reason = reason_of(problems, where, t),
     summary = text_of(problems, where, t, "summary", false),
     steps = {},
   }
@@ -491,15 +527,22 @@ function M.add_uncovered(walk, steps)
   walk.uncovered = #steps
 end
 
----The suffix of an attention, and its highlight group.
+-- The highlight group of each attention's mark.
+local ATTENTION_HL = { focus = "DuetWalkthroughFocus", skim = "DuetWalkthroughSkim" }
+
+---The mark of an attention and its reason (` [focus]`, ` [focus: <reason>]`, or ` [<reason>]`
+---alone), and its highlight group (the attention's; none for a reason alone).
 ---@param attention? duet.walkthrough.Attention
----@return string suffix "" without one
+---@param reason? string
+---@return string suffix "" without either
 ---@return string|nil group
-local function attention_suffix(attention)
-  if attention == "focus" then
-    return " [focus]", "DuetWalkthroughFocus"
-  elseif attention == "skim" then
-    return " [skim]", "DuetWalkthroughSkim"
+local function attention_suffix(attention, reason)
+  if attention and reason then
+    return (" [%s: %s]"):format(attention, reason), ATTENTION_HL[attention]
+  elseif attention then
+    return (" [%s]"):format(attention), ATTENTION_HL[attention]
+  elseif reason then
+    return (" [%s]"):format(reason), nil
   end
   return "", nil
 end
@@ -508,7 +551,8 @@ end
 local CONTEXT_SUFFIX = " [context]"
 
 ---The panel's outline of `walk`: the overview, then each group and its steps, in the order
----given (never sorted). A step targets its file at its line; the overview, a group and a text
+---given (never sorted). A group's and a step's label end with its own attention and reason, if
+---any (` [focus: <reason>]`). A step targets its file at its line; the overview, a group and a text
 ---step target no file. A context step's label ends with ` [context]` (DuetWalkthroughContext).
 ---A step marked reviewed, and a group whose steps all are, has the mark `✓` (DuetReviewReviewed).
 ---`kinds` says what each entry is, by the entry's index.
@@ -522,7 +566,7 @@ function M.outline(walk, reviewed)
   local flat = 0
   for i, group in ipairs(walk.groups) do
     local head = ("%d. %s"):format(i, group.title)
-    local suffix, hl = attention_suffix(group.attention)
+    local suffix, hl = attention_suffix(group.attention, group.reason)
     local highlights = { { 0, #head, "DuetWalkthroughGroup" } }
     if hl then
       highlights[#highlights + 1] = { #head + 1, #head + #suffix, hl }
@@ -541,7 +585,7 @@ function M.outline(walk, reviewed)
     for j, step in ipairs(group.steps) do
       flat = flat + 1
       local label = ("%d.%d %s"):format(i, j, step.title)
-      local step_suffix, step_hl = attention_suffix(step.attention)
+      local step_suffix, step_hl = attention_suffix(step.attention, step.reason)
       local done = reviewed[flat] == true
       local step_highlights = {}
       if step_hl then
@@ -610,7 +654,7 @@ end
 
 ---The view's description at position `pos`: the title and the overview (0), else where the step
 ---is ("Group i/n · Step j/m", j of its group's m; `· context` after it for a context step), its
----group's and its own title (with the attention: the step's, else its group's), the group's
+---group's and its own title (with the attention and the reason: each the step's, else its group's), the group's
 ---summary, the line `Not in the diff, shown for context.` of a context step and the step's body.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param pos integer 0: the overview; k: the k-th step of steps()
@@ -628,7 +672,7 @@ function M.description(walk, pos)
   end
   local step = assert(M.steps(walk)[pos], "walkthrough: no such step")
   local group = walk.groups[step.group]
-  local suffix = attention_suffix(step.attention or group.attention)
+  local suffix = attention_suffix(step.attention or group.attention, step.reason or group.reason)
   local text = ("Group %d/%d · Step %d/%d%s\n%s › %s%s"):format(
     step.group,
     #walk.groups,

@@ -1872,9 +1872,13 @@ The tools ~
                - `groups`: the groups, in reading order (at least one),
                  each with a `title`, an optional `summary` and
                  `attention` (`"focus"`: read with care; `"skim"`:
-                 routine), and `steps` (at least one), each with a
-                 `title`, a `body` (may be empty) and optional `attention`,
-                 and on a range of a file of the diff: `file` (relative to
+                 routine), an optional `reason` (why, in a few words,
+                 e.g. `"concurrency"`: a string, not blank, at most 40
+                 characters, shown in the attention's mark:
+                 `[focus: concurrency]`, or `[concurrency]` alone), and
+                 `steps` (at least one), each with a `title`, a `body`
+                 (may be empty), optional `attention` and `reason`, and
+                 on a range of a file of the diff: `file` (relative to
                  the project root, or absolute), `side` (`"new"`, the
                  default, or `"old"` for removed lines, old-file
                  numbering), `line` and `end_line` (at least `line`). A
@@ -1895,8 +1899,8 @@ The tools ~
                  for `request_review` (default: the uncommitted changes,
                  untracked files included).
                duet checks the tour before anything opens: the arguments
-               first (a missing title, an empty group, a bad `attention`,
-               `end_line` before `line`), then the steps against the diff
+               first (a missing title, an empty group, a bad `attention`
+               or `reason`, `end_line` before `line`), then the steps against the diff
                (a file in neither the diff nor the reviewed version,
                with why it could not be read, a path outside the
                repository or in its .git directory, `side` "old" on a context
@@ -1906,12 +1910,15 @@ The tools ~
                end (3 lines)". The panel lists the
                overview, then each group (`1. <title>`) and its steps
                (`1.1 <title>`) in the order given, with `[focus]` or
-               `[skim]`, and `[context]` after a context step
+               `[skim]` (each with its own reason: `[focus: <reason>]`),
+               and `[context]` after a context step
                (|hl-DuetWalkthroughContext|); the description under the
                label shows the title and the overview, or the current
                step: "Group i/n · Step j/m" (" · context" after it, and
                the line "Not in the diff, shown for context." for a
-               context step), its group's and its own title, the group's
+               context step), its group's and its own title (with the
+               attention and the reason, each the step's, else its
+               group's), the group's
                summary and the step's body. The review opens at the
                overview on the first step's file (of the first step
                that names one, a context step's too), the cursor on its
