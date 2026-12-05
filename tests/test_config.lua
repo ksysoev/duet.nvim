@@ -71,7 +71,14 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
-        walkthrough = { next_step = "]s", prev_step = "[s", sign = "▶" },
+        walkthrough = {
+          next_step = "]s",
+          prev_step = "[s",
+          next_group = "]g",
+          prev_group = "[g",
+          mark_group = "gR",
+          sign = "▶",
+        },
       })
       eq(c.agent, "claude")
     end,
@@ -150,7 +157,14 @@ local merge_cases = {
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
-        walkthrough = { next_step = "]s", prev_step = "[s", sign = "▶" },
+        walkthrough = {
+          next_step = "]s",
+          prev_step = "[s",
+          next_group = "]g",
+          prev_group = "[g",
+          mark_group = "gR",
+          sign = "▶",
+        },
       })
     end,
   },
@@ -295,6 +309,36 @@ T["validation error"] = MiniTest.new_set({
       { review = { walkthrough = { prev_step = "r" } } },
       "^review.walkthrough.prev_step: r is a key of the review",
     },
+    {
+      "a group key of the review's own",
+      { review = { walkthrough = { mark_group = "R" } } },
+      "^review.walkthrough.mark_group: R is a key of the review",
+    },
+    {
+      "the review's q as the next group key",
+      { review = { walkthrough = { next_group = "q" } } },
+      "^review.walkthrough.next_group: q is a key of the review",
+    },
+    {
+      "a group key the same as a step key",
+      { review = { walkthrough = { next_group = "]s" } } },
+      "^review.walkthrough: next_step and next_group are the same key %(%]s, %]s%)",
+    },
+    {
+      "two group keys the same",
+      { review = { walkthrough = { mark_group = "[g" } } },
+      "^review.walkthrough: prev_group and mark_group are the same key %(%[g, %[g%)",
+    },
+    {
+      "group keys the same as typed",
+      { review = { walkthrough = { next_group = "<C-g>", prev_group = "<c-G>" } } },
+      "^review.walkthrough: next_group and prev_group are the same key %(<C%-g>, <c%-G>%)",
+    },
+    {
+      "a group key that is not a key",
+      { review = { walkthrough = { prev_group = "a b" } } },
+      "^review.walkthrough.prev_group: expected",
+    },
   },
 })
 
@@ -309,6 +353,51 @@ T["validation error"]["%s"] = function(_, opts, pattern)
   eq(#capture.messages, 1)
   eq(capture.messages[1].level, vim.log.levels.ERROR)
   eq(vim.startswith(capture.messages[1].msg, "[duet] invalid config: "), true)
+end
+
+T["the walkthrough's keys: a valid custom set"] = function()
+  local walkthrough = { next_step = "gn", prev_step = "gp", next_group = "gj", prev_group = "gk", mark_group = "gm" }
+  eq(config().setup({ review = { walkthrough = walkthrough } }), true)
+  eq(config().get().review.walkthrough, vim.tbl_extend("force", walkthrough, { sign = "▶" }))
+end
+
+-- A config written before the group keys sets a step key to a group key's default: that default
+-- yields (no key), and setup() works; a group key the user set never yields.
+T["the walkthrough's keys: a group key's default yields to a step key set"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "next_step on ]g",
+      { next_step = "]g" },
+      { next_step = "]g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
+    },
+    {
+      "prev_step on gR",
+      { prev_step = "gR" },
+      { next_step = "]s", prev_step = "gR", next_group = "]g", prev_group = "[g" },
+    },
+    {
+      "step keys on other keys: none yields",
+      { next_step = "]G", prev_step = "gr" },
+      { next_step = "]G", prev_step = "gr", next_group = "]g", prev_group = "[g", mark_group = "gR" },
+    },
+    {
+      "two step keys on two group keys",
+      { next_step = "]g", prev_step = "[g" },
+      { next_step = "]g", prev_step = "[g", mark_group = "gR" },
+    },
+  },
+})
+
+T["the walkthrough's keys: a group key's default yields to a step key set"]["%s"] = function(_, user, expected)
+  eq(config().setup({ review = { walkthrough = user } }), true)
+  eq(capture.messages, {})
+  eq(config().get().review.walkthrough, vim.tbl_extend("force", expected, { sign = "▶" }))
+end
+
+T["the walkthrough's keys: a group key set never yields"] = function()
+  local ok, err = config().setup({ review = { walkthrough = { next_step = "]g", next_group = "]g" } } })
+  eq(ok, nil)
+  eq(err, "review.walkthrough: next_step and next_group are the same key (]g, ]g)")
 end
 
 T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()

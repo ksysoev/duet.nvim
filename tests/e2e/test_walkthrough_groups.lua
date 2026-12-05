@@ -1,0 +1,539 @@
+-- Acceptance tests of the walkthrough's group keys (issue #394): the agent calls the MCP tool
+-- `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being the agent;
+-- the user moves between the groups (`]g`, `[g`) and marks a group reviewed (`gR`), on the panel
+-- and on the file's own buffer. The agent's terminal runs the Claude-like fake. The step keys
+-- and the rest of the walkthrough are in tests/e2e/test_walkthrough.lua.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local APPROVED = "No annotations. The user approved the changes."
+
+-- The project, on main: zeta.lua (z1 z2 z3 z4) and alpha.lua (a1 a2 a3) are committed; the
+-- worktree changes z2 z3 to Z2 Z3 and a1 to A1, and adds the untracked file mid.lua.
+local function project(child)
+  h.git_repo({
+    {
+      files = { ["zeta.lua"] = { "z1", "z2", "z3", "z4" }, ["alpha.lua"] = { "a1", "a2", "a3" } },
+      message = "initial",
+    },
+    {
+      files = {
+        ["zeta.lua"] = { "z1", "Z2", "Z3", "z4" },
+        ["alpha.lua"] = { "A1", "a2", "a3" },
+        ["mid.lua"] = { "m1", "m2" },
+      },
+    },
+  }, { root = child.project })
+end
+
+-- Three groups, which cover every change: no group "Not covered by the walkthrough".
+local WALK = {
+  title = "Upper-case",
+  overview = "Upper-cased some lines.",
+  groups = {
+    {
+      title = "Core",
+      attention = "focus",
+      steps = {
+        { title = "The change", body = "Z2 and Z3.", file = "zeta.lua", line = 2, end_line = 3 },
+        { title = "Why", body = "For the demo." },
+      },
+    },
+    {
+      title = "Around",
+      attention = "skim",
+      steps = {
+        { title = "A new file", body = "mid.lua.", file = "mid.lua", line = 1, end_line = 2 },
+      },
+    },
+    {
+      title = "Old side",
+      steps = {
+        { title = "The old a1", body = "Was lower-case.", file = "alpha.lua", side = "old", line = 1 },
+      },
+    },
+  },
+}
+
+-- The child of the case running: each set's hook sets it.
+local child
+-- The bridge of the case running: connect() starts it before a case talks to it; nil between cases.
+---@type duet.e2e.Bridge
+local bridge
+
+---Make a set whose cases start in the project, with `config` given to setup().
+---@param config? table
+---@return table set
+local function new_set(config)
+  local set, own
+  set, own = e.new_set({
+    claude = true,
+    config = config,
+    hooks = {
+      pre_case = function()
+        child = own
+        project(own)
+      end,
+      post_case = function()
+        if bridge then
+          local b = bridge
+          ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: connect() sets it before a case uses it
+          bridge = nil
+          b:assert_clean()
+        end
+      end,
+    },
+  })
+  return set
+end
+
+local T = MiniTest.new_set()
+
+---Run `:Duet`, wait for the agent's input box, then start the bridge for its session. The new
+---side of the uncommitted changes is the file's own buffer, where the review's annotation keys
+---follow <LocalLeader>, here `,`.
+local function connect()
+  e.cmd(child, "let maplocalleader = ','")
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+end
+
+---Call the walkthrough tool with WALK, no wait for the answer.
+---@param id integer
+local function call(id)
+  bridge:request(id, "tools/call", { name = "walkthrough", arguments = WALK })
+end
+
+---The answer of call `id`: `{ text, is_error }`.
+---@param id integer
+---@return table
+local function answer(id)
+  local response = bridge:wait_response(id)
+  assert(response.result, "not a result: " .. vim.inspect(response))
+  return { response.result.content[1].text, response.result.isError == true }
+end
+
+---What the current review shows: `{ file, window, cursor line }`, nil without a review.
+---@return table|nil
+local function where()
+  local w = child.lua([[
+    local view = require("duet.review.ui").current()
+    if not view then
+      return vim.NIL
+    end
+    local win = vim.api.nvim_get_current_win()
+    local wins = view:windows()
+    local kind = win == wins.old and "old" or win == wins.new and "new" or win == view:panel_window() and "panel"
+      or "?"
+    return { view.shown or vim.NIL, kind, vim.api.nvim_win_get_cursor(win)[1] }
+  ]])
+  return w ~= vim.NIL and w or nil
+end
+
+---Wait until a review shows a file.
+local function wait_review()
+  if not h.wait(function()
+    local w = where()
+    return w ~= nil and w[1] ~= vim.NIL
+  end, e.TIMEOUT) then
+    error("no review shows a file", 2)
+  end
+end
+
+---The panel's lines.
+---@return string[]
+local function panel()
+  return child.lua([[
+    local view = require("duet.review.ui").current()
+    return vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
+  ]])
+end
+
+-- The outline's lines: the overview, three groups, four steps.
+local OUTLINE_LINES = 8
+
+---The panel's outline: its last OUTLINE_LINES lines.
+---@return string[]
+local function outline()
+  local lines = panel()
+  return vim.list_slice(lines, #lines - OUTLINE_LINES + 1)
+end
+
+---Wait until the panel's outline is `want`; fail with it.
+---@param want string[]
+local function wait_outline(want)
+  if not h.wait(function()
+    return vim.deep_equal(outline(), want)
+  end, e.TIMEOUT) then
+    error(("outline: %s, not %s"):format(vim.inspect(outline()), vim.inspect(want)), 2)
+  end
+end
+
+---Wait until the description's first line (the panel's second) is `want`; fail with it.
+---@param want string
+local function wait_where(want)
+  if not h.wait(function()
+    return panel()[2] == want
+  end, e.TIMEOUT) then
+    error(("description: %q, not %q"):format(panel()[2], want), 2)
+  end
+end
+
+---Wait until the review shows `file` with the cursor on `line` of its `window`; fail with where
+---it is.
+---@param file string
+---@param window "old"|"new"
+---@param line integer
+local function wait_at(file, window, line)
+  if not h.wait(function()
+    return vim.deep_equal(where(), { file, window, line })
+  end, e.TIMEOUT) then
+    error(("not at %s:%d (%s): %s"):format(file, line, window, vim.inspect(where())), 2)
+  end
+end
+
+---How many notifications have `msg` in them.
+---@param msg string
+---@return integer
+local function count_notes(msg)
+  local n = 0
+  for _, note in ipairs(e.notes(child)) do
+    if note.msg:find(msg, 1, true) then
+      n = n + 1
+    end
+  end
+  return n
+end
+
+---Wait until `n` notifications have `msg` in them.
+---@param msg string
+---@param n? integer default 1
+local function wait_note(msg, n)
+  n = n or 1
+  if not h.wait(function()
+    return count_notes(msg) >= n
+  end, e.TIMEOUT) then
+    error(("not %d notifications have %q: %s"):format(n, msg, vim.inspect(e.notes(child))), 2)
+  end
+end
+
+---Whether the current buffer is the file `rel`'s own (a real file of the project).
+---@param rel string
+---@return boolean
+local function on_own_buffer(rel)
+  return child.lua(
+    [[
+    local name = vim.api.nvim_buf_get_name(0)
+    return vim.bo.buftype == "" and vim.fs.basename(name) == ... and not vim.startswith(name, "duet://")
+  ]],
+    { rel }
+  )
+end
+
+---Put the panel's cursor on its line with `text` (the panel is the tab's leftmost window).
+---@param text string
+local function panel_line(text)
+  e.cmd(child, "wincmd t")
+  e.search(child, text)
+end
+
+-- The cases type the review's keys right after it opens, from the agent's terminal: without
+-- the key guard.
+local main = new_set({ review = { key_guard_ms = 0 } })
+T["walkthrough groups"] = main
+
+-- Criteria 1 and 3 ---------------------------------------------------------------------------
+
+main["]g and [g go to the first step of each group in order and stop at the ends"] = function()
+  connect()
+  call(1)
+  wait_review()
+  eq(where()[2], "panel")
+  -- From the overview there is no previous group: [g says where it is, as [s does.
+  e.type(child, "[g")
+  wait_note("walkthrough: this is the overview")
+  eq(panel()[2], "Upper-case")
+  e.type(child, "]g")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  -- The next keys are typed on zeta.lua's own buffer, as typed (no <LocalLeader>).
+  eq(on_own_buffer("zeta.lua"), true)
+  e.type(child, "]g")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  eq(on_own_buffer("mid.lua"), true)
+  e.type(child, "]g")
+  wait_at("alpha.lua", "old", 1)
+  wait_where("Group 3/3 · Step 1/1")
+  -- At the last group: a message, and nothing moves.
+  e.type(child, "]g")
+  wait_note("walkthrough: this is the last group")
+  eq({ panel()[2], where() }, { "Group 3/3 · Step 1/1", { "alpha.lua", "old", 1 } })
+  e.type(child, "[g")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  e.type(child, "[g")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  -- From the group's second step (a text step), ]g goes to the next group's first.
+  e.type(child, "]s")
+  wait_where("Group 1/3 · Step 2/2")
+  e.type(child, "]g")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  e.type(child, "[g", "[g")
+  wait_note("walkthrough: this is the first group")
+  eq(panel()[2], "Group 1/3 · Step 1/2")
+  -- On the file's own buffer, where the review's q follows <LocalLeader>.
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criteria 2 and 3 ---------------------------------------------------------------------------
+
+main["gR marks a group's steps reviewed and goes to the next group not reviewed; again, unmarks them"] = function()
+  connect()
+  call(1)
+  wait_review()
+  -- At the overview, on the panel's Overview line: no group to mark.
+  e.type(child, "gR")
+  wait_note("walkthrough: no group here to mark reviewed")
+  eq(
+    vim.tbl_filter(function(note)
+      return note.msg:find("no group here", 1, true) ~= nil
+    end, e.notes(child))[1].level,
+    vim.log.levels.WARN
+  )
+  e.type(child, "]s")
+  wait_at("zeta.lua", "new", 2)
+  eq(on_own_buffer("zeta.lua"), true)
+  -- On zeta.lua's own buffer, as typed.
+  e.type(child, "gR")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  wait_outline({
+    "   Overview",
+    " ✓ 1. Core [focus]",
+    " ✓   1.1 The change",
+    " ✓   1.2 Why",
+    "   2. Around [skim]",
+    ">    2.1 A new file",
+    "   3. Old side",
+    "     3.1 The old a1",
+  })
+  -- The group's own line is highlighted as a reviewed one.
+  eq(
+    child.lua([[
+      local view = require("duet.review.ui").current()
+      local buf = view:panel_buffer()
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      local found = {}
+      for row, line in ipairs(lines) do
+        if line:find("1. Core", 1, true) or line:find("2. Around", 1, true) then
+          local hl = false
+          for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, { row - 1, 0 }, { row - 1, -1 }, { details = true })) do
+            hl = hl or mark[4].hl_group == "DuetReviewReviewed"
+          end
+          found[#found + 1] = hl
+        end
+      end
+      return found
+    ]]),
+    { true, false }
+  )
+  -- The skim group too, then the last one: no group after it is left, so it stays there.
+  e.type(child, "gR")
+  wait_at("alpha.lua", "old", 1)
+  wait_where("Group 3/3 · Step 1/1")
+  e.type(child, "gR")
+  wait_outline({
+    "   Overview",
+    " ✓ 1. Core [focus]",
+    " ✓   1.1 The change",
+    " ✓   1.2 Why",
+    " ✓ 2. Around [skim]",
+    " ✓   2.1 A new file",
+    " ✓ 3. Old side",
+    ">✓   3.1 The old a1",
+  })
+  eq({ panel()[2], where() }, { "Group 3/3 · Step 1/1", { "alpha.lua", "old", 1 } })
+  -- Pressed again on a group whose steps are all reviewed: unmarked, and it stays.
+  e.type(child, "[g", "[g")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  e.type(child, "gR")
+  wait_outline({
+    "   Overview",
+    "   1. Core [focus]",
+    ">    1.1 The change",
+    "     1.2 Why",
+    " ✓ 2. Around [skim]",
+    " ✓   2.1 A new file",
+    " ✓ 3. Old side",
+    " ✓   3.1 The old a1",
+  })
+  eq(panel()[2], "Group 1/3 · Step 1/2")
+  -- A group partly reviewed (r on its first step): gR marks all of it; the groups after it are
+  -- reviewed, so it stays.
+  e.type(child, ",r")
+  wait_where("Group 1/3 · Step 2/2")
+  wait_outline({
+    "   Overview",
+    "   1. Core [focus]",
+    " ✓   1.1 The change",
+    ">    1.2 Why",
+    " ✓ 2. Around [skim]",
+    " ✓   2.1 A new file",
+    " ✓ 3. Old side",
+    " ✓   3.1 The old a1",
+  })
+  e.type(child, "gR")
+  wait_outline({
+    "   Overview",
+    " ✓ 1. Core [focus]",
+    " ✓   1.1 The change",
+    ">✓   1.2 Why",
+    " ✓ 2. Around [skim]",
+    " ✓   2.1 A new file",
+    " ✓ 3. Old side",
+    " ✓   3.1 The old a1",
+  })
+  eq(panel()[2], "Group 1/3 · Step 2/2")
+  -- On the panel: the group under its cursor (here a step of group 3), not the current one;
+  -- the cursor stays there.
+  panel_line("3.1 The old a1")
+  e.type(child, "gR")
+  wait_outline({
+    "   Overview",
+    " ✓ 1. Core [focus]",
+    " ✓   1.1 The change",
+    ">✓   1.2 Why",
+    " ✓ 2. Around [skim]",
+    " ✓   2.1 A new file",
+    "   3. Old side",
+    "     3.1 The old a1",
+  })
+  eq({ panel()[2], where()[2], vim.trim(child.lua("return vim.api.nvim_get_current_line()")) }, {
+    "Group 1/3 · Step 2/2",
+    "panel",
+    "3.1 The old a1",
+  })
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criterion 5 --------------------------------------------------------------------------------
+
+main["? lists the group keys"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.type(child, "?")
+  local notes = e.notes(child)
+  local help = notes[#notes].msg
+  eq(help:find("duet review keys:", 1, true) ~= nil, true)
+  local lines = vim.split(help, "\n")
+  local function has(prefix)
+    for _, line in ipairs(lines) do
+      if vim.startswith(line, prefix) then
+        return true
+      end
+    end
+    return false
+  end
+  eq({
+    has("  ]g             next group of the walkthrough"),
+    has("  [g             previous group of the walkthrough"),
+    has("  gR             mark the group's steps reviewed (or not)"),
+    has("  and ]s [s ]g [g gR"),
+  }, { true, true, true, true })
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criterion 4 --------------------------------------------------------------------------------
+
+local keys =
+  new_set({ review = { key_guard_ms = 0, walkthrough = { next_group = "gj", prev_group = "gk", mark_group = "gm" } } })
+T["walkthrough group keys"] = keys
+
+keys["the group key options change the keys"] = function()
+  connect()
+  call(1)
+  wait_review()
+  -- ]g is no longer a group key: not mapped on the panel.
+  eq(child.lua_get("{ vim.fn.maparg(']g', 'n'), vim.fn.maparg('gj', 'n', false, true).desc }"), {
+    "",
+    "duet: next group of the walkthrough",
+  })
+  e.type(child, "gj")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  -- On the file's own buffer too.
+  e.type(child, "gj")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  e.type(child, "gk")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  e.type(child, "gm")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  eq(outline()[2], " ✓ 1. Core [focus]")
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+keys["an invalid group key fails setup() naming it"] = function()
+  for _, case in ipairs({
+    { { mark_group = "R" }, "review.walkthrough.mark_group: R is a key of the review" },
+    {
+      { next_group = "]s" },
+      "review.walkthrough: next_step and next_group are the same key (]s, ]s)",
+    },
+  }) do
+    local got = child.lua(
+      [[
+      local ok, err = require("duet").setup({ review = { walkthrough = ... } })
+      return { ok or vim.NIL, err or vim.NIL }
+    ]],
+      { case[1] }
+    )
+    eq(got, { vim.NIL, case[2] })
+    local notes = e.notes(child)
+    eq(notes[#notes].msg, "[duet] invalid config: " .. case[2])
+    eq(notes[#notes].level, vim.log.levels.ERROR)
+  end
+  -- The previous config is kept.
+  eq(child.lua_get("require('duet.config').get().review.walkthrough.mark_group"), "gm")
+end
+
+-- A config written before the group keys, with a step key on ]g: setup() works, ]g is the step
+-- key, and the next group has no key.
+local older = new_set({ review = { key_guard_ms = 0, walkthrough = { next_step = "]g" } } })
+T["walkthrough step key on a group key's default"] = older
+
+older["the group key's default yields to the step key"] = function()
+  eq(count_notes("invalid config"), 0)
+  connect()
+  call(1)
+  wait_review()
+  eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next step of the walkthrough")
+  e.type(child, "]g")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  e.type(child, "]g")
+  wait_where("Group 1/3 · Step 2/2")
+  -- The other group keys are there.
+  e.type(child, "[g")
+  wait_note("walkthrough: this is the first group")
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+return T

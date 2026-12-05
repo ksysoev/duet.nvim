@@ -221,7 +221,8 @@ lua/duet/
   review/waiting.lua       -- a review an agent waits on: one per agent session, answered once (the owner's
                            --   answers), a prompt once the agent stops waiting; state() for tests
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
-                           --   r), the position and reviewed steps, the current step's range highlighted
+                           --   r, group keys: next/previous group, mark a group reviewed), the position and
+                           --   reviewed steps, the current step's range highlighted
                            --   (mark(), while the view shows its file; in the review's window only),
                            --   the step markers (a sign and a virtual line above, in a namespace of each
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
@@ -230,7 +231,8 @@ lua/duet/
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
-                           --   files, outline (+ entry kinds), description (pure)
+                           --   files, outline (+ entry kinds; a group's ✓ once all its steps are reviewed),
+                           --   group_steps, description (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
                            --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's
                            --   skill walkthrough (skill(): pure)

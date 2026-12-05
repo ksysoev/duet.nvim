@@ -7,7 +7,9 @@
 --- showing its file at its range, highlighted (DuetWalkthroughRange, and every line of it
 --- underlined, DuetWalkthroughRangeLine, which shows on changed lines too; a context step's file, not in
 --- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
---- goes to it, and `r` marks a step reviewed. The range is highlighted while the view shows the
+--- goes to it, and `r` marks a step reviewed. The group keys (`]g` and `[g` by default) go to
+--- the first step of the next and the previous group, and `gR` marks every step of a group
+--- reviewed (or not), the group's panel line too. The range is highlighted while the view shows the
 --- current step's file (another file shown by any key, it goes; back on that file, it comes back),
 --- in the review's window only. Each step on the file shown has a marker at its first
 --- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
@@ -285,6 +287,28 @@ function M.open(walk, opts)
     end
   end
 
+  ---The group of the current step (0 at the overview).
+  ---@return integer
+  local function current_group()
+    return pos > 0 and steps[pos].group or 0
+  end
+
+  ---Go to the first step of the group `delta` groups away (1 or -1), without wrapping: from the
+  ---overview the next group is the first one.
+  ---@param delta integer
+  local function move_group(delta)
+    local g = current_group() + delta
+    if g > #walk.groups then
+      util.notify("walkthrough: this is the last group")
+    elseif g < 1 and pos == 0 then
+      util.notify("walkthrough: this is the overview")
+    elseif g < 1 then
+      util.notify("walkthrough: this is the first group")
+    else
+      go((model.group_steps(walk, g)))
+    end
+  end
+
   ---The outline again, with the reviewed marks, its current entry the one of `pos`; with
   ---`keep_cursor`, the panel's cursor stays on the entry it is on.
   ---@param on_select fun(index: integer)
@@ -332,32 +356,102 @@ function M.open(walk, opts)
     end
   end
 
+  ---Mark every step of the group under the panel's cursor (else the current step's group)
+  ---reviewed, or, when they all are, not; once the current step's group is reviewed, go to the
+  ---first step of the next group with a step not reviewed (none: stay).
+  local function toggle_group()
+    if not session then
+      return
+    end
+    local target
+    if vim.api.nvim_get_current_win() == session.view:panel_window() then
+      -- In the panel: the group of the entry under its cursor (a group or one of its steps).
+      local index = session.view:entry_under_cursor()
+      local kind = index and kinds[index]
+      target = kind and kind.group or nil
+    elseif pos > 0 then
+      target = current_group()
+    end
+    if not target then
+      util.notify("walkthrough: no group here to mark reviewed", vim.log.levels.WARN)
+      return
+    end
+    local first, last = model.group_steps(walk, target)
+    local all = true
+    for k = first, last do
+      all = all and reviewed[k] == true
+    end
+    for k = first, last do
+      reviewed[k] = (not all) or nil
+    end
+    local here = current_group()
+    -- Another group than the current step's (the panel's cursor on it): the cursor stays there.
+    redraw(on_select, target ~= here)
+    if all or target ~= here then
+      return
+    end
+    for g = target + 1, #walk.groups do
+      local g_first, g_last = model.group_steps(walk, g)
+      for k = g_first, g_last do
+        if not reviewed[k] then
+          go(g_first)
+          return
+        end
+      end
+    end
+  end
+
   local keys = require("duet.config").get().review.walkthrough
   local err
   session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = { entries = entries, current = 1, on_select = on_select },
     description = model.description(walk, 0),
-    keys = vim.list_extend(vim.list_extend({}, opts.keys or {}), {
-      {
-        lhs = keys.next_step,
-        desc = "next step of the walkthrough",
-        run = function()
-          move(1)
-        end,
-      },
-      {
-        lhs = keys.prev_step,
-        desc = "previous step of the walkthrough (before the first: the overview)",
-        run = function()
-          move(-1)
-        end,
-      },
-      {
-        lhs = "r",
-        desc = "mark the step reviewed (or not); once reviewed, go to the next one",
-        run = toggle,
-      },
-    }),
+    -- A group key left out (its default yields to a step key the user set) is not mapped.
+    keys = vim.list_extend(
+      vim.list_extend({}, opts.keys or {}),
+      vim.tbl_filter(function(key)
+        return key.lhs ~= nil
+      end, {
+        {
+          lhs = keys.next_step,
+          desc = "next step of the walkthrough",
+          run = function()
+            move(1)
+          end,
+        },
+        {
+          lhs = keys.prev_step,
+          desc = "previous step of the walkthrough (before the first: the overview)",
+          run = function()
+            move(-1)
+          end,
+        },
+        {
+          lhs = "r",
+          desc = "mark the step reviewed (or not); once reviewed, go to the next one",
+          run = toggle,
+        },
+        {
+          lhs = keys.next_group,
+          desc = "next group of the walkthrough",
+          run = function()
+            move_group(1)
+          end,
+        },
+        {
+          lhs = keys.prev_group,
+          desc = "previous group of the walkthrough",
+          run = function()
+            move_group(-1)
+          end,
+        },
+        {
+          lhs = keys.mark_group,
+          desc = "mark the group's steps reviewed (or not); once reviewed, go to the next group not reviewed",
+          run = toggle_group,
+        },
+      })
+    ),
   }))
   if not session then
     return nil, err
