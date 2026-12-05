@@ -147,6 +147,33 @@ local function row_infos(root, text, nrows, has_prefix)
     return nil
   end
 
+  ---The list marker of a `line_li` (from its `prefix`) or, for a parser without `prefix`, of a
+  ---row that starts with one.
+  ---@param node TSNode
+  ---@param t string its type: "line_li" or "line"
+  ---@param sr integer its first row
+  local function list_item(node, t, sr)
+    if has_prefix then
+      local prefix = t == "line_li" and child_of(node, "prefix")
+      if prefix then
+        local pr, psc, _, pec = prefix:range()
+        local marker = trim(vim.treesitter.get_node_text(prefix, text))
+        infos[pr].li = { col = psc, ecol = pec, marker = marker }
+      end
+    elseif infos[sr] then
+      infos[sr].li = infos[sr].li or li_of(lines[sr + 1])
+    end
+  end
+
+  ---A backtick outside a code span: newer parsers (tree-sitter-vimdoc 4.2, Neovim 0.13) read an
+  ---unclosed code span as a "`" and plain text, where older ones close it with a MISSING "`".
+  ---@param node TSNode
+  local function unclosed_backtick(node)
+    local sr, sc = node:range()
+    local rest = trim(lines[sr + 1]:sub(sc + 1))
+    problems[#problems + 1] = { line = sr + 1, col = sc, msg = ("unclosed code span %s"):format(rest) }
+  end
+
   ---An inline element: a special of its row, or a problem.
   ---@param node TSNode
   ---@param t string its type, a key of INLINE
@@ -224,19 +251,14 @@ local function row_infos(root, text, nrows, has_prefix)
         local level = t == "column_heading" and (hsc > 0 and 3 or 2) or 2
         infos[hr].heading = { level = level, sc = hsc, ec = hec, h1 = t == "h1" }
       end
-    elseif t == "line_li" and has_prefix then
-      local prefix = child_of(node, "prefix")
-      if prefix then
-        local pr, psc, _, pec = prefix:range()
-        local marker = trim(vim.treesitter.get_node_text(prefix, text))
-        infos[pr].li = { col = psc, ecol = pec, marker = marker }
-      end
-    elseif (t == "line_li" or t == "line") and not has_prefix and infos[sr] then
-      infos[sr].li = infos[sr].li or li_of(lines[sr + 1])
+    elseif t == "line_li" or t == "line" then
+      list_item(node, t, sr)
     end
     for child in node:iter_children() do
       if child:named() then
         walk(child, in_error or t == "ERROR")
+      elseif child:type() == "`" and not (in_error or t == "ERROR") then
+        unclosed_backtick(child)
       end
     end
   end

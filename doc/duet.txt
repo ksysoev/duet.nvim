@@ -2572,7 +2572,7 @@ References duet recognizes ~
     `init.lua:10-20`  `a.lua:L10-L20`  range
     `a.lua#L10`  `a.lua#L10-L20`  `a.lua#L10C5`
     `@lua/duet/init.lua`  `@a.lua (lines 10-20)`  as duet sends them
-    `` `Makefile` ``                  any name in backticks
+    `Makefile` in backticks           any name in backticks
     `a.lua:12:text`  `a.lua:12:5:text`  grep and ripgrep matches
     `a.lua-12-text`                 their context lines (`-C`)
     `File "a.py", line 10`          Python tracebacks

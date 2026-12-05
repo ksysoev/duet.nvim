@@ -335,7 +335,8 @@ T["link check"] = MiniTest.new_set({
     },
     {
       "a tag and a heading with one id",
-      "Options ~\nText *_options*.",
+      -- The tag before a space: tree-sitter-vimdoc 4.2 reads "*foo*." as no tag.
+      "Options ~\nText *_options* here.",
       { 't.txt:11: duplicate anchor "_options" on a.html: heading "Options", also *_options* at line 12' },
     },
   },
