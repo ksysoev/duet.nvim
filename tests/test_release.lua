@@ -52,6 +52,8 @@ local function fake_gh(answers)
       'n=$(($(cat "$dir/count" 2>/dev/null || echo 0) + 1))',
       'echo "$n" > "$dir/count"',
       'echo "$*" >> "$dir/calls"',
+      -- As gh can: a call that reads stdin must not take the script's own input.
+      "cat > /dev/null",
       "[ $n -le " .. #answers .. " ] || n=" .. #answers,
       'if [ -e "$dir/fail.$n" ]; then cat "$dir/fail.$n" >&2; exit 1; fi',
       'cat "$dir/answer.$n"',
@@ -179,15 +181,49 @@ end
 
 T["ci"] = MiniTest.new_set()
 
-local OK = "push completed success https://ci/1\n"
-local RUNNING = "push in_progress - https://ci/2\n"
-local QUEUED = "push queued - https://ci/3\n"
-local FAILED = "push completed failure https://ci/4\n"
-local CANCELLED = "push completed cancelled https://ci/5\n"
+-- The runs, as the runs query prints them: event, status, conclusion, id, URL.
+local OK = "push completed success 1 https://ci/1\n"
+local RUNNING = "push in_progress - 2 https://ci/2\n"
+local QUEUED = "push queued - 3 https://ci/3\n"
+local FAILED = "push completed failure 4 https://ci/4\n"
+local CANCELLED = "push completed cancelled 5 https://ci/5\n"
 -- A run of a PR from a fork's `main`: its head branch is main too.
-local PR_OK = "pull_request completed success https://ci/6\n"
-local SCHEDULED_OK = "schedule completed success https://ci/7\n"
-local DISPATCHED_OK = "workflow_dispatch completed success https://ci/8\n"
+local PR_OK = "pull_request completed success 6 https://ci/6\n"
+local SCHEDULED_OK = "schedule completed success 7 https://ci/7\n"
+local DISPATCHED_OK = "workflow_dispatch completed success 8 https://ci/8\n"
+-- Run 4 while a re-run of it runs.
+local RERUNNING = "push in_progress - 4 https://ci/4\n"
+local FAILED_9 = "push completed failure 9 https://ci/9\n"
+
+---A run's jobs, as the jobs query prints them: conclusion, name. The full matrix, every job a
+---success but those in `over` (name → conclusion).
+---@param over? table<string, string>
+---@return string
+local function jobs(over)
+  local names = { "Lint & format" }
+  for _, kind in ipairs({ "Test", "E2E" }) do
+    for _, os in ipairs({ "ubuntu-latest", "macos-latest" }) do
+      for _, nvim in ipairs({ "stable", "nightly", "v0.11.7" }) do
+        names[#names + 1] = ("%s (%s, nvim %s)"):format(kind, os, nvim)
+      end
+    end
+  end
+  local out = {}
+  for _, name in ipairs(names) do
+    out[#out + 1] = ((over or {})[name] or "success") .. " " .. name
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+local JOBS_FAILED = jobs({ ["Lint & format"] = "failure" })
+local NIGHTLY_FAILED = jobs({
+  ["Test (ubuntu-latest, nvim nightly)"] = "failure",
+  ["E2E (macos-latest, nvim nightly)"] = "cancelled",
+})
+local NIGHTLY_WARNING = "::warning::release: CI on "
+  .. SHA
+  .. " failed in Neovim nightly cells only, which do not count: Test (ubuntu-latest, nvim nightly): failure, "
+  .. "E2E (macos-latest, nvim nightly): cancelled (https://ci/4)"
 
 local ci_cases = {
   {
@@ -258,30 +294,223 @@ local ci_cases = {
   },
   {
     name = "a pull_request run succeeded, the push run failed",
-    answers = { PR_OK .. FAILED },
+    answers = { PR_OK .. FAILED, JOBS_FAILED },
     code = 1,
-    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4)" },
+    calls = 2,
+    jobs = { 4 },
+    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4: Lint & format: failure)" },
   },
   {
     name = "CI failed",
-    answers = { FAILED },
+    answers = { FAILED, JOBS_FAILED },
     code = 1,
-    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4)" },
+    calls = 2,
+    jobs = { 4 },
+    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4: Lint & format: failure)" },
   },
   {
     name = "CI cancelled",
-    answers = { CANCELLED },
+    answers = { CANCELLED, jobs({ ["Lint & format"] = "cancelled" }) },
     code = 1,
-    err = { "::error::release: CI did not succeed on " .. SHA .. " (cancelled: https://ci/5)" },
+    calls = 2,
+    jobs = { 5 },
+    err = {
+      "::error::release: CI did not succeed on " .. SHA .. " (cancelled: https://ci/5: Lint & format: cancelled)",
+    },
   },
   {
     name = "CI running, then failed",
-    answers = { RUNNING, FAILED },
+    answers = { RUNNING, FAILED, JOBS_FAILED },
     code = 1,
-    calls = 2,
+    calls = 3,
+    jobs = { 4 },
     err = {
       "::notice::release: waiting for CI on " .. SHA .. " (CI in_progress: https://ci/2)",
-      "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4)",
+      "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4: Lint & format: failure)",
+    },
+  },
+  {
+    name = "only nightly cells failed: passes with a warning",
+    answers = { FAILED, NIGHTLY_FAILED },
+    code = 0,
+    calls = 2,
+    jobs = { 4 },
+    err = {
+      NIGHTLY_WARNING,
+      "::notice::release: CI succeeded on " .. SHA .. " but for the nightly cells: https://ci/4",
+    },
+  },
+  {
+    name = "a stable cell and a nightly cell failed",
+    answers = {
+      FAILED,
+      jobs({ ["Test (ubuntu-latest, nvim stable)"] = "failure", ["Test (ubuntu-latest, nvim nightly)"] = "failure" }),
+    },
+    code = 1,
+    calls = 2,
+    jobs = { 4 },
+    err = {
+      "::error::release: CI did not succeed on "
+        .. SHA
+        .. " (failure: https://ci/4: Test (ubuntu-latest, nvim stable): failure)",
+    },
+  },
+  {
+    name = "a counted job cancelled, another failed",
+    answers = {
+      CANCELLED,
+      jobs({ ["Lint & format"] = "cancelled", ["E2E (macos-latest, nvim v0.11.7)"] = "failure" }),
+    },
+    code = 1,
+    calls = 2,
+    jobs = { 5 },
+    err = {
+      "::error::release: CI did not succeed on "
+        .. SHA
+        .. " (cancelled: https://ci/5: Lint & format: cancelled, E2E (macos-latest, nvim v0.11.7): failure)",
+    },
+  },
+  {
+    name = "a counted job skipped",
+    answers = { FAILED, jobs({ ["E2E (ubuntu-latest, nvim stable)"] = "skipped" }) },
+    code = 1,
+    calls = 2,
+    jobs = { 4 },
+    err = {
+      "::error::release: CI did not succeed on "
+        .. SHA
+        .. " (failure: https://ci/4: E2E (ubuntu-latest, nvim stable): skipped)",
+    },
+  },
+  {
+    name = "a counted job with no conclusion",
+    answers = { FAILED, "- Lint & format\n" },
+    code = 1,
+    calls = 2,
+    jobs = { 4 },
+    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4: Lint & format: -)" },
+  },
+  {
+    name = "a failed run with only nightly jobs",
+    answers = { FAILED, "failure Test (ubuntu-latest, nvim nightly)\n" },
+    code = 1,
+    calls = 2,
+    jobs = { 4 },
+    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4: no job that counts)" },
+  },
+  {
+    name = "a cancelled run whose jobs all succeeded: passes with no warning",
+    answers = { CANCELLED, jobs() },
+    code = 0,
+    calls = 2,
+    jobs = { 5 },
+    err = { "::notice::release: CI succeeded on " .. SHA .. ": every job of https://ci/5 succeeded" },
+  },
+  {
+    name = "a failed run with no jobs",
+    answers = { FAILED, "" },
+    code = 1,
+    calls = 2,
+    jobs = { 4 },
+    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4: no job that counts)" },
+  },
+  {
+    name = "nightly failed, the run still in progress: waits",
+    answers = { RUNNING, RUNNING, FAILED, NIGHTLY_FAILED },
+    code = 0,
+    calls = 4,
+    jobs = { 4 },
+    err = {
+      "::notice::release: waiting for CI on " .. SHA .. " (CI in_progress: https://ci/2)",
+      NIGHTLY_WARNING,
+      "::notice::release: CI succeeded on " .. SHA .. " but for the nightly cells: https://ci/4",
+    },
+  },
+  {
+    name = "a re-run of a failed run: judges its latest attempt",
+    answers = { RERUNNING, FAILED, NIGHTLY_FAILED },
+    code = 0,
+    calls = 3,
+    jobs = { 4 },
+    err = {
+      "::notice::release: waiting for CI on " .. SHA .. " (CI in_progress: https://ci/4)",
+      NIGHTLY_WARNING,
+      "::notice::release: CI succeeded on " .. SHA .. " but for the nightly cells: https://ci/4",
+    },
+  },
+  {
+    name = "two failed runs, the second only in nightly cells: passes",
+    answers = { FAILED_9 .. FAILED, JOBS_FAILED, NIGHTLY_FAILED },
+    code = 0,
+    calls = 3,
+    jobs = { 9, 4 },
+    err = {
+      NIGHTLY_WARNING,
+      "::notice::release: CI succeeded on " .. SHA .. " but for the nightly cells: https://ci/4",
+    },
+  },
+  {
+    name = "two failed runs: names the first",
+    answers = { FAILED_9 .. FAILED, jobs({ ["Lint & format"] = "cancelled" }), JOBS_FAILED },
+    code = 1,
+    calls = 3,
+    jobs = { 9, 4 },
+    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/9: Lint & format: cancelled)" },
+  },
+  {
+    name = "a failed pull_request run is not judged",
+    answers = { "pull_request completed failure 6 https://ci/6\n", PR_OK .. OK },
+    code = 0,
+    calls = 2,
+    jobs = {},
+    err = {
+      "::notice::release: waiting for CI on " .. SHA .. " (no CI run yet)",
+      "::notice::release: CI succeeded on " .. SHA .. ": https://ci/1",
+    },
+  },
+  {
+    name = "the jobs cannot be listed, then can",
+    answers = { FAILED, { fail = "gh: HTTP 502" }, FAILED, NIGHTLY_FAILED },
+    code = 0,
+    calls = 4,
+    jobs = { 4, 4 },
+    err = {
+      "gh: HTTP 502",
+      "::warning::release: cannot list the jobs of CI run https://ci/4 (see gh's error above); trying again",
+      "::notice::release: waiting for CI on " .. SHA .. " (the jobs of CI run https://ci/4 could not be listed)",
+      NIGHTLY_WARNING,
+      "::notice::release: CI succeeded on " .. SHA .. " but for the nightly cells: https://ci/4",
+    },
+  },
+  {
+    name = "the jobs cannot be listed 5 times in a row: stops",
+    answers = {
+      FAILED,
+      { fail = "gh: HTTP 403" },
+      FAILED,
+      { fail = "gh: HTTP 403" },
+      FAILED,
+      { fail = "gh: HTTP 403" },
+      FAILED,
+      { fail = "gh: HTTP 403" },
+      FAILED,
+      { fail = "gh: HTTP 403" },
+    },
+    code = 1,
+    calls = 10,
+    jobs = { 4, 4, 4, 4, 4 },
+    err = {
+      "gh: HTTP 403",
+      "::warning::release: cannot list the jobs of CI run https://ci/4 (see gh's error above); trying again",
+      "::notice::release: waiting for CI on " .. SHA .. " (the jobs of CI run https://ci/4 could not be listed)",
+      "gh: HTTP 403",
+      "::warning::release: cannot list the jobs of CI run https://ci/4 (see gh's error above); trying again",
+      "gh: HTTP 403",
+      "::warning::release: cannot list the jobs of CI run https://ci/4 (see gh's error above); trying again",
+      "gh: HTTP 403",
+      "::warning::release: cannot list the jobs of CI run https://ci/4 (see gh's error above); trying again",
+      "gh: HTTP 403",
+      "::error::release: cannot list the jobs of CI run https://ci/4: 5 tries in a row failed (see gh's errors above)",
     },
   },
   {
@@ -323,7 +552,7 @@ local ci_cases = {
     err = {
       "gh: HTTP 502",
       "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
-      "::notice::release: waiting for CI on " .. SHA .. " (the CI runs could not be listed)",
+      "::notice::release: waiting for CI on " .. SHA .. " (the CI runs of " .. SHA .. " could not be listed)",
       "::notice::release: CI succeeded on " .. SHA .. ": https://ci/1",
     },
   },
@@ -335,7 +564,11 @@ local ci_cases = {
     err = {
       "gh: HTTP 502",
       "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
-      "::error::release: timed out after 0 s waiting for CI on " .. SHA .. " (the CI runs could not be listed)",
+      "::error::release: timed out after 0 s waiting for CI on "
+        .. SHA
+        .. " (the CI runs of "
+        .. SHA
+        .. " could not be listed)",
     },
   },
   {
@@ -346,7 +579,7 @@ local ci_cases = {
     err = {
       "gh: HTTP 404",
       "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
-      "::notice::release: waiting for CI on " .. SHA .. " (the CI runs could not be listed)",
+      "::notice::release: waiting for CI on " .. SHA .. " (the CI runs of " .. SHA .. " could not be listed)",
       "gh: HTTP 404",
       "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
       "gh: HTTP 404",
@@ -371,7 +604,19 @@ for _, case in ipairs(ci_cases) do
       calls[1],
       "api repos/owner/repo/actions/workflows/ci.yml/runs?head_sha="
         .. SHA
-        .. '&branch=main&per_page=100 --jq .workflow_runs[] | "\\(.event) \\(.status) \\(.conclusion // "-") \\(.html_url)"'
+        .. '&branch=main&per_page=100 --jq .workflow_runs[] | "\\(.event) \\(.status) \\(.conclusion // "-") \\(.id) \\(.html_url)"'
+    )
+    -- The jobs of the latest attempt of each run judged, in order; none while a run succeeded or
+    -- one is still running.
+    local want = vim.tbl_map(function(id)
+      return ("api repos/owner/repo/actions/runs/%d/jobs?filter=latest&per_page=100 --paginate --jq "):format(id)
+        .. '.jobs[] | "\\(.conclusion // "-") \\(.name)"'
+    end, case.jobs or {})
+    eq(
+      vim.tbl_filter(function(call)
+        return call:find("/jobs?", 1, true) ~= nil
+      end, calls),
+      want
     )
   end
 end

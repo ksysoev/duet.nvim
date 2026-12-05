@@ -1067,8 +1067,12 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   start the workflow), the commit is on `main` (GitHub's compare: `identical` or `behind`), and a `ci.yml` run on
   `main` for that commit succeeded. While one still runs, Check waits (polls every 30 s, an hour at most); with no run
   after 2 minutes, or only failed ones, it fails, naming why. Only runs of `main`'s own events count (push, schedule,
-  dispatch), and one of them must succeed as a whole: a failing nightly cell fails its run, which blocks a release
-  until a run on that commit (a re-run of it) is green. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
+  dispatch). A completed run passes when it concluded `success`, or else when every job of its latest attempt that
+  counts concluded `success` (a skipped one does not): all jobs count but the Neovim nightly cells (a name ending in
+  `nvim nightly)`), which are not required checks, so a new required job counts with no edit to the gate. A run that
+  passes with failed nightly cells gets a `::warning::` naming them and the run; a counted job that did not succeed
+  fails the gate, naming the job and the run. `ci.yml` is unchanged: a nightly failure still turns the run red on
+  `main`. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
   script of its own commit, so anyone who can push a tag can change them (tags are not protected). Run a check
   locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
   <tag>`).

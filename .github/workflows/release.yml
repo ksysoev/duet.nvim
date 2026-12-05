@@ -6,7 +6,8 @@ name: Release
 #   GitHub Release with generated notes.
 # - vX.Y.Z-<pre> (e.g. v1.2.0-rc.1): a GitHub pre-release, no rock.
 # Check stops a tag that is neither (any other v* tag), one on a commit not on main, and one whose CI
-# failed or never ran; it waits (an hour at most) while that CI is still running. The checks are in
+# failed (in a job that counts: the Neovim nightly cells do not) or never ran; it waits (an hour at
+# most) while that CI is still running. The checks are in
 # scripts/release.sh (tests/test_release.lua).
 # A PR that changes this workflow, the script or what the rock ships builds the rock and installs it
 # locally (the action's test mode: no upload, no secret), since a published version cannot be replaced.
@@ -64,7 +65,7 @@ jobs:
     timeout-minutes: 70
     permissions:
       contents: read # checkout, and the compare API (is the commit on main?)
-      actions: read # the CI runs of the commit
+      actions: read # the CI runs of the commit and their jobs
     outputs:
       kind: ${{ steps.classify.outputs.kind }}
       version: ${{ steps.classify.outputs.version }}
