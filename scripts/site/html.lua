@@ -6,6 +6,8 @@
 local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
 ---@type site.Tags
 local tags = dofile(here .. "/tags.lua")
+---@type site.Landing
+local landing = dofile(here .. "/landing.lua")
 
 ---@class site.Html
 local M = {}
@@ -179,6 +181,8 @@ end
 ---@field sections site.Section[]
 ---@field main string the main content's HTML
 ---@field sidebar boolean
+---@field footer? string the footer's HTML; by default where the page comes from
+---@field class? string a class of the layout, e.g. "landing"
 
 ---A whole page: head, header with the search box (hidden until search.js shows it), the
 ---sidebar, the content and the footer.
@@ -215,13 +219,13 @@ function M.page(o)
     '<ul id="search-results" role="listbox" hidden></ul>',
     "</div>",
     "</header>",
-    ('<div class="layout%s">'):format(o.sidebar and "" or " single"),
+    ('<div class="layout%s%s">'):format(o.sidebar and "" or " single", o.class and " " .. o.class or ""),
     nav .. "<main>",
     o.main,
     "</main>",
     "</div>",
     '<footer class="bottom">',
-    ('Generated from <code>doc/duet.txt</code> · <a href="%s">duet.nvim on GitHub</a>'):format(M.REPO),
+    o.footer or ('Generated from <code>doc/duet.txt</code> · <a href="%s">duet.nvim on GitHub</a>'):format(M.REPO),
     "</footer>",
     "</body>",
     "</html>",
@@ -229,31 +233,27 @@ function M.page(o)
   }, "\n")
 end
 
----The index page: title, tagline, the repo, the manual's sections.
+---The index page: the landing page (scripts/site/landing.lua), with the anchors of the tags
+---before the manual's first section.
 ---@param doc site.Doc
----@return string
-function M.index(doc)
-  local anchors = {}
-  for _, t in ipairs(doc.index_tags) do
-    local id = tags.encode(t.name)
-    anchors[#anchors + 1] = ('<span id="%s"></span>'):format(esc(id))
+---@param resolve fun(name: string, page: string): string|nil
+---@return string|nil html
+---@return string|nil err
+function M.index(doc, resolve)
+  local main, err = landing.main(doc, function(name)
+    return resolve(name, "index.html")
+  end)
+  if not main then
+    return nil, err
   end
-  local items = {}
-  for _, s in ipairs(doc.sections) do
-    items[#items + 1] = ('<li><a href="%s">%s</a></li>'):format(esc(s.slug), esc(s.title))
-  end
-  local main = table.concat({
-    table.concat(anchors),
-    "<h1>duet.nvim</h1>",
-    ('<p class="tagline">%s</p>'):format(esc(doc.tagline)),
-    ('<p>The user manual, from the plugin\'s help (<code>:help duet</code>). Source, issues and releases: <a href="%s">%s</a>.</p>'):format(
-      M.REPO,
-      esc(M.REPO:gsub("^https://", ""))
-    ),
-    "<h2>Contents</h2>",
-    ('<ol class="contents">\n%s\n</ol>'):format(table.concat(items, "\n")),
-  }, "\n")
-  return M.page({ title = "duet.nvim manual", sections = doc.sections, main = main, sidebar = false })
+  return M.page({
+    title = "duet.nvim: pair with your AI coding agent in Neovim",
+    sections = doc.sections,
+    main = main,
+    sidebar = false,
+    footer = landing.footer(doc),
+    class = "landing",
+  })
 end
 
 ---A section's page.

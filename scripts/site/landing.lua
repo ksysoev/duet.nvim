@@ -1,0 +1,278 @@
+-- The landing page, the site's index: what duet does with the demo clips, how to install it
+-- (the snippets taken from the manual's Setup section, so they never drift from it) and where
+-- to read on. Pure: the model and a link resolver in, the page's main HTML out.
+
+local here = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
+---@type site.Tags
+local tags = dofile(here .. "/tags.lua")
+
+---@class site.Landing
+local M = {}
+
+M.REPO = "https://github.com/ksysoev/duet.nvim"
+M.ROADMAP = M.REPO .. "/issues/1"
+M.LICENSE = M.REPO .. "/blob/main/LICENSE"
+
+---The README's tagline (a test checks the README still has it).
+M.TAGLINE = "Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor."
+
+---@class site.Gif
+---@field url string a GitHub user-attachments URL, the README's
+---@field alt string
+---@field width integer the GIF's own size, so the page keeps its place while it loads
+---@field height integer
+
+---The demo clips, as the README embeds them (a test checks the README has each URL).
+---@type table<string, site.Gif>
+M.GIFS = {
+  review = {
+    url = "https://github.com/user-attachments/assets/c9ed14d9-d2ad-46b1-b33b-1ab6337e657a",
+    alt = "duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it",
+    width = 1280,
+    height = 720,
+  },
+  drive = {
+    url = "https://github.com/user-attachments/assets/7676439b-f32a-4c11-b22b-a4a5b0559524",
+    alt = "duet: Claude opens the file at the lines it means and shows its explanation in a buffer",
+    width = 1280,
+    height = 720,
+  },
+  walkthrough = {
+    url = "https://github.com/user-attachments/assets/1afb54f6-7be9-4ea4-b353-f2f6cd73c18d",
+    alt = "duet: Claude walks the user through its change step by step, a note is added and handed back,"
+      .. " Claude acts on it",
+    width = 1280,
+    height = 720,
+  },
+}
+
+---The tags of the manual's Setup section whose next code block is an install snippet.
+M.SNIPPET_TAGS = { lazy = "duet-installation", rocks = "duet-rocks" }
+
+---@param s string
+---@return string
+local function esc(s)
+  return (s:gsub('[&<>"]', { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;" }))
+end
+
+---The first code block under the tag `name` in the manual: after it, before the next tag or
+---heading (so a block that moved away is missed rather than another one taken).
+---@param doc site.Doc
+---@param name string
+---@return site.Block|nil
+local function code_after(doc, name)
+  for _, s in ipairs(doc.sections) do
+    local seen = false
+    for _, b in ipairs(s.blocks) do
+      if seen and b.kind == "code" then
+        return b
+      end
+      if seen and (b.kind == "heading" or b.kind == "tags") then
+        return nil
+      end
+      for _, t in ipairs(b.tags or {}) do
+        if t.name == name then
+          seen = true
+        end
+      end
+    end
+  end
+  return nil
+end
+
+---@class site.Snippet
+---@field lang string
+---@field code string
+
+---The install snippets of the manual's Setup section: the code block after `*duet-installation*`
+---(lazy.nvim) and the one after `*duet-rocks*` (rocks.nvim).
+---@param doc site.Doc
+---@return table<string, site.Snippet>|nil snippets by key of `SNIPPET_TAGS`
+---@return string|nil err
+function M.snippets(doc)
+  local out = {}
+  for key, name in pairs(M.SNIPPET_TAGS) do
+    local b = code_after(doc, name)
+    if not b then
+      return nil, ("no code block after *%s* for the landing page's install snippet"):format(name)
+    end
+    out[key] = { lang = b.lang or "", code = table.concat(b.lines, "\n") }
+  end
+  return out
+end
+
+---@param gif site.Gif
+---@return string
+function M.img(gif)
+  return ('<img src="%s" alt="%s" width="%d" height="%d" loading="lazy" decoding="async">'):format(
+    esc(gif.url),
+    esc(gif.alt),
+    gif.width,
+    gif.height
+  )
+end
+
+---@param snippet site.Snippet
+---@return string
+local function pre(snippet)
+  local class = snippet.lang ~= "" and (' class="language-%s"'):format(esc(snippet.lang)) or ""
+  return ('<pre class="code"><code%s>%s</code></pre>'):format(class, esc(snippet.code))
+end
+
+---The landing page's main content.
+---@param doc site.Doc
+---@param resolve fun(name: string): string|nil a tag's href from the index page
+---@return string|nil html
+---@return string|nil err
+function M.main(doc, resolve)
+  local snippets, err = M.snippets(doc)
+  if not snippets then
+    return nil, err
+  end
+  local missing = {}
+  ---@param name string
+  ---@return string
+  local function link(name)
+    local href = resolve(name)
+    if not href then
+      missing[#missing + 1] = "*" .. name .. "*"
+      return "#"
+    end
+    return esc(href)
+  end
+  local first = doc.sections[1]
+  if not first then
+    return nil, "the manual has no numbered section for the landing page to link to"
+  end
+  local docs = esc(first.slug)
+
+  local anchors = {}
+  for _, t in ipairs(doc.index_tags) do
+    anchors[#anchors + 1] = ('<span id="%s"></span>'):format(esc(tags.encode(t.name)))
+  end
+  local contents = {}
+  for _, s in ipairs(doc.sections) do
+    contents[#contents + 1] = ('<li><a href="%s">%s</a></li>'):format(esc(s.slug), esc(s.title))
+  end
+
+  ---@param gif site.Gif
+  ---@param title string
+  ---@param body string
+  ---@param more string the href of the manual's text on it
+  ---@param class? string
+  ---@return string
+  local function feature(gif, title, body, more, class)
+    return table.concat({
+      ('<section class="feature%s">'):format(class and " " .. class or ""),
+      ("<figure>%s</figure>"):format(M.img(gif)),
+      '<div class="text">',
+      ("<h2>%s</h2>"):format(title),
+      ("<p>%s</p>"):format(body),
+      ('<p class="more"><a href="%s">More in the manual</a></p>'):format(more),
+      "</div>",
+      "</section>",
+    }, "\n")
+  end
+
+  local html = table.concat({
+    table.concat(anchors),
+    '<section class="intro">',
+    "<h1>duet.nvim</h1>",
+    ('<p class="tagline">%s</p>'):format(esc(M.TAGLINE)),
+    "<p>duet runs your AI coding agent's CLI in a Neovim terminal, lets the agent drive the editor through"
+      .. " an MCP server, and adds a review loop: annotate diffs, documents and plans line by line, and hand"
+      .. " the notes back to the agent. It is agent-agnostic; Claude Code and Codex CLI are built in.</p>",
+    '<p class="actions">',
+    ('<a class="button primary" href="%s">Read the manual</a>'):format(docs),
+    '<a class="button" href="#install">Install</a>',
+    ('<a class="button" href="%s">GitHub</a>'):format(esc(M.REPO)),
+    "</p>",
+    "</section>",
+    feature(
+      M.GIFS.review,
+      "Review loop",
+      "<code>:Duet review</code> opens the agent's changes in a diff tab: annotate lines, ranges or files, and"
+        .. " <code>q</code> sends your notes to the agent. The agent can ask for a review itself and wait for"
+        .. " your annotations as the answer. <code>:Duet diff</code> reviews without sending,"
+        .. " <code>:Duet annotate</code> annotates a document.",
+      link("duet-review"),
+      "hero"
+    ),
+    feature(
+      M.GIFS.drive,
+      "The agent drives your editor",
+      "duet gives the agent an MCP server with tools for the editor: <code>open_file</code> shows a file at"
+        .. " the lines it means, <code>show</code> puts a document or file in a buffer, and"
+        .. " <code>get_context</code> reads what you are looking at.",
+      link("duet-tools")
+    ),
+    feature(
+      M.GIFS.walkthrough,
+      "Code walkthrough",
+      "Ask the agent to walk you through its change, or run <code>:Duet walkthrough</code>: the review tab"
+        .. " lists its tour, the overview, then groups of steps, each marked in the diff. Step through with"
+        .. " <kbd>]s</kbd> and <kbd>[s</kbd>, annotate as you go, and <code>q</code> hands your notes back.",
+      link(":Duet-walkthrough")
+    ),
+    '<section class="more-features">',
+    "<h2>And more</h2>",
+    "<ul>",
+    (
+      "<li><strong>Send context.</strong> <code>:Duet send</code>, <code>:Duet prompt</code> and <code>:Duet ask</code>"
+      .. " send the agent text with placeholders such as <code>{file}</code>, <code>{selection}</code> and"
+      .. ' <code>{diagnostics}</code>, filled in from the editor. <a href="%s">Sending</a></li>'
+    ):format(link("duet-send")),
+    (
+      "<li><strong>Plan review.</strong> With Claude Code, a plan the agent wrote in plan mode opens as a review"
+      .. ' before it starts; your annotations go back as its feedback. <a href="%s">Plan review</a></li>'
+    ):format(link("duet-plan")),
+    (
+      "<li><strong>PR review.</strong> <code>:Duet review-pr PR 123</code> has the agent walk you through a pull"
+      .. " request, anyone's, ordered by risk. Your annotations become a draft PR review, posted only once you"
+      .. ' approve it. <a href="%s">:Duet review-pr</a></li>'
+    ):format(link(":Duet-review-pr")),
+    "</ul>",
+    "</section>",
+    '<section class="install" id="install">',
+    "<h2>Install</h2>",
+    "<p>Requirements:</p>",
+    "<ul>",
+    "<li>Neovim &gt;= 0.11, with no other plugin</li>",
+    "<li><code>git</code>, for reviews</li>",
+    "<li>An agent CLI: Claude Code (<code>claude</code>, the default) or Codex CLI (<code>codex</code>)</li>",
+    "</ul>",
+    "<p>With lazy.nvim, with keys of your choice:</p>",
+    pre(snippets.lazy),
+    "<p>With rocks.nvim, from LuaRocks:</p>",
+    pre(snippets.rocks),
+    ('<p>Other ways to install, and the options: <a href="%s">Setup</a>.</p>'):format(link("duet-installation")),
+    "</section>",
+    '<section class="read-on">',
+    "<h2>Read on</h2>",
+    "<p>The manual, the plugin's own help (<code>:help duet</code>), one page per section:</p>",
+    ('<ol class="contents">\n%s\n</ol>'):format(table.concat(contents, "\n")),
+    "</section>",
+  }, "\n")
+  if #missing > 0 then
+    return nil, "the landing page links to tags the manual does not have: " .. table.concat(missing, ", ")
+  end
+  return html
+end
+
+---The landing page's footer: the license, the links, the early-development note.
+---@param doc site.Doc
+---@return string
+function M.footer(doc)
+  local docs = doc.sections[1] and esc(doc.sections[1].slug) or "index.html"
+  return table.concat({
+    ('<p><a href="%s">GitHub</a> · <a href="%s">Manual</a> · <a href="%s">Roadmap</a> · <a href="%s">MIT License</a></p>'):format(
+      esc(M.REPO),
+      docs,
+      esc(M.ROADMAP),
+      esc(M.LICENSE)
+    ),
+    "<p>duet is in early development: it works day to day, but expect breaking changes.</p>",
+  }, "\n")
+end
+
+return M

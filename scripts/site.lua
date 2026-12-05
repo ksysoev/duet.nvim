@@ -2,7 +2,8 @@
 --
 --   nvim --clean -l scripts/site.lua [<out dir> [<help file>]]   (or: mise run site, into .site/)
 --
--- One page per numbered section, an index, the stylesheet, search.js and the search index.
+-- One page per numbered section, the landing page (index.html, with the install snippets of the
+-- manual's Setup section), the stylesheet, search.js and the search index.
 -- Links to Neovim's own help go to neovim.io, from the tags of the running Neovim
 -- ($VIMRUNTIME/doc/tags). A link with no target, two anchors with one id or a code span the
 -- parser could not close (one wrapped onto the next line) fail the build: each error on
@@ -72,16 +73,22 @@ if #errors > 0 then
   fail(table.concat(errors, "\n") .. ("\nsite: %d error(s), nothing written"):format(#errors))
 end
 
+local function resolve(name, page)
+  return tags.resolve(index, name, page)
+end
+local landing, landing_err = html.index(doc, resolve)
+if not landing then
+  fail("site: " .. tostring(landing_err) .. "\nsite: nothing written")
+end
+---@cast landing string
+
 ---@type table<string, string> file name → content
 local files = {
-  ["index.html"] = html.index(doc),
+  ["index.html"] = landing,
   ["search-index.js"] = search.script(search.entries(doc)),
   ["style.css"] = read(here .. "/site/style.css"),
   ["search.js"] = read(here .. "/site/search.js"),
 }
-local function resolve(name, page)
-  return tags.resolve(index, name, page)
-end
 for n, section in ipairs(doc.sections) do
   files[section.slug] = html.section(doc, n, resolve)
 end
