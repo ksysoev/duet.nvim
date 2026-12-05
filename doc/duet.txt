@@ -945,7 +945,9 @@ history ~
     annotations to the agent again instead, as |:Duet-review| sends them:
     |duet-config-review-header|, a blank line, then the annotations (after
     |duet-config-review-questions-instructions| and a blank line when one
-    is a question). It goes to the current tab's agent, as |:Duet-send| does, not to the
+    is a question). An entry with `purpose: review` (a walkthrough of
+    changes the agent must not edit) is sent with that walkthrough's
+    wording instead (|duet-review-history|). It goes to the current tab's agent, as |:Duet-send| does, not to the
     `agent` the entry names. A
     picker plugin that replaces |vim.ui.select()| (snacks.nvim, telescope's
     ui-select) is used. Without saved reviews, a message says so. <Tab>
@@ -1010,7 +1012,9 @@ history ~
     dropped and the annotations after it read as a revdiff file. When the
     front matter's `scope` is not the title of the review that opens (what
     the history would record for it), a warning names both, and the
-    annotations are added anyway. The file is read before the review
+    annotations are added anyway. Its `purpose` is not carried over:
+    the review that opens is an ordinary one, and `q` sends with
+    |duet-config-review-header|. The file is read before the review
     opens: a missing file, one that does not parse, or one that starts
     with `---` without a front matter (`key: value` lines closed by a
     second `---` line) is an error, and nothing opens. The
@@ -2062,7 +2066,10 @@ The tools ~
                line.", a blank line, the same instructions, a blank line
                and the annotations (in place of
                |duet-config-review-header|). The revdiff text is the same
-               for both purposes.
+               for both purposes. With `"review"`, the review history
+               saves `purpose: review` with the annotations, so
+               `:Duet history resend` sends them with this prompt
+               (|duet-review-history|).
 
 The prompts ~
                                                         *duet-prompts-review*
@@ -3566,6 +3573,18 @@ over:
            saves another entry
   `discard`  `Q` with annotations, or "Start fresh" (|duet-review-session|)
            over saved ones
+`purpose` is there only for a walkthrough with `purpose` `"review"`
+(|duet-tools-walkthrough|: changes you review and the agent must not
+edit, such as someone else's pull request), whatever the outcome. `:Duet
+history resend` of such an entry sends that walkthrough's prompt (its
+review header, the instructions never to edit the code under review, to
+answer the questions with `show` and to draft review comments, then the
+annotations) in place of |duet-config-review-header| and
+|duet-config-review-questions-instructions|, whatever the agent it goes to
+(its instructions name the `show` and `review_document` tools). An entry without the key (any
+other review, or a file saved before duet knew it) is resent with those;
+a `purpose` value duet does not know counts as none, and so do keys it
+does not know.
 The outcome is saved when the key is pressed. A send that fails after that
 (the agent exits before it takes the prompt) puts the annotations back in
 the review, to resume, and the entry keeps `submit` or `flush`.
@@ -3575,7 +3594,8 @@ back does not put new reviews below older ones), and `:Duet history
 resend` sends one to the agent again; a resend left in the agent's input
 box (it is asking something) says so: Enter there sends it. `:Duet review
 --annotations={file}` opens a review with a saved review's annotations
-(|:Duet-review|), e.g. those of a `discard` or `failed` entry. Files
+(|:Duet-review|), e.g. those of a `discard` or `failed` entry, as an
+ordinary review: the entry's `purpose` is not carried over. Files
 older than |duet-config-history-keep_days| days are removed;
 |duet-config-history-enabled| `false` saves none.
 

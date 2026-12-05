@@ -33,6 +33,14 @@ M.REVIEW_INSTRUCTIONS = "These annotations are the user's review of changes that
 M.REVIEW_HEADER = "The user's review of the changes you walked them through. Line refs: (+) new file, "
   .. "(-) old file, ( ) unchanged or document line."
 
+---The prompt of a walkthrough with `purpose` "review" once the agent no longer waits, and of
+---`:Duet history resend` of its entry: the header, the instructions and the revdiff text. Pure.
+---@param text string the annotations' revdiff text
+---@return string
+function M.review_prompt(text)
+  return M.REVIEW_HEADER .. "\n\n" .. M.REVIEW_INSTRUCTIONS .. "\n\n" .. text
+end
+
 -- The values of `purpose`.
 local PURPOSES = { changes = true, review = true }
 
@@ -54,7 +62,7 @@ local function answers_for(purpose)
         return M.REVIEW_INSTRUCTIONS .. "\n\n" .. text
       end,
     }, function(text)
-      return M.REVIEW_HEADER .. "\n\n" .. M.REVIEW_INSTRUCTIONS .. "\n\n" .. text
+      return M.review_prompt(text)
     end
   end
   return {
@@ -404,6 +412,8 @@ function M.call(args, req)
                 spec = spec,
                 renderer = renderer,
                 reopen = "ask the agent to call walkthrough again",
+                -- The history records it, so a resend keeps the wording (none: the default).
+                purpose = purpose == "review" and "review" or nil,
               })
             )
           end,

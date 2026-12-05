@@ -97,6 +97,30 @@ for _, case in ipairs(name_cases) do
   end
 end
 
+-- purpose (#408): only "review" is written, after the date; read() gives it back.
+local purpose_cases = {
+  { name = "review is saved", purpose = "review", line = "purpose: review\n", want = "review" },
+  { name = "none: no key", line = "", want = vim.NIL },
+}
+
+for _, case in ipairs(purpose_cases) do
+  T["record()"]["purpose: " .. case.name] = function()
+    local got = lua(
+      ([[
+      local path = assert(H.record({ root = "/p/proj", scope = "s", agent = "claude", outcome = "discard",
+        text = "x", time = %s, purpose = ... }))
+      local entry = H.read(path)
+      return { content(path), entry.purpose == nil and vim.NIL or entry.purpose }
+    ]]):format(TIME),
+      case.purpose
+    )
+    eq(got, {
+      "---\nscope: s\nagent: claude\noutcome: discard\ndate: 2026-12-03 10:15:00\n" .. case.line .. "---\n\nx",
+      case.want,
+    })
+  end
+end
+
 T["record()"]["a name taken gets ~2, then ~3, also for a scope ending in -<digits>"] = function()
   local got = lua(([[
     local out = {}
@@ -156,6 +180,21 @@ local parse_cases = {
     data = "---\nother: x\n---\n\nt",
     want = { "", "none", "", "", "t" },
   },
+  {
+    name = "purpose review",
+    data = FIELDS:gsub("---\n$", "purpose: review\n---\n") .. "\nt",
+    want = { "s", "claude", "discard", "d", "t", "review" },
+  },
+  {
+    name = "a purpose it does not know is none",
+    data = FIELDS:gsub("---\n$", "purpose: changes\n---\n") .. "\nt",
+    want = { "s", "claude", "discard", "d", "t" },
+  },
+  {
+    name = "an empty purpose is none",
+    data = FIELDS:gsub("---\n$", "purpose:\n---\n") .. "\nt",
+    want = { "s", "claude", "discard", "d", "t" },
+  },
   { name = "no front matter", data = "## a.lua:1 (+)\nx\n", err = "no front matter" },
   { name = "a front matter not closed", data = "---\nscope: s\n\n## a.lua:1 (+)\nx\n", err = "no front matter" },
   { name = "a closing line not on its own", data = "---\nscope: s\n---x\n", err = "no front matter" },
@@ -179,7 +218,7 @@ T["parse()"]["splits the front matter and the text"] = function(case)
     if not entry then
       return { err = err }
     end
-    return { entry.scope, entry.agent, entry.outcome, entry.date, entry.text }
+    return { entry.scope, entry.agent, entry.outcome, entry.date, entry.text, entry.purpose }
   ]],
     case.data
   )
@@ -430,6 +469,47 @@ for _, case in ipairs(resend_question_cases) do
       case.mcp
     )
     eq(got, { case.block, true })
+  end
+end
+
+-- purpose (#408): a review walkthrough's entry is resent with that walkthrough's wording.
+local resend_purpose_cases = {
+  { name = "review: the walkthrough's review prompt", purpose = "review" },
+  { name = "none: review.header and the questions instructions" },
+}
+
+for _, case in ipairs(resend_purpose_cases) do
+  T["resend()"]["purpose " .. case.name] = function()
+    local got = lua(
+      [[
+      local purpose = ...
+      h.fake_agent({ name = "plain", cmd = { "true" }, capabilities = { mcp = true, plan_hook = false, system_prompt = false } })
+      require("duet").setup({ agent = "plain" })
+      require("duet").send = function(text)
+        _G.sent = text
+        return true
+      end
+      local text = "## a:1 (+)\nwhy??\n"
+      H.resend({ path = "/x.md", scope = "s", agent = "plain", outcome = "submit", date = "", text = text,
+        purpose = purpose })
+      local walkthrough = require("duet.tools.walkthrough")
+      local deliver = require("duet.review.deliver")
+      local records = require("duet.review.format").parse(text)
+      return {
+        _G.sent,
+        walkthrough.review_prompt(text),
+        deliver.review_prompt(text, records, deliver.target_agent()),
+      }
+    ]],
+      case.purpose
+    )
+    eq(got[1], case.purpose and got[2] or got[3])
+    eq(got[2] ~= got[3], true)
+    if case.purpose then
+      local config = child.lua_get("require('duet.config').get().review")
+      eq(got[1]:find(config.header, 1, true), nil)
+      eq(got[1]:find("apply the change requests", 1, true), nil)
+    end
   end
 end
 

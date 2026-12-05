@@ -1,7 +1,8 @@
 ---@brief Review history (|duet-review-history|): each review handed over (`q`, `O`, and `Q` with
 --- annotations) is saved as a markdown file under
---- `stdpath("state")/duet/history/<repo>/`: a small front matter (scope, agent, outcome, date)
---- and, after a blank line, the revdiff text of its annotations, byte for byte. Files older than
+--- `stdpath("state")/duet/history/<repo>/`: a small front matter (scope, agent, outcome, date,
+--- and `purpose: review` for a walkthrough of changes the agent must not edit) and, after a
+--- blank line, the revdiff text of its annotations, byte for byte. Files older than
 --- `history.keep_days` days are removed after each write and when |:Duet-history| lists them.
 --- `:Duet history` shows one; `:Duet history resend` sends one to the agent again.
 
@@ -15,6 +16,11 @@ local M = {}
 ---prompt) puts them back in the review, and its entry keeps `submit` or `flush`.
 ---@alias duet.history.Outcome "submit"|"flush"|"discard"|"failed"
 
+---Whose changes a review was of, when it matters to a resend: "review" for a walkthrough of
+---changes the user reviews and the agent must not edit (|duet-tools-walkthrough| `purpose`).
+---None: the agent's own changes, or any other review.
+---@alias duet.history.Purpose "review"
+
 ---@class duet.history.Record what record() saves
 ---@field root string the project's root: the entries of one root share a directory
 ---@field scope string what was reviewed, e.g. `main...HEAD (2 commits)` or `notes.md`
@@ -22,6 +28,7 @@ local M = {}
 ---@field outcome duet.history.Outcome how the annotations were handed over
 ---@field text string their revdiff text
 ---@field time? integer os.time() of the entry (default now)
+---@field purpose? duet.history.Purpose saved as `purpose: review` (nil: no key)
 
 ---@class duet.history.Entry an entry read back (read(), list())
 ---@field path string the file
@@ -30,6 +37,7 @@ local M = {}
 ---@field outcome string
 ---@field date string `YYYY-MM-DD HH:MM:SS`, local time
 ---@field text string the revdiff text, as record() was given it
+---@field purpose? duet.history.Purpose the front matter's `purpose` (a value it does not know: nil)
 
 local SECONDS_PER_DAY = 86400
 
@@ -80,16 +88,19 @@ end
 ---@param time integer
 ---@return string
 local function render(entry, time)
-  return table.concat({
+  local lines = {
     "---",
     "scope: " .. one_line(entry.scope),
     "agent: " .. one_line(entry.agent or "none"),
     "outcome: " .. one_line(entry.outcome),
     "date: " .. os.date("%Y-%m-%d %H:%M:%S", time),
-    "---",
-    "",
-    "",
-  }, "\n") .. entry.text
+  }
+  -- Only the purpose a resend words differently: an entry without the key is resent as before.
+  if entry.purpose == "review" then
+    lines[#lines + 1] = "purpose: review"
+  end
+  vim.list_extend(lines, { "---", "", "" })
+  return table.concat(lines, "\n") .. entry.text
 end
 
 ---Create `path` (it must not exist) with `content`, mode 0600.
@@ -129,6 +140,7 @@ function M.record(entry)
   vim.validate("entry.outcome", entry.outcome, "string")
   vim.validate("entry.text", entry.text, "string")
   vim.validate("entry.agent", entry.agent, "string", true)
+  vim.validate("entry.purpose", entry.purpose, "string", true)
   local time = entry.time or os.time()
   local dir = M.repo_dir(entry.root)
   local made, mkdir_err = util.mkdir_private(dir)
@@ -159,9 +171,10 @@ end
 ---Split the text of a history file into its front matter's fields and its revdiff text: a
 ---first line `---`, the fields (one `key: value` per line), a line `---`, a blank line (none
 ---before an empty text: an editor may drop it) and the text. Any other line before the first
----`---` after the opening one means the front matter is not closed, e.g. a rule in the text. Pure.
+---`---` after the opening one means the front matter is not closed, e.g. a rule in the text.
+---Keys it does not know are ignored, and so is a `purpose` other than "review". Pure.
 ---@param data string the file's text
----@return { scope: string, agent: string, outcome: string, date: string, text: string }|nil fields
+---@return { scope: string, agent: string, outcome: string, date: string, text: string, purpose?: duet.history.Purpose }|nil fields
 ---@return string|nil err "no front matter"
 function M.parse(data)
   local head, rest = data:match("^%-%-%-\n(.-\n)%-%-%-\n(.*)$")
@@ -181,6 +194,7 @@ function M.parse(data)
     agent = fields.agent or "none",
     outcome = fields.outcome or "",
     date = fields.date or "",
+    purpose = fields.purpose == "review" and "review" or nil,
     text = (rest:gsub("^\n", "", 1)),
   }
 end
@@ -358,7 +372,9 @@ end
 
 ---Send a saved review's text to the agent again, as a review is sent: the `review.header`
 ---option, a blank line, the instructions to answer its questions when it has any (and the agent
----has MCP; a text that does not parse has none) and the text. A text left pasted but not
+---has MCP; a text that does not parse has none) and the text. An entry with `purpose` "review"
+---(a walkthrough of changes the agent must not edit) is sent as that walkthrough's prompt once
+---the agent no longer waits (duet.tools.walkthrough.review_prompt()). A text left pasted but not
 ---submitted (the agent is asking something) is a warning: Enter in its input box sends it.
 ---@param entry duet.history.Entry
 function M.resend(entry)
@@ -366,9 +382,14 @@ function M.resend(entry)
     util.notify("history: that review has no annotations, nothing sent")
     return
   end
-  local deliver = require("duet.review.deliver")
-  local records = require("duet.review.format").parse(entry.text)
-  local prompt = deliver.review_prompt(entry.text, records, deliver.target_agent())
+  local prompt
+  if entry.purpose == "review" then
+    prompt = require("duet.tools.walkthrough").review_prompt(entry.text)
+  else
+    local deliver = require("duet.review.deliver")
+    local records = require("duet.review.format").parse(entry.text)
+    prompt = deliver.review_prompt(entry.text, records, deliver.target_agent())
+  end
   local ok, err = require("duet").send(prompt, {
     on_done = function(send_err, send_info)
       if send_err and send_info and send_info.pasted then

@@ -248,10 +248,11 @@ lua/duet/
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
                            --   result, deny, approved, plan_text
   history.lua              -- review history: each review handed over saved as a revdiff markdown file (front
-                           --   matter: scope, agent, outcome) under stdpath("state")/duet/history/<repo>/ (the
-                           --   root resolved), pruned by mtime (history.keep_days); list (newest mtime first),
-                           --   read, parse (pure: front matter and text; :Duet review --annotations reads a
-                           --   history file with it); :Duet history [resend]
+                           --   matter: scope, agent, outcome, and `purpose: review` for a walkthrough with that
+                           --   purpose, which resend words as that walkthrough's prompt) under
+                           --   stdpath("state")/duet/history/<repo>/ (the root resolved), pruned by mtime
+                           --   (history.keep_days); list (newest mtime first), read, parse (pure: front matter and
+                           --   text; :Duet review --annotations reads a history file with it); :Duet history [resend]
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure); duet/utf8.lua by dofile
                            --   from <plugin>/lua, else package.path
