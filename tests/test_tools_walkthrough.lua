@@ -848,8 +848,9 @@ T["r on the overview's or a group's row in the panel marks nothing"] = function(
   local panel = child.lua_get("_G.panel()")
   eq(vim.tbl_contains(panel, " ✓   1.1 The change"), false)
   eq(panel[2], "Group 1/2 · Step 1/2")
-  local notes = child.lua_get("vim.tbl_map(function(n) return n.msg end, _G.notes)")
-  eq(notes[#notes], "[duet] walkthrough: no step here to mark reviewed")
+  local notes = child.lua_get("_G.notes")
+  eq(notes[#notes].msg, "[duet] walkthrough: no step here to mark reviewed")
+  eq(notes[#notes].level, vim.log.levels.WARN)
 end
 
 T["a deleted file under a symlinked root is the diff's"] = function()

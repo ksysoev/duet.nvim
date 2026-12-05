@@ -345,7 +345,7 @@ function M.open(walk, opts)
       target = pos
     end
     if not target then
-      util.notify("walkthrough: no step here to mark reviewed")
+      util.notify("walkthrough: no step here to mark reviewed", vim.log.levels.WARN)
       return
     end
     reviewed[target] = (not reviewed[target]) or nil
