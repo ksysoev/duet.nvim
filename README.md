@@ -9,6 +9,9 @@
 > **Early development.** It works day to day, but expect breaking changes. See the
 > [architecture & roadmap](https://github.com/ksysoev/duet.nvim/issues/1).
 
+**Documentation:** the manual is online at [ksysoev.github.io/duet.nvim](https://ksysoev.github.io/duet.nvim/), and
+in Neovim as `:help duet`.
+
 duet is a Neovim plugin for pairing with AI coding agents. It runs the agent CLI in a Neovim terminal and sends it
 context (files, selections, diagnostics, prompt templates). It lets the agent drive the editor through an MCP server
 (open files, show documents, read editor context). And it adds a review loop: annotate diffs, documents and plans line
@@ -128,7 +131,8 @@ For the full documentation, build the help tags once with `:helptags /tmp/duet.n
 ## Documentation
 
 `:help duet` covers every command, option, key and MCP tool, the Lua API and the adapter interface, and has a
-troubleshooting chapter (`:help duet-troubleshooting`). Start with `:help duet-keymaps` for the keys.
+troubleshooting chapter (`:help duet-troubleshooting`). Start with `:help duet-keymaps` for the keys. The same
+manual is on the web, one page per chapter, with search: https://ksysoev.github.io/duet.nvim/
 
 ## Compared with
 
