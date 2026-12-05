@@ -590,12 +590,14 @@ local function leaders_of(lhs)
   return table.concat(out, ", ")
 end
 
----`lhs`, and what it is as typed now when that differs (a leader in it): `<Leader>a (]a)`.
+---`lhs`, and what it is as typed now when it names a leader: `<Leader>a (]a)`.
 ---@param lhs string
 ---@return string
 local function typed(lhs)
-  local now = vim.fn.keytrans(vim.keycode(lhs))
-  return now == lhs and lhs or ("%s (%s)"):format(lhs, now)
+  if leaders_of({ lhs }) == "" then
+    return lhs
+  end
+  return ("%s (%s)"):format(lhs, vim.fn.keytrans(vim.keycode(lhs)))
 end
 
 local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }

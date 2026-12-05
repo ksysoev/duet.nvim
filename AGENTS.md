@@ -64,7 +64,8 @@ path below exists. `tests/test_doc.lua` checks both, so the PR that adds a modul
 plugin/duet.lua            -- defines :Duet lazily; no work at startup
 lua/duet/
   init.lua                 -- setup(), public API (send, review, …)
-  config.lua               -- defaults, merge, validation
+  config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough checked again
+                           --   with the leaders of now: a key that clashes left out, with why)
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
   util.lua  log.lua        -- notify, one line of a caught error, shorten (a reason in a message), paths, git
@@ -727,7 +728,8 @@ answers and fallback prompt instead (`tools/walkthrough.lua`). The plan hook's d
   `system_prompt`, `skills` and `log_level` (given to the agent and its bridge when its session starts), and `plan.enabled` and
   `plan.timeout` (the plan hook and its timeout in the agent's settings, written when its session starts), and
 `review.walkthrough` (a walkthrough's keys, read when it opens; on the file's own buffer, when a review first shows
-it). Their vimdoc entries say
+it; checked at `setup()` and again then, with the leaders of that moment: `config.walkthrough_keys()` leaves out a key
+that clashes, and the walkthrough warns once). Their vimdoc entries say
   so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.

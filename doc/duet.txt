@@ -748,7 +748,10 @@ review ~
         that walkthrough, with one warning naming the key, the key it
         clashes with and the leader. Its action has no key there; the
         other keys work. Of two walkthrough keys that clash, the later one
-        (in the order below) is left out. A group key you did not set whose default is the key
+        (in the order below) is left out. The file's own buffer gets the
+        keys checked the same way when a review first shows it, with no
+        warning. A group key's default left out at |duet.setup()| (below)
+        stays out. A group key you did not set whose default is the key
         you set as a step key, its start or a key that starts with it
         (e.g. `next_step = "]g"`, `prev_step = "g"`), is left out
         instead: that action has no key until you give it one.

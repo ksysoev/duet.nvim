@@ -461,7 +461,10 @@ function M.open(walk, opts)
   end
   if #left_out > 0 then
     require("duet.util").notify(
-      "walkthrough: a key left out, its action has no key here:\n" .. table.concat(left_out, "\n"),
+      ("walkthrough: %s left out, with no key here:\n%s"):format(
+        #left_out == 1 and "a key" or (#left_out .. " keys"),
+        table.concat(left_out, "\n")
+      ),
       vim.log.levels.WARN
     )
   end
