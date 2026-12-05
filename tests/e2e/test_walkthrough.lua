@@ -188,23 +188,40 @@ local function outline()
 end
 
 ---The range highlighted in the current review's `which` window: `{ first, last }` lines, nil
----without one.
+---without one. The range has two marks on the same lines, the background and the underline;
+---any other set of marks is given as it is, `{ { first, last, group }, … }`, so a check fails.
 ---@param which "old"|"new"
----@return integer[]|nil
+---@return table|nil
 local function highlighted(which)
   local got = child.lua(
     [[
     local view = require("duet.review.ui").current()
     local buf = vim.api.nvim_win_get_buf(view:windows()[...])
+    local marks = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
       if vim.startswith(name, "duet.walkthrough.range.") then
-        local mark = vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })[1]
-        if mark then
-          return { mark[2] + 1, mark[4].end_row }
+        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+          marks[#marks + 1] = { mark[2] + 1, mark[4].end_row, mark[4].hl_group }
         end
       end
     end
-    return vim.NIL
+    if #marks == 0 then
+      return vim.NIL
+    end
+    table.sort(marks, function(a, b)
+      return a[3] < b[3]
+    end)
+    local first, last = marks[1][1], marks[1][2]
+    if
+      #marks == 2
+      and marks[1][3] == "DuetWalkthroughRange"
+      and marks[2][3] == "DuetWalkthroughRangeLine"
+      and marks[2][1] == first
+      and marks[2][2] == last
+    then
+      return { first, last }
+    end
+    return marks
   ]],
     { which }
   )
@@ -746,7 +763,8 @@ end
 
 -- The range highlight off its step (issue #370) ----------------------------------------------
 
----How many range highlights of a walkthrough are in all buffers.
+---How many marks of a walkthrough's range are in all buffers (two a range: the background and the
+---underline).
 ---@return integer
 local function ranges()
   return child.lua([[
@@ -762,7 +780,7 @@ local function ranges()
   ]])
 end
 
----Wait until the review shows `file` and the walkthrough highlights `count` ranges.
+---Wait until the review shows `file` and the walkthrough's range has `count` marks.
 ---@param file string
 ---@param count integer
 local function wait_shown(file, count)
@@ -772,7 +790,7 @@ local function wait_shown(file, count)
       return w ~= nil and w[1] == file and ranges() == count
     end, e.TIMEOUT)
   then
-    error(("not %s with %d ranges: %s, %d"):format(file, count, vim.inspect(where()), ranges()), 2)
+    error(("not %s with %d range marks: %s, %d"):format(file, count, vim.inspect(where()), ranges()), 2)
   end
 end
 
@@ -791,7 +809,7 @@ main["another file shown by <Tab> or [a takes the range highlight away; back on 
   wait_shown("mid.lua", 0)
   eq(panel()[2], "Group 1/2 · Step 1/2")
   e.type(child, "<Tab>")
-  wait_shown("zeta.lua", 1)
+  wait_shown("zeta.lua", 2)
   eq(highlighted("new"), { 2, 3 })
   -- [a goes to the annotation on mid.lua: the range goes too.
   e.type(child, "[a")
@@ -846,6 +864,71 @@ main["another window of the file's own buffer shows no range highlight"] = funct
   eq(review_attr() ~= marked, true)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
+end
+
+-- The range on changed lines (issue #375) ----------------------------------------------------
+
+---The attributes of the screen cells of lines 2 and 3 in the review's new window, in one
+---screenshot (its attribute codes are its own): each line's first two text cells and the cell
+---past its end.
+---@return string[]
+local function cells()
+  local shot = child.get_screenshot()
+  local out = {}
+  for _, line in ipairs({ 2, 3 }) do
+    local pos = child.lua_get([[vim.fn.screenpos(require("duet.review.ui").current():windows().new, ..., 1)]], { line })
+    out[#out + 1] = table.concat(vim.list_slice(shot.attr[pos.row], pos.col, pos.col + 2))
+  end
+  return out
+end
+
+---Step to zeta.lua's changed line 2 (Z2, where z2 was) alone, and check it on the screen against
+---line 3 (Z3, changed the same way, outside the range): every cell of line 2 looks otherwise,
+---the changed character too, where the diff's highlight covers the range's background; once the
+---step is left, the two lines look the same. The range's background is linked to an empty group,
+---as a user may set it, so the underline alone makes the difference.
+local function check_changed_line()
+  local walk = vim.deepcopy(WALK)
+  walk.groups[1].steps[1].end_line = 2
+  child.lua([[
+    vim.api.nvim_set_hl(0, "TestNone", {})
+    vim.api.nvim_set_hl(0, "DuetWalkthroughRange", { link = "TestNone" })
+  ]])
+  connect()
+  call(1, walk)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 2 })
+  local marked = cells()
+  for i = 1, 3 do
+    eq({ i, marked[1]:sub(i, i) ~= marked[2]:sub(i, i) }, { i, true })
+  end
+  -- The text step: no range.
+  e.type(child, "]s")
+  eq(
+    h.wait(function()
+      return highlighted("new") == nil
+    end, e.TIMEOUT),
+    true
+  )
+  local plain = cells()
+  eq(plain[1], plain[2])
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["on a changed line the range is underlined over the diff's highlights (native, inline:char)"] = function()
+  -- Neovim 0.11 has no inline: there DiffText covers the changed characters all the same.
+  child.lua("pcall(vim.cmd, 'set diffopt+=inline:char')")
+  check_changed_line()
+end
+
+local codediff = new_set({ review = { key_guard_ms = 0, renderer = "codediff" } })
+T["walkthrough with codediff"] = codediff
+
+codediff["on a changed line the range is underlined over the diff's highlights"] = function()
+  h.require_codediff(child)
+  check_changed_line()
 end
 
 -- Context steps (issue #342) -----------------------------------------------------------------

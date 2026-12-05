@@ -4,7 +4,8 @@
 --- description shows the overview, or the current step. It opens at the overview on the first
 --- step's file (of the first step that names one), the panel focused. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
---- showing its file at its range, highlighted (DuetWalkthroughRange; a context step's file, not in
+--- showing its file at its range, highlighted (DuetWalkthroughRange, and every line of it
+--- underlined, DuetWalkthroughRangeLine, which shows on changed lines too; a context step's file, not in
 --- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
 --- goes to it, and `r` marks a step reviewed. The range is highlighted while the view shows the
 --- current step's file (another file shown by any key, it goes; back on that file, it comes back),
@@ -37,6 +38,9 @@ local function define_highlights()
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
+  -- On a changed line diff mode's DiffChange and DiffText cover the range's background; an
+  -- underline combines with them.
+  vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { underline = true, default = true })
 end
 
 ---Open `walk` on a review session made from `opts` (duet.review.SessionOpts: the source, the
@@ -56,8 +60,9 @@ function M.open(walk, opts)
   local reviewed = {} ---@type table<integer, true>
   local entries, kinds = model.outline(walk, reviewed)
   local session ---@type duet.review.ReviewSession|nil
-  -- The highlight of the current step's range: its buffer and extmark.
-  local shown ---@type { buf: integer, id: integer }|nil
+  -- The highlight of the current step's range: its buffer and extmarks (the background, the
+  -- underline).
+  local shown ---@type { buf: integer, ids: integer[] }|nil
   opened = opened + 1
   local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. opened)
   local range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. opened)
@@ -169,7 +174,9 @@ function M.open(walk, opts)
 
   local function clear()
     if shown and vim.api.nvim_buf_is_valid(shown.buf) then
-      pcall(vim.api.nvim_buf_del_extmark, shown.buf, range_ns, shown.id)
+      for _, id in ipairs(shown.ids) do
+        pcall(vim.api.nvim_buf_del_extmark, shown.buf, range_ns, id)
+      end
     end
     shown = nil
   end
@@ -196,15 +203,21 @@ function M.open(walk, opts)
     local count = vim.api.nvim_buf_line_count(buf)
     local first = math.min(line, count)
     local last = math.min(step.end_line or line, count)
-    local id = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
-      end_row = last,
-      end_col = 0,
-      hl_group = "DuetWalkthroughRange",
-      hl_eol = true,
-      -- Above the diff's highlights.
-      priority = 200,
-    })
-    shown = { buf = buf, id = id }
+    -- The background, and an underline on every line, which shows where the diff's highlights
+    -- cover the background (a changed line); both up to the window's edge.
+    -- Recorded as they are made, so clear() removes the first should the second fail.
+    shown = { buf = buf, ids = {} }
+    for _, group in ipairs({ "DuetWalkthroughRange", "DuetWalkthroughRangeLine" }) do
+      shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
+        end_row = last,
+        end_col = 0,
+        hl_group = group,
+        hl_eol = true,
+        -- Above the extmarks of the diff (codediff's line highlights); diff mode's own
+        -- DiffChange and DiffText still cover the background, not the underline.
+        priority = 200,
+      })
+    end
     scope(range_ns, { win })
     if scroll and first == 1 then
       show_above_first(win, true)
