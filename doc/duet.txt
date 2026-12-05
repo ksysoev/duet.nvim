@@ -954,9 +954,15 @@ history ~
     with the annotations of {file}, a file in revdiff's format
     (|duet-review-annotations|; e.g. one revdiff wrote), relative to the
     current directory or absolute; escape a space in it with `\`. A file
-    of |duet-review-history| starts with a front matter, which is not
-    revdiff's format. The file is read before the review opens: a missing
-    file or one that does not parse is an error, and nothing opens. The
+    of |duet-review-history| works too, in that directory or copied out of
+    it: a file whose first line is `---` is read as one, its front matter
+    dropped and the annotations after it read as a revdiff file. When the
+    front matter's `scope` is not the title of the review that opens (what
+    the history would record for it), a warning names both, and the
+    annotations are added anyway. The file is read before the review
+    opens: a missing file, one that does not parse, or one that starts
+    with `---` without a front matter (`key: value` lines closed by a
+    second `---` line) is an error, and nothing opens. The
     annotations are added after the resume question (Resume or Start
     fresh) and the review's saved annotations: a place that holds one
     already keeps it, and of two in {file} at one place the later one is
@@ -3174,7 +3180,9 @@ virtual lines below its last line: `-` in the old window, the others in the
 new one. A file's annotation shows above the first line of the new window.
 The other window has as many blank lines where diff mode lines it up with the
 text, so the lines below it stay in line on both sides (inside a change whose
-other side has filler lines, the blank lines come before them). A file's
+other side has filler lines, the blank lines come before them). Where the
+line diff mode pairs it with has an annotation too, the two texts share their
+rows: each side shows as many as the taller text. A file's
 annotation has none: diff mode would hide lines above the other window's first
 line when it scrolls the windows together.
 When you edit the file's own buffer, the annotations move with their lines,
@@ -3333,7 +3341,9 @@ A review without annotations saves nothing. |:Duet-history| shows a saved
 review, the newest first (by the file's modification time, so a clock set
 back does not put new reviews below older ones), and `:Duet history
 resend` sends one to the agent again; a resend left in the agent's input
-box (it is asking something) says so: Enter there sends it. Files
+box (it is asking something) says so: Enter there sends it. `:Duet review
+--annotations={file}` opens a review with a saved review's annotations
+(|:Duet-review|), e.g. those of a `discard` or `failed` entry. Files
 older than |duet-config-history-keep_days| days are removed;
 |duet-config-history-enabled| `false` saves none.
 
@@ -3465,8 +3475,9 @@ A renderer has:
                      that diff mode shows in line with gap {gap} of {win}
                      (gap g is below line g, 0 above the first line), or
                      `nil` for none. The text of an annotation drawn in
-                     {gap} gets as many blank lines there. Without it,
-                     nothing is padded.
+                     {gap} gets as many blank lines there, less the other
+                     side's text there when `across()` of that gap gives
+                     {gap} of {win} back. Without it, nothing is padded.
   `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
   `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`

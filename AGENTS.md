@@ -179,7 +179,9 @@ lua/duet/
   review/diff.lua          -- hunks of two versions (vim.diff, linematch as diff mode pairs lines), a window line →
                            --   side and line, hunk_end, across (the other window's gap in line with one) (pure)
   review/pad.lua           -- blank virtual lines in the other diff window in line with the virtual lines of a
-                           --   namespace (an annotation's text), through the renderer's across(); one Pad per owner
+                           --   namespace (an annotation's text), through the renderer's across(); at paired gaps
+                           --   (across() round-trips) only what the other side's own lines there lack; one Pad per
+                           --   owner
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
@@ -231,7 +233,8 @@ lua/duet/
   history.lua              -- review history: each review handed over saved as a revdiff markdown file (front
                            --   matter: scope, agent, outcome) under stdpath("state")/duet/history/<repo>/ (the
                            --   root resolved), pruned by mtime (history.keep_days); list (newest mtime first),
-                           --   read; :Duet history [resend]
+                           --   read, parse (pure: front matter and text; :Duet review --annotations reads a
+                           --   history file with it); :Duet history [resend]
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
   rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
@@ -517,8 +520,9 @@ the view gives, never on the renderer or `review/ui.lua`, so a document review c
 optional `hunk_end(side, line)` (the "hunk" keyword), `changed()` (after each change, e.g. the panel's counts) and
 `across(win, gap)` (the renderer's). Neovim lines up a diff's windows by lines and filler only, so the annotator's
 `Pad` (`review/pad.lua`) draws blank virtual lines in the other window in line with each annotation's text, after
-each render and each edit of a shown buffer; another owner of virtual lines in the diff (the walkthrough's step
-markers) uses a `Pad` of its own, placed with `view:across(win, gap)`.
+each render and each edit of a shown buffer (where `across()` round-trips, only the rows the other side's own text
+at that gap lacks, so both sides show the taller note's rows); another owner of virtual lines in the diff (the walkthrough's step
+markers) uses a `Pad` of its own, placed with `view:across(win, gap)`: the pads of two owners add up.
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after

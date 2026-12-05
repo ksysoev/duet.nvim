@@ -135,6 +135,57 @@ T["read()"]["a file without front matter is an error"] = function()
   eq(got[2]:find("no front matter", 1, true) ~= nil, true)
 end
 
+-- parse(): the text of a history file (|:Duet-review| --annotations reads one, #316).
+local FIELDS = "---\nscope: s\nagent: claude\noutcome: discard\ndate: d\n---\n"
+local parse_cases = {
+  { name = "as record() writes it", data = FIELDS .. "\n" .. TEXT, want = { "s", "claude", "discard", "d", TEXT } },
+  { name = "an empty text", data = FIELDS .. "\n", want = { "s", "claude", "discard", "d", "" } },
+  { name = "no blank line before an empty text", data = FIELDS, want = { "s", "claude", "discard", "d", "" } },
+  {
+    name = "no blank line before the text",
+    data = FIELDS .. "## a.lua:1 (+)\nx\n",
+    want = { "s", "claude", "discard", "d", "## a.lua:1 (+)\nx\n" },
+  },
+  {
+    name = "a --- line in the text stays",
+    data = FIELDS .. "\n## a.lua:1 (+)\n---\n",
+    want = { "s", "claude", "discard", "d", "## a.lua:1 (+)\n---\n" },
+  },
+  {
+    name = "missing fields get their defaults",
+    data = "---\nother: x\n---\n\nt",
+    want = { "", "none", "", "", "t" },
+  },
+  { name = "no front matter", data = "## a.lua:1 (+)\nx\n", err = "no front matter" },
+  { name = "a front matter not closed", data = "---\nscope: s\n\n## a.lua:1 (+)\nx\n", err = "no front matter" },
+  { name = "a closing line not on its own", data = "---\nscope: s\n---x\n", err = "no front matter" },
+  {
+    name = "not closed, with a --- line in the text",
+    data = "---\nscope: s\n\n## a.lua:1 (+)\nsee below\n---\n",
+    err = "no front matter",
+  },
+  { name = "an empty front matter", data = "---\n---\n\nt", err = "no front matter" },
+  { name = "empty", data = "", err = "no front matter" },
+}
+
+T["parse()"] = MiniTest.new_set({ parametrize = vim.tbl_map(function(c)
+  return { c }
+end, parse_cases) })
+
+T["parse()"]["splits the front matter and the text"] = function(case)
+  local got = lua(
+    [[
+    local entry, err = H.parse(...)
+    if not entry then
+      return { err = err }
+    end
+    return { entry.scope, entry.agent, entry.outcome, entry.date, entry.text }
+  ]],
+    case.data
+  )
+  eq(got, case.err and { err = case.err } or case.want)
+end
+
 -- list() -------------------------------------------------------------------------
 
 T["list()"] = MiniTest.new_set()

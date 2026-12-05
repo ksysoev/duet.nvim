@@ -12,7 +12,8 @@ local child = h.new_child()
 
 -- Commit 1: mod.lua (a b c d e g). Commit 2 (HEAD): b changed to B, f added after e. So
 -- `HEAD~1 HEAD` pairs old b with new B, has a filler line for f on the old side, and old c, d,
--- e, g are new 3, 4, 5, 7. Worktree: work.lua (x y z) changes y to Y and adds w.
+-- e, g are new 3, 4, 5, 7. wide.lua (a b c) has b changed to b2, x and y: new 3 and 4 are past
+-- the old side's count, opposite filler lines below b. Worktree: work.lua (x y z) changes y to Y and adds w.
 local function fixture()
   return h.git_repo({
     {
@@ -20,6 +21,7 @@ local function fixture()
         ["mod.lua"] = "a\nb\nc\nd\ne\ng\n",
         ["work.lua"] = "x\ny\nz\n",
         ["other.lua"] = "1\n2\n",
+        ["wide.lua"] = "a\nb\nc\n",
       },
       message = "initial",
     },
@@ -27,6 +29,7 @@ local function fixture()
       files = {
         ["mod.lua"] = "a\nB\nc\nd\ne\nf\ng\n",
         ["other.lua"] = "1\n2\n3\n",
+        ["wide.lua"] = "a\nb2\nx\ny\nc\n",
       },
       message = "change",
     },
@@ -142,10 +145,6 @@ T["pads"]["the sides stay in line below an annotation of either side, each place
   child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo' })")
   eq(child.lua("return _G.pads('old')"), { { 2, 2 } })
   in_line(BELOW)
-  -- The old side, at the same place: each side pads the other.
-  child.lua("_G.add({ side = '-', start_line = 2, text = 'three' })")
-  eq(child.lua("return _G.pads('new')"), { { 2, 1 } })
-  in_line(BELOW)
   -- A context line, a range.
   child.lua("_G.add({ side = ' ', start_line = 3, end_line = 4, text = 'c and d' })")
   eq(child.lua("return _G.pads('old')"), { { 2, 2 }, { 4, 1 } })
@@ -165,6 +164,104 @@ T["pads"]["a file-level annotation, above the first line, has none"] = function(
   child.lua("_G.add({ file_level = true, text = 'about the file' })")
   eq(child.lua("return _G.pads('old')"), {})
   eq(child.lua("return _G.pads('new')"), {})
+end
+
+---The rows between line `line` of `window` and the line after it (its virtual lines and pads).
+---@param window "old"|"new"
+---@param line integer
+---@return integer
+local function between(window, line)
+  return child.lua("return _G.row(...)", { window, line + 1 }) - child.lua("return _G.row(...)", { window, line }) - 1
+end
+
+-- Issue #378: notes on both sides of paired lines take as many rows as the taller one.
+T["pads"]["paired lines annotated on both sides: each side shows the taller note's rows"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo\\nthree' })")
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'four' })")
+  -- Old b: one line of its own, two blank; new B: three of its own, none.
+  eq(child.lua("return _G.pads('old')"), { { 2, 2 } })
+  eq(child.lua("return _G.pads('new')"), {})
+  eq({ between("old", 2), between("new", 2) }, { 3, 3 })
+  in_line(BELOW)
+  -- Drawn again after another file was shown.
+  child.lua("_G.open(...)", { RANGE, "other.lua" })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  eq(child.lua("return _G.pads('old')"), { { 2, 2 } })
+  eq(child.lua("return _G.pads('new')"), {})
+  eq({ between("old", 2), between("new", 2) }, { 3, 3 })
+  in_line(BELOW)
+end
+
+T["pads"]["paired lines annotated with notes as tall: no blank rows"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'one\\ntwo' })")
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'three\\nfour' })")
+  eq(child.lua("return _G.pads('old')"), {})
+  eq(child.lua("return _G.pads('new')"), {})
+  eq({ between("old", 2), between("new", 2) }, { 2, 2 })
+  in_line(BELOW)
+end
+
+T["pads"]["a line past the other side's count in a change: padded in full"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "wide.lua" })
+  -- y (new 4) is in line with old b's gap, which is paired with b2's: no pairing back to y.
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
+  child.lua("_G.add({ side = '+', start_line = 4, text = 'on y\\nmore' })")
+  eq(child.lua("return _G.pads('new')"), { { 2, 1 } })
+  eq(child.lua("return _G.pads('old')"), { { 2, 2 } })
+  -- Old c and new c.
+  in_line({ { 3, 5 } })
+end
+
+-- A second owner of virtual lines (as the walkthrough's step markers): its pad and the
+-- annotator's add up at a place.
+T["pads"]["an annotation facing another owner's lines: the two pads add up"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
+  -- A marker above new c (line 3): the gap below B, paired with old b's.
+  child.lua([[
+    local ns = vim.api.nvim_create_namespace("test.marker")
+    local new = _G.win("new")
+    vim.api.nvim_buf_set_extmark(vim.api.nvim_win_get_buf(new), ns, 2, 0, {
+      virt_lines = { { { "marker" } } },
+      virt_lines_above = true,
+    })
+    _G.marker_pad = require("duet.review.pad").Pad.new(function(win, gap)
+      return _G.v:across(win, gap)
+    end)
+    _G.marker_pad:draw(ns, { _G.win("old"), new })
+  ]])
+  eq(child.lua("return _G.pads('new')"), { { 2, 1 } })
+  eq(
+    child.lua([[
+      local buf = vim.api.nvim_win_get_buf(_G.win("old"))
+      local out = {}
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, _G.marker_pad.ns, 0, -1, { details = true })) do
+        out[#out + 1] = { m[2] + 1, #m[4].virt_lines }
+      end
+      return out
+    ]]),
+    { { 2, 1 } }
+  )
+  eq({ between("old", 2), between("new", 2) }, { 2, 2 })
+  in_line(BELOW)
 end
 
 T["follow"] = MiniTest.new_set()
@@ -234,6 +331,25 @@ T["follow"]["edits of the file's own buffer: the pads move with the lines the si
   ]])
   eq(child.lua("return _G.pads('new')"), { { 3, 1 } })
   in_line({ { 3, 4 } })
+end
+
+T["follow"]["edits of the file's own buffer: paired notes still take the taller one's rows"] = function()
+  child.lua("_G.open(...)", { {}, "work.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on y\\nmore\\nand more' })")
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'on Y' })")
+  eq(child.lua("return _G.pads('new')"), { { 2, 2 } })
+  eq(child.lua("return _G.pads('old')"), {})
+  eq({ between("old", 2), between("new", 2) }, { 3, 3 })
+  -- Two lines on top: Y is line 4.
+  child.lua([[
+    vim.api.nvim_set_current_win(_G.win('new'))
+    vim.api.nvim_buf_set_lines(0, 0, 0, false, { 'n1', 'n2' })
+    vim.cmd('doautocmd TextChanged')
+  ]])
+  eq(child.lua("return _G.pads('new')"), { { 4, 2 } })
+  eq(child.lua("return _G.pads('old')"), {})
+  eq({ between("old", 2), between("new", 4) }, { 3, 3 })
+  in_line({ { 3, 5 } })
 end
 
 T["follow"]["typed in Insert mode: the pads move once it ends"] = function()
