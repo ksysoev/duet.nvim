@@ -323,7 +323,10 @@ T["link check"] = MiniTest.new_set({
     {
       "backticks around the arguments of a wrapped code span",
       "    Call `f(`{x}`, `{y}`,\n    `{z}` [, `{o}`])`, once.",
-      { "t.txt:11: unclosed code span `,", "t.txt:12: unclosed code span `, once." },
+      -- The first error only: whether the next row gives one too depends on the parser
+      -- (Neovim 0.11's gives none).
+      { "t.txt:11: unclosed code span `," },
+      true,
     },
     {
       "errors by line, whatever found them",
@@ -338,9 +341,9 @@ T["link check"] = MiniTest.new_set({
   },
 })
 
-T["link check"]["finds"] = function(_, body, expected)
+T["link check"]["finds"] = function(_, body, expected, first)
   local _, _, errors = build(help({ { "A", "duet-a", body } }))
-  eq(errors, expected)
+  eq(first and { errors[1] } or errors, expected)
 end
 
 T["search index"] = function()
