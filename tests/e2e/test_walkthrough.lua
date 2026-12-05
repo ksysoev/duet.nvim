@@ -819,6 +819,33 @@ main["another file shown by <Tab> or [a takes the range highlight away; back on 
   eq(answer(1), { "## mid.lua:1 (+)\nnote\n", false })
 end
 
+main[":colorscheme while a step is shown keeps its range and markers highlighted"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 2, { 2, 3 })
+  local function groups()
+    return child.lua([[
+      local out = {}
+      for _, name in ipairs({ "DuetWalkthroughRange", "DuetWalkthroughRangeLine", "DuetWalkthroughStep",
+        "DuetWalkthroughStepCurrent" }) do
+        local hl = vim.api.nvim_get_hl(0, { name = name })
+        out[#out + 1] = hl.link or (hl.underline and "underline") or vim.inspect(hl)
+      end
+      return out
+    ]])
+  end
+  local defined = { "Visual", "underline", "Comment", "Title" }
+  eq(groups(), defined)
+  e.cmd(child, "colorscheme habamax")
+  -- No step key since: the groups are defined again, and the range is still drawn with them.
+  eq(groups(), defined)
+  eq(highlighted("new"), { 2, 3 })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 main["another window of the file's own buffer shows no range highlight"] = function()
   connect()
   call(1)

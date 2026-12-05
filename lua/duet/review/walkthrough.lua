@@ -43,6 +43,22 @@ local function define_highlights()
   vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { underline = true, default = true })
 end
 
+-- The ColorScheme autocmd that defines the highlights again: `:colorscheme` clears them (`:hi
+-- clear`), and a step shown stays drawn with them.
+local hl_autocmd
+
+---Define the highlights, and again after each `:colorscheme`.
+local function ensure_highlights()
+  define_highlights()
+  if not hl_autocmd then
+    hl_autocmd = vim.api.nvim_create_autocmd("ColorScheme", {
+      group = vim.api.nvim_create_augroup("duet.review.walkthrough.hl", { clear = true }),
+      desc = "duet: define the walkthrough highlights",
+      callback = define_highlights,
+    })
+  end
+end
+
 ---Open `walk` on a review session made from `opts` (duet.review.SessionOpts: the source, the
 ---owner's hooks, …), with the walkthrough's outline, description and keys.
 ---@param walk duet.walkthrough.Walkthrough
@@ -52,7 +68,7 @@ end
 function M.open(walk, opts)
   local model = require("duet.review.walkthrough.model")
   local util = require("duet.util")
-  define_highlights()
+  ensure_highlights()
   local steps = model.steps(walk)
   -- Where the walkthrough is: 0 the overview, k the k-th step of `steps`.
   local pos = 0
