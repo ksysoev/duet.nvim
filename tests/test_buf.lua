@@ -406,6 +406,19 @@ T["away_from_terminal()"]["gives fn's value or its error; with only terminals in
     ]]),
     { false, "boom", false, "bang" }
   )
+  -- An autocommand's error is shown, as Neovim does outside it, and fails nothing.
+  eq(
+    child.lua([[
+      vim.api.nvim_create_autocmd("FileType", { pattern = "markdown", callback = function() error("hook") end })
+      local ok, buf = pcall(require("duet.buf").scratch, { filetype = "markdown" })
+      local value = require("duet.buf").away_from_terminal(function()
+        vim.bo[vim.api.nvim_create_buf(false, true)].filetype = "markdown"
+        return "after"
+      end)
+      return { ok, vim.api.nvim_buf_is_valid(buf), value, vim.fn.execute("messages"):find("hook", 1, true) ~= nil }
+    ]]),
+    { true, true, "after", true }
+  )
   child.cmd("only")
   eq(child.lua([[return require("duet.buf").away_from_terminal(function() return vim.bo.buftype end)]]), "terminal")
 end

@@ -85,13 +85,20 @@ function M.away_from_terminal(fn)
   if not win then
     return fn()
   end
-  -- nvim_win_call() rewords an error ("Lua: …" and a traceback; a table's message lost):
-  -- fn's own error is raised as it was.
-  local res = vim.api.nvim_win_call(win, function()
-    return { pcall(fn) }
+  -- nvim_win_call() rewords an error ("Lua: …" and a traceback; a table's message lost), so
+  -- fn's own error is raised as it was. It also raises the error of an autocommand fn set off
+  -- (a FileType one), which Neovim only shows outside it: shown here too, fn's value kept.
+  local res ---@type table|nil
+  local ok, err = pcall(vim.api.nvim_win_call, win, function()
+    res = { pcall(fn) }
   end)
-  if not res[1] then
+  if not res then
+    error(err, 0)
+  elseif not res[1] then
     error(res[2], 0)
+  end
+  if not ok then
+    vim.api.nvim_echo({ { tostring(err), "ErrorMsg" } }, true, { err = true })
   end
   return res[2]
 end
