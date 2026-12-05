@@ -111,9 +111,10 @@ jobs:
   publish:
     name: Publish
     needs: [check, luarocks]
-    # A release after its rock; a pre-release, whose luarocks job is skipped, after Check alone.
+    # A release after its rock; a pre-release, whose luarocks job is skipped, after Check alone
+    # (hence not the default success(), which a skipped need fails). Never after a cancel.
     if: >-
-      always()
+      !cancelled()
       && needs.check.result == 'success'
       && (needs.luarocks.result == 'success'
         || (needs.luarocks.result == 'skipped' && needs.check.outputs.kind == 'prerelease'))

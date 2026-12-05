@@ -239,7 +239,9 @@ local ci_cases = {
     env = { RELEASE_CI_GRACE = "0" },
     code = 1,
     err = {
-      "::error::release: no CI run on main for " .. SHA .. ": push the commit to main and let CI run before tagging it",
+      "::error::release: no CI run on main for "
+        .. SHA
+        .. ": CI runs on the last commit of each push to main only, so tag one of those",
     },
   },
   {
@@ -286,7 +288,9 @@ local ci_cases = {
     env = { RELEASE_CI_GRACE = "0" },
     code = 1,
     err = {
-      "::error::release: no CI run on main for " .. SHA .. ": push the commit to main and let CI run before tagging it",
+      "::error::release: no CI run on main for "
+        .. SHA
+        .. ": CI runs on the last commit of each push to main only, so tag one of those",
     },
   },
   {

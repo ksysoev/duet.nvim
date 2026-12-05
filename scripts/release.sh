@@ -167,7 +167,7 @@ EOF
       elif [ -n "$failed" ]; then
         die "CI did not succeed on $sha ($failed)"
       elif [ "$elapsed" -ge "$grace" ]; then
-        die "no CI run on main for $sha: push the commit to main and let CI run before tagging it"
+        die "no CI run on main for $sha: CI runs on the last commit of each push to main only, so tag one of those"
       else
         state="no CI run yet"
       fi

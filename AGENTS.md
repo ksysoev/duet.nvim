@@ -1041,7 +1041,8 @@ found bugs that unit tests and reviews missed.
 A tag is a release, and the tag is the only version: nothing in the repo holds one (the rockspec is generated, and
 `duet.version` reads the install path). `.github/workflows/release.yml` (`Release`) runs on a pushed `v*` tag:
 
-- **Cut a release**: `git tag vX.Y.Z <commit>` on a commit of `main` whose CI ran, then `git push origin vX.Y.Z`.
+- **Cut a release**: `git tag vX.Y.Z <commit>` on a commit of `main` whose CI ran (CI runs on the last commit of
+  each push to `main` only, so tag one of those), then `git push origin vX.Y.Z`.
   The rock `duet.nvim X.Y.Z` is published to luarocks.org
   ([luarocks-tag-release](https://github.com/lumen-oss/luarocks-tag-release): `lua/` as its modules, Neovim's runtime
   directories and `bridge/` copied), then a GitHub Release with generated notes.
@@ -1052,7 +1053,8 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   `main` for that commit succeeded. While one still runs, Check waits (polls every 30 s, an hour at most); with no run
   after 2 minutes, or only failed ones, it fails, naming why. Only runs of `main`'s own events count (push, schedule,
   dispatch), and the whole run must succeed: a failing nightly cell blocks a release until it is fixed or re-run
-  green. Nothing is published before Check passes. Run a check
+  green. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
+  script of its own commit, so anyone who can push a tag can change them (tags are not protected). Run a check
   locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
   <tag>`).
 - **The secret**: the LuaRocks job runs in the GitHub environment `luarocks`, which holds `LUX_API_KEY` (a
