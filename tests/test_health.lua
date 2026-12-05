@@ -39,7 +39,16 @@ T["reports no MCP bridge as an error"] = function()
   ]])
   local report = checkhealth()
   local beside = vim.fs.normalize(vim.fn.getcwd()) .. "/bridge"
-  eq(has(report, "ERROR MCP bridge not found: no bridge/mcp.lua in " .. beside .. " nor on 'runtimepath'"), true)
+  eq(
+    has(
+      report,
+      "ERROR MCP bridge not found: no bridge/mcp.lua next to duet's Lua modules ("
+        .. beside
+        .. ") nor in duet's directory on 'runtimepath'"
+    ),
+    true
+  )
+  eq(has(report, "with LuaRocks, check that the rock's directory is on 'runtimepath'"), true)
 end
 
 T["reports config problems"] = MiniTest.new_set({

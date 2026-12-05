@@ -155,7 +155,7 @@ end
 T["no bridge anywhere: the health has the error, and :Duet starts the agent with one notification"] = function()
   install({ bridge = false })
   local report = checkhealth()
-  eq(has(report, "ERROR MCP bridge not found: no bridge/mcp.lua in "), true)
+  eq(has(report, "ERROR MCP bridge not found: no bridge/mcp.lua next to duet's Lua modules"), true)
   -- The version comes from the bridge's path: none here.
   eq(has(report, "version: dev"), true)
   child.cmd("enew")

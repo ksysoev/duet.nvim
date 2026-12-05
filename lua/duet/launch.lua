@@ -75,16 +75,25 @@ end
 
 ---The directory of the bridge scripts, absolute: `<root>/bridge` when it has `mcp.lua` (a git
 ---install; preferred, so it matches the loaded modules), else the `bridge/` of the first
----'runtimepath' entry that has `bridge/mcp.lua` (a LuaRocks install), else nil.
+---'runtimepath' entry that is duet's: one with `bridge/mcp.lua`, `bridge/hook.lua`,
+---`bridge/boot.lua` and `plugin/duet.lua`, so another plugin's `bridge/mcp.lua` does not count
+---(a LuaRocks install), else nil.
 ---@return string|nil
 function M.bridge_dir()
   local beside = vim.fs.joinpath(root, "bridge")
   if vim.fn.filereadable(vim.fs.joinpath(beside, "mcp.lua")) == 1 then
     return beside
   end
-  local found = vim.api.nvim_get_runtime_file("bridge/mcp.lua", false)[1]
-  if found then
-    return vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(found, ":p")))
+  for _, found in ipairs(vim.api.nvim_get_runtime_file("bridge/mcp.lua", true)) do
+    local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(found, ":p")))
+    local plugin = vim.fs.dirname(dir)
+    if
+      vim.fn.filereadable(vim.fs.joinpath(dir, "hook.lua")) == 1
+      and vim.fn.filereadable(vim.fs.joinpath(dir, "boot.lua")) == 1
+      and vim.fn.filereadable(vim.fs.joinpath(plugin, "plugin", "duet.lua")) == 1
+    then
+      return dir
+    end
   end
   return nil
 end

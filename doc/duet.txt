@@ -1091,8 +1091,8 @@ Run `:checkhealth duet` to check:
   review.renderer is `"codediff"`, the native renderer with `"auto"`,
 - duet's version (|duet-version|),
 - the MCP bridge's script in use, `bridge/mcp.lua` (|duet-bridge|): an
-  error when there is none, next to duet's Lua modules or on
-  'runtimepath',
+  error when there is none, next to duet's Lua modules or in duet's
+  directory on 'runtimepath',
 - that 'mouse' lets the terminal get clicks when a key opens links with one,
   and that such a key is a mouse click
   (|duet-links-mouse|),
@@ -2936,8 +2936,10 @@ The bridge is duet's MCP server, the process the agent starts: >sh
     nvim -l <bridge>/mcp.lua
 <
 `<bridge>` is the `bridge/` directory next to duet's Lua modules (`lua/`)
-when it has `mcp.lua`, as in a git install, else the first `bridge/mcp.lua`
-on 'runtimepath', as in a LuaRocks install (|duet-rocks|).
+when it has `mcp.lua`, as in a git install, else the `bridge/` of the first
+'runtimepath' entry that is duet's (with `bridge/mcp.lua`, `bridge/hook.lua`,
+`bridge/boot.lua` and `plugin/duet.lua`), as in a LuaRocks install
+(|duet-rocks|).
 It speaks MCP (newline-delimited JSON-RPC) on stdin and stdout, and serves
 the broker's tools and prompts over the editor's socket. Its environment:
   `NVIM`            the editor's socket; duet sets it for the agent.
@@ -2946,9 +2948,9 @@ the broker's tools and prompts over the editor's socket. Its environment:
   `DUET_LOG_LEVEL`  the log level (|duet-log|); the bridge logs to the same
                     file as the editor, tagged `bridge:<pid>`.
   `DUET_LUA_DIR`    the directory of duet's Lua modules, the one that holds
-                    `duet/launch.lua`; duet sets it. Without it, the bridge
-                    uses `<bridge>/../lua`, so one started by hand from a
-                    checkout works.
+                    `duet/launch.lua`; duet sets it. The bridge uses it only
+                    when `<bridge>/../lua` has no duet modules (a LuaRocks
+                    install): a bridge of a checkout uses the checkout's.
   `DUET_RPC_TIMEOUT_MS`  how long the editor gets to answer each call of the
                     bridge, in ms (default 5000; 4 times as long to
                     connect). duet does not set it: it is for tests and

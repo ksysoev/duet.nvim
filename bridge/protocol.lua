@@ -16,7 +16,8 @@
 
 -- duet/utf8.lua, loaded with dofile() so it adds no module: <plugin>/lua/duet/utf8.lua, found from
 -- this file's path (<plugin>/bridge/protocol.lua) with string operations, in a git install; else
--- the one on `package.path` (a LuaRocks install, where bridge/boot.lua put $DUET_LUA_DIR first).
+-- the one on `package.path` (a LuaRocks install, where bridge/boot.lua put $DUET_LUA_DIR first);
+-- the same order as boot.lua's.
 local function utf8_path()
   local function readable(path)
     local file = io.open(path, "r")

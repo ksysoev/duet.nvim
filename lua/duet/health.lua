@@ -81,10 +81,11 @@ local function check_core()
     vim.health.ok("MCP bridge: " .. bridge)
   else
     vim.health.error(
-      ("MCP bridge not found: no bridge/mcp.lua in %s nor on 'runtimepath' (agents start without duet's tools and hooks)"):format(
-        vim.fs.joinpath(launch.plugin_root(), "bridge")
-      ),
-      { "Reinstall duet.nvim: its bridge/ directory is missing" }
+      (
+        "MCP bridge not found: no bridge/mcp.lua next to duet's Lua modules (%s) nor in duet's directory on "
+        .. "'runtimepath' (agents start without duet's tools and hooks)"
+      ):format(vim.fs.joinpath(launch.plugin_root(), "bridge")),
+      { "Reinstall duet.nvim; with LuaRocks, check that the rock's directory is on 'runtimepath'" }
     )
   end
 end

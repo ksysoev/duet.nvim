@@ -242,7 +242,7 @@ bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure); duet/utf8.lua by dofile
                            --   from <plugin>/lua, else package.path
   rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
-  boot.lua                 -- a bridge process's start and end: package.path ($DUET_LUA_DIR, else <plugin>/lua), log tag, $DUET_SESSION, connect,
+  boot.lua                 -- a bridge process's start and end: package.path (<plugin>/lua with duet's modules, else $DUET_LUA_DIR), log tag, $DUET_SESSION, connect,
                            --   failure policy (exit 1, or fail open: exit 0, no output), main loop, flush, cquit
   call.lua                 -- one broker request in flight: submit, poll with backoff, cancel, withdraw, transport errors
   mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio framing and the MCP glue over boot and call
@@ -333,7 +333,8 @@ or drops for a terminal job, and `COLORTERM=truecolor` with `'termguicolors'`). 
 offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <bridge_dir>/mcp.lua },
 env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL, DUET_LUA_DIR } }` (the level from `agent.env`, else `log.level_name()`;
 `launch.bridge_dir()`: `<root>/bridge` when it has `mcp.lua`, `<root>` the parent of `lua_dir()`, made absolute when
-`launch.lua` loads (a git install), else the `bridge/` of the first `bridge/mcp.lua` on 'runtimepath' (a LuaRocks
+`launch.lua` loads (a git install), else the `bridge/` of the first 'runtimepath' entry that is duet's (`bridge/mcp.lua`,
+`bridge/hook.lua`, `bridge/boot.lua` and `plugin/duet.lua`; a LuaRocks
 install: modules in `share/lua/5.1`, bridge/ in the rock's dir, which rocks.nvim links into `site/pack/luarocks/opt`
 and `:packadd`s), else nil: then `options()` logs and notifies once and offers no `mcp`, `hooks` or `skills`, and of
 the system prompt only the option's string), `hooks.plan_review = { command = launch.hook_command("plan_review"), timeout_s = plan.timeout }`
@@ -449,8 +450,9 @@ not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s
 `client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs.
 
 Every bridge process starts with `boot.start{ fail_open? }` (`dofile(<root>/bridge/boot.lua)`, which puts
-`$DUET_LUA_DIR`, the directory of duet's modules the editor gives it, else `<root>/lua` (a bridge started by hand from
-a checkout), first on `package.path`; `boot.lua_dir`): it tags the log `bridge:<pid>`, needs `DUET_SESSION` (the session id calls submit
+`<root>/lua` when it holds `duet/launch.lua` (a git install: modules that match the bridge, whatever
+`$DUET_LUA_DIR` an agent's shell inherited), else `$DUET_LUA_DIR`, the directory of duet's modules the editor gives
+it (a LuaRocks install), first on `package.path`; `boot.lua_dir`; protocol.lua's order for `duet/utf8.lua` too): it tags the log `bridge:<pid>`, needs `DUET_SESSION` (the session id calls submit
 with) and connects to `$NVIM` with the deadline `$DUET_RPC_TIMEOUT_MS` (default 5000), and gives a process
 (`client`, `session_id`, `started`). A failure at start, or `process:fail(msg)`, follows the failure policy: strict
 (the MCP bridge) writes `duet bridge: <msg>` to stderr and exits 1 (a connect that times out too); `fail_open` (a

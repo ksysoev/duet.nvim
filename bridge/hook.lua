@@ -12,7 +12,7 @@
 --   NVIM            the editor's socket
 --   DUET_SESSION    the agent session the hook comes from
 --   DUET_LOG_LEVEL  the level of stdpath("log")/duet.log, where it logs as "bridge:<pid>"
---   DUET_LUA_DIR    the directory of duet's Lua modules (default <plugin>/lua; see bridge/boot.lua)
+--   DUET_LUA_DIR    the directory of duet's Lua modules, when <plugin>/lua has none (bridge/boot.lua)
 --   DUET_RPC_TIMEOUT_MS  how long the editor gets to answer each RPC call (default 5000)
 --
 -- Fail open: whatever goes wrong (no editor, no hook name, a payload that is not a JSON object,

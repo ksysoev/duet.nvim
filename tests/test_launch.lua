@@ -744,30 +744,59 @@ T["options()"]["a DUET_LOG_LEVEL in the agent's env sets the bridge's level"] = 
   eq(assert(launch().options(agent(EVERY), "s1", "/w"), "no options").mcp.env.DUET_LOG_LEVEL, "info")
 end
 
-T["options()"]["finds the bridge on 'runtimepath' when it is not next to the Lua modules"] = function()
+---A plugin dir under a new temp dir with `files` (paths relative to it, written empty).
+---@param files string[]
+---@return string dir
+local function plugin_dir(files)
+  local dir = vim.fs.normalize(h.tmp_dir())
+  for _, rel in ipairs(files) do
+    vim.fn.mkdir(vim.fs.dirname(dir .. "/" .. rel), "p")
+    vim.fn.writefile({}, dir .. "/" .. rel)
+  end
+  return dir
+end
+
+local DUET_FILES = { "bridge/mcp.lua", "bridge/hook.lua", "bridge/boot.lua", "plugin/duet.lua" }
+
+---bridge_dir(), hook_path() and the bridge options() gives with `dirs` first on 'runtimepath' and
+---no bridge next to the Lua modules, as in a LuaRocks install.
+---@param dirs string[]
+---@return table
+local function lookup(dirs)
   local L = launch()
-  local rock = vim.fs.normalize(h.tmp_dir())
-  vim.fn.mkdir(rock .. "/bridge", "p")
-  vim.fn.writefile({}, rock .. "/bridge/mcp.lua")
-  vim.fn.writefile({}, rock .. "/bridge/hook.lua")
   local filereadable = vim.fn.filereadable
   local rtp = vim.o.runtimepath
-  -- No bridge next to the Lua modules, as in a LuaRocks install.
   -- selene: allow(incorrect_standard_library_use)
   ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
   vim.fn.filereadable = function(path)
-    return vim.startswith(path, L.plugin_root() .. "/bridge/") and 0 or filereadable(path)
+    return vim.startswith(path, L.plugin_root() .. "/") and 0 or filereadable(path)
   end
-  vim.opt.runtimepath:prepend(rock)
+  vim.opt.runtimepath:prepend(table.concat(dirs, ","))
+  local capture = h.capture_notify()
   local ok, got = pcall(function()
     local opts = assert(L.options(agent(EVERY), "s1", "/w"), "no options")
-    return { dir = L.bridge_dir(), hook = L.hook_path(), mcp = opts.mcp.command[3] }
+    return { dir = L.bridge_dir() or false, hook = L.hook_path(), mcp = opts.mcp and opts.mcp.command[3] or false }
   end)
+  capture.restore()
   -- selene: allow(incorrect_standard_library_use)
   vim.fn.filereadable = filereadable
   vim.o.runtimepath = rtp
   assert(ok, got)
-  eq(got, { dir = rock .. "/bridge", hook = rock .. "/bridge/hook.lua", mcp = rock .. "/bridge/mcp.lua" })
+  return got
+end
+
+T["options()"]["finds duet's bridge on 'runtimepath' when it is not next to the Lua modules"] = function()
+  local rock = plugin_dir(DUET_FILES)
+  eq(lookup({ rock }), { dir = rock .. "/bridge", hook = rock .. "/bridge/hook.lua", mcp = rock .. "/bridge/mcp.lua" })
+end
+
+T["options()"]["skips another plugin's bridge/mcp.lua on 'runtimepath'"] = function()
+  -- Earlier on 'runtimepath': a bridge/ of the same names, but no plugin/duet.lua.
+  local foreign = plugin_dir({ "bridge/mcp.lua", "bridge/hook.lua", "bridge/boot.lua", "plugin/other.lua" })
+  local rock = plugin_dir(DUET_FILES)
+  eq(lookup({ foreign, rock }).dir, rock .. "/bridge")
+  -- Only the foreign one: no bridge.
+  eq(lookup({ foreign }).dir, false)
 end
 
 T["options()"]["without a bridge: no MCP server, hooks, skills or built-in prompt, and one notification"] = function()
