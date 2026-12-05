@@ -26,10 +26,11 @@ local TEXT = table.concat({
   "",
   '1. Resolve the PR. The request names a PR ("PR 123", a URL), a branch, or nothing: the current '
     .. "branch against the default one. With `gh`, read the PR's title, description and base "
-    .. "(`gh pr view`) and fetch its head without checking it out; else use git alone. Fetch the base "
-    .. "too and use its remote ref (e.g. `origin/main`), never a local branch that may be behind. Record "
-    .. "the merge-base range `<base>...<head>` (refs or commits that resolve here). When it cannot be "
-    .. "resolved, or nothing differs, stop and tell me why.",
+    .. "(`gh pr view`) and fetch its head, without checking it out, into a ref of its own (e.g. `git "
+    .. "fetch origin pull/123/head:refs/duet/pr-123`), never FETCH_HEAD; else use git alone. Fetch the "
+    .. "base too and use its remote ref (e.g. `origin/main`), never a local branch that may be behind. "
+    .. "Record the merge-base range `<base>...<head>`. When it cannot be resolved, or nothing differs, "
+    .. "stop and tell me why.",
   "2. Intent and triage. From the description and the commits, state what the PR claims to do. Use "
     .. "cheap signals first (the diff stat, the directories touched, whether tests changed, generated, "
     .. "vendored or lock files), then read the diff. Scale the effort: a trivial PR gets one group and "
@@ -39,9 +40,11 @@ local TEXT = table.concat({
     .. "without tests. Do not flag: what the PR did not introduce, what a linter catches, style nits, a "
     .. 'generic "add tests".',
   "4. Verify each concern: unless the PR is trivial, one subagent per concern, in parallel; inline "
-    .. "only when you cannot spawn subagents. Brief it with the location, the PR's intent and a neutral question (\"what does X do when "
-    .. 'Y?"), never your claim, and ask for evidence (file:line, a trace, or a test it ran) in a short '
-    .. "answer. Drop every concern the evidence does not confirm.",
+    .. "only when you cannot spawn subagents. Brief it with the location, the PR's intent and a neutral "
+    .. 'question ("what does X do when Y?"), never your claim, and ask for evidence (file:line, a trace, '
+    .. "or a test it ran) in a short answer. The worktree may not hold the PR: read the head's version "
+    .. "(`git show <head>:<path>`), and run tests only in a separate worktree at the head (`git worktree "
+    .. "add`). Drop every concern the evidence does not confirm.",
   '5. Build the tour: call the `walkthrough` tool with `purpose` "review", `base` the merge-base range '
     .. "and `untracked` false.",
   "   - `overview`, a few short lines: what the PR claims, whether it does that, the reading order and "
@@ -61,7 +64,9 @@ local TEXT = table.concat({
     .. "my words, tightened. Open the draft with the `review_document` tool and revise it until I "
     .. "approve it. Then post it as one review with `gh`, as comments only (never approve or request "
     .. "changes), each comment on its line (`gh api` `repos/{owner}/{repo}/pulls/{n}/reviews` with "
-    .. "`event` COMMENT and `comments`), or, without `gh` or a PR, stop at the approved draft. When I "
+    .. "`event` COMMENT and `comments`: `(+)` and `( )` on side RIGHT, `(-)` on LEFT, a range with "
+    .. "`start_line`; what cannot sit on a line of the diff goes into the summary), or, without `gh` or "
+    .. "a PR, stop at the approved draft. When I "
     .. "leave no annotations, ask me whether to draft a review at all.",
 }, "\n")
 
