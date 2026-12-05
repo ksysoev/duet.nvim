@@ -1508,7 +1508,7 @@ function View:report_hidden()
   end
   if count > 0 and count ~= self.hidden_count then
     require("duet.util").notify(
-      ("review: %d annotation%s cannot be shown here; @ lists them and says why, q hands them over"):format(
+      ("review: %d annotation%s cannot be shown here; @ lists them and says why"):format(
         count,
         count == 1 and "" or "s"
       ),

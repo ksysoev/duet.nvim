@@ -428,7 +428,7 @@ main["a reverted file annotated is listed as context; annotations that cannot be
     ]]),
     { "mod.lua", "work.lua [context]" }
   )
-  eq(notified("review: 2 annotations cannot be shown here; @ lists them and says why, q hands them over"), true)
+  eq(notified("review: 2 annotations cannot be shown here; @ lists them and says why"), true)
   -- ]a goes to the one that can be shown, and stays there.
   e.type(child, "]a")
   local function at_work()

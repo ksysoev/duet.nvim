@@ -647,7 +647,8 @@ end
 -- context_files(): the paths the new side has as a file, as context files, in the order given.
 -- keep.txt and mod.txt are files everywhere; dir is a directory; untracked.txt is in the
 -- worktree only; staged.txt in the index and the worktree; nope.txt nowhere; in the worktree
--- only, inner is a symlink to dir and out one to a directory outside the repository.
+-- only, inner is a symlink to dir, out one to a directory outside the repository and meta one
+-- to .git.
 T["context files"]["context_files"] = MiniTest.new_set({
   parametrize = {
     { "worktree", {}, { "untracked.txt", "keep.txt", "staged.txt", "link.txt", "inner/a.txt" } },
@@ -666,6 +667,7 @@ T["context files"]["context_files"]["%s: the new side's files, in the order give
   local outside = h.tmp_dir()
   h.write_file(outside, "f.txt", "outside\n")
   vim.uv.fs_symlink(outside, root .. "/out")
+  vim.uv.fs_symlink(".git", root .. "/meta")
   local src = must_resolve(vim.tbl_extend("force", { cwd = root }, spec))
   local asked = {
     "untracked.txt",
@@ -684,6 +686,7 @@ T["context files"]["context_files"]["%s: the new side's files, in the order give
     "dir/.Git/config",
     "inner/a.txt",
     "out/f.txt",
+    "meta/HEAD",
     "a\nb",
     "",
   }

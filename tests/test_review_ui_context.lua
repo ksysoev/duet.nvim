@@ -127,7 +127,7 @@ T["context files"]["a file gone and the old side of a context file: counted once
     },
   })
   eq(child.lua("return _G.paths()"), with("work.lua [context]"))
-  local count = "[duet] review: 2 annotations cannot be shown here; @ lists them and says why, q hands them over"
+  local count = "[duet] review: 2 annotations cannot be shown here; @ lists them and says why"
   eq(child.lua("return _G.messages()"), { count })
   -- A listing again with the same count says nothing more.
   child.lua("_G.v:load()")
@@ -178,7 +178,7 @@ T["context files"]["the source failing to tell: the changes listed alone, the an
   eq(child.lua("return { _G.paths(), _G.asked }"), { CHANGES, 1 })
   eq(child.lua("return _G.messages()"), {
     "[duet] review: cannot list the annotated files: source: boom",
-    "[duet] review: 1 annotation cannot be shown here; @ lists them and says why, q hands them over",
+    "[duet] review: 1 annotation cannot be shown here; @ lists them and says why",
   })
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
   child.lua("h.record_notify()")

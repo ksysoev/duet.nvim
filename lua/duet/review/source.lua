@@ -283,7 +283,7 @@ local function readable(root, paths)
     if results and results[i] then
       kept[#kept + 1] = path
     else
-      require("duet.log").debug("source: untracked %s left out: it cannot be read", path)
+      require("duet.log").debug("source: %s left out: it cannot be read", path)
     end
   end
   return kept
@@ -948,7 +948,7 @@ end
 
 ---Of the repo-relative `paths`, those that are a file in the worktree at `root` the user can
 ---read (a regular file or a symlink, see readable()), under a directory that is in the
----repository (not through a symlinked directory that leads out of it).
+---repository (not through a symlinked directory that leads out of it or into its `.git`).
 ---@param root string
 ---@param paths string[]
 ---@return string[] in the order given
@@ -961,7 +961,12 @@ local function worktree_files(root, paths)
     local stat = fs("fs_lstat", full)
     if stat and (stat.type == "file" or stat.type == "link") then
       local parent = root_real and real_path(vim.fs.dirname(full))
-      if parent and (parent == root_real or vim.startswith(parent, root_real .. "/")) then
+      -- The root, or under it and not in its .git (a symlinked directory may lead there).
+      local inside = parent
+        and (
+          parent == root_real or (vim.startswith(parent, root_real .. "/") and plain_path(parent:sub(#root_real + 2)))
+        )
+      if inside then
         found[#found + 1] = path
       end
     end
