@@ -1878,7 +1878,9 @@ The tools ~
                  and the previous step, across the groups; `[s` from the
                  first step goes to the overview. A step on a file shows
                  it with the cursor on `line` of its side, the range
-                 highlighted (|hl-DuetWalkthroughRange|); a text step
+                 highlighted (|hl-DuetWalkthroughRange|) and every line
+                 of it underlined (|hl-DuetWalkthroughRangeLine|), which
+                 shows on changed lines too; a text step
                  leaves the diff as it is. On the file's own buffer they
                  work as typed. The range is highlighted while the review
                  shows the step's file, in the review's window only:
@@ -3096,8 +3098,13 @@ DuetAnnotationQuestion  The sign and the text of an annotation that asks a
                     |hl-DiagnosticHint|.
                                                       *hl-DuetWalkthroughRange*
 DuetWalkthroughRange  The range of the current step of a walkthrough
-                    (|duet-tools-walkthrough|) in the diff. Linked to
-                    |hl-Visual|.
+                    (|duet-tools-walkthrough|) in the diff: its background.
+                    Linked to |hl-Visual|. On a line the diff marks as
+                    changed, the diff's own highlights may cover it.
+                                                  *hl-DuetWalkthroughRangeLine*
+DuetWalkthroughRangeLine  Every line of the current step's range, also on
+                    changed lines, where it combines with the diff's
+                    colours. Default: `{ underline = true }`.
                                                       *hl-DuetWalkthroughGroup*
 DuetWalkthroughGroup  A walkthrough's overview and group rows in the panel.
                     Linked to |hl-Title|.
