@@ -216,7 +216,7 @@ T["timed()"]["charges the time between updates to the file of the case"] = funct
 end
 
 -- The variables duet gives an agent, which tests/run.sh leaves out of a run (#348).
-local AGENT_ENV = { "NVIM", "DUET_SESSION", "DUET_LOG_LEVEL" }
+local AGENT_ENV = { "NVIM", "DUET_SESSION", "DUET_LOG_LEVEL", "DUET_LUA_DIR" }
 
 T["run.sh"] = MiniTest.new_set()
 
@@ -231,8 +231,8 @@ T["run.sh"]["the runner and its children have none of the variables duet gives a
   child.stop()
   -- A child's $NVIM is the runner's own server: Neovim sets it for every job it starts.
   eq(got, {
-    runner = { NVIM = false, DUET_SESSION = false, DUET_LOG_LEVEL = false },
-    child = { NVIM = vim.v.servername, DUET_SESSION = false, DUET_LOG_LEVEL = false },
+    runner = { NVIM = false, DUET_SESSION = false, DUET_LOG_LEVEL = false, DUET_LUA_DIR = false },
+    child = { NVIM = vim.v.servername, DUET_SESSION = false, DUET_LOG_LEVEL = false, DUET_LUA_DIR = false },
   })
 end
 

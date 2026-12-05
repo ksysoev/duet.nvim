@@ -1,11 +1,12 @@
 ---@brief Launch planning: what the core gives an adapter and what it does with the answer.
 --- Builds the duet.LaunchSpec (optional parts only when the adapter's capabilities allow
 --- them), asks the adapter for its duet.LaunchPlan, checks it, writes its files (mode 0600)
---- into a new run dir (mode 0700) and adds `$NVIM`, `$DUET_SESSION` and `$DUET_LOG_LEVEL` to
---- its env, which the agent's hooks inherit. The terminal spawns the plan.
+--- into a new run dir (mode 0700) and adds `$NVIM`, `$DUET_SESSION`, `$DUET_LUA_DIR` and
+--- `$DUET_LOG_LEVEL` to its env, which the agent's hooks inherit. The terminal spawns the plan.
 --- M.options() gives what a session offers the agent: duet's MCP server (the bridge,
---- `nvim -l <plugin>/bridge/mcp.lua`), the system prompt, the skills (M.register_skill()) and the
---- tool timeout.
+--- `nvim -l <bridge_dir>/mcp.lua`), the system prompt, the skills (M.register_skill()) and the
+--- tool timeout. M.bridge_dir() finds the bridge scripts: next to duet's Lua modules (a git
+--- install), else on 'runtimepath' (a LuaRocks install, whose Lua modules live elsewhere).
 --- M.hook_command() gives an adapter the command of a duet hook (`bridge/hook.lua`).
 --- See |duet-agents| and |duet-launch|.
 
@@ -50,27 +51,57 @@ local function server()
   return result
 end
 
--- This file is <root>/lua/duet/launch.lua. Made absolute when the module loads: its source
--- path can be relative (a relative 'runtimepath' entry), and a later :cd would change it.
+-- This file is <lua>/duet/launch.lua, and <lua> is <root>/lua in a git install. Made absolute
+-- when the module loads: its source path can be relative (a relative 'runtimepath' entry), and a
+-- later :cd would change it.
 local this_file = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
-local root = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(this_file)))
+local lua_dir = vim.fs.dirname(vim.fs.dirname(this_file))
+local root = vim.fs.dirname(lua_dir)
 
----The plugin's root directory, the one with `lua/` and `bridge/`, absolute.
+---The plugin's root directory, the parent of the directory of duet's Lua modules, absolute: in a
+---git install, the one with `lua/` and `bridge/`.
 ---@return string
 function M.plugin_root()
   return root
 end
 
----The bridge's script, `<root>/bridge/mcp.lua`.
+---The directory of duet's Lua modules, the one that holds `duet/launch.lua`, absolute: `<root>/lua`
+---in a git install, the tree's `share/lua/5.1` in a LuaRocks install. The bridges get it as
+---`$DUET_LUA_DIR`.
 ---@return string
-function M.bridge_path()
-  return vim.fs.joinpath(M.plugin_root(), "bridge", "mcp.lua")
+function M.lua_dir()
+  return lua_dir
 end
 
----The command that starts duet's MCP server, the bridge: this Neovim as a Lua interpreter.
----@return string[]
+---The directory of the bridge scripts, absolute: `<root>/bridge` when it has `mcp.lua` (a git
+---install; preferred, so it matches the loaded modules), else the `bridge/` of the first
+---'runtimepath' entry that has `bridge/mcp.lua` (a LuaRocks install), else nil.
+---@return string|nil
+function M.bridge_dir()
+  local beside = vim.fs.joinpath(root, "bridge")
+  if vim.fn.filereadable(vim.fs.joinpath(beside, "mcp.lua")) == 1 then
+    return beside
+  end
+  local found = vim.api.nvim_get_runtime_file("bridge/mcp.lua", false)[1]
+  if found then
+    return vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(found, ":p")))
+  end
+  return nil
+end
+
+---The bridge's script, `<bridge_dir>/mcp.lua`, or nil when there is no bridge (M.bridge_dir()).
+---@return string|nil
+function M.bridge_path()
+  local dir = M.bridge_dir()
+  return dir and vim.fs.joinpath(dir, "mcp.lua")
+end
+
+---The command that starts duet's MCP server, the bridge: this Neovim as a Lua interpreter. Nil
+---when there is no bridge.
+---@return string[]|nil
 function M.bridge_command()
-  return { vim.v.progpath, "-l", M.bridge_path() }
+  local path = M.bridge_path()
+  return path and { vim.v.progpath, "-l", path }
 end
 
 ---The log level of the bridges a session of `agent` starts. A `DUET_LOG_LEVEL` in the user's
@@ -81,17 +112,18 @@ local function bridge_log_level(agent)
   return (agent.env or {}).DUET_LOG_LEVEL or require("duet.log").level_name()
 end
 
----The hook bridge's script, `<root>/bridge/hook.lua`.
+---The hook bridge's script, `<bridge_dir>/hook.lua`; `<root>/bridge/hook.lua` when there is no
+---bridge (M.options() then offers no hooks).
 ---@return string
 function M.hook_path()
-  return vim.fs.joinpath(M.plugin_root(), "bridge", "hook.lua")
+  return vim.fs.joinpath(M.bridge_dir() or vim.fs.joinpath(root, "bridge"), "hook.lua")
 end
 
 ---The command an adapter configures for the agent's hook `name`: this Neovim as a Lua
 ---interpreter, running the hook bridge, which submits the hook's payload (stdin) to the
 ---broker's hook `name`, writes its stdout and exits with its code. It reaches the editor
 ---through `$NVIM` and `$DUET_SESSION`, which the agent's env has (M.prepare), with
----`$DUET_LOG_LEVEL`, and its hooks inherit.
+---`$DUET_LOG_LEVEL` and `$DUET_LUA_DIR`, and its hooks inherit.
 ---@param name string a hook registered with duet.broker.register_hook()
 ---@return string[]
 function M.hook_command(name)
@@ -235,7 +267,11 @@ end
 ---`plan.enabled`), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
 ---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
 ---functions) are only built for an agent with `capabilities.system_prompt`, and with both
----`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools).
+---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools). The bridge's
+---env also has `$DUET_LUA_DIR` (M.lua_dir()), where it finds duet's modules.
+---With no bridge found (M.bridge_dir()), it says so in a notification and the log, and offers
+---no MCP server, hooks or skills, and of the system prompt only the `system_prompt` option's
+---string (the built-in parts describe duet's tools): the agent still starts.
 ---@param agent duet.Agent
 ---@param session_id string
 ---@param cwd string
@@ -248,11 +284,22 @@ function M.options(agent, session_id, cwd)
   end
   local caps = agent.capabilities or {}
   local log = require("duet.log")
-  if vim.fn.filereadable(M.bridge_path()) ~= 1 then
-    log.warn("launch: the MCP bridge %s is not readable: the agent cannot reach the editor", M.bridge_path())
+  local config = require("duet.config").get()
+  local command = M.bridge_command()
+  if not command then
+    local msg = "the MCP bridge (bridge/mcp.lua) is neither next to duet's Lua modules nor on 'runtimepath': "
+      .. "the agent starts without duet's tools and hooks (see :checkhealth duet)"
+    log.warn("launch: %s", msg)
+    require("duet.util").notify(msg, vim.log.levels.WARN)
+    local prompt = config.system_prompt
+    return {
+      cwd = cwd,
+      session_id = session_id,
+      system_prompt = caps.system_prompt and type(prompt) == "string" and prompt ~= "" and prompt or nil,
+      tool_timeout_ms = config.tool_timeout_ms,
+    }
   end
   local level = bridge_log_level(agent)
-  local config = require("duet.config").get()
   local hooks = nil
   if config.plan.enabled then
     hooks = { plan_review = { command = M.hook_command("plan_review"), timeout_s = config.plan.timeout } }
@@ -262,8 +309,8 @@ function M.options(agent, session_id, cwd)
     session_id = session_id,
     mcp = {
       name = "duet",
-      command = M.bridge_command(),
-      env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = level },
+      command = command,
+      env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = level, DUET_LUA_DIR = lua_dir },
     },
     hooks = hooks,
     system_prompt = caps.system_prompt and M.system_prompt() or nil,
@@ -565,8 +612,8 @@ end
 ---@param agent duet.Agent
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan|nil plan ready to spawn; its env has `$NVIM`, the parent's address,
----  `$DUET_SESSION`, the session id, and `$DUET_LOG_LEVEL` (the MCP bridge's level) unless the
----  plan sets it, for the hooks the agent runs (M.hook_command())
+---  `$DUET_SESSION`, the session id, `$DUET_LUA_DIR` (M.lua_dir()), and `$DUET_LOG_LEVEL` (the
+---  MCP bridge's level) unless the plan sets it, for the hooks the agent runs (M.hook_command())
 ---@return string|nil err
 function M.prepare(agent, spec)
   local ok, result = pcall(agent.launch, agent, spec)
@@ -586,7 +633,8 @@ function M.prepare(agent, spec)
   if not written then
     return nil, write_err
   end
-  plan.env = vim.tbl_extend("force", plan.env, { NVIM = address, DUET_SESSION = spec.session_id })
+  plan.env =
+    vim.tbl_extend("force", plan.env, { NVIM = address, DUET_SESSION = spec.session_id, DUET_LUA_DIR = lua_dir })
   if plan.env.DUET_LOG_LEVEL == nil then
     plan.env.DUET_LOG_LEVEL = bridge_log_level(agent)
   end

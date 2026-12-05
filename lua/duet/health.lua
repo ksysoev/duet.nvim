@@ -73,12 +73,17 @@ local function check_core()
 
   vim.health.info("log file: " .. require("duet.log").path())
 
-  local bridge = require("duet.launch").bridge_path()
-  if vim.fn.filereadable(bridge) == 1 then
+  vim.health.info("version: " .. require("duet.version").get())
+
+  local launch = require("duet.launch")
+  local bridge = launch.bridge_path()
+  if bridge then
     vim.health.ok("MCP bridge: " .. bridge)
   else
     vim.health.error(
-      "MCP bridge not readable: " .. bridge .. " (agents cannot reach the editor)",
+      ("MCP bridge not found: no bridge/mcp.lua in %s nor on 'runtimepath' (agents start without duet's tools and hooks)"):format(
+        vim.fs.joinpath(launch.plugin_root(), "bridge")
+      ),
       { "Reinstall duet.nvim: its bridge/ directory is missing" }
     )
   end

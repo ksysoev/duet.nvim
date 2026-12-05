@@ -10,6 +10,7 @@
 --   NVIM            the editor's socket (duet sets it in the agent's environment); required
 --   DUET_SESSION    the agent session the calls come from; required
 --   DUET_LOG_LEVEL  the level of stdpath("log")/duet.log, where it logs as "bridge:<pid>"
+--   DUET_LUA_DIR    the directory of duet's Lua modules (default <plugin>/lua; see bridge/boot.lua)
 --   DUET_RPC_TIMEOUT_MS  how long the editor gets to answer each RPC call (default 5000)
 --
 -- stdout carries the protocol only: nothing else is ever written to it. A fatal error at start
@@ -23,7 +24,7 @@
 -- <plugin>/bridge, absolute, so the bridge runs from any cwd.
 local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")))
 
--- boot.lua first: it puts <plugin>/lua on package.path.
+-- boot.lua first: it puts duet's Lua modules on package.path.
 local boot = dofile(dir .. "/boot.lua")
 local protocol = dofile(dir .. "/protocol.lua")
 local call = dofile(dir .. "/call.lua")
@@ -31,8 +32,8 @@ local log = require("duet.log")
 
 local M = {}
 
----serverInfo.version.
-M.VERSION = "0.1.0"
+---serverInfo.version: duet's version, read from this bridge's install path ("dev" in a checkout).
+M.VERSION = require("duet.version").get(dir)
 
 local bridge = boot.start()
 local client = bridge.client

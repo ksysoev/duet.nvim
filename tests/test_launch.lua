@@ -322,7 +322,7 @@ local function spec_in_tmp()
   return { cwd = "/w", session_id = "s1", run_dir = vim.fs.joinpath(h.tmp_dir(), "s1") }
 end
 
-T["prepare()"]["writes the files and adds $NVIM, $DUET_SESSION and $DUET_LOG_LEVEL to the adapter's env"] = function()
+T["prepare()"]["writes the files and adds $NVIM, $DUET_SESSION, $DUET_LUA_DIR and $DUET_LOG_LEVEL to the adapter's env"] = function()
   vim.env.DUET_LOG_LEVEL = nil
   require("duet.config").setup({ log_level = "warn" })
   local spec = spec_in_tmp()
@@ -332,7 +332,13 @@ T["prepare()"]["writes the files and adds $NVIM, $DUET_SESSION and $DUET_LOG_LEV
     argv = { "fake" },
     -- The agent's hooks inherit them: they reach the editor through them (hook_command()), and
     -- log at the editor's level.
-    env = { FAKE = "1", NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
+    env = {
+      FAKE = "1",
+      NVIM = vim.v.servername,
+      DUET_SESSION = "s1",
+      DUET_LOG_LEVEL = "warn",
+      DUET_LUA_DIR = vim.fs.normalize(vim.fn.getcwd()) .. "/lua",
+    },
     files = { { path = spec.run_dir .. "/a.json", content = "a" } },
   })
   eq(vim.v.servername ~= "", true)
@@ -340,14 +346,19 @@ T["prepare()"]["writes the files and adds $NVIM, $DUET_SESSION and $DUET_LOG_LEV
   eq(mode(spec.run_dir .. "/a.json"), tonumber("600", 8))
 end
 
-T["prepare()"]["$NVIM and $DUET_SESSION override the adapter's"] = function()
+T["prepare()"]["$NVIM, $DUET_SESSION and $DUET_LUA_DIR override the adapter's"] = function()
   local plan = assert(launch().prepare(
     agent(nil, function()
-      return { argv = { "fake" }, env = { NVIM = "/elsewhere", DUET_SESSION = "other" } }
+      return { argv = { "fake" }, env = { NVIM = "/elsewhere", DUET_SESSION = "other", DUET_LUA_DIR = "/x" } }
     end),
     spec_in_tmp()
   ))
-  eq(plan.env, { NVIM = launch().servername(), DUET_SESSION = "s1", DUET_LOG_LEVEL = require("duet.log").level_name() })
+  eq(plan.env, {
+    NVIM = launch().servername(),
+    DUET_SESSION = "s1",
+    DUET_LOG_LEVEL = require("duet.log").level_name(),
+    DUET_LUA_DIR = launch().lua_dir(),
+  })
 end
 
 T["prepare()"]["$DUET_LOG_LEVEL: the agent env's, else the editor's, unless the plan sets it"] = function()
@@ -442,18 +453,22 @@ local function options(config, env)
   return assert(opts, "no options")
 end
 
-T["options()"]["names the bridge, run by this Neovim, with the socket and the session in its env"] = function()
+T["options()"]["names the bridge, run by this Neovim, with the socket, the session and the modules in its env"] = function()
   local opts = options()
   local root = vim.fs.normalize(vim.fn.getcwd())
   local script = root .. "/bridge/mcp.lua"
   eq(opts.mcp, {
     name = "duet",
     command = { vim.v.progpath, "-l", script },
-    env = { NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
+    env = { NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn", DUET_LUA_DIR = root .. "/lua" },
   })
   eq(vim.v.servername ~= "", true)
   eq(vim.fn.filereadable(script), 1)
   eq(launch().plugin_root(), root)
+  eq(launch().lua_dir(), root .. "/lua")
+  -- The git layout: the bridge next to the Lua modules.
+  eq(launch().bridge_dir(), root .. "/bridge")
+  eq(launch().bridge_path(), script)
   eq({ opts.cwd, opts.session_id }, { "/w", "s1" })
 end
 
@@ -576,7 +591,12 @@ T["options()"]["give Claude Code the bridge in mcp.json, the plan hook, the skil
         type = "stdio",
         command = vim.v.progpath,
         args = { "-l", opts.mcp.command[3] },
-        env = { NVIM = vim.v.servername, DUET_SESSION = "s1", DUET_LOG_LEVEL = "warn" },
+        env = {
+          NVIM = vim.v.servername,
+          DUET_SESSION = "s1",
+          DUET_LOG_LEVEL = "warn",
+          DUET_LUA_DIR = vim.fs.normalize(vim.fn.getcwd()) .. "/lua",
+        },
       },
     },
   })
@@ -724,22 +744,65 @@ T["options()"]["a DUET_LOG_LEVEL in the agent's env sets the bridge's level"] = 
   eq(assert(launch().options(agent(EVERY), "s1", "/w"), "no options").mcp.env.DUET_LOG_LEVEL, "info")
 end
 
-T["options()"]["warns in the log when the bridge file is not readable"] = function()
+T["options()"]["finds the bridge on 'runtimepath' when it is not next to the Lua modules"] = function()
   local L = launch()
-  eq(
-    warnings(function()
-      L.options(agent(EVERY), "s1", "/w")
-    end),
-    {}
-  )
-  ---@diagnostic disable-next-line: duplicate-set-field -- a stub of a fresh module
-  L.bridge_path = function()
-    return "/nonexistent/bridge/mcp.lua"
+  local rock = vim.fs.normalize(h.tmp_dir())
+  vim.fn.mkdir(rock .. "/bridge", "p")
+  vim.fn.writefile({}, rock .. "/bridge/mcp.lua")
+  vim.fn.writefile({}, rock .. "/bridge/hook.lua")
+  local filereadable = vim.fn.filereadable
+  local rtp = vim.o.runtimepath
+  -- No bridge next to the Lua modules, as in a LuaRocks install.
+  -- selene: allow(incorrect_standard_library_use)
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  vim.fn.filereadable = function(path)
+    return vim.startswith(path, L.plugin_root() .. "/bridge/") and 0 or filereadable(path)
   end
-  local got = warnings(function()
-    eq(L.options(agent(EVERY), "s1", "/w").mcp.command[3], "/nonexistent/bridge/mcp.lua")
+  vim.opt.runtimepath:prepend(rock)
+  local ok, got = pcall(function()
+    local opts = assert(L.options(agent(EVERY), "s1", "/w"), "no options")
+    return { dir = L.bridge_dir(), hook = L.hook_path(), mcp = opts.mcp.command[3] }
   end)
-  eq(got, { "launch: the MCP bridge /nonexistent/bridge/mcp.lua is not readable: the agent cannot reach the editor" })
+  -- selene: allow(incorrect_standard_library_use)
+  vim.fn.filereadable = filereadable
+  vim.o.runtimepath = rtp
+  assert(ok, got)
+  eq(got, { dir = rock .. "/bridge", hook = rock .. "/bridge/hook.lua", mcp = rock .. "/bridge/mcp.lua" })
+end
+
+T["options()"]["without a bridge: no MCP server, hooks, skills or built-in prompt, and one notification"] = function()
+  local L = launch()
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub of a fresh module
+  L.bridge_dir = function()
+    return nil
+  end
+  local capture = h.capture_notify()
+  local opts
+  local ok, got = pcall(warnings, function()
+    opts = options()
+  end)
+  capture.restore()
+  assert(ok, got)
+  eq(#got, 1)
+  eq(got[1]:find("the MCP bridge (bridge/mcp.lua) is neither", 1, true) ~= nil, true)
+  eq({ opts.mcp, opts.hooks, opts.skills, opts.system_prompt }, { nil, nil, nil, nil })
+  eq({ opts.cwd, opts.session_id }, { "/w", "s1" })
+  eq(#capture.messages, 1)
+  eq(L.bridge_path(), nil)
+  eq(L.bridge_command(), nil)
+end
+
+T["options()"]["without a bridge: the system_prompt option's string stays"] = function()
+  local L = launch()
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub of a fresh module
+  L.bridge_dir = function()
+    return nil
+  end
+  local capture = h.capture_notify()
+  local ok, opts = pcall(options, { system_prompt = "mine" })
+  capture.restore()
+  assert(ok, opts)
+  eq(opts.system_prompt, "mine")
 end
 
 T["options()"]["warns in the log about a prompt part that is not a string"] = function()

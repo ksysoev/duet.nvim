@@ -1,7 +1,9 @@
 -- The start and end of a bridge process, shared by the bridges run with `nvim -l`
 -- (bridge/mcp.lua and bridge/hook.lua).
 --
--- `boot.start(opts)` puts <plugin>/lua on `package.path`, tags the log `bridge:<pid>`, checks
+-- `boot.start(opts)` puts duet's Lua modules on `package.path` (`$DUET_LUA_DIR`, the directory
+-- that holds duet/launch.lua, which the editor gives every bridge; without it <plugin>/lua, so a
+-- bridge started by hand from a checkout works), tags the log `bridge:<pid>`, checks
 -- `$DUET_SESSION` and connects to the editor at `$NVIM` with the deadline of
 -- `$DUET_RPC_TIMEOUT_MS`. It gives a `duet.bridge.Process`: the client, the session id, and the
 -- main loop (`run()`) that ends with `shutdown()` and exits with `cquit`.
@@ -15,7 +17,12 @@
 -- <plugin>/bridge/boot.lua, absolute, so the bridge runs from any cwd; root is <plugin>.
 local script = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
 local root = vim.fs.dirname(vim.fs.dirname(script))
-package.path = ("%s/lua/?.lua;%s/lua/?/init.lua;%s"):format(root, root, package.path)
+-- In a LuaRocks install the modules are not under <plugin>: the editor says where they are.
+local lua_dir = os.getenv("DUET_LUA_DIR")
+if lua_dir == nil or lua_dir == "" then
+  lua_dir = root .. "/lua"
+end
+package.path = ("%s/?.lua;%s/?/init.lua;%s"):format(lua_dir, lua_dir, package.path)
 
 -- Line coverage of the test runs, only with DUET_COVERAGE=1 (`mise run coverage`, see
 -- tests/linecov.lua). Without it, nothing is loaded. It writes nothing to stdout, and a failure
@@ -29,8 +36,9 @@ if os.getenv("DUET_COVERAGE") == "1" then
 end
 
 local rpc = dofile(root .. "/bridge/rpc.lua")
--- The one duet module a bridge requires. With $DUET_LOG_LEVEL unset, it loads duet.config for
--- the level, which is then the default one: setup() never runs here.
+-- The duet module every bridge requires (bridge/mcp.lua also requires duet.version). With
+-- $DUET_LOG_LEVEL unset, it loads duet.config for the level, which is then the default one:
+-- setup() never runs here.
 local log = require("duet.log")
 if coverage_err then
   log.warn("bridge: no line coverage: %s", coverage_err)
@@ -38,8 +46,11 @@ end
 
 local M = {}
 
----The plugin's root directory, absolute.
+---The plugin's root directory, absolute: the parent of bridge/.
 M.root = root
+
+---The directory of duet's Lua modules, first on `package.path`: `$DUET_LUA_DIR`, else <plugin>/lua.
+M.lua_dir = lua_dir
 
 -- One round of the main loop's wait.
 local WAIT_ROUND_MS = 0x7fffffff

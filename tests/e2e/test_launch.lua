@@ -83,6 +83,8 @@ T[":Duet gives the agent the bridge, the prompt and the tool timeout; duet_ping 
   eq(info.args[10]:find("`duet_ping` checks the connection", 1, true) ~= nil, true)
   eq(#info.args, 10)
   eq({ info.env.MCP_TOOL_TIMEOUT, info.env.NVIM }, { "3600000", server })
+  -- The agent's hooks inherit where the bridge finds duet's modules.
+  eq(info.env.DUET_LUA_DIR, vim.fs.normalize(vim.fn.getcwd()) .. "/lua")
   -- Claude Code's idle limit of a stdio call follows: a review the agent waits for is not dropped.
   eq(info.env.CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT, "3600000")
 
@@ -102,7 +104,13 @@ T[":Duet gives the agent the bridge, the prompt and the tool timeout; duet_ping 
     type = "stdio",
     command = child.lua_get("vim.v.progpath"),
     args = { "-l", script },
-    env = { NVIM = server, DUET_SESSION = session.id, DUET_LOG_LEVEL = level },
+    env = {
+      NVIM = server,
+      DUET_SESSION = session.id,
+      DUET_LOG_LEVEL = level,
+      -- Where the bridge finds duet's modules: this checkout's lua/.
+      DUET_LUA_DIR = vim.fs.dirname(vim.fs.dirname(script)) .. "/lua",
+    },
   })
 
   -- Start it as the agent does, and call duet_ping.

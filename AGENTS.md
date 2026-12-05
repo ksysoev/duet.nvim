@@ -76,6 +76,8 @@ lua/duet/
                            --   buffer loaded, unless it has a swap file (load_file, swap_file: no prompt)
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
+  version.lua              -- duet's version: parse (`rocks-*/duet.nvim/<ver>-<rev>` in a path → `<ver>`, pure), get
+                           --   (the bridge dir's path resolved, else "dev"; the bridge loads it too)
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
                            --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
@@ -132,8 +134,9 @@ lua/duet/
                            --   closed)
   watch.lua                -- auto checktime; queries of its state (is_active, watched_dirs, pending_dirs, …)
   launch.lua               -- session options (bridge command, system prompt parts, skills, tool timeout), LaunchSpec
-                           --   (parts gated on capabilities), plan check, $NVIM, $DUET_SESSION and
-                           --   $DUET_LOG_LEVEL, run dir files, argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
+                           --   (parts gated on capabilities), plan check, $NVIM, $DUET_SESSION, $DUET_LUA_DIR and
+                           --   $DUET_LOG_LEVEL, run dir files, the bridge lookup (bridge_dir: next to lua_dir(), else
+                           --   'runtimepath'; none: a session without MCP, hooks or skills, one notification), argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
                            --   hook_command (an adapter's command of a duet hook)
   broker.lua               -- MCP tool and prompt registry, agent hook registry, plus pending requests by id
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
@@ -236,9 +239,10 @@ lua/duet/
                            --   read, parse (pure: front matter and text; :Duet review --annotations reads a
                            --   history file with it); :Duet history [resend]
 bridge/                    -- the bridge processes, run with `nvim -l`
-  protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure)
+  protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure); duet/utf8.lua by dofile
+                           --   from <plugin>/lua, else package.path
   rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
-  boot.lua                 -- a bridge process's start and end: package.path, log tag, $DUET_SESSION, connect,
+  boot.lua                 -- a bridge process's start and end: package.path ($DUET_LUA_DIR, else <plugin>/lua), log tag, $DUET_SESSION, connect,
                            --   failure policy (exit 1, or fail open: exit 0, no output), main loop, flush, cquit
   call.lua                 -- one broker request in flight: submit, poll with backoff, cancel, withdraw, transport errors
   mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio framing and the MCP glue over boot and call
@@ -318,15 +322,21 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
-0700) and adds `$NVIM`, `$DUET_SESSION` and, unless the plan sets it, `$DUET_LOG_LEVEL` (the MCP bridge's level,
+0700) and adds `$NVIM`, `$DUET_SESSION`, `$DUET_LUA_DIR` (`launch.lua_dir()`, the directory that holds
+`duet/launch.lua`) and, unless the plan sets it, `$DUET_LOG_LEVEL` (the MCP bridge's level,
 below) to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
-gives an adapter `{ vim.v.progpath, "-l", <root>/bridge/hook.lua, name }`); the terminal only spawns the prepared plan. `jobstart()` passes `vim.NIL` on as
+gives an adapter `{ vim.v.progpath, "-l", <bridge_dir>/hook.lua, name }`); the terminal only spawns the prepared plan. `jobstart()` passes `vim.NIL` on as
 "v:null", so a plan that unsets a variable the editor has is spawned with `clear_env` and the environment the job
 would inherit (`launch.job_env(env, vim.fn.environ())`: without `TERM`, `NVIM`, `COLUMNS` and the others Neovim sets
 or drops for a terminal job, and `COLORTERM=truecolor` with `'termguicolors'`). The Claude adapter unsets the variables an outer Claude Code session sets
 (`CLAUDECODE`, `CLAUDE_PID`, …: its `SESSION_ENV`) unless the user sets them in `agents.claude.env`. What a session
-offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <root>/bridge/mcp.lua },
-env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL } }` (the level from `agent.env`, else `log.level_name()`; `<root>` made absolute when `launch.lua` loads), `hooks.plan_review = { command = launch.hook_command("plan_review"), timeout_s = plan.timeout }`
+offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <bridge_dir>/mcp.lua },
+env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL, DUET_LUA_DIR } }` (the level from `agent.env`, else `log.level_name()`;
+`launch.bridge_dir()`: `<root>/bridge` when it has `mcp.lua`, `<root>` the parent of `lua_dir()`, made absolute when
+`launch.lua` loads (a git install), else the `bridge/` of the first `bridge/mcp.lua` on 'runtimepath' (a LuaRocks
+install: modules in `share/lua/5.1`, bridge/ in the rock's dir, which rocks.nvim links into `site/pack/luarocks/opt`
+and `:packadd`s), else nil: then `options()` logs and notifies once and offers no `mcp`, `hooks` or `skills`, and of
+the system prompt only the option's string), `hooks.plan_review = { command = launch.hook_command("plan_review"), timeout_s = plan.timeout }`
 while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
@@ -414,7 +424,8 @@ answers through `respond`, now or later. A tool provider has `list()`, `call(nam
 (a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
 no response. `encode(msg)` writes every line as valid UTF-8: `duet.utf8`'s `repair(s)` turns each invalid sequence in a
 string (keys included) into U+FFFD, since `vim.json.encode` passes invalid bytes through. protocol.lua loads
-`lua/duet/utf8.lua` with `dofile()` from its own path, so it registers no module.
+`lua/duet/utf8.lua` with `dofile()` from its own path (else the `duet/utf8.lua` on `package.path`, a LuaRocks install,
+where `boot.lua` put `$DUET_LUA_DIR` first), so it registers no module.
 
 **JSON files** (`lua/duet/utf8.lua`): every JSON text duet writes is valid UTF-8. A writer repairs text that may be
 lossy (`utf8.encode`: comments, protocol messages) and refuses a value that must stay byte-exact, such as a path
@@ -438,15 +449,17 @@ not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s
 `client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs.
 
 Every bridge process starts with `boot.start{ fail_open? }` (`dofile(<root>/bridge/boot.lua)`, which puts
-`<root>/lua` on `package.path`): it tags the log `bridge:<pid>`, needs `DUET_SESSION` (the session id calls submit
+`$DUET_LUA_DIR`, the directory of duet's modules the editor gives it, else `<root>/lua` (a bridge started by hand from
+a checkout), first on `package.path`; `boot.lua_dir`): it tags the log `bridge:<pid>`, needs `DUET_SESSION` (the session id calls submit
 with) and connects to `$NVIM` with the deadline `$DUET_RPC_TIMEOUT_MS` (default 5000), and gives a process
 (`client`, `session_id`, `started`). A failure at start, or `process:fail(msg)`, follows the failure policy: strict
 (the MCP bridge) writes `duet bridge: <msg>` to stderr and exits 1 (a connect that times out too); `fail_open` (a
 hook) logs it and exits 0 with no output. `process:run{ on_end?, flush? }` is the main loop, `vim.wait()` in rounds of
 `0x7fffffff` ms (`math.huge` does not fit every build's int), until `process:shutdown(code, why)` (the first wins;
 `process:finished()`); then `on_end`, the `flush` pipe shut down (1 s at most), the client closed, and the exit with
-`cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From `lua/` a bridge
-requires only `duet.log`, which loads `duet.config` for the level when `$DUET_LOG_LEVEL` is unset (no `setup()` runs
+`cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From duet's modules a bridge
+requires only `duet.log` and (the MCP bridge) `duet.version`, whose `get(<bridge dir>)` is `serverInfo.version`
+(the rock's version, else `"dev"`); `duet.log` loads `duet.config` for the level when `$DUET_LOG_LEVEL` is unset (no `setup()` runs
 there, so that is the default level), and `duet.util` to create the log directory when it is missing
 (`util.mkdir_private`, mode 0700). `call.submit(process, tool, args, { label?, on_settle })` submits a broker
 request and polls it on its own (25 ms, doubling to 200 ms, each poll through `when_idle`) until it settles once with
@@ -799,7 +812,7 @@ it). Their vimdoc entries say
     dir under a fresh per-case dir (`child.home`, removed by `child.stop()`), so tests never touch the real
     stdpaths. `h.isolated_env(dir)` gives the same env to other subprocesses. `mise run test` gives the runner its own XDG
     dirs too (not HOME), and `tests/run.sh` unsets the variables duet gives an agent (`NVIM`, `DUET_SESSION`,
-    `DUET_LOG_LEVEL`), so a run from an agent's terminal or with `DUET_LOG_LEVEL=debug` sees what CI sees; a test
+    `DUET_LOG_LEVEL`, `DUET_LUA_DIR`), so a run from an agent's terminal or with `DUET_LOG_LEVEL=debug` sees what CI sees; a test
     that needs one sets it.
   - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
     is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
@@ -900,6 +913,8 @@ it). Their vimdoc entries say
   - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in
     an empty project dir (`child.project`), 120×40, with the fake agent as `agent` and `opts.config` given to
     `setup()`; `opts.agent_env` goes to the agent. After a failed case it dumps the artifacts, then stops the child.
+    `e.setup_agent(child)` is the agent and `setup()` part of `e.start`, for a `bare` child a case has made duet
+    loadable in its own way (`tests/e2e/test_rock_layout.lua`: a LuaRocks layout built from the checkout).
     With `opts.claude`, the agent is the real `claude` adapter, whose `cmd` runs the Claude-like fake; with
     `opts.codex`, the real `codex` adapter runs the Codex-like fake (both: Claude is `agent`, and Codex's fake has its
     own files, `e.prompts_path(child, "codex")` and the like, which `e.prompts`, `e.events`, `e.wait_for_event`, … take

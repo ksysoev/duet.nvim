@@ -102,7 +102,8 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
   register_tool("echo", "return 'echo: ' .. args.text")
   local bridge = start()
   local init = bridge:initialize()
-  eq(init.serverInfo, { name = "duet", version = "0.1.0" })
+  -- A checkout's version (a rock's: tests/e2e/test_rock_layout.lua).
+  eq(init.serverInfo, { name = "duet", version = "dev" })
   eq(init.protocolVersion, "2025-06-18")
 
   bridge:request(2, "tools/list")

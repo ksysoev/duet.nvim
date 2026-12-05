@@ -2,8 +2,9 @@
 --
 -- Pure: it decodes a line, dispatches the message to a tool or prompt provider and builds the response.
 -- It reads no stdin, writes no stdout and does not talk to the parent editor (bridge/mcp.lua does,
--- #12), so it runs in any Neovim, `nvim -l` included, and needs only `vim.json` and the plugin's
--- lua/duet/utf8.lua, which it loads with dofile() (no module is registered).
+-- #12), so it runs in any Neovim, `nvim -l` included, and needs only `vim.json` and duet's
+-- duet/utf8.lua, which it loads with dofile() (no module is registered): <plugin>/lua/duet/utf8.lua,
+-- else the one on `package.path` (a LuaRocks install).
 --
 --   local protocol = dofile(".../bridge/protocol.lua")
 --   local server = protocol.Server.new({ name = "duet", version = "0.1.0", tools = tools })
@@ -13,9 +14,31 @@
 -- comes back through the callback whenever the provider calls `done`, before or after that.
 -- Spec: https://modelcontextprotocol.io/specification/2025-11-25
 
--- <plugin>/lua/duet/utf8.lua, found from this file's path (<plugin>/bridge/protocol.lua) with string
--- operations only, so loading it adds no module.
-local utf8 = dofile(debug.getinfo(1, "S").source:sub(2):gsub("[^/\\]*$", "") .. "../lua/duet/utf8.lua")
+-- duet/utf8.lua, loaded with dofile() so it adds no module: <plugin>/lua/duet/utf8.lua, found from
+-- this file's path (<plugin>/bridge/protocol.lua) with string operations, in a git install; else
+-- the one on `package.path` (a LuaRocks install, where bridge/boot.lua put $DUET_LUA_DIR first).
+local function utf8_path()
+  local function readable(path)
+    local file = io.open(path, "r")
+    if file then
+      file:close()
+    end
+    return file ~= nil
+  end
+  local beside = debug.getinfo(1, "S").source:sub(2):gsub("[^/\\]*$", "") .. "../lua/duet/utf8.lua"
+  if readable(beside) then
+    return beside
+  end
+  -- What package.searchpath() does, which PUC Lua 5.1 lacks.
+  for template in package.path:gmatch("[^;]+") do
+    local path = template:gsub("%?", "duet/utf8")
+    if readable(path) then
+      return path
+    end
+  end
+  error("bridge/protocol.lua: duet/utf8.lua is neither in <plugin>/lua nor on package.path", 0)
+end
+local utf8 = dofile(utf8_path())
 
 local M = {}
 
