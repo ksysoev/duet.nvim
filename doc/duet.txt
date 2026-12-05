@@ -3294,6 +3294,21 @@ annotations are saved, when a review of the same store is already open, for
 |duet-tools-review_document|, |duet-plan|): those show the saved
 annotations as they are.
 
+                                                   *duet-review-unlisted*
+A review's store can hold annotations on files the review does not
+otherwise show: a walkthrough's context file (the store is the one of the
+same changes, see |duet-tools-walkthrough|) whose annotations were not
+handed over, or a file annotated and then reverted. Each time a review
+lists its files (on open and on `R`), it lists those files after the
+changes as context files, when the reviewed version has them: shown new
+side only, read-only, every line `+`, as a walkthrough's context step.
+`]a`, `[a` and `@` reach their annotations, and `q` hands them over with
+the others. An annotation that cannot be shown, on the old side `(-)` of
+such a file or on a file the reviewed version no longer has, is kept:
+`]a` and `[a` skip it, `@` lists it and says why it cannot go there, `q`
+hands it over, and a message when the review lists its files says how
+many there are (again only when that number changes).
+
 History ~
                                                          *duet-review-history*
 Each review handed over with annotations is saved as a markdown file under

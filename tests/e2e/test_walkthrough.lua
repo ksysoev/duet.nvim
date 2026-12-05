@@ -966,6 +966,55 @@ main["an annotation on a context step is handed over in new-file numbering and p
   )
 end
 
+-- #382: the store is the review's of the same changes, which does not list base.lua itself.
+main["an annotation on a context step left by :tabclose: :Duet review lists its file, ]a and @ reach it, q sends it"] = function()
+  commit_base()
+  connect()
+  call(1, CONTEXT_WALK)
+  wait_review()
+  e.type(child, "]s", "]s")
+  wait_step("base.lua", "new", 2, { 2, 4 })
+  e.type(child, "3G", "a", "keep this", "<C-s>")
+  e.cmd(child, "tabclose")
+  eq(answer(1), { CLOSED, false })
+
+  -- The walkthrough's changes: the uncommitted ones, untracked files with them.
+  e.cmd(child, "Duet review --worktree --untracked")
+  -- The default vim.ui.select asks with a numbered list.
+  e.wait_for_screen(child, "Resume 1 annotation")
+  e.type(child, "1<CR>")
+  wait_review()
+  eq(
+    child.lua([[
+      return vim.tbl_map(function(file)
+        return file.path .. (file.context and " [context]" or "")
+      end, require("duet.review.ui").current().files)
+    ]]),
+    { "alpha.lua", "mid.lua", "zeta.lua", "base.lua [context]" }
+  )
+  eq(panel()[#panel()]:find("base.lua", 1, true) ~= nil, true)
+  e.type(child, "]a")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(where(), { "base.lua", "new", 3 })
+    end, e.TIMEOUT),
+    true
+  )
+  eq(panes().old, false)
+  e.type(child, "gg", "@")
+  e.wait_for_screen(child, "1: base.lua:3 (+) keep this")
+  e.type(child, "1<CR>")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(where(), { "base.lua", "new", 3 })
+    end, e.TIMEOUT),
+    true
+  )
+  e.type(child, "q")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  eq(vim.endswith(prompt, "\n\n## base.lua:3 (+)\nkeep this\n"), true)
+end
+
 main["a context step on a missing file, past its end or on its old side fails, naming the step"] = function()
   commit_base()
   connect()

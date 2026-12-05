@@ -22,6 +22,7 @@ local M = {}
 ---@field show fun(file: string, side?: duet.Side, line?: integer, done?: fun()) show `file` (switching to it if needed, maybe later) with the cursor on `line` of `side` (none: the first line of the new side), then call `done`
 ---@field hunk_end? fun(side: duet.Side, line: integer): integer|nil the last line of the change hunk `line` of `side` is in
 ---@field changed? fun() called after each change of the annotations, e.g. to draw the counts
+---@field hidden? fun(a: duet.Annotation): string|nil why annotation `a` cannot be shown (e.g. its file is not listed), nil when it can: next() skips it and list() says why; default: shown when its file is in files()
 ---@field across? duet.review.Across the gap of the other window in line with a gap of one (the renderer's across()): the annotations' text is padded there with blank lines, so the sides stay in line
 
 local INPUT_NAME = "duet://review/annotation"
@@ -517,6 +518,22 @@ function Annotator:show(a)
   end
 end
 
+---Why annotation `a` cannot be shown, nil when it can: the target's hidden(), else whether its
+---file is among `files` (a set of the target's files()).
+---@private
+---@param a duet.Annotation
+---@param files table<string, any>
+---@return string|nil
+function Annotator:hidden(a, files)
+  if self.target.hidden then
+    return self.target.hidden(a)
+  end
+  if not files[a.file] then
+    return ("review: %s is not in this review"):format(a.file)
+  end
+  return nil
+end
+
 ---Go to the next annotation (`step` 1, `]a`) or the previous one (-1, `[a`), across the
 ---files of the review in order, wrapping around.
 ---@param step integer
@@ -527,12 +544,14 @@ function Annotator:next(step)
   end
   local all = {}
   for _, a in ipairs(self.store:list()) do
-    if index[a.file] then
+    if index[a.file] and not self:hidden(a, index) then
       all[#all + 1] = a
     end
   end
   if #all == 0 then
-    util.notify("review: no annotations")
+    util.notify(
+      self.store:count() > 0 and "review: no annotation can be shown here (@ lists them)" or "review: no annotations"
+    )
     return
   end
   local function before(a, b)
@@ -594,8 +613,9 @@ function Annotator:list()
     if not a then
       return
     end
-    if not files[a.file] then
-      return util.notify(("review: %s is not in this review"):format(a.file), vim.log.levels.WARN)
+    local why = self:hidden(a, files)
+    if why then
+      return util.notify(why, vim.log.levels.WARN)
     end
     self:show(a)
   end)
@@ -796,8 +816,11 @@ function Annotator:render()
     local win
     if a.file_level then
       win = new or old
+    elseif a.side == "-" then
+      -- None without an old window (a context file's): not drawn.
+      win = old
     else
-      win = a.side == "-" and old or new
+      win = new
     end
     if win then
       local buf = vim.api.nvim_win_get_buf(win)

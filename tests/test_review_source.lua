@@ -644,6 +644,68 @@ T["context files"]["read at the reviewed version: worktree, index or ref; a miss
   end
 end
 
+-- context_files(): the paths the new side has as a file, as context files, in the order given.
+-- keep.txt and mod.txt are files everywhere; dir is a directory; untracked.txt is in the
+-- worktree only; staged.txt in the index and the worktree; nope.txt nowhere.
+T["context files"]["context_files"] = MiniTest.new_set({
+  parametrize = {
+    { "worktree", {}, { "untracked.txt", "keep.txt", "staged.txt", "link.txt" } },
+    { "index", { staged = true }, { "keep.txt", "staged.txt" } },
+    { "ref", { base = "v1", against = "feature" }, { "keep.txt" } },
+  },
+})
+
+T["context files"]["context_files"]["%s: the new side's files, in the order given"] = function(_, spec, want)
+  local root = fixture()
+  h.write_file(root, "untracked.txt", "u\n")
+  h.write_file(root, "staged.txt", "s\n")
+  h.git(root, "add", "staged.txt")
+  vim.uv.fs_symlink("keep.txt", root .. "/link.txt")
+  local src = must_resolve(vim.tbl_extend("force", { cwd = root }, spec))
+  local asked = {
+    "untracked.txt",
+    "keep.txt",
+    "nope.txt",
+    "dir",
+    "staged.txt",
+    "keep.txt",
+    "link.txt",
+    "../keep.txt",
+    "dir/../keep.txt",
+    root .. "/keep.txt",
+    ".git/HEAD",
+    ".git",
+    "a\nb",
+    "",
+  }
+  local files, err = wait(function(cb)
+    src:context_files(asked, cb)
+  end)
+  eq(err, nil)
+  eq(
+    files,
+    vim.tbl_map(function(path)
+      return { path = path, status = "M", added = 0, removed = 0, context = true }
+    end, want)
+  )
+end
+
+T["context files"]["context_files with no path to look up calls back on a later turn, without git"] = function()
+  local root = fixture()
+  local src = must_resolve({ cwd = root, base = "v1", against = "feature" })
+  local called = false
+  -- selene: allow(incorrect_standard_library_use)
+  local files = with_stub(vim, "system", function()
+    called = true
+    error("no git expected")
+  end, function()
+    return wait(function(cb)
+      src:context_files({ "/abs", ".git/config" }, cb)
+    end)
+  end)
+  eq({ files, called }, { {}, false })
+end
+
 T["errors"] = MiniTest.new_set()
 
 T["errors"]["a libuv call that fails at once calls back with its error"] = function()

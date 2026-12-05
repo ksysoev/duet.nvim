@@ -52,6 +52,10 @@ local M = {}
 ---@field labels fun(self): string, string the labels of the old and the new side's buffers
 ---@field real_path fun(self, file: duet.review.File): string|nil the file's own path, to show
 ---its own buffer (editable) on the new side; nil: the new side is a scratch buffer of new_lines()
+---@field context_files? fun(self, paths: string[], cb: fun(files: duet.review.File[]|nil, err: string|nil))
+---optional: of `paths` (files the store has annotations on that files() does not list), those the
+---new side has, as context files (duet.review.File's `context`), in the order given; the view
+---lists them after the files (a source without it: none)
 
 ---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts). It may
 ---throw (the codediff renderer's, when codediff cannot load), and so may the renderer's open():
@@ -464,6 +468,9 @@ end
 ---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean), opts?: duet.review.ShowOpts }
 ---the show() asked for before the files were listed, done once they are
 ---@field private error? string
+---@field private gone? table<string, true> files the store has annotations on that the new side no
+---longer has (see load())
+---@field private hidden_count? integer how many annotations could not be shown at the last listing
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
 ---@field package panel? duet.review.Panel nil without one
 ---@field package header? duet.review.Header the header without a panel
@@ -863,6 +870,9 @@ function View:annotate_target()
         last = loc.line
       end
       return last
+    end,
+    hidden = function(a)
+      return self:hidden_reason(a)
     end,
     changed = function()
       self:render()
@@ -1321,10 +1331,8 @@ function View:load()
     self.label = self.described or ("error: " .. tostring(err))
     self:render()
   end)
-  self.source:files(function(files, err)
-    if self.closed or gen ~= self.load_gen then
-      return
-    end
+  -- The files listed (duet.review.File[], the context files added), or nil and why.
+  local function listed(files, err)
     self.loading = nil
     -- A show() asked for before the files were listed: done now, in place of the first file.
     local pending = self.pending_show
@@ -1353,6 +1361,7 @@ function View:load()
     self.files, self.reviewed, self.index, self.stale = files, reviewed, nil, self.shown ~= nil
     -- A file still being read is of the old list.
     self.file_gen = self.file_gen + 1
+    self:report_hidden()
     if #files == 0 then
       -- Nothing to show: the diff of a file no longer listed goes.
       local closed, close_err = self:close_renderer()
@@ -1385,7 +1394,105 @@ function View:load()
     -- A pending file not listed is a warning.
     show_pending()
     self:open_file(first)
+  end
+  self.source:files(function(files, err)
+    if self.closed or gen ~= self.load_gen then
+      return
+    end
+    local unlisted = files and self:unlisted_annotated(files) or {}
+    if #unlisted == 0 or not self.source.context_files then
+      self.gone = {}
+      return listed(files, err)
+    end
+    -- Files the store has annotations on that the review does not list: those the new side has
+    -- are listed after them, as context files; the others are gone.
+    self.source:context_files(unlisted, function(extra, extra_err)
+      if self.closed or gen ~= self.load_gen then
+        return
+      end
+      self.gone = {}
+      if not extra then
+        require("duet.log").warn("review: cannot list the annotated files: %s", extra_err)
+        return listed(files)
+      end
+      local found = {}
+      for _, file in ipairs(extra) do
+        found[file.path] = true
+        files[#files + 1] = file
+      end
+      for _, path in ipairs(unlisted) do
+        if not found[path] then
+          self.gone[path] = true
+        end
+      end
+      listed(files)
+    end)
   end)
+end
+
+---The files the store has annotations on that `files` does not list, in the store's order.
+---@private
+---@param files duet.review.File[]
+---@return string[]
+function View:unlisted_annotated(files)
+  if not self.store then
+    return {}
+  end
+  local seen = {}
+  for _, file in ipairs(files) do
+    seen[file.path] = true
+  end
+  return vim.tbl_filter(function(path)
+    return not seen[path]
+  end, self.store:files())
+end
+
+---Why annotation `a` cannot be shown in the review, nil when it can: its file is not listed (or
+---no longer exists at the reviewed version), or it is on the old side of a context file.
+---@private
+---@param a duet.Annotation
+---@return string|nil
+function View:hidden_reason(a)
+  local index = self:index_of(a.file)
+  if not index then
+    if not self.files then
+      return "review: the files could not be listed"
+    elseif self.gone and self.gone[a.file] then
+      local _, new = self.source:labels()
+      return ("review: %s no longer exists (%s): its annotation cannot be shown"):format(a.file, new)
+    end
+    return ("review: %s is not in this review"):format(a.file)
+  end
+  if self.files[index].context and not a.file_level and a.side == "-" then
+    local lines = a.end_line and ("%d-%d"):format(a.start_line, a.end_line) or tostring(a.start_line)
+    return ("review: %s:%s (-) is on the old side of a file shown for context only"):format(a.file, lines)
+  end
+  return nil
+end
+
+---After a listing: a message with how many annotations cannot be shown, when there are any and
+---the count is new (the first listing, or another count than at the last one).
+---@private
+function View:report_hidden()
+  if not self.store then
+    return
+  end
+  local count = 0
+  for a in self.store:each() do
+    if self:hidden_reason(a) then
+      count = count + 1
+    end
+  end
+  if count > 0 and count ~= self.hidden_count then
+    require("duet.util").notify(
+      ("review: %d annotation%s cannot be shown here; @ lists them and says why, q hands them over"):format(
+        count,
+        count == 1 and "" or "s"
+      ),
+      vim.log.levels.WARN
+    )
+  end
+  self.hidden_count = count
 end
 
 ---Resolve the spec again (when the view has one) and list the changes again (`R`).

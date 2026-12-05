@@ -1,5 +1,5 @@
--- Shared by the review view tests that drive a child Neovim (tests/test_review_ui.lua and
--- tests/test_review_ui_renderer.lua): the fixture repository, the child's prelude, the
+-- Shared by the review view tests that drive a child Neovim (tests/test_review_ui.lua,
+-- tests/test_review_ui_renderer.lua and tests/test_review_ui_context.lua): the fixture repository, the child's prelude, the
 -- renderers of the contract cases and their set-up. Not a test file.
 
 local MiniTest = require("mini.test")

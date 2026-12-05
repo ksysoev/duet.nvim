@@ -501,6 +501,29 @@ T["next"]["@ lists the annotations and goes to the one chosen"] = function()
   expect_after("@", { "mod.lua", "old", "-", 2 })
 end
 
+T["next"]["the target's hidden(): ]a skips the annotation, @ says why, none left says so"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    local s = _G.v.store
+    s:add({ file = "mod.lua", side = "-", start_line = 2, text = "hidden" })
+    s:add({ file = "mod.lua", side = "+", start_line = 6, text = "f" })
+    _G.v.annotator.target.hidden = function(a)
+      return a.text == "hidden" and "review: hidden for the test" or nil
+    end
+    vim.ui.select = function(items, _, cb)
+      cb(items[1])
+    end
+  ]])
+  child.lua("_G.at('new', 1)")
+  expect_after("]a", { "mod.lua", "new", "+", 6 })
+  expect_after("]a", { "mod.lua", "new", "+", 6 })
+  child.type_keys("@")
+  eq(notes(), { { msg = "[duet] review: hidden for the test", level = vim.log.levels.WARN } })
+  child.lua("_G.v.store:delete(_G.v.store:list()[2].id)")
+  child.type_keys("]a")
+  eq(notes()[2], { msg = "[duet] review: no annotation can be shown here (@ lists them)", level = vim.log.levels.INFO })
+end
+
 -- Drawing ---------------------------------------------------------------------------------
 
 ---The annotate marks of the buffer `window` shows: `{ row, sign, virt_lines text, above }`.
