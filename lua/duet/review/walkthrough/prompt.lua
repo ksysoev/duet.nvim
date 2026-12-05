@@ -18,7 +18,8 @@ local TEXT = table.concat({
   "2. Overview (`overview`): what the changes are for and why, the groups in reading order, where the "
     .. "risk is, and what is mechanical.",
   "3. Groups: one concern each, untangled from the others. Put mechanical or generated changes "
-    .. '(renames, formatting, generated files, lock files) in a group marked `attention` "skim", last.',
+    .. '(renames, formatting, generated files, lock files) in a group marked `attention` "skim", last, '
+    .. 'with a `reason` (e.g. "generated", "rename").',
   "4. Order: the core or riskiest group first. Inside a group, what a part depends on before the part "
     .. "(an interface before its implementation, data before its use). Tests come first, as the "
     .. "statement of intent, or right next to the code they cover. Say why the order is what it is, in "
@@ -26,7 +27,8 @@ local TEXT = table.concat({
   "5. Steps: small, with related hunks together. Each has a `title` and a `body` of 2 to 5 sentences: "
     .. "what changed, why, and what to check (risks, invariants, edge cases). Point it at its range "
     .. '(`file`, `line`, `end_line`; `side` "old" for removed lines) and mark what needs care with '
-    .. '`attention` "focus". Add a step on unchanged lines only where they explain a change. A step '
+    .. '`attention` "focus", with a short `reason` (a few words on why it needs care, e.g. "concurrency", '
+    .. '"public API"). Add a step on unchanged lines only where they explain a change. A step '
     .. "may also point at a file the changes leave unchanged (a context step), e.g. the caller or "
     .. "the interface a change relies on, placed right before the change that needs it; it shows "
     .. 'that file read-only at the reviewed version, new side only (no `side` "old"), and covers no '
