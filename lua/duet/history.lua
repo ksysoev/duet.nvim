@@ -157,8 +157,9 @@ function M.record(entry)
 end
 
 ---Split the text of a history file into its front matter's fields and its revdiff text: a
----first line `---`, the fields, a line `---`, a blank line (none before an empty text: an
----editor may drop it) and the text. Pure.
+---first line `---`, the fields (one `key: value` per line), a line `---`, a blank line (none
+---before an empty text: an editor may drop it) and the text. Any other line before the first
+---`---` after the opening one means the front matter is not closed, e.g. a rule in the text. Pure.
 ---@param data string the file's text
 ---@return { scope: string, agent: string, outcome: string, date: string, text: string }|nil fields
 ---@return string|nil err "no front matter"
@@ -170,9 +171,10 @@ function M.parse(data)
   local fields = {}
   for line in head:gmatch("([^\n]*)\n") do
     local key, value = line:match("^(%w+): ?(.*)$")
-    if key then
-      fields[key] = value
+    if not key then
+      return nil, "no front matter"
     end
+    fields[key] = value
   end
   return {
     scope = fields.scope or "",

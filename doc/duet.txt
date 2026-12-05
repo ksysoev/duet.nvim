@@ -961,8 +961,8 @@ history ~
     the history would record for it), a warning names both, and the
     annotations are added anyway. The file is read before the review
     opens: a missing file, one that does not parse, or one that starts
-    with `---` without a front matter closed by a second `---` line is an
-    error, and nothing opens. The
+    with `---` without a front matter (`key: value` lines closed by a
+    second `---` line) is an error, and nothing opens. The
     annotations are added after the resume question (Resume or Start
     fresh) and the review's saved annotations: a place that holds one
     already keeps it, and of two in {file} at one place the later one is

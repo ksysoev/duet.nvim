@@ -159,6 +159,12 @@ local parse_cases = {
   { name = "no front matter", data = "## a.lua:1 (+)\nx\n", err = "no front matter" },
   { name = "a front matter not closed", data = "---\nscope: s\n\n## a.lua:1 (+)\nx\n", err = "no front matter" },
   { name = "a closing line not on its own", data = "---\nscope: s\n---x\n", err = "no front matter" },
+  {
+    name = "not closed, with a --- line in the text",
+    data = "---\nscope: s\n\n## a.lua:1 (+)\nsee below\n---\n",
+    err = "no front matter",
+  },
+  { name = "an empty front matter", data = "---\n---\n\nt", err = "no front matter" },
   { name = "empty", data = "", err = "no front matter" },
 }
 

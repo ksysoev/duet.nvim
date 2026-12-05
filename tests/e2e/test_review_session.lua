@@ -608,7 +608,19 @@ main["--annotations=<history file> brings back a discarded review, and q sends i
   open("HEAD~1 HEAD --annotations=" .. path, "mod.lua")
   eq(annotations(), { { "mod.lua", "+", 2, "rename B" }, { "mod.lua", "+", 6, "why f?" } })
   eq(notified("review: added 2 annotations from " .. path), true)
-  -- Saved for this review's scope: no warning.
+  -- Saved for this review's scope: no warning, once the review has its title.
+  child.lua([[
+    _G.described = nil
+    require("duet.review.ui").current():describe(function(title)
+      _G.described = title
+    end)
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua("return _G.described ~= nil")
+    end),
+    true
+  )
   h.settle(200)
   eq(notified("was saved for"), false)
   e.type(child, "q")
