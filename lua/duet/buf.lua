@@ -85,7 +85,15 @@ function M.away_from_terminal(fn)
   if not win then
     return fn()
   end
-  return vim.api.nvim_win_call(win, fn)
+  -- nvim_win_call() rewords an error ("Lua: …" and a traceback; a table's message lost):
+  -- fn's own error is raised as it was.
+  local res = vim.api.nvim_win_call(win, function()
+    return { pcall(fn) }
+  end)
+  if not res[1] then
+    error(res[2], 0)
+  end
+  return res[2]
 end
 
 ---@class duet.buf.ScratchOpts

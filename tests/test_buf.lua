@@ -339,8 +339,6 @@ T["load_file()"]["an autocommand that fails does not fail a load that read the f
   eq(got, { "number", vim.NIL, true, true })
 end
 
--- swap_file() finds the name Neovim's own :edit gives the swap file, for each kind of
--- 'directory' entry: a swap file is made by an :edit, then found again with the buffer gone.
 T["away_from_terminal()"] = MiniTest.new_set({
   hooks = {
     pre_case = function()
@@ -397,12 +395,23 @@ T["away_from_terminal()"]["a terminal's pty keeps its window's width when duet m
   eq(child.lua_get("_G.sizes()"), { "40" })
 end
 
-T["away_from_terminal()"]["gives fn's value; with only terminals in the tab, runs fn as is"] = function()
+T["away_from_terminal()"]["gives fn's value or its error; with only terminals in the tab, runs fn as is"] = function()
   eq(child.lua([[return require("duet.buf").away_from_terminal(function() return vim.bo.buftype end)]]), "")
+  -- fn's error as it raised it, a table too.
+  eq(
+    child.lua([[
+      local ok, err = pcall(require("duet.buf").away_from_terminal, function() error({ message = "boom" }) end)
+      local ok2, err2 = pcall(require("duet.buf").away_from_terminal, function() error("bang", 0) end)
+      return { ok, err.message, ok2, err2 }
+    ]]),
+    { false, "boom", false, "bang" }
+  )
   child.cmd("only")
   eq(child.lua([[return require("duet.buf").away_from_terminal(function() return vim.bo.buftype end)]]), "terminal")
 end
 
+-- swap_file() finds the name Neovim's own :edit gives the swap file, for each kind of
+-- 'directory' entry: a swap file is made by an :edit, then found again with the buffer gone.
 T["swap_file()"] = MiniTest.new_set({
   hooks = {
     pre_case = function()
