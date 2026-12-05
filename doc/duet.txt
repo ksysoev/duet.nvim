@@ -2051,7 +2051,8 @@ The tools ~
                question, each headed by the place it refers to
                (file:line, or the file). Then turn the other annotations
                into review comments, each with its file:line and a body,
-               and show them to the user as a draft.", or "The user
+               and open them as a draft with `review_document`, revising it
+               until the user approves it.", or "The user
                reviewed the changes and left no annotations."; `Q`, or
                closing the tab, "The user closed the review without
                comments. Do not edit the code under review."; the prompt
