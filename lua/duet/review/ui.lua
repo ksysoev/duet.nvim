@@ -246,13 +246,13 @@ for _, lhs in ipairs(REAL_EXTRA) do
 end
 
 ---The keys of a view's owner that the file's own buffer gets as typed (no <LocalLeader>): the
----walkthrough's step keys (|duet-config-review-walkthrough|), as they are now. Like REAL_EXTRA,
+---walkthrough's step and group keys (|duet-config-review-walkthrough|), as they are now. Like REAL_EXTRA,
 ---each runs the view's key of that lhs, and a view without one leaves it to what it was (e.g.
 ---`]s`, the next misspelled word).
 ---@return string[]
 local function plain_extra()
   local keys = require("duet.config").get().review.walkthrough
-  return { keys.next_step, keys.prev_step }
+  return { keys.next_step, keys.prev_step, keys.next_group, keys.prev_group, keys.mark_group }
 end
 
 ---REAL_KEYS, then the keys of plain_extra() not among them (the same key, or one given twice, is

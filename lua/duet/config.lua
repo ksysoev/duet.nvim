@@ -78,11 +78,15 @@ M.defaults = {
         .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
         .. "(file:line, or the file). Then apply the change requests.",
     },
-    -- A walkthrough (the walkthrough tool): the keys to the next and the previous step, and the
-    -- sign of each step's marker in the diff.
+    -- A walkthrough (the walkthrough tool): the keys to the next and the previous step, to the
+    -- next and the previous group and to mark a group reviewed, and the sign of each step's
+    -- marker in the diff.
     walkthrough = {
       next_step = "]s",
       prev_step = "[s",
+      next_group = "]g",
+      prev_group = "[g",
+      mark_group = "gR",
       sign = "▶",
     },
   },
@@ -293,6 +297,9 @@ M.schema = {
   ["review.walkthrough"] = { type = "table" },
   ["review.walkthrough.next_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.prev_step"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.walkthrough.next_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.walkthrough.prev_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.walkthrough.mark_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   plan = { type = "table" },
   ["plan.enabled"] = { type = "boolean" },
@@ -443,7 +450,7 @@ local function replace_same_keys(keys, user)
 end
 
 -- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r): a
--- walkthrough's step key may not be one of them, on any of the review's buffers.
+-- walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, on any of the review's buffers.
 local REVIEW_KEYS = {
   "q",
   "Q",
@@ -467,18 +474,23 @@ local REVIEW_KEYS = {
   "[c",
 }
 
----Why the walkthrough's step keys `keys` cannot be used: the same key twice, or a key of the
----review's own (REVIEW_KEYS), compared as typed (vim.keycode()). nil when they can.
----@param keys { next_step: string, prev_step: string }
+-- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ.
+local WALKTHROUGH_KEYS = { "next_step", "prev_step", "next_group", "prev_group", "mark_group" }
+
+---Why the walkthrough's keys `keys` cannot be used: the same key twice, or a key of the review's
+---own (REVIEW_KEYS), compared as typed (vim.keycode()). nil when they can.
+---@param keys { next_step: string, prev_step: string, next_group: string, prev_group: string, mark_group: string }
 ---@return string|nil err
-function M.check_step_keys(keys)
-  if vim.keycode(keys.next_step) == vim.keycode(keys.prev_step) then
-    return ("review.walkthrough: next_step and prev_step are the same key (%s, %s)"):format(
-      keys.next_step,
-      keys.prev_step
-    )
+function M.check_walkthrough_keys(keys)
+  for i, a in ipairs(WALKTHROUGH_KEYS) do
+    for j = i + 1, #WALKTHROUGH_KEYS do
+      local b = WALKTHROUGH_KEYS[j]
+      if vim.keycode(keys[a]) == vim.keycode(keys[b]) then
+        return ("review.walkthrough: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
+      end
+    end
   end
-  for _, name in ipairs({ "next_step", "prev_step" }) do
+  for _, name in ipairs(WALKTHROUGH_KEYS) do
     for _, own in ipairs(REVIEW_KEYS) do
       if vim.keycode(keys[name]) == vim.keycode(own) then
         return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
@@ -507,7 +519,7 @@ function M.setup(opts)
   end
   local merged = merge(vim.deepcopy(M.defaults), opts)
   -- Checks across options, on the merged config.
-  err = M.check_step_keys(merged.review.walkthrough)
+  err = M.check_walkthrough_keys(merged.review.walkthrough)
   if err then
     util.notify("invalid config: " .. err, vim.log.levels.ERROR)
     return nil, err

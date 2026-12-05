@@ -238,7 +238,14 @@ Defaults: >lua
           sign = "?",
           instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by the place it refers to (file:line, or the file). Then apply the change requests.",
         },
-        walkthrough = { next_step = "]s", prev_step = "[s", sign = "▶" },
+        walkthrough = {
+          next_step = "]s",
+          prev_step = "[s",
+          next_group = "]g",
+          prev_group = "[g",
+          mark_group = "gR",
+          sign = "▶",
+        },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
@@ -708,15 +715,15 @@ review ~
                                               *duet-config-review-walkthrough*
     walkthrough ~
         `table`
-        A walkthrough's (|duet-tools-walkthrough|) step keys and the sign
-        of its step markers. The keys work in Normal
+        A walkthrough's (|duet-tools-walkthrough|) step and group keys and
+        the sign of its step markers. The keys work in Normal
         mode on its panel and diff buffers, and as typed (no
         <LocalLeader>) on the file's own buffer it shows; there, outside a
         walkthrough, they are what they were (e.g. `]s`, the next misspelled
         word). Read when a walkthrough opens: a later |duet.setup()| does
         not reach an open one's keys, and the file's own buffer gets the
-        keys read when a review first shows it. The two must differ, and
-        neither may be a key of the review's own (`q`, `Q`, `O`, `r`,
+        keys read when a review first shows it. The five keys must all
+        differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
         `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
         `F`, `?`, `<CR>`, `]c`, `[c`): |duet.setup()| fails otherwise.
                                     *duet-config-review-walkthrough-next_step*
@@ -727,6 +734,23 @@ review ~
         prev_step ~
             `string` (default: `"[s"`)
             Go to the previous step; from the first step, to the overview.
+                                   *duet-config-review-walkthrough-next_group*
+        next_group ~
+            `string` (default: `"]g"`)
+            Go to the first step of the next group (from the overview, of
+            the first group). At the last group, a message says so.
+                                   *duet-config-review-walkthrough-prev_group*
+        prev_group ~
+            `string` (default: `"[g"`)
+            Go to the first step of the previous group. At the first
+            group, or the overview, a message says so.
+                                   *duet-config-review-walkthrough-mark_group*
+        mark_group ~
+            `string` (default: `"gR"`)
+            Mark every step of a group reviewed, or, when they all are,
+            not (see |duet-tools-walkthrough|). On the file's own buffer it
+            replaces Neovim's `gR` (Virtual Replace mode) while a
+            walkthrough shows it.
                                     *duet-config-review-walkthrough-sign*
         sign ~
             `string` (default: `"▶"`)
@@ -1934,6 +1958,25 @@ The tools ~
                  current one, reviewed (a ✓ in the panel), or not; once
                  the current step is reviewed, go to the next one. On
                  another step, the panel's cursor stays there.
+               - `]g` / `[g` (|duet-config-review-walkthrough-next_group|,
+                 |duet-config-review-walkthrough-prev_group|): the first
+                 step of the next and the previous group, the "Not
+                 covered by the walkthrough" group included; from the
+                 overview `]g` goes to the first group. At the last
+                 (first) group a message says so, and nothing moves. On
+                 the file's own buffer they work as typed.
+               - `gR` (|duet-config-review-walkthrough-mark_group|; on
+                 the file's own buffer as typed): mark every step of the
+                 group under the panel's cursor (on a group or one of its
+                 steps; on the overview: none, a warning), else of the
+                 current step's group, reviewed, or, when they all are,
+                 not. A group whose steps are all reviewed has a ✓ on its
+                 own panel line too (|hl-DuetReviewReviewed|), however its
+                 steps were marked. Once the current step's group is
+                 reviewed, go to the first step of the next group with a
+                 step not reviewed (none: stay), so a skim group is
+                 skipped on purpose. On another group, the panel's cursor
+                 stays there.
                The call waits and answers as `request_review`'s does
                (one review per agent session across `request_review`,
                `review_document` and `walkthrough`; a cancel or

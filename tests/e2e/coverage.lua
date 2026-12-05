@@ -163,6 +163,15 @@ return {
     ["review.walkthrough.prev_step"] = {
       case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
     },
+    ["review.walkthrough.next_group"] = {
+      case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
+    },
+    ["review.walkthrough.prev_group"] = {
+      case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
+    },
+    ["review.walkthrough.mark_group"] = {
+      case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
+    },
     plan = { reason = "a table of the plan.* options, each listed here" },
     ["plan.enabled"] = {
       case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",

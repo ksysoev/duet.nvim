@@ -347,7 +347,7 @@ T["outline"]["the overview, the groups and the steps in the order given, with re
       { "1. Core [focus]", 0, "", "", 0 },
       { "1.1 The new name", 1, "", "zeta.lua", 2 },
       { "1.2 Why", 1, "", "", 0 },
-      { "2. Callers", 0, "", "", 0 },
+      { "2. Callers", 0, "✓", "", 0 },
       { "2.1 A caller [skim]", 1, "✓", "alpha.lua", 1 },
     }
   )
@@ -362,6 +362,44 @@ T["outline"]["the overview, the groups and the steps in the order given, with re
   -- The attention's highlight is on its suffix.
   eq(entries[2].highlights, { { 0, 7, "DuetWalkthroughGroup" }, { 8, 15, "DuetWalkthroughFocus" } })
   eq(entries[6].line_hl, "DuetReviewReviewed")
+  -- Group 2's only step is reviewed: so is the group.
+  eq(entries[5].line_hl, "DuetReviewReviewed")
+end
+
+T["outline"]["a group's reviewed mark"] = MiniTest.new_set({
+  parametrize = {
+    { "no step reviewed", {}, { false, false } },
+    { "one of group 1's two steps", { [1] = true }, { false, false } },
+    { "both of group 1's steps", { [1] = true, [2] = true }, { true, false } },
+    { "group 2's step only", { [3] = true }, { false, true } },
+    { "every step", { [1] = true, [2] = true, [3] = true }, { true, true } },
+  },
+})
+
+T["outline"]["a group's reviewed mark"]["%s"] = function(_, reviewed, want)
+  local walk = assert(model.parse(args()))
+  local entries = model.outline(walk, reviewed)
+  local got = {}
+  for _, index in ipairs({ 2, 5 }) do
+    local entry = entries[index]
+    local done = entry.marks == "✓" and entry.line_hl == "DuetReviewReviewed"
+    -- Either both or neither.
+    eq(done or (entry.marks == nil and entry.line_hl == nil), true)
+    got[#got + 1] = done
+  end
+  eq(got, want)
+end
+
+T["outline"]["group_steps: the first and the last step of each group"] = MiniTest.new_set({
+  parametrize = {
+    { "the first group", 1, { 1, 2 } },
+    { "the second group", 2, { 3, 3 } },
+  },
+})
+
+T["outline"]["group_steps: the first and the last step of each group"]["%s"] = function(_, g, want)
+  local walk = assert(model.parse(args()))
+  eq({ model.group_steps(walk, g) }, want)
 end
 
 T["outline"]["positions and entries"] = MiniTest.new_set({

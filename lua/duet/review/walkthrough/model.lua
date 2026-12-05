@@ -510,6 +510,7 @@ local CONTEXT_SUFFIX = " [context]"
 ---The panel's outline of `walk`: the overview, then each group and its steps, in the order
 ---given (never sorted). A step targets its file at its line; the overview, a group and a text
 ---step target no file. A context step's label ends with ` [context]` (DuetWalkthroughContext).
+---A step marked reviewed, and a group whose steps all are, has the mark `✓` (DuetReviewReviewed).
 ---`kinds` says what each entry is, by the entry's index.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param reviewed table<integer, true> the steps marked reviewed, by their position in steps()
@@ -526,7 +527,16 @@ function M.outline(walk, reviewed)
     if hl then
       highlights[#highlights + 1] = { #head + 1, #head + #suffix, hl }
     end
-    entries[#entries + 1] = { label = head .. suffix, highlights = highlights }
+    local all_done = true
+    for k = flat + 1, flat + #group.steps do
+      all_done = all_done and reviewed[k] == true
+    end
+    entries[#entries + 1] = {
+      label = head .. suffix,
+      highlights = highlights,
+      marks = all_done and "✓" or nil,
+      line_hl = all_done and "DuetReviewReviewed" or nil,
+    }
     kinds[#kinds + 1] = { kind = "group", group = i }
     for j, step in ipairs(group.steps) do
       flat = flat + 1
@@ -571,6 +581,19 @@ function M.entry_of(kinds, pos)
   return nil
 end
 
+---The positions in steps() of the first and the last step of group `g` of `walk`.
+---@param walk duet.walkthrough.Walkthrough
+---@param g integer the group's position, 1-based
+---@return integer first
+---@return integer last
+function M.group_steps(walk, g)
+  local first = 1
+  for i = 1, g - 1 do
+    first = first + #walk.groups[i].steps
+  end
+  return first, first + #walk.groups[g].steps - 1
+end
+
 ---The position an entry of the outline stands for: the overview (0), a step, or a group's first
 ---step.
 ---@param walk duet.walkthrough.Walkthrough
@@ -580,11 +603,7 @@ function M.position_of(walk, kind)
   if kind.kind == "step" then
     return assert(kind.step, "walkthrough: a step entry without its step")
   elseif kind.kind == "group" then
-    local pos = 0
-    for i = 1, assert(kind.group, "walkthrough: a group entry without its group") - 1 do
-      pos = pos + #walk.groups[i].steps
-    end
-    return pos + 1
+    return (M.group_steps(walk, assert(kind.group, "walkthrough: a group entry without its group")))
   end
   return 0
 end
