@@ -514,6 +514,73 @@ keys["an invalid group key fails setup() naming it"] = function()
   eq(child.lua_get("require('duet.config').get().review.walkthrough.mark_group"), "gm")
 end
 
+-- A walkthrough key with <Leader>, accepted at setup(), that clashes with a review key once
+-- mapleader changes: the walkthrough leaves it out, with one warning, and the rest works.
+local leader = new_set({ review = { key_guard_ms = 0 } })
+T["walkthrough key and a leader set after setup()"] = leader
+
+local LEFT_OUT = "review.walkthrough.next_group: <Leader>a (]a) is the review's key ]a, "
+  .. 'with mapleader "]": left out'
+
+leader["a key that clashes with the leader of now is left out with a warning"] = function()
+  -- setup() with <Leader> as <Space>: `<Leader>a` is ` a`, no clash.
+  eq(
+    child.lua([[
+      vim.g.mapleader = " "
+      local opts = vim.deepcopy(require("duet.config").user_opts())
+      opts.review.walkthrough = { next_group = "<Leader>a" }
+      return require("duet").setup(opts)
+    ]]),
+    true
+  )
+  eq(count_notes("invalid config"), 0)
+  -- Then mapleader `]`: `<Leader>a` is `]a`, the review's next annotation.
+  e.cmd(child, "let mapleader = ']'")
+  connect()
+  call(1)
+  wait_review()
+  wait_note(LEFT_OUT)
+  eq(count_notes("review.walkthrough"), 1)
+  eq(child.lua_get("vim.fn.maparg(']a', 'n', false, true).desc"), "duet: next annotation")
+  -- The other walkthrough keys work.
+  e.type(child, "]s")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  e.type(child, "[g")
+  wait_note("walkthrough: this is the first group")
+  e.type(child, "gR")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  -- On the file's own buffer, `]a` is the review's too.
+  eq(on_own_buffer("mid.lua"), true)
+  eq(child.lua_get("vim.fn.maparg(']a', 'n', false, true).desc"), "duet: next annotation, in the review's tab")
+  eq(count_notes("review.walkthrough"), 1)
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+leader["no leader change after setup(): every key is mapped, no warning"] = function()
+  eq(
+    child.lua([[
+      vim.g.mapleader = " "
+      local opts = vim.deepcopy(require("duet.config").user_opts())
+      opts.review.walkthrough = { next_group = "<Leader>a" }
+      return require("duet").setup(opts)
+    ]]),
+    true
+  )
+  connect()
+  call(1)
+  wait_review()
+  eq(child.lua_get("vim.fn.maparg('<Space>a', 'n', false, true).desc"), "duet: next group of the walkthrough")
+  e.type(child, " a")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  eq(count_notes("review.walkthrough"), 0)
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- A config written before the group keys, with a step key on ]g: setup() works, ]g is the step
 -- key, and the next group has no key.
 local older = new_set({ review = { key_guard_ms = 0, walkthrough = { next_step = "]g" } } })

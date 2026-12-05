@@ -732,12 +732,25 @@ review ~
         keys read when a review first shows it. The five keys must all
         differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
         `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
-        `F`, `?`, `<CR>`, `]c`, `[c`). Nor may one be the start of
+        `F`, `?`, `<CR>`, `]c`, `[c`, and on the file's own buffer
+        `<LocalLeader>` before `q`, `Q`, `O`, `r`, `a`, `A`, `e`, `d` and
+        `@`). Nor may one be the start of
         another of these keys, or start with one, as typed (e.g. `]` and
-        `]a`): the review maps its keys with |:map-nowait|, so the shorter
+        `]a`, or `\` and `\a` with the default <LocalLeader>): the review
+        maps its keys with |:map-nowait|, so the shorter
         key would make the longer one unreachable (and a key that starts
         with diff mode's `]c` would make `]c` wait for 'timeoutlen').
-        |duet.setup()| fails otherwise. A group key you did not set whose default is the key
+        |duet.setup()| fails otherwise. The keys are checked at
+        |duet.setup()| and again when a walkthrough opens, each time with
+        the |mapleader| and |maplocalleader| of that moment: a key that
+        clashes only with leaders set after |duet.setup()| (e.g.
+        `<Leader>a` with `mapleader` set to `]` later: `]a`) is left out of
+        that walkthrough, with one warning naming the key, the key it
+        clashes with and the leader. Its action has no key there; the
+        other keys work. Of two walkthrough keys that clash, the later one
+        (in the order below) is left out. On the file's own buffer a key
+        left out is what it was. A group key's default left out at
+        |duet.setup()| (below) stays out. A group key you did not set whose default is the key
         you set as a step key, its start or a key that starts with it
         (e.g. `next_step = "]g"`, `prev_step = "g"`), is left out
         instead: that action has no key until you give it one.
