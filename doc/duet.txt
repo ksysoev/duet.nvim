@@ -732,10 +732,14 @@ review ~
         keys read when a review first shows it. The five keys must all
         differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
         `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
-        `F`, `?`, `<CR>`, `]c`, `[c`): |duet.setup()| fails otherwise.
-        A group key you did not set whose default is the key you set as
-        a step key (e.g. `next_step = "]g"`) is left out instead: that
-        action has no key until you give it one.
+        `F`, `?`, `<CR>`, `]c`, `[c`). Nor may one be the start of
+        another of these keys, or start with one, as typed (e.g. `]` and
+        `]a`): the review maps its keys with |:map-nowait|, so the shorter
+        key would make the longer one unreachable. |duet.setup()| fails
+        otherwise. A group key you did not set whose default is the key
+        you set as a step key, its start or a key that starts with it
+        (e.g. `next_step = "]g"`, `prev_step = "g"`), is left out
+        instead: that action has no key until you give it one.
                                     *duet-config-review-walkthrough-next_step*
         next_step ~
             `string` (default: `"]s"`)
