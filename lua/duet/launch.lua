@@ -711,7 +711,7 @@ M.register_system_prompt(
 M.register_system_prompt(
   "review-pr",
   "When the user asks you to review a pull request, a branch or a teammate's change with them, follow "
-    .. "the `review-pr` protocol (the MCP prompt or skill of that name): a walkthrough ordered by risk with "
+    .. "the `review-pr` protocol when you have it (the user sends it, or a skill of that name): a walkthrough ordered by risk with "
     .. '`purpose` "review". The code is someone else\'s: never edit it, and post a review only once the '
     .. "user has approved its draft."
 )

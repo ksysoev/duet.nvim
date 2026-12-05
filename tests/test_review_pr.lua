@@ -43,7 +43,9 @@ end
 
 T["text() holds every rule of the protocol"] = MiniTest.new_set({
   parametrize = {
-    { "the tools, in full", "`duet:walkthrough`, `duet:show`, `duet:review_document`" },
+    { "the tools, by name", "MCP tools `walkthrough`, `show` and `review_document` of the `duet` server" },
+    { "the base's remote ref", "use its remote ref (e.g. `origin/main`)" },
+    { "line comments", "each comment on its line (`gh api`" },
     { "never edits", "never edit it" },
     { "a checklist to copy", "Copy this checklist" },
     { "resolves a PR, a URL, a branch or nothing", 'names a PR ("PR 123", a URL), a branch, or nothing' },
@@ -74,9 +76,9 @@ T["text() holds every rule of the protocol"] = MiniTest.new_set({
     { "a last skim group", 'Last, a group with `attention` "skim"' },
     { "whole-file steps", "whole-file step (`file`, no `line`)" },
     { "the skim group can be skipped", "I can skip it by marking the group reviewed" },
-    { "questions answered with show", "answer my questions (`??`) with `duet:show`" },
+    { "questions answered with show", "answer my questions (`??`) with the `show` tool" },
     { "verify on request", "verify it as in step 4" },
-    { "the draft", "Open the draft with `duet:review_document`" },
+    { "the draft", "Open the draft with the `review_document` tool" },
     { "posting only after approval", "revise it until I approve it. Then post it as one review with `gh`" },
     { "comments only", "as comments only (never approve or request changes)" },
     { "without gh or a PR", "without `gh` or a PR, stop at the" },
@@ -134,10 +136,10 @@ end
 
 T["complete()"] = MiniTest.new_set({
   parametrize = {
-    { "nothing typed", "", {}, { "the current branch", "PR ", "branch " } },
+    { "nothing typed", "", {}, { "the current branch against the default one", "PR ", "branch " } },
     { "a first letter", "P", {}, { "PR " } },
-    { "the next word", "c", { "the" }, { "current branch" } },
-    { "after a full word", "", { "the" }, { "current branch" } },
+    { "the next word", "c", { "the" }, { "current branch against the default one" } },
+    { "after a full word", "", { "the" }, { "current branch against the default one" } },
     { "no match", "x", {}, {} },
     { "past a request", "4", { "PR" }, {} },
   },

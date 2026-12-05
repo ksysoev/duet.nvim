@@ -356,7 +356,7 @@ while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `ca
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
 with `capabilities.skills` and `capabilities.mcp` while the `skills` option is on, `skills` (the skills registered with
-`launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in one,
+`launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in ones,
 `walkthrough` and `review-pr`, whose bodies are `review/walkthrough/prompt.lua`'s and `review/review_pr.lua`'s
 `skill()`, at the bottom of `launch.lua`). The Claude
 adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,

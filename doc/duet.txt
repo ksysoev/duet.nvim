@@ -339,8 +339,8 @@ skills ~
     changes, or `review-pr` when you ask it to review a pull request. For
     Claude Code, a plugin named `duet` in the session's run dir, loaded
     with `--plugin-dir` (its skills are `/duet:<skill>`); nothing is
-    written to `~/.claude` or the project's `.claude/`. `false` gives none. Read when a session starts: sessions already running keep
-    theirs.
+    written to `~/.claude` or the project's `.claude/`. `false` gives none.
+    Read when a session starts: sessions already running keep theirs.
 
                                                         *duet-config-terminal*
 terminal ~
@@ -1068,8 +1068,8 @@ history ~
     posts the review with `gh`, as comments only, once you approve the
     draft, and never edits the PR's code. An agent without MCP tools (an
     adapter without `capabilities.mcp`) cannot show the tour: an error,
-    and nothing is sent. <Tab> completes `the current branch`, `PR ` and
-    `branch `. >vim
+    and nothing is sent. <Tab> completes `the current branch against the
+    default one`, `PR ` and `branch `. >vim
         :Duet review-pr
         :Duet review-pr PR 42
         :Duet review-pr branch feat/login

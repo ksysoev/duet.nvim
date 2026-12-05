@@ -55,8 +55,11 @@ claude_set[":Duet review-pr PR 42 sends one prompt: the protocol and the request
   e.wait_for_terminal(child, "Pasted text")
   eq(#e.prompts(child), 1)
   -- Completion offers the listed requests.
-  eq(child.fn.getcompletion("Duet review-pr ", "cmdline"), { "the current branch", "PR ", "branch " })
-  eq(child.fn.getcompletion("Duet review-pr the c", "cmdline"), { "current branch" })
+  eq(
+    child.fn.getcompletion("Duet review-pr ", "cmdline"),
+    { "the current branch against the default one", "PR ", "branch " }
+  )
+  eq(child.fn.getcompletion("Duet review-pr the c", "cmdline"), { "current branch against the default one" })
   eq(child.fn.getcompletion("Duet review-", "cmdline"), { "review-pr" })
 end
 
@@ -79,7 +82,8 @@ claude_set["the system prompt says review-pr reviews someone else's PR and never
   local prompt = info.args[vim.fn.index(info.args, "--append-system-prompt") + 2]
   eq(
     prompt:find(
-      "follow the `review-pr` protocol (the MCP prompt or skill of that name): a walkthrough ordered by risk "
+      "follow the `review-pr` protocol when you have it (the user sends it, or a skill of that name): a "
+        .. "walkthrough ordered by risk "
         .. 'with `purpose` "review". The code is someone else\'s: never edit it, and post a review only once '
         .. "the user has approved its draft.",
       1,
