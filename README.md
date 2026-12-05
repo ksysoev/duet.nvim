@@ -18,7 +18,7 @@ context (files, selections, diagnostics, prompt templates). It lets the agent dr
 by line, and hand the result back to the agent in the [revdiff](https://github.com/umputun/revdiff) annotation format.
 duet is agent-agnostic; Claude Code and Codex CLI are built in.
 
-https://github.com/user-attachments/assets/a359a542-f69b-4669-b12a-3680368288fb
+<img width="1280" alt="duet: Claude opens the file at the lines it means and shows its explanation in a buffer" src="https://github.com/user-attachments/assets/7676439b-f32a-4c11-b22b-a4a5b0559524" />
 
 ## What it does
 
@@ -171,7 +171,7 @@ the `nvim` on your `PATH`; set `DUET_NVIM_BIN` to test another binary. To try th
 
 The demo clips above are recorded from the [VHS](https://github.com/charmbracelet/vhs) tapes in `demo/`, with a
 real Claude Code session in a scratch project at `/tmp/duet-demo`. With `vhs` (`brew install vhs`) and a logged-in
-`claude`, `mise run demo` renders `demo/out/hero.gif` and `demo/out/walkthrough.mp4` (`mise run demo hero` renders
+`claude`, `mise run demo` renders `demo/out/hero.gif` and `demo/out/drive.gif` (`mise run demo hero` renders
 one). Claude's answers vary, so watch each take and record it again until it reads well. The clips are not committed:
 drag them into a GitHub PR or issue comment to upload them, and put the `user-attachments` links in this README.
 

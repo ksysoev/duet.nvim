@@ -339,6 +339,90 @@ T["load_file()"]["an autocommand that fails does not fail a load that read the f
   eq(got, { "number", vim.NIL, true, true })
 end
 
+T["away_from_terminal()"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.o.columns = 120
+      child.o.lines = 30
+      child.fn.chdir(child.home)
+      child.lua([[
+        vim.fn.writefile({ "one", "two" }, "a.lua")
+        -- A terminal 40 columns wide on the right, current, whose job prints its pty's size
+        -- at start and on each resize (SIGWINCH).
+        vim.cmd("vsplit | wincmd l | enew | vertical resize 40")
+        vim.wo.winfixwidth = true
+        vim.fn.jobstart({ "sh", "-c", "trap 'echo size $(stty size)' WINCH; echo size $(stty size); "
+          .. "while :; do sleep 0.05; done" }, { term = true })
+        _G.term = vim.api.nvim_get_current_buf()
+        _G.sizes = function()
+          local got = {}
+          for _, line in ipairs(vim.api.nvim_buf_get_lines(_G.term, 0, -1, false)) do
+            got[#got + 1] = line:match("^size %d+ (%d+)$")
+          end
+          return got
+        end
+      ]])
+      h.wait(function()
+        return #child.lua_get("_G.sizes()") > 0
+      end)
+    end,
+    post_once = child.stop,
+  },
+})
+
+T["away_from_terminal()"]["a terminal's pty keeps its window's width when duet makes a buffer"] = function()
+  local cases = {
+    {
+      "scratch() with a filetype",
+      [[require("duet.buf").scratch({ name = "duet://x", lines = { "a" }, filetype = "markdown" })]],
+    },
+    { "load_file()", [[require("duet.buf").load_file(vim.fn.getcwd() .. "/a.lua")]] },
+    {
+      "a filetype set inside it",
+      [[
+      local buf = vim.api.nvim_create_buf(false, true)
+      require("duet.buf").away_from_terminal(function() vim.bo[buf].filetype = "lua" end)]],
+    },
+  }
+  for _, case in ipairs(cases) do
+    child.lua(case[2])
+    -- The terminal stays current.
+    eq({ case[1], child.api.nvim_get_current_buf() }, { case[1], child.lua_get("_G.term") })
+  end
+  -- A resize the job prints comes within its loop's 50 ms.
+  h.settle(300)
+  eq(child.lua_get("_G.sizes()"), { "40" })
+end
+
+T["away_from_terminal()"]["gives fn's value or its error; with only terminals in the tab, runs fn as is"] = function()
+  eq(child.lua([[return require("duet.buf").away_from_terminal(function() return vim.bo.buftype end)]]), "")
+  -- fn's error as it raised it, a table too.
+  eq(
+    child.lua([[
+      local ok, err = pcall(require("duet.buf").away_from_terminal, function() error({ message = "boom" }) end)
+      local ok2, err2 = pcall(require("duet.buf").away_from_terminal, function() error("bang", 0) end)
+      return { ok, err.message, ok2, err2 }
+    ]]),
+    { false, "boom", false, "bang" }
+  )
+  -- An autocommand's error is shown, as Neovim does outside it, and fails nothing.
+  eq(
+    child.lua([[
+      vim.api.nvim_create_autocmd("FileType", { pattern = "markdown", callback = function() error("hook") end })
+      local ok, buf = pcall(require("duet.buf").scratch, { filetype = "markdown" })
+      local value = require("duet.buf").away_from_terminal(function()
+        vim.bo[vim.api.nvim_create_buf(false, true)].filetype = "markdown"
+        return "after"
+      end)
+      return { ok, vim.api.nvim_buf_is_valid(buf), value, vim.fn.execute("messages"):find("hook", 1, true) ~= nil }
+    ]]),
+    { true, true, "after", true }
+  )
+  child.cmd("only")
+  eq(child.lua([[return require("duet.buf").away_from_terminal(function() return vim.bo.buftype end)]]), "terminal")
+end
+
 -- swap_file() finds the name Neovim's own :edit gives the swap file, for each kind of
 -- 'directory' entry: a swap file is made by an :edit, then found again with the buffer gone.
 T["swap_file()"] = MiniTest.new_set({

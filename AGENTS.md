@@ -74,7 +74,9 @@ lua/duet/
                            --   file logger
   buf.lua                  -- duet's own buffers: a unique name (`name (2)`, …), a scratch buffer, the lines of
                            --   a read-only buffer (set_lines), text split into lines, word wrap; a file's own
-                           --   buffer loaded, unless it has a swap file (load_file, swap_file: no prompt)
+                           --   buffer loaded, unless it has a swap file (load_file, swap_file: no prompt);
+                           --   away_from_terminal (scratch, load_file and show's content run from a window that
+                           --   shows no terminal: Neovim's autocmd window would resize the current terminal's pty)
   utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
                            --   loads it too)
   version.lua              -- duet's version: parse (`rocks-*/duet.nvim/<ver>-<rev>` in a path → `<ver>`, pure), get

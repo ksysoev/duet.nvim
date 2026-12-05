@@ -131,7 +131,7 @@ run = "${DUET_NVIM_BIN:-nvim} --clean -l scripts/site.lua .site"
 [tasks.demo]
 description = "Record the README's demo clips (demo/*.tape) into demo/out/: needs vhs and a logged-in claude"
 # Not run in CI: each take is a real Claude Code session with model calls. `mise run demo hero`
-# records one clip (hero, walkthrough).
+# records one clip (hero, drive).
 run = "sh demo/render.sh"
 
 [tasks.clean]

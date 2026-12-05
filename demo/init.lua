@@ -48,8 +48,8 @@ local opts = {
       },
     },
   },
-  -- Room for the code and a document next to Claude.
-  terminal = { split = { width = 72 } },
+  -- Room for the code and a document next to Claude in a 1280-pixel frame.
+  terminal = { split = { width = 52 } },
   review = {
     -- With the default, the new side is the file's own buffer, where `a` is Vim's append.
     worktree_buffer = false,

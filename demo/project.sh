@@ -3,10 +3,10 @@
 # path (it shows in Claude Code's banner: /private/tmp/duet-demo on macOS). The tapes cd there.
 #
 #   sh demo/project.sh hero          -- greet.lua committed, plus an uncommitted change to review
-#   sh demo/project.sh walkthrough   -- cart.lua committed, a clean tree
+#   sh demo/project.sh drive         -- cart.lua committed, a clean tree
 set -eu
 
-scene=${1:?usage: project.sh hero|walkthrough}
+scene=${1:?usage: project.sh hero|drive}
 dir=/tmp/duet-demo
 
 rm -rf "$dir"
@@ -48,7 +48,7 @@ end
 return M
 EOF
   ;;
-walkthrough)
+drive)
   cat >cart.lua <<'EOF'
 local M = {}
 
@@ -75,7 +75,7 @@ EOF
   git commit --quiet -m "Add cart totals"
   ;;
 *)
-  echo "project.sh: unknown scene '$scene' (hero or walkthrough)" >&2
+  echo "project.sh: unknown scene '$scene' (hero or drive)" >&2
   exit 1
   ;;
 esac
