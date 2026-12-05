@@ -23,8 +23,8 @@ on:
 
 permissions: {}
 
-# One run per tag (or PR) at a time. A newer push cancels a PR's run; a tag's run is never cancelled
-# (a second push of the same tag waits), so a release is never stopped half-way.
+# One run per tag (or PR) at a time. A newer push cancels a PR's run; a tag's running release is
+# never cancelled, so it never stops half-way (of the runs waiting behind it, GitHub keeps the newest).
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -32,7 +32,8 @@ concurrency:
 jobs:
   check:
     name: Check
-    if: github.event_name == 'push'
+    # Not the push that deletes a tag.
+    if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-latest
     # The CI wait (RELEASE_CI_TIMEOUT, an hour) and some slack.
     timeout-minutes: 70

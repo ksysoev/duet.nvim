@@ -1052,8 +1052,8 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   start the workflow), the commit is on `main` (GitHub's compare: `identical` or `behind`), and a `ci.yml` run on
   `main` for that commit succeeded. While one still runs, Check waits (polls every 30 s, an hour at most); with no run
   after 2 minutes, or only failed ones, it fails, naming why. Only runs of `main`'s own events count (push, schedule,
-  dispatch), and the whole run must succeed: a failing nightly cell blocks a release until it is fixed or re-run
-  green. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
+  dispatch), and one of them must succeed as a whole: a failing nightly cell fails its run, which blocks a release
+  until a run on that commit (a re-run of it) is green. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
   script of its own commit, so anyone who can push a tag can change them (tags are not protected). Run a check
   locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
   <tag>`).
@@ -1061,7 +1061,9 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   luarocks.org API key of the rock's owner); no other job sees it. The jobs' permissions are their own (`permissions:
   {}` at the top).
 - **Re-running** a release is safe: the action skips a version luarocks.org has, and Publish skips a GitHub Release
-  that exists. A published rock version cannot be replaced: fix forward with the next patch version.
+  that exists. So re-run a run that failed after the upload (e.g. in the action's test of the published rock): the
+  rock is out, the GitHub Release is not yet. A published rock version cannot be replaced: fix forward with the next
+  patch version.
 - **A PR** that changes the workflow or the script runs the action's test mode (job `Rock (test mode)`: the rock
   built as 0.0.0 and installed locally, no upload, no secret).
 

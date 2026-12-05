@@ -138,9 +138,11 @@ ci() {
   start=$(date +%s)
   state="no CI run yet"
   shown=
+  errors=0
   while :; do
     elapsed=$(($(date +%s) - start))
     if runs=$(gh_cmd api "$endpoint" --jq "$query"); then
+      errors=0
       success=
       pending=
       failed=
@@ -172,6 +174,9 @@ EOF
         state="no CI run yet"
       fi
     else
+      # A network blip passes; an error that stays (a 404 or 403) fails here, not at the timeout.
+      errors=$((errors + 1))
+      [ "$errors" -lt 5 ] || die "cannot list the CI runs of $sha: $errors tries in a row failed (see gh's errors above)"
       warn "cannot list the CI runs of $sha (see gh's error above); trying again"
       state="the CI runs could not be listed"
     fi

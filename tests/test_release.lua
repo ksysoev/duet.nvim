@@ -19,7 +19,9 @@ local T = MiniTest.new_set()
 ---@param env? table<string, string>
 ---@return release.Result
 local function run(args, env)
-  local merged = { GH_REPO = "owner/repo", GITHUB_REPOSITORY = "", RELEASE_CI_INTERVAL = "0" }
+  -- A small timeout: a ci loop that misses its end fails the case rather than spin for an hour.
+  local merged =
+    { GH_REPO = "owner/repo", GITHUB_REPOSITORY = "", RELEASE_CI_INTERVAL = "0", RELEASE_CI_TIMEOUT = "30" }
   for k, v in pairs(env or {}) do
     merged[k] = v
   end
@@ -334,6 +336,25 @@ local ci_cases = {
       "gh: HTTP 502",
       "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
       "::error::release: timed out after 0 s waiting for CI on " .. SHA .. " (the CI runs could not be listed)",
+    },
+  },
+  {
+    name = "gh fails 5 times in a row: stops",
+    answers = { { fail = "gh: HTTP 404" } },
+    code = 1,
+    calls = 5,
+    err = {
+      "gh: HTTP 404",
+      "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
+      "::notice::release: waiting for CI on " .. SHA .. " (the CI runs could not be listed)",
+      "gh: HTTP 404",
+      "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
+      "gh: HTTP 404",
+      "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
+      "gh: HTTP 404",
+      "::warning::release: cannot list the CI runs of " .. SHA .. " (see gh's error above); trying again",
+      "gh: HTTP 404",
+      "::error::release: cannot list the CI runs of " .. SHA .. ": 5 tries in a row failed (see gh's errors above)",
     },
   },
 }

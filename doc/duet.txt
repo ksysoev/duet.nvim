@@ -101,8 +101,8 @@ Or clone it into a package directory (|packages|) and build its help tags: >sh
     nvim -c "helptags ALL" -c q
 <
                                                               *duet-rocks*
-With rocks.nvim, from LuaRocks (each release tag `vX.Y.Z` is the rock
-version `X.Y.Z`): >vim
+With rocks.nvim, from LuaRocks (from the first release, v0.1.0, on; each
+release tag `vX.Y.Z` is the rock version `X.Y.Z`): >vim
     :Rocks install duet.nvim
 <
 duet also runs from a LuaRocks install (rocks.nvim). A rock puts duet's Lua
