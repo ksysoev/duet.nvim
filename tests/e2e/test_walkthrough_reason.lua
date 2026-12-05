@@ -147,9 +147,11 @@ local function wait_description(want)
   local function got()
     return table.concat(panel() or {}, " ")
   end
-  if not h.wait(function()
-    return (" " .. got() .. " "):find(" " .. text .. " ", 1, true) ~= nil
-  end, e.TIMEOUT) then
+  if
+    not h.wait(function()
+      return (" " .. got() .. " "):find(" " .. text .. " ", 1, true) ~= nil
+    end, e.TIMEOUT)
+  then
     error(("description: %s, not %s"):format(vim.inspect(panel()), vim.inspect(want)), 2)
   end
 end

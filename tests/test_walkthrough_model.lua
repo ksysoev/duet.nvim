@@ -195,6 +195,7 @@ T["parse"]["reasons"] = MiniTest.new_set({
     { "none", vim.NIL, nil },
     { "trimmed", "  concurrency  ", "concurrency" },
     { "a line break: a space", "error\n  path", "error path" },
+    { "a tab: a space", "error\tpath", "error path" },
     { "40 characters", string.rep("x", 40), string.rep("x", 40) },
     -- Characters, not bytes: 40 of "é" are 80 bytes.
     { "40 multibyte characters", string.rep("é", 40), string.rep("é", 40) },
@@ -522,6 +523,20 @@ T["description reasons"]["each the step's, else its group's"] = MiniTest.new_set
 
 T["description reasons"]["each the step's, else its group's"]["%s"] = function(_, pos, want)
   eq(model.description(assert(model.parse(reason_args())), pos), want)
+end
+
+T["description reasons"]["the group's reason only with the group's attention"] = MiniTest.new_set({
+  parametrize = {
+    { "the step's other attention: no reason", "skim", "Core › Why [skim]" },
+    { "the step's same attention: the group's reason", "focus", "Core › Why [focus: concurrency]" },
+  },
+})
+
+T["description reasons"]["the group's reason only with the group's attention"]["%s"] = function(_, attention, want)
+  local input = reason_args()
+  input.groups[1].steps[2].attention = attention
+  local text = model.description(assert(model.parse(input)), 2)
+  eq(vim.split(text, "\n")[2], want)
 end
 
 T["description reasons"]["a reason without an attention"] = function()

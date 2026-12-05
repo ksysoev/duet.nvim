@@ -1900,7 +1900,8 @@ The tools ~
                  untracked files included).
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`
-               or `reason`, `end_line` before `line`), then the steps against the diff
+               or `reason`, `end_line` before `line`), then the steps
+               against the diff
                (a file in neither the diff nor the reviewed version,
                with why it could not be read, a path outside the
                repository or in its .git directory, `side` "old" on a context
@@ -1917,8 +1918,9 @@ The tools ~
                step: "Group i/n · Step j/m" (" · context" after it, and
                the line "Not in the diff, shown for context." for a
                context step), its group's and its own title (with the
-               attention and the reason, each the step's, else its
-               group's), the group's
+               attention, the step's else its group's, and the reason,
+               the step's else its group's when the step has no other
+               attention than its group's), the group's
                summary and the step's body. The review opens at the
                overview on the first step's file (of the first step
                that names one, a context step's too), the cursor on its
@@ -3223,11 +3225,13 @@ DuetWalkthroughRangeLine  Every line of the current step's range, also on
 DuetWalkthroughGroup  A walkthrough's overview and group rows in the panel.
                     Linked to |hl-Title|.
                                                       *hl-DuetWalkthroughFocus*
-DuetWalkthroughFocus  `[focus]` after a group or step to read with care.
+DuetWalkthroughFocus  `[focus]` (or `[focus: <reason>]`) after a group or
+                    step to read with care.
                     Linked to |hl-WarningMsg|.
                                                        *hl-DuetWalkthroughSkim*
-DuetWalkthroughSkim   `[skim]` after a routine group or step. Linked to
-                    |hl-Comment|.
+DuetWalkthroughSkim   `[skim]` (or `[skim: <reason>]`) after a routine group
+                    or step. Linked to |hl-Comment|. A reason without an
+                    attention, `[<reason>]`, has no highlight.
                                                     *hl-DuetWalkthroughContext*
 DuetWalkthroughContext  `[context]` after a walkthrough's context step in
                     the panel. Linked to |hl-Comment|.

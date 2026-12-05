@@ -166,7 +166,8 @@ local function reason_of(problems, where, t)
     problems:add(where, "reason must be a string")
     return nil
   end
-  local reason = vim.trim((value:gsub("%s*[\r\n]+%s*", " ")))
+  -- One line: each run of blanks and line breaks a space.
+  local reason = vim.trim((value:gsub("%s+", " ")))
   if reason == "" then
     problems:add(where, "reason must not be blank")
     return nil
@@ -654,7 +655,8 @@ end
 
 ---The view's description at position `pos`: the title and the overview (0), else where the step
 ---is ("Group i/n · Step j/m", j of its group's m; `· context` after it for a context step), its
----group's and its own title (with the attention and the reason: each the step's, else its group's), the group's
+---group's and its own title (with the attention: the step's, else its group's; and the reason: the
+---step's, else its group's when the step has no other attention than its group's), the group's
 ---summary, the line `Not in the diff, shown for context.` of a context step and the step's body.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param pos integer 0: the overview; k: the k-th step of steps()
@@ -672,7 +674,13 @@ function M.description(walk, pos)
   end
   local step = assert(M.steps(walk)[pos], "walkthrough: no such step")
   local group = walk.groups[step.group]
-  local suffix = attention_suffix(step.attention or group.attention, step.reason or group.reason)
+  -- The group's reason goes with the group's attention: a step with an attention of its own
+  -- takes the group's reason only when the two attentions are the same.
+  local reason = step.reason
+  if not reason and (step.attention == nil or step.attention == group.attention) then
+    reason = group.reason
+  end
+  local suffix = attention_suffix(step.attention or group.attention, reason)
   local text = ("Group %d/%d · Step %d/%d%s\n%s › %s%s"):format(
     step.group,
     #walk.groups,
