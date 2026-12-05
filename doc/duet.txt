@@ -1645,7 +1645,8 @@ See what a session got with |:Duet-info|.
 When duet finds no bridge (|duet-bridge|), the session still starts the
 agent, with a notification that says why: without `mcp`, `hooks` and
 `skills`, and of the system prompt only a string you set in
-|duet-config-system_prompt| (the built-in one describes duet's tools).
+|duet-config-system_prompt|: no registered part, built-in or added with
+`register_system_prompt()`, since they describe duet's tools.
 `:checkhealth duet` reports it as an error.
 
 The agent itself runs with `NVIM` (the editor's socket), `DUET_SESSION`

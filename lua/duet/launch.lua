@@ -73,25 +73,33 @@ function M.lua_dir()
   return lua_dir
 end
 
----The directory of the bridge scripts, absolute: `<root>/bridge` when it has `mcp.lua` (a git
----install; preferred, so it matches the loaded modules), else the `bridge/` of the first
+---Whether `dir` has the bridge scripts: `mcp.lua`, `hook.lua` and `boot.lua`.
+---@param dir string
+---@return boolean
+local function has_bridge(dir)
+  for _, name in ipairs({ "mcp.lua", "hook.lua", "boot.lua" }) do
+    if vim.fn.filereadable(vim.fs.joinpath(dir, name)) ~= 1 then
+      return false
+    end
+  end
+  return true
+end
+
+---The directory of the bridge scripts, absolute: `<root>/bridge` when it has them (`mcp.lua`,
+---`hook.lua` and `boot.lua`: a git install; preferred, so it matches the loaded modules), else the `bridge/` of the first
 ---'runtimepath' entry that is duet's: one with `bridge/mcp.lua`, `bridge/hook.lua`,
 ---`bridge/boot.lua` and `plugin/duet.lua`, so another plugin's `bridge/mcp.lua` does not count
 ---(a LuaRocks install), else nil.
 ---@return string|nil
 function M.bridge_dir()
   local beside = vim.fs.joinpath(root, "bridge")
-  if vim.fn.filereadable(vim.fs.joinpath(beside, "mcp.lua")) == 1 then
+  if has_bridge(beside) then
     return beside
   end
   for _, found in ipairs(vim.api.nvim_get_runtime_file("bridge/mcp.lua", true)) do
     local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(found, ":p")))
     local plugin = vim.fs.dirname(dir)
-    if
-      vim.fn.filereadable(vim.fs.joinpath(dir, "hook.lua")) == 1
-      and vim.fn.filereadable(vim.fs.joinpath(dir, "boot.lua")) == 1
-      and vim.fn.filereadable(vim.fs.joinpath(plugin, "plugin", "duet.lua")) == 1
-    then
+    if has_bridge(dir) and vim.fn.filereadable(vim.fs.joinpath(plugin, "plugin", "duet.lua")) == 1 then
       return dir
     end
   end
@@ -280,7 +288,7 @@ end
 ---env also has `$DUET_LUA_DIR` (M.lua_dir()), where it finds duet's modules.
 ---With no bridge found (M.bridge_dir()), it says so in a notification and the log, and offers
 ---no MCP server, hooks or skills, and of the system prompt only the `system_prompt` option's
----string (the built-in parts describe duet's tools): the agent still starts.
+---string (no registered part: they describe duet's tools): the agent still starts.
 ---@param agent duet.Agent
 ---@param session_id string
 ---@param cwd string
@@ -294,8 +302,9 @@ function M.options(agent, session_id, cwd)
   local caps = agent.capabilities or {}
   local log = require("duet.log")
   local config = require("duet.config").get()
-  local command = M.bridge_command()
-  if not command then
+  -- Found once, so the MCP server and the hooks come from the same bridge.
+  local dir = M.bridge_dir()
+  if not dir then
     local msg = "the MCP bridge (bridge/mcp.lua) is neither next to duet's Lua modules nor on 'runtimepath': "
       .. "the agent starts without duet's tools and hooks (see :checkhealth duet)"
     log.warn("launch: %s", msg)
@@ -311,14 +320,15 @@ function M.options(agent, session_id, cwd)
   local level = bridge_log_level(agent)
   local hooks = nil
   if config.plan.enabled then
-    hooks = { plan_review = { command = M.hook_command("plan_review"), timeout_s = config.plan.timeout } }
+    local hook = { vim.v.progpath, "-l", vim.fs.joinpath(dir, "hook.lua"), "plan_review" }
+    hooks = { plan_review = { command = hook, timeout_s = config.plan.timeout } }
   end
   return {
     cwd = cwd,
     session_id = session_id,
     mcp = {
       name = "duet",
-      command = command,
+      command = { vim.v.progpath, "-l", vim.fs.joinpath(dir, "mcp.lua") },
       env = { NVIM = address, DUET_SESSION = session_id, DUET_LOG_LEVEL = level, DUET_LUA_DIR = lua_dir },
     },
     hooks = hooks,
