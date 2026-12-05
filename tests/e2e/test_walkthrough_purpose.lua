@@ -22,7 +22,7 @@ local REVIEW_INSTRUCTIONS = "These annotations are the user's review of changes 
   .. "never edit the code under review. First answer every question among them: call `show` once with a "
   .. "markdown document, one section per question, each headed by the place it refers to (file:line, or the "
   .. "file). Then turn the other annotations into review comments, each with its file:line and a body, and "
-  .. "show them to the user as a draft."
+  .. "open them as a draft with `review_document`, revising it until the user approves it."
 local REVIEW_HEADER = "The user's review of the changes you walked them through. Line refs: (+) new file, "
   .. "(-) old file, ( ) unchanged or document line."
 

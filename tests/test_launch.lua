@@ -539,6 +539,26 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
 end
 
+T["options()"]["the walkthrough part leaves a review of changes not the agent's to its answer"] = function()
+  -- #413: "apply the annotations" holds for the agent's own changes only; with `purpose`
+  -- "review" the answer's instructions, which open the draft with review_document as the
+  -- review-pr protocol does, decide.
+  local parts = vim.split(options().system_prompt, "\n\n", { plain = true })
+  local walkthrough = parts[3]
+  eq(
+    walkthrough:find('apply the annotations it returns the same way, except with `purpose` "review"', 1, true) ~= nil,
+    true
+  )
+  eq(walkthrough:find("never edit the code under review", 1, true) ~= nil, true)
+  local instructions = require("duet.tools.walkthrough").REVIEW_INSTRUCTIONS
+  eq(instructions:find("never edit the code under review", 1, true) ~= nil, true)
+  eq(instructions:find("open them as a draft with `review_document`", 1, true) ~= nil, true)
+  eq(
+    require("duet.review.review_pr").text():find("Open the draft with the `review_document` tool", 1, true) ~= nil,
+    true
+  )
+end
+
 T["options()"]["fails when the RPC server cannot start"] = function()
   local L = launch()
   local servername = L.servername

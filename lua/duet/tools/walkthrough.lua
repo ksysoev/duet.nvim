@@ -27,7 +27,7 @@ M.REVIEW_INSTRUCTIONS = "These annotations are the user's review of changes that
   .. "never edit the code under review. First answer every question among them: call `show` once with a "
   .. "markdown document, one section per question, each headed by the place it refers to (file:line, or the "
   .. "file). Then turn the other annotations into review comments, each with its file:line and a body, and "
-  .. "show them to the user as a draft."
+  .. "open them as a draft with `review_document`, revising it until the user approves it."
 -- The first line of the prompt of a walkthrough with `purpose` "review", once the agent no
 -- longer waits (in place of the review.header option, which asks to address the comments).
 M.REVIEW_HEADER = "The user's review of the changes you walked them through. Line refs: (+) new file, "
