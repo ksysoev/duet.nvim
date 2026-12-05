@@ -1050,7 +1050,9 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   `vX.Y.Z-<pre>` (SemVer: no leading zeros, `<pre>` of `[0-9A-Za-z.-]`; another `v*` tag fails, other tags never
   start the workflow), the commit is on `main` (GitHub's compare: `identical` or `behind`), and a `ci.yml` run on
   `main` for that commit succeeded. While one still runs, Check waits (polls every 30 s, an hour at most); with no run
-  after 2 minutes, or only failed ones, it fails, naming why. Nothing is published before Check passes. Run a check
+  after 2 minutes, or only failed ones, it fails, naming why. Only runs of `main`'s own events count (push, schedule,
+  dispatch), and the whole run must succeed: a failing nightly cell blocks a release until it is fixed or re-run
+  green. Nothing is published before Check passes. Run a check
   locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
   <tag>`).
 - **The secret**: the LuaRocks job runs in the GitHub environment `luarocks`, which holds `LUX_API_KEY` (a

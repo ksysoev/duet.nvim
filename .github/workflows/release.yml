@@ -23,10 +23,11 @@ on:
 
 permissions: {}
 
-# One run per tag (or PR) at a time; a second push of the same tag waits rather than cancels.
+# One run per tag (or PR) at a time. A newer push cancels a PR's run; a tag's run is never cancelled
+# (a second push of the same tag waits), so a release is never stopped half-way.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
@@ -128,10 +129,18 @@ jobs:
     steps:
       - name: Create the GitHub Release
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          # Found: a re-run, nothing to do. Not found: create it. Any other error (auth, network): fail.
+          if err=$(gh release view "$TAG" 2>&1 > /dev/null); then
             echo "::notice::release: the GitHub Release $TAG exists; nothing to do"
             exit 0
           fi
+          case $err in
+            *"release not found"*) ;;
+            *)
+              echo "::error::release: cannot tell whether the GitHub Release $TAG exists: $err"
+              exit 1
+              ;;
+          esac
           if [ "$KIND" = prerelease ]; then
             gh release create "$TAG" --verify-tag --generate-notes --title "$TAG" --prerelease
           else

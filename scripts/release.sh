@@ -52,11 +52,23 @@ is_number() {
   return 0
 }
 
-# A SemVer pre-release: [0-9A-Za-z.-], no empty dot-separated part.
+# A SemVer pre-release: [0-9A-Za-z.-], no empty dot-separated part, and no numeric part with a
+# leading zero (rc.01, 00; 0, rc.0 and 0a are fine).
 is_pre() {
   case $1 in
     '' | *[!0-9A-Za-z.-]* | .* | *. | *..*) return 1 ;;
   esac
+  ids=$1
+  while [ -n "$ids" ]; do
+    id=${ids%%.*}
+    case $ids in
+      *.*) ids=${ids#*.} ;;
+      *) ids= ;;
+    esac
+    case $id in
+      0?*) case $id in *[!0-9]*) ;; *) return 1 ;; esac ;;
+    esac
+  done
   return 0
 }
 
@@ -121,7 +133,8 @@ ci() {
   interval=$(seconds RELEASE_CI_INTERVAL "${RELEASE_CI_INTERVAL:-30}")
   grace=$(seconds RELEASE_CI_GRACE "${RELEASE_CI_GRACE:-120}")
   endpoint="repos/$r/actions/workflows/ci.yml/runs?head_sha=$sha&branch=main&per_page=100"
-  query='.workflow_runs[] | "\(.status) \(.conclusion // "-") \(.html_url)"'
+  # Only the runs of main's own events: a PR from a fork's `main` has head_branch main too.
+  query='.workflow_runs[] | "\(.event) \(.status) \(.conclusion // "-") \(.html_url)"'
   start=$(date +%s)
   state="no CI run yet"
   shown=
@@ -131,8 +144,11 @@ ci() {
       success=
       pending=
       failed=
-      while read -r run_status conclusion url; do
-        [ -n "$run_status" ] || continue
+      while read -r event run_status conclusion url; do
+        case $event in
+          push | schedule | workflow_dispatch) ;;
+          *) continue ;;
+        esac
         if [ "$run_status" != completed ]; then
           pending="$run_status: $url"
         elif [ "$conclusion" = success ]; then

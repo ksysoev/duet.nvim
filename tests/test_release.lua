@@ -83,6 +83,10 @@ local classify_cases = {
   { name = "a pre-release", tag = "v1.2.3-rc.1", out = "kind=prerelease\nversion=1.2.3-rc.1\n" },
   { name = "a pre-release with a hyphen", tag = "v1.0.0-beta-2", out = "kind=prerelease\nversion=1.0.0-beta-2\n" },
   { name = "a pre-release of digits", tag = "v2.0.0-0.3.7", out = "kind=prerelease\nversion=2.0.0-0.3.7\n" },
+  { name = "a pre-release part 0", tag = "v1.0.0-rc.0", out = "kind=prerelease\nversion=1.0.0-rc.0\n" },
+  { name = "a pre-release part 0a", tag = "v1.0.0-0a.1", out = "kind=prerelease\nversion=1.0.0-0a.1\n" },
+  { name = "a pre-release part with a leading zero", tag = "v1.0.0-rc.01" },
+  { name = "a pre-release of 00", tag = "v1.0.0-00" },
   { name = "a word", tag = "foo" },
   { name = "two parts", tag = "v1.2" },
   { name = "four parts", tag = "v1.2.3.4" },
@@ -173,11 +177,15 @@ end
 
 T["ci"] = MiniTest.new_set()
 
-local OK = "completed success https://ci/1\n"
-local RUNNING = "in_progress - https://ci/2\n"
-local QUEUED = "queued - https://ci/3\n"
-local FAILED = "completed failure https://ci/4\n"
-local CANCELLED = "completed cancelled https://ci/5\n"
+local OK = "push completed success https://ci/1\n"
+local RUNNING = "push in_progress - https://ci/2\n"
+local QUEUED = "push queued - https://ci/3\n"
+local FAILED = "push completed failure https://ci/4\n"
+local CANCELLED = "push completed cancelled https://ci/5\n"
+-- A run of a PR from a fork's `main`: its head branch is main too.
+local PR_OK = "pull_request completed success https://ci/6\n"
+local SCHEDULED_OK = "schedule completed success https://ci/7\n"
+local DISPATCHED_OK = "workflow_dispatch completed success https://ci/8\n"
 
 local ci_cases = {
   {
@@ -212,6 +220,43 @@ local ci_cases = {
       "::notice::release: waiting for CI on " .. SHA .. " (CI in_progress: https://ci/2)",
       "::notice::release: CI succeeded on " .. SHA .. ": https://ci/1",
     },
+  },
+  {
+    name = "a scheduled run succeeded",
+    answers = { SCHEDULED_OK },
+    code = 0,
+    err = { "::notice::release: CI succeeded on " .. SHA .. ": https://ci/7" },
+  },
+  {
+    name = "a dispatched run succeeded",
+    answers = { DISPATCHED_OK },
+    code = 0,
+    err = { "::notice::release: CI succeeded on " .. SHA .. ": https://ci/8" },
+  },
+  {
+    name = "a pull_request run alone is no CI run",
+    answers = { PR_OK },
+    env = { RELEASE_CI_GRACE = "0" },
+    code = 1,
+    err = {
+      "::error::release: no CI run on main for " .. SHA .. ": push the commit to main and let CI run before tagging it",
+    },
+  },
+  {
+    name = "a pull_request run alone: waits for a run of main",
+    answers = { PR_OK, PR_OK .. OK },
+    code = 0,
+    calls = 2,
+    err = {
+      "::notice::release: waiting for CI on " .. SHA .. " (no CI run yet)",
+      "::notice::release: CI succeeded on " .. SHA .. ": https://ci/1",
+    },
+  },
+  {
+    name = "a pull_request run succeeded, the push run failed",
+    answers = { PR_OK .. FAILED },
+    code = 1,
+    err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4)" },
   },
   {
     name = "CI failed",
@@ -301,7 +346,7 @@ for _, case in ipairs(ci_cases) do
       calls[1],
       "api repos/owner/repo/actions/workflows/ci.yml/runs?head_sha="
         .. SHA
-        .. '&branch=main&per_page=100 --jq .workflow_runs[] | "\\(.status) \\(.conclusion // "-") \\(.html_url)"'
+        .. '&branch=main&per_page=100 --jq .workflow_runs[] | "\\(.event) \\(.status) \\(.conclusion // "-") \\(.html_url)"'
     )
   end
 end
