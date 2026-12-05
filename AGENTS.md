@@ -189,7 +189,8 @@ lua/duet/
   review/pad.lua           -- blank virtual lines in the other diff window in line with the virtual lines of a
                            --   namespace (an annotation's text), through the renderer's across(); at paired gaps
                            --   (across() round-trips) only what the other side's own lines there lack; one Pad per
-                           --   owner
+                           --   owner; where the owner has lines below a line, after them in its own mark (its
+                           --   fit(); highlight DuetPadBlank, left out of the heights: own())
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
@@ -559,7 +560,9 @@ when it lists its files; without it: shown when its file is in `files()`) and
 `across(win, gap)` (the renderer's). A "-" annotation is drawn only when there is an old window. Neovim lines up a diff's windows by lines and filler only, so the annotator's
 `Pad` (`review/pad.lua`) draws blank virtual lines in the other window in line with each annotation's text, after
 each render and each edit of a shown buffer (where `across()` round-trips, only the rows the other side's own text
-at that gap lacks, so both sides show the taller note's rows); another owner of virtual lines in the diff (the walkthrough's step
+at that gap lacks, so both sides show the taller note's rows; where they meet the shorter note, they go after its text in
+the note's own mark, through the annotator's `fit`, since Neovim does not keep two marks at one place in the order
+they were made, #390); another owner of virtual lines in the diff (the walkthrough's step
 markers) uses a `Pad` of its own, placed with `view:across(win, gap)`: the pads of two owners add up.
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,

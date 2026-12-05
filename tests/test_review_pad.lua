@@ -13,7 +13,9 @@ local child = h.new_child()
 -- Commit 1: mod.lua (a b c d e g). Commit 2 (HEAD): b changed to B, f added after e. So
 -- `HEAD~1 HEAD` pairs old b with new B, has a filler line for f on the old side, and old c, d,
 -- e, g are new 3, 4, 5, 7. wide.lua (a b c) has b changed to b2, x and y: new 3 and 4 are past
--- the old side's count, opposite filler lines below b. Worktree: work.lua (x y z) changes y to Y and adds w.
+-- the old side's count, opposite filler lines below b. blank.lua (a x c end) has x changed to an
+-- empty line and its last line, end, to END. tail.lua (a b) has its last line, b, changed to an
+-- empty line. Worktree: work.lua (x y z) changes y to Y and adds w.
 local function fixture()
   return h.git_repo({
     {
@@ -22,6 +24,8 @@ local function fixture()
         ["work.lua"] = "x\ny\nz\n",
         ["other.lua"] = "1\n2\n",
         ["wide.lua"] = "a\nb\nc\n",
+        ["blank.lua"] = "a\nx\nc\nend\n",
+        ["tail.lua"] = "a\nb\n",
       },
       message = "initial",
     },
@@ -30,6 +34,8 @@ local function fixture()
         ["mod.lua"] = "a\nB\nc\nd\ne\nf\ng\n",
         ["other.lua"] = "1\n2\n3\n",
         ["wide.lua"] = "a\nb2\nx\ny\nc\n",
+        ["blank.lua"] = "a\n\nc\nEND\n",
+        ["tail.lua"] = "a\n\n",
       },
       message = "change",
     },
@@ -40,7 +46,8 @@ end
 -- In the child: `_G.open(spec, path)` opens the review of `spec` in `_G.v` and shows `path`;
 -- `_G.add(a)` adds an annotation of the file shown and draws it; `_G.row(window, line)` is the
 -- screen row of `line` of the `"old"` or `"new"` window; `_G.pads(window)` the pads drawn in
--- it, `{ line, height }` (below `line`).
+-- it, `{ line, height }` (below `line`); `_G.below(window, line, n)` the text of the `n` screen
+-- rows below `line` (its text area, trimmed).
 local PRELUDE = [[
   local root = ...
   vim.cmd.cd(root)
@@ -79,13 +86,38 @@ local PRELUDE = [[
     vim.cmd("redraw")
     return vim.fn.screenpos(_G.win(window), line, 1).row
   end
+  _G.below = function(window, line, n)
+    local win = _G.win(window)
+    local top = _G.row(window, line)
+    local pos = vim.fn.win_screenpos(win)
+    local info = vim.fn.getwininfo(win)[1]
+    local out = {}
+    for r = top + 1, top + n do
+      local cells = {}
+      for c = pos[2] + info.textoff, pos[2] + info.width - 1 do
+        cells[#cells + 1] = vim.fn.screenstring(r, c)
+      end
+      out[#out + 1] = vim.trim(table.concat(cells))
+    end
+    return out
+  end
   _G.pads = function(window)
     local buf = vim.api.nvim_win_get_buf(_G.win(window))
-    local ns = _G.v.annotator.pad.ns
+    local own = require("duet.review.pad").own
     local out = {}
-    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-      out[#out + 1] = { m[2] + 1, #m[4].virt_lines }
+    -- Its own marks, and its blank lines after an annotation's text (in the annotator's).
+    for _, ns in ipairs({ _G.v.annotator.pad.ns, _G.v.annotator.ns }) do
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+        local virt = m[4].virt_lines or {}
+        local blank = ns == _G.v.annotator.ns and #virt - #own(virt) or #virt
+        if blank > 0 then
+          out[#out + 1] = { m[4].virt_lines_above and m[2] or m[2] + 1, blank }
+        end
+      end
     end
+    table.sort(out, function(a, b)
+      return a[1] < b[1]
+    end)
     return out
   end
 ]]
@@ -211,6 +243,91 @@ T["pads"]["paired lines annotated with notes as tall: no blank rows"] = function
   in_line(BELOW)
 end
 
+-- Issue #390: where a note and a pad meet at a gap, the note is right under its line and the
+-- blank rows after it.
+T["pads"]["paired notes of 1 and 3 lines: the shorter note under its line, then the blank rows"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo\\nthree' })")
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'four' })")
+  eq(child.lua("return _G.below('old', 2, 3)"), { "» four", "", "" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { "» one", "two", "three" })
+  in_line(BELOW)
+  -- The note edited.
+  child.lua([[
+    local a = _G.v.store:at({ file = "mod.lua", side = "-", start_line = 2 })
+    assert(_G.v.store:update(a.id, { text = "five" }))
+    _G.v.annotator:render()
+  ]])
+  eq(child.lua("return _G.below('old', 2, 3)"), { "» five", "", "" })
+  in_line(BELOW)
+  -- Drawn again after another file was shown.
+  child.lua("_G.open(...)", { RANGE, "other.lua" })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  eq(child.lua("return _G.below('old', 2, 3)"), { "» five", "", "" })
+  in_line(BELOW)
+end
+
+T["pads"]["an empty annotated line, and the last line: the note under its line, then the blank rows"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "blank.lua" })
+  -- New line 2 is empty; line 4 (END) is the last.
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'one\\ntwo\\nthree' })")
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'four' })")
+  child.lua("_G.add({ side = '-', start_line = 4, text = 'one\\ntwo' })")
+  child.lua("_G.add({ side = '+', start_line = 4, text = 'five' })")
+  eq(child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.win('new')), 1, 2, false)"), { "" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { "» four", "", "" })
+  eq(child.lua("return _G.below('new', 4, 2)"), { "» five", "" })
+  eq({ between("old", 2), between("new", 2) }, { 3, 3 })
+  in_line({ { 3, 3 }, { 4, 4 } })
+  -- An empty last line.
+  child.lua("_G.open(...)", { RANGE, "tail.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'one\\ntwo\\nthree' })")
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'four' })")
+  eq(child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.win('new')), 1, 2, false)"), { "" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { "» four", "", "" })
+end
+
+T["pads"]["a note before added lines: the pad above the filler lines, in line with the note"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "wide.lua" })
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'on b2' })")
+  eq(child.lua("return _G.below('new', 2, 3)"), { "» on b2", "x", "y" })
+  local shown = child.lua("return _G.below('old', 2, 3)")
+  -- The blank line faces the note; the filler lines (native's or codediff's) face x and y.
+  eq({ shown[1], shown[2] ~= "", shown[3] ~= "" }, { "", true, true })
+  in_line({ { 3, 5 } })
+end
+
+T["pads"]["a note facing another owner's lines above the next line: the pad above them"] = function(name)
+  if name == "codediff" then
+    h.require_codediff(child)
+  end
+  child.lua("_G.renderer = ...", { name })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
+  child.lua([[
+    local ns = vim.api.nvim_create_namespace("test.marker")
+    vim.api.nvim_buf_set_extmark(vim.api.nvim_win_get_buf(_G.win("new")), ns, 2, 0, {
+      virt_lines = { { { "marker" } } },
+      virt_lines_above = true,
+    })
+  ]])
+  child.lua("_G.v.annotator:render()")
+  -- The marker stays right above its line (new c), the pad's blank line above it.
+  eq(child.lua("return _G.below('new', 2, 3)"), { "", "marker", "c" })
+end
+
 T["pads"]["a line past the other side's count in a change: padded in full"] = function(name)
   if name == "codediff" then
     h.require_codediff(child)
@@ -254,7 +371,7 @@ T["pads"]["an annotation facing another owner's lines: the two pads add up"] = f
       local buf = vim.api.nvim_win_get_buf(_G.win("old"))
       local out = {}
       for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, _G.marker_pad.ns, 0, -1, { details = true })) do
-        out[#out + 1] = { m[2] + 1, #m[4].virt_lines }
+        out[#out + 1] = { m[4].virt_lines_above and m[2] or m[2] + 1, #m[4].virt_lines }
       end
       return out
     ]]),
@@ -307,6 +424,30 @@ T["follow"]["a text wrapped again after a resize: the pad has its height"] = fun
     ]]),
     after
   )
+  in_line(BELOW)
+end
+
+T["follow"]["a resize that wraps the shorter note again: the note under its line, then the blank rows"] = function()
+  child.o.columns = 160
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo\\nthree\\nfour\\nfive\\nsix' })")
+  child.lua("_G.add({ side = '-', start_line = 2, text = ('word '):rep(12) })")
+  local before = child.lua("return _G.pads('old')")[1][2]
+  child.lua("vim.api.nvim_win_set_width(_G.win('old'), 30)")
+  -- The annotator's WinResized handler, which Neovim runs on its next redraw: the note wraps
+  -- to more rows, the pad takes fewer.
+  h.wait(function()
+    return child.lua("return _G.pads('old')")[1][2] < before
+  end)
+  local pad = child.lua("return _G.pads('old')")[1][2]
+  local shown = child.lua("return _G.below('old', 2, 6)")
+  eq(shown[1]:find("^» word") ~= nil, true)
+  for i = 2, 6 - pad do
+    eq(shown[i]:find("^word") ~= nil, true)
+  end
+  for i = 6 - pad + 1, 6 do
+    eq(shown[i], "")
+  end
   in_line(BELOW)
 end
 
