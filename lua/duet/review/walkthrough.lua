@@ -300,6 +300,8 @@ function M.open(walk, opts)
     local g = current_group() + delta
     if g > #walk.groups then
       util.notify("walkthrough: this is the last group")
+    elseif g < 1 and pos == 0 then
+      util.notify("walkthrough: this is the overview")
     elseif g < 1 then
       util.notify("walkthrough: this is the first group")
     else
@@ -371,7 +373,7 @@ function M.open(walk, opts)
       target = current_group()
     end
     if not target then
-      util.notify("walkthrough: no group here to mark reviewed")
+      util.notify("walkthrough: no group here to mark reviewed", vim.log.levels.WARN)
       return
     end
     local first, last = model.group_steps(walk, target)

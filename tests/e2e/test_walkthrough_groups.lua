@@ -254,9 +254,9 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   call(1)
   wait_review()
   eq(where()[2], "panel")
-  -- From the overview there is no previous group.
+  -- From the overview there is no previous group: [g says where it is, as [s does.
   e.type(child, "[g")
-  wait_note("walkthrough: this is the first group")
+  wait_note("walkthrough: this is the overview")
   eq(panel()[2], "Upper-case")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
@@ -287,7 +287,7 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   wait_at("mid.lua", "new", 1)
   wait_where("Group 2/3 · Step 1/1")
   e.type(child, "[g", "[g")
-  wait_note("walkthrough: this is the first group", 2)
+  wait_note("walkthrough: this is the first group")
   eq(panel()[2], "Group 1/3 · Step 1/2")
   -- On the file's own buffer, where the review's q follows <LocalLeader>.
   e.type(child, ",q")
@@ -303,6 +303,12 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   -- At the overview, on the panel's Overview line: no group to mark.
   e.type(child, "gR")
   wait_note("walkthrough: no group here to mark reviewed")
+  eq(
+    vim.tbl_filter(function(note)
+      return note.msg:find("no group here", 1, true) ~= nil
+    end, e.notes(child))[1].level,
+    vim.log.levels.WARN
+  )
   e.type(child, "]s")
   wait_at("zeta.lua", "new", 2)
   eq(on_own_buffer("zeta.lua"), true)

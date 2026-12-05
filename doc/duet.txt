@@ -743,7 +743,7 @@ review ~
         prev_group ~
             `string` (default: `"[g"`)
             Go to the first step of the previous group. At the first
-            group, or the overview, a message says so.
+            group, or the overview, a message says where you are.
                                    *duet-config-review-walkthrough-mark_group*
         mark_group ~
             `string` (default: `"gR"`)
