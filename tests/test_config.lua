@@ -361,6 +361,45 @@ T["the walkthrough's keys: a valid custom set"] = function()
   eq(config().get().review.walkthrough, vim.tbl_extend("force", walkthrough, { sign = "▶" }))
 end
 
+-- A config written before the group keys sets a step key to a group key's default: that default
+-- yields (no key), and setup() works; a group key the user set never yields.
+T["the walkthrough's keys: a group key's default yields to a step key set"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "next_step on ]g",
+      { next_step = "]g" },
+      { next_step = "]g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
+    },
+    {
+      "prev_step on gR",
+      { prev_step = "gR" },
+      { next_step = "]s", prev_step = "gR", next_group = "]g", prev_group = "[g" },
+    },
+    {
+      "step keys on other keys: none yields",
+      { next_step = "]G", prev_step = "gr" },
+      { next_step = "]G", prev_step = "gr", next_group = "]g", prev_group = "[g", mark_group = "gR" },
+    },
+    {
+      "two step keys on two group keys",
+      { next_step = "]g", prev_step = "[g" },
+      { next_step = "]g", prev_step = "[g", mark_group = "gR" },
+    },
+  },
+})
+
+T["the walkthrough's keys: a group key's default yields to a step key set"]["%s"] = function(_, user, expected)
+  eq(config().setup({ review = { walkthrough = user } }), true)
+  eq(capture.messages, {})
+  eq(config().get().review.walkthrough, vim.tbl_extend("force", expected, { sign = "▶" }))
+end
+
+T["the walkthrough's keys: a group key set never yields"] = function()
+  local ok, err = config().setup({ review = { walkthrough = { next_step = "]g", next_group = "]g" } } })
+  eq(ok, nil)
+  eq(err, "review.walkthrough: next_step and next_group are the same key (]g, ]g)")
+end
+
 T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()
   eq(config().setup({ plan = { timeout = 3000000 } }), true)
   eq(config().get().plan.timeout, 3000000)

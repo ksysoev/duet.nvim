@@ -477,22 +477,47 @@ local REVIEW_KEYS = {
 -- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ.
 local WALKTHROUGH_KEYS = { "next_step", "prev_step", "next_group", "prev_group", "mark_group" }
 
+-- The walkthrough's group keys, added after its step keys: a default of these yields to a step key
+-- the user set to the same key (a config written before them keeps working).
+local GROUP_KEYS = { "next_group", "prev_group", "mark_group" }
+
+---Leave out of the merged walkthrough keys `keys` each group key the user did not set whose
+---default is the same key, as typed, as a step key the user set: that action has no key.
+---@param keys table<string, string|nil> merged review.walkthrough, changed in place
+---@param user table|nil the user's review.walkthrough
+local function yield_group_defaults(keys, user)
+  if type(user) ~= "table" then
+    return
+  end
+  for _, group in ipairs(GROUP_KEYS) do
+    if user[group] == nil then
+      for _, step in ipairs({ "next_step", "prev_step" }) do
+        if user[step] ~= nil and vim.keycode(user[step]) == vim.keycode(keys[group]) then
+          keys[group] = nil
+          break
+        end
+      end
+    end
+  end
+end
+
 ---Why the walkthrough's keys `keys` cannot be used: the same key twice, or a key of the review's
----own (REVIEW_KEYS), compared as typed (vim.keycode()). nil when they can.
----@param keys { next_step: string, prev_step: string, next_group: string, prev_group: string, mark_group: string }
+---own (REVIEW_KEYS), compared as typed (vim.keycode()); a key left out (nil) is not compared. nil
+---when they can.
+---@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string }
 ---@return string|nil err
 function M.check_walkthrough_keys(keys)
   for i, a in ipairs(WALKTHROUGH_KEYS) do
     for j = i + 1, #WALKTHROUGH_KEYS do
       local b = WALKTHROUGH_KEYS[j]
-      if vim.keycode(keys[a]) == vim.keycode(keys[b]) then
+      if keys[a] and keys[b] and vim.keycode(keys[a]) == vim.keycode(keys[b]) then
         return ("review.walkthrough: %s and %s are the same key (%s, %s)"):format(a, b, keys[a], keys[b])
       end
     end
   end
   for _, name in ipairs(WALKTHROUGH_KEYS) do
     for _, own in ipairs(REVIEW_KEYS) do
-      if vim.keycode(keys[name]) == vim.keycode(own) then
+      if keys[name] and vim.keycode(keys[name]) == vim.keycode(own) then
         return ("review.walkthrough.%s: %s is a key of the review"):format(name, keys[name])
       end
     end
@@ -518,6 +543,8 @@ function M.setup(opts)
     return nil, err
   end
   local merged = merge(vim.deepcopy(M.defaults), opts)
+  local user_review = type(opts.review) == "table" and opts.review or {}
+  yield_group_defaults(merged.review.walkthrough, user_review.walkthrough)
   -- Checks across options, on the merged config.
   err = M.check_walkthrough_keys(merged.review.walkthrough)
   if err then

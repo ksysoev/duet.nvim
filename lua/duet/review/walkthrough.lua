@@ -406,46 +406,52 @@ function M.open(walk, opts)
   session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = { entries = entries, current = 1, on_select = on_select },
     description = model.description(walk, 0),
-    keys = vim.list_extend(vim.list_extend({}, opts.keys or {}), {
-      {
-        lhs = keys.next_step,
-        desc = "next step of the walkthrough",
-        run = function()
-          move(1)
-        end,
-      },
-      {
-        lhs = keys.prev_step,
-        desc = "previous step of the walkthrough (before the first: the overview)",
-        run = function()
-          move(-1)
-        end,
-      },
-      {
-        lhs = "r",
-        desc = "mark the step reviewed (or not); once reviewed, go to the next one",
-        run = toggle,
-      },
-      {
-        lhs = keys.next_group,
-        desc = "next group of the walkthrough",
-        run = function()
-          move_group(1)
-        end,
-      },
-      {
-        lhs = keys.prev_group,
-        desc = "previous group of the walkthrough",
-        run = function()
-          move_group(-1)
-        end,
-      },
-      {
-        lhs = keys.mark_group,
-        desc = "mark the group's steps reviewed (or not); once reviewed, go to the next group not reviewed",
-        run = toggle_group,
-      },
-    }),
+    -- A group key left out (its default yields to a step key the user set) is not mapped.
+    keys = vim.list_extend(
+      vim.list_extend({}, opts.keys or {}),
+      vim.tbl_filter(function(key)
+        return key.lhs ~= nil
+      end, {
+        {
+          lhs = keys.next_step,
+          desc = "next step of the walkthrough",
+          run = function()
+            move(1)
+          end,
+        },
+        {
+          lhs = keys.prev_step,
+          desc = "previous step of the walkthrough (before the first: the overview)",
+          run = function()
+            move(-1)
+          end,
+        },
+        {
+          lhs = "r",
+          desc = "mark the step reviewed (or not); once reviewed, go to the next one",
+          run = toggle,
+        },
+        {
+          lhs = keys.next_group,
+          desc = "next group of the walkthrough",
+          run = function()
+            move_group(1)
+          end,
+        },
+        {
+          lhs = keys.prev_group,
+          desc = "previous group of the walkthrough",
+          run = function()
+            move_group(-1)
+          end,
+        },
+        {
+          lhs = keys.mark_group,
+          desc = "mark the group's steps reviewed (or not); once reviewed, go to the next group not reviewed",
+          run = toggle_group,
+        },
+      })
+    ),
   }))
   if not session then
     return nil, err

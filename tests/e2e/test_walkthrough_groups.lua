@@ -513,4 +513,27 @@ keys["an invalid group key fails setup() naming it"] = function()
   eq(child.lua_get("require('duet.config').get().review.walkthrough.mark_group"), "gm")
 end
 
+-- A config written before the group keys, with a step key on ]g: setup() works, ]g is the step
+-- key, and the next group has no key.
+local older = new_set({ review = { key_guard_ms = 0, walkthrough = { next_step = "]g" } } })
+T["walkthrough step key on a group key's default"] = older
+
+older["the group key's default yields to the step key"] = function()
+  eq(count_notes("invalid config"), 0)
+  connect()
+  call(1)
+  wait_review()
+  eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next step of the walkthrough")
+  e.type(child, "]g")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  e.type(child, "]g")
+  wait_where("Group 1/3 · Step 2/2")
+  -- The other group keys are there.
+  e.type(child, "[g")
+  wait_note("walkthrough: this is the first group")
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 return T

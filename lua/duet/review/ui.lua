@@ -252,7 +252,14 @@ end
 ---@return string[]
 local function plain_extra()
   local keys = require("duet.config").get().review.walkthrough
-  return { keys.next_step, keys.prev_step, keys.next_group, keys.prev_group, keys.mark_group }
+  local out = {}
+  -- A group key may be left out (nil): see duet.config.
+  for _, name in ipairs({ "next_step", "prev_step", "next_group", "prev_group", "mark_group" }) do
+    if keys[name] then
+      out[#out + 1] = keys[name]
+    end
+  end
+  return out
 end
 
 ---REAL_KEYS, then the keys of plain_extra() not among them (the same key, or one given twice, is

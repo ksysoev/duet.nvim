@@ -726,6 +726,9 @@ review ~
         differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
         `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
         `F`, `?`, `<CR>`, `]c`, `[c`): |duet.setup()| fails otherwise.
+        A group key you did not set whose default is the key you set as
+        a step key (e.g. `next_step = "]g"`) is left out instead: that
+        action has no key until you give it one.
                                     *duet-config-review-walkthrough-next_step*
         next_step ~
             `string` (default: `"]s"`)
