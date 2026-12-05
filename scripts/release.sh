@@ -215,7 +215,11 @@ EOF
             unlisted="the jobs of CI run $url"
             break
           fi
-          if [ -z "$bad" ]; then
+          if [ -z "$bad" ] && [ -z "$nightly" ]; then
+            # E.g. a run cancelled after its jobs were done.
+            notice "CI succeeded on $sha: every job of $url succeeded"
+            return 0
+          elif [ -z "$bad" ]; then
             warn "CI on $sha failed in Neovim nightly cells only, which do not count: $nightly ($url)"
             notice "CI succeeded on $sha but for the nightly cells: $url"
             return 0

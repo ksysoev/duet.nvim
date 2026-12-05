@@ -52,6 +52,8 @@ local function fake_gh(answers)
       'n=$(($(cat "$dir/count" 2>/dev/null || echo 0) + 1))',
       'echo "$n" > "$dir/count"',
       'echo "$*" >> "$dir/calls"',
+      -- As gh can: a call that reads stdin must not take the script's own input.
+      "cat > /dev/null",
       "[ $n -le " .. #answers .. " ] || n=" .. #answers,
       'if [ -e "$dir/fail.$n" ]; then cat "$dir/fail.$n" >&2; exit 1; fi',
       'cat "$dir/answer.$n"',
@@ -395,6 +397,14 @@ local ci_cases = {
     calls = 2,
     jobs = { 4 },
     err = { "::error::release: CI did not succeed on " .. SHA .. " (failure: https://ci/4: no job that counts)" },
+  },
+  {
+    name = "a cancelled run whose jobs all succeeded: passes with no warning",
+    answers = { CANCELLED, jobs() },
+    code = 0,
+    calls = 2,
+    jobs = { 5 },
+    err = { "::notice::release: CI succeeded on " .. SHA .. ": every job of https://ci/5 succeeded" },
   },
   {
     name = "a failed run with no jobs",
