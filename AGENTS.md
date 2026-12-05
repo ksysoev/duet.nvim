@@ -195,7 +195,9 @@ lua/duet/
                            --   hash of the text), filetype, read a file (BOM and dos line ends dropped); no UI
   review/render/init.lua   -- review.renderer → a factory (resolve: auto falls back to native), active(), health
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer; its class (make()) for others;
-                           --   a context file in one pane (the old window closed, every line "+")
+                           --   a context file in one pane (the old window closed, every line "+"); an `auto`
+                           --   'signcolumn' of the diff windows fixed at its widest while they show a file
+                           --   (fix_signcolumn/restore_signcolumn, which codediff's show and unshow call too)
   review/render/codediff.lua -- the codediff.nvim renderer, on the native class: codediff's diff and highlights,
                            --   scrollbind, scratch new side; installed() (on 'runtimepath', after requiring
                            --   codediff.version so a plugin manager loads it; not its diff module), load(),

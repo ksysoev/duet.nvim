@@ -12,6 +12,9 @@ local diff = require("duet.review.diff")
 
 local M = {}
 
+-- The renderers made, for the names of their autocmd groups.
+local made = 0
+
 ---What a renderer's factory is given (|duet.RendererFactory|). A factory may lay out the
 ---windows it needs from `win`, e.g. split it.
 ---@class duet.review.NativeOpts
@@ -37,6 +40,8 @@ local M = {}
 ---@field protected new_lines string[] the new side's lines, when it is a scratch buffer
 ---@field protected cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer }
 ---@field protected context? boolean a context file is shown, in the new window only
+---@field private signcolumn? table<integer, string> each diff window's own 'signcolumn', while fix_signcolumn() has replaced it
+---@field private signcolumn_group? integer the autocmds that keep the fixed value in the diff windows (see watch_signcolumn())
 local Native = {}
 Native.__index = Native
 Native.capabilities = { real_buffer = true }
@@ -44,6 +49,19 @@ Native.capabilities = { real_buffer = true }
 -- The class, for a renderer of two windows that shows the diff another way
 -- (duet.review.render.codediff): it overrides show(), unshow(), reshow() and hunks().
 M.Native = Native
+
+---The fixed sign column a window's 'signcolumn' value `value` allows at most, for a diff window:
+---`auto` gives `yes:1`, `auto:N` `yes:N` and `auto:N-M` `yes:M`. Nil for an explicit value
+---(`yes`, `yes:N`, `no`, `number`), which already gives both sides the same width.
+---@param value string
+---@return string|nil
+function M.fixed_signcolumn(value)
+  if value == "auto" then
+    return "yes:1"
+  end
+  local most = value:match("^auto:(%d)$") or value:match("^auto:%d%-(%d)$")
+  return most and ("yes:" .. most) or nil
+end
 
 ---A read-only scratch buffer with `lines` and the filetype of `path`, wiped once hidden. It
 ---gets its name once it is shown (see name()), when the buffers it replaces are gone.
@@ -187,12 +205,96 @@ local function first_line(hunks, s)
   return math.max(first[s], 1)
 end
 
+---Give both diff windows a sign column of the same width: an `auto` 'signcolumn' shows one only
+---while the window has a sign, so a sign on one side only (an annotation, a step marker) would
+---move its text sideways against the other side's. Each window's own value is kept until
+---restore_signcolumn(); a window whose value is explicit is left alone (see
+---fixed_signcolumn()). Called by show() and reshow(), of every renderer of two windows.
+---@protected
+function Native:fix_signcolumn()
+  self.signcolumn = self.signcolumn or {}
+  self:watch_signcolumn()
+  for _, win in ipairs({ self.old_win, self.new_win }) do
+    if vim.api.nvim_win_is_valid(win) and not self.signcolumn[win] then
+      local own = vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win })
+      local fixed = M.fixed_signcolumn(own)
+      if fixed then
+        self.signcolumn[win] = own
+        vim.api.nvim_set_option_value("signcolumn", fixed, { scope = "local", win = win })
+      end
+    end
+  end
+end
+
+---Keep the fixed 'signcolumn' in the diff windows: Neovim keeps a buffer's window options when
+---it leaves a window, and gives them to a window that shows it later. So a diff window closed
+---with the fixed value (`:tabclose`, `q`, `:q`) gets its own value back first (WinClosed comes
+---before the window is freed), and another window that shows the file's own buffer while the
+---review does, and takes the fixed value from it, gets the diff window's own value.
+---@private
+function Native:watch_signcolumn()
+  if self.signcolumn_group then
+    return
+  end
+  made = made + 1
+  local group = vim.api.nvim_create_augroup(("duet.review.signcolumn.%d"):format(made), { clear = true })
+  self.signcolumn_group = group
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    callback = function(ev)
+      local win = tonumber(ev.match)
+      if win then
+        self:restore_signcolumn(win)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    callback = function(ev)
+      local win = vim.api.nvim_get_current_win()
+      local own = self.signcolumn and self.signcolumn[self.new_win]
+      if not own or not self.real or ev.buf ~= self.new_buf or win == self.new_win or win == self.old_win then
+        return
+      end
+      local value = vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win })
+      if value == M.fixed_signcolumn(own) then
+        vim.api.nvim_set_option_value("signcolumn", own, { scope = "local", win = win })
+      end
+    end,
+  })
+end
+
+---Stop watch_signcolumn()'s autocmds (on close()).
+---@private
+function Native:unwatch_signcolumn()
+  if self.signcolumn_group then
+    pcall(vim.api.nvim_del_augroup_by_id, self.signcolumn_group)
+    self.signcolumn_group = nil
+  end
+end
+
+---Give `win` its own 'signcolumn' again, if fix_signcolumn() replaced it. Called by unshow(),
+---when the file leaves the window.
+---@protected
+---@param win integer
+function Native:restore_signcolumn(win)
+  local own = self.signcolumn and self.signcolumn[win]
+  if not own then
+    return
+  end
+  self.signcolumn[win] = nil
+  if vim.api.nvim_win_is_valid(win) then
+    vim.api.nvim_set_option_value("signcolumn", own, { scope = "local", win = win })
+  end
+end
+
 ---Put the windows in diff mode, and both cursors on the first change. Called by open() once
 ---the windows show the file's buffers; an error fails the open.
 ---@protected
 function Native:show()
   win_cmd(self.old_win, "diffthis")
   win_cmd(self.new_win, "diffthis")
+  self:fix_signcolumn()
   -- Both windows to the first change: the old one would stay where it was (e.g. after `R`).
   local hunks = self:hunks()
   for _, side in ipairs({ { self.old_win, 1 }, { self.new_win, 3 } }) do
@@ -204,11 +306,13 @@ function Native:show()
   end
 end
 
----Take the diff off a window (before another file is shown in it, and on close()).
+---Take the diff off a window (before another file is shown in it, and on close()), and give it
+---its own 'signcolumn' again.
 ---@protected
 ---@param win integer
 function Native:unshow(win)
   win_cmd(win, "diffoff")
+  self:restore_signcolumn(win)
 end
 
 ---Show the diff of the buffers shown before again, after a failed open().
@@ -216,6 +320,7 @@ end
 function Native:reshow()
   win_cmd(self.old_win, "diffthis")
   win_cmd(self.new_win, "diffthis")
+  self:fix_signcolumn()
 end
 
 ---Whether `win` is a valid window of the renderer's tab.
@@ -569,6 +674,10 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 function Native:close()
+  -- The windows' own 'signcolumn' before their buffers leave them, which keep the value they
+  -- leave with (see watch_signcolumn()).
+  self:restore_signcolumn(self.new_win)
+  self:restore_signcolumn(self.old_win)
   -- Wiping a buffer a window shows would close the window: an empty one takes its place. The
   -- new side first: it is the one that can fail.
   for _, win in ipairs({ self.new_win, self.old_win }) do
@@ -577,12 +686,16 @@ function Native:close()
       local ok, err = pcall(vim.api.nvim_win_set_buf, win, empty)
       if not ok then
         pcall(vim.api.nvim_buf_delete, empty, { force = true })
+        if not self.context then
+          self:fix_signcolumn()
+        end
         return nil, require("duet.util").error_line("review: cannot close the diff", err)
       end
     end
   end
   self:unshow(self.old_win)
   self:unshow(self.new_win)
+  self:unwatch_signcolumn()
   local old, new, real = self.old_buf, self.new_buf, self.real
   self.old_buf, self.new_buf, self.real, self.cache, self.context = nil, nil, nil, nil, nil
   self:drop(old, new, real)
