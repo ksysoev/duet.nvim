@@ -87,6 +87,9 @@ local PRELUDE = [[
         end
       end
     end
+    table.sort(out, function(a, b)
+      return a[1] ~= b[1] and a[1] < b[1] or a[1] == b[1] and a[3] < b[3]
+    end)
     return out
   end
   -- The lines of the range highlight in the buffer of the review's window `which`.
@@ -109,6 +112,15 @@ local T = MiniTest.new_set({
     post_case = child.stop,
   },
 })
+
+---The marks of a range from `first` to `last` as `_G.ranges` gives them: the background and the
+---underline, on the same lines.
+---@param first integer
+---@param last integer
+---@return table[]
+local function range(first, last)
+  return { { first, last, "DuetWalkthroughRange" }, { first, last, "DuetWalkthroughRangeLine" } }
+end
 
 ---`_G.WALK` with the first step of the first group's fields replaced by `patch`.
 ---@param patch table
@@ -371,7 +383,7 @@ T["the view: the outline and the overview, steps with their range highlighted, t
     end),
     true
   )
-  eq(child.lua_get("_G.highlighted('new')"), { { 2, 3, "DuetWalkthroughRange" } })
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
   eq(child.lua_get("vim.api.nvim_win_get_cursor(require('duet.review.ui').current():windows().new)[1]"), 2)
   eq(child.lua_get("_G.panel()[2]"), "Group 1/2 · Step 1/2")
   -- A text step: the diff stays, its highlight goes.
@@ -390,13 +402,74 @@ T["the view: the outline and the overview, steps with their range highlighted, t
     end),
     true
   )
-  eq(child.lua_get("_G.highlighted('old')"), { { 1, 1, "DuetWalkthroughRange" } })
+  eq(child.lua_get("_G.highlighted('old')"), range(1, 1))
   -- Closed: the highlight goes from the buffer it is in.
   child.lua([[
     _G.old_buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().old)
     require("duet.review.session").current():discard()
   ]])
   eq(child.lua_get([[vim.api.nvim_buf_is_valid(_G.old_buf) and #_G.ranges(_G.old_buf) or 0]]), 0)
+end
+
+T["a context step's range has the same two marks; the next step takes both away"] = function()
+  child.lua([[
+    local w = vim.deepcopy(_G.WALK)
+    w.groups[1].steps[1] = { title = "The caller", body = "", file = "ctx.lua", line = 2, end_line = 3 }
+    _G.walk(w)
+    local view = require("duet.review.ui").current()
+    view:extra_key("]s").run(view)
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().shown") == "ctx.lua"
+        and #child.lua_get("_G.highlighted('new')") > 0
+    end),
+    true
+  )
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  child.lua("_G.ctx_buf = vim.api.nvim_win_get_buf(require('duet.review.ui').current():windows().new)")
+  -- The text step: both marks go.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(child.lua_get("_G.ranges(_G.ctx_buf)"), {})
+end
+
+local HIGHLIGHT_CASES = {
+  {
+    "by default: an underline, and the background linked to Visual",
+    nil,
+    { line = { underline = true, default = true }, background = { link = "Visual", default = true } },
+  },
+  {
+    "a user's definition of the underline group wins",
+    { undercurl = true },
+    { line = { undercurl = true }, background = { link = "Visual", default = true } },
+  },
+}
+
+for _, case in ipairs(HIGHLIGHT_CASES) do
+  local name, own, want = case[1], case[2], case[3]
+  T["the range's highlight groups: " .. name] = function()
+    if own then
+      child.lua("vim.api.nvim_set_hl(0, 'DuetWalkthroughRangeLine', ...)", { own })
+    end
+    child.lua("_G.walk()")
+    child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+    eq(
+      h.wait(function()
+        return #child.lua_get("_G.highlighted('new')") > 0
+      end),
+      true
+    )
+    eq(
+      child.lua([[
+        local line = vim.api.nvim_get_hl(0, { name = "DuetWalkthroughRangeLine" })
+        -- The terminal attributes follow the GUI ones.
+        line.cterm = nil
+        return { line = line, background = vim.api.nvim_get_hl(0, { name = "DuetWalkthroughRange" }) }
+      ]]),
+      want
+    )
+  end
 end
 
 T["<CR> on a group goes to its first step; on the overview, to the overview"] = function()
@@ -459,7 +532,7 @@ T["two step keys at once: the second step's file stays, not the first one read l
   h.settle(300)
   eq(child.lua_get("{ require('duet.review.ui').current().shown, _G.highlighted('old') }"), {
     "alpha.lua",
-    { { 1, 1, "DuetWalkthroughRange" } },
+    range(1, 1),
   })
 end
 
@@ -899,7 +972,7 @@ T["a renamed file's old path names the file, on its old side"] = function()
     end), "not on the step")
     return { view.shown, _G.highlighted("old") }
   ]])
-  eq(got, { "beta.lua", { { 2, 2, "DuetWalkthroughRange" } } })
+  eq(got, { "beta.lua", range(2, 2) })
 end
 
 T["the help lists the step keys and r in place of the file's"] = function()
