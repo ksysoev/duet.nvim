@@ -4,9 +4,11 @@
 #
 #   sh demo/project.sh hero          -- greet.lua committed, plus an uncommitted change to review
 #   sh demo/project.sh drive         -- cart.lua committed, a clean tree
+#   sh demo/project.sh walkthrough   -- cart.lua and checkout.lua committed, plus an uncommitted
+#                                       change across both to walk through
 set -eu
 
-scene=${1:?usage: project.sh hero|drive}
+scene=${1:?usage: project.sh hero|drive|walkthrough}
 dir=/tmp/duet-demo
 
 rm -rf "$dir"
@@ -74,8 +76,78 @@ EOF
   git add cart.lua
   git commit --quiet -m "Add cart totals"
   ;;
+walkthrough)
+  cat >cart.lua <<'EOF'
+local M = {}
+
+---The total of a cart.
+function M.total(items)
+  local sum = 0
+  for _, item in ipairs(items) do
+    sum = sum + item.price * item.qty
+  end
+  return sum
+end
+
+return M
+EOF
+  cat >checkout.lua <<'EOF'
+local cart = require("cart")
+
+local M = {}
+
+---The receipt of a cart, one line.
+function M.receipt(items)
+  return ("Total: %.2f"):format(cart.total(items))
+end
+
+return M
+EOF
+  git add cart.lua checkout.lua
+  git commit --quiet -m "Add cart and checkout"
+  # The change Claude "has made": a coupon, in cart.lua and passed through checkout.lua. The tape
+  # asks Claude to walk the user through it.
+  cat >cart.lua <<'EOF'
+local M = {}
+
+---A coupon's discount: a percentage off the sum.
+function M.discount(sum, coupon)
+  if not coupon then
+    return 0
+  end
+  return sum * coupon.percent / 100
+end
+
+---The total of a cart, after any coupon.
+function M.total(items, coupon)
+  local sum = 0
+  for _, item in ipairs(items) do
+    sum = sum + item.price * item.qty
+  end
+  return sum - M.discount(sum, coupon)
+end
+
+return M
+EOF
+  cat >checkout.lua <<'EOF'
+local cart = require("cart")
+
+local M = {}
+
+---The receipt of a cart, one line.
+function M.receipt(items, coupon)
+  local total = cart.total(items, coupon)
+  if coupon then
+    return ("Total: %.2f (coupon %s)"):format(total, coupon.code)
+  end
+  return ("Total: %.2f"):format(total)
+end
+
+return M
+EOF
+  ;;
 *)
-  echo "project.sh: unknown scene '$scene' (hero or drive)" >&2
+  echo "project.sh: unknown scene '$scene' (hero, drive or walkthrough)" >&2
   exit 1
   ;;
 esac
