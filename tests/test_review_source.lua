@@ -644,6 +644,92 @@ T["context files"]["read at the reviewed version: worktree, index or ref; a miss
   end
 end
 
+-- context_files(): the paths the new side has as a file, as context files, in the order given.
+-- keep.txt and mod.txt are files everywhere; dir is a directory; untracked.txt is in the
+-- worktree only; staged.txt in the index and the worktree; nope.txt nowhere; in the worktree
+-- only, inner is a symlink to dir, out one to a directory outside the repository and meta one
+-- to .git.
+T["context files"]["context_files"] = MiniTest.new_set({
+  parametrize = {
+    { "worktree", {}, { "untracked.txt", "keep.txt", "staged.txt", "link.txt", "inner/a.txt" } },
+    { "index", { staged = true }, { "keep.txt", "staged.txt" } },
+    { "ref", { base = "v1", against = "feature" }, { "keep.txt" } },
+  },
+})
+
+T["context files"]["context_files"]["%s: the new side's files, in the order given"] = function(_, spec, want)
+  local root = fixture()
+  h.write_file(root, "untracked.txt", "u\n")
+  h.write_file(root, "staged.txt", "s\n")
+  h.git(root, "add", "staged.txt")
+  vim.uv.fs_symlink("keep.txt", root .. "/link.txt")
+  vim.uv.fs_symlink("dir", root .. "/inner")
+  local outside = h.tmp_dir()
+  h.write_file(outside, "f.txt", "outside\n")
+  vim.uv.fs_symlink(outside, root .. "/out")
+  vim.uv.fs_symlink(".git", root .. "/meta")
+  local src = must_resolve(vim.tbl_extend("force", { cwd = root }, spec))
+  local asked = {
+    "untracked.txt",
+    "keep.txt",
+    "nope.txt",
+    "dir",
+    "staged.txt",
+    "keep.txt",
+    "link.txt",
+    "../keep.txt",
+    "dir/../keep.txt",
+    root .. "/keep.txt",
+    ".git/HEAD",
+    ".git",
+    ".GIT/HEAD",
+    "dir/.Git/config",
+    "inner/a.txt",
+    "out/f.txt",
+    "meta/HEAD",
+    "a\nb",
+    "",
+  }
+  local files, err = wait(function(cb)
+    src:context_files(asked, cb)
+  end)
+  eq(err, nil)
+  eq(
+    files,
+    vim.tbl_map(function(path)
+      return { path = path, status = "M", added = 0, removed = 0, context = true }
+    end, want)
+  )
+end
+
+T["context files"]["context_files in the worktree leaves out a file the user cannot read"] = function()
+  local root = fixture()
+  h.write_file(root, "secret.txt", "s\n")
+  unreadable(root, "secret.txt")
+  local src = must_resolve({ cwd = root })
+  local files, err = wait(function(cb)
+    src:context_files({ "secret.txt", "keep.txt" }, cb)
+  end)
+  eq(err, nil)
+  eq(files, { { path = "keep.txt", status = "M", added = 0, removed = 0, context = true } })
+end
+
+T["context files"]["context_files with no path to look up calls back on a later turn, without git"] = function()
+  local root = fixture()
+  local src = must_resolve({ cwd = root, base = "v1", against = "feature" })
+  local called = false
+  -- selene: allow(incorrect_standard_library_use)
+  local files = with_stub(vim, "system", function()
+    called = true
+    error("no git expected")
+  end, function()
+    return wait(function(cb)
+      src:context_files({ "/abs", ".git/config" }, cb)
+    end)
+  end)
+  eq({ files, called }, { {}, false })
+end
+
 T["errors"] = MiniTest.new_set()
 
 T["errors"]["a libuv call that fails at once calls back with its error"] = function()

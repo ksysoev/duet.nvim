@@ -391,6 +391,76 @@ main["--worktree with a ref or --staged is an error, nothing opens"] = function(
   eq(#child.api.nvim_list_tabpages(), 1)
 end
 
+-- #382: files the saved annotations are on that the review does not list -------------------
+
+main["a reverted file annotated is listed as context; annotations that cannot be shown are counted and kept"] = function()
+  e.write_file(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g", "h" })
+  e.write_file(child, "work.lua", { "x", "Y", "z" })
+  e.write_file(child, "new.lua", { "n" })
+  -- The new side is the file's own buffer: the annotation keys follow <LocalLeader>.
+  e.cmd(child, "let maplocalleader = ','")
+  open("--worktree --untracked", "work.lua")
+  e.type(child, "2G", ",a", "why Y?", "<C-s>")
+  child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().old)")
+  annotate(2, "old y")
+  e.cmd(child, "wincmd t")
+  e.search(child, "new.lua")
+  e.type(child, "<CR>")
+  h.wait(function()
+    local w = where()
+    return w ~= nil and w[1] == "new.lua" and w[2] == "new"
+  end, e.TIMEOUT)
+  e.type(child, "1G", ",a", "gone soon", "<C-s>")
+  e.cmd(child, "tabclose")
+  -- work.lua is reverted, new.lua removed: neither is a change any more.
+  h.git(child.project, "checkout", "--", "work.lua")
+  vim.fn.delete(child.project .. "/new.lua")
+
+  e.cmd(child, "Duet review --worktree --untracked")
+  e.wait_for_screen(child, "Resume 3 annotations")
+  e.type(child, "1<CR>")
+  wait_review()
+  eq(
+    child.lua([[
+      return vim.tbl_map(function(file)
+        return file.path .. (file.context and " [context]" or "")
+      end, require("duet.review.ui").current().files)
+    ]]),
+    { "mod.lua", "work.lua [context]" }
+  )
+  eq(notified("review: 2 annotations cannot be shown here; @ lists them and says why"), true)
+  -- ]a goes to the one that can be shown, and stays there.
+  e.type(child, "]a")
+  local function at_work()
+    return h.wait(function()
+      return vim.deep_equal(where(), { "work.lua", "new" })
+        and child.lua("return vim.api.nvim_win_get_cursor(0)[1]") == 2
+    end, e.TIMEOUT)
+  end
+  eq(at_work(), true)
+  e.type(child, "]a")
+  eq(at_work(), true)
+  -- @ says why it cannot go to the file gone, nor to the old side of the context file.
+  e.type(child, "@")
+  e.wait_for_screen(child, "1: new.lua:1 (+) gone soon")
+  e.type(child, "1<CR>")
+  e.type(child, "@")
+  e.wait_for_screen(child, "2: work.lua:2 (-) old y")
+  e.type(child, "2<CR>")
+  h.wait(function()
+    return notified("work.lua:2 (-) is on the old side of a file shown for context only")
+  end, e.TIMEOUT)
+  eq(notified("review: new.lua is not in worktree: its annotation cannot be shown"), true)
+  eq(notified("review: work.lua:2 (-) is on the old side of a file shown for context only"), true)
+  -- q hands all three over.
+  e.type(child, "q")
+  local prompt = e.wait_for_prompts(child, 1)[1]
+  for _, part in ipairs({ "## new.lua:1 (+)\ngone soon\n", "## work.lua:2 (-)\nold y\n", "## work.lua:2 (+)\nwhy Y?\n" }) do
+    eq({ part, prompt:find(part, 1, true) ~= nil }, { part, true })
+  end
+  wait_closed()
+end
+
 -- The header -------------------------------------------------------------------------------
 
 local custom = new_set({ review = { header = "" } })

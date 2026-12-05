@@ -283,7 +283,7 @@ local function readable(root, paths)
     if results and results[i] then
       kept[#kept + 1] = path
     else
-      require("duet.log").debug("source: untracked %s left out: it cannot be read", path)
+      require("duet.log").debug("source: %s left out: it cannot be read", path)
     end
   end
   return kept
@@ -928,6 +928,100 @@ end
 ---@param paths string[]
 function Source:set_context(paths)
   self.context = vim.list_extend({}, paths)
+end
+
+---Whether `path` can name a file of the repository: relative, without a `..` segment or a
+---newline, and with no `.git` segment (in any case: a case-insensitive file system has one).
+---@param path string
+---@return boolean
+local function plain_path(path)
+  if path == "" or is_absolute(path) or path:find("\n", 1, true) then
+    return false
+  end
+  for segment in vim.gsplit(path, "/", { plain = true }) do
+    if segment == ".." or segment:lower() == ".git" then
+      return false
+    end
+  end
+  return true
+end
+
+---Of the repo-relative `paths`, those that are a file in the worktree at `root` the user can
+---read (a regular file or a symlink, see readable()), under a directory that is in the
+---repository (not through a symlinked directory that leads out of it or into its `.git`).
+---@param root string
+---@param paths string[]
+---@return string[] in the order given
+---@async
+local function worktree_files(root, paths)
+  local root_real = real_path(root)
+  local found = {}
+  for _, path in ipairs(paths) do
+    local full = vim.fs.joinpath(root, path)
+    local stat = fs("fs_lstat", full)
+    if stat and (stat.type == "file" or stat.type == "link") then
+      local parent = root_real and real_path(vim.fs.dirname(full))
+      -- The root, or under it and not in its .git (a symlinked directory may lead there).
+      local inside = parent
+        and (
+          parent == root_real or (vim.startswith(parent, root_real .. "/") and plain_path(parent:sub(#root_real + 2)))
+        )
+      if inside then
+        found[#found + 1] = path
+      end
+    end
+  end
+  return readable(root, found)
+end
+
+---Of the repo-relative `paths` (files the review does not list), those the new side has as a
+---file (in the worktree, one the user can read, a regular file or a symlink, not through a
+---symlinked directory leading out of the repository; at a ref or in the index, a blob), as
+---context files (duet.review.File's `context`), in the order given; `cb(files)` or `cb(nil, err)`.
+---@param paths string[]
+---@param cb fun(files: duet.review.File[]|nil, err: string|nil)
+function Source:context_files(paths, cb)
+  ---@async
+  local function body()
+    local wanted_paths = vim.tbl_filter(plain_path, paths)
+    local there = {}
+    if #wanted_paths == 0 then
+      return {}
+    end
+    if self.new.kind == "worktree" then
+      for _, path in ipairs(worktree_files(self.root, wanted_paths)) do
+        there[path] = true
+      end
+    else
+      local prefix = self.new.kind == "index" and ":0:" or (self.new.rev .. ":")
+      local input = {}
+      for i, path in ipairs(wanted_paths) do
+        input[i] = prefix .. path .. "\n"
+      end
+      local out, err = run_git(
+        self.root,
+        { "cat-file", "--batch-check=%(objecttype)" },
+        { stdin = table.concat(input) }
+      )
+      if not out then
+        return nil, err
+      end
+      -- One line per object asked for, in order: its type, or "<object> missing".
+      local lines = vim.split(out, "\n", { plain = true })
+      for i, path in ipairs(wanted_paths) do
+        there[path] = lines[i] == "blob"
+      end
+    end
+    local files, seen = {}, {}
+    for _, path in ipairs(wanted_paths) do
+      if there[path] and not seen[path] then
+        seen[path] = true
+        files[#files + 1] = { path = path, status = "M", added = 0, removed = 0, context = true }
+      end
+    end
+    return files
+  end
+  async(body, cb)
 end
 
 ---The file's lines on the old side; `{}` for an added, binary, submodule or context file. Against the
