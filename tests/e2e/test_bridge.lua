@@ -102,7 +102,8 @@ T["initialize, list the tools and call one: every response on stdout, JSON-RPC o
   register_tool("echo", "return 'echo: ' .. args.text")
   local bridge = start()
   local init = bridge:initialize()
-  eq(init.serverInfo, { name = "duet", version = "0.1.0" })
+  -- A checkout's version (a rock's: tests/e2e/test_rock_layout.lua).
+  eq(init.serverInfo, { name = "duet", version = "dev" })
   eq(init.protocolVersion, "2025-06-18")
 
   bridge:request(2, "tools/list")
@@ -182,6 +183,20 @@ T["the editor is killed with calls in flight: each gets an error result before t
   eq(bridge:wait_exit(), 1)
   eq(tool_result(assert(bridge:response(1))), { "duet: the editor is gone", true })
   eq(tool_result(assert(bridge:response(2))), { "duet: the editor is gone", true })
+end
+
+T["a bridge of a checkout uses the checkout's modules, whatever $DUET_LUA_DIR says"] = function()
+  -- Another install's modules, as an agent's shell may have them in $DUET_LUA_DIR: any use fails.
+  local other = h.tmp_dir()
+  vim.fn.mkdir(other .. "/duet", "p")
+  vim.fn.writefile({ 'error("the modules of $DUET_LUA_DIR")' }, other .. "/duet/log.lua")
+  vim.fn.writefile({ 'error("the modules of $DUET_LUA_DIR")' }, other .. "/duet/version.lua")
+  vim.fn.writefile({ 'error("the modules of $DUET_LUA_DIR")' }, other .. "/duet/utf8.lua")
+  local bridge = start({ env = { DUET_LUA_DIR = other } })
+  eq(bridge:initialize().serverInfo, { name = "duet", version = "dev" })
+  bridge:request(2, "tools/call", call("duet_ping"))
+  eq(vim.startswith(tool_result(bridge:wait_response(2))[1], "pong"), true)
+  bridge:assert_clean()
 end
 
 T["a bridge started without $NVIM or $DUET_SESSION, or with a dead socket, exits 1 and says why"] = function()

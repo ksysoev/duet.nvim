@@ -27,16 +27,28 @@ T["shows the Neovim version and git"] = function()
   eq(has(report, "OK setup() not called, using the default config"), true)
   eq(has(report, "log file: "), true)
   eq(has(report, "OK MCP bridge: " .. vim.fs.normalize(vim.fn.getcwd()) .. "/bridge/mcp.lua"), true)
+  -- A checkout's version.
+  eq(has(report, "version: dev"), true)
 end
 
-T["reports an MCP bridge that is not readable as an error"] = function()
+T["reports no MCP bridge as an error"] = function()
   child.lua([[
-    require("duet.launch").bridge_path = function()
-      return "/nonexistent/bridge/mcp.lua"
+    require("duet.launch").bridge_dir = function()
+      return nil
     end
   ]])
   local report = checkhealth()
-  eq(has(report, "ERROR MCP bridge not readable: /nonexistent/bridge/mcp.lua"), true)
+  local beside = vim.fs.normalize(vim.fn.getcwd()) .. "/bridge"
+  eq(
+    has(
+      report,
+      "ERROR MCP bridge not found: no bridge/mcp.lua next to duet's Lua modules ("
+        .. beside
+        .. ") nor in duet's directory on 'runtimepath'"
+    ),
+    true
+  )
+  eq(has(report, "with LuaRocks, check that the rock's directory is on 'runtimepath'"), true)
 end
 
 T["reports config problems"] = MiniTest.new_set({
