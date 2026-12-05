@@ -257,6 +257,7 @@ bridge/                    -- the bridge processes, run with `nvim -l`
                            --   hook → its stdout and exit code; fails open
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
+scripts/release.sh         -- the release workflow's checks (POSIX sh): classify a tag, on main, CI succeeded (waits)
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
                            --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
                            --   child set-up
@@ -728,7 +729,8 @@ it). Their vimdoc entries say
   credentials) with its offline audits, failing on any finding. Actions are pinned by commit SHA with the version
   in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot (`.github/dependabot.yml`) proposes updates
   weekly, a week after a release. A zizmor finding that stays gets an ignore with its reason, inline
-  (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`; none does today.
+  (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`; none does today. Each job of `release.yml` has its own
+  permissions (`permissions: {}` at the top).
 - **Coverage**: `mise run coverage` runs both suites with line coverage and writes `.tests/coverage/lcov.info`
   (LCOV, paths from the repo root) and `.tests/coverage/summary.txt` (per file and total, also printed). Its
   `deps:coverage` task installs luacov 0.17.0 and luacov-reporter-lcov 0.2 as pinned rocks into `.tests/rocks/`,
@@ -1035,6 +1037,37 @@ found bugs that unit tests and reviews missed.
 - **Clean up** with `tmux kill-session -t duet-e2e`.
 - **In the PR**, describe the run under "Manual E2E": the agent CLI version, the steps, what you saw, and what `main`
   did with the same steps.
+
+## Releasing
+
+A tag is a release, and the tag is the only version: nothing in the repo holds one (the rockspec is generated, and
+`duet.version` reads the install path). `.github/workflows/release.yml` (`Release`) runs on a pushed `v*` tag:
+
+- **Cut a release**: `git tag vX.Y.Z <commit>` on a commit of `main` whose CI ran (CI runs on the last commit of
+  each push to `main` only, so tag one of those), then `git push origin vX.Y.Z`.
+  The rock `duet.nvim X.Y.Z` is published to luarocks.org
+  ([luarocks-tag-release](https://github.com/lumen-oss/luarocks-tag-release): `lua/` as its modules, Neovim's runtime
+  directories and `bridge/` copied), then a GitHub Release with generated notes.
+- **A pre-release**: `vX.Y.Z-<pre>` (e.g. `v1.2.0-rc.1`) makes a GitHub pre-release only, no rock.
+- **The gate** (job Check, `scripts/release.sh`, tested by `tests/test_release.lua`): the tag is `vX.Y.Z` or
+  `vX.Y.Z-<pre>` (SemVer: no leading zeros, `<pre>` of `[0-9A-Za-z.-]`; another `v*` tag fails, other tags never
+  start the workflow), the commit is on `main` (GitHub's compare: `identical` or `behind`), and a `ci.yml` run on
+  `main` for that commit succeeded. While one still runs, Check waits (polls every 30 s, an hour at most); with no run
+  after 2 minutes, or only failed ones, it fails, naming why. Only runs of `main`'s own events count (push, schedule,
+  dispatch), and one of them must succeed as a whole: a failing nightly cell fails its run, which blocks a release
+  until a run on that commit (a re-run of it) is green. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
+  script of its own commit, so anyone who can push a tag can change them (tags are not protected). Run a check
+  locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
+  <tag>`).
+- **The secret**: the LuaRocks job runs in the GitHub environment `luarocks`, which holds `LUX_API_KEY` (a
+  luarocks.org API key of the rock's owner); no other job sees it. The jobs' permissions are their own (`permissions:
+  {}` at the top).
+- **Re-running** a release is safe: the action skips a version luarocks.org has, and Publish skips a GitHub Release
+  that exists. So re-run a run that failed after the upload (e.g. in the action's test of the published rock): the
+  rock is out, the GitHub Release is not yet. A published rock version cannot be replaced: fix forward with the next
+  patch version.
+- **A PR** that changes the workflow or the script runs the action's test mode (job `Rock (test mode)`: the rock
+  built as 0.0.0 and installed locally, no upload, no secret).
 
 ## Working on an issue
 
