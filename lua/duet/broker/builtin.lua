@@ -215,10 +215,10 @@ M.tools = {
 
   {
     name = "walkthrough",
-    title = "Walk the user through your changes",
-    description = "Walk the user through your changes in their Neovim editor, as an ordered tour, and wait "
+    title = "Walk the user through changes",
+    description = "Walk the user through changes in their Neovim editor, as an ordered tour, and wait "
       .. "for their review. Call it when the user asks you to explain, present or walk them through "
-      .. "your changes. Give a `title`, an `overview` (the big picture: what changed and why) and "
+      .. "changes: yours, or others' they review (see `purpose`). Give a `title`, an `overview` (the big picture: what changed and why) and "
       .. "`groups` of `steps`, in the order to read them: the broad picture first, then the details. "
       .. "A step points at a range of a file of the diff (`file`, `line`, `end_line`; `side` "
       .. '"old" for removed lines, old-file numbering) and explains it in `body`, or is text only '
@@ -233,9 +233,14 @@ M.tools = {
       .. "then the steps against the diff: each error names every problem it found, each with its "
       .. "step, and nothing opens. The walkthrough opens in a new tab "
       .. "on a review of the changes and the call blocks until the user ends it, which may take many "
-      .. "minutes. Returns as request_review does: the user's annotations in the revdiff format "
+      .. 'minutes. With `purpose` "changes" (the default: your own changes) it returns as '
+      .. "request_review does: the user's annotations in the revdiff format "
       .. '(apply them), "No annotations. The user approved the changes." or "The user closed the '
-      .. 'review without comments." (stop and ask them how to go on). Only one review per session '
+      .. 'review without comments." (stop and ask them how to go on). With `purpose` "review" (changes '
+      .. "that are not yours to edit, e.g. a pull request the user reviews) the annotations come after "
+      .. "instructions to answer the questions and draft review comments, never editing the code; "
+      .. '"The user reviewed the changes and left no annotations." or "The user closed the review '
+      .. 'without comments. Do not edit the code under review." Only one review per session '
       .. "at a time, with request_review and review_document: a second call while you still wait "
       .. "for one is an error.",
     input_schema = {
@@ -313,6 +318,13 @@ M.tools = {
             },
             required = { "title", "steps" },
           },
+        },
+        purpose = {
+          type = "string",
+          enum = { "changes", "review" },
+          description = 'Whose changes: "changes" (default) your own, the annotations to apply; "review" '
+            .. "changes the user reviews that are not yours to edit: the annotations to answer and turn "
+            .. "into review comments.",
         },
         base = {
           type = "string",

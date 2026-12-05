@@ -33,6 +33,7 @@ local M = {}
 ---@field name string the tool's name, the prefix of the errors the request is rejected with
 ---@field source duet.review.SourceLike what the review shows, checked for a review of the same changes already open
 ---@field answers duet.review.WaitingAnswers
+---@field prompt? duet.review.PromptFn the prompt `q` and `O` send once the agent no longer waits (default: duet.review.deliver.review_prompt())
 ---@field open fun(hooks: duet.review.WaitingHooks): duet.review.ReviewSession|nil, string|nil opens the review session with `hooks` (duet.review.session.ReviewSession.new)
 
 -- The request of each agent session whose agent waits for a review, by session id.
@@ -142,7 +143,7 @@ local function open(req, opts)
         ("review: %s, which asked for this review, has exited: :Duet open shows its output"):format(agent.agent.name)
     end
     return agent
-  end)
+  end, opts.prompt)
   ---The agent no longer waits: `q` and `O` send the annotations as a prompt from now on.
   local function send_as_prompt()
     ---@cast session -? -- the review is open once the agent stops waiting

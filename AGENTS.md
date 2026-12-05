@@ -157,7 +157,8 @@ lua/duet/
                            --   made the diff's; both sides of every file read, 8 at a time; a step on a file not in
                            --   the diff a context step: its repo path, the source's set_context() and
                            --   spec.context, its new side read), the changes no step covers (diff.hunks),
-                           --   duet.review.walkthrough on duet.review.waiting
+                           --   duet.review.walkthrough on duet.review.waiting; `purpose` ("changes", or "review":
+                           --   changes the agent must not edit) picks the answers and the fallback prompt
   show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
                            --   swap file), one window per tab, history
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
@@ -636,8 +637,9 @@ now on; a cancel or the broker's timeout frees the session), `reject(req, err)` 
 `hooks` (`exclusive`, `guard_ms`, `on_submit`, `agent`; it listens to the session's `discarded`, `closed` and
 `ended` itself), and `answers` are `approved`, `closed`,
 `no_store(err)` and optional `annotated(text, annotations)` (default the text; the tools' give
-`deliver.with_questions`), each a tool's text or a hook's result
-(`duet.broker.HookResult`), given to `req:resolve()` as is; a request no longer pending opens nothing. It
+`deliver.with_questions`, a walkthrough with `purpose = "review"` its review instructions), each a tool's text or a hook's result
+(`duet.broker.HookResult`), given to `req:resolve()` as is, and the optional `prompt(text, annotations, agent?)` the
+fallback sends (`deliver.send_review_to(agent_of, prompt?)`; default `deliver.review_prompt`); a request no longer pending opens nothing. It
 answers `req` once; once the agent stops waiting (cancel, timeout, or an `O` that handed annotations over) the review
 is no longer exclusive and `q` sends a prompt to the session that asked (so does a `q` whose request is no longer
 `connected()`: its bridge went before the channel watch saw it); that session's next review closes it, or

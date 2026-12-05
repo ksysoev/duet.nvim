@@ -66,6 +66,10 @@ function M.with_questions(text, annotations)
   return block and (block .. "\n\n" .. text) or text
 end
 
+---The prompt annotations are sent as, from their revdiff text, the annotations and the agent it
+---goes to (nil: unknown): review_prompt(), or another an owner gives send_review_to().
+---@alias duet.review.PromptFn fun(text: string, annotations: duet.Annotation[], agent?: duet.Agent): string
+
 ---The prompt annotations are sent as: the `review.header` option and a blank line (none when
 ---the header is empty), the questions_block() of `annotations` and a blank line when there is
 ---one and `agent` has the `show` tool (capabilities.mcp), then `text` (their revdiff format).
@@ -101,14 +105,16 @@ end
 ---fails later, the annotations are put back into the review's store, unless the text was pasted
 ---into the agent's input box but not submitted (it is asking something): then they are there,
 ---and the message says Enter there sends them. With `agent_of`, they
----go to the session it gives (nil and an error: the send fails), which must be running.
+---go to the session it gives (nil and an error: the send fails), which must be running. With
+---`prompt`, the prompt is what it gives instead of review_prompt().
 ---@param text string
 ---@param annotations duet.Annotation[]
 ---@param info duet.review.SubmitInfo
 ---@param agent_of? fun(): duet.Session|nil, string|nil
+---@param prompt? duet.review.PromptFn
 ---@return boolean|nil ok
 ---@return string|nil err
-local function send_annotations(text, annotations, info, agent_of)
+local function send_annotations(text, annotations, info, agent_of, prompt)
   if #annotations == 0 then
     util.notify("review: no annotations, nothing sent")
     return true
@@ -125,7 +131,7 @@ local function send_annotations(text, annotations, info, agent_of)
   ---@param to? duet.Session
   ---@return string
   local function prompt_to(to)
-    return M.review_prompt(text, annotations, to and to.agent or M.target_agent())
+    return (prompt or M.review_prompt)(text, annotations, to and to.agent or M.target_agent())
   end
   local session = info.session
   local view = session.view
@@ -235,13 +241,17 @@ end
 
 ---An `on_submit` that sends the annotations as send_review() does, but to the session
 ---`agent_of` gives, never another one: when it gives nil and an error (e.g. the agent is gone
----or exited), the send fails and the annotations are kept.
+---or exited), the send fails and the annotations are kept. With `prompt`, the prompt is what
+---it gives (e.g. a walkthrough of changes under review: duet.tools.walkthrough) instead of
+---review_prompt().
 ---@param agent_of fun(): duet.Session|nil, string|nil
+---@param prompt? duet.review.PromptFn
 ---@return fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
-function M.send_review_to(agent_of)
+function M.send_review_to(agent_of, prompt)
   vim.validate("agent_of", agent_of, "function")
+  vim.validate("prompt", prompt, "function", true)
   return function(text, annotations, info)
-    return send_annotations(text, annotations, info, agent_of)
+    return send_annotations(text, annotations, info, agent_of, prompt)
   end
 end
 
