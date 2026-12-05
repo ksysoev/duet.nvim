@@ -38,7 +38,7 @@ duet is agent-agnostic; Claude Code and Codex CLI are built in.
   its tour, the overview, then groups of steps, each marked in the diff with its range highlighted. Step through with
   `]s`/`[s`, annotate as you go, and `q` hands your notes back to the agent.
 
-<img width="1280" alt="duet: Claude walks the user through its change step by step, a note is added and handed back, Claude acts on it" src="WALKTHROUGH_GIF_URL" />
+<img width="1280" alt="duet: Claude walks the user through its change step by step, a note is added and handed back, Claude acts on it" src="https://github.com/user-attachments/assets/1afb54f6-7be9-4ea4-b353-f2f6cd73c18d" />
 
 ## Requirements
 
