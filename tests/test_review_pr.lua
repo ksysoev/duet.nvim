@@ -1,0 +1,150 @@
+-- Unit tests of duet.review.review_pr (issue #397): the review-pr protocol, its prompt and skill,
+-- and that the MCP prompt and :Duet review-pr both give that one text.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local child = h.new_child()
+
+local T = MiniTest.new_set({ hooks = { pre_case = child.setup, post_case = child.stop } })
+
+T["prompt()"] = MiniTest.new_set({
+  parametrize = {
+    { "a PR", "Review: PR 42", "PR 42" },
+    { "a URL", "Review: https://example.com/o/r/pull/7", "https://example.com/o/r/pull/7" },
+    { "trimmed", "Review: branch feat/x", "  branch feat/x \n" },
+    { "blank", "Review: the current branch against the default one", "  " },
+    { "none", "Review: the current branch against the default one" },
+  },
+})
+
+T["prompt()"]["is the protocol, a blank line and the request"] = function(_, request, what)
+  local got = child.lua(
+    [[
+    local p = require("duet.review.review_pr")
+    return { p.text(), p.prompt(...) }
+  ]],
+    { what }
+  )
+  eq(got[2], got[1] .. "\n\n" .. request)
+end
+
+T["skill() is the protocol and what to review when the request names nothing"] = function()
+  local got = child.lua([[
+    local p = require("duet.review.review_pr")
+    return { p.text(), p.skill() }
+  ]])
+  eq(
+    got[2],
+    got[1] .. "\n\nReview what I asked about; when I named nothing, the current branch against the default one."
+  )
+end
+
+T["text() holds every rule of the protocol"] = MiniTest.new_set({
+  parametrize = {
+    { "the tools, in full", "`duet:walkthrough`, `duet:show`, `duet:review_document`" },
+    { "never edits", "never edit it" },
+    { "a checklist to copy", "Copy this checklist" },
+    { "resolves a PR, a URL, a branch or nothing", 'names a PR ("PR 123", a URL), a branch, or nothing' },
+    { "gh when present, else git", "else use git alone" },
+    { "fetches without a checkout", "fetch its head without checking it out" },
+    { "the merge-base range", "merge-base range `<base>...<head>`" },
+    { "stops when it cannot resolve", "stop and tell me why" },
+    { "the stated intent", "state what the PR claims to do" },
+    { "cheap signals first", "cheap signals first" },
+    { "scales the effort", "a trivial PR gets one group and no subagents" },
+    { "the high-risk areas", "security (auth, input, crypto), concurrency" },
+    { "a do-not-flag list", "Do not flag: what the PR did not introduce" },
+    { "one verifier per concern", "one subagent per concern, in parallel" },
+    { "verifies inline without subagents", "inline only when you cannot spawn subagents" },
+    { "every hunk in a step", "Every changed hunk belongs to a step" },
+    { "a short overview", "`overview`, a few short lines" },
+    { "asks when there are no annotations", "When I leave no annotations, ask me whether to draft" },
+    { "a neutral brief", 'a neutral question ("what does X do when Y?"), never your claim' },
+    { "evidence", "evidence (file:line, a trace, or a test it ran)" },
+    { "drops what is not confirmed", "Drop every concern the evidence does not confirm" },
+    { "purpose review", '`purpose` "review"' },
+    { "the range as base, no untracked", "`base` the merge-base range and `untracked` false" },
+    { "the tally", '"N concerns checked, M kept"' },
+    { "ordered by risk", "Groups ordered by risk, the riskiest first" },
+    { "tests next to their code", "tests next to the code they cover" },
+    { "concerns as focus steps", 'about 5 at most, is a step at its range with `attention` "focus"' },
+    { "concerns first", "Concerns come first in" },
+    { "a last skim group", 'Last, a group with `attention` "skim"' },
+    { "whole-file steps", "whole-file step (`file`, no `line`)" },
+    { "the skim group can be skipped", "I can skip it by marking the group reviewed" },
+    { "questions answered with show", "answer my questions (`??`) with `duet:show`" },
+    { "verify on request", "verify it as in step 4" },
+    { "the draft", "Open the draft with `duet:review_document`" },
+    { "posting only after approval", "revise it until I approve it. Then post it as one review with `gh`" },
+    { "comments only", "as comments only (never approve or request changes)" },
+    { "without gh or a PR", "without `gh` or a PR, stop at the" },
+  },
+})
+
+T["text() holds every rule of the protocol"]["names"] = function(_, needle)
+  local text = child.lua_get([[require("duet.review.review_pr").text()]])
+  eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
+end
+
+T["the MCP prompt and :Duet review-pr send the one protocol text"] = function()
+  local got = child.lua([[
+    local p = require("duet.review.review_pr")
+    local broker = require("duet.broker")
+    local sent = {}
+    _G.h.fake_agent({ name = "mcp", cmd = { "true" }, capabilities = { mcp = true, plan_hook = false, system_prompt = false } })
+    require("duet").setup({ agent = "mcp" })
+    package.loaded["duet.send"] = {
+      send = function(text, opts)
+        sent[#sent + 1] = { text, opts.submit }
+        return true
+      end,
+    }
+    vim.cmd("Duet review-pr PR 42")
+    vim.cmd("Duet! review-pr")
+    return {
+      prompt = broker.get_prompt("review-pr", { what = "PR 42" }),
+      default = broker.get_prompt("review-pr", vim.NIL),
+      sent = sent,
+      want = p.prompt("PR 42"),
+      want_default = p.prompt(),
+    }
+  ]])
+  eq(got.prompt, got.want)
+  eq(got.default, got.want_default)
+  eq(got.sent, { { got.want, true }, { got.want_default, false } })
+end
+
+T["the protocol is written in one place"] = function()
+  -- A sentence of the protocol appears in no other file of the plugin.
+  local hits = vim.fn.systemlist({
+    "git",
+    "grep",
+    "--untracked",
+    "-l",
+    "Drop every concern the evidence does not confirm",
+    "--",
+    "lua",
+    "bridge",
+    "plugin",
+  })
+  eq(hits, { "lua/duet/review/review_pr.lua" })
+end
+
+T["complete()"] = MiniTest.new_set({
+  parametrize = {
+    { "nothing typed", "", {}, { "the current branch", "PR ", "branch " } },
+    { "a first letter", "P", {}, { "PR " } },
+    { "the next word", "c", { "the" }, { "current branch" } },
+    { "after a full word", "", { "the" }, { "current branch" } },
+    { "no match", "x", {}, {} },
+    { "past a request", "4", { "PR" }, {} },
+  },
+})
+
+T["complete()"]["offers the requests, from the word being completed"] = function(_, arglead, args, want)
+  eq(child.lua("return require('duet.review.review_pr').complete(...)", { arglead, args }), want)
+end
+
+return T

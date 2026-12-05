@@ -83,6 +83,20 @@ T["the review prompt is listed and asks for the review loop"] = function()
       description = "Ask for the user's review of the current changes and apply it until they approve.",
     },
     {
+      name = "review-pr",
+      title = "Review a PR",
+      description = "Review a pull request with the user: a walkthrough ordered by risk, concerns verified "
+        .. "first, then a draft PR review posted only once the user approves it.",
+      arguments = {
+        {
+          name = "what",
+          description = 'What to review: "PR 123", a URL or a branch (default: the current branch against the '
+            .. "default one).",
+          required = false,
+        },
+      },
+    },
+    {
       name = "walkthrough",
       title = "Walkthrough",
       description = "Walk the user through changes with the walkthrough tool: ordered, grouped steps.",

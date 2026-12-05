@@ -8,6 +8,18 @@
     {
       "arguments": [
         {
+          "description": "What to review: \"PR 123\", a URL or a branch (default: the current branch against the default one).",
+          "name": "what",
+          "required": false
+        }
+      ],
+      "description": "Review a pull request with the user: a walkthrough ordered by risk, concerns verified first, then a draft PR review posted only once the user approves it.",
+      "name": "review-pr",
+      "title": "Review a PR"
+    },
+    {
+      "arguments": [
+        {
           "description": "What to present, e.g. \"the last commit\" (default: the uncommitted changes).",
           "name": "what",
           "required": false

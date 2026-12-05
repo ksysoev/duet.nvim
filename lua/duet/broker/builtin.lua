@@ -378,6 +378,23 @@ M.prompts = {
       return require("duet.review.walkthrough.prompt").prompt(args.what)
     end,
   },
+  {
+    name = "review-pr",
+    title = "Review a PR",
+    description = "Review a pull request with the user: a walkthrough ordered by risk, concerns verified "
+      .. "first, then a draft PR review posted only once the user approves it.",
+    arguments = {
+      {
+        name = "what",
+        description = 'What to review: "PR 123", a URL or a branch (default: the current branch against the '
+          .. "default one).",
+        required = false,
+      },
+    },
+    handler = function(args)
+      return require("duet.review.review_pr").prompt(args.what)
+    end,
+  },
 }
 
 ---Agent hooks, run by the hook bridge (`bridge/hook.lua`, launch.hook_command()).

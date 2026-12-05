@@ -272,6 +272,16 @@ M.register("walkthrough", {
   end,
 })
 
+M.register("review-pr", {
+  desc = "Ask the agent to review a pull request with you, as a walkthrough ordered by risk",
+  impl = function(args, opts)
+    return require("duet.review.review_pr").cmd(args, opts)
+  end,
+  complete = function(arglead, args)
+    return require("duet.review.review_pr").complete(arglead, args)
+  end,
+})
+
 M.register("annotate", {
   desc = "Annotate a document (a file, else the current buffer) and send the annotations to the agent",
   impl = function(args, opts)

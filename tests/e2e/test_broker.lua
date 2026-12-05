@@ -281,12 +281,12 @@ T["the bridge lists the tools and prompts and gets a prompt"] = function()
       description = "Check that duet's connection to the user's Neovim works. Returns pong and the Neovim version.",
     },
   })
-  -- The user's review replaces the built-in one; the built-in walkthrough follows it
-  -- (tests/e2e/test_walkthrough_prompt.lua).
+  -- The user's review replaces the built-in one; the built-in review-pr and walkthrough follow it
+  -- (tests/e2e/test_walkthrough_prompt.lua, tests/e2e/test_review_pr.lua).
   local prompts = request(bridge, { op = "prompts" }).prompts
   eq(prompts[1], { name = "review", description = "review a file", arguments = { { name = "file", required = true } } })
-  eq(#prompts, 2)
-  eq(prompts[2].name, "walkthrough")
+  eq(#prompts, 3)
+  eq({ prompts[2].name, prompts[3].name }, { "review-pr", "walkthrough" })
   eq(request(bridge, { op = "prompt", name = "review", args = { file = "a.lua" } }), { prompt = "Review a.lua" })
   eq(request(bridge, { op = "prompt", name = "nope" }), { err = "broker: unknown prompt: nope", kind = "unknown" })
   eq(
