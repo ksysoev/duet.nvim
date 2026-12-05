@@ -1,0 +1,442 @@
+-- scripts/site.lua and scripts/site/: the documentation site built from doc/duet.txt. The pure
+-- modules on small help texts (each vimdoc element's HTML, the section split, tag resolution,
+-- the link check, the search index, the page shell), then the script on the real manual.
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+---@type site.Vimdoc
+local vimdoc = dofile("scripts/site/vimdoc.lua")
+---@type site.Tags
+local tags = dofile("scripts/site/tags.lua")
+---@type site.Html
+local html = dofile("scripts/site/html.lua")
+---@type site.Search
+local search = dofile("scripts/site/search.lua")
+
+local T = MiniTest.new_set()
+
+local RULE = string.rep("=", 78)
+
+---A help line with `tag` right-aligned at column 78, after `text`.
+---@param text string
+---@param tag string e.g. "*duet-first*"
+---@return string
+local function right(text, tag)
+  return text .. string.rep(" ", math.max(2, 78 - #text - #tag)) .. tag
+end
+
+---A help file: the title line, CONTENTS, then the sections, each `{ heading, tags, body }`.
+---@param sections { [1]: string, [2]: string, [3]: string }[]
+---@return string
+local function help(sections)
+  local lines = { "*t.txt*  A test manual", "", RULE, right("CONTENTS", "*t-contents*"), "" }
+  for i, s in ipairs(sections) do
+    lines[#lines + 1] = ("  %d. %s %s |%s|"):format(i, s[1]:sub(1, 1) .. s[1]:sub(2):lower(), "....", s[2])
+  end
+  for i, s in ipairs(sections) do
+    vim.list_extend(lines, { "", RULE, right(("%d. %s"):format(i, s[1]:upper()), "*" .. s[2] .. "*"), "" })
+    lines[#lines + 1] = s[3]
+  end
+  return table.concat(lines, "\n") .. "\n"
+end
+
+-- Neovim's tags for the cases: tag → help file.
+local NVIM = {
+  ["'runtimepath'"] = "options.txt",
+  ["packages"] = "repeat.txt",
+  [":help"] = "helphelp.txt",
+  ["help.txt"] = "help.txt",
+  ["index"] = "index.txt",
+}
+
+---Parse a help file and index its tags, Neovim's from NVIM.
+---@param text string
+---@return site.Doc doc
+---@return site.Index index
+---@return string[] errors of the index and the link check
+local function build(text)
+  local doc = vimdoc.parse(text)
+  local index, errors = tags.build(doc, "t.txt")
+  index.nvim = NVIM
+  vim.list_extend(errors, tags.check(doc, index, "t.txt"))
+  return doc, index, errors
+end
+
+---The HTML of the first section's blocks, for a body; a second section `duet-second` exists.
+---@param body string
+---@return string
+local function render(body)
+  local doc, index = build(help({ { "First", "duet-first", body }, { "Second", "duet-second", "Text." } }))
+  local page = doc.sections[1].slug
+  return html.blocks(doc.sections[1].blocks, function(name)
+    return tags.resolve(index, name, page)
+  end)
+end
+
+T["vimdoc element"] = MiniTest.new_set({
+  parametrize = {
+    { "a paragraph, rows joined", "One line\nand the next.", { "<p>One line\nand the next.</p>" } },
+    { "two paragraphs", "One.\n\nTwo.", { "<p>One.</p>\n<p>Two.</p>" } },
+    { "HTML escaped", [[a < b & "c" > d]], { "<p>a &lt; b &amp; &quot;c&quot; &gt; d</p>" } },
+    { "column heading", "Options ~\nText.", { '<h2 id="_options">Options</h2>', "<p>Text.</p>" } },
+    { "indented column heading", "Top ~\n    sub ~\n        Text.", { '<h3 id="_sub" style="--in:4">sub</h3>' } },
+    {
+      "tags above a heading go into it",
+      right("", "*duet-opt*") .. "\nopt ~\n    Text.",
+      { '<h2 id="_opt">opt <span class="tags"><a class="tag" id="duet-opt" href="#duet-opt">duet-opt</a></span></h2>' },
+    },
+    {
+      "tag row before text",
+      right("", "*duet-a*") .. "\nText.",
+      { '<div class="tags"><a class="tag" id="duet-a" href="#duet-a">duet-a</a></div>', "<p>Text.</p>" },
+    },
+    {
+      "trailing tag after a term",
+      right(":Foo {x}", "*:Foo*") .. "\n    Does foo.",
+      {
+        '<div class="tags"><a class="tag" id="%3AFoo" href="#%3AFoo">:Foo</a></div>',
+        '<p class="term">:Foo <code class="arg">{x}</code></p>',
+        '<p style="--in:4">Does foo.</p>',
+      },
+    },
+    {
+      "inline tag",
+      "See *duet-inline* here.",
+      { '<p>See <a class="tag" id="duet-inline" href="#duet-inline">duet-inline</a> here.</p>' },
+    },
+    { "taglink on the page", "See |duet-first|.", { '<p>See <a href="#duet-first">duet-first</a>.</p>' } },
+    {
+      "taglink to another page",
+      "See |duet-second|.",
+      { '<p>See <a href="second.html#duet-second">duet-second</a>.</p>' },
+    },
+    {
+      "taglink to Neovim's help",
+      "See |packages| and |:help|.",
+      {
+        '<a class="nvim" href="https://neovim.io/doc/user/repeat/#packages">packages</a>',
+        '<a class="nvim" href="https://neovim.io/doc/user/helphelp/#%3Ahelp">:help</a>',
+      },
+    },
+    {
+      "optionlink",
+      "Set 'runtimepath' first.",
+      { "<a class=\"nvim\" href=\"https://neovim.io/doc/user/options/#'runtimepath'\">'runtimepath'</a>" },
+    },
+    {
+      "missing taglink",
+      "See |nope|.",
+      { '<p>See <span class="broken">|nope|</span>.</p>' },
+    },
+    { "codespan", "Run `:Duet review` now.", { "<p>Run <code>:Duet review</code> now.</p>" } },
+    { "argument", "Give {base} here.", { '<p>Give <code class="arg">{base}</code> here.</p>' } },
+    { "keycodes", "Press <CR> or CTRL-W.", { "<p>Press <kbd>&lt;CR&gt;</kbd> or <kbd>CTRL-W</kbd>.</p>" } },
+    {
+      "url",
+      "Docs: https://example.com/a?b=1&c=2 there.",
+      { '<a href="https://example.com/a?b=1&amp;c=2">https://example.com/a?b=1&amp;c=2</a>' },
+    },
+    {
+      "list",
+      "- one\n- two, which\n  goes on",
+      { "<ul>\n<li>one</li>\n<li>two, which\ngoes on</li>\n</ul>" },
+    },
+    { "numbered list", "1. one\n2. two", { "<ol>\n<li>one</li>\n<li>two</li>\n</ol>" } },
+    {
+      "code block, unchanged but for the common indent",
+      'Example: >lua\n    if a < b and c then\n      print("&")\n    end\n<\nAfter.',
+      {
+        "<p>Example:</p>",
+        '<pre class="code"><code class="language-lua">if a &lt; b and c then\n  print(&quot;&amp;&quot;)\nend</code></pre>',
+        "<p>After.</p>",
+      },
+    },
+    {
+      "code block without a language",
+      "Run: >\n    make\n<",
+      { '<pre class="code"><code>make</code></pre>' },
+    },
+    {
+      "text after the < that ends a code block, at the indent of the rows below",
+      "- Do this: >lua\n    x()\n<  Then that, see\n  |duet-first|.",
+      {
+        "<li>Do this:</li>",
+        '<pre class="code" style="--in:2"><code class="language-lua">x()</code></pre>',
+        '<p style="--in:2">Then that, see\n<a href="#duet-first">duet-first</a>.</p>',
+      },
+    },
+    {
+      "a sentence, then a column block",
+      "Keys:\n  q        close.\n  <CR>     open.",
+      { "<p>Keys:</p>", '<pre class="text" style="--in:2">q        close.\n<kbd>&lt;CR&gt;</kbd>     open.</pre>' },
+    },
+    {
+      "column block, preformatted with its links",
+      "  q        close (|duet-first|).\n  <CR>     open.",
+      {
+        '<pre class="text" style="--in:2">q        close (<a href="#duet-first">duet-first</a>).\n<kbd>&lt;CR&gt;</kbd>     open.</pre>',
+      },
+    },
+  },
+})
+
+T["vimdoc element"]["renders"] = function(_, body, expected)
+  local out = render(body)
+  for _, fragment in ipairs(expected) do
+    if not out:find(fragment, 1, true) then
+      error(("missing %q in:\n%s"):format(fragment, out))
+    end
+  end
+end
+
+T["sections"] = function()
+  local doc = vimdoc.parse(help({
+    { "Intro", "duet-intro", "Hello." },
+    { "Lua api", "duet-api", "API." },
+    { "Odd words", "odd-words", "x" },
+  }))
+  eq(doc.tagline, "A test manual")
+  eq(
+    vim.tbl_map(function(t)
+      return t.name
+    end, doc.index_tags),
+    { "t.txt", "t-contents" }
+  )
+  eq(
+    vim.tbl_map(function(s)
+      return { s.number, s.title, s.slug, s.line, s.tags[1].name }
+    end, doc.sections),
+    {
+      { 1, "Intro", "intro.html", 11, "duet-intro" },
+      { 2, "Lua api", "api.html", 16, "duet-api" },
+      { 3, "Odd words", "section-3.html", 21, "odd-words" },
+    }
+  )
+  -- CONTENTS is not a section: no block holds its rows.
+  eq(doc.sections[1].blocks[1].kind, "para")
+end
+
+T["sections: the CONTENTS label is the title"] = function()
+  local text = help({ { "Lua api", "duet-api", "API." } }):gsub("1%. Lua api", "1. Lua API")
+  eq(vimdoc.parse(text).sections[1].title, "Lua API")
+end
+
+T["encode"] = MiniTest.new_set({
+  parametrize = {
+    { "duet-config-review-renderer", "duet-config-review-renderer" },
+    { ":Duet", "%3ADuet" },
+    { "'runtimepath'", "'runtimepath'" },
+    { "a b/c", "a%20b%2Fc" },
+    { "duet.show()", "duet.show()" },
+    { "é", "%C3%83%C2%A9" },
+  },
+})
+
+T["encode"]["as neovim.io does"] = function(tag, id)
+  eq(tags.encode(tag), id)
+end
+
+T["nvim_url"] = function()
+  eq(tags.nvim_url("options.txt", "'rtp'"), "https://neovim.io/doc/user/options/#'rtp'")
+  eq(tags.nvim_url("help.txt", "help.txt"), "https://neovim.io/doc/user/#help.txt")
+  eq(tags.nvim_url("index.txt", "index"), "https://neovim.io/doc/user/vimindex/#index")
+end
+
+T["parse_nvim"] = function()
+  eq(tags.parse_nvim("!\tchange.txt\t/*!*\n'rtp'\toptions.txt\t/*'rtp'*\n\n"), {
+    ["!"] = "change.txt",
+    ["'rtp'"] = "options.txt",
+  })
+end
+
+T["resolve across pages"] = MiniTest.new_set({
+  parametrize = {
+    { "duet-a", "a.html", "#duet-a" },
+    { "duet-a", "b.html", "a.html#duet-a" },
+    { "duet-b", "a.html", "b.html#duet-b" },
+    { "t-contents", "a.html", "index.html#t-contents" },
+    { ":Duet-b", "a.html", "b.html#%3ADuet-b" },
+    { "packages", "a.html", "https://neovim.io/doc/user/repeat/#packages" },
+    { "nope", "a.html", vim.NIL },
+  },
+})
+
+T["resolve across pages"]["gives the href"] = function(name, page, href)
+  local doc = vimdoc.parse(help({
+    { "A", "duet-a", "Text." },
+    { "B", "duet-b", right(":Duet b", "*:Duet-b*") .. "\n    Text." },
+  }))
+  local index = tags.build(doc, "t.txt")
+  index.nvim = NVIM
+  eq(tags.resolve(index, name, page) or vim.NIL, href)
+end
+
+T["link check"] = MiniTest.new_set({
+  parametrize = {
+    { "every link has a target", "|duet-a| |packages| 'runtimepath'", {} },
+    {
+      "a link with no target, with its line",
+      "|duet-a|\nthen |nope| and 'nooption'.",
+      { "t.txt:12: no target for |nope|", "t.txt:12: no target for 'nooption'" },
+    },
+    {
+      "a tag twice",
+      "*duet-x* and\n*duet-x* again.",
+      { "t.txt:12: duplicate tag *duet-x*, also at line 11" },
+    },
+    {
+      "a tag and a heading with one id",
+      "Options ~\nText *_options*.",
+      { 't.txt:11: duplicate anchor "_options" on a.html: heading "Options", also *_options* at line 12' },
+    },
+  },
+})
+
+T["link check"]["finds"] = function(_, body, expected)
+  local _, _, errors = build(help({ { "A", "duet-a", body } }))
+  eq(errors, expected)
+end
+
+T["search index"] = function()
+  local doc = vimdoc.parse(help({
+    { "A", "duet-a", "Opts ~\n" .. right("", "*duet-a-x*") .. "\n    Text." },
+    { "B", "duet-b", right(":Duet b", "*:Duet-b*") .. "\n    Text." },
+  }))
+  local entries = search.entries(doc)
+  eq(entries, {
+    { t = "t.txt", k = "tag", h = "index.html#t.txt", s = "" },
+    { t = "t-contents", k = "tag", h = "index.html#t-contents", s = "" },
+    { t = "1. A", k = "section", h = "a.html", s = "1. A" },
+    { t = "duet-a", k = "tag", h = "a.html#duet-a", s = "1. A" },
+    { t = "Opts", k = "heading", h = "a.html#_opts", s = "1. A" },
+    { t = "duet-a-x", k = "tag", h = "a.html#duet-a-x", s = "1. A" },
+    { t = "2. B", k = "section", h = "b.html", s = "2. B" },
+    { t = "duet-b", k = "tag", h = "b.html#duet-b", s = "2. B" },
+    { t = ":Duet-b", k = "tag", h = "b.html#%3ADuet-b", s = "2. B" },
+  })
+  local script = search.script(entries)
+  eq(script:sub(1, 28), "window.DUET_SEARCH_INDEX = [")
+  eq(script:sub(-2), ";\n")
+  eq(vim.json.decode(script:match("= (.*);\n$")), entries)
+  eq(search.json({ entries[1] }), '[\n{"t":"t.txt","k":"tag","h":"index.html#t.txt","s":""}\n]')
+end
+
+---@param page string
+---@param pattern string
+---@return string[]
+local function all(page, pattern)
+  local found = {}
+  for m in page:gmatch(pattern) do
+    found[#found + 1] = m
+  end
+  return found
+end
+
+T["page shell"] = function()
+  local doc, index = build(help({ { "A", "duet-a", "a" }, { "B", "duet-b", "b" }, { "C", "duet-c", "c" } }))
+  local function resolve(name, page)
+    return tags.resolve(index, name, page)
+  end
+  local first, middle, last =
+    html.section(doc, 1, resolve), html.section(doc, 2, resolve), html.section(doc, 3, resolve)
+  -- The sidebar lists every section and marks the current one.
+  eq(all(middle, '<li><a href="([%w.]+)"'), { "a.html", "b.html", "c.html" })
+  eq(all(middle, 'href="([%w.]+)" aria%-current="page"'), { "b.html" })
+  -- Previous and next; the first goes back to the index, the last has no next.
+  eq(all(first, '<a rel="(%w+)" href="([%w.]+)"'), { "prev", "next" })
+  eq(all(first, '<a rel="%w+" href="([%w.]+)"'), { "index.html", "b.html" })
+  eq(all(middle, '<a rel="%w+" href="([%w.]+)"'), { "a.html", "c.html" })
+  eq(all(last, '<a rel="%w+" href="([%w.]+)"'), { "b.html" })
+  -- The heading, its tag an anchor; the search box hidden until search.js shows it.
+  MiniTest.expect.equality(middle:find('<h1><span class="num">2.</span> B <span class="tags">', 1, true) ~= nil, true)
+  MiniTest.expect.equality(middle:find('id="duet-b" href="#duet-b"', 1, true) ~= nil, true)
+  MiniTest.expect.equality(middle:find('<div class="search" role="search" hidden>', 1, true) ~= nil, true)
+  -- Every link is relative.
+  for _, page in ipairs({ first, middle, last, html.index(doc) }) do
+    eq(all(page, '(href="/)'), {})
+    eq(all(page, '(src="/)'), {})
+  end
+  -- The index: the title line's text, each section, the anchors before the first section.
+  local index_page = html.index(doc)
+  eq(all(index_page, '<li><a href="([%w.]+)">'), { "a.html", "b.html", "c.html" })
+  eq(all(index_page, '<span id="([%w.-]+)"></span>'), { "t.txt", "t-contents" })
+  MiniTest.expect.equality(index_page:find("A test manual", 1, true) ~= nil, true)
+end
+
+---Run scripts/site.lua into a new directory, on `help_file` when given.
+---@param help_file? string
+---@return vim.SystemCompleted result
+---@return string out the output directory
+local function run_script(help_file)
+  local out = h.tmp_dir() .. "/site"
+  local cmd = { vim.v.progpath, "--clean", "-l", "scripts/site.lua", out }
+  if help_file then
+    cmd[#cmd + 1] = help_file
+  end
+  return vim.system(cmd, { text = true }):wait(h.timeout(60000)), out
+end
+
+T["the script builds the real manual"] = function()
+  local result, out = run_script()
+  eq({ result.code, result.stderr }, { 0, "" })
+  local lines = vim.fn.readfile("doc/duet.txt")
+  local numbered = 0
+  for i, line in ipairs(lines) do
+    if line:match("^=+$") and lines[i + 1] and lines[i + 1]:match("^%d+%. ") then
+      numbered = numbered + 1
+    end
+  end
+  local pages = vim.fn.glob(out .. "/*.html", false, true)
+  eq(#pages, numbered + 1)
+  eq(numbered, 17)
+  for _, file in ipairs({ "index.html", "style.css", "search.js", "search-index.js" }) do
+    eq({ file, vim.fn.filereadable(out .. "/" .. file) }, { file, 1 })
+  end
+
+  -- The lazy.nvim spec of Setup, as the manual has it (less the help file's 4-column indent).
+  local setup = table.concat(vim.fn.readfile(out .. "/setup.html"), "\n")
+  local spec = {}
+  local start = vim.fn.index(lines, "With lazy.nvim, a spec with keys of your choice: >lua") + 2
+  for i = start, #lines do
+    if lines[i] == "<" then
+      break
+    end
+    spec[#spec + 1] = lines[i]:sub(5)
+  end
+  eq(spec[2], '  "ksysoev/duet.nvim",')
+  local escaped = html.escape(table.concat(spec, "\n"))
+  eq(setup:find('<code class="language-lua">' .. escaped .. "</code>", 1, true) ~= nil, true)
+
+  -- A link to another section's tag, and to Neovim's help.
+  eq(setup:find('href="config.html#duet-config-review-renderer"', 1, true) ~= nil, true)
+  eq(setup:find("href=\"https://neovim.io/doc/user/options/#'runtimepath'\"", 1, true) ~= nil, true)
+  local config = table.concat(vim.fn.readfile(out .. "/config.html"), "\n")
+  eq(config:find('id="duet-config-review-renderer"', 1, true) ~= nil, true)
+
+  -- The search index has the command and the option's tag.
+  local index_js = table.concat(vim.fn.readfile(out .. "/search-index.js"), "\n")
+  local entries = vim.json.decode(index_js:match("= (.*);$"))
+  local hrefs = {}
+  for _, e in ipairs(entries) do
+    hrefs[e.t] = e.h
+  end
+  eq(hrefs[":Duet-review"], "commands.html#%3ADuet-review")
+  eq(hrefs["duet-config-review-renderer"], "config.html#duet-config-review-renderer")
+end
+
+T["the script fails on a link with no target, writing nothing"] = function()
+  local dir = h.tmp_dir()
+  local file = dir .. "/bad.txt"
+  h.write_file(dir, "bad.txt", help({ { "A", "duet-a", "See |nope|.\n*duet-a* again." } }))
+  local result, out = run_script(file)
+  eq(result.code, 1)
+  eq(vim.split(vim.trim(result.stderr), "\n"), {
+    file .. ":12: duplicate tag *duet-a*, also at line 9",
+    file .. ":11: no target for |nope|",
+    "site: 2 error(s), nothing written",
+  })
+  eq(vim.fn.isdirectory(out), 0)
+end
+
+return T

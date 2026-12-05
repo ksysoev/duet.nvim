@@ -1,0 +1,465 @@
+/* duet.nvim manual: one stylesheet, light and dark (prefers-color-scheme). */
+
+:root {
+  --bg: #fdfdfc;
+  --fg: #1f2328;
+  --muted: #5f6872;
+  --line: #dde1e6;
+  --code-bg: #f2f4f6;
+  --accent: #2b6cb0;
+  --accent-bg: #e8f0fa;
+  --nav-w: 15rem;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181c;
+    --fg: #dfe3e8;
+    --muted: #98a2ad;
+    --line: #2d333b;
+    --code-bg: #1e2329;
+    --accent: #7fb2f0;
+    --accent-bg: #1f2d3d;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.6 var(--sans);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+
+code,
+kbd {
+  background: var(--code-bg);
+  border-radius: 4px;
+  padding: 0.05em 0.3em;
+  overflow-wrap: anywhere;
+}
+
+kbd {
+  border: 1px solid var(--line);
+}
+
+/* Header: the site's name and the search box. */
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 1.25rem;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.search {
+  position: relative;
+  flex: 1;
+  max-width: 26rem;
+  margin-left: auto;
+}
+
+.search[hidden] {
+  display: none;
+}
+
+.search input {
+  width: 100%;
+  padding: 0.4rem 0.7rem;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--fg);
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.search input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+#search-results {
+  position: absolute;
+  right: 0;
+  left: 0;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem 0;
+  max-height: 70vh;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+}
+
+#search-results a {
+  display: block;
+  padding: 0.3rem 0.7rem;
+  color: var(--fg);
+  text-decoration: none;
+}
+
+#search-results a[aria-selected="true"],
+#search-results a:hover {
+  background: var(--accent-bg);
+}
+
+#search-results .t {
+  font-family: var(--mono);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+#search-results .k {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+#search-results .none {
+  padding: 0.3rem 0.7rem;
+  color: var(--muted);
+}
+
+/* Layout: the sidebar and the content. */
+
+.layout {
+  display: grid;
+  grid-template-columns: var(--nav-w) minmax(0, 1fr);
+  gap: 2.5rem;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 0 1.25rem;
+}
+
+.layout.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.toc {
+  position: sticky;
+  top: 3.5rem;
+  align-self: start;
+  max-height: calc(100vh - 3.5rem);
+  overflow-y: auto;
+  padding: 1.5rem 0;
+  font-size: 0.92rem;
+}
+
+.toc ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.toc a {
+  display: block;
+  padding: 0.2rem 0.6rem;
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.toc a:hover {
+  color: var(--fg);
+  text-decoration: none;
+}
+
+.toc a[aria-current="page"] {
+  color: var(--accent);
+  background: var(--accent-bg);
+  font-weight: 600;
+}
+
+main {
+  min-width: 0;
+  max-width: 46rem;
+  overflow-wrap: break-word;
+  padding: 1.5rem 0 3rem;
+}
+
+.single main {
+  margin: 0 auto;
+}
+
+/* The manual's text. */
+
+h1,
+h2,
+h3 {
+  line-height: 1.3;
+  scroll-margin-top: 4rem;
+}
+
+h1 {
+  font-size: 1.9rem;
+  margin: 0.5rem 0 1.25rem;
+}
+
+h1 .num {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+h2 {
+  font-size: 1.3rem;
+  margin: 2.25rem 0 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+h3 {
+  font-size: 1.08rem;
+  margin: 1.5rem 0 0.4rem;
+}
+
+h1 .tags,
+h2 .tags,
+h3 .tags {
+  float: right;
+  margin-left: 1rem;
+  font-weight: 400;
+  line-height: inherit;
+}
+
+p,
+ul,
+ol,
+pre {
+  margin: 0.6rem 0;
+}
+
+ul,
+ol {
+  padding-left: 1.5rem;
+}
+
+li + li {
+  margin-top: 0.2rem;
+}
+
+/* The source's indent, scaled: --in is its column. */
+[style*="--in"] {
+  margin-left: min(calc(var(--in) * 0.45em), 8em);
+}
+
+/* A term the rows below it describe: a command, a function, a key. */
+.term {
+  margin-bottom: 0.2rem;
+  font-family: var(--mono);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.term code {
+  font-size: inherit;
+  background: none;
+  padding: 0;
+}
+
+.term + p {
+  margin-top: 0;
+}
+
+/* Tags: the anchors links go to, small and right-aligned as in :help. */
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 0.75rem;
+  margin: 1.1rem 0 -0.4rem;
+  scroll-margin-top: 4rem;
+}
+
+a.tag {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--muted);
+  scroll-margin-top: 4rem;
+  overflow-wrap: anywhere;
+}
+
+a.tag:target,
+:target > a.tag {
+  color: var(--accent);
+  background: var(--accent-bg);
+  border-radius: 4px;
+}
+
+h1 .tags,
+h2 .tags,
+h3 .tags {
+  display: inline-flex;
+  margin: 0;
+}
+
+pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  line-height: 1.45;
+  background: var(--code-bg);
+  border-radius: 6px;
+}
+
+pre.text {
+  background: none;
+  padding: 0.25rem 0;
+  border-radius: 0;
+}
+
+/* Inside a block, code and keys keep the columns: no box. */
+pre code,
+pre kbd {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  overflow-wrap: normal;
+}
+
+pre.text a.tag {
+  font-size: inherit;
+}
+
+.broken {
+  color: #c62828;
+}
+
+/* Previous and next. */
+
+.pager {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.pager a {
+  display: block;
+  max-width: 48%;
+}
+
+.pager a[rel="next"] {
+  margin-left: auto;
+  text-align: right;
+}
+
+.pager span {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+/* The index page. */
+
+.tagline {
+  font-size: 1.2rem;
+  color: var(--muted);
+}
+
+.contents {
+  padding-left: 1.75rem;
+  line-height: 1.9;
+}
+
+.bottom {
+  padding: 1.5rem 1.25rem 2rem;
+  border-top: 1px solid var(--line);
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Narrow screens: the sections above the content, the indent halved. */
+
+@media (max-width: 48rem) {
+  .top {
+    padding: 0.5rem 0.9rem;
+  }
+
+  .layout {
+    display: block;
+    padding: 0 0.9rem;
+  }
+
+  .toc {
+    position: static;
+    max-height: none;
+    padding: 0.75rem 0 0.25rem;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.85rem;
+  }
+
+  .toc ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 0.25rem;
+  }
+
+  .toc a {
+    padding: 0.1rem 0.45rem;
+  }
+
+  h1 {
+    font-size: 1.5rem;
+  }
+
+  h1 .tags,
+  h2 .tags,
+  h3 .tags {
+    float: none;
+    display: flex;
+    margin: 0.25rem 0 0;
+  }
+
+  [style*="--in"] {
+    margin-left: min(calc(var(--in) * 0.25em), 2.5em);
+  }
+
+  pre {
+    padding: 0.6rem 0.75rem;
+    font-size: 0.8rem;
+  }
+}
