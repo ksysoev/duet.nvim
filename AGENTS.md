@@ -1066,8 +1066,10 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   that exists. So re-run a run that failed after the upload (e.g. in the action's test of the published rock): the
   rock is out, the GitHub Release is not yet. A published rock version cannot be replaced: fix forward with the next
   patch version.
-- **A PR** that changes the workflow or the script runs the action's test mode (job `Rock (test mode)`: the rock
-  built as 0.0.0 and installed locally, no upload, no secret).
+- **A PR** that changes the workflow, the script or what the rock ships (`lua/`, `bridge/` and Neovim's runtime
+  directories the action copies, `plugin/` and `doc/` among them: the workflow's `paths`, kept in step with its
+  `copy_directories`) runs the action's test mode (job `Rock (test mode)`: the rock built as 0.0.0 and installed
+  locally, no upload, no secret), since a published rock version cannot be replaced.
 
 ## Working on an issue
 
