@@ -572,13 +572,14 @@ T["health()"] = MiniTest.new_set()
 
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the
 ---adapter's `env`; give its reports as "<kind>: <message>". Codex's config files are in a
----temporary dir (`CODEX_HOME`, unless `env` sets it, and the system's), with `files.home` and
----`files.system` as their text (missing without one).
+---temporary dir (`CODEX_HOME`, unless `env` sets it, the system's and the managed one), with
+---`files.home`, `files.system` and `files.managed` as their text (missing without one).
 ---@param lines string[]
 ---@param env? table<string, string>
 ---@param args? string[] the adapter's `args`
----@param files? { home?: string, system?: string }
----@return string[]
+---@param files? { home?: string, system?: string, managed?: string, managed_dir?: boolean } `managed_dir`: a directory in the managed file's place
+---@return string[] reports
+---@return table<integer, any> advice the advice each report was given, by its index
 local function health_reports(lines, env, args, files)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir .. "/home", "p")
@@ -592,14 +593,22 @@ local function health_reports(lines, env, args, files)
   if files.system then
     h.write_file(dir, "system.toml", files.system)
   end
+  if files.managed_dir then
+    -- A directory where the file should be: it exists, and reading it fails.
+    vim.fn.mkdir(dir .. "/managed.toml", "p")
+  elseif files.managed then
+    h.write_file(dir, "managed.toml", files.managed)
+  end
   require("duet.agents.codex").SYSTEM_CONFIG = dir .. "/system.toml"
+  require("duet.agents.codex").MANAGED_CONFIG = dir .. "/managed.toml"
   env = vim.tbl_extend("keep", env or {}, { CODEX_HOME = dir .. "/home" })
   require("duet.config").setup({ agents = { codex = { cmd = { script }, env = env, args = args } } })
-  local reports = {}
+  local reports, advice = {}, {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info }
   for kind in pairs(saved) do
-    vim.health[kind] = function(msg)
+    vim.health[kind] = function(msg, adv)
       reports[#reports + 1] = kind .. ": " .. msg
+      advice[#reports] = adv
     end
   end
   local ok, err = pcall(codex().health, codex())
@@ -608,7 +617,7 @@ local function health_reports(lines, env, args, files)
   end
   vim.fn.delete(dir, "rf")
   eq({ ok, err }, { true, nil })
-  return reports
+  return reports, advice
 end
 
 T["health()"]["reports the version and the sign-in (duet.agents reports plan review)"] = function()
@@ -804,6 +813,72 @@ T["health()"]["checks no config file when args set notify"] = function()
   local reports = health_reports(SIGNED_IN, nil, { "-c", 'notify=["x"]' }, { home = 'notify = ["mine"]\n' })
   eq(#reports, 3)
   eq(vim.startswith(reports[3], "info: agent status is off: "), true)
+end
+
+T["health()"]["warns about a notify in Codex's managed config that replaces duet's"] = function()
+  local reports = health_reports(SIGNED_IN, nil, nil, {
+    home = 'notify = ["mine"]\n',
+    managed = '# set by IT\nmodel = "o3"\nnotify = ["audit"]\n',
+  })
+  eq(#reports, 4)
+  -- The user's config.toml first, as before.
+  eq(reports[3]:find("^warn: .*/home/config%.toml:1 sets notify: duet's own notify") ~= nil, true)
+  eq(
+    reports[4]:find(
+      "^warn: .*/managed%.toml:3 sets notify: Codex's managed config replaces duet's own notify %(the agent status%), so Codex's status will not report done$"
+    ) ~= nil,
+    true
+  )
+end
+
+T["health()"]["gives the managed config's warning the administrator's advice"] = function()
+  local reports, advice = health_reports(SIGNED_IN, nil, nil, { managed = "notify = []\n" })
+  eq(#reports, 3)
+  eq(reports[3]:find("^warn: .*/managed%.toml:1 sets notify") ~= nil, true)
+  eq(advice[3], { "The file is managed by an administrator: only they can remove its notify" })
+end
+
+local managed_quiet_cases = {
+  { name = "no managed file", files = {} },
+  { name = "notify only in a table", files = { managed = '[profiles.work]\nnotify = ["x"]\n' } },
+  { name = "notify in a comment", files = { managed = '# notify = ["x"]\n' } },
+  { name = "notify in a multi-line string", files = { managed = 'x = """\nnotify = ["x"]\n"""\n' } },
+}
+
+for _, case in ipairs(managed_quiet_cases) do
+  T["health()"]["reports nothing about a managed config: " .. case.name] = function()
+    local reports = health_reports(SIGNED_IN, nil, nil, case.files)
+    eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" })
+  end
+end
+
+T["health()"]["warns about a managed config it cannot read"] = function()
+  local reports = health_reports(SIGNED_IN, nil, nil, { managed_dir = true })
+  eq(#reports, 3)
+  eq(reports[3]:find("^warn: cannot read .*managed%.toml: ") ~= nil, true)
+end
+
+T["health()"]["checks no managed config when args set notify"] = function()
+  local reports = health_reports(SIGNED_IN, nil, { "-c", 'notify=["x"]' }, { managed = 'notify = ["audit"]\n' })
+  eq(#reports, 3)
+  eq(vim.startswith(reports[3], "info: agent status is off: "), true)
+end
+
+T["health()"]["reads no managed config on Windows"] = function()
+  local has = vim.fn.has
+  -- selene: allow(incorrect_standard_library_use)
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  vim.fn.has = function(feature)
+    if feature == "win32" then
+      return 1
+    end
+    return has(feature)
+  end
+  local ok, reports = pcall(health_reports, SIGNED_IN, nil, nil, { managed = 'notify = ["audit"]\n' })
+  -- selene: allow(incorrect_standard_library_use)
+  vim.fn.has = has
+  eq(ok, true)
+  eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" })
 end
 
 T["health()"]["warns about a config file it cannot read"] = function()
