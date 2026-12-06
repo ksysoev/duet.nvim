@@ -16,14 +16,15 @@
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
 --- - Status hook (|duet-status|): async hooks, which the agent does not wait for, on
 ---   UserPromptSubmit (busy), Stop (done), StopFailure (done: it runs instead of Stop when an API
----   error ends the turn; Claude Code 2.1.78 added it, and before 2.1.101 a settings file that names
----   an event Claude Code does not know is ignored whole, plan review with it: so only when
----   `spec.version` says 2.1.78 or later, see M.STOP_FAILURE_SINCE), Notification (`notification_type` permission_prompt,
----   elicitation_dialog or agent_needs_input: needs you; idle_prompt: idle; a matcher of names
----   joined by `|` is a list of exact names) and SessionStart of startup, resume or clear (idle; not
----   compact, which can run during a turn). Each input has `hook_event_name`. A user's interrupt runs
----   no Stop and no idle_prompt notification (2.1.337): the status stays as it was until the
----   agent's next turn (its UserPromptSubmit, then Stop). Neither does an API error before 2.1.78.
+---   error ends the turn; Claude Code 2.1.78 added it, and before 2.1.101 a settings file that
+---   names an event Claude Code does not know is ignored whole, plan review with it: so only when
+---   `spec.version` says 2.1.78 or later, see M.STOP_FAILURE_SINCE), Notification
+---   (`notification_type` permission_prompt, elicitation_dialog or agent_needs_input: needs you;
+---   idle_prompt: idle; a matcher of names joined by `|` is a list of exact names) and
+---   SessionStart of startup, resume or clear (idle; not compact, which can run during a turn).
+---   Each input has `hook_event_name`. A user's interrupt runs no Stop and no idle_prompt
+---   notification (2.1.337): the status stays as it was until the agent's next turn (its
+---   UserPromptSubmit, then Stop). Neither does an API error before 2.1.78.
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Skills: a plugin loaded for this session only with `--plugin-dir <dir>` (repeatable; listed by
 ---   `claude --help` in 2.1.334; https://code.claude.com/docs/en/plugins-reference,
@@ -807,10 +808,10 @@ function M:health()
     )
   else
     if version_ok and M.has_stop_failure(version_out) == false then
+      local since = table.concat(M.STOP_FAILURE_SINCE, ".")
       vim.health.info(
-        ("agent status: a turn that an API error ends stays busy until the next one: StopFailure needs Claude Code %s or later"):format(
-          table.concat(M.STOP_FAILURE_SINCE, ".")
-        )
+        "agent status: a turn that an API error ends stays busy until the next one: "
+          .. ("StopFailure needs Claude Code %s or later"):format(since)
       )
     end
     if plan_enabled then

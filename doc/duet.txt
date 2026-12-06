@@ -2006,10 +2006,11 @@ capabilities allow it:
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
 - `version`: for an adapter with `version_args`, what `cmd` plus those
-  arguments printed (Claude Code: `claude --version`), asked once per
-  editor for a command and its |duet-config-agents-env|, before its first
-  session starts: duet waits for it, a second at most. None when it fails or
-  does not answer in time. The Claude adapter gives the `StopFailure` hook
+  arguments printed (Claude Code: `claude --version`), run in the session's
+  root and asked once per editor for a command, its
+  |duet-config-agents-env| and a root, before the first session there
+  starts: duet waits for it, a second at most. None when it fails or does
+  not answer in time, until Neovim restarts. None without a bridge either. The Claude adapter gives the `StopFailure` hook
   (|duet-status|) only from version 2.1.78 on.
 - `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
   Claude Code, a plugin in the session's run dir, passed with

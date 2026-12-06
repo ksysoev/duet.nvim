@@ -1177,6 +1177,9 @@ end
 
 T["agent_version()"] = MiniTest.new_set()
 
+-- The session root the probe runs in.
+local CWD = vim.fn.getcwd()
+
 ---An agent whose `cmd` is a shell script: it appends a line to `<dir>/calls` each time it
 ---runs, then runs `body` with its arguments in "$@".
 ---@param body string
@@ -1197,56 +1200,70 @@ end
 
 T["agent_version()"]["what cmd plus version_args prints, trimmed, asked once"] = function()
   local a, calls = versioned('echo "  2.1.337 (Claude Code)"')
-  eq(launch().agent_version(a), "2.1.337 (Claude Code)")
-  eq(launch().agent_version(a), "2.1.337 (Claude Code)")
+  eq(launch().agent_version(a, CWD), "2.1.337 (Claude Code)")
+  eq(launch().agent_version(a, CWD), "2.1.337 (Claude Code)")
   eq(calls_of(calls), { "--version" })
 end
 
 T["agent_version()"]["none for an adapter without version_args, which runs nothing"] = function()
   local a, calls = versioned("echo 1.0.0", { version_args = false })
   a.version_args = nil
-  eq(launch().agent_version(a), nil)
+  eq(launch().agent_version(a, CWD), nil)
   eq(calls_of(calls), {})
 end
 
 T["agent_version()"]["asked again for another env"] = function()
   local a, calls = versioned('echo "$V"', { env = { V = "1.0.0" } })
-  eq(launch().agent_version(a), "1.0.0")
+  eq(launch().agent_version(a, CWD), "1.0.0")
   local b = vim.tbl_extend("force", a, { env = { V = "2.0.0" } })
-  eq(launch().agent_version(b), "2.0.0")
-  eq(launch().agent_version(a), "1.0.0")
+  eq(launch().agent_version(b, CWD), "2.0.0")
+  eq(launch().agent_version(a, CWD), "1.0.0")
+  eq(#calls_of(calls), 2)
+end
+
+T["agent_version()"]["runs in the session's root, asked again for another"] = function()
+  local a, calls = versioned("pwd")
+  ---@param path string
+  ---@return string
+  local function real(path)
+    return assert(vim.uv.fs_realpath(path)) --[[@as string]]
+  end
+  local dir = real(h.tmp_dir())
+  eq(real(assert(launch().agent_version(a, dir))), dir)
+  eq(real(assert(launch().agent_version(a, CWD))), real(CWD))
+  eq(launch().agent_version(a, dir) ~= nil, true)
   eq(#calls_of(calls), 2)
 end
 
 T["agent_version()"]["none, and not asked again, when the command fails"] = function()
   local a, calls = versioned("echo 1.0.0; exit 3")
-  eq(launch().agent_version(a), nil)
-  eq(launch().agent_version(a), nil)
+  eq(launch().agent_version(a, CWD), nil)
+  eq(launch().agent_version(a, CWD), nil)
   eq(#calls_of(calls), 1)
 end
 
 T["agent_version()"]["none when it prints nothing"] = function()
   local a = versioned("true")
-  eq(launch().agent_version(a), nil)
+  eq(launch().agent_version(a, CWD), nil)
 end
 
 T["agent_version()"]["none when the command cannot run"] = function()
   local a = vim.tbl_extend("force", agent(), { cmd = { "/nonexistent/duet-agent" }, version_args = { "--version" } })
-  eq(launch().agent_version(a), nil)
+  eq(launch().agent_version(a, CWD), nil)
 end
 
 T["agent_version()"]["none when it does not answer in time"] = function()
   launch().VERSION_TIMEOUT_MS = 100
-  local a = versioned("sleep 5; echo 1.0.0")
+  local a = versioned("exec sleep 5")
   local start = vim.uv.hrtime()
-  eq(launch().agent_version(a), nil)
+  eq(launch().agent_version(a, CWD), nil)
   eq((vim.uv.hrtime() - start) / 1e6 < h.timeout(3000), true)
 end
 
 T["agent_version()"]["options() asks it, and spec() keeps it for an adapter with version_args"] = function()
   require("duet.config").setup({})
   local a = versioned("echo 2.1.78")
-  local opts = assert(launch().options(a, "s1", "/w"))
+  local opts = assert(launch().options(a, "s1", CWD))
   eq(opts.version, "2.1.78")
   eq(launch().spec(a, opts).version, "2.1.78")
   local plain = agent()

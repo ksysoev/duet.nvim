@@ -211,7 +211,15 @@ claude["a send starts a turn, the agent's prompt does not start a second; Stop e
 end
 
 -- #478: a turn an API error ends runs StopFailure instead of Stop.
+---Give the version probe (`<fake> --version`, before the first session) the scaled time of a
+---slow runner.
+---@param c table the child
+local function scale_version_probe(c)
+  c.lua("require('duet.launch').VERSION_TIMEOUT_MS = ...", { h.timeout(1000) })
+end
+
 claude["StopFailure (an API error ended the turn) is done, notified while hidden"] = function()
+  scale_version_probe(child)
   e.open_claude(child)
   e.cmd(child, "Duet close")
   run_hook("UserPromptSubmit", { prompt = "hi" })
@@ -227,7 +235,14 @@ local old, old_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_VERSI
 T["Claude Code 2.1.77"] = old
 
 old["its settings have no StopFailure, and the other hooks"] = function()
+  scale_version_probe(old_child)
   e.open_claude(old_child)
+  -- The version was read: left out for its version, not for want of one.
+  local version = old_child.lua(
+    "return require('duet.launch').agent_version(require('duet.agents').get('claude'), ...)",
+    { e.session(old_child).root }
+  )
+  eq(version, "2.1.77 (Claude Code)")
   local hooks = settings_hooks(old_child)
   eq(hooks.StopFailure, nil)
   eq({ hooks.Stop ~= nil, hooks.UserPromptSubmit ~= nil, hooks.PreToolUse ~= nil }, { true, true, true })

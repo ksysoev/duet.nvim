@@ -382,7 +382,7 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
 defaults. `launch` must stay pure: what it needs from the CLI comes in the spec, such as `spec.version`
-(`launch.agent_version(agent)`, for an adapter with `version_args`; the Claude adapter names the hook event StopFailure
+(`launch.agent_version(agent, root)`, for an adapter with `version_args`; the Claude adapter names the hook event StopFailure
 only from 2.1.78 on, `has_stop_failure`, as a Claude Code before 2.1.101 ignores a settings file with an event it does
 not know). `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them; `hooks`: each duet hook the session offers (`duet.HookOffer`
@@ -777,7 +777,7 @@ answers and fallback prompt instead (`tools/walkthrough.lua`). The plan hook's d
   synchronous subprocesses with a timeout (e.g. `claude --version`), the terminal's BufWinLeave, which waits at
   most 500 ms (`terminal/exec.lua` `wait()`) for a just-started agent to run exec before Neovim can hang it up,
   and `launch.agent_version()`, which runs an adapter's `cmd` plus `version_args` once per editor (per command,
-  version arguments and env, cached) before its first session starts, 1 s at most (#478).
+  version arguments, env and session root, in that root, cached) before the first session there, 1 s at most (#478).
 - **Registries and lazy loading.** Nothing under `duet.*` loads at startup, so never rely on a module registering
   itself when it loads. Built-in subcommands go in the built-in section at the bottom of `commands.lua`, and health
   checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same
