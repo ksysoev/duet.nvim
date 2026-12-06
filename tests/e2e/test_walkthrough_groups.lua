@@ -641,8 +641,8 @@ local function click_far_down()
       end, panel()),
       { ">   " .. entry }
     )
-    -- The old side follows the new one, as diff mode (or codediff's 'scrollbind') scrolls them
-    -- together, with the step's line in view.
+    -- The old side follows the new one, as diff mode scrolls them together, with the step's
+    -- line in view.
     if
       not h.wait(function()
         local tops = toplines()
@@ -663,14 +663,6 @@ local function click_far_down()
 end
 
 main["a click on a step far down a file scrolls both sides of the diff to it"] = click_far_down
-
-local codediff = new_set({ review = { key_guard_ms = 0, renderer = "codediff" } })
-T["walkthrough groups with codediff"] = codediff
-
-codediff["a click on a step far down a file scrolls both sides of the diff to it"] = function()
-  h.require_codediff(child)
-  click_far_down()
-end
 
 -- Criterion 4 --------------------------------------------------------------------------------
 

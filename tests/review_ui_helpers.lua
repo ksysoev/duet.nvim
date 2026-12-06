@@ -1,6 +1,6 @@
 -- Shared by the review view tests that drive a child Neovim (tests/test_review_ui.lua,
--- tests/test_review_ui_renderer.lua and tests/test_review_ui_context.lua): the fixture repository, the child's prelude, the
--- renderers of the contract cases and their set-up. Not a test file.
+-- tests/test_review_ui_renderer.lua and tests/test_review_ui_context.lua): the fixture repository and the child's
+-- prelude. Not a test file.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -57,9 +57,7 @@ local PRELUDE = [[
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    -- _G.renderer: the renderer of the case (see use()), else review.renderer's.
-    local renderer = _G.renderer and assert(require("duet.review.render").resolve(_G.renderer))
-    _G.v = assert(_G.ui.open(src, { spec = spec, renderer = renderer }))
+    _G.v = assert(_G.ui.open(src, { spec = spec }))
     assert(_G.wait(function()
       return _G.v.shown ~= nil
     end), "no file shown")
@@ -105,9 +103,6 @@ local PRELUDE = [[
 -- The range most cases review: the last commit.
 M.RANGE = { base = "HEAD~1", against = "HEAD" }
 
--- The renderers the contract cases run against, the first parameter of each.
-M.RENDERERS = { { "native" }, { "codediff" } }
-
 ---A set whose cases each start `child` on a new fixture repository, given to `on_root`, with
 ---the prelude run; the repository is removed after the case.
 ---@param child table
@@ -139,17 +134,6 @@ end
 ---@return string
 function M.short(root, rev)
   return vim.trim(h.git(root, "rev-parse", "--short=7", rev))
-end
-
----Open the case's reviews in `child` with the renderer `name`. A codediff case is skipped when
----the child cannot load codediff.nvim, and fails then when $DUET_TEST_CODEDIFF says it is there.
----@param child table
----@param name string
-function M.use(child, name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
 end
 
 return M

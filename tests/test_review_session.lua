@@ -930,30 +930,6 @@ T[":Duet review"]["Start fresh whose clear fails keeps the annotations and saves
   eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] review: cannot clear: boom")
 end
 
-T[":Duet review"]["a renderer that cannot load fails before the resume question"] = function()
-  review_with([[function() return true end]])
-  child.lua("vim.cmd.tabclose()")
-  child.lua([[
-    vim.ui.select = function()
-      _G.asked = true
-    end
-    require("duet.review.render.codediff").load = function()
-      return false, "cannot load codediff.core.diff: no library"
-    end
-    require("duet.config").setup({ review = { renderer = "codediff" } })
-    vim.cmd("Duet review HEAD~1 HEAD")
-    assert(_G.wait(function()
-      return #vim.tbl_filter(function(n) return n.msg:find("codediff renderer", 1, true) ~= nil end, _G.notes) > 0
-    end))
-  ]])
-  eq(child.lua_get("_G.asked or false"), false)
-  eq(
-    child.lua_get("_G.notes[#_G.notes].msg"),
-    "[duet] review: the codediff renderer: cannot load codediff.core.diff: no library"
-  )
-  eq(child.lua_get("{ _G.store:count(), #vim.api.nvim_list_tabpages() }"), { 1, 1 })
-end
-
 T[":Duet review"]["the hint to open the review again names its repository when the cwd is elsewhere"] = function()
   review_with([[function() return nil, "send: no agent" end]])
   child.lua("_G.root = vim.fn.getcwd(); local d = vim.fn.tempname(); vim.fn.mkdir(d, 'p'); vim.cmd.cd(d)")

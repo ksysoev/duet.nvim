@@ -504,10 +504,10 @@ T["on the file's own buffer, <LocalLeader>a annotates and editing moves the anno
   e.wait_for_screen(child, "» on Y")
 end
 
--- Renderers (issue #27) -----------------------------------------------------------------
+-- Resumed (issue #27) ------------------------------------------------------------------
 
 ---The rows of the annotation signs in the old and the new window, and whether they are in
----diff mode (the native renderer) or not (codediff).
+---diff mode.
 ---@return table
 local function marks()
   return child.lua([[
@@ -539,10 +539,9 @@ local function by_text()
   return list
 end
 
-T["an annotation made with one renderer is at the same place with the other"] = function()
-  h.require_codediff(child)
-  -- The native renderer (the default): an added line, a removed one, and a context line of the
-  -- old window, which is in new-file numbering.
+T["an annotation is at the same place when the review is resumed"] = function()
+  -- An added line, a removed one, and a context line of the old window, which is in new-file
+  -- numbering.
   open("HEAD~1 HEAD", "mod.lua")
   e.type(child, "6G", "a")
   save("on f")
@@ -559,11 +558,10 @@ T["an annotation made with one renderer is at the same place with the other"] = 
   eq(marks(), { diff = true, old = { 2 }, new = { 6, 7 } })
   e.cmd(child, "tabclose")
 
-  -- codediff: the same places, and ]a goes to each.
-  e.setup(child, { review = { renderer = "codediff" } })
+  -- Resumed: the same places, and ]a goes to each.
   open("HEAD~1 HEAD", "mod.lua", 3)
   eq(by_text(), want)
-  eq(marks(), { diff = false, old = { 2 }, new = { 6, 7 } })
+  eq(marks(), { diff = true, old = { 2 }, new = { 6, 7 } })
   e.type(child, "gg", "]a")
   wait_where({ "mod.lua", "old", 2 })
   e.type(child, "]a")
@@ -575,8 +573,7 @@ T["an annotation made with one renderer is at the same place with the other"] = 
   save("on c")
   e.cmd(child, "tabclose")
 
-  -- Native again.
-  e.setup(child, { review = { renderer = "native" } })
+  -- Resumed again.
   open("HEAD~1 HEAD", "mod.lua", 4)
   table.insert(want, 2, { "mod.lua", " ", 3, false, "on c" })
   eq(by_text(), want)

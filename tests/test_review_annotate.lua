@@ -52,7 +52,7 @@ local PRELUDE = [[
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    -- _G.renderer: a factory of the case, else review.renderer's.
+    -- _G.renderer: a factory of the case, else the native renderer.
     _G.v = assert(_G.ui.open(src, { spec = spec, renderer = _G.renderer }))
     assert(_G.wait(function()
       return _G.v.shown ~= nil
