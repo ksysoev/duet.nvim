@@ -609,8 +609,11 @@ has a `label`, `marks?`, `indent?`, `highlights?`, `line_hl?`, the `file?` it ta
 `ReviewSession.new` option; ignored with `panel = false`) and changes it with `view:set_outline(outline?, { keep_cursor? })` (nil: the
 files again) and `view:set_current(index?)`; `<CR>` on an entry makes it current, asks the view to show its file at
 its line (that happens once the file is read; a file not in the review: an error; files not listed yet: a warning)
-and then calls `on_select(index)` at once; an entry without a file (a heading) is made current and `on_select` called,
-nothing shown. `view:entry_under_cursor()` is the owner's entry under the panel's cursor (the panel focused).
+and then calls `on_select(index, { focus = true })` at once; an entry without a file (a heading) is made current and
+`on_select` called, nothing shown. A left click on an entry (`<LeftRelease>` in Normal mode, on a line of the panel's
+text, not after a drag: `view:click()`) does the same with `{ focus = false }`: the cursor moves in the diff's window
+and the focus stays in the panel, and an owner's `on_select` shows its file with `view:show(…, { focus = false })`.
+`view:entry_under_cursor()` is the owner's entry under the panel's cursor (the panel focused).
 `view:set_description(text?)` changes the description at any time, in the panel or the header.
 `view:show(path, side?, line?, done?, opts?)` shows a listed file with the cursor on a line (`done(ok)`; with
 `opts.focus = false` the cursor moves in that side's window and the focus stays, as when a walkthrough opens on its
@@ -997,8 +1000,9 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
     `e.input_box(child)` is what the adapter reads in the input box now (`Session:input()`).
   - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?, offset?, rest?)` (`rest`: more mouse
     events at the same place, e.g. the release and second press of a double click), `e.click_at(child, row, col,
-    key?)` (a screen cell, such as another window or a status line) and `e.search(child, needle)` (a typed
-    `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
+    key?)` (a screen cell, such as another window or a status line), `e.click_panel(child, text, to?)` (a left click
+    on `text` in the current review's panel, or a cell `e.panel_cell(child, text)` gives; with `to`, a drag there) and
+    `e.search(child, needle)` (a typed `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
     file, `e.edit(child, rel, lines)` writes it and opens it with `:edit`, `e.buffer_lines(child, rel)` and
     `e.wait_for_buffer(child, rel, lines, ms?)` read its buffer (`rel` always under `child.project`), and
     `e.where(child)` is the current window, buffer name and cursor.

@@ -456,6 +456,222 @@ main["? lists the group keys"] = function()
   eq(answer(1), { APPROVED, false })
 end
 
+-- Issue #433: a click on the panel ------------------------------------------------------------
+
+---The file the review shows and the cursor line of its `window` (not made current by a click).
+---@param window "old"|"new"
+---@return table
+local function shown(window)
+  return child.lua(
+    [[
+    local view = require("duet.review.ui").current()
+    local win = view:windows()[...]
+    return { view.shown or vim.NIL, win and vim.api.nvim_win_get_cursor(win)[1] or vim.NIL }
+  ]],
+    { window }
+  )
+end
+
+---Wait until the review shows `file` with the cursor of its `window` on `line`; fail with it.
+---@param file string
+---@param window "old"|"new"
+---@param line integer
+local function wait_shown(file, window, line)
+  if not h.wait(function()
+    return vim.deep_equal(shown(window), { file, line })
+  end, e.TIMEOUT) then
+    error(("not at %s:%d (%s): %s"):format(file, line, window, vim.inspect(shown(window))), 2)
+  end
+end
+
+---The outline's current entry (the line marked `>`), its marks and indent left out.
+---@return string|nil
+local function current_entry()
+  for _, line in ipairs(outline()) do
+    if vim.startswith(line, ">") then
+      return vim.trim(line:sub(2))
+    end
+  end
+  return nil
+end
+
+---What the walkthrough is at: the current entry, the description's first line, the file shown and
+---the cursor line of its `window`.
+---@param window "old"|"new"
+---@return table
+local function state(window)
+  return { current_entry(), panel()[2], shown(window) }
+end
+
+-- Criterion 1: a click on a step goes to it as <CR> does, the focus staying in the panel.
+main["a click on a step of the second group goes to it, the focus staying in the panel"] = function()
+  connect()
+  call(1)
+  wait_review()
+  eq({ where()[2], current_entry() }, { "panel", "Overview" })
+  e.click_panel(child, "2.1 A new file")
+  wait_where("Group 2/3 · Step 1/1")
+  wait_shown("mid.lua", "new", 1)
+  eq({ current_entry(), where()[2] }, { "2.1 A new file", "panel" })
+  -- A step at a line past the first: the diff's cursor is on it, the focus still in the panel.
+  e.click_panel(child, "1.1 The change")
+  wait_where("Group 1/3 · Step 1/2")
+  wait_shown("zeta.lua", "new", 2)
+  eq({ current_entry(), where()[2] }, { "1.1 The change", "panel" })
+  -- A step on the old side: its window's cursor.
+  e.click_panel(child, "3.1 The old a1")
+  wait_where("Group 3/3 · Step 1/1")
+  wait_shown("alpha.lua", "old", 1)
+  eq({ current_entry(), where()[2] }, { "3.1 The old a1", "panel" })
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criteria 2 and 6: a click on a group and on the overview, then <CR> on them, which ends where
+-- the click did, the focus moving to the diff.
+main["a click on a group and on the overview makes each current, as <CR> does"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.click_panel(child, "3. Old side")
+  wait_where("Group 3/3 · Step 1/1")
+  wait_shown("alpha.lua", "old", 1)
+  local group = state("old")
+  eq({ group[1], where()[2] }, { "3.1 The old a1", "panel" })
+  e.click_panel(child, "Overview")
+  wait_where("Upper-case")
+  local overview = state("old")
+  eq({ overview[1], where()[2] }, { "Overview", "panel" })
+  -- The same entries with <CR>.
+  panel_line("3. Old side")
+  e.type(child, "<CR>")
+  wait_where("Group 3/3 · Step 1/1")
+  wait_at("alpha.lua", "old", 1)
+  eq(state("old"), group)
+  panel_line("Overview")
+  e.type(child, "<CR>")
+  wait_where("Upper-case")
+  eq({ state("old"), where()[2] }, { overview, "panel" })
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criterion 5: a drag is a selection (Visual mode), not a click.
+main["a drag from one entry to another selects nothing"] = function()
+  connect()
+  call(1)
+  wait_review()
+  local before = state("new")
+  eq(before[1], "Overview")
+  e.click_panel(child, "1.1 The change", "2.1 A new file")
+  -- The drag started Visual mode: the release selects nothing.
+  e.wait_for_mode(child, "v")
+  h.settle(300)
+  eq({ state("new"), where()[2] }, { before, "panel" })
+  e.type(child, "<Esc>")
+  e.wait_for_mode(child, "n")
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+---The first line each diff window shows: `{ old, new }`.
+---@return integer[]
+local function toplines()
+  return child.lua([[
+    local wins = require("duet.review.ui").current():windows()
+    local function top(win)
+      return vim.fn.line("w0", win)
+    end
+    return { top(wins.old), top(wins.new) }
+  ]])
+end
+
+---Clicks on steps of a long file, in the second group (the walkthrough opens on the first
+---group's file): one at line 250 of 300, which opens the file, then one at line 50 of the file
+---shown. Each time the new side's cursor lands on the step's line, both sides scrolled there,
+---and the focus stays in the panel.
+local function click_far_down()
+  -- long.lua, committed, then every fifth line of 300 changed in the worktree: no unchanged
+  -- run long enough for diff mode to fold it, so the windows scroll to the step's line.
+  local lines = {}
+  for i = 1, 300 do
+    lines[i] = "line " .. i
+  end
+  h.write_file(child.project, "long.lua", lines)
+  h.git(child.project, "add", "long.lua")
+  h.git(child.project, "commit", "-q", "-m", "long")
+  for i = 5, 300, 5 do
+    lines[i] = "LINE " .. i
+  end
+  h.write_file(child.project, "long.lua", lines)
+  connect()
+  bridge:request(1, "tools/call", {
+    name = "walkthrough",
+    arguments = {
+      title = "Far",
+      overview = "A change far down.",
+      groups = {
+        {
+          title = "The rest",
+          steps = {
+            { title = "zeta", body = "Z2 Z3.", file = "zeta.lua", line = 2 },
+            { title = "alpha", body = "A1.", file = "alpha.lua", line = 1 },
+            { title = "mid", body = "New.", file = "mid.lua", line = 1 },
+          },
+        },
+        {
+          title = "Far",
+          steps = {
+            { title = "Line 250", body = "Upper-cased.", file = "long.lua", line = 250 },
+            { title = "Line 50", body = "Upper-cased.", file = "long.lua", line = 50 },
+          },
+        },
+      },
+    },
+  })
+  wait_review()
+  for _, step in ipairs({ { "2.1 Line 250", 250 }, { "2.2 Line 50", 50 } }) do
+    local entry, line = step[1], step[2]
+    e.click_panel(child, entry)
+    wait_shown("long.lua", "new", line)
+    -- The step's entry is current (its outline is not WALK's: the panel's lines, not outline()).
+    eq(
+      vim.tbl_filter(function(l)
+        return vim.startswith(l, ">")
+      end, panel()),
+      { ">   " .. entry }
+    )
+    -- The old side follows the new one, as diff mode (or codediff's 'scrollbind') scrolls them
+    -- together, with the step's line in view.
+    if
+      not h.wait(function()
+        local tops = toplines()
+        return tops[2] <= line and line < tops[2] + 30 and tops[1] == tops[2]
+      end, e.TIMEOUT)
+    then
+      error(("%s: the diff's first lines (old, new): %s"):format(entry, vim.inspect(toplines())))
+    end
+    -- After the redraws, the cursor is still there.
+    h.settle(200)
+    eq(
+      { entry, shown("new"), toplines()[1] == toplines()[2], where()[2] },
+      { entry, { "long.lua", line }, true, "panel" }
+    )
+  end
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["a click on a step far down a file scrolls both sides of the diff to it"] = click_far_down
+
+local codediff = new_set({ review = { key_guard_ms = 0, renderer = "codediff" } })
+T["walkthrough groups with codediff"] = codediff
+
+codediff["a click on a step far down a file scrolls both sides of the diff to it"] = function()
+  h.require_codediff(child)
+  click_far_down()
+end
+
 -- Criterion 4 --------------------------------------------------------------------------------
 
 local keys =

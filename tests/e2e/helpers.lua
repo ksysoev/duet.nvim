@@ -377,6 +377,58 @@ function E.click_at(child, row, col, key)
   child.api.nvim_input(("%s<%d,%d>"):format(key or "<C-LeftMouse>", col - 1, row - 1))
 end
 
+---The screen cell (1-based `{ row, col }`) of the first character of `text` on the last line of
+---the current review's panel that has it; nil when no line has it or the panel is not shown.
+---@param child table
+---@param text string
+---@return integer[]|nil
+function E.panel_cell(child, text)
+  local cell = child.lua(
+    [[
+    local text = ...
+    local view = require("duet.review.ui").current()
+    local win = view and view:panel_window()
+    if not win then
+      return vim.NIL
+    end
+    local lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false)
+    for i = #lines, 1, -1 do
+      local at = lines[i]:find(text, 1, true)
+      if at then
+        local pos = vim.fn.screenpos(win, i, at)
+        return { pos.row, pos.col }
+      end
+    end
+    return vim.NIL
+  ]],
+    { text }
+  )
+  return cell ~= vim.NIL and cell or nil
+end
+
+---Click with the left button on `text` in the current review's panel (see `E.panel_cell`): a
+---press and a release there; with `to`, a drag: the press on `text`, then the mouse dragged to
+---`to` and released there. A cell (`{ row, col }`) in place of a text clicks there.
+---@param child table
+---@param text string|integer[]
+---@param to? string|integer[]
+function E.click_panel(child, text, to)
+  local function cell(where)
+    if type(where) == "table" then
+      return where
+    end
+    return assert(E.panel_cell(child, where), ("%q is not in the review's panel"):format(where))
+  end
+  local from = cell(text)
+  E.click_at(child, from[1], from[2], "<LeftMouse>")
+  local last = from
+  if to then
+    last = cell(to)
+    E.click_at(child, last[1], last[2], "<LeftDrag>")
+  end
+  E.click_at(child, last[1], last[2], "<LeftRelease>")
+end
+
 -- Runs in the child: the buffer of the current duet session, else of the latest one.
 local SESSION_BUF = [[
   local t = require("duet.terminal")

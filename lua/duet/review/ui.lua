@@ -9,7 +9,8 @@
 --- a header window across the top of the tab (duet.review.header) shows the label and the
 --- description. The panel draws an outline (duet.review.Outline): the file list is the one the
 --- view builds, and an owner may give its own (ViewOpts.outline, View:set_outline()); `<CR>` on
---- an entry shows its file at its line.
+--- an entry shows its file at its line, and so does a left click on it, the focus staying in the
+--- panel.
 
 local M = {}
 
@@ -74,8 +75,8 @@ local M = {}
 ---@field outline? duet.review.Outline listed in the panel in place of the files (see
 ---View:set_outline()); ignored without a panel
 ---@field panel? boolean false: no file panel; the label and the description are shown in a
----header window across the top of the tab, and the panel's keys (`f`, `r`, `F`, `<CR>`) are not
----mapped (default true)
+---header window across the top of the tab, and the panel's keys (`f`, `r`, `F`, `<CR>`, the
+---click) are not mapped (default true)
 ---@field keys? duet.review.ExtraKey[] more Normal-mode keys on the panel and the diff's scratch
 ---buffers, mapped after the view's own ones, so they replace them (e.g. `q`); `?` lists them
 ---@field on_teardown? fun(view: duet.review.View) called once when the view lets go (see View:teardown())
@@ -316,13 +317,14 @@ local overlay = require("duet.review.overlay").Overlay.new({
 })
 
 -- The help's lines of the panel's keys, left out without a panel.
-local PANEL_HELP = { "  <CR> ", "  f ", "  r ", "  F " }
+local PANEL_HELP = { "  <CR> ", "  click ", "  f ", "  r ", "  F " }
 
 local HELP = {
   "duet review keys:",
   "  <Tab> <S-Tab>  next / previous file",
   "  ]c [c          next / previous change",
   "  <CR>           open the file under the cursor (file panel)",
+  "  click          open the entry clicked; the focus stays (file panel)",
   "  f              show or hide the file panel",
   "  r              mark the file reviewed (or not); once reviewed, go to the next one",
   "  F              list only the files not reviewed",
@@ -967,9 +969,17 @@ function View:place_cursor(side, line)
     return nil, "review: the diff window is gone"
   end
   local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
-  vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
   vim.api.nvim_win_call(win, function()
+    vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
     vim.cmd("normal! zv")
+    -- Windows bound by 'scrollbind' without diff mode (the codediff renderer's) follow only the
+    -- current window, and a later sync from the other one would pull this cursor back into its
+    -- view: they follow this one now, its view brought to the cursor first (winline()), as
+    -- codediff's own bind() does.
+    if vim.wo[win].scrollbind and not vim.wo[win].diff then
+      vim.fn.winline()
+      vim.cmd("syncbind")
+    end
   end)
   return true
 end
@@ -1292,10 +1302,11 @@ end
 ---Call the owner's `on_select` of the entry at `i`, showing an error it raises.
 ---@private
 ---@param i integer
-function View:selected(i)
+---@param opts duet.review.SelectOpts
+function View:selected(i, opts)
   local outline = self.outline
   if outline and outline.on_select then
-    local ok, err = pcall(outline.on_select, i)
+    local ok, err = pcall(outline.on_select, i, opts)
     if not ok then
       local util = require("duet.util")
       util.notify(util.error_line("review: on_select", err), vim.log.levels.ERROR)
@@ -1303,10 +1314,19 @@ function View:selected(i)
   end
 end
 
+---@class duet.review.SelectOpts
+---@field focus boolean false: the focus stays in the panel (a click); true: it goes to the diff
+---(`<CR>`)
+
 ---Open the file of the entry under the panel's cursor and go to its diff, at the entry's line
 ---if it has one (`<CR>`). An entry of the owner's outline becomes current, then its
----`on_select` is called. An entry without a file (a heading) shows nothing else.
-function View:open_under_cursor()
+---`on_select` is called. An entry without a file (a heading) shows nothing else. With
+---`opts.focus = false` (a click) the cursor moves in the diff's window and the focus stays in the
+---panel.
+---@param opts? { focus?: boolean }
+function View:open_under_cursor(opts)
+  local select_opts = { focus = not (opts and opts.focus == false) }
+  local focus = select_opts.focus
   local i, entry = self:panel_entry()
   if not (i and entry) then
     return
@@ -1316,7 +1336,7 @@ function View:open_under_cursor()
     if self.outline then
       self.outline.current = i
       self:render(true)
-      self:selected(i)
+      self:selected(i, select_opts)
     end
     return
   end
@@ -1324,9 +1344,11 @@ function View:open_under_cursor()
     -- An entry of the owner's: shown once the files are listed (show() waits for them).
     self.outline.current = i
     self:render(true)
-    pcall(vim.api.nvim_set_current_win, self:diff_window())
-    self:show(entry.file, entry.side or "+", entry.line or 1)
-    self:selected(i)
+    if focus then
+      pcall(vim.api.nvim_set_current_win, self:diff_window())
+    end
+    self:show(entry.file, entry.side or "+", entry.line or 1, nil, { focus = focus })
+    self:selected(i, select_opts)
     return
   end
   if not self.files then
@@ -1349,12 +1371,19 @@ function View:open_under_cursor()
     if not entry.line then
       return
     end
-    local ok, err = self.renderer["goto"](self.renderer, entry.side or "+", entry.line)
+    local ok, err
+    if focus then
+      ok, err = self.renderer["goto"](self.renderer, entry.side or "+", entry.line)
+    else
+      ok, err = self:place_cursor(entry.side or "+", entry.line)
+    end
     if not ok then
       util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
     end
   end
-  pcall(vim.api.nvim_set_current_win, self:diff_window())
+  if focus then
+    pcall(vim.api.nvim_set_current_win, self:diff_window())
+  end
   if index ~= self.index or self.stale or self.shown ~= self.files[index].path then
     self:open_file(index, function(ok)
       if ok then
@@ -1364,7 +1393,38 @@ function View:open_under_cursor()
   else
     go()
   end
-  self:selected(i)
+  self:selected(i, select_opts)
+end
+
+---Open the entry clicked in the panel (a left click's release), as `<CR>` does, the focus
+---staying in the panel. Nothing when the release is not on a line of the panel's text (another
+---window, or below the last line, where the press put the cursor on the last line), nor after a
+---drag, which started Visual mode. It checks that the panel is the current window and that the
+---release is on the line of the panel's cursor (where a press on an entry puts it), on that
+---line's row; it cannot tell where the press was, so a release over the cursor's line after a
+---press elsewhere (e.g. a window separator dragged there) opens that entry.
+function View:click()
+  -- A drag's release can come before Visual mode is seen (the mapping is Normal mode's): by now
+  -- it is.
+  if vim.api.nvim_get_mode().mode ~= "n" then
+    return
+  end
+  local win = self:panel_window()
+  if not win or vim.api.nvim_get_current_win() ~= win then
+    return
+  end
+  local pos = vim.fn.getmousepos()
+  if pos.winid ~= win or pos.line < 1 or vim.api.nvim_win_get_cursor(win)[1] ~= pos.line then
+    return
+  end
+  -- Below the last line, getmousepos() gives the last line: its row is not the one clicked. The
+  -- panel neither wraps nor folds, and has no virtual lines: line l is on row l - topline + 1
+  -- below a 'winbar', however far it is scrolled sideways.
+  local info = vim.fn.getwininfo(win)[1]
+  if pos.line - info.topline + 1 + info.winbar ~= pos.winrow then
+    return
+  end
+  self:open_under_cursor({ focus = false })
 end
 
 ---Mark the file reviewed, or not (`r`): the one under the panel's cursor, else the current
@@ -1645,6 +1705,9 @@ function View:map_keys(buf, panel)
     map("<CR>", function()
       self:open_under_cursor()
     end, "open the file under the cursor")
+    map("<LeftRelease>", function()
+      self:click()
+    end, "open the entry clicked")
   end
   -- Without a panel, there is nothing to show, mark or filter.
   if self.has_panel then

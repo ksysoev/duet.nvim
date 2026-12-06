@@ -26,7 +26,7 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---(start, end) and their highlight group
 ---@field line_hl? string a highlight group for the whole row, under the others
 ---@field file? string the path of the file it targets (a duet.review.File's path); nil: an entry
----that targets no file (a heading, or text): `<CR>` makes it current and shows nothing
+---that targets no file (a heading, or text): `<CR>` (or a click) makes it current and shows nothing
 ---@field side? duet.Side with `line`: the side of the diff it is on, default "+" (the new side)
 ---@field line? integer a line of the file, in the side's numbering
 
@@ -34,8 +34,9 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---@class duet.review.Outline
 ---@field entries duet.review.OutlineEntry[]
 ---@field current? integer the entry marked `>`, which the panel's cursor follows
----@field on_select? fun(index: integer) called after `<CR>` made the entry at `index` current
----(the view has asked to show it)
+---@field on_select? fun(index: integer, opts: duet.review.SelectOpts) called after `<CR>` or a
+---click made the entry at `index` current (the view has asked to show it); `opts.focus` is false
+---for a click, after which the focus stays in the panel
 
 ---What the panel draws.
 ---@class duet.review.PanelModel
@@ -137,6 +138,9 @@ function Panel:show(focus)
   wo.foldcolumn = "0"
   wo.cursorline = true
   wo.wrap = false
+  -- A click near the window's edge must not scroll it: its release is read on the row pressed
+  -- (see View:click()).
+  wo.scrolloff = 0
   wo.spell = false
   wo.list = false
   return win

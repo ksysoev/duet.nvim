@@ -204,7 +204,7 @@ T["navigation"]["? lists the keys"] = function()
   child.lua("_G.open(...)", { RANGE })
   child.type_keys("?")
   local msg = child.lua("return _G.notes[#_G.notes].msg")
-  for _, key in ipairs({ "<Tab>", "<S-Tab>", "]c", "<CR>", "f", "r", "F", "R", "q" }) do
+  for _, key in ipairs({ "<Tab>", "<S-Tab>", "]c", "<CR>", "click", "f", "r", "F", "R", "q" }) do
     eq({ key, msg:find(" " .. key .. " ", 1, true) ~= nil }, { key, true })
   end
 end
