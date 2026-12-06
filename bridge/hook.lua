@@ -21,6 +21,12 @@
 -- stdout, so the agent goes on as if there were no hook. stdout carries the handler's `stdout`
 -- only.
 
+-- When the process started, before anything else: the agent starts a hook's process when its event
+-- happens, so this orders the hooks of one agent (bridge and editor share the machine's clock).
+-- Passed with the submit as `started` (duet.broker.SubmitOpts): an async hook, e.g. `status`, may
+-- reach the editor after a later one.
+local started = vim.uv.hrtime()
+
 -- <plugin>/bridge, absolute, so the bridge runs from any cwd.
 local dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")))
 
@@ -112,6 +118,7 @@ local function main()
   end
 
   local c, err = call.submit(bridge, key, payload, {
+    started = started,
     on_settle = function(result, settle_err)
       if settle_err then
         log.warn("bridge: %s: %s", key, settle_err)

@@ -45,6 +45,7 @@ end
 
 ---@class duet.bridge.CallOpts
 ---@field label? string              -- names the call in the log (default: the request id)
+---@field started? number            -- passed to the broker's submit (duet.broker.SubmitOpts)
 ---@field on_settle duet.bridge.OnSettle
 
 ---@class duet.bridge.Call         -- a broker request in flight
@@ -175,7 +176,10 @@ end
 ---@return duet.bridge.Call|nil call, string? err, string? kind
 function M.submit(process, tool, args, opts)
   local client = process.client
-  local res, err, kind = client:call("submit", process.session_id, tool, args, { chan = client.remote_chan })
+  local res, err, kind = client:call("submit", process.session_id, tool, args, {
+    chan = client.remote_chan,
+    started = opts.started,
+  })
   if not res then
     ---@cast err string
     return nil, M.transport_error(client, err, kind), "transport"

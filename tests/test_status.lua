@@ -176,8 +176,8 @@ local PRELUDE = [[
     return st.get(_G.s)
   end
   local broker = require("duet.broker")
-  _G.hook = function(payload, session_id)
-    local id = assert(broker.submit(session_id or _G.s.id, "hook:status", payload))
+  _G.hook = function(payload, session_id, started)
+    local id = assert(broker.submit(session_id or _G.s.id, "hook:status", payload, { started = started }))
     local poll
     assert(_G.wait(function()
       poll = broker.poll(id)
@@ -300,6 +300,34 @@ T["report()"]["a done turns idle once the terminal is shown"] = function()
   child.lua("_G.step('busy', true); _G.step('done', true); _G.s:show()")
   eq(child.lua_get("_G.wait(function() return require('duet.status').get(_G.s) == 'idle' end)"), true)
   eq(child.lua_get("_G.events[#_G.events]"), { "changed", "idle" })
+end
+
+-- Issue #477: each hook runs in a process of its own, so a report can arrive after a later one.
+T["report()"]["a report from a hook started before the last applied one is dropped"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    _G.s:hide()
+    local out = {}
+    st.report(_G.s, "busy", { at = 100 })
+    st.report(_G.s, "done", { at = 300 })
+    local events = #_G.events
+    -- A busy that started before the done arrives after it: dropped, no turn, no change.
+    st.report(_G.s, "busy", { at = 200 })
+    out.late = { st.get(_G.s), #_G.events - events }
+    -- A report without a start is applied; the last start still orders the next ones.
+    st.report(_G.s, "needs_you")
+    out.no_at = st.get(_G.s)
+    st.report(_G.s, "busy", { at = 250 })
+    out.older = st.get(_G.s)
+    st.report(_G.s, "busy", { at = 300 })
+    out.same = st.get(_G.s)
+    st.report(_G.s, "done", { at = 400 })
+    out.newer = st.get(_G.s)
+    out.notes = #_G.notes
+    return out
+  ]])
+  eq(got, { late = { "done", 0 }, no_at = "needs_you", older = "needs_you", same = "busy", newer = "done", notes = 3 })
 end
 
 T["report()"]["an event the agent does not report is ignored"] = function()
@@ -485,6 +513,21 @@ T["hook"]["the payload's event, read by the adapter; exit 0 always"] = function(
   eq(got.none, { done, "busy" })
   eq(got.unknown, { done, "busy" })
   eq(got.notes, {})
+end
+
+-- Issue #477: the hook passes the bridge's start (the request's started) as the report's.
+T["hook"]["a status from a hook started before the last one's is dropped"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    _G.s:hide()
+    _G.hook({ status = "done" }, nil, 300)
+    _G.hook({ status = "busy" }, nil, 200)
+    local late = st.get(_G.s)
+    _G.hook({ status = "busy" }, nil, 400)
+    return { late, st.get(_G.s) }
+  ]])
+  eq(got, { "done", "busy" })
 end
 
 T["hook"]["a released session is ignored"] = function()

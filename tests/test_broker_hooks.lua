@@ -147,6 +147,18 @@ T["submit()"]["runs the handler with the payload; the request is the hook's"] = 
   eq(run("return _G.req.args"), {})
 end
 
+-- Issue #477: the hook bridge's start, so a handler can order the agent's requests.
+T["submit()"]["keeps opts.started on the request; one that is not a number throws"] = function()
+  run("_G.hook('h'); broker.submit('s1', 'hook:h', {}, { started = 12345 })")
+  wait_for("#_G.ran > 0")
+  eq(run("return _G.req.started"), 12345)
+  run("_G.ran = {}; broker.submit('s1', 'hook:h', {})")
+  wait_for("#_G.ran > 0")
+  eq(run("return _G.req.started"), vim.NIL)
+  local got = run("return { pcall(broker.submit, 's1', 'hook:h', {}, { started = 'now' }) }")
+  eq({ got[1], tostring(got[2]):find("opts.started", 1, true) ~= nil }, { false, true })
+end
+
 T["submit()"]["settles the request from what the handler returns or throws"] = function()
   local NEEDS = "hook:h: the handler returned "
   local cases = {

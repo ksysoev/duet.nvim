@@ -9,7 +9,9 @@
 --- of "changed" (M.on()) and the autocmd `User DuetStatus`, and so does a change of the lifecycle
 --- (duet.terminal calls M.lifecycle() on the first ready read, the exit and the release); a turn's
 --- start and end run those of "turn_started" and "turn_ended" (a send through duet starts a turn
---- too; an exit ends one). See |duet-status|.
+--- too; an exit ends one). Each hook runs in a process of its own, so two reports close together
+--- may arrive in the other order: a report whose hook started before the last one applied is
+--- dropped. See |duet-status|.
 
 local M = {}
 
@@ -24,11 +26,16 @@ local M = {}
 ---@field status duet.Status the session's status now
 ---@field source? "agent"|"send" what started a turn (turn_started only): the agent's report, or a send
 
+---@class duet.StatusReportOpts
+---@field at? number when the report's hook started (vim.uv.hrtime(): the hook bridge's start, the
+---request's `started`); a report older than the last one applied is dropped. Nil: applied.
+
 ---What the module keeps of a session.
 ---@class duet.status.State
 ---@field reported? duet.StatusEvent the agent's last report (a done the user saw: idle)
 ---@field turn boolean the agent is in a turn: from a busy report or a send, until a done or idle
 ---@field emitted? duet.Status the status the last "changed" gave
+---@field at? number when the hook of the last report applied started (its `at`), if it gave one
 
 -- Each session's state, while the session is around.
 ---@type table<duet.Session, duet.status.State>
@@ -206,17 +213,33 @@ end
 ---idle; a done shown in the current tab is idle at once (seen), and an idle keeps a done not seen
 ---yet. On a change (from the status the last "changed" gave), the listeners of
 ---"changed" run. A done while the terminal is not shown in the current tab notifies, and so
----does each needs you. An event the agent does not report (its `capabilities.status`) is ignored.
+---does each needs you. An event the agent does not report (its `capabilities.status`) is ignored,
+---and so is a report whose `opts.at` is before the last applied one's: a hook that started
+---earlier but arrived later (each runs in a process of its own).
 ---@param session duet.Session
 ---@param event duet.StatusEvent
-function M.report(session, event)
+---@param opts? duet.StatusReportOpts
+function M.report(session, event, opts)
   local log = require("duet.log")
   if not require("duet.agents").reports(session.agent, event) then
     log.debug("status: session %s: %s does not report %s: ignored", session.id, session.agent.name, event)
     return
   end
-  ensure_autocmds()
+  local at = opts and opts.at
   local state = state_of(session)
+  if at and state.at and at < state.at then
+    log.debug(
+      "status: session %s: %s from a hook started %.1f ms before the last report's: dropped",
+      session.id,
+      event,
+      (state.at - at) / 1e6
+    )
+    return
+  end
+  if at then
+    state.at = at
+  end
+  ensure_autocmds()
   local turn = nil
   if event == "busy" and not state.turn then
     turn = "turn_started"
@@ -246,7 +269,8 @@ function M.report(session, event)
 end
 
 ---Run the hook `status` (duet.broker's, from the agent through `bridge/hook.lua`): the status
----event in the payload, read by the session's adapter (duet.agents.read_status()), reported. A
+---event in the payload, read by the session's adapter (duet.agents.read_status()), reported with
+---the request's `started` as its `at` (the hook bridge's start), so a stale report is dropped. A
 ---session that is unknown or no longer runs, or a payload with no status, is ignored (logged).
 ---Never fails: the agent does not wait for the hook.
 ---@param payload any the hook's payload
@@ -265,7 +289,7 @@ function M.hook(payload, req)
       log.debug("status: session %s: %s", session.id, read_err)
       return
     end
-    M.report(session, event)
+    M.report(session, event, { at = req.started })
   end)
   if not ok then
     log.error("status: the hook failed: %s", err)
