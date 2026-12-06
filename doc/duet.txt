@@ -1076,7 +1076,7 @@ history ~
 :Duet info [{agent}]                                             *:Duet-info*
     Show the agent session: its id, the agent and its state, its status
     (|duet-status|), the project root, the run dir, the agent's conversation
-    id once it has given one (`conversation:`, e.g. Codex's thread id), the
+    id once it has given one (`conv id:`, e.g. Codex's thread id), the
     command line the agent was started with, one
     word per line, and the files duet wrote for it (such as the MCP config,
     see |duet-launch|). Values that look secret are hidden. A flag or
@@ -1936,12 +1936,14 @@ Fields:
                   An agent that reports `"done"` but not `"busy"` is
                   `busy` from a send through duet, while its hook `status`
                   is given.
-- `hook_off`      (optional) `fun(self, name): string|nil`: why this
-                  instance (`self.cmd`, `self.args` and `self.env` as the
-                  user set them) cannot run duet's hook `name`, or `nil`
-                  when it can. duet then does not give the agent that hook.
-                  Must be pure. Codex's adapter says so for `status` when
-                  the user's `args` set `notify`.
+- `hook_off`      (optional) `fun(self, name): string|false|nil`: why
+                  this instance (`self.cmd`, `self.args` and `self.env` as
+                  the user set them) cannot run duet's hook `name`, or
+                  `nil` (or `false`) when it can. duet then does not give
+                  the agent that hook. Must be pure. Codex's adapter says
+                  so for `status` when the user's `args` set `notify`;
+                  Claude Code's for `plan_review` and `status` when they
+                  pass `--settings`.
 - `read_conversation` (optional) `fun(self, payload): string|nil`: the
                   agent's conversation id in the input of its hook
                   `status`, or `nil`. duet keeps the last one on the
@@ -2726,8 +2728,11 @@ send; an interrupted turn (<Esc>), or a send that starts no turn (a slash
 command such as `/status`), leaves `busy` until a turn ends. Codex has no
 `needs you` nor `idle`. Each notification also gives the session Codex's
 thread id (`session.conversation_id`, shown by |:Duet-info|). A `notify` of
-yours in |duet-config-agents-args| turns Codex's status off. Other agents
-show only `starting`, `running` and `exited`.
+yours in |duet-config-agents-args| turns Codex's status off. A `notify` duet
+does not see, such as one a wrapper script in |duet-config-agents-cmd|
+passes to Codex, may replace duet's: the status then stays `busy` from a
+send on. Set it in |duet-config-agents-args| instead, so duet sees it. Other
+agents show only `starting`, `running` and `exited`.
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
 once when it is shown as the turn ends. Until then it stays `done`, even

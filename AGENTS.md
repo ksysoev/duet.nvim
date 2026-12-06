@@ -86,7 +86,8 @@ lua/duet/
                            --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
                            --   allow with tool_input as updatedInput); hook_events (plan_review:
                            --   PreToolUse of ExitPlanMode); spec.hooks in one settings.json (hooks.<event>);
-                           --   no settings.json of its own when its cmd or args pass --settings;
+                           --   no settings.json of its own when its cmd or args pass --settings (hook_off:
+                           --   plan_review and status);
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read; the sign-in
@@ -336,7 +337,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
 ---@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult  -- pure; ditto
 ---@field read_status? fun(self, payload: any): duet.StatusEvent|nil, string|nil  -- pure; required with capabilities.status
----@field hook_off? fun(self, name: string): string|nil                -- pure: why this instance can't run duet hook `name`
+---@field hook_off? fun(self, name: string): string|false|nil          -- pure: why this instance can't run duet hook `name`
 ---@field read_conversation? fun(self, payload: any): string|nil      -- pure: the conversation id in a `status` payload
 
 ---@alias duet.StatusEvent "busy"|"done"|"needs_you"|"idle"
@@ -376,8 +377,9 @@ that names `read_screen`, one with a malformed `hook_events`, and one with `capa
 `read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`, and one whose `capabilities.status` is not a
 non-empty list of status events (`duet.StatusEvent`) or that lacks `read_status` and a non-empty `hook_events.status`,
 and one whose `hook_off` or `read_conversation` is not a function. `agents.hook_off(agent, name)` (nil for an adapter
-without it, a throw or a value that is not a string, logged) leaves a hook out of `launch.spec()` (the Codex adapter:
-`status` when the user's `cmd` or `args` set `notify`), and `agents.read_conversation(agent, payload)` gives only a
+without it, for nil or false, and for a throw or a value that is not a string, logged) leaves a hook out of
+`launch.spec()` (the Codex adapter: `status` when the user's `cmd` or `args` set `notify`; the Claude adapter:
+`plan_review` and `status` when they pass `--settings`), and `agents.read_conversation(agent, payload)` gives only a
 non-empty string. The core
 calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
 gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?,

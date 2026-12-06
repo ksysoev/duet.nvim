@@ -579,7 +579,7 @@ end
 
 T["hook_off()"] = MiniTest.new_set()
 
--- What hook_off() gives for an adapter whose hook_off is `fn` (nil: none).
+-- What hook_off() gives for an adapter whose hook_off is `fn` (nil: none), and whether it logs an error.
 local hook_off_cases = {
   { name = "no hook_off: nil", fn = nil, want = nil },
   {
@@ -591,11 +591,19 @@ local hook_off_cases = {
   },
   { name = "nil: the hook runs", fn = function() end, want = nil },
   {
+    name = "false: the hook runs",
+    fn = function()
+      return false
+    end,
+    want = nil,
+  },
+  {
     name = "a throw: nil",
     fn = function()
       error("boom")
     end,
     want = nil,
+    logged = true,
   },
   {
     name = "not a string: nil",
@@ -603,13 +611,20 @@ local hook_off_cases = {
       return true
     end,
     want = nil,
+    logged = true,
   },
 }
 
 for _, case in ipairs(hook_off_cases) do
   T["hook_off()"][case.name] = function()
+    local errors = {}
+    -- The log module is reloaded for each case (h.reset_modules).
+    rawset(require("duet.log"), "error", function(fmt, ...)
+      errors[#errors + 1] = fmt:format(...)
+    end)
     agents().register(fake("x", { hook_off = case.fn }))
     eq(agents().hook_off(assert(agents().get("x")), "status"), case.want)
+    eq(#errors > 0, case.logged == true)
   end
 end
 

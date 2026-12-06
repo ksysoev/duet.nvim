@@ -359,7 +359,7 @@ status_set["the session keeps the thread id of Codex's last notification"] = fun
     return e.session(child).conversation_id == "T2"
   end, e.TIMEOUT)
   eq(e.session(child).conversation_id, "T2")
-  eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conversation: T2"), true)
+  eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conv id: T2"), true)
 end
 
 return T

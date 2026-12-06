@@ -314,6 +314,7 @@ local hook_off_cases = {
   { name = "-c notify=…", args = { "-c", 'notify=["x"]' }, off = true },
   { name = "--config notify=…", args = { "--config", 'notify=["x"]' }, off = true },
   { name = "-cnotify=…", args = { '-cnotify=["x"]' }, off = true },
+  { name = "-c=notify=…", args = { '-c=notify=["x"]' }, off = true },
   { name = "--config=notify=…", args = { '--config=notify=["x"]' }, off = true },
   { name = "a key with spaces", args = { "-c", ' notify = ["x"]' }, off = true },
   { name = "in cmd", cmd = { "codex", "-c", 'notify=["x"]' }, args = {}, off = true },

@@ -97,7 +97,7 @@ end
 ---  `capabilities.status`: the payload's `status`
 ---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil default with
 ---  `capabilities.status`: the payload's `conversation`
----@field hook_off? fun(self: duet.Agent, name: string): string|nil
+---@field hook_off? fun(self: duet.Agent, name: string): string|false|nil
 
 ---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
 ---`env` and the user's `env` over it (`agents.<name>` in setup()), and writes `files`.

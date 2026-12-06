@@ -518,7 +518,7 @@ T["hook"]["keeps the payload's conversation id on the session, the last one; :Du
     return out
   ]])
   eq(got, { first = { "c1", "busy" }, second = { "c2", "busy" }, third = "c2" })
-  eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conversation: c2"), true)
+  eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conv id: c2"), true)
 end
 
 T["send"] = MiniTest.new_set({ hooks = { post_case = child.stop } })

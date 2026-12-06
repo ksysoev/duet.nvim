@@ -88,9 +88,9 @@ local M = {}
 ---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil pure: the
 ---  status event in a payload of the hook `status`, or nil and why ("status: …"). Required with
 ---  `capabilities.status`
----@field hook_off? fun(self: duet.Agent, name: string): string|nil pure: why this instance (its `cmd`,
----  `args` and `env` as the user set them) cannot run the duet hook `name`, nil when it can. duet then
----  does not offer that hook (duet.launch.spec())
+---@field hook_off? fun(self: duet.Agent, name: string): string|false|nil pure: why this instance (its
+---  `cmd`, `args` and `env` as the user set them) cannot run the duet hook `name`, nil or false when it
+---  can. duet then does not offer that hook (duet.launch.spec())
 ---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil pure: the agent's
 ---  conversation id in a payload of the hook `status`, nil when it has none
 
@@ -437,9 +437,9 @@ function M.read_status(agent, payload)
   return result
 end
 
----Why the agent cannot run the duet hook `name`: the adapter's `hook_off`. Nil when it can, and
----for an adapter without it; one that throws or gives another value than a string or nil is
----logged, and nil.
+---Why the agent cannot run the duet hook `name`: the adapter's `hook_off`. Nil when it can (the
+---adapter gives nil or false), and for an adapter without it; one that throws or gives another
+---value than a string, nil or false is logged, and nil.
 ---@param agent duet.Agent
 ---@param name string the duet hook
 ---@return string|nil reason
@@ -451,7 +451,9 @@ function M.hook_off(agent, name)
   if not ok then
     require("duet.log").error("agents: %s hook_off failed: %s", agent.name, result)
     return nil
-  elseif result ~= nil and type(result) ~= "string" then
+  elseif result == nil or result == false then
+    return nil
+  elseif type(result) ~= "string" then
     require("duet.log").error("agents: %s hook_off returned %s", agent.name, vim.inspect(result))
     return nil
   end

@@ -242,6 +242,17 @@ local function passes_settings(agent)
   return false
 end
 
+---Why this instance cannot run the duet hook `name`, nil when it can: duet's hooks go in a
+---settings file passed with `--settings`, which one in `cmd` or `args` replaces. Pure.
+---@param name string
+---@return string|nil
+function M:hook_off(name)
+  if (name == "plan_review" or name == "status") and passes_settings(self) then
+    return "agents.claude.cmd or args pass --settings, and Claude Code takes only the last --settings"
+  end
+  return nil
+end
+
 ---Build the command line, environment and files for a session. Pure: no I/O.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan

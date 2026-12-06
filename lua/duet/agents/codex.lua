@@ -221,8 +221,8 @@ local function override_key(word)
   return key and vim.trim(key) or nil
 end
 
----Whether `words` set `notify` with a `-c` override: `-c notify=…` (or `--config`), `-cnotify=…`
----or `--config=notify=…`.
+---Whether `words` set `notify` with a `-c` override: `-c notify=…` (or `--config`), `-cnotify=…`,
+---`-c=notify=…` or `--config=notify=…`.
 ---@param words string[]
 ---@return boolean
 local function sets_notify(words)
@@ -233,7 +233,7 @@ local function sets_notify(words)
     elseif vim.startswith(word, "--config=") then
       value = word:sub(#"--config=" + 1)
     elseif vim.startswith(word, "-c") and #word > 2 and word:sub(3, 3) ~= "-" then
-      value = word:sub(3)
+      value = (word:sub(3):gsub("^=", ""))
     end
     if value and override_key(value) == "notify" then
       return true

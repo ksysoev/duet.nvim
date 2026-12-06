@@ -328,6 +328,40 @@ T["launch()"]["hooks: none of them with --settings in the user's args"] = functi
   eq(plan.files, {})
 end
 
+T["hook_off()"] = MiniTest.new_set()
+
+-- What hook_off(hook) says with `cmd` and `args`: off (true) or not.
+local hook_off_cases = {
+  { name = "nothing set", hook = "status", args = {}, off = false },
+  { name = "--settings in args: status", hook = "status", args = { "--settings", "/m.json" }, off = true },
+  { name = "--settings in args: plan_review", hook = "plan_review", args = { "--settings", "/m.json" }, off = true },
+  { name = "--settings= in args", hook = "status", args = { "--settings=/m.json" }, off = true },
+  { name = "--settings in cmd", hook = "status", cmd = { "claude", "--settings", "/m.json" }, args = {}, off = true },
+  { name = "another flag", hook = "status", args = { "--settings-extra", "x" }, off = false },
+  { name = "another hook", hook = "other", args = { "--settings", "/m.json" }, off = false },
+}
+
+for _, case in ipairs(hook_off_cases) do
+  T["hook_off()"][case.name] = function()
+    require("duet.config").setup({ agents = { claude = { cmd = case.cmd, args = case.args } } })
+    local reason = claude():hook_off(case.hook)
+    eq(reason ~= nil, case.off)
+    if reason then
+      eq(reason:find("--settings", 1, true) ~= nil, true)
+    end
+  end
+end
+
+T["hook_off()"]["duet.launch.spec() gives no hooks with --settings in the user's args"] = function()
+  require("duet.config").setup({ agents = { claude = { args = { "--settings", "/m.json" } } } })
+  local offers = {
+    { name = "plan_review", command = HOOK.command, timeout_s = 90 },
+    { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true },
+  }
+  local got = require("duet.launch").spec(claude(), { cwd = "/w", session_id = "s1", hooks = offers })
+  eq(got.hooks, nil)
+end
+
 T["launch()"]["hooks: the plan hook runs on PreToolUse of ExitPlanMode"] = function()
   eq(claude().hook_events.plan_review, { { event = "PreToolUse", matcher = "ExitPlanMode" } })
 end

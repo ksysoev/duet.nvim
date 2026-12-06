@@ -1305,7 +1305,7 @@ local function info_lines(session)
     "run dir: " .. session.run_dir,
   }
   if session.conversation_id then
-    lines[#lines + 1] = "conversation: " .. session.conversation_id
+    lines[#lines + 1] = "conv id: " .. session.conversation_id
   end
   lines[#lines + 1] = "argv:"
   for _, word in ipairs(require("duet.launch").redact(session.argv)) do
