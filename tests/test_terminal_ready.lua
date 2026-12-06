@@ -282,6 +282,17 @@ local function ready_agent(methods)
   ]]):format(methods))
 end
 
+---Wait until the session's start-up poll (its first ready read, for the status) has read the
+---screen, then set `_G.calls` to `empty` and the tty count to 0, so a case counts its own reads.
+---@param empty string Lua: the counter's empty value
+local function settle_start(empty)
+  child.lua(([[
+    assert(wait(function() return select(2, s:state()).was_ready end))
+    _G.calls = %s
+    _G.ttys = 0
+  ]]):format(empty))
+end
+
 T["readiness"]["read() takes one snapshot and calls read_screen once"] = function()
   ready_agent([[
     _G.calls = {}
@@ -292,6 +303,7 @@ T["readiness"]["read() takes one snapshot and calls read_screen once"] = functio
       end,
     }
   ]])
+  settle_start("{}")
   eq(child.lua_get("s:read()"), { ready = true, input = "> box" })
   eq(child.lua_get("{ _G.ttys, #_G.calls, _G.calls[1][1] }"), { 1, 1, "READY" })
   eq(child.lua_get("{ s:is_ready(), s:input(), _G.ttys, #_G.calls }"), { true, "> box", 3, 3 })
@@ -329,6 +341,7 @@ T["readiness"]["when_ready gives the ready read, and with later checks after an 
       end,
     }
   ]])
+  settle_start("0")
   child.lua([[
     _G.result = nil
     s:when_ready(1000, function(err, timed_out, state) _G.result = { err or false, timed_out or false, state } end, { later = true })

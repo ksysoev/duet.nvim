@@ -39,7 +39,13 @@ T["get()"]["returns the default agent"] = function()
   local agent = assert(agents().get())
   eq(agent.name, "claude")
   eq(agent.cmd, { "claude" })
-  eq(agent.capabilities, { mcp = true, plan_hook = true, system_prompt = true, skills = true })
+  eq(agent.capabilities, {
+    mcp = true,
+    plan_hook = true,
+    system_prompt = true,
+    skills = true,
+    status = { "busy", "done", "needs_you", "idle" },
+  })
 end
 
 T["get()"]["returns the built-in codex adapter"] = function()
@@ -250,6 +256,66 @@ for _, case in ipairs(hook_events_ok) do
     agents().register(plan_adapter(case.events))
     eq(agents().list(), { "claude", "codex", "x" })
   end
+end
+
+-- An adapter that reports status, with read_status and `hook_events.status`, over `extra`.
+local function status_adapter(extra)
+  return fake(
+    "x",
+    vim.tbl_extend("force", {
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = { "busy", "done" } },
+      read_status = function() end,
+      hook_events = { status = { { event = "S" } } },
+    }, extra)
+  )
+end
+
+-- Each with the error's field.
+local status_errors = {
+  {
+    name = "an empty list",
+    extra = { capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = {} } },
+    field = "adapter.capabilities.status",
+  },
+  {
+    name = "an unknown event",
+    extra = { capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = { "busy", "x" } } },
+    field = "adapter.capabilities.status",
+  },
+  {
+    name = "not a list",
+    extra = { capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = true } },
+    field = "adapter.capabilities.status",
+  },
+  { name = "no read_status", extra = { read_status = false }, field = "adapter.read_status" },
+  {
+    name = "no hook_events.status",
+    extra = { hook_events = { other = { { event = "S" } } } },
+    field = "adapter.hook_events.status",
+  },
+  {
+    name = "an empty hook_events.status",
+    extra = { hook_events = { status = {} } },
+    field = "adapter.hook_events.status",
+  },
+}
+
+for _, case in ipairs(status_errors) do
+  T["register()"]["rejects capabilities.status: " .. case.name] = function()
+    local adapter = status_adapter(case.extra)
+    if adapter.read_status == false then
+      adapter.read_status = nil
+    end
+    local ok, err = pcall(agents().register, adapter)
+    eq(ok, false)
+    eq(tostring(err):find(case.field .. ":", 1, true) ~= nil, true)
+  end
+end
+
+T["register()"]["takes capabilities.status with read_status and hook_events.status"] = function()
+  agents().register(status_adapter({}))
+  local agent = assert(agents().get("x"))
+  eq({ agents().reports(agent, "busy"), agents().reports(agent, "idle") }, { true, false })
 end
 
 T["register()"]["takes hook_events without plan_hook"] = function()

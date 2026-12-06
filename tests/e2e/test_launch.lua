@@ -229,9 +229,11 @@ T[":Duet info shows the session, its command line with the secret hidden, and it
   -- "starting" until duet has seen the agent ready, e.g. for a send.
   local state = lines[2]:match("^agent:   claude %((%a+)%)$")
   eq({ lines[2], state == "starting" or state == "running" }, { lines[2], true })
-  eq(lines[3], "root:    " .. session.root)
-  eq(lines[4], "run dir: " .. session.run_dir)
-  eq(lines[5], "argv:")
+  -- The agent has reported nothing: its status is the lifecycle state (|duet-status|).
+  eq(lines[3], "status:  " .. state)
+  eq(lines[4], "root:    " .. session.root)
+  eq(lines[5], "run dir: " .. session.run_dir)
+  eq(lines[6], "argv:")
   -- The agent's cmd (the fake, run by Neovim), then the args duet passes.
   local plugin = session.run_dir .. "/plugin"
   local at = vim.fn.index(lines, "  --api-key") + 1

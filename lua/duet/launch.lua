@@ -24,7 +24,12 @@ local SPEC_GATES = {
 -- another hook is left out.
 local HOOK_GATES = {
   plan_review = "plan_hook",
+  status = "status",
 }
+
+-- How long the agent lets the hook `status` run, in seconds. It runs in the background (async):
+-- the agent does not wait for it.
+local STATUS_HOOK_TIMEOUT_S = 30
 
 ---Directory that holds every session's run dir.
 ---@return string
@@ -282,7 +287,8 @@ end
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
 ---with the editor's socket, the session id and the editor's log level in its env), the plan
 ---review hook (an entry of `hooks` named `plan_review`: the hook bridge's command and
----`plan.timeout`, while `plan.enabled`), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
+---`plan.timeout`, while `plan.enabled`), the status hook (`status`, async: the agent does not wait
+---for it; see |duet-status|), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
 ---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
 ---functions) are only built for an agent with `capabilities.system_prompt`, and with both
 ---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools). The bridge's
@@ -319,11 +325,19 @@ function M.options(agent, session_id, cwd)
     }
   end
   local level = bridge_log_level(agent)
-  local hooks = nil
+  ---@type duet.HookOffer[]
+  local hooks = {}
+  local hook_script = vim.fs.joinpath(dir, "hook.lua")
   if config.plan.enabled then
-    local hook = { vim.v.progpath, "-l", vim.fs.joinpath(dir, "hook.lua"), "plan_review" }
-    hooks = { { name = "plan_review", command = hook, timeout_s = config.plan.timeout } }
+    local hook = { vim.v.progpath, "-l", hook_script, "plan_review" }
+    hooks[#hooks + 1] = { name = "plan_review", command = hook, timeout_s = config.plan.timeout }
   end
+  hooks[#hooks + 1] = {
+    name = "status",
+    command = { vim.v.progpath, "-l", hook_script, "status" },
+    timeout_s = STATUS_HOOK_TIMEOUT_S,
+    async = true,
+  }
   return {
     cwd = cwd,
     session_id = session_id,
@@ -460,7 +474,7 @@ end
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
 ---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`, the hook
----`plan_review` needs `plan_hook`, `system_prompt` needs `system_prompt`, `skills` needs
+---`plan_review` needs `plan_hook`, the hook `status` needs `status`, `system_prompt` needs `system_prompt`, `skills` needs
 ---`skills`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
 ---events; `spec.hooks` is nil when it has none.

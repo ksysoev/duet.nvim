@@ -205,7 +205,15 @@ function Delivery:ready()
   if not state then
     self:finish(read_err)
     return
-  elseif state.ready then
+  end
+  -- Only logged: the send goes on as the screen says.
+  local check_ok, check_err = pcall(function()
+    require("duet.status").check_ready(session, state)
+  end)
+  if not check_ok then
+    require("duet.log").error("session %s: status: %s", session.id, check_err)
+  end
+  if state.ready then
     self:go("paste", state)
     return
   end
@@ -365,6 +373,16 @@ function Delivery:enter(timed_out)
     return
   end
   self.delivered = true
+  -- A turn starts (duet.status), on a later turn: its listeners must neither fail the send nor
+  -- run inside it.
+  vim.schedule(function()
+    local sent_ok, sent_err = pcall(function()
+      require("duet.status").sent(session)
+    end)
+    if not sent_ok then
+      require("duet.log").error("session %s: status: %s", session.id, sent_err)
+    end
+  end)
   local wait = require("duet.send.box").after_enter(self.reading, self.seen)
   if wait == "done" then
     self:go("done")

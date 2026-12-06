@@ -14,6 +14,15 @@
 ---   (or a file in `tool_input.planFilePath`), and it answers with one line of JSON on stdout,
 ---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
+--- - Status hook (|duet-status|): async hooks, which the agent does not wait for, on
+---   UserPromptSubmit (busy), Stop (done; not StopFailure, which runs instead of Stop when an API
+---   error ends the turn: an older Claude Code may reject an event it does not know, and with it
+---   duet's settings, plan review included), Notification (`notification_type` permission_prompt,
+---   elicitation_dialog or agent_needs_input: needs you; idle_prompt: idle; a matcher of names
+---   joined by `|` is a list of exact names) and SessionStart of startup, resume or clear (idle; not
+---   compact, which can run during a turn). Each input has `hook_event_name`. A user's interrupt runs
+---   no Stop and no idle_prompt notification (2.1.337), nor does an API error end the turn with a
+---   Stop: the status stays as it was until the agent's next turn (its UserPromptSubmit, then Stop).
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Skills: a plugin loaded for this session only with `--plugin-dir <dir>` (repeatable; listed by
 ---   `claude --help` in 2.1.334; https://code.claude.com/docs/en/plugins-reference,
@@ -43,12 +52,24 @@ local M = {}
 
 M.name = "claude"
 M.cmd = { "claude" }
-M.capabilities = { mcp = true, plan_hook = true, system_prompt = true, skills = true }
+M.capabilities = {
+  mcp = true,
+  plan_hook = true,
+  system_prompt = true,
+  skills = true,
+  status = { "busy", "done", "needs_you", "idle" },
+}
 
 -- The Claude Code events that run each duet hook.
 ---@type table<string, duet.HookEvent[]>
 M.hook_events = {
   plan_review = { { event = "PreToolUse", matcher = "ExitPlanMode" } },
+  status = {
+    { event = "UserPromptSubmit" },
+    { event = "Stop" },
+    { event = "Notification", matcher = "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt" },
+    { event = "SessionStart", matcher = "startup|resume|clear" },
+  },
 }
 
 -- The variables an outer Claude Code session sets in the processes it starts, which a Neovim
@@ -381,6 +402,47 @@ function M:plan_decision(decision, reason, payload)
   return { exit_code = 0, stdout = utf8.encode(output) }
 end
 
+-- The status event of each Notification type the hook `status` runs on.
+local NOTIFICATION_STATUS = {
+  permission_prompt = "needs_you",
+  elicitation_dialog = "needs_you",
+  agent_needs_input = "needs_you",
+  idle_prompt = "idle",
+}
+
+-- The status event of each other hook event the hook `status` runs on.
+local EVENT_STATUS = {
+  UserPromptSubmit = "busy",
+  Stop = "done",
+  SessionStart = "idle",
+}
+
+---The status event in the input of a hook `status` (see M.hook_events): its `hook_event_name`,
+---and a Notification's `notification_type`.
+---@param payload any the hook's input
+---@return duet.StatusEvent|nil
+---@return string|nil err "status: …"
+function M:read_status(payload)
+  payload = arg(payload)
+  if type(payload) ~= "table" then
+    return nil, "status: the payload is not an object"
+  end
+  local name = arg(payload.hook_event_name)
+  if name == "Notification" then
+    local kind = arg(payload.notification_type)
+    local event = NOTIFICATION_STATUS[kind]
+    if not event then
+      return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
+    end
+    return event
+  end
+  local event = EVENT_STATUS[name]
+  if not event then
+    return nil, ("status: no status for the hook event %s"):format(vim.inspect(name))
+  end
+  return event
+end
+
 ---How a PreToolUse `matcher` (https://code.claude.com/docs/en/hooks) applies to the tool
 ---ExitPlanMode: "all" for none, "" and "*" (every tool); a matcher of only letters, digits,
 ---`_`, `-`, spaces, `,` and `|` names tools exactly (split on `|` and `,`): "match" when one is
@@ -701,18 +763,20 @@ function M:health()
       })
     end
   end
-  if require("duet.config").get().plan.enabled then
-    if passes_settings(self) then
-      -- Plan review is off: no other hook to compare with.
-      vim.health.warn(
-        "plan review is off: agents.claude.cmd or args pass --settings, and Claude Code takes only the last --settings",
-        {
-          "Move those settings to .claude/settings.local.json or ~/.claude/settings.json and drop the flag, or set `plan.enabled = false`",
-        }
-      )
-    else
-      check_plan_hooks(self.env)
-    end
+  local plan_enabled = require("duet.config").get().plan.enabled
+  if passes_settings(self) then
+    -- duet's hooks are off: no other plan hook to compare with. Without plan review, only the
+    -- status is affected: info, so a user who wants their --settings is not warned forever.
+    local off = plan_enabled and "plan review and agent status are off" or "agent status is off"
+    local report = plan_enabled and vim.health.warn or vim.health.info
+    report(
+      ("%s: agents.claude.cmd or args pass --settings, and Claude Code takes only the last --settings"):format(off),
+      {
+        "Move those settings to .claude/settings.local.json or ~/.claude/settings.json and drop the flag",
+      }
+    )
+  elseif plan_enabled then
+    check_plan_hooks(self.env)
   end
 end
 

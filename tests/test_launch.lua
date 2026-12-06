@@ -108,6 +108,7 @@ for _, case in ipairs(spec_cases) do
 end
 
 local PLAN = { mcp = false, plan_hook = true, system_prompt = false }
+local STATUS_OFFER = { name = "status", command = { "nvim", "-l", "hook.lua", "status" }, timeout_s = 30, async = true }
 
 -- spec.hooks of an agent with `caps` and `hook_events`, offered `offers`.
 local hook_cases = {
@@ -145,6 +146,30 @@ local hook_cases = {
     want = { { name = "plan_review", event = "BeforePlan", matcher = "plan", command = { "c" }, async = true } },
   },
   { name = "no offers: none", caps = PLAN, events = EVENTS, offers = {}, want = nil },
+  {
+    name = "status: kept with capabilities.status, async carried",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, status = { "busy", "done" } },
+    events = { status = { { event = "Stop" }, { event = "Note", matcher = "ask" } } },
+    offers = { OFFER, STATUS_OFFER },
+    want = {
+      vim.tbl_extend("force", STATUS_OFFER, { event = "Stop" }),
+      vim.tbl_extend("force", STATUS_OFFER, { event = "Note", matcher = "ask" }),
+    },
+  },
+  {
+    name = "status: left out without capabilities.status",
+    caps = PLAN,
+    events = vim.tbl_extend("force", EVENTS, { status = { { event = "Stop" } } }),
+    offers = { OFFER, STATUS_OFFER },
+    want = { HOOK },
+  },
+  {
+    name = "status: none without hook_events.status",
+    caps = { mcp = false, plan_hook = false, system_prompt = false, status = { "busy" } },
+    events = EVENTS,
+    offers = { STATUS_OFFER },
+    want = nil,
+  },
 }
 
 for _, case in ipairs(hook_cases) do
@@ -700,13 +725,16 @@ local plan_cases = {
 for _, case in ipairs(plan_cases) do
   T["options()"][case.name] = function()
     local opts = options(case.config)
+    -- The status hook is always offered, after the plan hook: in the background, 30 s.
+    local status = { name = "status", command = launch().hook_command("status"), timeout_s = 30, async = true }
     if case.timeout_s then
       eq(opts.hooks, {
         { name = "plan_review", command = launch().hook_command("plan_review"), timeout_s = case.timeout_s },
+        status,
       })
       eq(opts.hooks[1].command[4], "plan_review")
     else
-      eq(opts.hooks, nil)
+      eq(opts.hooks, { status })
     end
   end
 end

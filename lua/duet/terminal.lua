@@ -34,6 +34,7 @@ local windows = require("duet.terminal.windows")
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
+---@field read_at integer|nil the loop time (vim.uv.now()) of the last read of the screen
 ---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
 ---  has not landed yet (see start_insert())
 local Session = {}
@@ -131,6 +132,18 @@ local function end_polls(self)
   end
 end
 
+---Tell duet.status that the session's lifecycle changed (ready for the first time, exited,
+---released). Under pcall: the status never breaks the terminal.
+---@param self duet.Session
+local function status_changed(self)
+  local ok, err = pcall(function()
+    require("duet.status").lifecycle(self)
+  end)
+  if not ok then
+    require("duet.log").error("session %s: status: %s", self.id, err)
+  end
+end
+
 ---Let go of the session: stop its job, forget it and clean up now. Safe to call more than once.
 ---@param self duet.Session
 local function release(self)
@@ -145,6 +158,7 @@ local function release(self)
   end_polls(self)
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
+  status_changed(self)
 end
 
 ---Close every window that shows the session's buffer (see duet.terminal.windows), and the
@@ -179,6 +193,7 @@ local function on_exit(self, code)
   self.exit_code = code
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
+  status_changed(self)
   if self:state() == "released" then
     return
   end
@@ -300,6 +315,28 @@ local function setup_buffer(self)
   })
 end
 
+---Read the screen until the agent is ready for the first time, so its status (duet.status) is
+---"running" without a send. Nothing else: a read marks the session ready only when it is; once any
+---read has (a send's), and in a loop turn whose screen was read already, this one does not read;
+---a timeout while the agent still runs starts it again (a dialog at start, e.g. the folder
+---trust), an exit or a release ends it silently.
+---@param self duet.Session
+local function watch_first_ready(self)
+  self:poll(require("duet.config").get().send.ready_timeout_ms, function()
+    if self.seen_ready then
+      return true
+    elseif self.read_at == vim.uv.now() then
+      return false
+    end
+    local state, err = self:read()
+    return state ~= nil and state.ready, err
+  end, function(_, timed_out)
+    if timed_out and self:is_running() and not self.seen_ready then
+      watch_first_ready(self)
+    end
+  end, { later = true, name = "first ready" })
+end
+
 ---Start the job in `win`, or hidden if `win` is nil, in the exec guard's hidden float (see
 ---duet.terminal.exec_guard's call_hidden()).
 ---@param self duet.Session
@@ -343,6 +380,7 @@ local function spawn(self, plan, win)
   end
   self.job = job
   self.exec_guard:start(job)
+  watch_first_ready(self)
   return true
 end
 
@@ -602,17 +640,28 @@ function Session:read()
   end
   local agent = self.agent
   if not agent.read_screen then
-    self.seen_ready = true
+    if not self.seen_ready then
+      self.seen_ready = true
+      vim.schedule(function()
+        status_changed(self)
+      end)
+    end
     return { ready = true }
   end
+  self.read_at = vim.uv.now()
   local snapshot = require("duet.terminal.screen").snapshot(self)
   local state, read_err = require("duet.agents").read_screen(agent, snapshot.lines)
   self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }
   if not state then
     return nil, "terminal: " .. read_err
   end
-  if state.ready then
+  if state.ready and not self.seen_ready then
     self.seen_ready = true
+    -- On a later turn: a send's ready step reads the screen, and the status's listeners and
+    -- autocmds must not run inside it.
+    vim.schedule(function()
+      status_changed(self)
+    end)
   end
   return state
 end
@@ -1221,7 +1270,7 @@ function M.cmd_close(args, opts)
   return M.close({ stop = (opts or {}).bang, agent = args[1] })
 end
 
----What `:Duet info` shows of `session`: its id, agent and state, root, run dir, command
+---What `:Duet info` shows of `session`: its id, agent and state, status (duet.status), root, run dir, command
 ---line (secrets hidden, long words cut: see duet.launch's redact()) and files.
 ---@param session duet.Session
 ---@return string[]
@@ -1233,6 +1282,7 @@ local function info_lines(session)
   local lines = {
     "session: " .. session.id,
     ("agent:   %s (%s)"):format(session.agent.name, state),
+    "status:  " .. require("duet.status").text(require("duet.status").get(session), { icons = false }),
     "root:    " .. session.root,
     "run dir: " .. session.run_dir,
     "argv:",

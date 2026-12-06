@@ -148,8 +148,8 @@ lua/duet/
                            --   skills (reads duet.terminal's session.skills)
   broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
                            --   request_review, review_document, walkthrough; the prompts review, walkthrough and
-                           --   review-pr; the hook
-                           --   plan_review), handlers that require their module when they run
+                           --   review-pr; the hooks
+                           --   plan_review and status), handlers that require their module when they run
   tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
                            --   type spec), session (the call's session and root, strict or with a fallback),
                            --   review_spec (base, against, staged, untracked → a review spec)
@@ -248,6 +248,13 @@ lua/duet/
                            --   verified first, a draft review posted once approved), one text (text, prompt(what),
                            --   skill(): pure), for the MCP prompt review-pr, :Duet review-pr (cmd: MCP agents only;
                            --   complete) and the agent's skill review-pr
+  status.lua               -- agent status (#446): each session's status (lifecycle, else the agent's last report
+                           --   through the hook `status`, read by the adapter's read_status), a done seen in the
+                           --   current tab turned idle, a notification for a done or needs you not shown, turns
+                           --   (a busy or a send starts one, a done or idle ends it), on(changed|turn_started|
+                           --   turn_ended) and `User DuetStatus`; lifecycle (the terminal's first ready read, exit
+                           --   and release: changed, an exit ends a turn); text() for a statusline; check_ready (a
+                           --   status that disagrees with a send's screen read: logged, debug)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
@@ -313,7 +320,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field cmd string[]                                              -- before any arguments duet adds
 ---@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
 ---@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
----@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean }  -- duet.Capabilities
+---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[] }  -- duet.Capabilities
 ---@field hook_events? table<string, duet.HookEvent[]>             -- per duet hook, the agent events that run it
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
 ---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
@@ -322,6 +329,9 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field health? fun(self)                                            -- extra vim.health reports
 ---@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
 ---@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult  -- pure; ditto
+---@field read_status? fun(self, payload: any): duet.StatusEvent|nil, string|nil  -- pure; required with capabilities.status
+
+---@alias duet.StatusEvent "busy"|"done"|"needs_you"|"idle"
 
 ---@class duet.HookEvent              -- an agent event that runs a duet hook (hook_events[name])
 ---@field event string                  -- e.g. Claude's "PreToolUse"
@@ -355,7 +365,8 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 These blocks restate the annotations in `lua/duet/agents/init.lua`, field by field; change both together.
 `register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
 that names `read_screen`, one with a malformed `hook_events`, and one with `capabilities.plan_hook` but without
-`read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`. The core
+`read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`, and one whose `capabilities.status` is not a
+non-empty list of status events (`duet.StatusEvent`) or that lacks `read_status` and a non-empty `hook_events.status`. The core
 calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
 gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?,
 payload?)` (`payload`: the hook's, which the Claude adapter's allow echoes as `updatedInput`, since Claude Code shows
@@ -397,6 +408,30 @@ with `capabilities.skills` and `capabilities.mcp` while the `skills` option is o
 adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
 `plugin/skills/<name>/SKILL.md`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`. The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
+
+**Agent status** (`lua/duet/status.lua`, #446): `status.get(session)` is `"exited"` once the session no longer runs,
+else the agent's last report, else the lifecycle state (`"starting"`, `"running"`). An adapter with
+`capabilities.status` (the events it reports) gets the hook `status` in the spec (`launch.options()` offers it always,
+async, 30 s; `HOOK_GATES.status`), and `read_status` maps its payload to an event; `agents.read_status(agent,
+payload)` wraps it (`nil, "status: …"` for none, a throw or an event the adapter does not list) and
+`agents.reports(agent, event)` reads the capability. The hook's handler (`builtin.lua` → `status.hook`) ignores an
+unknown or ended session and always returns `{ exit_code = 0 }`. `status.report(session, event)` keeps the state per
+session (a weak table, never on the session), starts a turn on busy and ends it on done or idle, makes a done idle
+when the terminal is shown in the current tab (and on a later BufWinEnter, TabEnter or WinEnter), keeps an unseen done
+through an idle report, and on a change (from the status the last `changed` gave) runs
+the `changed` listeners (`status.on(event, fn)`: `changed`, `turn_started`, `turn_ended`; data `{ session_id, agent,
+root, status, source? }`) and `User DuetStatus`, and notifies a done (once) or each needs you not shown. A send calls
+`status.sent(session)` on the turn after Enter is written (a turn, `source = "send"`, unless one runs that the agent's reports end;
+for an agent that cannot report done or has reported nothing yet, every send ends the previous send's turn and starts
+one; a busy in a turn starts none; a local command that runs no hook leaves the turn open: a known limit). Each spawn
+starts a poll of the first ready read (`running` without a send; it stops once any read has seen the agent ready, skips
+a loop turn whose screen was read already (`session.read_at`), and starts again after a timeout while the agent runs).
+The terminal calls `status.lifecycle(session)` (under pcall; the first ready read's on a later turn) on the first
+ready read, the exit and the release: `changed` when the status changed, `turn_ended` for a turn the exit ended. A send
+also calls `status.check_ready(session, state)` at its ready read, which only logs a disagreement:
+readiness stays the screen's. `require("duet").status(opts?)` gives the current session's `status.text()` of
+`status.current()` (`""` without one; it loads nothing before `duet.terminal` has loaded, and keeps the cwd's root
+until a DirChanged).
 
 **Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
