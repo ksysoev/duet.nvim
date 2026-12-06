@@ -143,7 +143,8 @@ lua/duet/
                            --   $DUET_LOG_LEVEL, run dir files, the bridge lookup (bridge_dir: next to lua_dir(), else
                            --   'runtimepath'; none: a session without MCP, hooks or skills, one notification), argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
                            --   hook_command (an adapter's command of a duet hook),
-                           --   agent_version (cmd + the adapter's version_args, once per editor, 1 s at most: spec.version)
+                           --   agent_version (cmd + the adapter's version_args, once per editor for a command, env and root,
+                           --   in that root, 1 s at most: spec.version)
   broker.lua               -- MCP tool and prompt registry, agent hook registry, plus pending requests by id
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
                            --   specs on the registry's first use; list_prompts(session_id) leaves out a session's

@@ -1833,8 +1833,9 @@ Fields:
                   (|duet-status|).
 - `version_args`  (optional) `string[]`: the arguments that make `cmd`
                   print its version (Claude Code's: `{ "--version" }`).
-                  duet runs it once, before the first session, and gives
-                  the output as `spec.version` (|duet-launch|).
+                  duet runs it in the session's root before the first
+                  session there (once per command, env and root), and
+                  gives the output as `spec.version` (|duet-launch|).
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
                   `self.env` already include the user's overrides.
