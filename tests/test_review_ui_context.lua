@@ -206,6 +206,18 @@ T["context files"]["a file shown alone: an annotation on its other side cannot b
     "[duet] review: add.txt:1 (-) is on the old side of an added file, shown alone",
     "[duet] review: del.txt:1 (+) is on the new side of a deleted file, shown alone",
   })
+  -- @ went to the annotations it could show, on later turns: add.txt shown last (the latest
+  -- show wins), alone.
+  child.lua([[
+    _G.done = nil
+    _G.v:show("add.txt", "+", 1, function(ok)
+      _G.done = ok
+    end)
+    assert(_G.wait(function()
+      return _G.done ~= nil
+    end), "add.txt not shown")
+  ]])
+  eq(child.lua("return { _G.done, _G.v.renderer:windows().old == nil }"), { true, true })
   -- With the option off, a file shown later has both sides; the one shown keeps its pane until
   -- it is shown again: what the screen shows.
   child.lua("_G.collapse(false)")
