@@ -782,6 +782,19 @@ T["health()"]["reads CODEX_HOME from the adapter's env"] = function()
   eq(reports[3]:find("^warn: " .. shown .. ":1 sets notify") ~= nil, true)
 end
 
+T["health()"]["reads a relative CODEX_HOME in the project's root"] = function()
+  local root = vim.fn.resolve(vim.fn.tempname())
+  h.write_file(root, "conf/config.toml", "notify = []\n")
+  local cwd = vim.fn.getcwd()
+  vim.fn.chdir(root)
+  local ok, reports = pcall(health_reports, SIGNED_IN, { CODEX_HOME = "conf" })
+  vim.fn.chdir(cwd)
+  vim.fn.delete(root, "rf")
+  eq(ok, true)
+  eq(#reports, 3)
+  eq(reports[3]:find("/conf/config%.toml:1 sets notify") ~= nil, true)
+end
+
 T["health()"]["reports no notify in a profile or another table, nor a missing file"] = function()
   local reports = health_reports(SIGNED_IN, nil, nil, { home = '[profiles.work]\nnotify = ["x"]\n' })
   eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" })
@@ -829,6 +842,14 @@ local root_notify_cases = {
   { name = "a comment with a bracket", text = "x = 1 # [\nnotify = []\n", want = 2 },
   { name = "a multi-line inline value", text = "x = {\n  a = 1 }\nnotify = []\n", want = 3 },
   { name = "CRLF line ends", text = 'model = "o3"\r\nnotify = []\r\n', want = 2 },
+  { name = "after a byte order mark", text = "\239\187\191notify = []\n", want = 1 },
+  { name = "an escaped quote in a multi-line string", text = 'x = """a \\""" b"""\nnotify = []\n', want = 2 },
+  {
+    name = "an escaped quote across lines of a multi-line string",
+    text = 'x = """\n\\"""\n[t]\n"""\nnotify = []\n',
+    want = 5,
+  },
+  { name = "a multi-line string ending in a quote", text = 'x = """a""""\nnotify = []\n', want = 2 },
 }
 
 for _, case in ipairs(root_notify_cases) do

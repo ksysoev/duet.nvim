@@ -400,6 +400,31 @@ end
 -- `notify` there applies when the user's sets none. Tests point it elsewhere.
 M.SYSTEM_CONFIG = "/etc/codex/config.toml"
 
+---Where the multi-line string delimiter `triple` closes in `line`, from `i` on: the index of its
+---last character, or nil. In a basic one (`"""`) a backslash escapes the next character.
+---@param line string
+---@param i integer
+---@param triple string `"""` or `'''`
+---@return integer|nil
+local function triple_end(line, i, triple)
+  while i <= #line do
+    local c = line:sub(i, i)
+    if c == "\\" and triple == '"""' then
+      i = i + 2
+    elseif line:sub(i, i + 2) == triple then
+      -- Up to two quotes more belong to the string: `""""` ends with one in it.
+      local stop = i + 2
+      while stop < i + 4 and line:sub(stop + 1, stop + 1) == triple:sub(1, 1) do
+        stop = stop + 1
+      end
+      return stop
+    else
+      i = i + 1
+    end
+  end
+  return nil
+end
+
 ---The end of the TOML string that starts at `i` of `line` (its opening quote), or nil when it
 ---goes on past the line: a multi-line one (`"""`, `'''`) then gives its delimiter as well.
 ---@param line string
@@ -410,8 +435,8 @@ local function string_end(line, i)
   local quote = line:sub(i, i)
   local triple = quote:rep(3)
   if line:sub(i, i + 2) == triple then
-    local stop = line:find(triple, i + 3, true)
-    return stop and stop + 2 or nil, not stop and triple or nil
+    local stop = triple_end(line, i + 3, triple)
+    return stop, not stop and triple or nil
   end
   local j = i + 1
   while j <= #line do
@@ -435,13 +460,15 @@ end
 function M.root_notify(text)
   local depth, open = 0, nil
   local lnum = 0
+  -- A UTF-8 byte order mark, which Codex's TOML parser accepts.
+  text = text:gsub("^\239\187\191", "")
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
     lnum = lnum + 1
     local i = 1
     if open then
-      local stop = line:find(open, 1, true)
+      local stop = triple_end(line, 1, open)
       if stop then
-        i, open = stop + #open, nil
+        i, open = stop + 1, nil
       else
         i = #line + 1
       end
@@ -477,13 +504,16 @@ function M.root_notify(text)
 end
 
 ---Codex's config files whose `notify` duet's `-c notify` replaces: the user's
----(`$CODEX_HOME/config.toml`, the agent's env first, default `~/.codex`) and the system's.
+---(`$CODEX_HOME/config.toml`, the agent's env first, default `~/.codex`; a relative one in the
+---root a session of the current project runs Codex in) and the system's.
 ---@param env table<string, any> the agent's environment
 ---@return string[]
 local function config_files(env)
   local home = env.CODEX_HOME
   if type(home) ~= "string" or home == "" then
     home = vim.fs.joinpath(vim.uv.os_homedir() or vim.env.HOME or "~", ".codex")
+  elseif not vim.startswith(home, "/") then
+    home = vim.fs.joinpath(require("duet.terminal").root(), home)
   end
   local files = { vim.fs.joinpath(home, "config.toml") }
   if vim.fn.has("win32") == 0 then

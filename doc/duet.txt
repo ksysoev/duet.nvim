@@ -1442,7 +1442,8 @@ Run `:checkhealth duet` to check:
   status) replaces in the sessions duet starts: the root table of
   `$CODEX_HOME/config.toml` (with the variable of
   |duet-config-agents-env| first, then your environment's, default
-  `~/.codex/config.toml`) and of `/etc/codex/config.toml`, read and never
+  `~/.codex/config.toml`; a relative one in the current project's root)
+  and, except on Windows, of `/etc/codex/config.toml`, read and never
   written (a file that exists but cannot be read is a warning too); or,
   when `agents.codex.args` or `cmd` set `notify`, info that the agent
   status is off, and no file is checked.
