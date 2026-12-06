@@ -930,11 +930,15 @@ review ~
         clashes with and the leader. Its action has no key there; the
         other keys work. Of two walkthrough keys that clash, the later one
         (in the order below) is left out. On the file's own buffer a key
-        left out is what it was. A group key's default left out at
-        |duet.setup()| (below) stays out. A group key you did not set whose default is the key
-        you set as a step key, its start or a key that starts with it
-        (e.g. `next_step = "]g"`, `prev_step = "g"`), is left out
-        instead: that action has no key until you give it one.
+        left out is what it was. A group key you did not set whose
+        default is the key you set as a step key, its start or a key that
+        starts with it (e.g. `next_step = "]g"`, `prev_step = "g"`), is
+        left out instead, with no warning: that action has no key until you
+        give it one. This too is decided at |duet.setup()| and again each
+        time a walkthrough maps its keys, with the leaders of that moment:
+        with `next_step = "<Leader>g"`, the default `]g` of `next_group` is
+        left out while |mapleader| is `]`, and is mapped again by the next
+        walkthrough once |mapleader| is another key.
                                     *duet-config-review-walkthrough-next_step*
         next_step ~
             `string` (default: `"]s"`)

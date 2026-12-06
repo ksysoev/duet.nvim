@@ -317,6 +317,10 @@ M.schema = {
 local current
 ---@type table|nil
 local last_user_opts
+-- The user's review.walkthrough of the config in use (the last setup() that worked), or nil: which
+-- walkthrough keys the user set, which the merged config cannot tell (walkthrough_keys()).
+---@type table|nil
+local user_walkthrough
 
 -- A non-empty list is a leaf value: it replaces, and its indexes are not option keys.
 local function is_list(t)
@@ -611,19 +615,50 @@ end
 
 local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }
 
----The walkthrough's keys (review.walkthrough) as a walkthrough maps them now: setup()'s check
----(check_walkthrough_keys()) again, with <Leader> and <LocalLeader> as they are now, since a
----leader set after setup() can make a key clash. A key that clashes is left out (nil: its action
----has no key), with why: it is one of the review's own keys (REVIEW_KEYS) or a walkthrough key
----before it in WALKTHROUGH_KEYS (the later one is left out), the start of one, or starts with one
----(overlap()).
----@return table<string, string|nil> keys a copy of review.walkthrough, the keys that clash left out
----@return string[] problems one line per key left out: the key, what it clashes with, the leaders
+---Whether group key `name`'s default yields at map time: the user did not set it, and a step key
+---the user set, kept so far (`kept`), overlaps it (overlap()) as typed now.
+---@param name string
+---@param keys table<string, string|nil>
+---@param user table the user's review.walkthrough
+---@param kept string[] the keys kept so far, in WALKTHROUGH_KEYS order
+---@return boolean
+local function yields(name, keys, user, kept)
+  if not vim.tbl_contains(GROUP_KEYS, name) or user[name] ~= nil then
+    return false
+  end
+  for _, step in ipairs(kept) do
+    if not vim.tbl_contains(GROUP_KEYS, step) and user[step] ~= nil and overlap(keys[step], keys[name]) then
+      return true
+    end
+  end
+  return false
+end
+
+---The walkthrough's keys (review.walkthrough) as a walkthrough maps them now: setup()'s yield
+---(yield_group_defaults()) and check (check_walkthrough_keys()) again, with <Leader> and
+---<LocalLeader> as they are now, since a leader set after setup() can make a key clash, or end
+---an overlap. A group key the user did not set is its default again, left out silently (no
+---problem) while a step key the user set, and kept, overlaps it now (yields()). A key that
+---clashes is left out (nil: its action has no key), with why: it is one of the review's own keys
+---(REVIEW_KEYS) or a walkthrough key before it in WALKTHROUGH_KEYS (the later one is left out),
+---the start of one, or starts with one (overlap()).
+---@return table<string, string|nil> keys a copy of review.walkthrough, the keys left out nil
+---@return string[] problems one line per key that clashes: the key, what it clashes with, the leaders
 function M.walkthrough_keys()
   local keys = vim.deepcopy(M.get().review.walkthrough)
+  local user = user_walkthrough or {}
+  -- A default setup() left out is decided again here.
+  for _, group in ipairs(GROUP_KEYS) do
+    if user[group] == nil then
+      keys[group] = M.defaults.review.walkthrough[group]
+    end
+  end
   local problems = {} ---@type string[]
   local kept = {} ---@type string[]
   for _, name in ipairs(WALKTHROUGH_KEYS) do
+    if keys[name] and yields(name, keys, user, kept) then
+      keys[name] = nil
+    end
     local lhs = keys[name]
     if lhs then
       local how, what, other
@@ -694,6 +729,7 @@ function M.setup(opts)
     util.notify("unknown option(s): " .. table.concat(unknown, ", "), vim.log.levels.WARN)
   end
   current = merged
+  user_walkthrough = type(user_review.walkthrough) == "table" and vim.deepcopy(user_review.walkthrough) or nil
   replace_same_keys(current.terminal.keys, type(opts.terminal) == "table" and opts.terminal.keys or nil)
   return true
 end
