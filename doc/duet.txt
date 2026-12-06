@@ -642,8 +642,8 @@ review ~
                                           *duet-config-review-worktree_buffer*
     worktree_buffer ~
         `boolean` (default: `true`)
-        When the new side of a review is the worktree (|:Duet-review| without
-        two refs or `--staged`), show a changed file's own buffer on the
+        When the new side of a review is the worktree (e.g. |:Duet-review|
+        `--worktree`, or one ref without `--staged`), show a changed file's own buffer on the
         right, so you can edit it during the review and its line numbers
         stay right. `false`: a read-only scratch buffer, as for the other
         sides. A deleted, binary or submodule file, or a symlink, always
@@ -1831,8 +1831,8 @@ The tools ~
                your review: a review opens in a new tab (as with
                |:Duet-review|), which comes to the front even when you were
                typing in the agent's terminal, and a one-line message
-               says the agent asked for it. Arguments, all optional, as for
-               |:Duet-review|:
+               says the agent asked for it. Arguments, all optional, as
+               in |:Duet-review| but without its smart default:
                - `base`, `against`: refs; without them, the uncommitted
                  changes of the session's project.
                - `staged`: the staged changes instead.
@@ -3316,12 +3316,10 @@ In the panel and the scratch diff buffers:
   ]a [a           the next or previous annotation, across the files.
   @               list the annotations and go to the one chosen.
   ?               show these keys.
-  q               close the review and its tab (in the last tab, an empty
-                  buffer is left). In a |:Duet-review|: submit (see
-                  |duet-review-session|).
-  Q O             in a |:Duet-review| only: discard, send now (see
-                  |duet-review-session|). On the file's own buffer, `q`,
-                  `Q` and `O` of a |:Duet-review| follow <LocalLeader>.
+  q               submit and close the review and its tab (in the last tab,
+                  an empty buffer is left; see |duet-review-session|).
+  Q O             discard, send now (see |duet-review-session|). On the
+                  file's own buffer, `q`, `Q` and `O` follow <LocalLeader>.
 In the scratch diff buffers, `a`, `d` and `e` are the review's keys, not
 Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
 |:diffget| instead. In Visual mode in the scratch diff buffers and the panel,

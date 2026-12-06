@@ -504,6 +504,20 @@ main["while the agent waits, :Duet review of the same changes does not open"] = 
   e.cmd(child, "Duet review --untracked --worktree")
   wait_note("review: an agent waits for a review of the same changes or document in tab 2: finish it first")
   eq(tabs(), 2)
+  -- The smart default picks the same uncommitted changes.
+  local function refusals()
+    local n = 0
+    for _, note in ipairs(e.notes(child)) do
+      n = n + (note.msg:find("an agent waits for a review of the same changes", 1, true) and 1 or 0)
+    end
+    return n
+  end
+  e.cmd(child, "Duet review --untracked")
+  h.wait(function()
+    return refusals() == 2
+  end, e.TIMEOUT)
+  eq(refusals(), 2)
+  eq(tabs(), 2)
   eq(bridge:response(1), nil)
   -- Another scope opens.
   e.cmd(child, "Duet review --worktree")
