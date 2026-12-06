@@ -2788,8 +2788,9 @@ spinner above its input box or `esc to interrupt` below it. Two reads in a
 row that show neither turn `busy` into `idle` and end the turn, within about
 4 seconds, with no notification: you pressed <Esc>. A screen duet can't tell
 does not count: no footer row below the input box (a box taller than the
-terminal, or one that ends on the last row), or the slash-command menu or the
-file picker open where the hint would be. A `needs you` ends so only when the
+terminal, or one that ends on the last row), the slash-command menu or the
+file picker open where the hint would be, or a footer row cut to the
+terminal's width (it ends in `…`). A `needs you` ends so only when the
 first read after it, at once, saw its dialog, and the dialog has gone (<Esc>
 on a permission prompt); one whose first read saw no dialog, such as a
 question Claude Code asks in its reply, stays until the agent's next report,

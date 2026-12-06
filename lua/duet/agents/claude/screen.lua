@@ -495,18 +495,24 @@ local function is_spinner(line)
   return false
 end
 
----Whether a footer row is an entry of a list drawn where the footer's hint would be: the
----slash-command menu (its selected entry `  ❯ /clear …`, the others `    /compact …`) or the
----file picker (`  @ a.lua`).
+---Whether a row is an entry of a list drawn where the footer's hint would be, in that list's
+---layout: an indent of two or more spaces, the selected entry's `❯ ` marker (optional), then
+---either a slash command (`/name`, no other `/` in it, an optional ` (alias)`) followed by two
+---or more spaces and its description (the slash-command menu: `  ❯ /clear      Start a new
+---session`, `    /usage (cost)   Show…`), or `@ ` and a file (the file picker: `  @ a.lua`).
+---Any other row is not one, such as a status line that starts with a path (`/Users/me/proj ❯
+---main`).
 ---@param raw string the row
----@param line duet.claude.Line the row, classified
 ---@return boolean
-local function is_list_entry(raw, line)
-  if line.kind == "choice" then
-    return line.menu == true
+local function is_list_entry(raw)
+  local entry = raw:match("^  +❯ (.*)$") or raw:match("^  +(%S.*)$")
+  if not entry then
+    return false
   end
-  local text = vim.trim(raw)
-  return text:match("^/%S") ~= nil or vim.startswith(text, "@ ")
+  if entry:match("^@ %S") then
+    return true
+  end
+  return entry:match("^/[^%s/]+  +%S") ~= nil or entry:match("^/[^%s/]+ %([^)]*%)  +%S") ~= nil
 end
 
 ---Whether the screen shows Claude Code working, for a parsed screen with a live box (see
@@ -520,7 +526,9 @@ end
 ---on screen and none shows the hint; with no spinner it can't tell (nil) when no footer row is
 ---on screen (a box cut off at the bottom, or a closing rule on the last row) or when the
 ---slash-command menu or the file picker is open where the hint or the spinner would be (below
----the box, see is_list_entry; the menu's selected entry above it, as 2.1.332 draws it).
+---the box, see is_list_entry; the menu's selected entry above it, as 2.1.332 draws it), or
+---when a footer row ends in `…` (Claude Code cut it to the terminal's width, perhaps through
+---the hint: `· esc to i…`).
 ---@param raw string[] the screen's lines
 ---@param parsed duet.claude.Screen M.parse(raw), with a box
 ---@return boolean|nil busy nil: can't tell
@@ -530,6 +538,7 @@ function M.busy(raw, parsed)
     return false
   end
   local listed = false
+  local cut = false
   local footer_rows = 0
   if parsed.below then
     local rows = {}
@@ -538,7 +547,8 @@ function M.busy(raw, parsed)
       if parsed.lines[k].kind ~= "blank" then
         footer_rows = footer_rows + 1
       end
-      listed = listed or is_list_entry(raw[k], parsed.lines[k])
+      listed = listed or is_list_entry(raw[k])
+      cut = cut or vim.endswith(rows[#rows], "…")
     end
     local footer = table.concat(rows, " "):gsub("%s+", " ")
     if footer:find(INTERRUPT_HINT, 1, true) then
@@ -553,11 +563,11 @@ function M.busy(raw, parsed)
       end
       -- Above the box only the menu's selected entry counts: an indented row of output may
       -- start with a `/` (a path) or an `@`.
-      listed = listed or (line.kind == "choice" and line.menu == true)
+      listed = listed or (line.kind == "choice" and line.menu == true and is_list_entry(raw[k]))
       break
     end
   end
-  if footer_rows == 0 or listed then
+  if footer_rows == 0 or listed or cut then
     return nil
   end
   return false

@@ -41,8 +41,9 @@ local windows = require("duet.terminal.windows")
 ---@field read_at integer|nil the loop time (vim.uv.now()) of the last read of the screen
 ---@field read_state duet.ScreenState|nil what the last read of the screen gave (nil when it failed), for
 ---  Session:read_once(); dropped by Session:write() (a later turn in the same millisecond of
----  vim.uv.now() still reuses it: no callback is scheduled per read, which a vim.wait() whose
----  condition reads the screen would run without end)
+---  vim.uv.now() reuses it only while the terminal's changedtick is read_tick: no callback is
+---  scheduled per read, which a vim.wait() whose condition reads the screen would run without end)
+---@field read_tick integer|nil the terminal buffer's changedtick at the last read of the screen
 ---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
 ---  has not landed yet (see start_insert())
 local Session = {}
@@ -672,6 +673,7 @@ function Session:read()
   end
   self.read_at = vim.uv.now()
   self.read_state = nil
+  self.read_tick = vim.api.nvim_buf_is_valid(self.buf) and vim.api.nvim_buf_get_changedtick(self.buf) or nil
   local snapshot = require("duet.terminal.screen").snapshot(self)
   local state, read_err = require("duet.agents").read_screen(agent, snapshot.lines)
   self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }
@@ -691,7 +693,9 @@ function Session:read()
 end
 
 ---The agent's state on its terminal's screen (see Session:read), at most one read per event-loop
----turn: the state a read in this turn gave, else a new read.
+---turn: the state a read in this turn gave, else a new read. A read is reused only in the same
+---millisecond of vim.uv.now() and while the terminal shows nothing new since (its buffer's
+---changedtick), so a later turn that took in output reads again.
 ---@return duet.ScreenState|nil state
 ---@return string|nil err the agent is gone, or the adapter's read_screen failed
 function Session:read_once()
@@ -699,7 +703,13 @@ function Session:read_once()
   if err then
     return nil, err
   end
-  if self.read_state and self.read_at == vim.uv.now() then
+  if
+    self.read_state
+    and self.read_at == vim.uv.now()
+    and self.read_tick ~= nil
+    and vim.api.nvim_buf_is_valid(self.buf)
+    and vim.api.nvim_buf_get_changedtick(self.buf) == self.read_tick
+  then
     return self.read_state
   end
   return self:read()

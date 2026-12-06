@@ -98,8 +98,8 @@ lua/duet/
                            --   skills as a plugin `duet` in the run dir (`--plugin-dir`, SKILL.md with YAML
                            --   frontmatter), its health: `--help` lists `--plugin-dir` (has_plugin_dir, pure)
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box, busy (the spinner row
-                           --   above the box, `esc to interrupt` in its footer; nil: no footer row, or a
-                           --   menu or picker open) (pure)
+                           --   above the box, `esc to interrupt` in its footer; nil: no footer row, a
+                           --   menu or picker open (rows in their layout), or a footer row cut with `…`) (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
@@ -488,14 +488,14 @@ screen (the pty height read once; the screen's rows when the height is known, ne
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
 adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
 the screen. `is_ready()` and `input()` are one read each; `read_once()` reuses a read of the same loop turn
-(`read_at`, `read_state`, dropped by `write()`); `when_ready(ms, cb, opts?)` polls `read_once()`, gives `cb` the
+(`read_at`, `read_state`, and the terminal's changedtick `read_tick`: output since reads again; dropped by `write()`); `when_ready(ms, cb, opts?)` polls `read_once()`, gives `cb` the
 ready state, and on a timeout the last `reason` (also in the error and logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
 `pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
 turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
 (`bridge/*`), which do not load `duet.util` and use luv timers and `vim.defer_fn`. Read the screen at most once per event-loop turn: `send/delivery.lua`
 takes readiness and the box from the same read and reuses the read a poll ended on, and `send.lua` starts the
-next item on a new turn. `session:read_once()` gives the state a read in this loop turn gave (`session.read_state`, kept with `read_at`),
+next item on a new turn. `session:read_once()` gives the state a read in this loop turn gave (`session.read_state`, kept with `read_at` and `read_tick`),
 else reads: the status's screen check, `when_ready()` and the delivery's reads use it. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
 redrawn (`terminal/repaint.lua`); the delivery's ready step waits for it, at most `grace_ms`, before its first read.
 

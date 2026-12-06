@@ -374,4 +374,34 @@ T["read_once()"]["reads again after a write to the agent"] = function()
   )
 end
 
+T["read_once()"]["reads again once the terminal shows output, in the same millisecond"] = function()
+  start()
+  eq(
+    child.lua([[
+      -- The loop time stays put, as for two turns within one millisecond.
+      local now = vim.uv.now
+      local frozen = now()
+      -- selene: allow(incorrect_standard_library_use)
+      vim.uv.now = function()
+        return frozen
+      end
+      _G.reads = 0
+      _G.s:read_once()
+      local tick = vim.api.nvim_buf_get_changedtick(_G.s.buf)
+      -- Output the agent prints on its own (cat echoes it), not a write through the session.
+      vim.fn.chansend(_G.s.job, "x")
+      local changed = _G.wait(function()
+        return vim.api.nvim_buf_get_changedtick(_G.s.buf) ~= tick
+      end)
+      _G.s:read_once()
+      local after = _G.reads
+      _G.s:read_once()
+      -- selene: allow(incorrect_standard_library_use)
+      vim.uv.now = now
+      return { changed, after, _G.reads }
+    ]]),
+    { true, 2, 2 }
+  )
+end
+
 return T
