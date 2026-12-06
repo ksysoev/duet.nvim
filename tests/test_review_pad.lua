@@ -339,6 +339,179 @@ T["pads"]["an annotation facing another owner's lines: the two pads add up"] = f
   in_line(BELOW)
 end
 
+-- Issue #418: another owner's pad (the walkthrough's) facing a note puts its blank rows after the
+-- note, through the view's fit(), and the annotator keeps them there as it draws the notes again.
+
+---In the child: a marker above new c (line 3, the gap below B, paired with old b's) and its pad,
+---which fits its blank lines through the view (as the walkthrough's), drawn again.
+local function mark_new_c()
+  child.lua([[
+    local ns = vim.api.nvim_create_namespace("test.marker")
+    local new = _G.win("new")
+    local buf = vim.api.nvim_win_get_buf(new)
+    vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+    vim.api.nvim_buf_set_extmark(buf, ns, 2, 0, { virt_lines = { { { "marker" } } }, virt_lines_above = true })
+    _G.marker_pad = _G.marker_pad or require("duet.review.pad").Pad.new(function(win, gap)
+      return _G.v:across(win, gap)
+    end, function(buf, row, blank, tag)
+      return _G.v:fit(buf, row, blank, tag)
+    end)
+    _G.marker_pad:draw(ns, { _G.win("old"), new })
+  ]])
+end
+
+---In the child: the marker and its pad cleared.
+local function unmark()
+  child.lua([[
+    local ns = vim.api.nvim_create_namespace("test.marker")
+    _G.marker_pad:clear()
+    vim.api.nvim_buf_clear_namespace(vim.api.nvim_win_get_buf(_G.win("new")), ns, 0, -1)
+  ]])
+end
+
+---In the child: the text of the annotation on old b set to `text`, or the annotation deleted
+---(nil), and the notes drawn again.
+---@param text string|nil
+local function edit_old_b(text)
+  child.lua(
+    [[
+    local text = ...
+    local a = _G.v.store:at({ file = "mod.lua", side = "-", start_line = 2 })
+    if text ~= vim.NIL then
+      assert(_G.v.store:update(a.id, { text = text }))
+    else
+      assert(_G.v.store:delete(a.id))
+    end
+    _G.v.annotator:render()
+  ]],
+    { text or vim.NIL }
+  )
+end
+
+T["owners"] = MiniTest.new_set()
+
+T["owners"]["a marker facing a note: the note under its line, then the marker's blank row"] = function()
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
+  mark_new_c()
+  eq(child.lua("return _G.below('old', 2, 3)"), { "» on b", "", "c" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { "", "marker", "c" })
+  in_line(BELOW)
+  -- The note edited, then made two lines tall: the blank row stays after it.
+  edit_old_b("on bb")
+  eq(child.lua("return _G.below('old', 2, 3)"), { "» on bb", "", "c" })
+  in_line(BELOW)
+  edit_old_b("one\ntwo")
+  eq(child.lua("return _G.below('old', 2, 4)"), { "» one", "two", "", "c" })
+  eq(child.lua("return _G.below('new', 2, 4)"), { "", "", "marker", "c" })
+  in_line(BELOW)
+  -- Drawn again (as the walkthrough does on each step): the same.
+  mark_new_c()
+  eq(child.lua("return _G.below('old', 2, 4)"), { "» one", "two", "", "c" })
+  in_line(BELOW)
+  -- After another file was shown, and the marker drawn again.
+  child.lua("_G.open(...)", { RANGE, "other.lua" })
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  mark_new_c()
+  eq(child.lua("return _G.below('old', 2, 4)"), { "» one", "two", "", "c" })
+  in_line(BELOW)
+end
+
+T["owners"]["a note added or deleted under the marker's blank row: the row stays, after the note"] = function()
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  mark_new_c()
+  eq(child.lua("return _G.below('old', 2, 2)"), { "", "c" })
+  in_line(BELOW)
+  -- A note added there afterwards: above the marker's blank row.
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
+  eq(child.lua("return _G.below('old', 2, 3)"), { "» on b", "", "c" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { "", "marker", "c" })
+  in_line(BELOW)
+  -- The note deleted: the blank row stays, in a mark of its own.
+  edit_old_b(nil)
+  eq(child.lua("return _G.below('old', 2, 2)"), { "", "c" })
+  eq(child.lua("return _G.below('new', 2, 2)"), { "marker", "c" })
+  in_line(BELOW)
+  -- The marker cleared: no blank row left.
+  unmark()
+  eq(child.lua("return _G.below('old', 2, 1)"), { "c" })
+  in_line(BELOW)
+end
+
+T["owners"]["paired notes and a marker: both pads' rows after the note; clearing one keeps the other's"] = function()
+  child.lua("_G.open(...)", { RANGE, "mod.lua" })
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo\\nthree' })")
+  child.lua("_G.add({ side = '-', start_line = 2, text = 'four' })")
+  mark_new_c()
+  -- Old b: its note, the annotator's two blank rows and the marker's one.
+  eq(child.lua("return _G.below('old', 2, 5)"), { "» four", "", "", "", "c" })
+  eq(child.lua("return _G.below('new', 2, 5)"), { "» one", "two", "three", "marker", "c" })
+  in_line(BELOW)
+  -- The annotator draws again (its pad replaces only its own rows).
+  child.lua("_G.v.annotator:render()")
+  eq(child.lua("return _G.below('old', 2, 5)"), { "» four", "", "", "", "c" })
+  in_line(BELOW)
+  -- The marker cleared: the annotator's rows stay in the note.
+  unmark()
+  eq(child.lua("return _G.below('old', 2, 4)"), { "» four", "", "", "c" })
+  eq(child.lua("return _G.below('new', 2, 4)"), { "» one", "two", "three", "c" })
+  in_line(BELOW)
+end
+
+T["owners"]["edits of the file's own buffer: the marker's blank row moves with its line, once"] = function()
+  child.lua("_G.open(...)", { {}, "work.lua" })
+  -- A marker above old z (line 3): the gap below old y, paired with new Y's.
+  child.lua([[
+    local ns = vim.api.nvim_create_namespace("test.marker")
+    local old = _G.win("old")
+    vim.api.nvim_buf_set_extmark(vim.api.nvim_win_get_buf(old), ns, 2, 0, {
+      virt_lines = { { { "marker" } } },
+      virt_lines_above = true,
+    })
+    _G.marker_pad = require("duet.review.pad").Pad.new(function(win, gap)
+      return _G.v:across(win, gap)
+    end, function(buf, row, blank, tag)
+      return _G.v:fit(buf, row, blank, tag)
+    end)
+    _G.marker_pad:draw(ns, { old, _G.win("new") })
+  ]])
+  child.lua("_G.add({ side = '+', start_line = 2, text = 'on Y' })")
+  eq(child.lua("return _G.below('new', 2, 3)"), { "» on Y", "", "z" })
+  -- Two lines on top: Y is line 4, and the notes are drawn again.
+  child.lua([[
+    vim.api.nvim_set_current_win(_G.win('new'))
+    vim.api.nvim_buf_set_lines(0, 0, 0, false, { 'n1', 'n2' })
+    vim.cmd('doautocmd TextChanged')
+    _G.v.annotator:render()
+  ]])
+  eq(child.lua("return _G.below('new', 4, 3)"), { "» on Y", "", "z" })
+  -- None left at its old row (below n2, line 2 now).
+  eq(child.lua("return _G.below('new', 2, 2)"), { "x", "Y" })
+  -- Y deleted (its note hidden until undo): the blank row still shows; undo brings the note
+  -- back with the row after it, once.
+  child.lua([[
+    vim.cmd('4delete')
+    vim.cmd('doautocmd TextChanged')
+  ]])
+  -- Below x: the diff's filler line for the line removed, z, the blank row, w.
+  local shown = child.lua("return _G.below('new', 3, 4)")
+  eq({ vim.startswith(shown[1], "---"), shown[2], shown[3], shown[4] }, { true, "z", "", "w" })
+  child.lua([[
+    vim.cmd('undo')
+    vim.cmd('doautocmd TextChanged')
+  ]])
+  eq(child.lua("return _G.below('new', 4, 3)"), { "» on Y", "", "z" })
+  -- The note deleted: the blank row stays below Y.
+  child.lua([[
+    _G.v.store:delete(_G.v.store:list()[1].id)
+    _G.v.annotator:render()
+  ]])
+  eq(child.lua("return _G.below('new', 4, 2)"), { "", "z" })
+  -- The marker's pad cleared: no blank row left anywhere.
+  child.lua("_G.marker_pad:clear()")
+  eq(child.lua("return _G.below('new', 1, 4)"), { "n2", "x", "Y", "z" })
+end
+
 T["follow"] = MiniTest.new_set()
 
 T["follow"]["a deleted annotation takes its pad; another file shown has its own"] = function()

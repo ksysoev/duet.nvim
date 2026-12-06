@@ -91,9 +91,12 @@ function M.open(walk, opts)
   -- What show_above_first() last scrolled each window up to, by window.
   local scrolled = {} ---@type table<integer, string>
 
-  -- The blank lines in the other window in line with the markers (duet.review.pad).
+  -- The blank lines in the other window in line with the markers (duet.review.pad), after an
+  -- annotation's text drawn there (the view's fit()), else in a mark of their own.
   local pad = require("duet.review.pad").Pad.new(function(win, gap)
     return session and session.view:across(win, gap) or nil
+  end, function(buf, row, blank, tag)
+    return session ~= nil and session.view:fit(buf, row, blank, tag)
   end)
 
   local function clear_markers()

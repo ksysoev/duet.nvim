@@ -695,6 +695,111 @@ main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
   end
 end
 
+-- Issue #418 ---------------------------------------------------------------------------------
+
+-- A step on z4 (new), whose marker faces old z3 (removed) across the diff, then one on mid.lua.
+local FACING = {
+  title = "Facing",
+  overview = "A step faced by a note.",
+  groups = {
+    {
+      title = "Core",
+      steps = {
+        { title = "After", body = "z4.", file = "zeta.lua", line = 4 },
+        { title = "Elsewhere", body = "mid.lua.", file = "mid.lua", line = 1, end_line = 2 },
+      },
+    },
+  },
+}
+
+---The text of the `n` screen rows below `line` of the current review's `which` window (its text
+---area, trimmed).
+---@param which "old"|"new"
+---@param line integer
+---@param n integer
+---@return string[]
+local function below(which, line, n)
+  return child.lua(
+    [[
+    local which, line, n = ...
+    vim.cmd("redraw")
+    local win = require("duet.review.ui").current():windows()[which]
+    local top = vim.fn.screenpos(win, line, 1).row
+    local pos = vim.fn.win_screenpos(win)
+    local info = vim.fn.getwininfo(win)[1]
+    local out = {}
+    for r = top + 1, top + n do
+      local cells = {}
+      for c = pos[2] + info.textoff, pos[2] + info.width - 1 do
+        cells[#cells + 1] = vim.fn.screenstring(r, c)
+      end
+      out[#out + 1] = vim.trim(table.concat(cells))
+    end
+    return out
+  ]],
+    { which, line, n }
+  )
+end
+
+---Wait until the screen rows below old z3 and new Z3 are `old` and `new`, and old z4 and new z4 are
+---on one row; fail with what they are.
+---@param old string[]
+---@param new string[]
+local function wait_facing(old, new)
+  local function now()
+    local offset = child.lua([[
+      vim.cmd("redraw")
+      local wins = require("duet.review.ui").current():windows()
+      return vim.fn.screenpos(wins.old, 4, 1).row - vim.fn.screenpos(wins.new, 4, 1).row
+    ]])
+    return { below("old", 3, #old), below("new", 3, #new), offset }
+  end
+  local want = { old, new, 0 }
+  if not h.wait(function()
+    return vim.deep_equal(now(), want)
+  end, e.TIMEOUT) then
+    error(("below z3: %s, not %s"):format(vim.inspect(now()), vim.inspect(want)), 2)
+  end
+end
+
+main["a step's marker facing a note: the note under its line, the marker's blank row after it"] = function()
+  connect()
+  call(1, FACING)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 4, { 4, 4 })
+  wait_facing({ "", "z4" }, { "▶ step 1.1: After", "z4" })
+  -- A note on old z3, added under the marker's blank row.
+  e.type(child, "<C-w>h", "3G", "a", "on z3", "<C-s>")
+  wait_facing({ "» on z3", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
+  -- Edited.
+  e.type(child, "e", "A", " too", "<C-s>")
+  wait_facing({ "» on z3 too", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
+  -- To another step and back.
+  e.type(child, "]s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  e.type(child, "[s")
+  wait_step("zeta.lua", "new", 4, { 4, 4 })
+  wait_facing({ "» on z3 too", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
+  -- Another file shown, then zeta.lua again.
+  for _, step in ipairs({ { "<S-Tab>", "mid.lua" }, { "<Tab>", "zeta.lua" } }) do
+    e.type(child, step[1])
+    eq(
+      h.wait(function()
+        local w = where()
+        return w ~= nil and w[1] == step[2]
+      end, e.TIMEOUT),
+      true
+    )
+  end
+  wait_facing({ "» on z3 too", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
+  -- Deleted: the blank row stays.
+  e.type(child, "<C-w>h", "3G", "d")
+  wait_facing({ "", "z4" }, { "▶ step 1.1: After", "z4" })
+  e.type(child, "<C-w>l", ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- Issue #374 ---------------------------------------------------------------------------------
 
 ---The cursor line of the current review's `which` window, and whether it is scrolled up to the
