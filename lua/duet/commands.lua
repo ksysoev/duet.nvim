@@ -199,7 +199,7 @@ M.register("info", {
 })
 
 M.register("send", {
-  desc = "Send text, with {placeholders} expanded, to the agent (:Duet! send only pastes it)",
+  desc = "Send text, with {placeholders} expanded, to the agent; without text, ask for it (-i: prefilled; :Duet! send only pastes it)",
   impl = function(args, opts)
     return require("duet.send").cmd_send(args, opts)
   end,
@@ -212,13 +212,6 @@ M.register("ask", {
   end,
   complete = function(arglead, args)
     return require("duet.context.prompts").complete(arglead, args)
-  end,
-})
-
-M.register("prompt", {
-  desc = "Type a prompt and send it to the agent (:Duet! prompt only pastes it)",
-  impl = function(args, opts)
-    return require("duet.send").cmd_prompt(args, opts)
   end,
 })
 

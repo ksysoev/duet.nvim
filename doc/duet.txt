@@ -66,10 +66,10 @@ With lazy.nvim, a spec with keys of your choice: >lua
       opts = {},
       keys = {
         { "<leader>aa", "<Cmd>Duet<CR>", desc = "Duet: toggle the agent" },
-        { "<leader>ap", "<Cmd>Duet prompt<CR>", desc = "Duet: prompt" },
+        { "<leader>ap", "<Cmd>Duet send<CR>", desc = "Duet: prompt" },
         {
           "<leader>ap",
-          "<Cmd>Duet prompt {selection}<CR>",
+          "<Cmd>Duet send -i {selection}<CR>",
           mode = "x",
           desc = "Duet: prompt about the selection",
         },
@@ -86,7 +86,7 @@ With lazy.nvim, a spec with keys of your choice: >lua
     }
 <
 In Visual mode, `<leader>ap` asks for a prompt that starts with the
-`{selection}` placeholder (|:Duet-prompt|, |duet-context|): a `<Cmd>`
+`{selection}` placeholder (|:Duet-send|, |duet-context|): a `<Cmd>`
 mapping sends the exact selection, not whole lines.
 
 Without a plugin manager, on Neovim 0.12 and later: >lua
@@ -123,10 +123,10 @@ for its keys: >lua
         opts = {},
         keys = {
           { "<leader>aa", "<Cmd>Duet<CR>", desc = "Duet: toggle the agent" },
-          { "<leader>ap", "<Cmd>Duet prompt<CR>", desc = "Duet: prompt" },
+          { "<leader>ap", "<Cmd>Duet send<CR>", desc = "Duet: prompt" },
           {
             "<leader>ap",
-            "<Cmd>Duet prompt {selection}<CR>",
+            "<Cmd>Duet send -i {selection}<CR>",
             mode = "x",
             desc = "Duet: prompt about the selection",
           },
@@ -215,9 +215,9 @@ Defaults: >lua
         on_ready_timeout = "fail",
       },
       prompts = {
+        critique = "Review {file}",
         explain = "Explain {this}",
         fix = "Fix {diagnostics}",
-        review = "Review {file}",
       },
       show = {
         layout = "split",
@@ -585,7 +585,7 @@ prompts ~
     it: >lua
         prompts = {
           tests = "Write tests for {this}",
-          review = false,
+          critique = false,
         }
 <
                                                             *duet-config-show*
@@ -911,8 +911,9 @@ history ~
     such as the system prompt, are cut. The output is kept in |:messages|.
     Without {agent}, acts on the shown session, else the current one.
 
-:[range]Duet send {text}                                          *:Duet-send*
-:[range]Duet! send {text}
+:[range]Duet send [{text}]                                        *:Duet-send*
+:[range]Duet! send [{text}]
+:[range]Duet[!] send -i [{text}]
     Send {text} to the agent of the current project and submit it, as if
     you had pasted it and pressed <Enter>. {text} is taken as typed,
     spaces included, except that placeholders such as `{file}` or
@@ -922,12 +923,16 @@ history ~
     not running. See |duet-send|. >vim
         :'<,'>Duet send Refactor {selection}
 <
-:[range]Duet prompt [{text}]                                    *:Duet-prompt*
-:[range]Duet! prompt [{text}]
-    Ask for a prompt with |vim.ui.input()|, prefilled with {text}, and send
-    it like |:Duet-send|, placeholders included. Cancelling, or an empty
-    prompt, sends nothing.
-
+    Without {text}, ask for it with |vim.ui.input()| (prompt `duet> `)
+    first; with `-i`, the input is prefilled with {text}, its placeholders
+    not yet replaced. The context is taken when the command runs, before
+    the input opens. Cancelling, or an empty input, sends nothing. `-i` is
+    the only flag, and only as the first word (`:Duet send -i` alone
+    asks with an empty input): to send text that starts with `-i`, type
+    it into the input, or prefill it with `:Duet send -i -i {text}`. >vim
+        :Duet send
+        :Duet send -i Explain {this}
+<
 :[range]Duet ask [{name}]                                          *:Duet-ask*
 :[range]Duet! ask [{name}]
     Send the prompt template {name} from |duet-config-prompts|, with its
@@ -2357,7 +2362,7 @@ session:poll({timeout_ms}, {check}, {cb} [, {opts}])
 ==============================================================================
 11. SENDING TEXT                                                   *duet-send*
 
-|:Duet-send|, |:Duet-prompt| and |duet.send()| type text into the agent's
+|:Duet-send| and |duet.send()| type text into the agent's
 terminal. Agents take a newline as "submit", so duet writes the text as one
 bracketed paste (`ESC [200~` ... `ESC [201~`) and then presses <Enter>
 after |duet-config-send-submit_delay_ms|. Multi-line text arrives as one
@@ -2469,7 +2474,7 @@ Report it, with the agent's version. Until the adapter is fixed, either:
 ==============================================================================
 12. CONTEXT AND PROMPTS                                         *duet-context*
 
-Text sent with |:Duet-send|, |:Duet-prompt| and |:Duet-ask| can hold
+Text sent with |:Duet-send| and |:Duet-ask| can hold
 placeholders, which are replaced with context from the editor when the
 command runs. |duet.send()| sends text as it is, without replacing anything.
 
@@ -2538,7 +2543,7 @@ into screen columns, and `to_end` is `true` for a block made with `$`).
                                                        *duet-context-mappings*
 Mappings, for example: >lua
     -- Visual mode: send the exact selection with a question you type.
-    vim.keymap.set("x", "<leader>as", "<Cmd>Duet prompt {selection}<CR>")
+    vim.keymap.set("x", "<leader>as", "<Cmd>Duet send -i {selection}<CR>")
     -- Explain the selection, or the cursor line in normal mode.
     vim.keymap.set({ "n", "x" }, "<leader>ae", function()
       require("duet").ask("explain")

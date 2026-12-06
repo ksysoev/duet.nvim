@@ -55,9 +55,9 @@ M.defaults = {
     autoread = true,
   },
   prompts = {
+    critique = "Review {file}",
     explain = "Explain {this}",
     fix = "Fix {diagnostics}",
-    review = "Review {file}",
   },
   show = {
     layout = "split",

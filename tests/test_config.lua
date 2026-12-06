@@ -591,7 +591,7 @@ T["prompts merge with the defaults"] = function()
   eq(config().setup({ prompts = { tests = "Test {file}", fix = false } }), true)
   eq(
     config().get().prompts,
-    { explain = "Explain {this}", fix = false, review = "Review {file}", tests = "Test {file}" }
+    { critique = "Review {file}", explain = "Explain {this}", fix = false, tests = "Test {file}" }
   )
 end
 

@@ -28,7 +28,6 @@ return {
     },
     send = { case = "tests/e2e/test_send.lua: sends the text as one paste, then Enter" },
     ask = { case = "tests/e2e/test_context.lua: shows a picker with the templates and sends the chosen one" },
-    prompt = { case = "tests/e2e/test_context.lua: sends the text typed into the input" },
     shown = { case = "tests/e2e/test_show.lua: :Duet shown picks one of the recent documents, most recent first" },
     history = { case = "tests/e2e/test_history.lua: :Duet history picks a past review and shows its file" },
     review = {
@@ -212,9 +211,9 @@ return {
 
   -- require("duet.config").defaults.prompts
   templates = {
+    critique = { case = "tests/e2e/test_context.lua: a name sends that default template" },
     explain = { case = "tests/e2e/test_context.lua: a name sends that default template" },
     fix = { case = "tests/e2e/test_context.lua: a name sends that default template" },
-    review = { case = "tests/e2e/test_context.lua: a name sends that default template" },
   },
 
   -- The sections `:checkhealth duet` starts (require("duet.health").check())
