@@ -250,6 +250,23 @@ T["agents"]["checks no sign-in with a Claude Code older than 2.1.40, or a versio
   end
 end
 
+-- #478: StopFailure came with 2.1.78: an older claude's status stays busy after an API error.
+T["agents"]["says when claude is too old for StopFailure"] = function()
+  local info = "agent status: a turn that an API error ends stays busy until the next one: "
+    .. "StopFailure needs Claude Code 2.1.78 or later"
+  local cases = {
+    { version = "2.1.77 (Claude Code)", want = true },
+    { version = "2.1.78 (Claude Code)", want = false },
+    { version = "Claude Code", want = false },
+    -- duet's hooks are off with the user's --settings: said so instead.
+    { version = "2.1.77 (Claude Code)", args = { "--settings", "/mine.json" }, want = false },
+  }
+  for _, case in ipairs(cases) do
+    setup_child({ agents = { claude = { cmd = { fake_bin(case.version) }, args = case.args } } })
+    eq({ case.version, case.args, has(checkhealth(), info) }, { case.version, case.args, case.want })
+  end
+end
+
 -- #344: duet's skills need `--plugin-dir`, which `claude --help` lists.
 T["agents"]["warns when claude has no --plugin-dir for the skills"] = function()
   local bin = script({
