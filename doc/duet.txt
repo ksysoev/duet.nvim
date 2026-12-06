@@ -643,9 +643,9 @@ review ~
     worktree_buffer ~
         `boolean` (default: `true`)
         When the new side of a review is the worktree (e.g. |:Duet-review|
-        `--worktree`, or one ref without `--staged`), show a changed file's own buffer on the
-        right, so you can edit it during the review and its line numbers
-        stay right. `false`: a read-only scratch buffer, as for the other
+        `--worktree`, or one ref without `--staged`), show a changed file's
+        own buffer on the right, so you can edit it during the review and
+        its line numbers stay right. `false`: a read-only scratch buffer, as for the other
         sides. A deleted, binary or submodule file, or a symlink, always
         gets a scratch buffer, and so does a file whose buffer cannot be
         loaded (see |duet-review|, "The diff"), and every file with the
@@ -1147,16 +1147,13 @@ In the file panel and the scratch diff buffers (|duet-review|):
   ]a [a           the next or previous annotation.
   @               list the annotations.
   ?               show the keys.
-  q               close the review; in a review that sends its annotations
-                  (|:Duet-review|, |:Duet-annotate|, the agent's), submit
-                  them (|duet-review-session|).
-  Q               in a review that sends: discard the annotations and
-                  close the review.
-  O               in a review that sends: send the annotations now and
-                  keep reviewing.
+  q               submit the annotations and close the review
+                  (|duet-review-session|).
+  Q               discard the annotations and close the review.
+  O               send the annotations now and keep reviewing.
 On the file's own buffer (the editable new side), only <Tab>, <S-Tab>, `]a`
 and `[a` are mapped as above; the others follow <LocalLeader>:
-<LocalLeader>a, A, e, d, @, and in a review that sends q, Q and O.
+<LocalLeader>a, A, e, d, @, q, Q and O.
 
 In the annotation's input float:
   <C-s>           save (Normal and Insert mode).
@@ -3209,8 +3206,8 @@ the agent kills cancels its request ("bridge gone").
 16. REVIEW                                                       *duet-review*
 
 |:Duet-review| (which sends your annotations to the agent: see
-|duet-review-session|) opens a review in a new tab: the file panel on the left and the
-diff of one file on the right, its old version left of its new one, in
+|duet-review-session|) opens a review in a new tab: the file panel on the
+left and the diff of one file on the right, its old version left of its new one, in
 Neovim's |diff-mode|. The focus starts in the panel. The files and their
 contents are read in the background, so a large diff does not block the
 editor. The panel is a quarter of the editor wide, 20 to 40 columns, and the
@@ -3493,8 +3490,8 @@ The annotations of a review are saved under
 `stdpath("state")/duet/reviews/`, one file per project and diff (the refs and
 the flags), soon after each change and when the review closes, so opening the
 same review again shows them. Reviews of the same diff (|:Duet-review|, the
-agent's) share them. A review of `main...HEAD` or `main` is saved by the refs as given,
-so it keeps its annotations as the branch moves on. A range between two
+agent's) share them. A review of `main...HEAD` or `main` is saved by the
+refs as given, so it keeps its annotations as the branch moves on. A range between two
 commits (`A B` or `A..B`) is saved by the commits its refs name when it opens
 (or when `R` resolves them again): a review of `HEAD~1 HEAD` after another
 commit is a new review, without the annotations left on the commit before.

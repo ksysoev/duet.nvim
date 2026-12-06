@@ -1,7 +1,7 @@
 -- Acceptance tests of the annotations of a review (issue #19), the way a user annotates a
 -- diff: `:Duet review` in a git project, then the review's keys and the annotation's input. No
--- agent is involved: a review is closed with its tab, which keeps its annotations. The annotations are read through the API
--- (`require("duet.review.ui").current().store`).
+-- agent is involved: a review is closed with its tab, which keeps its annotations. The
+-- annotations are read through the API (`require("duet.review.ui").current().store`).
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
