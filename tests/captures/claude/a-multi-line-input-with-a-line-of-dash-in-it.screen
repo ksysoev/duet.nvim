@@ -5,6 +5,7 @@ note: An input box is found from the bottom: lines of "─" inside it are the us
 note: A line of "─" narrower than the input box (8 characters), e.g. in pasted box-drawing text.
 ready: true
 input: 2-4
+busy: unknown
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |❯ first

@@ -6,6 +6,7 @@ cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo
 note: Started with --name demo-session, a 40-line paste expanded: the top rule holds both the scroll label and the name.
 ready: true
 input: 23-36
+busy: false
 screen:
 |
 | ▐▛███▛█   Claude Code v2.1.332

@@ -431,6 +431,8 @@ end
 
 ---@class duet.PollOpts
 ---@field later? boolean make the first check after one interval, not at once
+---@field first_ms? integer with `later`: the first check after this many ms instead (0: on a
+---  later event-loop turn)
 ---@field interval_ms? integer how often to check (default 50)
 ---@field name? string what is polled, for the errors and the log (default "poll")
 
@@ -482,7 +484,7 @@ function M.poll(timeout_ms, check, cb, opts)
   local interval = opts.interval_ms or POLL_INTERVAL_MS
   local deadline = timeout_ms and vim.uv.now() + timeout_ms
   timer:start(
-    interval,
+    opts.first_ms or interval,
     interval,
     vim.schedule_wrap(function()
       -- A tick queued before the poll was cancelled or failed.

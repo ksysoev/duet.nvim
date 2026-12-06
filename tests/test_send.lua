@@ -412,7 +412,7 @@ S["waits while the agent is asking something"] = function()
   fake()
   child.lua("_G.send('one')")
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
-  child.lua("_G.dialog = true; _G.writes = {}; _G.send('two'); h.settle(300)")
+  child.lua("_G.dialog = true; assert(h.next_ms()); _G.writes = {}; _G.send('two'); h.settle(300)")
   eq(child.lua_get("#_G.writes"), 0)
   child.lua("_G.dialog = false")
   local want = P .. "one" .. E .. "\r" .. P .. "two" .. E .. "\r"
@@ -424,7 +424,7 @@ S["fails when the agent keeps asking"] = function()
   fake(nil, { send = { ready_timeout_ms = 200 } })
   child.lua("_G.send('one')")
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
-  child.lua("_G.dialog = true; _G.writes = {}; _G.send('two')")
+  child.lua("_G.dialog = true; assert(h.next_ms()); _G.writes = {}; _G.send('two')")
   local done = child.lua_get("_G.wait_done(2)")
   eq(done[2]:find("fake is not ready for input after 200 ms", 1, true) ~= nil, true)
   -- Nothing was pasted.
@@ -761,6 +761,8 @@ S["shows a hidden agent that is asking something"] = function()
     _G.s = assert(require("duet.terminal").ensure())
     vim.wait(h.timeout(3000), function() return _G.s:is_ready() end, 10)
     _G.dialog = true
+    -- The screen changes without output: no send's read reuses the is_ready() read above.
+    assert(h.next_ms())
     _G.win = vim.api.nvim_get_current_win()
     _G.visible_before = _G.s:is_visible()
     _G.send("z")
@@ -778,6 +780,7 @@ S["fails queued sends when the agent is stopped"] = function()
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
   child.lua([[
     _G.dialog = true
+    assert(h.next_ms())
     _G.send("two")
     _G.send("three")
     require("duet.terminal").list()[1]:stop()
@@ -791,6 +794,7 @@ S["fails queued sends when the agent dies"] = function()
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
   child.lua([[
     _G.dialog = true
+    assert(h.next_ms())
     _G.send("two")
     vim.fn.jobstop(require("duet.terminal").list()[1].job)
   ]])
@@ -860,6 +864,7 @@ S["ends the delivery when the session ends before the paste"] = function()
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
   child.lua([[
     _G.dialog = true
+    assert(h.next_ms())
     _G.send("two")
     h.settle(200) -- the delivery waits for the dialog to close
     require("duet.terminal").list()[1]:stop()
@@ -1181,13 +1186,15 @@ R["read the screen once per poll tick, and once before the first write"] = funct
     end
   ]])
   -- A send to a ready agent: one read before its first write.
-  child.lua("_G.counts = { tty = 0, adapter = 0 }; _G.send('x')")
+  -- The next millisecond first: read_once() would reuse the set-up's ready read of this one.
+  child.lua("assert(h.next_ms()); _G.counts = { tty = 0, adapter = 0 }; _G.send('x')")
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
   eq(child.lua_get("_G.first_write"), { tty = 1, adapter = 1 })
   -- A send that waits for the agent (a dialog), for the paste and for Enter taken in.
   child.lua([[
     _G.ticks = {}
     _G.dialog = true
+    assert(h.next_ms())
     vim.defer_fn(function() _G.dialog = false end, 200)
     _G.send("x")
   ]])
@@ -1256,6 +1263,7 @@ R["read the screen at most once per loop turn over whole sends"] = function()
   -- runs out, Enter goes in anyway).
   child.lua([[
     _G.dialog = true
+    assert(h.next_ms())
     vim.defer_fn(function() _G.dialog = false end, 200)
     _G.send("one", { timings = _G.timings })
     _G.send("two", { timings = _G.timings })

@@ -431,6 +431,7 @@ Defaults: >lua
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
+      status = { screen_check_ms = 2000 },
     }
 <
 Tables merge deeply with the defaults. Lists (such as a command line) replace
@@ -1017,6 +1018,19 @@ history ~
         History files last changed more than this many days ago are
         removed, after each new one is saved and when |:Duet-history|
         lists them. `0`: none is ever removed.
+
+                                                          *duet-config-status*
+status ~
+    `table`
+    The agent status (|duet-status|).
+                                         *duet-config-status-screen_check_ms*
+    screen_check_ms ~
+        `integer` (default: `2000`)
+        How often duet reads the agent's screen while its status is `busy`
+        or `needs you`, in ms, for an agent whose screen says whether it
+        works (Claude Code): two reads in a row that show no work end the
+        status (an <Esc>). Read each time such a check starts: a check that
+        runs keeps its interval.
 
 ==============================================================================
 5. COMMANDS                                               *duet-commands* *:Duet*
@@ -1750,8 +1764,10 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     `read_screen` instead, on one with the `plan_hook` capability but
     without `read_plan`, `plan_decision` and `hook_events.plan_review`, and
     on one with a `status` capability that is not a non-empty list of
-    status events, or without `read_status` and `hook_events.status`, and
-    on one whose `hook_off` or `read_conversation` is not a function.
+    status events, or without `read_status` and `hook_events.status`, on
+    one whose `hook_off` or `read_conversation` is not a function, and on
+    one whose `screen_busy` capability is not a boolean, or is `true`
+    without `read_screen`.
 
 ==============================================================================
 10. AGENTS                                                       *duet-agents*
@@ -1845,14 +1861,18 @@ An adapter is a table: >lua
 Fields:
 - `name`          `string`
 - `cmd`           `string[]`: the command line before any added arguments.
-- `capabilities`  `{ mcp, plan_hook, system_prompt, skills?, status? }`,
-                  all `boolean` but `status`. duet turns off features whose
-                  capability is `false` (or missing, for `skills` and
-                  `status`). `status` lists the status events the agent
-                  reports through duet's hook `status` (|duet-status|): a
-                  non-empty list of `"busy"`, `"done"`, `"needs_you"` and
-                  `"idle"`. Without it, the status shows only the
-                  session's lifecycle.
+- `capabilities`  `{ mcp, plan_hook, system_prompt, skills?, status?,`
+                  `screen_busy? }`, all `boolean` but `status`. duet turns
+                  off features whose capability is `false` (or missing,
+                  for `skills`, `status` and `screen_busy`). `status` lists
+                  the status events the agent reports through duet's hook
+                  `status` (|duet-status|): a non-empty list of `"busy"`,
+                  `"done"`, `"needs_you"` and `"idle"`. Without it, the
+                  status shows only the session's lifecycle. `screen_busy`
+                  says that `read_screen` gives `busy` (below), so duet
+                  ends a `busy` or `needs you` the screen no longer shows
+                  (|duet-status|); it needs `read_screen`. Claude Code's
+                  adapter has it.
 - `hook_events`   (required with `plan_hook` or `status`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
@@ -1903,6 +1923,11 @@ Fields:
                   `reason`  `string|nil`: why it is not ready, written to
                             the log (|duet-log|) when a send times out
                             waiting for it.
+                  `busy`    `boolean|nil`: `true` while the screen shows
+                            the agent working (Claude Code: a spinner,
+                            `esc to interrupt`), `false` when it shows it
+                            does not, `nil` when the adapter can't tell.
+                            Read only with the `screen_busy` capability.
                   duet reads the screen once per check. With `input`, a
                   send presses <Enter> once the paste shows in the box, and
                   the next send waits until <Enter> has been taken in (the
@@ -2668,9 +2693,9 @@ require("duet.terminal").ensure([{agent}] [, {opts}]) *duet.terminal.ensure()*
 session:read()
     Read the agent's terminal screen once and ask its adapter what it shows
     (`read_screen`, see |duet-agents-adapter|). Returns the state,
-    `{ ready, input?, reason? }`, or `nil` and an error message if the
-    agent is gone or the adapter failed. An adapter without `read_screen`
-    is ready whenever the agent runs.
+    `{ ready, input?, reason?, busy? }`, or `nil` and an error message if
+    the agent is gone or the adapter failed. An adapter without
+    `read_screen` is ready whenever the agent runs.
 
                                                      *duet-session-when_ready*
 session:when_ready({timeout_ms}, {cb} [, {opts}])
@@ -2769,13 +2794,28 @@ hook of the last report it took.
 An interrupt (<Esc>) runs no `Stop` and no `idle_prompt` notification, and
 neither does a turn an API error ends with a Claude Code older than 2.1.78,
 or one whose version duet could not read (`claude --version`, asked once
-before the first session, |duet-launch|): the status (`busy` or `needs you`)
-and the turn stay as they were until the agent's next turn, the next
-prompt's `UserPromptSubmit` and `Stop`. duet gives an older Claude Code no
+before the first session, |duet-launch|). So while the status is `busy` or
+`needs you`, duet reads Claude Code's screen every 2 seconds
+(|duet-config-status-screen_check_ms|): while it works, Claude Code shows a
+spinner above its input box or `esc to interrupt` below it. Two reads in a
+row that show neither turn `busy` into `idle` and end the turn, within about
+4 seconds, with no notification: you pressed <Esc>. A screen duet can't tell
+does not count: no footer row below the input box (a box taller than the
+terminal, or one that ends on the last row), the slash-command menu or the
+file picker open where the hint would be, or a footer row cut to the
+terminal's width (it ends in `…`). A `needs you` ends so only when the
+first read after it, at once, saw its dialog, and the dialog has gone (<Esc>
+on a permission prompt); one whose first read saw no dialog, such as a
+question Claude Code asks in its reply, stays until the agent's next report,
+whatever you open later (a picker, `/model`). A hook that started before the
+first of the two reads that ended the status and reaches duet after it
+applies if it is a `done` (which notifies) or an `idle`, and is dropped if it
+is a `busy` or a `needs you`; a prompt you send between the two reads is
+`busy` again. The screen only ever ends a
+status: a status never turns `busy` from the screen alone. duet gives an older Claude Code no
 `StopFailure` or `PostToolUseFailure` hook, as one before 2.1.101 would
 ignore the whole `settings.json` for an event it does not know, plan review
-with it; |duet-health| says when the version is too old. duet does not
-correct the status from the screen. A `--settings`
+with it; |duet-health| says when the version is too old. A `--settings`
 in |duet-config-agents-args| turns Claude Code's status hooks off
 (|duet-health| says so).
 

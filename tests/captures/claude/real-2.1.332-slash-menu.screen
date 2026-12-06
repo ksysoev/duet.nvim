@@ -5,6 +5,7 @@ size: 80x48
 cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
 ready: true
 input: 46
+busy: unknown
 screen:
 |
 | ▐▛███▛█   Claude Code v2.1.332

@@ -80,6 +80,14 @@ M.EDIT_HINT = "ctrl+g to edit in Vim"
 M.TRANSCRIPT_PROMPT = "❯ "
 M.REPLY = "⏺ echo: "
 
+-- While the agent works on a prompt (#479): a spinner row above the box, then a blank row, and
+-- `esc to interrupt` in the footer; once the user interrupts it, the prompt's reply is the
+-- interrupted row. Copied from tests/captures/claude/real-2.1.337-busy-thinking,
+-- real-2.1.337-busy-streaming and real-2.1.337-interrupted-permission.
+M.SPINNER = "✳ Nucleating… (1s · ↓ 36 tokens · thinking)"
+M.FOOTER_BUSY = "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt"
+M.INTERRUPTED = "  ⎿  Interrupted · What should Claude do instead?"
+
 -- A paste shown as a summary: one with PASTE_LINES newlines or more, or one line of
 -- PASTE_LONG bytes or more (a capture collapsed one of 1200 characters; the exact limit is
 -- not known). N counts the pastes of the session.
@@ -435,6 +443,10 @@ end
 ---@field status_line? string shown below the box, indented by two
 ---@field menu_below? boolean draw the menu below the box, as Claude Code 2.1.330 did
 ---@field name? string the session's name (`--name`), at the right end of the box's top rule
+---@field working? integer the transcript's prompt the agent works on: no reply yet, a spinner above the box
+---  and `esc to interrupt` in the footer
+---@field interrupted? table<integer, true> the transcript's prompts the user interrupted: their reply is
+---  M.INTERRUPTED
 
 ---The input box and the rows around it: the menu (or the edit hint), the rules and the
 ---input's rows (the last ones if it has too many), the status line and the footer.
@@ -477,7 +489,11 @@ local function box_rows(state, width, height)
   if state.status_line then
     out[#out + 1] = "  " .. state.status_line
   end
-  out[#out + 1] = state.summary and M.FOOTER_PASTE or M.FOOTER
+  if state.summary then
+    out[#out + 1] = M.FOOTER_PASTE
+  else
+    out[#out + 1] = state.working and M.FOOTER_BUSY or M.FOOTER
+  end
   return out
 end
 
@@ -552,11 +568,16 @@ function M.render(state, width, height)
     end
     top[#top + 1] = ""
     top[#top + 1] = ""
-    for _, prompt in ipairs(state.transcript) do
+    for i, prompt in ipairs(state.transcript) do
       vim.list_extend(top, text_rows(prompt, M.TRANSCRIPT_PROMPT, width))
       top[#top + 1] = ""
-      vim.list_extend(top, text_rows(prompt, M.REPLY, width))
-      top[#top + 1] = ""
+      if (state.interrupted or {})[i] then
+        top[#top + 1] = M.INTERRUPTED
+        top[#top + 1] = ""
+      elseif state.working ~= i then
+        vim.list_extend(top, text_rows(prompt, M.REPLY, width))
+        top[#top + 1] = ""
+      end
     end
     local bottom = {}
     if state.dialog and state.dialog.kind == "teach" then
@@ -566,7 +587,8 @@ function M.render(state, width, height)
       vim.list_extend(top, M.PERMISSION.above)
       bottom = dialog_rows(M.PERMISSION, state.dialog.selected, state.cwd, width)
     elseif state.started then
-      bottom = box_rows(state, width, height)
+      bottom = state.working and { M.SPINNER, "" } or {}
+      vim.list_extend(bottom, box_rows(state, width, height))
     end
     rows = top
     if #bottom > 0 then

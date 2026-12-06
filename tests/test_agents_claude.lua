@@ -1212,12 +1212,17 @@ for _, case in ipairs(parse_cases) do
   end
 end
 
--- Every capture: read_screen gives the input it shows, or why it is not ready.
+-- Every capture: read_screen gives the input it shows and whether the agent works, or why it
+-- is not ready. Each ready capture says busy (true, false or unknown), so each was checked (#479).
 T["read_screen()"] = MiniTest.new_set()
 
 for _, capture in ipairs(captures.all("claude")) do
   T["read_screen()"][capture.name] = function()
-    local want = capture.ready and { ready = true, input = capture.input } or { ready = false, reason = capture.reason }
+    if capture.ready and not capture.busy_given then
+      error(capture.file .. ": a ready Claude capture needs a busy line")
+    end
+    local want = capture.ready and { ready = true, input = capture.input, busy = capture.busy }
+      or { ready = false, reason = capture.reason }
     eq(claude():read_screen(capture.lines), want)
   end
 end

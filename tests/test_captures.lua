@@ -54,4 +54,41 @@ for _, case in ipairs(named_rule_cases) do
   end
 end
 
+-- The loader's `busy` (#479): true, false or unknown (nil) on a ready screen, missing: nil.
+T["load()"] = MiniTest.new_set()
+
+local load_cases = {
+  { name = "busy true", header = { "ready: true", "input: 1", "busy: true" }, want = true },
+  { name = "busy false", header = { "ready: true", "input: 1", "busy: false" }, want = false },
+  { name = "busy unknown", header = { "ready: true", "input: 1", "busy: unknown" }, want = nil, given = true },
+  { name = "no busy", header = { "ready: true", "input: 1" }, want = nil },
+  { name = "busy that is not a boolean", header = { "ready: true", "input: 1", "busy: yes" }, err = "busy is yes" },
+  {
+    name = "busy on a screen that is not ready",
+    header = { "ready: false", "reason: a dialog", "busy: false" },
+    err = "a screen that is not ready has no busy",
+  },
+}
+
+for _, case in ipairs(load_cases) do
+  T["load()"][case.name] = function()
+    local path = vim.fn.tempname() .. ".screen"
+    local rows = { "name: x", "version: 1", "source: variant" }
+    vim.list_extend(rows, case.header)
+    -- The last "" ends the file with a newline ("b": no newline after the last item).
+    vim.list_extend(rows, { "screen:", "|❯ ", "" })
+    vim.fn.writefile(rows, path, "b")
+    local ok, capture = pcall(dofile("tests/captures/load.lua").load, path)
+    os.remove(path)
+    if case.err then
+      eq(ok, false)
+      eq(tostring(capture):find(case.err, 1, true) ~= nil, true)
+    else
+      eq(ok, true)
+      eq(capture.busy, case.want)
+      eq(capture.busy_given, case.given or case.want ~= nil)
+    end
+  end
+end
+
 return T

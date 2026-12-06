@@ -187,6 +187,10 @@ return {
     ["history.keep_days"] = {
       case = "tests/e2e/test_history.lua: a saved review prunes files older than history.keep_days and keeps newer ones",
     },
+    status = { reason = "a table of the status.* options, each listed here" },
+    ["status.screen_check_ms"] = {
+      case = "tests/e2e/test_status.lua: status.screen_check_ms: the screen is read at that interval while busy",
+    },
   },
 
   -- require("duet.config").defaults.terminal.keys

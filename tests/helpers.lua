@@ -71,6 +71,19 @@ function H.wait(fn, ms)
   return vim.wait(H.timeout(ms), fn, 10)
 end
 
+---Wait until the event loop's time (vim.uv.now()) has moved past the current millisecond, so no
+---later Session:read_once() reuses a read of an agent's screen made before (it reuses one of the
+---same millisecond while the terminal shows nothing new): for a fake agent whose read_screen
+---changes its answer without new output in the terminal.
+---@return boolean ok
+function H.next_ms()
+  local t = vim.uv.now()
+  return H.wait(function()
+    vim.uv.update_time()
+    return vim.uv.now() > t
+  end)
+end
+
 ---Let `ms` pass (scaled, see `H.timeout`), running the event loop, for a check that nothing
 ---happens: a key that must not act, a write that must not come. Not a way to wait for
 ---something: use `H.wait` with the condition. `tests/test_waits.lua` allows no other bare wait.
@@ -86,7 +99,7 @@ end
 ---@field env? table<string, string> launch env, default {}
 ---@field files? string[] files the launch plan writes: names in the run dir, or absolute paths;
 ---  each holds "content of <name>"
----@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[] } default all false
+---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[], screen_busy?: boolean } default all false
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
 ---@field hook_events? table<string, duet.HookEvent[]> default: `plan_review` on an event "plan" with `plan_hook`,

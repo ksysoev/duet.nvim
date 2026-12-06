@@ -16,6 +16,9 @@
 --   note: Captured in a …           optional, repeatable: what the screen shows and why
 --   ready: true                     true | false
 --   input: 6-7                      ready only: the box's rows, "a" or "a-b" (1-based)
+--   busy: false                     optional, ready only: true | false | unknown, the `busy` the
+--                                   adapter reads (an agent that shows it works; unknown: nil, it
+--                                   can't tell); missing: not given (busy_given false)
 --   reason: no input box on …       not ready only: the reason the adapter gives
 --   screen:
 --   |<row 1>
@@ -42,6 +45,8 @@ local M = {}
 ---@field ready boolean
 ---@field input? string the expected input, when ready
 ---@field reason? string the expected reason, when not ready
+---@field busy? boolean the expected busy, when ready and the file gives one (nil for `unknown`)
+---@field busy_given boolean the file has a busy line
 ---@field lines string[] the screen
 
 M.dir = vim.fs.dirname(vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")))
@@ -55,6 +60,7 @@ local KEYS = {
   note = true,
   ready = true,
   input = true,
+  busy = true,
   reason = true,
 }
 
@@ -112,12 +118,20 @@ function M.load(path)
   if header.ready ~= "true" and header.ready ~= "false" then
     fail("ready is %s, not true or false", header.ready)
   end
+  if header.busy and header.busy ~= "true" and header.busy ~= "false" and header.busy ~= "unknown" then
+    fail("busy is %s, not true, false or unknown", header.busy)
+  end
   if header.size and not header.size:match("^%d+x%d+$") then
     fail("size is %s, not <columns>x<rows>", header.size)
   end
 
   local ready = header.ready == "true"
   local input
+  ---@type boolean|nil
+  local busy
+  if header.busy and header.busy ~= "unknown" then
+    busy = header.busy == "true"
+  end
   if ready then
     if header.reason then
       fail("a ready screen has no reason")
@@ -138,6 +152,8 @@ function M.load(path)
   else
     if header.input then
       fail("a screen that is not ready has no input")
+    elseif header.busy then
+      fail("a screen that is not ready has no busy")
     elseif not header.reason then
       fail("a screen that is not ready needs a reason")
     end
@@ -155,6 +171,8 @@ function M.load(path)
     ready = ready,
     input = input,
     reason = header.reason,
+    busy = busy,
+    busy_given = header.busy ~= nil,
     lines = lines,
   }
 end

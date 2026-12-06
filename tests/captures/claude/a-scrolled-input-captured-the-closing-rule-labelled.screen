@@ -6,6 +6,7 @@ note: Captured from Claude Code 2.1.332 in an 80x48 Neovim terminal, with 45 typ
 note: The cursor on the first line: the closing rule is labelled.
 ready: true
 input: 3-21
+busy: false
 screen:
 |
 |────────────────────────────────────────────────────────────────────────────────

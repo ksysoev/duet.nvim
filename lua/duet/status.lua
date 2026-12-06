@@ -14,7 +14,16 @@
 --- dropped. An agent whose hook `status` is wired and that reports done but not busy (Codex: its
 --- `notify` at the end of a turn) is busy from a send through duet until its done. A payload of
 --- the hook also gives the session the agent's conversation id (`session.conversation_id`, the
---- adapter's read_conversation). See |duet-status|.
+--- adapter's read_conversation). An interrupt by the user runs no hook (Claude Code's Esc), so
+--- while a status is busy or needs you and the adapter reads from the screen whether the agent
+--- works (`capabilities.screen_busy`, duet.ScreenState's `busy`), the screen is read every
+--- `status.screen_check_ms` (at most once per event-loop turn, Session:read_once()): two ready reads
+--- in a row that show no work turn busy into idle and end the turn, with no notification. A needs
+--- you ends so only when the first read after it (on the next loop turn) saw the screen not ready
+--- (its dialog). The check runs only while the status is busy or needs you. A hook that started
+--- before the first of those two reads and arrives after the idle applies as usual if it is a done
+--- or an idle, and is dropped if it is a busy or a needs you (it would bring back what the screen
+--- ended). See |duet-status|.
 
 local M = {}
 
@@ -39,6 +48,13 @@ local M = {}
 ---@field turn boolean the agent is in a turn: from a busy report or a send, until a done or idle
 ---@field emitted? duet.Status the status the last "changed" gave
 ---@field at? number when the hook of the last report applied started (its `at`), if it gave one
+---@field check? duet.Poll the screen check while the status is busy or needs you (see sync_check)
+---@field quiet integer ready reads in a row that showed no work, since the last busy or needs you
+---@field quiet_at? number when the first of those reads ran (vim.uv.hrtime()), nil while quiet is 0
+---@field dialog? "pending"|"seen"|"none" a needs you's dialog: no read since the report (pending), the
+---  first read saw the screen not ready (seen), or ready (none: the screen check does not end it)
+---@field stale_at? number when the first quiet read of the run that last ended a status ran
+---  (vim.uv.hrtime(), its quiet_at): a busy or needs you whose hook started before it is dropped
 
 -- Each session's state, while the session is around.
 ---@type table<duet.Session, duet.status.State>
@@ -58,6 +74,9 @@ local augroup
 
 -- The statusline's icon, before the text.
 M.ICON = "󰚩 "
+
+-- How many ready reads in a row that show no work end a busy or needs you.
+local QUIET_READS = 2
 
 -- The text of each status.
 local LABELS = {
@@ -111,7 +130,7 @@ end
 local function state_of(session)
   local state = states[session]
   if not state then
-    state = { turn = false }
+    state = { turn = false, quiet = 0 }
     states[session] = state
   end
   return state
@@ -183,6 +202,139 @@ local function changed(session)
   return true
 end
 
+---Whether the session's status is one the screen check ends: busy, or a needs you whose first
+---read has not seen the screen ready (see check_screen).
+---@param session duet.Session
+---@return boolean
+local function checked(session)
+  local now = M.get(session)
+  return now == "busy" or (now == "needs_you" and state_of(session).dialog ~= "none")
+end
+
+---Forget the ready reads that showed no work: the run starts again.
+---@param state duet.status.State
+local function reset_quiet(state)
+  state.quiet = 0
+  state.quiet_at = nil
+end
+
+---End a busy or needs you the screen no longer shows: idle, and the end of the turn. No
+---notification: the user interrupted the agent. A busy or needs you whose hook started before
+---the first quiet read of this run is dropped when it arrives (`stale_at`): one that started
+---after it (a prompt sent between the two reads) applies. A done or an idle applies as usual
+---(`at` stays the last report's), so a Stop that comes late still notifies.
+---@param session duet.Session
+local function end_stale(session)
+  local state = state_of(session)
+  state.reported = "idle"
+  state.stale_at = state.quiet_at or vim.uv.hrtime()
+  reset_quiet(state)
+  require("duet.log").debug("status: session %s: idle (the screen shows no work)", session.id)
+  if state.turn then
+    state.turn = false
+    emit("turn_ended", session)
+  end
+  changed(session)
+end
+
+---One read of the screen check (see check_screen), which may throw.
+---@param session duet.Session
+---@return boolean done the check stops
+local function read_screen(session)
+  if not checked(session) then
+    return true
+  end
+  local state = state_of(session)
+  local screen, err = session:read_once()
+  if not screen then
+    require("duet.log").debug("status: session %s: screen check: %s", session.id, err)
+    return session:ended() ~= nil
+  end
+  local needs_you = M.get(session) == "needs_you"
+  if needs_you and state.dialog == "pending" then
+    state.dialog = screen.ready and "none" or "seen"
+    if state.dialog == "none" then
+      require("duet.log").debug("status: session %s: needs you with no dialog: not checked", session.id)
+      return true
+    end
+  end
+  if not screen.ready or screen.busy ~= false then
+    reset_quiet(state)
+    return false
+  end
+  if state.quiet == 0 then
+    state.quiet_at = vim.uv.hrtime()
+  end
+  state.quiet = state.quiet + 1
+  if state.quiet < QUIET_READS then
+    return false
+  end
+  end_stale(session)
+  return true
+end
+
+---One read of the screen check: counts the ready reads that show no work, and ends the status at
+---the second in a row. A needs you counts them only when the first read after it saw the screen
+---not ready (its dialog: Claude Code reports the needs you seconds after it shows one); when that
+---read saw it ready (a question in the reply, no dialog), the check leaves the needs you alone, so a
+---picker or a menu the user opens later is not taken for its dialog. A read that fails, or throws
+---(an adapter, or a listener of the idle), while the agent runs is logged and the check goes on:
+---the poll never sees a throw, which would end it and start it again at each interval.
+---@param session duet.Session
+---@return boolean done the check stops
+local function check_screen(session)
+  local ok, done = pcall(read_screen, session)
+  if not ok then
+    require("duet.log").debug("status: session %s: screen check failed: %s", session.id, tostring(done))
+    reset_quiet(state_of(session))
+    return session:ended() ~= nil
+  end
+  return done
+end
+
+---Start the screen check while the session's status is busy or needs you and its adapter reads
+---from the screen whether the agent works (duet.agents.reads_busy()): a read every
+---`status.screen_check_ms` (read when the check starts), the first one interval from now, or with
+---`soon` on the next event-loop turn (a running check starts again: a needs you's first read sees
+---its dialog before the user can dismiss it). Stop it otherwise, so no screen is read while the
+---status is anything else.
+---@param session duet.Session
+---@param soon? boolean
+local function sync_check(session, soon)
+  local state = state_of(session)
+  local running = state.check and state.check:pending()
+  if not checked(session) or not require("duet.agents").reads_busy(session.agent) then
+    if running then
+      state.check:cancel()
+    end
+    state.check = nil
+    return
+  end
+  if running and not soon then
+    return
+  end
+  if running then
+    state.check:cancel()
+  end
+  local poll
+  poll = require("duet.util").poll(nil, function()
+    return check_screen(session)
+  end, function()
+    if state.check == poll then
+      state.check = nil
+    end
+    -- A listener of the idle that ended this check may have reported busy meanwhile: the
+    -- check it started saw this one still running.
+    sync_check(session)
+  end, {
+    later = true,
+    first_ms = soon and 0 or nil,
+    interval_ms = require("duet.config").get().status.screen_check_ms,
+    name = "status screen",
+  })
+  state.check = poll
+end
+
 ---Turn each running session whose agent's last report is a done shown in the current tab idle:
 ---the user has seen it.
 local function check_seen()
@@ -230,6 +382,14 @@ function M.report(session, event, opts)
   end
   local at = opts and opts.at
   local state = state_of(session)
+  if at and state.stale_at and at < state.stale_at and (event == "busy" or event == "needs_you") then
+    log.debug(
+      "status: session %s: %s from a hook started before the screen ended the status: dropped",
+      session.id,
+      event
+    )
+    return
+  end
   if at and state.at and at < state.at then
     log.debug(
       "status: session %s: %s from a hook started %.1f ms before the last report's: dropped",
@@ -259,6 +419,13 @@ function M.report(session, event, opts)
   end
   state.reported = (event == "done" and visible) and "idle" or event
   log.debug("status: session %s: %s (%s)", session.id, state.reported, event)
+  if event == "busy" or event == "needs_you" then
+    reset_quiet(state)
+  end
+  if event == "needs_you" then
+    state.dialog = "pending"
+  end
+  sync_check(session, event == "needs_you")
   if turn then
     emit(turn, session, turn == "turn_started" and "agent" or nil)
   end
@@ -334,6 +501,8 @@ function M.sent(session)
     -- turn's, late) is dropped.
     state.at = vim.uv.hrtime()
     require("duet.log").debug("status: session %s: busy (send)", session.id)
+    reset_quiet(state)
+    sync_check(session)
     if not state.turn then
       state.turn = true
       emit("turn_started", session, "send")
@@ -360,6 +529,7 @@ end
 ---@param session duet.Session
 function M.lifecycle(session)
   local state = state_of(session)
+  sync_check(session)
   if state.turn and M.get(session) == "exited" then
     state.turn = false
     emit("turn_ended", session)

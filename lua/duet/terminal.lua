@@ -39,6 +39,11 @@ local windows = require("duet.terminal.windows")
 ---  its hidden start float
 ---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
 ---@field read_at integer|nil the loop time (vim.uv.now()) of the last read of the screen
+---@field read_state duet.ScreenState|nil what the last read of the screen gave (nil when it failed), for
+---  Session:read_once(); dropped by Session:write() (a later turn in the same millisecond of
+---  vim.uv.now() reuses it only while the terminal's changedtick is read_tick: no callback is
+---  scheduled per read, which a vim.wait() whose condition reads the screen would run without end)
+---@field read_tick integer|nil the terminal buffer's changedtick at the last read of the screen
 ---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
 ---  has not landed yet (see start_insert())
 local Session = {}
@@ -667,9 +672,12 @@ function Session:read()
     return { ready = true }
   end
   self.read_at = vim.uv.now()
+  self.read_state = nil
+  self.read_tick = vim.api.nvim_buf_is_valid(self.buf) and vim.api.nvim_buf_get_changedtick(self.buf) or nil
   local snapshot = require("duet.terminal.screen").snapshot(self)
   local state, read_err = require("duet.agents").read_screen(agent, snapshot.lines)
   self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }
+  self.read_state = state
   if not state then
     return nil, "terminal: " .. read_err
   end
@@ -682,6 +690,29 @@ function Session:read()
     end)
   end
   return state
+end
+
+---The agent's state on its terminal's screen (see Session:read), at most one read per event-loop
+---turn: the state a read in this turn gave, else a new read. A read is reused only in the same
+---millisecond of vim.uv.now() and while the terminal shows nothing new since (its buffer's
+---changedtick), so a later turn that took in output reads again.
+---@return duet.ScreenState|nil state
+---@return string|nil err the agent is gone, or the adapter's read_screen failed
+function Session:read_once()
+  local err = self:ended()
+  if err then
+    return nil, err
+  end
+  if
+    self.read_state
+    and self.read_at == vim.uv.now()
+    and self.read_tick ~= nil
+    and vim.api.nvim_buf_is_valid(self.buf)
+    and vim.api.nvim_buf_get_changedtick(self.buf) == self.read_tick
+  then
+    return self.read_state
+  end
+  return self:read()
 end
 
 ---Whether the agent's TUI accepts input now, as the adapter tells from the terminal's screen
@@ -761,7 +792,8 @@ function Session:poll(timeout_ms, check, cb, opts)
 end
 
 ---Call `cb` once the agent's TUI accepts input (see Session:read), with the read that found
----it ready, so the caller need not read the screen again. Polls without blocking (`opts` as
+---it ready, so the caller need not read the screen again. A read made earlier in the same
+---event-loop turn is reused (Session:read_once). Polls without blocking (`opts` as
 ---for Session:poll); `cb` gets an error after `timeout_ms` (with `timed_out` set), or if
 ---the job exits or is stopped first. On a timeout, `cb` also gets why the adapter last said
 ---the agent was not ready (`reason`, nil when it gave none), which the error names too, and
@@ -773,7 +805,7 @@ end
 function Session:when_ready(timeout_ms, cb, opts)
   local last, reason
   return self:poll(timeout_ms, function()
-    local state, err = self:read()
+    local state, err = self:read_once()
     last = state
     if state then
       reason = not state.ready and state.reason or nil
@@ -809,6 +841,9 @@ function Session:write(data)
   if ended then
     return nil, ended
   end
+  -- What the agent shows changes with what it reads: no later read_once() reuses a read from
+  -- before.
+  self.read_state = nil
   local ok, err = pcall(vim.api.nvim_chan_send, self.job, data)
   if not ok then
     return nil, require("duet.util").error_line(("terminal: cannot write to %s"):format(self.agent.name), err)

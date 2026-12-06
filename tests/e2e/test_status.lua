@@ -5,7 +5,9 @@
 -- command of the event's hook, as Claude runs it (`sh -c`, with the agent's environment), with
 -- Claude's input on stdin. The status shows in `require("duet").status()`, in `:Duet info` and in
 -- notifications; sends through duet start a turn. An agent without status events (the generic
--- fake) shows only lifecycle states.
+-- fake) shows only lifecycle states. #479: an Esc (no hook runs) ends a busy or needs you that
+-- Claude's screen no longer shows: the fake works after the prompt `work` (a spinner, `esc to
+-- interrupt`) and asks a permission question after `ask`, until an Esc interrupts it.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -14,7 +16,7 @@ local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set()
 
-local claude, child = e.new_set({ claude = true })
+local claude, child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_WORK = "work", FAKE_AGENT_ASK = "ask" } })
 T["Claude Code"] = claude
 
 ---The status as `require("duet").status(opts)` gives it.
@@ -22,6 +24,26 @@ T["Claude Code"] = claude
 ---@return string
 local function status(opts)
   return child.lua("return require('duet').status(...)", { opts or vim.empty_dict() })
+end
+
+---Set duet up again over the set's options with `status.screen_check_ms = ms` (#479).
+---@param ms integer
+local function set_screen_check(ms)
+  child.lua(
+    [[
+    local ms = ...
+    local opts = vim.deepcopy(require("duet.config").user_opts() or {})
+    require("duet").setup(vim.tbl_deep_extend("force", opts, { status = { screen_check_ms = ms } }))
+  ]],
+    { ms }
+  )
+end
+
+---Hold a busy or needs you a hook reported while the fake shows an idle box (#479): no screen
+---check runs within a case (`status.screen_check_ms` an hour), so a slow runner can't turn it
+---idle between two steps. For the cases whose subject is not the screen check.
+local function hold_status()
+  set_screen_check(3600 * 1000)
 end
 
 ---Wait until the status is `want`; fail with the status shown.
@@ -93,6 +115,7 @@ local OK = { code = 0, stdout = "", stderr = "" }
 claude["busy, done (notified once while hidden), idle once shown; needs you on a permission prompt"] = function()
   eq(status(), "")
   e.open_claude(child)
+  hold_status()
   e.cmd(child, "Duet close")
   eq(run_hook("UserPromptSubmit", { prompt = "hi" }), OK)
   wait_status("busy")
@@ -144,6 +167,7 @@ end
 -- Criterion 6
 claude["a hook of an unknown or a released session is ignored, without an error"] = function()
   e.open_claude(child)
+  hold_status()
   run_hook("UserPromptSubmit", { prompt = "hi" })
   wait_status("busy")
   eq(run_hook("Stop", {}, "no-such-session"), OK)
@@ -170,6 +194,7 @@ end
 
 -- Criterion 5
 claude["a status that disagrees with the screen is logged at debug level; the send goes on"] = function()
+  hold_status()
   child.lua("require('duet').setup(vim.tbl_deep_extend('force', require('duet.config').user_opts(), ...))", {
     { log_level = "debug" },
   })
@@ -186,6 +211,7 @@ end
 -- Turn events
 claude["a send starts a turn, the agent's prompt does not start a second; Stop ends it"] = function()
   e.open_claude(child)
+  hold_status()
   -- Claude reports its start: from then on its turns follow its reports.
   run_hook("SessionStart", { source = "startup" })
   wait_status("idle")
@@ -221,6 +247,7 @@ end
 claude["StopFailure (an API error ended the turn) is done, notified while hidden"] = function()
   scale_version_probe(child)
   e.open_claude(child)
+  hold_status()
   e.cmd(child, "Duet close")
   run_hook("UserPromptSubmit", { prompt = "hi" })
   wait_status("busy")
@@ -238,6 +265,7 @@ for _, case in ipairs({
   claude["needs you, then busy after the granted tool's " .. case.event .. ", in the statusline"] = function()
     scale_version_probe(child)
     e.open_claude(child)
+    hold_status()
     local hooks = settings_hooks()
     eq({ hooks.PostToolUse ~= nil, hooks.PostToolUseFailure ~= nil }, { true, true })
     run_hook("UserPromptSubmit", { prompt = "run it" })
@@ -260,6 +288,7 @@ end
 -- does (`hook:status`, Claude's input, the bridge's start), with the starts in that order.
 claude["a PostToolUse that started before the turn's Stop leaves done"] = function()
   e.open_claude(child)
+  hold_status()
   e.cmd(child, "Duet close")
   local id = e.session(child).id
   ---@param event string
@@ -293,6 +322,117 @@ claude["a PostToolUse that started before the turn's Stop leaves done"] = functi
   eq(polled, { state = "done", result = { exit_code = 0 } })
   eq(status({ icons = false }), "done")
   eq(notes(), { "[duet] claude: done" })
+end
+
+-- #479 ----------------------------------------------------------------------------------------
+
+---Record the turn events in the child's `_G.turns`.
+local function record_turns()
+  child.lua([[
+    _G.turns = {}
+    local st = require("duet.status")
+    for _, event in ipairs({ "turn_started", "turn_ended" }) do
+      st.on(event, function()
+        table.insert(_G.turns, event)
+      end)
+    end
+  ]])
+end
+
+---Type `prompt` and Enter in the agent's terminal (in Terminal mode), and wait for the fake's
+---`event`; then report it through the hook UserPromptSubmit, as Claude does.
+---@param prompt string
+---@param event string
+local function prompt_agent(prompt, event)
+  e.wait_for_mode(child, "t")
+  e.type(child, prompt, "<CR>")
+  e.wait_for_event(child, event)
+  run_hook("UserPromptSubmit", { prompt = prompt })
+  wait_status("busy")
+end
+
+-- Criteria 1 and 4
+claude["Esc while the agent works: idle within ~4 s, the turn ends, no notification; a new turn after"] = function()
+  e.open_claude(child)
+  record_turns()
+  prompt_agent("work", "working")
+  e.wait_for_terminal(child, "esc to interrupt")
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  -- Hidden, a done would notify.
+  e.cmd(child, "Duet close")
+  local got
+  local idle = h.wait(function()
+    got = status({ icons = false })
+    return got == "idle"
+  end, 6000)
+  -- Two reads 2 s apart, the first up to 2 s after the Esc: within 6 s (scaled on a slow runner).
+  eq({ got, idle }, { "idle", true })
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
+  eq(notes(), {})
+  -- The next prompt starts a turn of its own.
+  e.cmd(child, "Duet open")
+  prompt_agent("next", "submit")
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended", "turn_started" })
+end
+
+-- Criterion 2
+claude["busy stays while the agent shows it works"] = function()
+  e.open_claude(child)
+  prompt_agent("work", "working")
+  local before = e.session(child).read_at
+  -- Past two reads of the screen.
+  h.settle(5000)
+  eq(e.session(child).read_at > before, true)
+  eq(status({ icons = false }), "busy")
+end
+
+claude["status.screen_check_ms: the screen is read at that interval while busy"] = function()
+  set_screen_check(200)
+  e.open_claude(child)
+  prompt_agent("work", "working")
+  e.wait_for_terminal(child, "esc to interrupt")
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  -- Two reads 200 ms apart: well before the default's two reads 2 s apart.
+  local got
+  local idle = h.wait(function()
+    got = status({ icons = false })
+    return got == "idle"
+  end, 1500)
+  eq({ got, idle }, { "idle", true })
+end
+
+-- Criterion 3
+claude["Esc on a permission question ends its needs you as idle"] = function()
+  e.open_claude(child)
+  record_turns()
+  prompt_agent("ask", "dialog")
+  run_hook("Notification", { notification_type = "permission_prompt", message = "Claude needs your permission" })
+  wait_status("needs you")
+  -- A read of the screen has seen the question since the needs you.
+  local reported = child.lua_get("vim.uv.now()")
+  h.wait(function()
+    return (e.session(child).read_at or 0) > reported
+  end, 6000)
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  local got
+  local idle = h.wait(function()
+    got = status({ icons = false })
+    return got == "idle"
+  end, 6000)
+  eq({ got, idle }, { "idle", true })
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
+end
+
+claude["a needs you with no dialog stays"] = function()
+  e.open_claude(child)
+  run_hook("Notification", { notification_type = "agent_needs_input", message = "Claude is waiting for your input" })
+  wait_status("needs you")
+  -- Past two reads of the screen, which shows the box and no work.
+  h.settle(5000)
+  eq(status({ icons = false }), "needs you")
 end
 
 -- #478: before 2.1.78, Claude Code has no StopFailure, and before 2.1.101 a settings file with an

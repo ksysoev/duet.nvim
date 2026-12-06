@@ -98,7 +98,9 @@ lua/duet/
                            --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only);
                            --   skills as a plugin `duet` in the run dir (`--plugin-dir`, SKILL.md with YAML
                            --   frontmatter), its health: `--help` lists `--plugin-dir` (has_plugin_dir, pure)
-  agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box (pure)
+  agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box, busy (the spinner row
+                           --   above the box, `esc to interrupt` in its footer; nil: no footer row, a
+                           --   menu or picker open (rows in their layout), or a footer row cut with `…`) (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
@@ -268,7 +270,8 @@ lua/duet/
                            --   (session.conversation_id), on(changed|turn_started|
                            --   turn_ended) and `User DuetStatus`; lifecycle (the terminal's first ready read, exit
                            --   and release: changed, an exit ends a turn); text() for a statusline; check_ready (a
-                           --   status that disagrees with a send's screen read: logged, debug)
+                           --   status that disagrees with a send's screen read: logged, debug); the screen
+                           --   check (#479: busy or needs you that the screen no longer shows → idle)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
@@ -336,7 +339,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
 ---@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
 ---@field version_args? string[]                                    -- cmd + these print its version: spec.version
----@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[] }  -- duet.Capabilities
+---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[], screen_busy?: boolean }  -- duet.Capabilities
 ---@field hook_events? table<string, duet.HookEvent[]>             -- per duet hook, the agent events that run it
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
 ---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
@@ -363,6 +366,8 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
 ---@field input? string                 -- input box as shown; send waits for it to change. nil: can't read it
 ---@field reason? string                -- why not ready: logged, and in the error, when a wait times out
+---@field busy? boolean                 -- the agent shows it works (true), shows it does not (false); nil: can't
+                                        --   tell. Read with capabilities.screen_busy only
 
 ---@class duet.LaunchSpec              -- built by the core
 ---@field cwd string
@@ -386,7 +391,8 @@ These blocks restate the annotations in `lua/duet/agents/init.lua`, field by fie
 that names `read_screen`, one with a malformed `hook_events`, and one with `capabilities.plan_hook` but without
 `read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`, and one whose `capabilities.status` is not a
 non-empty list of status events (`duet.StatusEvent`) or that lacks `read_status` and a non-empty `hook_events.status`,
-and one whose `hook_off` or `read_conversation` is not a function. `agents.hook_off(agent, name)` (nil for an adapter
+and one whose `hook_off` or `read_conversation` is not a function, and one whose `capabilities.screen_busy` is not a
+boolean or is true without `read_screen` (`agents.reads_busy(agent)`: both). `agents.hook_off(agent, name)` (nil for an adapter
 without it, for nil or false, and for a throw or a value that is not a string, logged) leaves a hook out of
 `launch.spec()` (the Codex adapter: `status` when the user's `cmd` or `args` set `notify`; the Claude adapter:
 `plan_review` and `status` when they pass `--settings`), and `agents.read_conversation(agent, payload)` gives only a
@@ -464,7 +470,19 @@ a loop turn whose screen was read already (`session.read_at`), and starts again 
 The terminal calls `status.lifecycle(session)` (under pcall; the first ready read's on a later turn) on the first
 ready read, the exit and the release: `changed` when the status changed, `turn_ended` for a turn the exit ended. A send
 also calls `status.check_ready(session, state)` at its ready read, which only logs a disagreement:
-readiness stays the screen's. `require("duet").status(opts?)` gives the current session's `status.text()` of
+readiness stays the screen's. **The screen check** (#479: an interrupt runs no hook): while the status is busy or
+needs you and `agents.reads_busy(agent)` (`capabilities.screen_busy`: the adapter's `read_screen` gives `busy`),
+a `util.poll` (`state.check`, first read one interval after the start; after a needs you report on the next loop
+turn, `first_ms = 0`, a running check started again) reads `session:read_once()` every `status.screen_check_ms`
+(config, default 2000, read when a check starts). Two ready reads in a row with `busy == false` (nil: can't tell, not
+quiet) turn the status idle and end the turn (`turn_ended`), with no notification; `state.stale_at` (the first of
+the two reads' time, `state.quiet_at`) then drops a busy or needs you whose hook started before it, while a late done
+or idle applies by `state.at` as usual (a late Stop still notifies). A needs you counts them only when the first
+read after it saw the screen not ready (its dialog, `state.dialog`); one whose first read saw it ready is left alone
+(the check stops). A busy or needs you report resets the count. A read that fails or a check that throws (caught in
+the check: the poll never sees it) while the agent runs is logged (debug) and the check goes on. The check stops (no read) as soon as the status is anything else, on a
+report, the exit or the release (`status.lifecycle`), starts again when the poll ends on a status a listener
+reported meanwhile, and only ever moves a status to idle. `require("duet").status(opts?)` gives the current session's `status.text()` of
 `status.current()` (`""` without one; it loads nothing before `duet.terminal` has loaded, and keeps the cwd's root
 until a DirChanged).
 
@@ -472,14 +490,16 @@ until a DirChanged).
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
 adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
-the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
+the screen. `is_ready()` and `input()` are one read each; `read_once()` reuses a read of the same loop turn
+(`read_at`, `read_state`, and the terminal's changedtick `read_tick`: output since reads again; dropped by `write()`); `when_ready(ms, cb, opts?)` polls `read_once()`, gives `cb` the
 ready state, and on a timeout the last `reason` (also in the error and logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
 `pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
 turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
 (`bridge/*`), which do not load `duet.util` and use luv timers and `vim.defer_fn`. Read the screen at most once per event-loop turn: `send/delivery.lua`
-takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
-next item on a new turn. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
+takes readiness and the box from the same read and reuses the read a poll ended on, and `send.lua` starts the
+next item on a new turn. `session:read_once()` gives the state a read in this loop turn gave (`session.read_state`, kept with `read_at` and `read_tick`),
+else reads: the status's screen check, `when_ready()` and the delivery's reads use it. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
 redrawn (`terminal/repaint.lua`); the delivery's ready step waits for it, at most `grace_ms`, before its first read.
 
 **Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
@@ -996,7 +1016,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
 
 - **What**: one agent screen per file, `tests/captures/<agent>/<slug>.screen`, with a header (`name`, `version`,
   `source`, optional `size`, `cwd` and `note`s) and what the adapter must read from it (`ready`, then `input` as a row
-  range or `reason`), then `screen:` and the rows, each after a `|`. The header of `tests/captures/load.lua` (the
+  range and, optionally, `busy` (true or false; every ready Claude capture has it), or `reason`), then `screen:` and
+  the rows, each after a `|`. The header of `tests/captures/load.lua` (the
   loader) is the source of truth for the format.
 - **Capture or variant**: `source: capture` is a screen taken from the real CLI (new ones are named
   `real-<version>-<what>`); `variant` is hand-built to cover a case. `version` is the CLI version the screen came from
@@ -1013,8 +1034,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   ```
 
   (or `['<slug>', '<version>', '<name>', '<note>']`; the helper's header has the rest). It writes
-  `tests/captures/<agent>/<slug>.screen` with the adapter's current reading as the expectation: check `ready`, `input`
-  and `reason` by eye, and correct them if the adapter is wrong (the test then fails until the adapter is fixed).
+  `tests/captures/<agent>/<slug>.screen` with the adapter's current reading as the expectation: check `ready`, `input`,
+  `busy` and `reason` by eye, and correct them if the adapter is wrong (the test then fails until the adapter is fixed).
   Replace personal paths (home dir, user name, scratch dirs) in `cwd` and the rows with a neutral path of the **same
   length**, so wrapping and rule widths stay valid (the helper's summary warns when the file shows the home dir or the
   session's root). Then run `mise run test`.
@@ -1049,7 +1070,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   write a file, exit with a code, delay or never become ready, or become ready only once a file exists:
   `FAKE_AGENT_READY_FILE`, for a case that says when, instead of a timed delay); its header lists them.
 - **The Claude-like fake**: with `FAKE_AGENT_MODE=claude` the fake draws Claude Code's screens (input box, pastes and
-  their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize), so a
+  their summaries, the slash-command menu, the trust and permission dialogs, a tall input, redraws on resize, the agent at work and an
+  Esc that interrupts it: `FAKE_AGENT_WORK`), so a
   case runs the real Claude adapter against them: `e.new_set({ claude = true })`. The rows live in
   `tests/e2e/fixtures/claude_screen.lua`, which takes the logo and the trust dialog from capture files of the real CLI
   (see "Capture files") and has the others literal, copied from captures (version in its header). A change to

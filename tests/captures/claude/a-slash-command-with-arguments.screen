@@ -4,6 +4,7 @@ source: capture
 note: Captured from Claude Code 2.1.330 in a 100-column terminal, after pasting `/compact keep the tests`: arguments close the menu.
 ready: true
 input: 2
+busy: false
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |❯ /compact keep the tests

@@ -3,6 +3,7 @@ version: 2.1.332
 source: variant
 ready: true
 input: 2-4
+busy: false
 screen:
 |─── ↑ 38 more ──────────────────────────────────────────────────────────────────
 |

@@ -6,6 +6,7 @@ cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
 note: The 60-row input with the cursor on its first row (back from history with the down arrow)
 ready: true
 input: 28-46
+busy: false
 screen:
 |
 | ▐▛███▛█   Claude Code v2.1.332
