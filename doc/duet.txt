@@ -80,7 +80,9 @@ mappings (|duet-plug|) to keys of your choice. With lazy.nvim: >lua
 `opts` holds your options (|duet-config|); `{}` keeps the defaults. Other
 plugin managers, LazyVim and more keys: |duet-installation|.
 
-Then restart Neovim and check the set-up: >vim
+Then restart Neovim and run `:Duet` once: lazy.nvim loads duet on its
+first command or key, and until then `:checkhealth` finds no check of
+duet's. Check the set-up: >vim
     :checkhealth duet
 <
 It should find `git` and `claude`, with its version and sign-in
@@ -91,7 +93,7 @@ Start Neovim in a git project (`cd` there first: the project is the git
 root of the current directory, not of the file), open a file and run
 `:Duet` (or press `<leader>aa`). The agent opens in a split on the right,
 in the project's root (|duet-terminal|). In a folder it has not seen, Claude Code first asks
-whether you trust it. Talk to the agent there as usual. <C-q> leaves
+whether you trust it: choose "Yes, I trust this folder". Talk to the agent there as usual. <C-q> leaves
 Terminal mode. `:Duet` again hides the terminal, and the agent keeps
 running; once more shows it.
 
@@ -131,15 +133,16 @@ commit (|:Duet-review|). New files are left out until you add them to
 git: to see them too, run >vim
     :Duet review --untracked
 <
-- <CR> on a file shows its diff and moves the cursor there.
-- On a line of the diff, `a` opens an input: type a comment and save it
-  with <C-s>. In Visual mode, `a` annotates the lines selected.
-- The new side is usually your file's own buffer, which you can edit.
-  There the review's keys start with <LocalLeader> (`\` unless you set
-  |maplocalleader|): `\a` annotates, `\q` sends.
-- `q` closes the review and sends your annotations to the agent as one
-  prompt (|duet-review-session|); `Q` closes it and throws them away.
-  `?` lists the other keys.
+- <CR> on a file shows its diff and moves the cursor to its new side.
+- The new side is usually your file's own buffer, which you can edit, so
+  there the review's keys start with <LocalLeader> (`\` unless you set
+  |maplocalleader|); plain `a` and `q` stay Vim's.
+- On a line, `\a` opens an input: type a comment and save it with <C-s>.
+  In Visual mode, `\a` annotates the lines selected.
+- `\q` closes the review and sends your annotations to the agent as one
+  prompt (|duet-review-session|); `\Q` closes it and throws them away.
+- In the file panel and on the old side the same keys need no
+  <LocalLeader>: `a`, `q`, `Q`, and `?` lists them all.
 An annotation that asks something ("why??", "explain this") is a question:
 the agent answers it in a document before it changes code
 (|duet-review-questions|). The agent can also ask you for a review and
