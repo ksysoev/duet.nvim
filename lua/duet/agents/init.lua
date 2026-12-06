@@ -14,6 +14,8 @@ local M = {}
 ---@field system_prompt? string text added to the agent's system prompt
 ---@field skills? duet.LaunchSkill[] skills the agent loads for this session (duet.launch.register_skill())
 ---@field tool_timeout_ms? integer how long the agent waits for a tool call
+---@field version? string what `cmd` plus the adapter's `version_args` printed, trimmed (duet.launch.agent_version());
+---  nil without `version_args`, or when the CLI said nothing within a second
 
 ---A skill given to the agent: its instructions, which the agent loads when a request matches the
 ---description.
@@ -71,6 +73,8 @@ local M = {}
 ---@field args? string[] extra arguments, after `cmd` (from `agents.<name>.args`)
 ---@field env? table<string, string> extra environment (from `agents.<name>.env`)
 ---@field capabilities duet.Capabilities
+---@field version_args? string[] arguments that make `cmd` print its version (e.g. `{ "--version" }`): duet
+---  runs it once per editor before the first session and gives the output as `spec.version`
 ---@field hook_events? table<string, duet.HookEvent[]> for each duet hook the agent can run, the agent's
 ---  events that run it. `plan_review` is required with `capabilities.plan_hook`, `status` with
 ---  `capabilities.status`
@@ -190,6 +194,7 @@ function M.register(adapter)
   vim.validate("adapter.format_ref", adapter.format_ref, "function", true)
   vim.validate("adapter.submit_text", adapter.submit_text, "function", true)
   vim.validate("adapter.health", adapter.health, "function", true)
+  vim.validate("adapter.version_args", adapter.version_args, is_string_list, true, "list of strings")
   -- An agent that runs the plan hook must read its payload and answer it.
   -- Truthy, as duet.launch gates the hook.
   local plan_hook = not not adapter.capabilities.plan_hook

@@ -104,6 +104,8 @@
 --   FAKE_AGENT_PASTE_LINES=<n>        newlines that make a paste a summary (default 3)
 --   FAKE_AGENT_PASTE_DELAY_MS=<n>     see above (default 0)
 --   FAKE_AGENT_COMMAND_DELAY_MS=<n>   see above (default 0)
+--   FAKE_AGENT_VERSION=<x.y.z>        what `--version` (the first argument) prints before
+--                                     ` (Claude Code)`, then it exits 0 (default 2.1.332)
 -- In this mode the arguments `--name <name>` (as Claude Code's) label the box's top rule with
 -- the name at its right end, `…─── <name> ─` (cut with `…` when too long; see
 -- claude_screen.lua's named_rule).
@@ -151,6 +153,7 @@ local NAMES = {
   "PASTE_LINES",
   "PASTE_DELAY_MS",
   "COMMAND_DELAY_MS",
+  "VERSION",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -162,6 +165,14 @@ local claude = env.FAKE_AGENT_MODE == "claude"
 local codex = env.FAKE_AGENT_MODE == "codex"
 ---Whether the mode draws a whole screen (Claude-like or Codex-like), not a `fake> ` line.
 local full_screen = claude or codex
+
+-- `--version` as its first argument, in the Claude-like mode: say the version, as Claude Code
+-- does, and exit (duet asks it before the first session: duet.launch's agent_version()).
+-- selene: allow(global_usage)
+if claude and (_G.arg or {})[1] == "--version" then
+  io.write((env.FAKE_AGENT_VERSION or "2.1.332") .. " (Claude Code)\n")
+  os.exit(0)
+end
 
 local PROMPT = "fake> "
 local PASTE_START = "\27[200~"
