@@ -1134,21 +1134,24 @@ in a mode it is defined in: n is Normal mode, x Visual mode. >lua
     vim.keymap.set("x", "<leader>ap", "<Plug>(duet-send-selection)")
 <
   mode  mapping                        runs ~
-  n     <Plug>(duet-toggle)            `:Duet toggle`
-  n     <Plug>(duet-open)              `:Duet open`
-  n     <Plug>(duet-close)             `:Duet close`
-  n     <Plug>(duet-restart)           `:Duet restart`
-  n x   <Plug>(duet-send)              `:Duet send` (asks for the text)
-  x     <Plug>(duet-send-selection)    `:Duet send -i {selection}`
-  n x   <Plug>(duet-ask)               `:Duet ask`
-  n     <Plug>(duet-review)            `:Duet review`
-  n     <Plug>(duet-annotate)          `:Duet annotate`
-  n     <Plug>(duet-walkthrough)       `:Duet walkthrough`
-  n     <Plug>(duet-review-pr)         `:Duet review-pr`
-  n     <Plug>(duet-history)           `:Duet history`
+  n     *<Plug>(duet-toggle)*          `:Duet toggle`
+  n     *<Plug>(duet-open)*            `:Duet open`
+  n     *<Plug>(duet-close)*           `:Duet close`
+  n     *<Plug>(duet-restart)*         `:Duet restart`
+  n x   *<Plug>(duet-send)*            `:Duet send` (asks for the text)
+  x     *<Plug>(duet-send-selection)*  `:Duet send -i {selection}`
+  n x   *<Plug>(duet-ask)*             `:Duet ask`
+  n     *<Plug>(duet-review)*          `:Duet review`
+  n     *<Plug>(duet-annotate)*        `:Duet annotate`
+  n     *<Plug>(duet-walkthrough)*     `:Duet walkthrough`
+  n     *<Plug>(duet-review-pr)*       `:Duet review-pr`
+  n     *<Plug>(duet-history)*         `:Duet history`
 Each runs its command with <Cmd>, so in Visual mode the command sees the
-exact selection (|duet-context|), not whole lines. They are defined at
-startup and load no module until you use one.
+exact selection (|duet-context|), not whole lines. They are defined when
+Neovim sources duet's plugin file at startup, and load no module until you
+use one. A plugin manager that loads duet later (lazy.nvim with `cmd` or
+`keys`) defines them only then: list your keys in its spec (lazy.nvim's
+`keys`), which loads duet first, or map them to the |:Duet| commands.
 
 Agent terminal ~
 Set with |duet-config-terminal-keys|; the defaults:
@@ -2597,7 +2600,7 @@ into screen columns, and `to_end` is `true` for a block made with `$`).
                                                        *duet-context-mappings*
 Mappings, for example: >lua
     -- Visual mode: send the exact selection with a question you type.
-    vim.keymap.set("x", "<leader>as", "<Plug>(duet-send-selection)")
+    vim.keymap.set("x", "<leader>as", "<Cmd>Duet send -i {selection}<CR>")
     -- Explain the selection, or the cursor line in normal mode.
     vim.keymap.set({ "n", "x" }, "<leader>ae", function()
       require("duet").ask("explain")
@@ -2607,7 +2610,7 @@ Mappings, for example: >lua
       require("duet").ask("fix")
     end)
     -- Pick a prompt.
-    vim.keymap.set({ "n", "x" }, "<leader>ak", "<Plug>(duet-ask)")
+    vim.keymap.set({ "n", "x" }, "<leader>ak", "<Cmd>Duet ask<CR>")
 <
 ==============================================================================
 13. FILE LINKS                                                    *duet-links*

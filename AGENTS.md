@@ -61,7 +61,7 @@ A module marked *planned* does not exist yet: the marker gives the milestone and
 path below exists. `tests/test_doc.lua` checks both, so the PR that adds a module drops its marker.
 
 ```
-plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings lazily; no work at startup
+plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
 lua/duet/
   init.lua                 -- setup(), public API (send, review, …)
   config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough checked again
