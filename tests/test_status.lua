@@ -604,6 +604,23 @@ T["send"]["the turn of a send to an agent without reports ends on its exit"] = f
   eq(got, { { "turn_ended", "exited" }, { "changed", "exited" } })
 end
 
+-- #447 review round 2: sent() runs a loop turn after Enter, when the agent may have exited.
+T["send"]["a send's turn after the agent's exit starts no turn"] = function()
+  start({ "done" })
+  local got = child.lua([[
+    _G.s:stop()
+    assert(_G.wait(function()
+      return not _G.s:is_running()
+    end))
+    _G.flush()
+    _G.events = {}
+    require("duet.status").sent(_G.s)
+    _G.flush()
+    return { _G.events, require("duet.status").get(_G.s) }
+  ]])
+  eq(got, { {}, "exited" })
+end
+
 -- Review finding 1: with its hooks off, an agent that can report never does.
 T["send"]["an agent that has reported nothing yet starts a turn on every send"] = function()
   start()

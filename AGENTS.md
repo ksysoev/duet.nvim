@@ -87,7 +87,7 @@ lua/duet/
                            --   allow with tool_input as updatedInput); hook_events (plan_review:
                            --   PreToolUse of ExitPlanMode); spec.hooks in one settings.json (hooks.<event>);
                            --   no settings.json of its own when its cmd or args pass --settings (hook_off:
-                           --   plan_review and status);
+                           --   every hook);
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read; the sign-in

@@ -338,7 +338,8 @@ local hook_off_cases = {
   { name = "--settings= in args", hook = "status", args = { "--settings=/m.json" }, off = true },
   { name = "--settings in cmd", hook = "status", cmd = { "claude", "--settings", "/m.json" }, args = {}, off = true },
   { name = "another flag", hook = "status", args = { "--settings-extra", "x" }, off = false },
-  { name = "another hook", hook = "other", args = { "--settings", "/m.json" }, off = false },
+  { name = "any other hook", hook = "other", args = { "--settings", "/m.json" }, off = true },
+  { name = "another hook, nothing set", hook = "other", args = {}, off = false },
 }
 
 for _, case in ipairs(hook_off_cases) do

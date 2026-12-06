@@ -292,6 +292,11 @@ end
 ---(Codex): the send makes it busy, and starts a turn unless it is in one; its done ends it.
 ---@param session duet.Session
 function M.sent(session)
+  -- This runs a loop turn after the send's Enter: the agent may have exited meanwhile, and its
+  -- exit ended any turn (M.lifecycle()).
+  if not session:is_running() then
+    return
+  end
   local state = state_of(session)
   local agents = require("duet.agents")
   if

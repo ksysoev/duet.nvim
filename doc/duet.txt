@@ -1942,8 +1942,8 @@ Fields:
                   `nil` (or `false`) when it can. duet then does not give
                   the agent that hook. Must be pure. Codex's adapter says
                   so for `status` when the user's `args` set `notify`;
-                  Claude Code's for `plan_review` and `status` when they
-                  pass `--settings`.
+                  Claude Code's for every hook when they pass
+                  `--settings`.
 - `read_conversation` (optional) `fun(self, payload): string|nil`: the
                   agent's conversation id in the input of its hook
                   `status`, or `nil`. duet keeps the last one on the
@@ -2731,8 +2731,10 @@ thread id (`session.conversation_id`, shown by |:Duet-info|). A `notify` of
 yours in |duet-config-agents-args| turns Codex's status off. A `notify` duet
 does not see, such as one a wrapper script in |duet-config-agents-cmd|
 passes to Codex, may replace duet's: the status then stays `busy` from a
-send on. Set it in |duet-config-agents-args| instead, so duet sees it. Other
-agents show only `starting`, `running` and `exited`.
+send on. Set it in |duet-config-agents-args| instead, so duet sees it. So
+does a notification too large for one argument (Linux allows 128 KiB; it
+holds the turn's prompts and Codex's last message): Codex cannot run the
+command then. Other agents show only `starting`, `running` and `exited`.
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
 once when it is shown as the turn ends. Until then it stays `done`, even
