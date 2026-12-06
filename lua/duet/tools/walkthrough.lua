@@ -393,12 +393,6 @@ function M.call(args, req)
           diff_files[#diff_files + 1] = { path = file.path, hunks = changes[file.path].hunks }
         end
         model.add_uncovered(walk, model.uncovered(walk, diff_files))
-        -- As request_review: the renderer is resolved before waiting.open() changes anything.
-        local renderer, renderer_err = require("duet.review.render").resolve()
-        if not renderer then
-          waiting.reject(req, "walkthrough: " .. (renderer_err or "no renderer"):gsub("^review: ", ""))
-          return
-        end
         waiting.open(req, {
           name = "walkthrough",
           source = source,
@@ -410,7 +404,6 @@ function M.call(args, req)
               vim.tbl_extend("force", hooks, {
                 source = source,
                 spec = spec,
-                renderer = renderer,
                 reopen = "ask the agent to call walkthrough again",
                 -- The history records it, so a resend keeps the wording (none: the default).
                 purpose = purpose == "review" and "review" or nil,

@@ -56,9 +56,7 @@ local PRELUDE = [[
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    -- _G.renderer: the renderer of the case, else review.renderer's.
-    local renderer = _G.renderer and assert(require("duet.review.render").resolve(_G.renderer))
-    _G.v = assert(require("duet.review.ui").open(src, { spec = spec, renderer = renderer }))
+    _G.v = assert(require("duet.review.ui").open(src, { spec = spec }))
     assert(_G.wait(function()
       return _G.v.files ~= nil
     end), "no files")
@@ -164,13 +162,9 @@ end
 -- old c, d, e, g and new c, d, e, g.
 local BELOW = { { 3, 3 }, { 4, 4 }, { 5, 5 }, { 6, 7 } }
 
-T["pads"] = MiniTest.new_set({ parametrize = { { "native" }, { "codediff" } } })
+T["pads"] = MiniTest.new_set()
 
-T["pads"]["the sides stay in line below an annotation of either side, each place of the diff"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["the sides stay in line below an annotation of either side, each place of the diff"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   in_line(BELOW)
   -- A changed line: padded below the line paired with it.
@@ -187,11 +181,7 @@ T["pads"]["the sides stay in line below an annotation of either side, each place
   in_line(BELOW)
 end
 
-T["pads"]["a file-level annotation, above the first line, has none"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["a file-level annotation, above the first line, has none"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ file_level = true, text = 'about the file' })")
   eq(child.lua("return _G.pads('old')"), {})
@@ -207,11 +197,7 @@ local function between(window, line)
 end
 
 -- Issue #378: notes on both sides of paired lines take as many rows as the taller one.
-T["pads"]["paired lines annotated on both sides: each side shows the taller note's rows"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["paired lines annotated on both sides: each side shows the taller note's rows"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo\\nthree' })")
   child.lua("_G.add({ side = '-', start_line = 2, text = 'four' })")
@@ -229,11 +215,7 @@ T["pads"]["paired lines annotated on both sides: each side shows the taller note
   in_line(BELOW)
 end
 
-T["pads"]["paired lines annotated with notes as tall: no blank rows"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["paired lines annotated with notes as tall: no blank rows"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ side = '-', start_line = 2, text = 'one\\ntwo' })")
   child.lua("_G.add({ side = '+', start_line = 2, text = 'three\\nfour' })")
@@ -245,11 +227,7 @@ end
 
 -- Issue #390: where a note and a pad meet at a gap, the note is right under its line and the
 -- blank rows after it.
-T["pads"]["paired notes of 1 and 3 lines: the shorter note under its line, then the blank rows"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["paired notes of 1 and 3 lines: the shorter note under its line, then the blank rows"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo\\nthree' })")
   child.lua("_G.add({ side = '-', start_line = 2, text = 'four' })")
@@ -271,11 +249,7 @@ T["pads"]["paired notes of 1 and 3 lines: the shorter note under its line, then 
   in_line(BELOW)
 end
 
-T["pads"]["an empty annotated line, and the last line: the note under its line, then the blank rows"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["an empty annotated line, and the last line: the note under its line, then the blank rows"] = function()
   child.lua("_G.open(...)", { RANGE, "blank.lua" })
   -- New line 2 is empty; line 4 (END) is the last.
   child.lua("_G.add({ side = '-', start_line = 2, text = 'one\\ntwo\\nthree' })")
@@ -295,25 +269,17 @@ T["pads"]["an empty annotated line, and the last line: the note under its line, 
   eq(child.lua("return _G.below('new', 2, 3)"), { "» four", "", "" })
 end
 
-T["pads"]["a note before added lines: the pad above the filler lines, in line with the note"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["a note before added lines: the pad above the filler lines, in line with the note"] = function()
   child.lua("_G.open(...)", { RANGE, "wide.lua" })
   child.lua("_G.add({ side = '+', start_line = 2, text = 'on b2' })")
   eq(child.lua("return _G.below('new', 2, 3)"), { "» on b2", "x", "y" })
   local shown = child.lua("return _G.below('old', 2, 3)")
-  -- The blank line faces the note; the filler lines (native's or codediff's) face x and y.
+  -- The blank line faces the note; the filler lines (diff mode's) face x and y.
   eq({ shown[1], shown[2] ~= "", shown[3] ~= "" }, { "", true, true })
   in_line({ { 3, 5 } })
 end
 
-T["pads"]["a note facing another owner's lines above the next line: the pad above them"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["a note facing another owner's lines above the next line: the pad above them"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
   child.lua([[
@@ -328,11 +294,7 @@ T["pads"]["a note facing another owner's lines above the next line: the pad abov
   eq(child.lua("return _G.below('new', 2, 3)"), { "", "marker", "c" })
 end
 
-T["pads"]["a line past the other side's count in a change: padded in full"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["a line past the other side's count in a change: padded in full"] = function()
   child.lua("_G.open(...)", { RANGE, "wide.lua" })
   -- y (new 4) is in line with old b's gap, which is paired with b2's: no pairing back to y.
   child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
@@ -345,11 +307,7 @@ end
 
 -- A second owner of virtual lines (as the walkthrough's step markers): its pad and the
 -- annotator's add up at a place.
-T["pads"]["an annotation facing another owner's lines: the two pads add up"] = function(name)
-  if name == "codediff" then
-    h.require_codediff(child)
-  end
-  child.lua("_G.renderer = ...", { name })
+T["pads"]["an annotation facing another owner's lines: the two pads add up"] = function()
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
   -- A marker above new c (line 3): the gap below B, paired with old b's.

@@ -6,8 +6,7 @@ name: CI
 # - Full matrix: ubuntu and macOS × {v0.11.7, stable, nightly} (12 jobs), on every push to main, on the
 #   daily schedule, on a manual run (workflow_dispatch), and on a PR with the `ci:full` label: when the
 #   label is added and on every push while it is there. Removing it goes back to the PR matrix on the next
-#   push. Keep the ubuntu + stable cell in both: the codediff cases run there, and it reports coverage
-#   to Codecov (codecov.yml).
+#   push. Keep the ubuntu + stable cell in both: it reports coverage to Codecov (codecov.yml).
 # Nightly cells run wherever they are, but are not required checks (the "Default" ruleset requires Lint &
 # format, and Test and E2E on ubuntu v0.11.7, ubuntu stable and macOS stable). Job names stay
 # `Test (<os>, nvim <version>)` and `E2E (<os>, nvim <version>)`: the ruleset matches them by name.
@@ -108,16 +107,6 @@ jobs:
           path: .tests
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
-      # The codediff renderer's cases run in one job of each suite (skipped in the others):
-      # codediff.nvim and its library, outside the cached .tests/ (see AGENTS.md, Testing).
-      - name: Install codediff.nvim
-        if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
-        env:
-          DUET_CODEDIFF_DIR: ${{ runner.temp }}/codediff.nvim
-        run: |
-          mise run deps:codediff
-          echo "DUET_TEST_CODEDIFF=$DUET_CODEDIFF_DIR" >> "$GITHUB_ENV"
-          echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
       # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
       # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `unit`). The other cells run
       # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never
@@ -192,16 +181,6 @@ jobs:
           path: .tests
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
-      # The codediff renderer's cases run in one job of each suite (skipped in the others):
-      # codediff.nvim and its library, outside the cached .tests/ (see AGENTS.md, Testing).
-      - name: Install codediff.nvim
-        if: matrix.os == 'ubuntu-latest' && matrix.nvim == 'stable'
-        env:
-          DUET_CODEDIFF_DIR: ${{ runner.temp }}/codediff.nvim
-        run: |
-          mise run deps:codediff
-          echo "DUET_TEST_CODEDIFF=$DUET_CODEDIFF_DIR" >> "$GITHUB_ENV"
-          echo "VSCODE_DIFF_NO_AUTO_INSTALL=1" >> "$GITHUB_ENV"
       # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
       # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `e2e`). The other cells run
       # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never

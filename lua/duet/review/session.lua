@@ -43,7 +43,7 @@ local M = {}
 ---@field document? duet.review.Document a document to review instead of `source`, without a diff
 ---(|duet-review-document|): its source and renderer, and no file panel
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
----@field renderer? duet.RendererFactory default: the one `review.renderer` names
+---@field renderer? duet.RendererFactory default: the native renderer
 ---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
 ---takes the annotations (`text` is their revdiff format, "" for none); returns true, or nil and
 ---an error: then the view and the annotations are kept
@@ -502,22 +502,13 @@ end
 ---annotation store holds saved annotations and no view of it is open, ask first: resume them,
 ---or start fresh (once the review has opened, they are cleared and then saved in the history
 ---as `discard`, unless a view of it opened while the question was up: a review that cannot open
----keeps them); cancelled, nothing opens. Errors after the question are shown. The renderer
----`review.renderer` names is resolved first: one that cannot load fails without asking. Once the
----session has opened (and started fresh), the annotations of `preload` are added.
+---keeps them); cancelled, nothing opens. Errors after the question are shown. Once the session
+---has opened (and started fresh), the annotations of `preload` are added.
 ---@param opts duet.review.SessionOpts
 ---@param preload? duet.review.Preload
 ---@return boolean|nil ok
 ---@return string|nil err the session could not open (only when nothing was asked)
 local function open_resumable(opts, preload)
-  if not opts.renderer and not opts.document then
-    -- The renderer review.renderer names, before the question: one that cannot load fails now.
-    local factory, renderer_err = require("duet.review.render").resolve()
-    if not factory then
-      return nil, renderer_err
-    end
-    opts = vim.tbl_extend("force", opts, { renderer = factory }) --[[@as duet.review.SessionOpts]]
-  end
   local source = opts.source
   if not source and opts.document then
     local document = require("duet.review.document")

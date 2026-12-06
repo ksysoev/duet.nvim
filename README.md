@@ -46,7 +46,6 @@ duet is agent-agnostic; Claude Code and Codex CLI are built in.
 - `git`, for reviews
 - An agent CLI: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`, the default) or
   [Codex CLI](https://github.com/openai/codex) (`codex`)
-- Optional: [codediff.nvim](https://github.com/esmuellert/codediff.nvim), another way to draw a review's diff
 
 ## Install
 
@@ -147,7 +146,7 @@ manual is on the web, one page per chapter, with search: https://ksysoev.github.
 - [sidekick.nvim](https://github.com/folke/sidekick.nvim): Copilot's Next Edit Suggestions plus a terminal for AI
   CLIs, with context and prompt templates. duet's terminal and context cover similar ground and add the other two
   directions: MCP tools that let the agent drive the editor, and the review loop.
-- [review.nvim](https://github.com/georgeguimaraes/review.nvim): review comments on codediff.nvim's diffs, exported as
+- [review.nvim](https://github.com/georgeguimaraes/review.nvim): review comments on a diff in Neovim, exported as
   markdown to the clipboard, to sidekick.nvim's agent terminal, or to a callback (e.g. a tmux pane). In duet the
   agent can also ask for a review itself and wait for your annotations as the answer to a tool call.
 
@@ -156,7 +155,6 @@ manual is on the web, one page per chapter, with search: https://ksysoev.github.
 - [revdiff](https://github.com/umputun/revdiff) by umputun: the annotation format and the review loop that duet
   follows.
 - [sidekick.nvim](https://github.com/folke/sidekick.nvim) by folke: the agent terminal and context ideas.
-- [codediff.nvim](https://github.com/esmuellert/codediff.nvim): the optional review renderer.
 - [mini.test](https://github.com/nvim-mini/mini.nvim) by echasnovski: the test framework.
 
 ## Development

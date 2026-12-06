@@ -128,7 +128,7 @@ T["locate"]["%s"] = function(_, old, new, window, line, want)
   eq(got == nil and vim.NIL or got, want)
 end
 
--- Hunks given as is: hunk_end and the codediff conversion do not depend on the diff.
+-- Hunks given as is: hunk_end does not depend on the diff.
 -- 2-3 changed into 2-4; a line added after old 6 (new 8); old 9-10 removed (after new 10).
 local HUNKS = { { 2, 2, 2, 3 }, { 6, 0, 8, 1 }, { 9, 2, 10, 0 } }
 -- Two changes that touch on each side: new 2-3 then 4, old 2 then 3-4.

@@ -63,8 +63,7 @@ end
 ---@class duet.review.OpenCtx
 ---@field old_label string names the old side's buffer, e.g. a short commit hash
 ---@field new_label string names the new side's buffer: a short hash, `index` or `worktree`
----@field real_path? string show this file's own buffer on the new side (only given to a
----renderer whose `capabilities.real_buffer` is not false)
+---@field real_path? string show this file's own buffer on the new side
 
 ---@class duet.review.Native: duet.Renderer
 ---@field protected opts duet.review.NativeOpts
@@ -86,7 +85,6 @@ end
 ---@field private signcolumn_group? integer the autocmds that keep the fixed value in the diff windows (see watch_signcolumn())
 local Native = {}
 Native.__index = Native
-Native.capabilities = { real_buffer = true }
 
 ---The side a file is shown alone on, if it is: the file shown, as it is shown; another one as
 ---it would be (see M.alone(), the option read now). Annotations of the other side cannot be
@@ -100,10 +98,6 @@ function Native:alone_side(file)
   local alone = M.alone(file, require("duet.config").get().review.collapse_empty_side == true)
   return alone and alone.side or nil
 end
-
--- The class, for a renderer of two windows that shows the diff another way
--- (duet.review.render.codediff): it overrides show(), unshow(), reshow() and hunks().
-M.Native = Native
 
 ---The fixed sign column a window's 'signcolumn' value `value` allows at most, for a diff window:
 ---`auto` gives `yes:1`, `auto:N` `yes:N` and `auto:N-M` `yes:M`. Nil for an explicit value
@@ -153,7 +147,7 @@ end
 ---@param path string
 ---@return integer|nil buf
 ---@return string|nil err
-local function real_buffer(path)
+local function own_buffer(path)
   local buf, err = require("duet.buf").load_file(path)
   if not buf then
     return nil, require("duet.util").error_line(("review: cannot load %s"):format(path), err)
@@ -210,13 +204,11 @@ local function win_cmd(win, cmd)
   end
 end
 
----A renderer of class `class` (Native, or a class built on it) in `opts.win`, split into the
----old window (left) and the new one (right), both showing what `opts.win` shows until a file
----is opened.
----@param class table
+---A native renderer in `opts.win`, split into the old window (left) and the new one (right),
+---both showing what `opts.win` shows until a file is opened.
 ---@param opts duet.review.NativeOpts
 ---@return duet.review.Native
-function M.make(class, opts)
+function M.new(opts)
   local old_win = opts.win
   local new_win = vim.api.nvim_open_win(vim.api.nvim_win_get_buf(old_win), false, { split = "right", win = old_win })
   colored = colored + 1
@@ -228,14 +220,7 @@ function M.make(class, opts)
     new_win = new_win,
     old_lines = {},
     new_lines = {},
-  }, class)
-end
-
----A native renderer in `opts.win` (see make()).
----@param opts duet.review.NativeOpts
----@return duet.review.Native
-function M.new(opts)
-  return M.make(Native, opts)
+  }, Native)
 end
 
 ---The first line of the first change on one side (`s`: 1 the old side, 3 the new one): where
@@ -266,7 +251,7 @@ end
 ---while the window has a sign, so a sign on one side only (an annotation, a step marker) would
 ---move its text sideways against the other side's. Each window's own value is kept until
 ---restore_signcolumn(); a window whose value is explicit is left alone (see
----fixed_signcolumn()). Called by show() and reshow(), of every renderer of two windows.
+---fixed_signcolumn()). Called by show() and reshow().
 ---@protected
 function Native:fix_signcolumn()
   self.signcolumn = self.signcolumn or {}
@@ -597,9 +582,9 @@ function Native:open(file, old_lines, new_lines, ctx)
     return nil, win_err
   end
   local new_buf, real = nil, false
-  if side ~= "-" and file.context ~= true and ctx.real_path and self.capabilities.real_buffer ~= false then
+  if side ~= "-" and file.context ~= true and ctx.real_path then
     local err
-    new_buf, err = real_buffer(ctx.real_path)
+    new_buf, err = own_buffer(ctx.real_path)
     if not new_buf then
       return nil, err
     end

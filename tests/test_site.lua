@@ -271,7 +271,7 @@ end
 
 T["encode"] = MiniTest.new_set({
   parametrize = {
-    { "duet-config-review-renderer", "duet-config-review-renderer" },
+    { "duet-config-agent", "duet-config-agent" },
     { ":Duet", "%3ADuet" },
     { "'runtimepath'", "'runtimepath'" },
     { "a b/c", "a%20b%2Fc" },
@@ -593,10 +593,10 @@ T["the script builds the real manual"] = function()
   end
 
   -- A link to another section's tag, and to Neovim's help.
-  eq(setup:find('href="config.html#duet-config-review-renderer"', 1, true) ~= nil, true)
+  eq(setup:find('href="config.html#duet-config-agent"', 1, true) ~= nil, true)
   eq(setup:find("href=\"https://neovim.io/doc/user/options/#'runtimepath'\"", 1, true) ~= nil, true)
   local config = table.concat(vim.fn.readfile(out .. "/config.html"), "\n")
-  eq(config:find('id="duet-config-review-renderer"', 1, true) ~= nil, true)
+  eq(config:find('id="duet-config-agent"', 1, true) ~= nil, true)
 
   -- The search index has the command and the option's tag.
   local index_js = table.concat(vim.fn.readfile(out .. "/search-index.js"), "\n")
@@ -606,11 +606,11 @@ T["the script builds the real manual"] = function()
     hrefs[e.t] = e.h
   end
   eq(hrefs[":Duet-review"], "commands.html#%3ADuet-review")
-  eq(hrefs["duet-config-review-renderer"], "config.html#duet-config-review-renderer")
+  eq(hrefs["duet-config-agent"], "config.html#duet-config-agent")
   -- Typing part of them puts them first, where Enter goes.
   eq(search.find(entries, "Duet rev")[1].t, ":Duet-review")
   eq(search.find(entries, ":Duet review")[1].t, ":Duet-review")
-  eq(search.find(entries, "config-review-ren")[1].t, "duet-config-review-renderer")
+  eq(search.find(entries, "config-agent")[1].t, "duet-config-agent")
 end
 
 T["the script removes the pages an earlier build had, and nothing else"] = function()
