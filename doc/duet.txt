@@ -1840,8 +1840,10 @@ Fields:
                   `ExitPlanMode`, and `status` on `UserPromptSubmit`,
                   `Stop`, `StopFailure` (only from Claude Code 2.1.78 on:
                   its `launch` leaves it out for an older or unknown
-                  `spec.version`), `Notification` and `SessionStart`
-                  (|duet-status|); Codex's runs `status` as its `notify`
+                  `spec.version`), `Notification`, `SessionStart`,
+                  `PostToolUse` and `PostToolUseFailure` (only from
+                  Claude Code 2.1.119 on, the same way) (|duet-status|);
+                  Codex's runs `status` as its `notify`
                   (the event `agent-turn-complete`).
 - `version_args`  (optional) `string[]`: the arguments that make `cmd`
                   print its version (Claude Code's: `{ "--version" }`).
@@ -2043,7 +2045,8 @@ capabilities allow it:
   |duet-config-agents-env| and a root, before the first session there
   starts: duet waits for it, a second at most. None when it fails or does
   not answer in time, until Neovim restarts. None without a bridge either. The Claude adapter gives the `StopFailure` hook
-  (|duet-status|) only from version 2.1.78 on.
+  (|duet-status|) only from version 2.1.78 on, and the `PostToolUseFailure`
+  hook only from 2.1.119 on.
 - `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
   Claude Code, a plugin in the session's run dir, passed with
   `--plugin-dir`.
@@ -2723,9 +2726,15 @@ come from the agent, through duet's hook `status`, which its adapter's
 them all: `busy` when it takes a prompt (`UserPromptSubmit`), `done` when it
 ends its turn (`Stop`, or `StopFailure` when an API error ends it: Claude
 Code 2.1.78 and later),
-`needs you` on a permission prompt or a question (`Notification`), and
-`idle` when it starts or clears its conversation (`SessionStart`) and when
-it has waited for a prompt for a while (the `idle_prompt` notification).
+`needs you` on a permission prompt or a question (`Notification`), `busy`
+again once a tool call has ended (`PostToolUse`, or `PostToolUseFailure`
+when it failed: Claude Code 2.1.119 and later), and `idle` when it starts
+or clears its conversation (`SessionStart`) and when it has waited for a
+prompt for a while (the `idle_prompt` notification).
+Claude Code runs no hook when you answer a permission prompt, so after you
+grant one, `needs you` clears once the tool you granted has run: a long
+command keeps `needs you` until it ends. With a Claude Code older than
+2.1.119, a granted tool that fails leaves `needs you` until the turn ends.
 These hooks run in the background, and Claude Code does not wait for them.
 Each runs in a process of its own, so two that run close together may reach
 duet in the other order: duet drops a report whose hook started before the
@@ -2736,10 +2745,10 @@ or one whose version duet could not read (`claude --version`, asked once
 before the first session, |duet-launch|): the status (`busy` or `needs you`)
 and the turn stay as they were until the agent's next turn, the next
 prompt's `UserPromptSubmit` and `Stop`. duet gives an older Claude Code no
-`StopFailure` hook, as one before 2.1.101 would ignore the whole
-`settings.json` for an event it does not know, plan review with it;
-|duet-health| says when the version is too old. duet does not correct the status
-from the screen. `needs you` stays until the turn ends. A `--settings`
+`StopFailure` or `PostToolUseFailure` hook, as one before 2.1.101 would
+ignore the whole `settings.json` for an event it does not know, plan review
+with it; |duet-health| says when the version is too old. duet does not
+correct the status from the screen. A `--settings`
 in |duet-config-agents-args| turns Claude Code's status hooks off
 (|duet-health| says so).
 

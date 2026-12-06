@@ -85,8 +85,10 @@ lua/duet/
   agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
                            --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
                            --   allow with tool_input as updatedInput); hook_events (plan_review:
-                           --   PreToolUse of ExitPlanMode; status: StopFailure only from 2.1.78, has_stop_failure of
-                           --   spec.version); spec.hooks in one settings.json (hooks.<event>);
+                           --   PreToolUse of ExitPlanMode; status: UserPromptSubmit, Stop, Notification,
+                           --   SessionStart, PostToolUse (busy, every tool: needs you clears once a granted tool
+                           --   has run), StopFailure only from 2.1.78 and PostToolUseFailure only from 2.1.119,
+                           --   has_stop_failure and has_post_tool_use_failure of spec.version); spec.hooks in one settings.json (hooks.<event>);
                            --   no settings.json of its own when its cmd or args pass --settings (hook_off:
                            --   every hook);
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
@@ -398,7 +400,7 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
 defaults. `launch` must stay pure: what it needs from the CLI comes in the spec, such as `spec.version`
 (`launch.agent_version(agent, root)`, for an adapter with `version_args`; the Claude adapter names the hook event StopFailure
-only from 2.1.78 on, `has_stop_failure`, as a Claude Code before 2.1.101 ignores a settings file with an event it does
+only from 2.1.78 on, `has_stop_failure`, and PostToolUseFailure only from 2.1.119 on, `has_post_tool_use_failure`, as a Claude Code before 2.1.101 ignores a settings file with an event it does
 not know). `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them; `hooks`: each duet hook the session offers (`duet.HookOffer`
 `{ name, command, timeout_s?, async? }`) whose capability the agent has (`HOOK_GATES` in `launch.lua`, `plan_review`:
@@ -436,7 +438,10 @@ else the agent's last report, else the lifecycle state (`"starting"`, `"running"
 `capabilities.status` (the events it reports) gets the hook `status` in the spec (`launch.options()` offers it always,
 async, 30 s; `HOOK_GATES.status`), and `read_status` maps its payload to an event; `agents.read_status(agent,
 payload)` wraps it (`nil, "status: …"` for none, a throw or an event the adapter does not list) and
-`agents.reports(agent, event)` reads the capability. The hook's handler (`builtin.lua` → `status.hook`) ignores an
+`agents.reports(agent, event)` reads the capability. The Claude adapter's events (`hook_events.status`):
+UserPromptSubmit, PostToolUse and PostToolUseFailure (busy; the last two, after every tool, clear the needs you of a
+granted permission, as no event comes with the user's answer), Stop and StopFailure (done), Notification (needs you,
+or idle for `idle_prompt`) and SessionStart (idle). The hook's handler (`builtin.lua` → `status.hook`) ignores an
 unknown or ended session and always returns `{ exit_code = 0 }`; it sets `session.conversation_id` from
 `agents.read_conversation()` (the last payload that has one; `:Duet info` shows it). `status.report(session, event,
 { at? })` (the hook gives `req.started`) drops a report whose `at` is before the last applied one's (async hooks, each

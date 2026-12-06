@@ -20,8 +20,12 @@
 ---   names an event Claude Code does not know is ignored whole, plan review with it: so only when
 ---   `spec.version` says 2.1.78 or later, see M.STOP_FAILURE_SINCE), Notification
 ---   (`notification_type` permission_prompt, elicitation_dialog or agent_needs_input: needs you;
----   idle_prompt: idle; a matcher of names joined by `|` is a list of exact names) and
----   SessionStart of startup, resume or clear (idle; not compact, which can run during a turn).
+---   idle_prompt: idle; a matcher of names joined by `|` is a list of exact names),
+---   SessionStart of startup, resume or clear (idle; not compact, which can run during a turn),
+---   and PostToolUse and PostToolUseFailure of every tool (busy: no event comes with the user's
+---   answer to a permission prompt, and PreToolUse runs before the check, so needs you clears
+---   once the granted tool has run; PostToolUseFailure only from 2.1.119, the first version its
+---   changelog names, see M.POST_TOOL_USE_FAILURE_SINCE).
 ---   Each input has `hook_event_name`. A user's interrupt runs no Stop and no idle_prompt
 ---   notification (2.1.337): the status stays as it was until the agent's next turn (its
 ---   UserPromptSubmit, then Stop). Neither does an API error before 2.1.78.
@@ -75,6 +79,10 @@ M.hook_events = {
     { event = "StopFailure" },
     { event = "Notification", matcher = "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt" },
     { event = "SessionStart", matcher = "startup|resume|clear" },
+    -- After a tool call, whatever the tool: busy again once the user has granted a permission.
+    { event = "PostToolUse" },
+    -- Only with M.POST_TOOL_USE_FAILURE_SINCE or later: launch() leaves it out otherwise.
+    { event = "PostToolUseFailure" },
   },
 }
 
@@ -258,6 +266,24 @@ function M:hook_off(_)
   return nil
 end
 
+-- The hook events that only some versions have, each with the check of `--version`'s output
+-- (spec.version): a Claude Code before 2.1.101 ignores the whole settings file for an event it
+-- does not know, plan review with it.
+local GATED_EVENTS = {
+  StopFailure = "has_stop_failure",
+  PostToolUseFailure = "has_post_tool_use_failure",
+}
+
+---Whether launch() may name hook event `event` for the Claude Code of `--version`'s output
+---`version`: an event of GATED_EVENTS only when the version is known and has it. Pure.
+---@param event string
+---@param version string|nil
+---@return boolean
+local function gated_event_ok(event, version)
+  local has = GATED_EVENTS[event]
+  return not has or M[has](version) == true
+end
+
 ---Build the command line, environment and files for a session. Pure: no I/O.
 ---@param spec duet.LaunchSpec
 ---@return duet.LaunchPlan
@@ -283,7 +309,7 @@ function M:launch(spec)
   -- Claude Code takes only the last `--settings`: the user's own file in `cmd` or `args` wins,
   -- and duet's hooks are off (health() says so).
   local hooks = vim.tbl_filter(function(hook)
-    return hook.event ~= "StopFailure" or M.has_stop_failure(spec.version) == true
+    return gated_event_ok(hook.event, spec.version)
   end, spec.hooks or {})
   if #hooks > 0 and not passes_settings(self) then
     vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(hooks)) })
@@ -435,6 +461,8 @@ local EVENT_STATUS = {
   Stop = "done",
   StopFailure = "done",
   SessionStart = "idle",
+  PostToolUse = "busy",
+  PostToolUseFailure = "busy",
 }
 
 ---The status event in the input of a hook `status` (see M.hook_events): its `hook_event_name`,
@@ -691,6 +719,9 @@ M.AUTH_STATUS_SINCE = { 2, 1, 40 }
 -- The first Claude Code release with the hook event StopFailure.
 M.STOP_FAILURE_SINCE = { 2, 1, 78 }
 
+-- The first Claude Code release whose changelog names the hook event PostToolUseFailure.
+M.POST_TOOL_USE_FAILURE_SINCE = { 2, 1, 119 }
+
 ---Whether the Claude Code of `--version`'s output is `since` or later, from the first
 ---`<major>.<minor>.<patch>` in it. Pure.
 ---@param output string|nil what `claude --version` printed
@@ -726,6 +757,14 @@ function M.has_stop_failure(output)
   return version_at_least(output, M.STOP_FAILURE_SINCE)
 end
 
+---Whether the Claude Code of `--version`'s output runs the hook event PostToolUseFailure
+---(M.POST_TOOL_USE_FAILURE_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---@param output string|nil what `claude --version` printed (`spec.version`)
+---@return boolean|nil has true or false, nil when the output has no version
+function M.has_post_tool_use_failure(output)
+  return version_at_least(output, M.POST_TOOL_USE_FAILURE_SINCE)
+end
+
 ---Whether `claude --help` lists `--plugin-dir` (a line that starts with it, after spaces), which
 ---loads duet's skills (Claude Code 2.1.334 lists it). Pure.
 ---@param output string|nil what `claude --help` printed
@@ -739,7 +778,8 @@ end
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
 ---Then, once that worked and the version has it (M.has_auth_status), whether Claude Code is
 ---signed in: `cmd` plus `auth status` (see M.auth_report). Unless `--settings` turns duet's hooks
----off, says when the version is too old for StopFailure (M.has_stop_failure). Both run in the environment a session's agent gets: the editor's without
+---off, says when the version is too old for StopFailure (M.has_stop_failure) or
+---PostToolUseFailure (M.has_post_tool_use_failure). Both run in the environment a session's agent gets: the editor's without
 ---M.SESSION_ENV (unless `env` sets them), with `env`. When a session gets skills, whether
 ---`cmd` plus `--help` lists `--plugin-dir` (M.has_plugin_dir). With `plan.enabled`, also warns
 ---about other ExitPlanMode hooks in Claude Code's settings.
@@ -822,6 +862,13 @@ function M:health()
       vim.health.info(
         "agent status: a turn that an API error ends stays busy until the next one: "
           .. ("StopFailure needs Claude Code %s or later"):format(since)
+      )
+    end
+    if version_ok and M.has_post_tool_use_failure(version_out) == false then
+      local since = table.concat(M.POST_TOOL_USE_FAILURE_SINCE, ".")
+      vim.health.info(
+        "agent status: needs you stays until the turn ends when a granted tool fails: "
+          .. ("PostToolUseFailure needs Claude Code %s or later"):format(since)
       )
     end
     if plan_enabled then

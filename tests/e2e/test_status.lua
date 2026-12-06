@@ -1,7 +1,7 @@
 -- Acceptance tests of agent status (issue #446): `:Duet` starts Claude Code (the Claude-like fake)
 -- with `--settings <run dir>/settings.json`, whose async hooks of UserPromptSubmit, Stop,
--- StopFailure (from Claude Code 2.1.78, as `--version` says: #478), Notification and SessionStart
--- run duet's hook bridge `status`. The case is Claude: it runs the
+-- StopFailure (from Claude Code 2.1.78, as `--version` says: #478), Notification, SessionStart,
+-- PostToolUse and PostToolUseFailure (from 2.1.119: #476) run duet's hook bridge `status`. The case is Claude: it runs the
 -- command of the event's hook, as Claude runs it (`sh -c`, with the agent's environment), with
 -- Claude's input on stdin. The status shows in `require("duet").status()`, in `:Duet info` and in
 -- notifications; sends through duet start a turn. An agent without status events (the generic
@@ -229,6 +229,72 @@ claude["StopFailure (an API error ended the turn) is done, notified while hidden
   eq(notes(), { "[duet] claude: done" })
 end
 
+-- #476: no hook runs on the user's answer to a permission prompt; the granted tool's PostToolUse
+-- (or PostToolUseFailure, when it failed) makes the agent busy again, before the turn ends.
+for _, case in ipairs({
+  { event = "PostToolUse", fields = { tool_response = { stdout = "ok", stderr = "" } } },
+  { event = "PostToolUseFailure", fields = { error = "Command failed with exit code 1" } },
+}) do
+  claude["needs you, then busy after the granted tool's " .. case.event .. ", in the statusline"] = function()
+    scale_version_probe(child)
+    e.open_claude(child)
+    local hooks = settings_hooks()
+    eq({ hooks.PostToolUse ~= nil, hooks.PostToolUseFailure ~= nil }, { true, true })
+    run_hook("UserPromptSubmit", { prompt = "run it" })
+    wait_status("busy")
+    run_hook("Notification", { notification_type = "permission_prompt", message = "Claude needs your permission" })
+    wait_status("needs you")
+    local fields = vim.tbl_extend("force", { tool_name = "Bash", tool_input = { command = "true" } }, case.fields)
+    eq(run_hook(case.event, fields), OK)
+    wait_status("busy")
+    eq(status(), "󰚩 busy")
+    -- Busy inside the turn: the turn goes on, and Stop ends it.
+    run_hook("Stop", { stop_hook_active = false })
+    wait_status("idle")
+  end
+end
+
+-- #476: each hook runs in a process of its own, and a PostToolUse hook that started before the
+-- turn's Stop may reach duet after it: dropped (#477), so the done stays. The order the hook
+-- bridges start in cannot be set from outside, so the case submits their requests as the bridge
+-- does (`hook:status`, Claude's input, the bridge's start), with the starts in that order.
+claude["a PostToolUse that started before the turn's Stop leaves done"] = function()
+  e.open_claude(child)
+  e.cmd(child, "Duet close")
+  local id = e.session(child).id
+  ---@param event string
+  ---@param started integer
+  ---@return integer request
+  local function submit(event, started)
+    return child.lua(
+      [[
+      local id, event, started, cwd = ...
+      local payload = { session_id = "abc123", transcript_path = "/tmp/t.jsonl", cwd = cwd, hook_event_name = event }
+      if event == "PostToolUse" then
+        payload.tool_name, payload.tool_input, payload.tool_response = "Bash", { command = "true" }, {}
+      end
+      return assert(require("duet.broker").submit(id, "hook:status", payload, { started = started }))
+    ]],
+      { id, event, started, child.project }
+    )
+  end
+  submit("UserPromptSubmit", 100)
+  wait_status("busy")
+  submit("Stop", 300)
+  wait_status("done")
+  local late = submit("PostToolUse", 200)
+  -- The late report was handled (its request settled, as the hook's always does) and dropped:
+  -- done stays, notified once.
+  local polled
+  h.wait(function()
+    polled = child.lua("return require('duet.broker').poll(...)", { late })
+    return polled.state ~= "pending"
+  end, e.TIMEOUT)
+  eq(polled, { state = "done", result = { exit_code = 0 } })
+  eq(status({ icons = false }), "done")
+  eq(notes(), { "[duet] claude: done" })
+end
+
 -- #478: before 2.1.78, Claude Code has no StopFailure, and before 2.1.101 a settings file with an
 -- event it does not know is dropped whole (plan review with it).
 local old, old_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_VERSION = "2.1.77" } })
@@ -245,7 +311,10 @@ old["its settings have no StopFailure, and the other hooks"] = function()
   eq(version, "2.1.77 (Claude Code)")
   local hooks = settings_hooks(old_child)
   eq(hooks.StopFailure, nil)
+  -- #476: no PostToolUseFailure before 2.1.119 either; PostToolUse with every version.
+  eq(hooks.PostToolUseFailure, nil)
   eq({ hooks.Stop ~= nil, hooks.UserPromptSubmit ~= nil, hooks.PreToolUse ~= nil }, { true, true, true })
+  eq(hooks.PostToolUse ~= nil, true)
 end
 
 -- Criterion 4 ---------------------------------------------------------------------------------
