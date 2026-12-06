@@ -53,6 +53,15 @@ function M.alone(file, collapse)
   return nil
 end
 
+---The side a file is shown alone on, if it is (see M.alone(), the option read now): annotations
+---of the other side cannot be shown with it (see duet.Renderer's alone_side).
+---@param file duet.review.File
+---@return "+"|"-"|nil
+local function alone_side(_, file)
+  local alone = M.alone(file, require("duet.config").get().review.collapse_empty_side == true)
+  return alone and alone.side or nil
+end
+
 ---What a renderer's factory is given (|duet.RendererFactory|). A factory may lay out the
 ---windows it needs from `win`, e.g. split it.
 ---@class duet.review.NativeOpts
@@ -85,6 +94,7 @@ end
 local Native = {}
 Native.__index = Native
 Native.capabilities = { real_buffer = true }
+Native.alone_side = alone_side
 
 -- The class, for a renderer of two windows that shows the diff another way
 -- (duet.review.render.codediff): it overrides show(), unshow(), reshow() and hunks().
@@ -618,7 +628,13 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
     if new_buf then
       vim.api.nvim_win_set_buf(self.new_win, new_buf)
     elseif self:valid(self.new_win) then
-      vim.api.nvim_win_set_buf(self.new_win, placeholder())
+      -- Deleted here when it cannot be shown (E37): never shown, 'bufhidden' would not wipe it.
+      local empty = placeholder()
+      local set_ok, set_err = pcall(vim.api.nvim_win_set_buf, self.new_win, empty)
+      if not set_ok then
+        pcall(vim.api.nvim_buf_delete, empty, { force = true })
+        error(set_err, 0)
+      end
     end
     if old_buf then
       vim.api.nvim_win_set_buf(self.old_win, old_buf)

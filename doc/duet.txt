@@ -3767,6 +3767,12 @@ A renderer has:
                      moves the cursor to the row for `cursor_location()`
                      and back.
   `cursor_location()`  `location_at()` of the current window's cursor.
+  `alone_side(file)`   optional: `"+"` or `"-"`, the side {file} is shown
+                     alone on (a context file, or an added or a deleted
+                     file with |duet-config-review-collapse_empty_side|),
+                     or `nil` for both. An annotation on a line of the
+                     other side cannot be shown with it: `]a` skips it,
+                     and `@` says why.
   `hunk_end(side, line)`  optional: the last line of the change {line} of
                      {side} is in, in that side's numbering (an annotation
                      with the word "hunk"). Without it, the view walks the

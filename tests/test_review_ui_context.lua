@@ -172,6 +172,56 @@ T["context files"]["a file gone and the old side of a context file: counted once
   eq(child.lua("return _G.v:annotations() and #_G.v:annotations()"), 3)
 end
 
+T["context files"]["a file shown alone: an annotation on its other side cannot be shown, @ says why"] = function()
+  -- review.collapse_empty_side (#429): add.txt alone on its new side, del.txt on its old one.
+  child.lua("_G.collapse(true)")
+  child.lua("_G.seeded(...)", {
+    RANGE,
+    {
+      { file = "add.txt", side = "-", start_line = 1, text = "old of added" },
+      { file = "add.txt", side = "+", start_line = 1, text = "new of added" },
+      { file = "del.txt", side = "+", start_line = 1, text = "new of deleted" },
+      { file = "del.txt", side = "-", start_line = 1, text = "old of deleted" },
+      { file = "del.txt", file_level = true, text = "the file" },
+    },
+  })
+  eq(child.lua("return _G.messages()"), {
+    "[duet] review: 2 annotations cannot be shown here; @ lists them and says why",
+  })
+  child.lua([[
+    vim.ui.select = function(items, opts, cb)
+      cb(items[_G.pick])
+    end
+    h.record_notify()
+  ]])
+  -- @ refuses the two on the side not shown (sorted by file, then line, then side).
+  local refused = {}
+  for pick = 1, 5 do
+    child.lua("_G.pick = ...", { pick })
+    child.type_keys("@")
+    vim.list_extend(refused, child.lua("return _G.messages()"))
+    child.lua("h.record_notify()")
+  end
+  eq(refused, {
+    "[duet] review: add.txt:1 (-) is on the old side of an added file, shown alone",
+    "[duet] review: del.txt:1 (+) is on the new side of a deleted file, shown alone",
+  })
+  -- With the option off, both sides are shown: none is hidden.
+  child.lua("_G.collapse(false)")
+  eq(
+    child.lua([[
+      local n = 0
+      for _, a in ipairs(_G.v:annotations()) do
+        if _G.v:hidden_reason(a) then
+          n = n + 1
+        end
+      end
+      return n
+    ]]),
+    0
+  )
+end
+
 T["context files"]["the source failing to tell: the changes listed alone, the annotation not in the review"] = function()
   child.lua("_G.fail = true")
   child.lua("_G.seeded(...)", { RANGE, { { file = "work.lua", side = "+", start_line = 1, text = "x" } } })

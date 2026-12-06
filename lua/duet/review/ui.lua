@@ -29,6 +29,7 @@ local M = {}
 ---@field across? fun(self, win: integer, gap: integer): { win: integer, gap: integer }|nil the gap of the other window in line with gap `gap` of `win` (gap g: below line g, 0: above the first), where virtual lines drawn in `gap` are padded with blank ones (duet.review.pad); nil for none; without it nothing is padded
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
 ---@field windows fun(self): { old?: integer, new?: integer } no `old` for a renderer of one window (a document), or while a context or an added file is shown alone; no `new` while a deleted file is
+---@field alone_side? fun(self, file: duet.review.File): "+"|"-"|nil the side `file` is shown alone on (a context, added or deleted file), nil for both; an annotation on a line of the other side cannot be shown with it
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
 ---@field capabilities? duet.RendererCapabilities
 
@@ -1519,9 +1520,16 @@ function View:hidden_reason(a)
     end
     return ("review: %s is not in this review"):format(a.file)
   end
-  if self.files[index].context and not a.file_level and a.side == "-" then
+  local file = self.files[index]
+  local alone = not a.file_level and self.renderer and self.renderer.alone_side and self.renderer:alone_side(file)
+  -- A file shown alone: a line of its other side (context lines are on the new side).
+  if alone and (a.side == "-") ~= (alone == "-") then
     local lines = a.end_line and ("%d-%d"):format(a.start_line, a.end_line) or tostring(a.start_line)
-    return ("review: %s:%s (-) is on the old side of a file shown for context only"):format(a.file, lines)
+    if file.context then
+      return ("review: %s:%s (-) is on the old side of a file shown for context only"):format(a.file, lines)
+    end
+    local where = alone == "+" and "the old side of an added file" or "the new side of a deleted file"
+    return ("review: %s:%s (%s) is on %s, shown alone"):format(a.file, lines, a.side, where)
   end
   return nil
 end

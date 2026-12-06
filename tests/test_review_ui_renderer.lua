@@ -486,6 +486,23 @@ T["one pane"]["an added worktree file: its own buffer, editable; typed lines col
     old = false,
     colored = { { group = "DuetReviewFileAdded", from = 0, to = 3, eol = true } },
   })
+  -- Only in the review's window: not in another window that shows the file's own buffer.
+  local scoped = child.lua([[
+    if not vim.api.nvim__ns_get then
+      return true
+    end
+    vim.cmd("tabnew " .. vim.fn.fnameescape(_G.root .. "/fresh.txt"))
+    local other = vim.api.nvim_get_current_win()
+    vim.cmd("tabprevious")
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(_G.buf, -1, 0, -1, { details = true })) do
+      if m[4].hl_group == "DuetReviewFileAdded" then
+        local wins = vim.api.nvim__ns_get(m[4].ns_id).wins
+        return vim.deep_equal(wins, { _G.v.renderer:windows().new }) and not vim.tbl_contains(wins, other)
+      end
+    end
+    return false
+  ]])
+  eq(scoped, true)
   -- A line after the last one, and one in the middle.
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
   child.type_keys("G", "o", "four", "<Esc>", "gg", "o", "mid", "<Esc>")
