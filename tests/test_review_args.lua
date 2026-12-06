@@ -1,4 +1,4 @@
--- Unit tests of duet.review.args (issue #18): the arguments of `:Duet diff` as a review spec.
+-- Unit tests of duet.review.args (issue #18): the arguments of `:Duet review` as a review spec.
 
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
@@ -39,18 +39,18 @@ end
 
 T["parse errors"] = MiniTest.new_set({
   parametrize = {
-    { "an unknown flag", { "--foo" }, "diff: unknown flag '--foo'" },
-    { "an unknown short flag", { "-z" }, "diff: unknown flag '-z'" },
-    { "a flag missing its path", { "--only" }, "diff: --only needs a path" },
-    { "a flag followed by a flag", { "--only", "--staged" }, "diff: --only needs a path" },
-    { "a short flag followed by a flag", { "-X", "-I", "doc" }, "diff: -X needs a path" },
-    { "an empty path", { "--exclude=" }, "diff: --exclude needs a path" },
-    { "a value on a switch", { "--staged=yes" }, "diff: --staged takes no value" },
-    { "three refs", { "a", "b", "c" }, "diff: at most two refs, got 3: a b c" },
-    { "--worktree with a ref", { "main", "--worktree" }, "diff: --worktree takes no refs or --staged" },
-    { "--worktree with two refs", { "--worktree", "a", "b" }, "diff: --worktree takes no refs or --staged" },
-    { "--worktree with --staged", { "--worktree", "--staged" }, "diff: --worktree takes no refs or --staged" },
-    { "a value on --worktree", { "--worktree=1" }, "diff: --worktree takes no value" },
+    { "an unknown flag", { "--foo" }, "review: unknown flag '--foo'" },
+    { "an unknown short flag", { "-z" }, "review: unknown flag '-z'" },
+    { "a flag missing its path", { "--only" }, "review: --only needs a path" },
+    { "a flag followed by a flag", { "--only", "--staged" }, "review: --only needs a path" },
+    { "a short flag followed by a flag", { "-X", "-I", "doc" }, "review: -X needs a path" },
+    { "an empty path", { "--exclude=" }, "review: --exclude needs a path" },
+    { "a value on a switch", { "--staged=yes" }, "review: --staged takes no value" },
+    { "three refs", { "a", "b", "c" }, "review: at most two refs, got 3: a b c" },
+    { "--worktree with a ref", { "main", "--worktree" }, "review: --worktree takes no refs or --staged" },
+    { "--worktree with two refs", { "--worktree", "a", "b" }, "review: --worktree takes no refs or --staged" },
+    { "--worktree with --staged", { "--worktree", "--staged" }, "review: --worktree takes no refs or --staged" },
+    { "a value on --worktree", { "--worktree=1" }, "review: --worktree takes no value" },
   },
 })
 
@@ -58,8 +58,8 @@ T["parse errors"]["%s"] = function(_, words, want)
   eq({ args.parse(words) }, { nil, want })
 end
 
-T["parse errors"]["name :Duet review's errors"] = function()
-  eq({ args.parse({ "--foo" }, "review") }, { nil, "review: unknown flag '--foo'" })
+T["parse errors"]["name the command given"] = function()
+  eq({ args.parse({ "--foo" }, "other") }, { nil, "other: unknown flag '--foo'" })
 end
 
 T["parse --annotations"] = MiniTest.new_set({
@@ -76,21 +76,20 @@ T["parse --annotations"] = MiniTest.new_set({
 })
 
 T["parse --annotations"]["%s"] = function(_, words, want)
-  eq({ args.parse(words, "review") }, { want })
+  eq({ args.parse(words) }, { want })
 end
 
 T["parse --annotations errors"] = MiniTest.new_set({
   parametrize = {
-    { "no file", { "--annotations" }, "review", "review: --annotations needs a file" },
-    { "followed by a flag", { "--annotations", "--staged" }, "review", "review: --annotations needs a file" },
-    { "an empty file", { "--annotations=" }, "review", "review: --annotations needs a file" },
-    { "given twice", { "--annotations=a", "--annotations=b" }, "review", "review: --annotations is given twice" },
-    { ":Duet diff does not take it", { "--annotations=a.md" }, "diff", "diff: unknown flag '--annotations=a.md'" },
+    { "no file", { "--annotations" }, "review: --annotations needs a file" },
+    { "followed by a flag", { "--annotations", "--staged" }, "review: --annotations needs a file" },
+    { "an empty file", { "--annotations=" }, "review: --annotations needs a file" },
+    { "given twice", { "--annotations=a", "--annotations=b" }, "review: --annotations is given twice" },
   },
 })
 
-T["parse --annotations errors"]["%s"] = function(_, words, name, want)
-  eq({ args.parse(words, name) }, { nil, want })
+T["parse --annotations errors"]["%s"] = function(_, words, want)
+  eq({ args.parse(words) }, { nil, want })
 end
 
 local BRANCH = { base = "main...HEAD" }
@@ -207,20 +206,19 @@ end
 
 T["complete"] = MiniTest.new_set({
   parametrize = {
-    { "every flag", "", { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=" } },
+    {
+      "every flag",
+      "",
+      { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=", "--annotations=" },
+    },
     { "by prefix", "--s", { "--staged" } },
+    { "--annotations=", "--a", { "--annotations=" } },
     { "a ref is not completed", "ma", {} },
-    { ":Duet diff has no --annotations", "--a", {} },
   },
 })
 
 T["complete"]["%s"] = function(_, arglead, want)
   eq(args.complete(arglead), want)
-end
-
-T["complete"][":Duet review has --annotations="] = function()
-  eq(args.complete("--a", "review"), { "--annotations=" })
-  eq(#args.complete("", "review"), 7)
 end
 
 return T

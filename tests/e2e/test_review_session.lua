@@ -264,23 +264,6 @@ main["q without annotations sends nothing, says so and closes"] = function()
   eq(e.prompts(child), {})
 end
 
-main[":Duet diff keeps q as close: nothing is sent and the annotations stay"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
-  wait_review()
-  e.search(child, "mod.lua")
-  e.type(child, "<CR>")
-  h.wait(function()
-    local w = where()
-    return w ~= nil and w[1] == "mod.lua" and w[2] == "new"
-  end)
-  annotate(2, "rename B")
-  e.type(child, "q")
-  wait_closed()
-  eq(e.session(child), nil)
-  open("HEAD~1 HEAD", "mod.lua", 1)
-  eq(annotations(), { { "mod.lua", "+", 2, "rename B" } })
-end
-
 main["on the file's own buffer, <LocalLeader>q submits and q stays Vim's"] = function()
   e.cmd(child, "let maplocalleader = ','")
   e.write_file(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g", "h" })
@@ -580,19 +563,13 @@ local function notes_file()
   e.write_file(child, "notes.md", vim.split(TWO, "\n", { plain = true }))
 end
 
----Leave `text` on line 2 of mod.lua in the store of `HEAD~1 HEAD`, through :Duet diff.
+---Leave `text` on line 2 of mod.lua in the store of `HEAD~1 HEAD`: a review closed with its
+---tab, which keeps its annotations.
 ---@param text string
 local function saved(text)
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
-  wait_review()
-  e.search(child, "mod.lua")
-  e.type(child, "<CR>")
-  h.wait(function()
-    local w = where()
-    return w ~= nil and w[1] == "mod.lua" and w[2] == "new"
-  end)
+  open("HEAD~1 HEAD", "mod.lua")
   annotate(2, text)
-  e.type(child, "q")
+  e.cmd(child, "tabclose")
   wait_closed()
 end
 

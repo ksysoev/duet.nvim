@@ -269,11 +269,23 @@ dispatcher["an unknown subcommand shows an error with the available ones"] = fun
   e.cmd(child, "Duet nosuch")
   eq(e.notes(child), {
     {
-      msg = "[duet] unknown subcommand 'nosuch'. Available: annotate, ask, close, diff, history, info, open, prompt, restart, review, review-pr, send, shown, toggle, walkthrough",
+      msg = "[duet] unknown subcommand 'nosuch'. Available: annotate, ask, close, history, info, open, prompt, restart, review, review-pr, send, shown, toggle, walkthrough",
       level = ERROR,
     },
   })
   eq(e.session(child), nil)
+end
+
+-- Issue #437: the diff subcommand is gone (:Duet review takes its arguments).
+dispatcher["the removed diff subcommand is unknown, and <Tab> does not offer it"] = function()
+  local removed = "diff"
+  e.cmd(child, "Duet " .. removed .. " HEAD~1 HEAD")
+  eq(#e.notes(child), 1)
+  eq(e.notes(child)[1].level, ERROR)
+  eq(e.notes(child)[1].msg:find("[duet] unknown subcommand 'diff'. Available: ", 1, true), 1)
+  eq(child.lua("return #vim.api.nvim_list_tabpages()"), 1)
+  eq(vim.tbl_contains(child.fn.getcompletion("Duet ", "cmdline"), removed), false)
+  eq(child.fn.getcompletion("Duet d", "cmdline"), {})
 end
 
 -- Criterion 7
@@ -283,7 +295,7 @@ dispatcher["completes subcommands, agent names and prompt names"] = function()
   expect_cmdline(
     child,
     "Duet <C-a>",
-    "Duet annotate ask close diff history info open prompt restart review review-pr send shown toggle walkthrough"
+    "Duet annotate ask close history info open prompt restart review review-pr send shown toggle walkthrough"
   )
   expect_cmdline(child, "Duet o<Tab>", "Duet open")
   expect_cmdline(child, "Duet open <C-a>", "Duet open claude codex fake")

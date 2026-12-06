@@ -31,9 +31,6 @@ return {
     prompt = { case = "tests/e2e/test_context.lua: sends the text typed into the input" },
     shown = { case = "tests/e2e/test_show.lua: :Duet shown picks one of the recent documents, most recent first" },
     history = { case = "tests/e2e/test_history.lua: :Duet history picks a past review and shows its file" },
-    diff = {
-      case = "tests/e2e/test_review.lua: :Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the first file",
-    },
     review = {
       case = "tests/e2e/test_review_session.lua: q sends the header and the annotations in revdiff format, starting the agent, and closes",
     },

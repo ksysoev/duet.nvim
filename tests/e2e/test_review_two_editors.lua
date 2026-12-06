@@ -1,5 +1,5 @@
 -- Acceptance tests of one review kept by two Neovims at once (issue #304): both annotate the
--- same `:Duet diff`, whose annotations are saved in one file (they share stdpath("state")), and
+-- same `:Duet review`, whose annotations are saved in one file (they share stdpath("state")), and
 -- neither save loses the other's annotations.
 
 local MiniTest = require("mini.test")
@@ -32,10 +32,17 @@ T, child = e.new_set({
   },
 })
 
----`:Duet diff HEAD~1 HEAD` in `c`, showing mod.lua's new side.
+---`:Duet review HEAD~1 HEAD` in `c`, showing mod.lua's new side. With `resume`, the review's
+---store holds that many saved annotations: answer the question that comes first with Resume.
 ---@param c table a child
-local function open(c)
-  e.cmd(c, "Duet diff HEAD~1 HEAD")
+---@param resume? integer
+local function open(c, resume)
+  e.cmd(c, "Duet review HEAD~1 HEAD")
+  if resume then
+    -- The default vim.ui.select asks with a numbered list.
+    e.wait_for_screen(c, ("Resume %d annotation"):format(resume))
+    e.type(c, "1<CR>")
+  end
   local function shown(in_new)
     return c.lua(
       [[
@@ -110,7 +117,7 @@ T["both editors annotate one review, and neither save loses the other's annotati
   e.cmd(child, "tabclose")
   e.cmd(other, "tabclose")
   -- Opened again, the first editor's review shows both.
-  open(child)
+  open(child, 2)
   eq(annotations(child), { { 2, "from two" }, { 6, "from one" } })
   h.wait(function()
     return drawn(child):find("from two", 1, true) ~= nil
@@ -142,12 +149,12 @@ T["the review opened again while it is open takes in the other editor's save, an
   annotate(child, 6, "from one")
   -- Saved: nothing of this editor's is left unsaved for the open below.
   e.cmd(child, "lua require('duet.review.ui').current().store:flush()")
-  open(other)
+  open(other, 1)
   annotate(other, 2, "from two")
   e.cmd(other, "tabclose")
   -- The same review again, in a new tab: its store is the open one (Store.new), which takes in
   -- the other editor's save; the first tab's view is drawn again.
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   e.cmd(child, "tabfirst")
   local function both()
     local text = drawn(child)
