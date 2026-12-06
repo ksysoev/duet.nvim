@@ -367,7 +367,7 @@ T["launch()"]["hooks: the plan hook runs on PreToolUse of ExitPlanMode"] = funct
   eq(claude().hook_events.plan_review, { { event = "PreToolUse", matcher = "ExitPlanMode" } })
 end
 
-T["launch()"]["hooks: the status hook, async, on Claude's prompt, stop, notification and start events"] = function()
+T["launch()"]["hooks: the status hook, async, on Claude's prompt, stop, notification, start and tool events"] = function()
   local offer = { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true }
   local spec_ = require("duet.launch").spec(claude(), { cwd = "/w", session_id = "s1", hooks = { offer } })
   local plan = claude():launch(spec({ hooks = spec_.hooks }))
@@ -381,6 +381,8 @@ T["launch()"]["hooks: the status hook, async, on Claude's prompt, stop, notifica
           { matcher = "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt", hooks = { entry } },
         },
         SessionStart = { { matcher = "startup|resume|clear", hooks = { entry } } },
+        -- #476: every tool, no matcher (PostToolUseFailure needs a version: none here).
+        PostToolUse = { { hooks = { entry } } },
       },
     },
   })
@@ -408,6 +410,30 @@ for _, case in ipairs(stop_failure_cases) do
     eq(hooks.StopFailure, case.want and { { hooks = { entry } } } or nil)
     -- The other events, whatever the version.
     eq(hooks.Stop, { { hooks = { entry } } })
+  end
+end
+
+-- #476: PostToolUseFailure from 2.1.119 on (the first version its changelog names), PostToolUse
+-- with every version.
+local post_tool_use_failure_cases = {
+  { name = "the first release with it", version = "2.1.119 (Claude Code)", want = true },
+  { name = "a later release", version = "2.1.337 (Claude Code)", want = true },
+  { name = "the release before", version = "2.1.118 (Claude Code)", want = false },
+  { name = "a release with StopFailure only", version = "2.1.78 (Claude Code)", want = false },
+  { name = "an unknown version", version = nil, want = false },
+  { name = "an output with no version", version = "Claude Code", want = false },
+}
+
+for _, case in ipairs(post_tool_use_failure_cases) do
+  T["launch()"]["hooks: PostToolUseFailure with " .. case.name] = function()
+    local offer = { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true }
+    local opts = { cwd = "/w", session_id = "s1", hooks = { offer }, version = case.version }
+    local spec_ = require("duet.launch").spec(claude(), opts)
+    local plan = claude():launch(spec({ hooks = spec_.hooks, version = spec_.version }))
+    local hooks = decoded_files(plan)[SETTINGS_PATH].hooks
+    local entry = { type = "command", command = STATUS_CMD, timeout = 30, async = true }
+    eq(hooks.PostToolUseFailure, case.want and { { hooks = { entry } } } or nil)
+    eq(hooks.PostToolUse, { { hooks = { entry } } })
   end
 end
 
@@ -441,6 +467,17 @@ local read_status_cases = {
     name = "StopFailure: done",
     payload = input({ hook_event_name = "StopFailure", error = "rate_limit", last_assistant_message = "API Error" }),
     want = { "done" },
+  },
+  -- #476: a tool call ended (one the user granted a permission for among them).
+  {
+    name = "PostToolUse: busy",
+    payload = input({ hook_event_name = "PostToolUse", tool_name = "Bash", tool_input = {}, tool_response = {} }),
+    want = { "busy" },
+  },
+  {
+    name = "PostToolUseFailure: busy",
+    payload = input({ hook_event_name = "PostToolUseFailure", tool_name = "Bash", tool_input = {}, error = "x" }),
+    want = { "busy" },
   },
   {
     name = "SessionStart: idle",
@@ -1323,6 +1360,24 @@ T["has_stop_failure()"] = MiniTest.new_set({
 
 T["has_stop_failure()"]["%s"] = function(_, output, want)
   local got = require("duet.agents.claude").has_stop_failure(output)
+  eq(got == nil and vim.NIL or got, want)
+end
+
+-- #476: the changelog names the hook event PostToolUseFailure from Claude Code 2.1.119 on.
+T["has_post_tool_use_failure()"] = MiniTest.new_set({
+  parametrize = {
+    { "the first release with it", "2.1.119 (Claude Code)\n", true },
+    { "the release before", "2.1.118 (Claude Code)\n", false },
+    { "a later patch", "2.1.337 (Claude Code)", true },
+    { "a later minor", "2.2.0 (Claude Code)", true },
+    { "an earlier minor, higher patch", "2.0.200 (Claude Code)", false },
+    { "no version", "Claude Code", vim.NIL },
+    { "nothing", "", vim.NIL },
+  },
+})
+
+T["has_post_tool_use_failure()"]["%s"] = function(_, output, want)
+  local got = require("duet.agents.claude").has_post_tool_use_failure(output)
   eq(got == nil and vim.NIL or got, want)
 end
 

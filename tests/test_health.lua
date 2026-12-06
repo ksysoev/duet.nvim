@@ -267,6 +267,24 @@ T["agents"]["says when claude is too old for StopFailure"] = function()
   end
 end
 
+-- #476: PostToolUseFailure came with 2.1.119: with an older claude, a granted tool that fails
+-- leaves needs you until the turn ends.
+T["agents"]["says when claude is too old for PostToolUseFailure"] = function()
+  local info = "agent status: needs you stays until the turn ends when a granted tool fails: "
+    .. "PostToolUseFailure needs Claude Code 2.1.119 or later"
+  local cases = {
+    { version = "2.1.118 (Claude Code)", want = true },
+    { version = "2.1.119 (Claude Code)", want = false },
+    { version = "Claude Code", want = false },
+    -- duet's hooks are off with the user's --settings: said so instead.
+    { version = "2.1.118 (Claude Code)", args = { "--settings", "/mine.json" }, want = false },
+  }
+  for _, case in ipairs(cases) do
+    setup_child({ agents = { claude = { cmd = { fake_bin(case.version) }, args = case.args } } })
+    eq({ case.version, case.args, has(checkhealth(), info) }, { case.version, case.args, case.want })
+  end
+end
+
 -- #344: duet's skills need `--plugin-dir`, which `claude --help` lists.
 T["agents"]["warns when claude has no --plugin-dir for the skills"] = function()
   local bin = script({
