@@ -18,7 +18,9 @@ local M = {}
 ---use: duet.review.render.native (diff mode), duet.review.render.codediff and, for a
 ---document, duet.review.render.document. Its factory may lay out its own windows from the
 ---window it is given (duet.review.NativeOpts). A context file (duet.review.File's `context`) it
----shows alone, read-only, in its new window (no `old` in windows()), every line on the new side.
+---shows alone, read-only, in its new window (no `old` in windows()), every line on the new side;
+---with |duet-config-review-collapse_empty_side|, an added file alone in its new window too, and a
+---deleted file alone in its old window (no `new` in windows()), every line on the old side.
 ---@class duet.Renderer
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
 ---@field location_at? fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines; without it the view moves the cursor there for cursor_location() and back
@@ -26,7 +28,7 @@ local M = {}
 ---@field hunk_end? fun(self, side: duet.Side, line: integer): integer|nil the last line of the change `line` of `side` is in (the "hunk" keyword); without it the view walks location_at() rows
 ---@field across? fun(self, win: integer, gap: integer): { win: integer, gap: integer }|nil the gap of the other window in line with gap `gap` of `win` (gap g: below line g, 0: above the first), where virtual lines drawn in `gap` are padded with blank ones (duet.review.pad); nil for none; without it nothing is padded
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
----@field windows fun(self): { old?: integer, new: integer } no `old` for a renderer of one window (a document), or while a context file is shown
+---@field windows fun(self): { old?: integer, new?: integer } no `old` for a renderer of one window (a document), or while a context or an added file is shown alone; no `new` while a deleted file is
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
 ---@field capabilities? duet.RendererCapabilities
 
@@ -597,9 +599,11 @@ end
 ---@package
 ---@param focus boolean
 function View:show_panel(focus)
-  -- No old window is not gone: a context file is shown in the new one alone.
+  -- A window windows() does not give is not gone: a file is shown alone in the other one.
   local wins = self.renderer:windows()
-  local gone = not self:in_tab(wins.new) or (wins.old ~= nil and not self:in_tab(wins.old))
+  local gone = (wins.new == nil and wins.old == nil)
+    or (wins.new ~= nil and not self:in_tab(wins.new))
+    or (wins.old ~= nil and not self:in_tab(wins.old))
   self.panel:show(focus)
   self:layout()
   self:render(true)
@@ -655,7 +659,7 @@ function View:toggle_panel()
   end
   if self.panel:shown() then
     if vim.api.nvim_get_current_win() == self.panel:window() then
-      pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
+      pcall(vim.api.nvim_set_current_win, self:diff_window())
     end
     local ok, err = self.panel:hide()
     if not ok then
@@ -925,7 +929,9 @@ end
 ---@return string|nil err
 function View:place_cursor(side, line)
   local which, at = require("duet.review.diff").position(side, line)
-  local win = self.renderer:windows()[which]
+  local wins = self.renderer:windows()
+  -- A file shown alone: its one window, for any side.
+  local win = wins[which] or (wins.old == nil and wins.new) or (wins.new == nil and wins.old) or nil
   if not (win and vim.api.nvim_win_is_valid(win)) then
     return nil, "review: the diff window is gone"
   end
@@ -997,10 +1003,19 @@ function View:show(path, side, line, done, opts)
   end)
 end
 
----The diff's windows (see duet.Renderer.windows): `old` (none for a document) and `new`.
----@return { old: integer|nil, new: integer }
+---The diff's windows (see duet.Renderer.windows): `old` (none for a document, or while a context
+---or an added file is shown alone) and `new` (none while a deleted file is shown alone).
+---@return { old: integer|nil, new: integer|nil }
 function View:windows()
   return self.renderer:windows()
+end
+
+---The diff window the cursor goes to: the new one, else (a deleted file shown alone) the old one.
+---@package
+---@return integer|nil
+function View:diff_window()
+  local wins = self.renderer:windows()
+  return wins.new or wins.old
 end
 
 ---The gap of the other diff window in line with gap `gap` of `win` (gap g: below line g), where
@@ -1270,7 +1285,7 @@ function View:open_under_cursor()
     -- An entry of the owner's: shown once the files are listed (show() waits for them).
     self.outline.current = i
     self:render(true)
-    pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
+    pcall(vim.api.nvim_set_current_win, self:diff_window())
     self:show(entry.file, entry.side or "+", entry.line or 1)
     self:selected(i)
     return
@@ -1300,7 +1315,7 @@ function View:open_under_cursor()
       util.notify(err or "review: cannot go there", vim.log.levels.ERROR)
     end
   end
-  pcall(vim.api.nvim_set_current_win, self.renderer:windows().new)
+  pcall(vim.api.nvim_set_current_win, self:diff_window())
   if index ~= self.index or self.stale or self.shown ~= self.files[index].path then
     self:open_file(index, function(ok)
       if ok then
@@ -2003,8 +2018,8 @@ function M.open(source, opts)
     else
       -- The diff's new side, else (a renderer without windows before its first file) the
       -- tab's first window.
-      local new = self.renderer:windows().new
-      if not self:in_tab(new) then
+      local new = self:diff_window()
+      if not new or not self:in_tab(new) then
         new = vim.api.nvim_tabpage_list_wins(tab)[1]
       end
       -- The label and the description, across the top of the tab.

@@ -207,7 +207,11 @@ lua/duet/
                            --   hash of the text), filetype, read a file (BOM and dos line ends dropped); no UI
   review/render/init.lua   -- review.renderer → a factory (resolve: auto falls back to native), active(), health
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer; its class (make()) for others;
-                           --   a context file in one pane (the old window closed, every line "+"); an `auto`
+                           --   a file in one pane (alone(): a context file, and with review.collapse_empty_side
+                           --   an added file, the old window closed, every line "+", or a deleted one, the new
+                           --   window closed, every line "-"; an added or deleted file's lines colored with
+                           --   DuetReviewFileAdded/Deleted, a mark of its own namespace that grows with edits,
+                           --   gone when the file leaves); an `auto`
                            --   'signcolumn' of the diff windows fixed at its widest while they show a file
                            --   (fix_signcolumn/restore_signcolumn, which codediff's show and unshow call too)
   review/render/codediff.lua -- the codediff.nvim renderer, on the native class: codediff's diff and highlights,
@@ -553,10 +557,13 @@ with no lines; optional: without it the view moves the cursor there for `cursor_
 {win, gap}` (the other window's gap in line with gap `gap` of `win`, gap g below line g: `diff.across` over its hunks;
 nil above the first line, where diff mode's 'topfill' sync would hide a pad; without it nothing is padded),
 `goto(side, line)` (a Lua keyword:
-`r["goto"](r, side, line)`), `windows()` (`{ old?, new }`: the document renderer, `render/document.lua`, has no
+`r["goto"](r, side, line)`), `windows()` (`{ old?, new? }`: the document renderer, `render/document.lua`, has no
 `old`, nor has the native one, and so codediff, while it shows a context file: `file.context` is shown alone in the
-new window, read-only, every line `"+"` in `location_at`, no `hunk_end` nor `across`; the next file of the diff opens the old
-window again), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
+new window, read-only, every line `"+"` in `location_at`, no `hunk_end` nor `across`; the same for an added file
+(status `A`) with `review.collapse_empty_side` (read at each `open()`), its lines colored `DuetReviewFileAdded` (the
+file's own buffer for a worktree file, still editable); and a deleted file (status `D`) alone in the old window, no
+`new`, every line `"-"`, colored `DuetReviewFileDeleted`; `goto` goes to the one window for any side; the next file
+of the diff opens the other window again), `close()`, and optional `capabilities = { real_buffer? }`: with `real_buffer = false` (codediff) the view
 gives no `real_path` and reads `source:new_lines()`. `review.renderer` (`native`, `codediff`, `auto`) picks the
 factory through `review/render/init.lua`'s `resolve()`; `ui.open` fails with `nil, err` when the one named cannot
 load, and `:Duet review` resolves it before its resume question. A factory and `open()` may throw: the view calls

@@ -66,6 +66,7 @@ M.defaults = {
   review = {
     renderer = "native",
     worktree_buffer = true,
+    collapse_empty_side = true,
     annotation_sign = "»",
     header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
     key_guard_ms = 1000,
@@ -286,6 +287,7 @@ M.schema = {
     desc = '"native", "codediff" or "auto"',
   },
   ["review.worktree_buffer"] = { type = "boolean" },
+  ["review.collapse_empty_side"] = { type = "boolean" },
   ["review.annotation_sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.header"] = { type = "string" },
   ["review.key_guard_ms"] = { type = validate_count, desc = "non-negative integer" },
