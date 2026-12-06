@@ -1,11 +1,9 @@
 -- Integration tests of the review view (issue #18), duet.review.ui and the native renderer, in
 -- a child Neovim on a fixture repository: the tab and its windows, the file panel, moving
 -- through the files, where the cursor is in the diff (cursor_location), reviewed marks and the
--- filter, reload, the file's own buffer on the worktree side, and closing. cursor_location runs
--- for each renderer (issue #27), as does the rest of the renderer contract (goto, the first
--- change, location_at, hunk_end) in tests/test_review_ui_renderer.lua: the codediff cases are
--- skipped when the child cannot load codediff.nvim (see $DUET_TEST_CODEDIFF in
--- tests/minimal_init.lua). The fixture and the prelude are tests/review_ui_helpers.lua's.
+-- filter, reload, the file's own buffer on the worktree side, and closing. The rest of the
+-- renderer contract (goto, the first change, location_at, hunk_end) is in
+-- tests/test_review_ui_renderer.lua. The fixture and the prelude are tests/review_ui_helpers.lua's.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -15,7 +13,7 @@ local child = h.new_child()
 
 local ui = dofile("tests/review_ui_helpers.lua")
 
-local RANGE, RENDERERS = ui.RANGE, ui.RENDERERS
+local RANGE = ui.RANGE
 
 -- The fixture repository of the case running (see ui.new_set()).
 local root
@@ -29,12 +27,6 @@ end)
 ---@return string
 local function short(rev)
   return ui.short(root, rev)
-end
-
----Open the case's reviews with the renderer `name` (see ui.use()).
----@param name string
-local function use(name)
-  ui.use(child, name)
 end
 
 -- Criterion 1 ------------------------------------------------------------------
@@ -215,9 +207,7 @@ end
 -- work.lua: old x y z, new x Y z w (the worktree: the new side is the file's own buffer).
 T["cursor_location"] = MiniTest.new_set()
 
--- Each renderer, then each line: the codediff renderer shows work.lua's new side as a copy, at
--- the same places.
-T["cursor_location"]["lines"] = MiniTest.new_set({ parametrize = RENDERERS })
+T["cursor_location"]["lines"] = MiniTest.new_set()
 
 T["cursor_location"]["lines"]["of"] = MiniTest.new_set({
   parametrize = {
@@ -240,8 +230,7 @@ T["cursor_location"]["lines"]["of"] = MiniTest.new_set({
   },
 })
 
-T["cursor_location"]["lines"]["of"]["%s"] = function(renderer, _, path, window, line, want)
-  use(renderer)
+T["cursor_location"]["lines"]["of"]["%s"] = function(_, path, window, line, want)
   local spec = path == "work.lua" and {} or RANGE
   child.lua("_G.open(...)", { spec })
   child.lua(
@@ -271,190 +260,6 @@ T["cursor_location"]["follows edits of the file's own buffer"] = function()
   eq(child.lua("return _G.location('new', 3)"), { side = "+", line = 3 })
   eq(child.lua("return _G.location('new', 2)"), { side = " ", line = 2 })
   eq(child.lua("return _G.location('old', 3)"), { side = " ", line = 4 })
-end
-
-T["renderer capabilities"] = MiniTest.new_set()
-
-T["renderer capabilities"]["real_buffer = false: the new side is read from the source, no real_path"] = function()
-  child.lua([[
-    _G.ctxs = {}
-    local native = require("duet.review.render.native")
-    _G.factory = function(opts)
-      local r = native.new(opts)
-      r.capabilities = { real_buffer = false }
-      local open = r.open
-      function r:open(file, old, new, ctx)
-        _G.ctxs[#_G.ctxs + 1] = ctx.real_path or "none"
-        return open(self, file, old, new, ctx)
-      end
-      return r
-    end
-    local source = require("duet.review.source")
-    local src = assert(source.wait(function(cb) source.resolve({}, cb) end))
-    _G.v = assert(_G.ui.open(src, { spec = {}, renderer = _G.factory }))
-  ]])
-  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
-  local new = child.lua([[
-    local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
-    return {
-      name = vim.api.nvim_buf_get_name(buf),
-      lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
-      buftype = vim.bo[buf].buftype,
-    }
-  ]])
-  eq(new, { name = "duet://review/worktree/work.lua", lines = { "x", "Y", "z", "w" }, buftype = "nofile" })
-  eq(child.lua("return _G.ctxs"), { "none" })
-end
-
-T["renderer capabilities"]["codediff: its highlights are defined again after :colorscheme, until the review closes"] = function()
-  use("codediff")
-  -- As without its plugin/ script, which defines them again on :colorscheme.
-  child.lua("vim.api.nvim_clear_autocmds({ event = 'ColorScheme' })")
-  child.lua("_G.open(...)", { RANGE })
-  local defined = "return next(vim.api.nvim_get_hl(0, { name = 'CodeDiffLineInsert' })) ~= nil"
-  eq(child.lua(defined), true)
-  child.cmd("colorscheme default")
-  eq(child.lua(defined), true)
-  local ours = [[
-    return #vim.tbl_filter(function(au)
-      return (au.group_name or ""):find("^duet%.review%.codediff") ~= nil
-    end, vim.api.nvim_get_autocmds({ event = "ColorScheme" }))
-  ]]
-  eq(child.lua(ours), 1)
-  child.lua("_G.v:close()")
-  eq(child.lua(ours), 0)
-end
-
-T["renderer capabilities"]["codediff: the worktree's new side is a read-only copy"] = function()
-  use("codediff")
-  child.lua("_G.open({})")
-  local new = child.lua([[
-    local wins = _G.v.renderer:windows()
-    local buf = vim.api.nvim_win_get_buf(wins.new)
-    return {
-      name = vim.api.nvim_buf_get_name(buf),
-      modifiable = vim.bo[buf].modifiable,
-      diff = vim.wo[wins.new].diff,
-      scrollbind = { vim.wo[wins.old].scrollbind, vim.wo[wins.new].scrollbind },
-    }
-  ]])
-  eq(new, { name = "duet://review/worktree/work.lua", modifiable = false, diff = false, scrollbind = { true, true } })
-end
-
-T["renderer capabilities"]["codediff: 'wrap' and 'scrollbind' are set for its windows only, and put back"] = function()
-  use("codediff")
-  child.o.wrap = true
-  child.lua("_G.open(...)", { RANGE })
-  -- The next file shown from a diff window: options of the current window set as :set would
-  -- set the global ones too.
-  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
-  child.lua("_G.v:open_file(3)")
-  child.lua("_G.shown('mod.lua')")
-  eq(
-    child.lua([[
-      local wins = _G.v.renderer:windows()
-      local shown = { vim.wo[wins.new].wrap, vim.wo[wins.new].scrollbind }
-      -- The global values, which other windows take, stay.
-      local global = { vim.go.wrap, vim.go.scrollbind }
-      _G.v.renderer:unshow(wins.new)
-      return { shown, global, { vim.wo[wins.new].wrap, vim.wo[wins.new].scrollbind } }
-    ]]),
-    { { false, true }, { true, false }, { true, false } }
-  )
-end
-
-T["renderer capabilities"]["codediff: after a failed open, the windows scroll together from their baseline"] = function()
-  use("codediff")
-  child.lua("_G.open(...)", { RANGE })
-  child.lua("_G.v:open_file(3)")
-  child.lua("_G.shown('mod.lua')")
-  eq(
-    child.lua([[
-      local r = _G.v.renderer
-      local wins = r:windows()
-      -- Out of step, as a failed open() can leave them: the old window scrolled on its own.
-      for _, win in ipairs({ wins.old, wins.new }) do
-        vim.api.nvim_set_option_value("scrollbind", false, { scope = "local", win = win })
-      end
-      vim.api.nvim_win_call(wins.old, function()
-        vim.api.nvim_win_set_cursor(0, { 4, 0 })
-        vim.cmd("normal! zt")
-      end)
-      r:reshow()
-      local function top(win)
-        return vim.fn.getwininfo(win)[1].topline
-      end
-      return {
-        { top(wins.old), top(wins.new) },
-        vim.api.nvim_win_get_cursor(wins.old)[1],
-        { vim.wo[wins.old].scrollbind, vim.wo[wins.new].scrollbind },
-      }
-    ]]),
-    { { 1, 1 }, 4, { true, true } }
-  )
-end
-
-T["renderer capabilities"]["codediff: an added or a deleted file has no filler lines on its empty side"] = function()
-  use("codediff")
-  child.lua("_G.open(...)", { RANGE })
-  local function fillers()
-    return child.lua([[
-      local out = {}
-      for side, win in pairs(_G.v.renderer:windows()) do
-        local marks = vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), -1, 0, -1, { details = true })
-        out[side] = #vim.tbl_filter(function(mark)
-          return mark[4].virt_lines ~= nil
-        end, marks)
-      end
-      return out
-    ]])
-  end
-  eq(fillers(), { old = 0, new = 0 })
-  child.lua("_G.v:open_file(2)")
-  eq(child.lua("return _G.shown('del.txt')"), "del.txt")
-  eq(fillers(), { old = 0, new = 0 })
-end
-
-T["renderer capabilities"]["codediff: no hunks once the new side's buffer is gone"] = function()
-  use("codediff")
-  child.lua("_G.open(...)", { RANGE })
-  child.lua("_G.v:open_file(3)")
-  child.lua("_G.shown('mod.lua')")
-  eq(
-    child.lua([[
-      local r = _G.v.renderer
-      local before = #r:hunks()
-      vim.api.nvim_buf_delete(r.new_buf, { force = true })
-      return { before, r:hunks() }
-    ]]),
-    { 2, {} }
-  )
-end
-
-T["renderer capabilities"]["codediff: ]c and [c go to the next and previous change of the window's side"] = function()
-  use("codediff")
-  child.lua("_G.open(...)", { RANGE })
-  child.lua("_G.v:open_file(3)")
-  child.lua("_G.shown('mod.lua')")
-  eq(
-    child.lua([[
-      local wins = _G.v.renderer:windows()
-      local rows = {}
-      for _, step in ipairs({ { wins.new, 1, "]c" }, { wins.new, nil, "]c" }, { wins.new, nil, "]c" },
-        { wins.new, nil, "[c" }, { wins.old, 1, "2]c" } }) do
-        vim.api.nvim_set_current_win(step[1])
-        if step[2] then
-          vim.api.nvim_win_set_cursor(step[1], { step[2], 0 })
-        end
-        vim.cmd("normal " .. step[3])
-        rows[#rows + 1] = vim.api.nvim_win_get_cursor(step[1])[1]
-      end
-      return rows
-    ]]),
-    -- New: B (2), f (6), no more; back to 2. Old: b (2), then the line f goes after (5) is no
-    -- change of the old side's, but where it is shown: 6, the line after.
-    { 2, 6, 6, 2, 6 }
-  )
 end
 
 T["reviewed"] = MiniTest.new_set()

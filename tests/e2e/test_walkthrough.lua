@@ -950,14 +950,6 @@ main["on a changed line the range is underlined over the diff's highlights (nati
   check_changed_line()
 end
 
-local codediff = new_set({ review = { key_guard_ms = 0, renderer = "codediff" } })
-T["walkthrough with codediff"] = codediff
-
-codediff["on a changed line the range is underlined over the diff's highlights"] = function()
-  h.require_codediff(child)
-  check_changed_line()
-end
-
 -- Context steps (issue #342) -----------------------------------------------------------------
 
 ---Commit base.lua (b1 … b5), a file the changes leave unchanged, alone: the worktree keeps the
@@ -1246,10 +1238,5 @@ local function one_pane_steps()
 end
 
 main["a step on an added or a deleted file: its marker and range in the one pane"] = one_pane_steps
-
-codediff["a step on an added or a deleted file: its marker and range in the one pane"] = function()
-  h.require_codediff(child)
-  one_pane_steps()
-end
 
 return T

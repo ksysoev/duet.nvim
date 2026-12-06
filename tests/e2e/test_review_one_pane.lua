@@ -1,9 +1,8 @@
 -- Acceptance tests of review.collapse_empty_side (issue #429), the way a user reviews a change
 -- that adds and deletes files: `:Duet review` in a git project, then the view's
 -- keys. An added file is shown in one window, every line highlighted with DuetReviewFileAdded,
--- a deleted one in one window with DuetReviewFileDeleted; a modified file has two. Each case runs
--- with the native and the codediff renderer. The agent is the Claude-like fake, which records
--- each prompt it takes in (`e.prompts`).
+-- a deleted one in one window with DuetReviewFileDeleted; a modified file has two. The agent is
+-- the Claude-like fake, which records each prompt it takes in (`e.prompts`).
 --
 -- Criterion 5 (a walkthrough step on an added or a deleted file) is in tests/e2e/test_walkthrough.lua.
 
@@ -108,15 +107,13 @@ local ADDED = {
   windows = { { kind = "panel" }, { kind = "new", lines = 4, colored = { { "DuetReviewFileAdded", 1, 4 } } } },
 }
 
----A set whose cases start in the project, reviewing with `renderer`; a codediff case is skipped
----when codediff.nvim is not installed (see h.require_codediff()).
----@param renderer "native"|"codediff"
+---A set whose cases start in the project.
 ---@return table set
-local function new_set(renderer)
+local function new_set()
   local set, own
   set, own = e.new_set({
     claude = true,
-    config = { review = { renderer = renderer, key_guard_ms = 0 } },
+    config = { review = { key_guard_ms = 0 } },
     hooks = {
       pre_case = function()
         child = own
@@ -128,9 +125,6 @@ local function new_set(renderer)
   -- Criteria 1, 2 and 3 ------------------------------------------------------------------------
 
   set["an added and a deleted file are one colored pane; a modified file two, and back"] = function()
-    if renderer == "codediff" then
-      h.require_codediff(child)
-    end
     e.cmd(child, "Duet review HEAD~1 HEAD")
     eq(wait_shown("gone.txt"), DELETED)
     -- The cursor in the one pane: every line on the old side.
@@ -160,9 +154,6 @@ local function new_set(renderer)
   -- Criterion 4 --------------------------------------------------------------------------------
 
   set["annotations on an added and a deleted file are + and - lines, and round-trip"] = function()
-    if renderer == "codediff" then
-      h.require_codediff(child)
-    end
     e.cmd(child, "Duet review HEAD~1 HEAD")
     wait_shown("gone.txt")
     e.type(child, "<C-w>l", "2G", "a", "why gone?", "<C-s>")
@@ -188,9 +179,6 @@ local function new_set(renderer)
   -- Criterion 6 --------------------------------------------------------------------------------
 
   set["an added worktree file: its own buffer, editable, typed lines colored; none once it leaves"] = function()
-    if renderer == "codediff" then
-      h.require_codediff(child)
-    end
     e.write_file(child, "fresh.txt", { "1", "2", "3" })
     e.cmd(child, "Duet review --untracked --worktree")
     local r = wait_shown("fresh.txt")
@@ -199,11 +187,6 @@ local function new_set(renderer)
       local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
       return { vim.api.nvim_buf_get_name(buf) == vim.fn.fnamemodify("fresh.txt", ":p"), vim.bo[buf].modifiable }
     ]]
-    if renderer == "codediff" then
-      -- codediff shows a read-only copy (capabilities.real_buffer = false).
-      eq(child.lua(own_buffer), { false, false })
-      return
-    end
     eq(child.lua(own_buffer), { true, true })
     -- A line after the last one, and one in the middle.
     e.type(child, "<C-w>l", "G", "o", "four", "<Esc>", "gg", "o", "mid", "<Esc>")
@@ -235,10 +218,7 @@ local function new_set(renderer)
   -- Criterion 7 --------------------------------------------------------------------------------
 
   set["review.collapse_empty_side = false: an added and a deleted file have two panes"] = function()
-    if renderer == "codediff" then
-      h.require_codediff(child)
-    end
-    child.lua("require('duet').setup(...)", { { review = { renderer = renderer, collapse_empty_side = false } } })
+    child.lua("require('duet').setup(...)", { { review = { collapse_empty_side = false } } })
     e.cmd(child, "Duet review HEAD~1 HEAD")
     local two = { { kind = "panel" }, { kind = "old", colored = {} }, { kind = "new", colored = {} } }
     local function panes(r)
@@ -254,7 +234,6 @@ local function new_set(renderer)
   return set
 end
 
-T["native"] = new_set("native")
-T["codediff"] = new_set("codediff")
+T["native"] = new_set()
 
 return T

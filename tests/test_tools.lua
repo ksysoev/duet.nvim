@@ -336,43 +336,6 @@ T["request_review"]["an earlier review that cannot close sends nothing any more"
   eq(child.lua_get([[_G.h.wait_for_text(_G.s.buf, "## a.lua", 300)]]), false)
 end
 
-T["request_review"]["a renderer that cannot load: the earlier review stays open, Terminal mode too"] = function()
-  edit_then_open()
-  child.lua(REVIEW_PRELUDE)
-  child.lua([[
-    _G.first = _G.request()
-    _G.earlier = require("duet.review.session").current()
-    assert(_G.earlier.view.store:add({ file = "a.lua", side = "+", start_line = 1, text = "why one?" }))
-    _G.earlier:flush()
-    assert(_G.poll_of(_G.first).state == "done")
-    require("duet.review.render.codediff").load = function()
-      return false, "cannot load codediff.core.diff: no library"
-    end
-    require("duet.config").setup({ agent = "fake", review = { renderer = "codediff" } })
-    vim.cmd.tabprevious()
-    vim.api.nvim_set_current_win(vim.fn.bufwinid(_G.s.buf))
-  ]])
-  child.cmd("startinsert")
-  wait_mode("t")
-  local got = child.lua([[
-    local tabs = #vim.api.nvim_list_tabpages()
-    local id = assert(require("duet.broker").submit(_G.s.id, "request_review", vim.NIL))
-    return {
-      _G.poll_of(id),
-      _G.earlier.closed,
-      #vim.api.nvim_list_tabpages() - tabs,
-      require("duet.review.waiting").state(),
-    }
-  ]])
-  eq(got, {
-    { state = "error", result = "request_review: the codediff renderer: cannot load codediff.core.diff: no library" },
-    false,
-    0,
-    { pending = {}, prompting = { child.lua_get("_G.s.id") } },
-  })
-  eq(child.api.nvim_get_mode().mode, "t")
-end
-
 T["request_review"]["a review the agent stopped waiting for is forgotten once it closes"] = function()
   edit_then_open()
   child.lua(REVIEW_PRELUDE)

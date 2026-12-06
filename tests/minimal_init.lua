@@ -43,13 +43,6 @@ end
 vim.opt.runtimepath:prepend(mini_path)
 vim.opt.runtimepath:prepend(root)
 
--- codediff.nvim, for the codediff renderer's tests: a checkout with its library built or
--- installed (`mise run deps:codediff`). Without it those cases are skipped. Child Neovims
--- inherit the variable. Set VSCODE_DIFF_NO_AUTO_INSTALL=1 too, so it never downloads.
-local codediff = vim.env.DUET_TEST_CODEDIFF
-if codediff and codediff ~= "" then
-  vim.opt.runtimepath:append(vim.fn.fnamemodify(codediff, ":p"))
-end
 vim.opt.swapfile = false
 vim.opt.shadafile = "NONE"
 

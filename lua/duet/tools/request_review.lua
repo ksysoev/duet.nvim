@@ -82,13 +82,6 @@ function M.call(args, req)
       waiting.reject(req, ("request_review: %s"):format(resolve_err or "cannot resolve the review"))
       return
     end
-    -- The renderer review.renderer names, resolved before waiting.open() closes the session's
-    -- earlier review and leaves Terminal mode: one that cannot load changes nothing.
-    local renderer, renderer_err = require("duet.review.render").resolve()
-    if not renderer then
-      waiting.reject(req, "request_review: " .. (renderer_err or "no renderer"):gsub("^review: ", ""))
-      return
-    end
     waiting.open(req, {
       name = "request_review",
       source = source,
@@ -107,7 +100,6 @@ function M.call(args, req)
         return require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", hooks, {
           source = source,
           spec = spec,
-          renderer = renderer,
           description = description,
           reopen = ("open it again with :%s"):format(require("duet.review.args").command("Duet review", spec)),
         }))

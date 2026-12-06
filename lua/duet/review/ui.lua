@@ -16,8 +16,8 @@ local M = {}
 
 ---A renderer shows one file of the review at a time, its old and new versions, and says
 ---where a line of its windows is in it. Annotations do not depend on which renderer is in
----use: duet.review.render.native (diff mode), duet.review.render.codediff and, for a
----document, duet.review.render.document. Its factory may lay out its own windows from the
+---use: duet.review.render.native (diff mode) and, for a document,
+---duet.review.render.document. Its factory may lay out its own windows from the
 ---window it is given (duet.review.NativeOpts). A context file (duet.review.File's `context`) it
 ---shows alone, read-only, in its new window (no `old` in windows()), every line on the new side;
 ---with |duet-config-review-collapse_empty_side|, an added file alone in its new window too, and a
@@ -32,12 +32,6 @@ local M = {}
 ---@field windows fun(self): { old?: integer, new?: integer } no `old` for a renderer of one window (a document), or while a context or an added file is shown alone; no `new` while a deleted file is
 ---@field alone_side? fun(self, file: duet.review.File): "+"|"-"|nil the side `file` is shown alone on (a context, added or deleted file), nil for both; an annotation on a line of the other side cannot be shown with it
 ---@field close fun(self): boolean|nil, string|nil leave the windows, without the review's buffers; on an error, nothing is closed
----@field capabilities? duet.RendererCapabilities
-
----What a renderer can do.
----@class duet.RendererCapabilities
----@field real_buffer? boolean it can show the file's own buffer on the new side (`ctx.real_path`);
----false: the view reads the new side with `source:new_lines()` (default true)
 
 ---What a review is of: the files and their two versions the view shows, read through methods
 ---only, so the view and the review session do not depend on where they come from (git:
@@ -62,13 +56,13 @@ local M = {}
 ---lists them after the files (a source without it: none)
 
 ---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts). It may
----throw (the codediff renderer's, when codediff cannot load), and so may the renderer's open():
----the view calls both under pcall, a failure fails the open.
+---throw, and so may the renderer's open(): the view calls both under pcall, a failure fails the
+---open.
 ---@alias duet.RendererFactory fun(opts: duet.review.NativeOpts): duet.Renderer
 
 ---@class duet.review.ViewOpts
----@field renderer? duet.RendererFactory default: the one `review.renderer` names
----(duet.review.render.resolve())
+---@field renderer? duet.RendererFactory default: the native renderer
+---(duet.review.render.native.new)
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field description? string shown in the panel under the label, one row per line (see
 ---View:set_description())
@@ -972,14 +966,6 @@ function View:place_cursor(side, line)
   vim.api.nvim_win_call(win, function()
     vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
     vim.cmd("normal! zv")
-    -- Windows bound by 'scrollbind' without diff mode (the codediff renderer's) follow only the
-    -- current window, and a later sync from the other one would pull this cursor back into its
-    -- view: they follow this one now, its view brought to the cursor first (winline()), as
-    -- codediff's own bind() does.
-    if vim.wo[win].scrollbind and not vim.wo[win].diff then
-      vim.fn.winline()
-      vim.cmd("syncbind")
-    end
   end)
   return true
 end
@@ -1136,10 +1122,8 @@ function View:open_file(index, done)
   -- The reads and the labels come from the same source, even if `R` replaces it meanwhile.
   local source = self.source
   self:render(true)
-  -- The file's own buffer, unless the renderer cannot show it: then a copy, as for a source
-  -- without one.
-  local caps = self.renderer.capabilities
-  local real = (not caps or caps.real_buffer ~= false) and source:real_path(file) or nil
+  -- The file's own buffer, when the source gives one.
+  local real = source:real_path(file)
   local old, new
   local left, failed = real and 1 or 2, false
   local function got(which)
@@ -2043,14 +2027,7 @@ function M.open(source, opts)
   if conflict_err then
     return nil, conflict_err
   end
-  local factory = opts.renderer
-  if not factory then
-    local resolve_err
-    factory, resolve_err = require("duet.review.render").resolve()
-    if not factory then
-      return nil, resolve_err
-    end
-  end
+  local factory = opts.renderer or require("duet.review.render.native").new
   ensure_autocmds()
   define_highlights()
   local prev_tab = vim.api.nvim_get_current_tabpage()

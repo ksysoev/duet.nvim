@@ -216,8 +216,7 @@ function M.open(walk, opts)
     if not (win and vim.api.nvim_win_is_valid(win)) then
       return
     end
-    -- The buffers of both renderers hold the file's lines, line for line (codediff's fillers
-    -- are virtual lines).
+    -- The renderer's buffers hold the file's lines, line for line.
     local buf = vim.api.nvim_win_get_buf(win)
     local count = vim.api.nvim_buf_line_count(buf)
     local first = math.min(line, count)
@@ -232,7 +231,7 @@ function M.open(walk, opts)
         end_col = 0,
         hl_group = group,
         hl_eol = true,
-        -- Above the extmarks of the diff (codediff's line highlights); diff mode's own
+        -- Above the review's own extmarks (a file shown alone is colored); diff mode's own
         -- DiffChange and DiffText still cover the background, not the underline.
         priority = 200,
       })

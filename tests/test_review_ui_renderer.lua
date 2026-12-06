@@ -1,8 +1,6 @@
 -- The renderer contract of the review view (issue #27), split from tests/test_review_ui.lua:
 -- goto, the first change, location_at and hunk_end, a context file (#342) and the sign column
--- (#379), for each renderer, in a child Neovim on the fixture repository of tests/review_ui_helpers.lua. The
--- codediff cases are skipped when the child cannot load codediff.nvim (see
--- $DUET_TEST_CODEDIFF in tests/minimal_init.lua).
+-- (#379), in a child Neovim on the fixture repository of tests/review_ui_helpers.lua.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -12,7 +10,7 @@ local child = h.new_child()
 
 local ui = dofile("tests/review_ui_helpers.lua")
 
-local RANGE, RENDERERS = ui.RANGE, ui.RENDERERS
+local RANGE = ui.RANGE
 
 -- The fixture repository of the case running (see ui.new_set()).
 local root
@@ -28,13 +26,7 @@ local function short(rev)
   return ui.short(root, rev)
 end
 
----Open the case's reviews with the renderer `name` (see ui.use()).
----@param name string
-local function use(name)
-  ui.use(child, name)
-end
-
-T["goto"] = MiniTest.new_set({ parametrize = RENDERERS })
+T["goto"] = MiniTest.new_set()
 
 T["goto"]["side"] = MiniTest.new_set({
   parametrize = {
@@ -45,8 +37,7 @@ T["goto"]["side"] = MiniTest.new_set({
   },
 })
 
-T["goto"]["side"]["%s"] = function(renderer, _, side, line, window, want_line)
-  use(renderer)
+T["goto"]["side"]["%s"] = function(_, side, line, window, want_line)
   child.lua("_G.open(...)", { RANGE })
   child.lua("_G.v:open_file(3)")
   child.lua("_G.shown('mod.lua')")
@@ -68,7 +59,7 @@ end
 
 -- Each case opens a file, moves both diff windows' cursors to its last line, and shows it again
 -- with `R` (mod.lua: the first change is b → B, line 2 on both sides; work.lua: y → Y).
-T["first change"] = MiniTest.new_set({ parametrize = RENDERERS })
+T["first change"] = MiniTest.new_set()
 
 T["first change"]["of"] = MiniTest.new_set({
   parametrize = {
@@ -77,14 +68,7 @@ T["first change"]["of"] = MiniTest.new_set({
   },
 })
 
-T["first change"]["of"]["%s: both cursors go to it on open, and again after R"] = function(
-  renderer,
-  _,
-  spec,
-  index,
-  path
-)
-  use(renderer)
+T["first change"]["of"]["%s: both cursors go to it on open, and again after R"] = function(_, spec, index, path)
   child.lua("_G.open(...)", { spec })
   child.lua("_G.v:open_file(...)", { index })
   child.lua("_G.shown(...)", { path })
@@ -109,8 +93,7 @@ T["first change"]["of"]["%s: both cursors go to it on open, and again after R"] 
   eq(child.lua(cursors), { 2, 2 })
 end
 
-T["first change"]["of an added and a deleted file: both cursors on line 1"] = function(renderer)
-  use(renderer)
+T["first change"]["of an added and a deleted file: both cursors on line 1"] = function()
   local repo = h.git_repo({
     { files = { ["gone.txt"] = "1\n2\n3\n" }, message = "initial" },
     { files = { ["gone.txt"] = false, ["new.txt"] = "x\ny\nz\n" }, message = "change" },
@@ -173,10 +156,9 @@ T["first change split by linematch: both cursors on its first line (#367)"]["%s"
 end
 
 -- location_at and hunk_end: any row of either window, the cursor and the focus left alone.
-T["location_at"] = MiniTest.new_set({ parametrize = RENDERERS })
+T["location_at"] = MiniTest.new_set()
 
-T["location_at"]["a row of either window, without moving the cursor"] = function(renderer)
-  use(renderer)
+T["location_at"]["a row of either window, without moving the cursor"] = function()
   child.lua("_G.open(...)", { RANGE })
   child.lua("_G.v:open_file(3)")
   child.lua("_G.shown('mod.lua')")
@@ -216,8 +198,7 @@ T["location_at"]["a row of either window, without moving the cursor"] = function
   )
 end
 
-T["location_at"]["an added file's old side has no lines"] = function(renderer)
-  use(renderer)
+T["location_at"]["an added file's old side has no lines"] = function()
   child.lua("_G.open(...)", { RANGE })
   eq(child.lua("return _G.shown('add.txt')"), "add.txt")
   eq(
@@ -230,8 +211,7 @@ T["location_at"]["an added file's old side has no lines"] = function(renderer)
   )
 end
 
-T["location_at"]["hunk_end gives the last line of a change, in the side's numbering"] = function(renderer)
-  use(renderer)
+T["location_at"]["hunk_end gives the last line of a change, in the side's numbering"] = function()
   child.lua("_G.open(...)", { RANGE })
   child.lua("_G.v:open_file(3)")
   child.lua("_G.shown('mod.lua')")
@@ -245,10 +225,7 @@ T["location_at"]["hunk_end gives the last line of a change, in the side's number
 end
 
 -- work.lua is unchanged between HEAD~1 and HEAD: a context file (#342), listed last.
-T["location_at"]["a context file: one read-only pane, every line +; the next file of the diff has two"] = function(
-  renderer
-)
-  use(renderer)
+T["location_at"]["a context file: one read-only pane, every line +; the next file of the diff has two"] = function()
   child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD", context = { "work.lua" } } })
   child.lua("_G.v:open_file(5)")
   eq(child.lua("return _G.shown('work.lua')"), "work.lua")
@@ -301,7 +278,7 @@ end
 
 -- review.collapse_empty_side (#429): an added file is shown in the new window alone, a deleted
 -- one in the old window alone, every line colored; a modified file has two panes again.
-T["one pane"] = MiniTest.new_set({ parametrize = RENDERERS })
+T["one pane"] = MiniTest.new_set()
 
 -- gone.txt (D), mod.txt (M), new.txt (A), in review order.
 local ONE_SIDE = {
@@ -348,10 +325,7 @@ local PANE = [[
   end
 ]]
 
-T["one pane"]["an added and a deleted file: one colored pane, every line on its side; a modified file has two"] = function(
-  renderer
-)
-  use(renderer)
+T["one pane"]["an added and a deleted file: one colored pane, every line on its side; a modified file has two"] = function()
   local repo = h.git_repo(ONE_SIDE)
   child.lua("vim.cmd.cd(...)", { repo })
   child.lua(PANE)
@@ -397,8 +371,7 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
   eq(got.again, deleted)
 end
 
-T["one pane"]["an open that fails leaves the file shown alone in its pane, colored"] = function(renderer)
-  use(renderer)
+T["one pane"]["an open that fails leaves the file shown alone in its pane, colored"] = function()
   local repo = h.git_repo(ONE_SIDE)
   child.lua("vim.cmd.cd(...)", { repo })
   child.lua(PANE)
@@ -444,8 +417,7 @@ T["one pane"]["an open that fails leaves the file shown alone in its pane, color
   })
 end
 
-T["one pane"]["collapse_empty_side off: an added and a deleted file have two panes, not colored"] = function(renderer)
-  use(renderer)
+T["one pane"]["collapse_empty_side off: an added and a deleted file have two panes, not colored"] = function()
   local repo = h.git_repo(ONE_SIDE)
   child.lua("vim.cmd.cd(...)", { repo })
   child.lua(PANE)
@@ -459,14 +431,8 @@ T["one pane"]["collapse_empty_side off: an added and a deleted file have two pan
 end
 
 -- An added file of the worktree is its own buffer, editable: the coloring grows with the lines
--- typed into it, and goes with the buffer once it leaves the review. codediff shows a copy.
-T["one pane"]["an added worktree file: its own buffer, editable; typed lines colored; none once it leaves"] = function(
-  renderer
-)
-  if renderer ~= "native" then
-    return
-  end
-  use(renderer)
+-- typed into it, and goes with the buffer once it leaves the review.
+T["one pane"]["an added worktree file: its own buffer, editable; typed lines colored; none once it leaves"] = function()
   h.write_file(root, "fresh.txt", "1\n2\n3\n")
   child.lua(PANE)
   child.lua("_G.collapse(true)")
@@ -566,7 +532,7 @@ end
 -- With an `auto` 'signcolumn', a sign on one side only would move its text sideways: both diff
 -- windows get the widest sign column the value allows while they show a file, and their own
 -- value back once the file leaves them (#379). An explicit value is left alone.
-T["signcolumn"] = MiniTest.new_set({ parametrize = RENDERERS })
+T["signcolumn"] = MiniTest.new_set()
 
 T["signcolumn"]["of both diff windows"] = MiniTest.new_set({
   parametrize = {
@@ -580,11 +546,9 @@ T["signcolumn"]["of both diff windows"] = MiniTest.new_set({
 })
 
 T["signcolumn"]["of both diff windows"]["the widest an auto value allows; its own value back once the file leaves"] = function(
-  renderer,
   own,
   want
 )
-  use(renderer)
   child.lua("vim.o.signcolumn = ...", { own })
   child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD", context = { "work.lua" } } })
   child.lua("_G.v:open_file(3)")
@@ -625,12 +589,7 @@ end
 -- The file's own buffer keeps the options of the windows it leaves, and gives them to a window
 -- that shows it later: a review closed with `q` (its tab closed with the fixed value), or a
 -- window that shows the file while the review does, must not get the review's `yes:1` (#379).
-T["signcolumn"]["the file's own buffer: no fixed value in other windows, during or after"] = function(renderer)
-  if renderer ~= "native" then
-    -- codediff shows the worktree as a scratch buffer.
-    return
-  end
-  use(renderer)
+T["signcolumn"]["the file's own buffer: no fixed value in other windows, during or after"] = function()
   child.lua("vim.o.signcolumn = 'auto'")
   child.lua("_G.open(...)", { {} })
   eq(child.lua("return _G.shown('work.lua')"), "work.lua")
