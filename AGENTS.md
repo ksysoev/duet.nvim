@@ -252,8 +252,9 @@ lua/duet/
                            --   through the hook `status`, read by the adapter's read_status), a done seen in the
                            --   current tab turned idle, a notification for a done or needs you not shown, turns
                            --   (a busy or a send starts one, a done or idle ends it), on(changed|turn_started|
-                           --   turn_ended) and `User DuetStatus`; text() for a statusline; check_ready (a status
-                           --   that disagrees with a send's screen read: logged, debug)
+                           --   turn_ended) and `User DuetStatus`; lifecycle (the terminal's first ready read, exit
+                           --   and release: changed, an exit ends a turn); text() for a statusline; check_ready (a
+                           --   status that disagrees with a send's screen read: logged, debug)
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
@@ -416,11 +417,14 @@ payload)` wraps it (`nil, "status: …"` for none, a throw or an event the adapt
 `agents.reports(agent, event)` reads the capability. The hook's handler (`builtin.lua` → `status.hook`) ignores an
 unknown or ended session and always returns `{ exit_code = 0 }`. `status.report(session, event)` keeps the state per
 session (a weak table, never on the session), starts a turn on busy and ends it on done or idle, makes a done idle
-when the terminal is shown in the current tab (and on a later BufWinEnter, TabEnter or WinEnter), and on a change runs
+when the terminal is shown in the current tab (and on a later BufWinEnter, TabEnter or WinEnter), keeps an unseen done
+through an idle report, and on a change (from the status the last `changed` gave) runs
 the `changed` listeners (`status.on(event, fn)`: `changed`, `turn_started`, `turn_ended`; data `{ session_id, agent,
 root, status, source? }`) and `User DuetStatus`, and notifies a done or needs you not shown. A send calls
 `status.sent(session)` once Enter is written (a turn, `source = "send"`, unless one runs; every send for an agent that
-cannot report done) and `status.check_ready(session, state)` at its ready read, which only logs a disagreement:
+cannot report done or has reported nothing yet). The terminal calls `status.lifecycle(session)` (under pcall) on the first
+ready read, the exit and the release: `changed` when the status changed, `turn_ended` for a turn the exit ended. A send
+also calls `status.check_ready(session, state)` at its ready read, which only logs a disagreement:
 readiness stays the screen's. `require("duet").status(opts?)` gives the current session's `status.text()` (`""`
 without one; it loads nothing before `duet.terminal` has loaded).
 

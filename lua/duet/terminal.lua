@@ -131,6 +131,18 @@ local function end_polls(self)
   end
 end
 
+---Tell duet.status that the session's lifecycle changed (ready for the first time, exited,
+---released). Under pcall: the status never breaks the terminal.
+---@param self duet.Session
+local function status_changed(self)
+  local ok, err = pcall(function()
+    require("duet.status").lifecycle(self)
+  end)
+  if not ok then
+    require("duet.log").error("session %s: status: %s", self.id, err)
+  end
+end
+
 ---Let go of the session: stop its job, forget it and clean up now. Safe to call more than once.
 ---@param self duet.Session
 local function release(self)
@@ -145,6 +157,7 @@ local function release(self)
   end_polls(self)
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
+  status_changed(self)
 end
 
 ---Close every window that shows the session's buffer (see duet.terminal.windows), and the
@@ -179,6 +192,7 @@ local function on_exit(self, code)
   self.exit_code = code
   require("duet.launch").remove(self.run_dir)
   require("duet.watch").refresh()
+  status_changed(self)
   if self:state() == "released" then
     return
   end
@@ -602,7 +616,10 @@ function Session:read()
   end
   local agent = self.agent
   if not agent.read_screen then
-    self.seen_ready = true
+    if not self.seen_ready then
+      self.seen_ready = true
+      status_changed(self)
+    end
     return { ready = true }
   end
   local snapshot = require("duet.terminal.screen").snapshot(self)
@@ -611,8 +628,9 @@ function Session:read()
   if not state then
     return nil, "terminal: " .. read_err
   end
-  if state.ready then
+  if state.ready and not self.seen_ready then
     self.seen_ready = true
+    status_changed(self)
   end
   return state
 end

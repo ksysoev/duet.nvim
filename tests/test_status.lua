@@ -260,6 +260,25 @@ for _, case in ipairs(report_cases) do
   end
 end
 
+-- Review finding 3: Claude's idle_prompt comes about a minute after a done.
+T["report()"]["an idle keeps a done not seen yet, and ends the turn; seen, it is idle"] = function()
+  start()
+  local got = child.lua([[
+    local statuses = { _G.step("busy", true), _G.step("done", true), _G.step("idle", true) }
+    local events = vim.deepcopy(_G.events)
+    _G.events = {}
+    statuses[#statuses + 1] = _G.step("busy", true)
+    statuses[#statuses + 1] = _G.step("idle", true)
+    return { statuses, events, _G.events, #_G.notes }
+  ]])
+  eq(got, {
+    { "busy", "done", "done", "busy", "idle" },
+    { { "turn_started", "busy", "agent" }, { "changed", "busy" }, { "turn_ended", "done" }, { "changed", "done" } },
+    { { "turn_started", "busy", "agent" }, { "changed", "busy" }, { "turn_ended", "idle" }, { "changed", "idle" } },
+    1,
+  })
+end
+
 T["report()"]["a done turns idle once the terminal is shown"] = function()
   start()
   child.lua("_G.step('busy', true); _G.step('done', true); _G.s:show()")
@@ -310,6 +329,41 @@ end
 
 T["get()"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
 
+-- Review finding 2.
+T["get()"]["the first ready read, an exit and a release run changed; an exit ends a turn"] = function()
+  start()
+  local got = child.lua([[
+    local autocmds = {}
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "DuetStatus",
+      callback = function(ev)
+        table.insert(autocmds, ev.data.status)
+      end,
+    })
+    local plain = assert(require("duet.terminal").open("plain"))
+    assert(_G.wait(function()
+      return plain:is_ready()
+    end))
+    plain:is_ready()
+    local ready = vim.deepcopy(_G.events)
+    _G.events = {}
+    _G.step("busy", true)
+    _G.s:stop()
+    assert(_G.wait(function()
+      return #_G.events >= 4
+    end))
+    return { ready, _G.events, autocmds }
+  ]])
+  eq(got[1], { { "changed", "running" } })
+  eq(got[2], {
+    { "turn_started", "busy", "agent" },
+    { "changed", "busy" },
+    { "turn_ended", "exited" },
+    { "changed", "exited" },
+  })
+  eq(got[3], { "running", "busy", "exited" })
+end
+
 T["get()"]["is the lifecycle without reports, and exited once stopped"] = function()
   start()
   local got = child.lua([[
@@ -352,6 +406,11 @@ T["hook"]["a released session is ignored"] = function()
   local got = child.lua([[
     local id = _G.s.id
     _G.s:stop()
+    -- The release is a change of the status: exited.
+    assert(_G.wait(function()
+      return #_G.events > 0
+    end))
+    _G.events = {}
     return { _G.hook({ status = "busy" }, id), #_G.events, _G.notes }
   ]])
   eq(got, { { state = "done", result = { exit_code = 0 } }, 0, {} })
@@ -359,33 +418,57 @@ end
 
 T["send"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
 
+-- In the child: `_G.sent(agent, text)` sends and waits for the send's turn_started.
+local SENT = [[
+  _G.sent = function(agent, text)
+    local function turns()
+      return #vim.tbl_filter(function(ev)
+        return ev[1] == "turn_started"
+      end, _G.events)
+    end
+    local before = turns()
+    assert(require("duet.send").send(text, { agent = agent }))
+    assert(_G.wait(function()
+      return turns() > before
+    end))
+  end
+]]
+
 T["send"]["starts a turn once, before the agent's busy; an agent without status on every send"] = function()
   start()
+  child.lua(SENT)
   local got = child.lua([[
-    local send = require("duet.send")
-    local function sent(agent, text)
-      local before = #_G.events
-      assert(send.send(text, { agent = agent }))
-      assert(_G.wait(function()
-        return #_G.events > before
-      end))
-    end
-    sent(nil, "one")
+    _G.step("idle", false)
+    _G.events = {}
+    _G.sent(nil, "one")
     _G.step("busy", false)
     _G.step("done", false)
     local status = vim.deepcopy(_G.events)
     _G.events = {}
-    sent("plain", "a")
-    sent("plain", "b")
+    _G.sent("plain", "a")
+    _G.sent("plain", "b")
     return { status, _G.events }
   ]])
   eq(got[1], {
-    { "turn_started", "running", "send" },
+    { "turn_started", "idle", "send" },
     { "changed", "busy" },
     { "turn_ended", "idle" },
     { "changed", "idle" },
   })
-  eq(got[2], { { "turn_started", "running", "send" }, { "turn_started", "running", "send" } })
+  -- The plain agent's first ready read (the first send) is a change of its lifecycle.
+  eq(got[2], { { "changed", "running" }, { "turn_started", "running", "send" }, { "turn_started", "running", "send" } })
+end
+
+-- Review finding 1: with its hooks off, an agent that can report never does.
+T["send"]["an agent that has reported nothing yet starts a turn on every send"] = function()
+  start()
+  child.lua(SENT)
+  local got = child.lua([[
+    _G.sent(nil, "one")
+    _G.sent(nil, "two")
+    return _G.events
+  ]])
+  eq(got, { { "changed", "running" }, { "turn_started", "running", "send" }, { "turn_started", "running", "send" } })
 end
 
 T["send"]["a status that disagrees with the screen is logged at debug level; the send goes on"] = function()

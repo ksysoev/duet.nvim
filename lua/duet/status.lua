@@ -6,8 +6,10 @@
 --- without the capability, the status is the session's lifecycle: starting, running or exited.
 --- A done the user has seen (the terminal shown in the current tab) turns idle. A done or needs you
 --- while the terminal is not shown in the current tab notifies once. Each change runs the listeners
---- of "changed" (M.on()) and the autocmd `User DuetStatus`; a turn's start and end run those of
---- "turn_started" and "turn_ended" (a send through duet starts a turn too). See |duet-status|.
+--- of "changed" (M.on()) and the autocmd `User DuetStatus`, and so does a change of the lifecycle
+--- (duet.terminal calls M.lifecycle() on the first ready read, the exit and the release); a turn's
+--- start and end run those of "turn_started" and "turn_ended" (a send through duet starts a turn
+--- too; an exit ends one). See |duet-status|.
 
 local M = {}
 
@@ -26,6 +28,7 @@ local M = {}
 ---@class duet.status.State
 ---@field reported? duet.StatusEvent the agent's last report (a done the user saw: idle)
 ---@field turn boolean the agent is in a turn: from a busy report or a send, until a done or idle
+---@field emitted? duet.Status the status the last "changed" gave
 
 -- Each session's state, while the session is around.
 ---@type table<duet.Session, duet.status.State>
@@ -150,17 +153,38 @@ local function emit(event, session, source)
   if not ok then
     require("duet.log").error("status: User DuetStatus failed: %s", err)
   end
-  pcall(vim.cmd.redrawstatus, { bang = true })
+  -- No UI (headless): nothing to redraw, and a redraw would write the mode message to stderr.
+  if #vim.api.nvim_list_uis() > 0 then
+    pcall(vim.cmd.redrawstatus, { bang = true })
+  end
+end
+
+---Run "changed" when the session's status differs from the one the last "changed" gave.
+---@param session duet.Session
+---@return boolean changed
+local function changed(session)
+  local state = state_of(session)
+  local now = M.get(session)
+  if now == state.emitted then
+    return false
+  end
+  state.emitted = now
+  emit("changed", session)
+  return true
 end
 
 ---Turn each running session whose agent's last report is a done shown in the current tab idle:
 ---the user has seen it.
 local function check_seen()
+  local seen = {}
   for session, state in pairs(states) do
     if state.reported == "done" and session:is_running() and session:is_visible() then
-      state.reported = "idle"
-      emit("changed", session)
+      seen[#seen + 1] = session
     end
+  end
+  for _, session in ipairs(seen) do
+    states[session].reported = "idle"
+    changed(session)
   end
 end
 
@@ -179,7 +203,8 @@ local function ensure_autocmds()
 end
 
 ---Take a status event of the session's agent: its turn starts on a busy and ends on a done or an
----idle; a done shown in the current tab is idle at once (seen). On a change, the listeners of
+---idle; a done shown in the current tab is idle at once (seen), and an idle keeps a done not seen
+---yet. On a change (from the status the last "changed" gave), the listeners of
 ---"changed" run, and a done or needs you while the terminal is not shown in the current tab
 ---notifies. An event the agent does not report (its `capabilities.status`) is ignored.
 ---@param session duet.Session
@@ -191,7 +216,6 @@ function M.report(session, event)
     return
   end
   ensure_autocmds()
-  local before = M.get(session)
   local state = state_of(session)
   local turn = nil
   if event == "busy" and not state.turn then
@@ -203,17 +227,19 @@ function M.report(session, event)
     state.turn = turn == "turn_started"
   end
   local visible = session:is_visible()
+  if event == "idle" and state.reported == "done" then
+    -- The user has not seen the done yet (shown, it would be idle): it stays until they do.
+    event = "done"
+  end
   state.reported = (event == "done" and visible) and "idle" or event
   log.debug("status: session %s: %s (%s)", session.id, state.reported, event)
   if turn then
     emit(turn, session, turn == "turn_started" and "agent" or nil)
   end
-  local now = M.get(session)
-  if now == before then
+  if not changed(session) then
     return
   end
-  emit("changed", session)
-  local notice = NOTICES[now]
+  local notice = NOTICES[M.get(session)]
   if notice and not visible then
     require("duet.util").notify(notice:format(session.agent.name))
   end
@@ -248,18 +274,33 @@ function M.hook(payload, req)
 end
 
 ---A send through duet has written Enter: a turn starts, unless the session is in one. An agent
----that cannot report its turn's end (no `done` in its `capabilities.status`) starts one on every
----send. The status does not change: the agent reports it.
+---that cannot report its turn's end (no `done` in its `capabilities.status`), or that has reported
+---nothing yet, starts one on every send. The status does not change: the agent reports it.
 ---@param session duet.Session
 function M.sent(session)
-  if require("duet.agents").reports(session.agent, "done") then
-    local state = state_of(session)
+  local state = state_of(session)
+  -- Turns follow the agent's reports once it has made one: before that its hooks may be off
+  -- (a `--settings` of the user's, no bridge), and every send starts one.
+  if state.reported ~= nil and require("duet.agents").reports(session.agent, "done") then
     if state.turn then
       return
     end
     state.turn = true
   end
   emit("turn_started", session, "send")
+end
+
+---The session's lifecycle changed (duet.terminal tells): it was ready for the first time, it
+---exited or it was released. Runs "changed" when its status changed, and "turn_ended" for a turn
+---the exit ended.
+---@param session duet.Session
+function M.lifecycle(session)
+  local state = state_of(session)
+  if state.turn and M.get(session) == "exited" then
+    state.turn = false
+    emit("turn_ended", session)
+  end
+  changed(session)
 end
 
 ---Log, at debug level, a status that disagrees with the screen a send has read: busy or needs you

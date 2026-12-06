@@ -178,6 +178,9 @@ end
 -- Turn events
 claude["a send starts a turn, the agent's prompt does not start a second; Stop ends it"] = function()
   e.open_claude(child)
+  -- Claude reports its start: from then on its turns follow its reports.
+  run_hook("SessionStart", { source = "startup" })
+  wait_status("idle")
   child.lua([[
     _G.turns = {}
     local st = require("duet.status")
@@ -212,8 +215,13 @@ generic["shows the lifecycle: starting or running, then exited; a send starts a 
   eq({ before, before == "starting" or before == "running" }, { before, true })
   c.lua([[
     _G.turns = 0
-    require("duet.status").on("turn_started", function()
+    _G.changes = {}
+    local st = require("duet.status")
+    st.on("turn_started", function()
       _G.turns = _G.turns + 1
+    end)
+    st.on("changed", function(data)
+      table.insert(_G.changes, data.status)
     end)
   ]])
   e.cmd(c, "Duet send one")
@@ -227,6 +235,9 @@ generic["shows the lifecycle: starting or running, then exited; a send starts a 
   e.cmd(c, "Duet send /exit 3")
   e.wait_for_agent_exit(c)
   eq(c.lua_get("require('duet').status({ icons = false })"), "exited")
+  -- The lifecycle's changes are changes of the status (a statusline redraws on them).
+  local changes = c.lua_get("_G.changes")
+  eq(changes[#changes], "exited")
 end
 
 return T

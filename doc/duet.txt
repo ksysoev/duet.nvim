@@ -2685,7 +2685,8 @@ in |duet-config-agents-args| turns Claude Code's status hooks off
 (|duet-health| warns).
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
-once when it is shown as the turn ends. A `done` or `needs you` while the
+once when it is shown as the turn ends. Until then it stays `done`, even
+through an `idle` report. A `done` or `needs you` while the
 terminal is not shown in the current tab notifies you once ("claude: done",
 "claude: needs your input").
 
@@ -2724,13 +2725,16 @@ session, with a table of `session_id`, `agent` (its name), `root`, `status`
 (the status now: `starting`, `running`, `busy`, `needs_you`, `done`, `idle`
 or `exited`) and, for `turn_started`, `source`. It returns a function that
 stops it. A {fn} that throws is logged. The events:
-  `changed`       the status changed.
+  `changed`       the status changed: a report of the agent, or its
+                  lifecycle (ready for the first time, exited, stopped).
   `turn_started`  the agent started a turn: it took a prompt (`source`
                   `"agent"`), or a send through duet pressed <Enter>
                   (`"send"`; one turn when the agent reports the prompt
-                  too). An agent that cannot report the end of a turn starts
+                  too). An agent that cannot report the end of a turn, or
+                  has reported nothing yet (its hooks may be off), starts
                   one on every send.
-  `turn_ended`    the turn ended: `done`, or `idle` during a turn.
+  `turn_ended`    the turn ended: `done`, or `idle` during a turn, or the
+                  agent exited during one.
                                                           *User_DuetStatus*
 Each change also runs the autocommand `User DuetStatus`, whose `data` is the
 same table, and redraws the statuslines.
