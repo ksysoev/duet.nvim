@@ -1186,7 +1186,8 @@ R["read the screen once per poll tick, and once before the first write"] = funct
     end
   ]])
   -- A send to a ready agent: one read before its first write.
-  child.lua("_G.counts = { tty = 0, adapter = 0 }; _G.send('x')")
+  -- The next millisecond first: read_once() would reuse the set-up's ready read of this one.
+  child.lua("assert(h.next_ms()); _G.counts = { tty = 0, adapter = 0 }; _G.send('x')")
   eq(child.lua_get("_G.wait_done(1)"), { "ok" })
   eq(child.lua_get("_G.first_write"), { tty = 1, adapter = 1 })
   -- A send that waits for the agent (a dialog), for the paste and for Enter taken in.
