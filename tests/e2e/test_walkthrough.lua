@@ -1026,7 +1026,8 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   })
   wait_markers("new", { { 2, "▶", "▶ step 1.2: The caller", CURRENT } })
   eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "b1", "b2", "b3", "b4", "b5" })
-  -- The text step leaves it shown; the next step on the diff has both windows again.
+  -- The text step leaves it shown; the next step on the diff, on an added file, is alone too
+  -- (review.collapse_empty_side); the one after has both windows again.
   e.type(child, "]s")
   eq(
     h.wait(function()
@@ -1037,9 +1038,12 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   eq(where()[1], "base.lua")
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
+  eq({ panes().old, panes().count }, { false, 2 })
+  e.type(child, "]s")
+  wait_step("alpha.lua", "old", 1, { 1, 1 })
   eq({ panes().old, panes().count }, { true, 3 })
   -- And back across it.
-  e.type(child, "[s", "[s")
+  e.type(child, "[s", "[s", "[s")
   wait_step("base.lua", "new", 2, { 2, 4 })
   eq({ panes().old, panes().count }, { false, 2 })
   e.type(child, "[s")
@@ -1197,6 +1201,55 @@ sign["review.walkthrough.sign sets the markers' sign"] = function()
   wait_markers("new", { { 2, "→", "→ step 1.1: The change", CURRENT } })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
+end
+
+-- Issue #429 ---------------------------------------------------------------------------------
+
+-- A step on an added file and one on a deleted file: each shown alone (review.collapse_empty_side).
+local ONE_PANE_WALK = {
+  title = "One pane",
+  overview = "An added and a deleted file.",
+  groups = {
+    {
+      title = "Files",
+      steps = {
+        { title = "Added", body = "mid.lua.", file = "mid.lua", line = 1, end_line = 2 },
+        { title = "Deleted", body = "alpha.lua.", file = "alpha.lua", side = "old", line = 2, end_line = 3 },
+      },
+    },
+  },
+}
+
+---The steps of ONE_PANE_WALK, with alpha.lua deleted from the worktree: each has its marker and
+---range in the one pane of its file.
+local function one_pane_steps()
+  vim.fn.delete(child.project .. "/alpha.lua")
+  connect()
+  call(1, ONE_PANE_WALK)
+  wait_review()
+  local missing = [[
+    local wins = require("duet.review.ui").current():windows()
+    return { old = wins.old == nil, new = wins.new == nil }
+  ]]
+  e.type(child, "]s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  wait_markers("new", { { 1, "▶", "▶ step 1.1: Added", CURRENT } })
+  eq(child.lua(missing), { old = true, new = false })
+  e.type(child, "]s")
+  wait_step("alpha.lua", "old", 2, { 2, 3 })
+  wait_markers("old", { { 2, "▶", "▶ step 1.2: Deleted", CURRENT } })
+  eq(child.lua(missing), { old = false, new = true })
+  e.type(child, "[s")
+  wait_step("mid.lua", "new", 1, { 1, 2 })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+main["a step on an added or a deleted file: its marker and range in the one pane"] = one_pane_steps
+
+codediff["a step on an added or a deleted file: its marker and range in the one pane"] = function()
+  h.require_codediff(child)
+  one_pane_steps()
 end
 
 return T

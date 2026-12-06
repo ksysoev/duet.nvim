@@ -299,6 +299,270 @@ T["location_at"]["a context file: one read-only pane, every line +; the next fil
   })
 end
 
+-- review.collapse_empty_side (#429): an added file is shown in the new window alone, a deleted
+-- one in the old window alone, every line colored; a modified file has two panes again.
+T["one pane"] = MiniTest.new_set({ parametrize = RENDERERS })
+
+-- gone.txt (D), mod.txt (M), new.txt (A), in review order.
+local ONE_SIDE = {
+  { files = { ["gone.txt"] = "1\n2\n3\n", ["mod.txt"] = "a\nb\n" }, message = "initial" },
+  { files = { ["gone.txt"] = false, ["mod.txt"] = "a\nB\n", ["new.txt"] = "x\ny\nz\nw\n" }, message = "change" },
+}
+
+-- In the child: `_G.pane()` is the state of the file shown: its windows, the tab's window count,
+-- the colored ranges of each diff window's buffer, and for a file shown alone where its rows are.
+local PANE = [[
+  _G.colored = function(buf)
+    local out = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
+      local group = m[4].hl_group
+      if type(group) == "string" and group:find("^DuetReviewFile") then
+        out[#out + 1] = { group = group, from = m[2], to = m[4].end_row, eol = m[4].hl_eol }
+      end
+    end
+    return out
+  end
+  _G.pane = function()
+    local r = _G.v.renderer
+    local wins = r:windows()
+    local got = { old = wins.old ~= nil, new = wins.new ~= nil, count = #vim.api.nvim_tabpage_list_wins(0), colored = {} }
+    for side, win in pairs(wins) do
+      got.colored[side] = _G.colored(vim.api.nvim_win_get_buf(win))
+    end
+    if wins.old and wins.new then
+      return got
+    end
+    local win = wins.old or wins.new
+    local n = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+    got.lines = n
+    got.at = { r:location_at(win, 1), r:location_at(win, n), r:location_at(win, n + 1) or "none" }
+    -- Its side is one change, to its last line (a "hunk" annotation as with two panes); the
+    -- other side has none.
+    local other = got.at[1].side == "-" and "+" or "-"
+    got.hunk_end = { r:hunk_end(got.at[1].side, 2) or "none", r:hunk_end(other, 1) or "none" }
+    got.across = r:across(win, 1) or "none"
+    -- goto with the other side goes to the one pane too.
+    assert(r["goto"](r, got.at[1].side == "-" and "+" or "-", 2))
+    got.cursor = { vim.api.nvim_get_current_win() == win, r:cursor_location() }
+    return got
+  end
+]]
+
+T["one pane"]["an added and a deleted file: one colored pane, every line on its side; a modified file has two"] = function(
+  renderer
+)
+  use(renderer)
+  local repo = h.git_repo(ONE_SIDE)
+  child.lua("vim.cmd.cd(...)", { repo })
+  child.lua(PANE)
+  child.lua("_G.collapse(true)")
+  child.lua("_G.open(...)", { RANGE })
+  local got = { deleted = child.lua("_G.shown('gone.txt'); return _G.pane()") }
+  child.lua("_G.v:open_file(2)")
+  got.modified = child.lua("_G.shown('mod.txt'); return _G.pane()")
+  child.lua("_G.v:open_file(3)")
+  got.added = child.lua("_G.shown('new.txt'); return _G.pane()")
+  got.links = child.lua([[return {
+    vim.api.nvim_get_hl(0, { name = "DuetReviewFileAdded" }).link,
+    vim.api.nvim_get_hl(0, { name = "DuetReviewFileDeleted" }).link,
+  }]])
+  child.lua("_G.v:open_file(1)")
+  got.again = child.lua("_G.shown('gone.txt'); return _G.pane()")
+  vim.fn.delete(repo, "rf")
+  local deleted = {
+    old = true,
+    new = false,
+    count = 2,
+    colored = { old = { { group = "DuetReviewFileDeleted", from = 0, to = 3, eol = true } } },
+    lines = 3,
+    at = { { side = "-", line = 1 }, { side = "-", line = 3 }, "none" },
+    hunk_end = { 3, "none" },
+    across = "none",
+    cursor = { true, { side = "-", line = 2 } },
+  }
+  eq(got.deleted, deleted)
+  eq(got.modified, { old = true, new = true, count = 3, colored = { old = {}, new = {} } })
+  eq(got.added, {
+    old = false,
+    new = true,
+    count = 2,
+    colored = { new = { { group = "DuetReviewFileAdded", from = 0, to = 4, eol = true } } },
+    lines = 4,
+    at = { { side = "+", line = 1 }, { side = "+", line = 4 }, "none" },
+    hunk_end = { 4, "none" },
+    across = "none",
+    cursor = { true, { side = "+", line = 2 } },
+  })
+  eq(got.links, { "DiffAdd", "DiffDelete" })
+  eq(got.again, deleted)
+end
+
+T["one pane"]["an open that fails leaves the file shown alone in its pane, colored"] = function(renderer)
+  use(renderer)
+  local repo = h.git_repo(ONE_SIDE)
+  child.lua("vim.cmd.cd(...)", { repo })
+  child.lua(PANE)
+  child.lua("_G.collapse(true)")
+  child.lua("_G.open(...)", { RANGE })
+  child.lua("_G.shown('gone.txt')")
+  -- In the child: open `path` with the step `step` of the renderer failing; the windows after.
+  child.lua([[
+    _G.fail = function(step, file)
+      local r = _G.v.renderer
+      r[step] = function()
+        error("boom")
+      end
+      local ok = r:open(file, { "a" }, { "b" }, { old_label = "old", new_label = "new" })
+      r[step] = nil
+      local wins = r:windows()
+      local win = wins.old or wins.new
+      return {
+        ok = ok or false,
+        old = wins.old ~= nil,
+        new = wins.new ~= nil,
+        count = #vim.api.nvim_tabpage_list_wins(0),
+        colored = #_G.colored(vim.api.nvim_win_get_buf(win)),
+        lines = vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false),
+      }
+    end
+  ]])
+  local modified = { path = "mod.txt", status = "M", added = 1, removed = 1 }
+  local added = { path = "new.txt", status = "A", added = 1, removed = 0 }
+  local got = {
+    child.lua("return _G.fail('show', ...)", { modified }),
+    child.lua("return _G.fail('show_alone', ...)", { added }),
+  }
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('new.txt')")
+  got[3] = child.lua("return _G.fail('show', ...)", { modified })
+  vim.fn.delete(repo, "rf")
+  local gone = { ok = false, old = true, new = false, count = 2, colored = 1, lines = { "1", "2", "3" } }
+  eq(got, {
+    gone,
+    gone,
+    { ok = false, old = false, new = true, count = 2, colored = 1, lines = { "x", "y", "z", "w" } },
+  })
+end
+
+T["one pane"]["collapse_empty_side off: an added and a deleted file have two panes, not colored"] = function(renderer)
+  use(renderer)
+  local repo = h.git_repo(ONE_SIDE)
+  child.lua("vim.cmd.cd(...)", { repo })
+  child.lua(PANE)
+  child.lua("_G.open(...)", { RANGE })
+  local got = { child.lua("_G.shown('gone.txt'); return _G.pane()") }
+  child.lua("_G.v:open_file(3)")
+  got[2] = child.lua("_G.shown('new.txt'); return _G.pane()")
+  vim.fn.delete(repo, "rf")
+  local two = { old = true, new = true, count = 3, colored = { old = {}, new = {} } }
+  eq(got, { two, two })
+end
+
+-- An added file of the worktree is its own buffer, editable: the coloring grows with the lines
+-- typed into it, and goes with the buffer once it leaves the review. codediff shows a copy.
+T["one pane"]["an added worktree file: its own buffer, editable; typed lines colored; none once it leaves"] = function(
+  renderer
+)
+  if renderer ~= "native" then
+    return
+  end
+  use(renderer)
+  h.write_file(root, "fresh.txt", "1\n2\n3\n")
+  child.lua(PANE)
+  child.lua("_G.collapse(true)")
+  child.lua("_G.open({ untracked = true })")
+  eq(child.lua("return _G.shown('fresh.txt')"), "fresh.txt")
+  local got = child.lua([[
+    local win = _G.v.renderer:windows().new
+    local buf = vim.api.nvim_win_get_buf(win)
+    _G.buf = buf
+    return {
+      real = vim.api.nvim_buf_get_name(buf) == _G.root .. "/fresh.txt",
+      modifiable = vim.bo[buf].modifiable,
+      old = _G.v.renderer:windows().old ~= nil,
+      colored = _G.colored(buf),
+    }
+  ]])
+  eq(got, {
+    real = true,
+    modifiable = true,
+    old = false,
+    colored = { { group = "DuetReviewFileAdded", from = 0, to = 3, eol = true } },
+  })
+  -- Only in the review's window: not in another window that shows the file's own buffer.
+  local scoped = child.lua([[
+    if not vim.api.nvim__ns_get then
+      return true
+    end
+    vim.cmd("tabnew " .. vim.fn.fnameescape(_G.root .. "/fresh.txt"))
+    local other = vim.api.nvim_get_current_win()
+    vim.cmd("tabprevious")
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(_G.buf, -1, 0, -1, { details = true })) do
+      if m[4].hl_group == "DuetReviewFileAdded" then
+        local wins = vim.api.nvim__ns_get(m[4].ns_id).wins
+        return vim.deep_equal(wins, { _G.v.renderer:windows().new }) and not vim.tbl_contains(wins, other)
+      end
+    end
+    return false
+  ]])
+  eq(scoped, true)
+  -- A line after the last one, and one in the middle.
+  child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
+  child.type_keys("G", "o", "four", "<Esc>", "gg", "o", "mid", "<Esc>")
+  eq(child.lua("return vim.api.nvim_buf_get_lines(_G.buf, 0, -1, false)"), { "1", "mid", "2", "3", "four" })
+  eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 5, eol = true } })
+  eq(child.lua("return _G.v.renderer:location_at(_G.v.renderer:windows().new, 5)"), { side = "+", line = 5 })
+  -- Changed on disk and read again (the agent edited it): the read lines are colored too.
+  h.write_file(root, "fresh.txt", "1\n2\n3\n4\n5\n6\n")
+  child.lua("vim.api.nvim_buf_call(_G.buf, function() vim.cmd('edit!') end)")
+  child.lua([[_G.wait(function()
+    local marks = _G.colored(_G.buf)
+    return #marks == 1 and marks[1].to == 6
+  end)]])
+  eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 6, eol = true } })
+  -- The next file: the buffer leaves the review, without its coloring.
+  child.lua("_G.v:open_file(2)")
+  child.lua("_G.shown('work.lua')")
+  eq(child.lua("return _G.colored(_G.buf)"), {})
+  -- Shown again, then the review closed.
+  child.lua("_G.v:open_file(1)")
+  child.lua("_G.shown('fresh.txt')")
+  eq(#child.lua("return _G.colored(_G.buf)"), 1)
+  child.lua("_G.v:close()")
+  eq(child.lua("return { vim.api.nvim_buf_is_loaded(_G.buf), _G.colored(_G.buf) }"), { true, {} })
+end
+
+-- Which files are shown alone, and on which side.
+T["alone"] = function()
+  eq(
+    child.lua([[
+      local alone = require("duet.review.render.native").alone
+      local out = {}
+      for _, case in ipairs({
+        { { path = "a", status = "A" }, true },
+        { { path = "a", status = "A" }, false },
+        { { path = "d", status = "D" }, true },
+        { { path = "d", status = "D" }, false },
+        { { path = "m", status = "M" }, true },
+        { { path = "r", status = "R", old_path = "q" }, true },
+        { { path = "c", status = "M", context = true }, false },
+      }) do
+        out[#out + 1] = alone(case[1], case[2]) or "two"
+      end
+      return out
+    ]]),
+    {
+      { side = "+", kind = "added" },
+      "two",
+      { side = "-", kind = "deleted" },
+      "two",
+      "two",
+      "two",
+      { side = "+", kind = "context" },
+    }
+  )
+end
+
 -- With an `auto` 'signcolumn', a sign on one side only would move its text sideways: both diff
 -- windows get the widest sign column the value allows while they show a file, and their own
 -- value back once the file leaves them (#379). An explicit value is left alone.

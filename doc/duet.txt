@@ -230,6 +230,7 @@ Defaults: >lua
       review = {
         renderer = "native",
         worktree_buffer = true,
+        collapse_empty_side = true,
         annotation_sign = "»",
         header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
         key_guard_ms = 1000,
@@ -651,6 +652,19 @@ review ~
         gets a scratch buffer, and so does a file whose buffer cannot be
         loaded (see |duet-review|, "The diff"), and every file with the
         codediff renderer (|duet-config-review-renderer|).
+                                      *duet-config-review-collapse_empty_side*
+    collapse_empty_side ~
+        `boolean` (default: `true`)
+        Show an added file (status `A`) and a deleted file (status `D`) in
+        one window across the diff, without the empty side beside it: an
+        added file on the right, every line highlighted with
+        |hl-DuetReviewFileAdded|, a deleted file's old content on the left,
+        every line highlighted with |hl-DuetReviewFileDeleted|. Lines keep
+        their side and numbering: `+` lines of the new file, `-` lines of
+        the old one. The next file with two sides opens the second window
+        again. `false`: two windows, as for other files. Read each time a
+        file is shown, so a |duet.setup()| applies to the next file. Both
+        renderers do this (|duet-review-renderers|).
                                           *duet-config-review-annotation_sign*
     annotation_sign ~
         `string` (default: `"»"`)
@@ -3249,13 +3263,24 @@ width, so a sign on one side only (an annotation, a walkthrough's step
 marker) does not move its text sideways against the other side's. An `auto`
 'signcolumn' becomes the widest it allows: `auto` becomes `yes:1`, `auto:N`
 becomes `yes:N` and `auto:N-M` becomes `yes:M`. Each window gets its own
-value back when the file leaves it (another file, a context file shown
-alone, the review closing). An explicit value (`yes`, `yes:N`, `no`,
+value back when the file leaves it (another file, a file shown alone, the
+review closing). An explicit value (`yes`, `yes:N`, `no`,
 `number`) is left as it is. Both renderers do this.
 
 With the codediff renderer (|duet-review-renderers|), both sides are
 read-only scratch buffers, also for the worktree, highlighted by
 codediff.nvim instead of diff mode.
+
+An added or a deleted file has one side only: it is shown in one window
+across the diff (|duet-config-review-collapse_empty_side|), with no diff
+mode, every line with a background, |hl-DuetReviewFileAdded| for an added
+file (in the right window: its lines are `+` lines, in new-file numbering)
+and |hl-DuetReviewFileDeleted| for a deleted one (in the left window: `-`
+lines, in old-file numbering). Annotations, `]a` and `[a`, and a
+walkthrough's step markers and ranges work in it as in two windows. An
+added file of the worktree is its own buffer, which you can edit: the lines
+you type get the background too, which goes once the buffer leaves the
+review. The next file with two sides opens the other window again.
 
 Keys ~
 In the panel and the scratch diff buffers:
@@ -3322,6 +3347,14 @@ DuetReviewReviewed  The row of a reviewed file. Linked to `Comment`.
                                                          *hl-DuetReviewContext*
 DuetReviewContext   `[context]` after a context file's path in the file
                     panel (|duet-review-unlisted|). Linked to `Comment`.
+                                                       *hl-DuetReviewFileAdded*
+DuetReviewFileAdded  Every line of an added file shown in one window
+                    (|duet-config-review-collapse_empty_side|). Linked to
+                    |hl-DiffAdd|.
+                                                     *hl-DuetReviewFileDeleted*
+DuetReviewFileDeleted  Every line of a deleted file shown in one window
+                    (|duet-config-review-collapse_empty_side|). Linked to
+                    |hl-DiffDelete|.
                                                      *hl-DuetReviewDescription*
 DuetReviewDescription  The description under the panel's first line, of a
                     review the agent asked for (|duet-tools-request_review|);
@@ -3707,9 +3740,11 @@ The diff is drawn by a renderer, chosen by |duet-config-review-renderer|:
   native with `"auto"`), then `:checkhealth duet` or restart Neovim: once
   found missing, the library is not checked again until then. A library
   that fails to load is tried again when the next review opens. An added
-  or a deleted file is highlighted as a whole, as codediff does it (with
-  its `diff.highlight_added_deleted_files`), with no filler lines on the
-  empty side. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
+  or a deleted file is shown in one window, as with native
+  (|duet-config-review-collapse_empty_side|); with that option `false`,
+  it is highlighted as a whole, as codediff does it (with its
+  `diff.highlight_added_deleted_files`), with no filler lines on the empty
+  side. It needs a Neovim built with LuaJIT (its ffi). A lazy-loaded
   codediff.nvim is fine: duet requires one of its modules, so the plugin
   manager loads it. Its inline layout, explorer and folding are not used.
 Annotations do not depend on which one is in use: the sides and lines are
@@ -3732,6 +3767,12 @@ A renderer has:
                      moves the cursor to the row for `cursor_location()`
                      and back.
   `cursor_location()`  `location_at()` of the current window's cursor.
+  `alone_side(file)`   optional: `"+"` or `"-"`, the side {file} is shown
+                     alone on (a context file, or an added or a deleted
+                     file with |duet-config-review-collapse_empty_side|),
+                     or `nil` for both. An annotation on a line of the
+                     other side cannot be shown with it: `]a` skips it,
+                     and `@` says why.
   `hunk_end(side, line)`  optional: the last line of the change {line} of
                      {side} is in, in that side's numbering (an annotation
                      with the word "hunk"). Without it, the view walks the
@@ -3747,7 +3788,9 @@ A renderer has:
                      is a Lua keyword: call it as `r["goto"](r, side, line)`.
   `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`
                      (the document renderer of |duet-review-document| has
-                     only `new`).
+                     only `new`, and so has a context or an added file
+                     shown alone), and so may `new` (a deleted file shown
+                     alone: |duet-config-review-collapse_empty_side|).
   `close()`            leave the windows without the review's buffers.
   `capabilities`       optional: `{ real_buffer = false }` for a renderer
                      that cannot show the file's own buffer: the view then

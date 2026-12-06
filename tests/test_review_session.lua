@@ -24,6 +24,8 @@ local PRELUDE = [[
   local root = ...
   vim.cmd.cd(root)
   _G.session = require("duet.review.session")
+  -- review.collapse_empty_side off (#429): the cases on add.txt are of the two-pane diff.
+  require("duet.config").get().review.collapse_empty_side = false
   _G.calls, _G.answer = {}, { true }
   local source = require("duet.review.source")
   _G.open = function(opts)

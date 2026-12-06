@@ -46,6 +46,12 @@ local PRELUDE = [[
   vim.cmd.cd(root)
   _G.root = root
   _G.ui = require("duet.review.ui")
+  -- `_G.collapse(on)` sets review.collapse_empty_side (#429). Off unless a case turns it on: the
+  -- cases of an added or a deleted file (the fixture's first) are of the two-pane diff.
+  _G.collapse = function(on)
+    require("duet.config").get().review.collapse_empty_side = on
+  end
+  _G.collapse(false)
   local source = require("duet.review.source")
   _G.open = function(spec)
     local src = assert(source.wait(function(cb)

@@ -409,7 +409,8 @@ end
 ---Draw codediff's highlights and fillers in the windows, scroll them together, and put both
 ---cursors on the first change (as codediff does: a change at the top that only adds or removes
 ---lines puts them on the first line after it, where the fillers above are seen). An added or
----a deleted file has its side highlighted as a whole (codediff's whole-file rendering) and no
+---a deleted file (with review.collapse_empty_side off: else it is shown alone, see
+---duet.review.render.native) has its side highlighted as a whole (codediff's whole-file rendering) and no
 ---fillers on the empty side.
 ---@protected
 function Codediff:show()

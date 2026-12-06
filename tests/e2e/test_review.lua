@@ -114,10 +114,10 @@ T[":Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the fi
   local r = wait_shown("add.txt")
   eq(child.lua("return #vim.api.nvim_list_tabpages()"), 2)
   eq(r.files, { "add.txt", "del.txt", "mod.lua" })
+  -- An added file: its new side alone (review.collapse_empty_side, #429).
   eq(r.windows, {
     { kind = "panel", name = "files", diff = false },
-    { kind = "old", name = "add.txt", diff = true },
-    { kind = "new", name = "add.txt", diff = true },
+    { kind = "new", name = "add.txt", diff = false },
   })
   eq(r.focus, "panel")
   eq(wait_panel(), {
@@ -130,20 +130,29 @@ T[":Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the fi
   eq(child.lua("return vim.bo.filetype"), "duet_review_files")
 end
 
----The widths of the review's windows: `{ panel, old, new }`.
+---The widths of the review's windows: `{ panel, old, new }`, the diff windows it has (a file
+---shown alone has one).
 ---@return integer[]
 local function widths()
   return child.lua([[
     local view = require("duet.review.ui").current()
     local wins = view.renderer:windows()
-    local width = vim.api.nvim_win_get_width
-    return { width(view:panel_window()), width(wins.old), width(wins.new) }
+    local out = { vim.api.nvim_win_get_width(view:panel_window()) }
+    for _, win in ipairs({ wins.old or false, wins.new or false }) do
+      if win then
+        out[#out + 1] = vim.api.nvim_win_get_width(win)
+      end
+    end
+    return out
   ]])
 end
 
 T["resizing the editor lays out the review again: the panel a quarter wide, the diff halves equal"] = function()
   e.cmd(child, "Duet diff HEAD~1 HEAD")
   wait_shown("add.txt")
+  -- A file with two sides.
+  e.type(child, "<Tab>", "<Tab>")
+  wait_shown("mod.lua")
   -- 120 columns: the panel 30, the two separators 2, the diff windows 44 each.
   eq(widths(), { 30, 44, 44 })
   child.o.columns, child.o.lines = 80, 24
@@ -298,6 +307,9 @@ end
 T["a diff window closed with :q comes back once f shows the panel"] = function()
   e.cmd(child, "Duet diff HEAD~1 HEAD")
   wait_shown("add.txt")
+  -- A file with two sides.
+  e.type(child, "<Tab>", "<Tab>")
+  wait_shown("mod.lua")
   e.type(child, "<C-w>l")
   e.cmd(child, "quit")
   e.type(child, "f")
@@ -307,8 +319,8 @@ T["a diff window closed with :q comes back once f shows the panel"] = function()
   end, e.TIMEOUT)
   eq(review().windows, {
     { kind = "panel", name = "files", diff = false },
-    { kind = "old", name = "add.txt", diff = true },
-    { kind = "new", name = "add.txt", diff = true },
+    { kind = "old", name = "mod.lua", diff = true },
+    { kind = "new", name = "mod.lua", diff = true },
   })
   eq(
     vim.tbl_filter(function(note)
@@ -316,6 +328,36 @@ T["a diff window closed with :q comes back once f shows the panel"] = function()
     end, e.notes(child)),
     {}
   )
+end
+
+T["an added file's only diff window closed with :q comes back once f is pressed"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_shown("add.txt")
+  -- Shown alone (review.collapse_empty_side): closing its window leaves the panel the tab's
+  -- last window, which f cannot hide; the diff comes back instead (#429).
+  e.type(child, "<C-w>l")
+  e.cmd(child, "quit")
+  e.type(child, "f")
+  h.wait(function()
+    return #review().windows == 2
+  end, e.TIMEOUT)
+  eq(review().windows, {
+    { kind = "panel", name = "files", diff = false },
+    { kind = "new", name = "add.txt", diff = false },
+  })
+  -- Laid out again: the panel its width, not half the screen (120 columns: 30, 1, 89).
+  eq(widths(), { 30, 89 })
+  eq(
+    vim.tbl_filter(function(note)
+      return note.level == vim.log.levels.ERROR
+    end, e.notes(child)),
+    {}
+  )
+  -- f hides the panel again, now that the diff is back.
+  e.type(child, "f")
+  h.wait(function()
+    return #review().windows == 1
+  end, e.TIMEOUT)
 end
 
 T["q in the only tab, with the panel hidden, leaves an empty buffer"] = function()
