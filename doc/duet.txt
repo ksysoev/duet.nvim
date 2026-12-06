@@ -1437,7 +1437,15 @@ Run `:checkhealth duet` to check:
   `args` pass `--settings`, which turns duet's hooks off (plan review and
   the agent status, |duet-status|), that is the one warning, and no settings
   file is checked. Without |duet-config-plan-enabled|, where only the status
-  is off, it is info, not a warning.
+  is off, it is info, not a warning. For Codex, a warning when its
+  configuration sets `notify`, which duet's own `notify` (the agent
+  status) replaces in the sessions duet starts: the root table of
+  `$CODEX_HOME/config.toml` (with the variable of
+  |duet-config-agents-env| first, then your environment's, default
+  `~/.codex/config.toml`) and of `/etc/codex/config.toml`, read and never
+  written (a file that exists but cannot be read is a warning too); or,
+  when `agents.codex.args` or `cmd` set `notify`, info that the agent
+  status is off, and no file is checked.
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -1782,7 +1790,9 @@ on its command line, after |duet-config-agents-args|, and writes no file:
 - `notify`: the hook bridge's command of `status` (|duet-hook-bridge|),
   which Codex runs at the end of each turn with a JSON notification as its
   last argument: the agent status (|duet-status|). It replaces a `notify`
-  you set in `~/.codex/config.toml` or a profile, for sessions duet starts.
+  you set in `~/.codex/config.toml` (`$CODEX_HOME/config.toml`) or
+  `/etc/codex/config.toml`, for sessions duet starts: `:checkhealth duet`
+  warns about one it finds there (it reads the files, never writes them).
   A `-c notify=…` (or `--config`) in |duet-config-agents-args| or
   |duet-config-agents-cmd| wins instead: duet then gives no `notify`, the
   agent status of Codex shows only `starting`, `running` and `exited`, and
