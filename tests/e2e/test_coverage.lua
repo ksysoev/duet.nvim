@@ -1,6 +1,6 @@
 -- The coverage map (tests/e2e/coverage.lua) lists every user-facing name: each subcommand,
--- config option, default key, placeholder, default template and health section duet has
--- now, and nothing it no longer has. Each entry names a case that its file has, or says
+-- config option, default key, placeholder, default template, health section and <Plug> mapping
+-- duet has now, and nothing it no longer has. Each entry names a case that its file has, or says
 -- why none covers it.
 
 local MiniTest = require("mini.test")
@@ -29,6 +29,14 @@ local NAMES = [[
     health[key] = fn
   end
   assert(ok, err)
+  local plugs = {}
+  for _, mode in ipairs({ "n", "x", "o", "i", "c", "t" }) do
+    for _, map in ipairs(vim.api.nvim_get_keymap(mode)) do
+      if vim.startswith(map.lhs, "<Plug>(duet-") and not vim.tbl_contains(plugs, map.lhs) then
+        plugs[#plugs + 1] = map.lhs
+      end
+    end
+  end
   return {
     commands = require("duet.commands").names(),
     options = vim.tbl_keys(config.schema),
@@ -36,6 +44,7 @@ local NAMES = [[
     placeholders = require("duet.context").names(),
     templates = vim.tbl_keys(config.defaults.prompts),
     health = sections,
+    plugs = plugs,
   }
 ]]
 
@@ -51,7 +60,7 @@ local function missing(list, set)
   return out
 end
 
-local KINDS = { "commands", "options", "keys", "placeholders", "templates", "health" }
+local KINDS = { "commands", "options", "keys", "placeholders", "templates", "health", "plugs" }
 
 local names, child = e.new_set({ parametrize = vim.tbl_map(function(kind)
   return { kind }

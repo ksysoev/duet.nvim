@@ -21,3 +21,24 @@ end, {
     return require("duet.commands").complete(arglead, cmdline, cursorpos)
   end,
 })
+
+-- <Plug>(duet-<name>) mappings for the user's own keys (:help duet-plug). Each runs a :Duet
+-- command with <Cmd>, so Visual mode stays on until the command has captured the selection.
+local plugs = {
+  { "toggle", "n", "Duet toggle", "toggle the agent terminal" },
+  { "open", "n", "Duet open", "open and focus the agent terminal" },
+  { "close", "n", "Duet close", "hide the agent terminal" },
+  { "restart", "n", "Duet restart", "restart the agent" },
+  { "send", { "n", "x" }, "Duet send", "send a prompt you type" },
+  { "send-selection", "x", "Duet send -i {selection}", "send a prompt about the selection" },
+  { "ask", { "n", "x" }, "Duet ask", "ask with a prompt template" },
+  { "review", "n", "Duet review", "review the changes" },
+  { "annotate", "n", "Duet annotate", "annotate the buffer" },
+  { "walkthrough", "n", "Duet walkthrough", "ask for a walkthrough of the changes" },
+  { "review-pr", "n", "Duet review-pr", "review a pull request with the agent" },
+  { "history", "n", "Duet history", "list shown documents and past reviews" },
+}
+for _, plug in ipairs(plugs) do
+  local name, modes, command, desc = plug[1], plug[2], plug[3], plug[4]
+  vim.keymap.set(modes, ("<Plug>(duet-%s)"):format(name), ("<Cmd>%s<CR>"):format(command), { desc = "duet: " .. desc })
+end

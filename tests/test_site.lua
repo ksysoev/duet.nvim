@@ -562,7 +562,7 @@ T["the script builds the real manual"] = function()
   -- The lazy.nvim spec of Setup, as the manual has it (less the help file's 4-column indent).
   local setup = table.concat(vim.fn.readfile(out .. "/setup.html"), "\n")
   local spec = {}
-  local start = vim.fn.index(lines, "With lazy.nvim, a spec with keys of your choice: >lua") + 2
+  local start = vim.fn.index(lines, "mappings (|duet-plug|): >lua") + 2
   for i = start, #lines do
     if lines[i] == "<" then
       break

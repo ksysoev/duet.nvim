@@ -61,7 +61,7 @@ A module marked *planned* does not exist yet: the marker gives the milestone and
 path below exists. `tests/test_doc.lua` checks both, so the PR that adds a module drops its marker.
 
 ```
-plugin/duet.lua            -- defines :Duet lazily; no work at startup
+plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
 lua/duet/
   init.lua                 -- setup(), public API (send, review, …)
   config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough checked again
@@ -935,7 +935,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   level that reproduces the bug. Criteria that need the real agent CLI are listed under "Manual E2E" in the PR (see
   below).
 - **The coverage map**, `tests/e2e/coverage.lua`, lists every `:Duet` subcommand, config option (each
-  `config.schema` key), default terminal key, placeholder, default prompt template and `:checkhealth duet` section,
+  `config.schema` key), default terminal key, placeholder, default prompt template, `:checkhealth duet` section and
+  `<Plug>(duet-…)` mapping,
   each with the case that covers it (`"<file>: <case name>"`) or a `reason`. Update it in the PR that adds, renames or
   removes one of them: `tests/e2e/test_coverage.lua` fails while a name has no entry, an entry names something gone,
   or a case is not in its file. A case outside `tests/e2e/` needs `note = "lower level because …"`.

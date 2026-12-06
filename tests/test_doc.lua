@@ -178,8 +178,42 @@ local function lua_value(code, name)
   return chunk()
 end
 
+---The `<Cmd>…<CR>` a `<Plug>(duet-…)` mapping that plugin/duet.lua defines runs in `mode`,
+---or nil when it defines none there. plugin/duet.lua is read in a scratch environment, so the
+---mappings of this process are left alone.
+---@param plug string e.g. "<Plug>(duet-toggle)"
+---@param mode string
+---@return string|nil
+local function plug_rhs(plug, mode)
+  local found ---@type string|nil
+  local env = {
+    ipairs = ipairs,
+    vim = setmetatable({
+      g = {},
+      fn = {
+        has = function()
+          return 1
+        end,
+      },
+      api = { nvim_create_user_command = function() end },
+      keymap = {
+        set = function(modes, lhs, rhs)
+          modes = type(modes) == "table" and modes or { modes }
+          if lhs == plug and vim.tbl_contains(modes, mode) then
+            found = rhs
+          end
+        end,
+      },
+    }, { __index = vim }),
+  }
+  local chunk = assert(loadfile("plugin/duet.lua"))
+  setfenv(chunk, env)()
+  return found
+end
+
 ---Problems with the `keys` of a lazy.nvim spec: an entry that is not `{ lhs, rhs, desc = … }`,
----or whose rhs is a `<Cmd>Duet …<CR>` naming no built-in subcommand (bare `:Duet` toggles).
+---or whose rhs is neither a `<Cmd>Duet …<CR>` naming a built-in subcommand (bare `:Duet`
+---toggles) nor a `<Plug>(duet-…)` mapping that runs one in each of the key's modes.
 ---@param spec table
 ---@param names string[] the built-in subcommands
 ---@return string[]
@@ -190,10 +224,15 @@ local function key_problems(spec, names)
     if type(lhs) ~= "string" or type(rhs) ~= "string" or type(key.desc) ~= "string" then
       wrong[#wrong + 1] = vim.inspect(key)
     else
-      local args = rhs:match("^<Cmd>Duet(.*)<CR>$")
-      local sub = args and (args:match("^ (%S+)") or (args == "" and "toggle"))
-      if not sub or not vim.tbl_contains(names, sub) then
-        wrong[#wrong + 1] = lhs .. ": " .. rhs
+      local mode_spec = key.mode or "n"
+      local modes = type(mode_spec) == "table" and mode_spec or { mode_spec } ---@type string[]
+      for _, mode in ipairs(modes) do
+        local cmd = rhs:match("^<Plug>%(duet%-") and plug_rhs(rhs, mode) or rhs
+        local args = cmd and cmd:match("^<Cmd>Duet(.*)<CR>$")
+        local sub = args and (args:match("^ (%S+)") or (args == "" and "toggle"))
+        if not sub or not vim.tbl_contains(names, sub) then
+          wrong[#wrong + 1] = ("%s (%s): %s"):format(lhs, mode, rhs)
+        end
       end
     end
   end
