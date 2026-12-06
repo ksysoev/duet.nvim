@@ -121,13 +121,16 @@ command["with a bang, pastes the text without Enter"] = function()
   eq(e.notes(child), {})
 end
 
-command["without text shows the usage"] = MiniTest.new_set({
-  parametrize = { { "Duet send" }, { "Duet send   " }, { "Duet! send" } },
+command["without text asks for it"] = MiniTest.new_set({
+  parametrize = { { "Duet send" }, { "Duet send   " }, { "Duet! send" }, { "Duet send -i" } },
 })
 
-command["without text shows the usage"]["and sends nothing"] = function(ex)
-  e.cmd(child, ex)
-  eq(e.notes(child), { { msg = "[duet] send: usage: :Duet send <text>", level = ERROR } })
+command["without text asks for it"]["and, cancelled, sends nothing"] = function(ex)
+  e.type(child, ":" .. ex .. "<CR>")
+  e.wait_for_screen(child, "duet> ")
+  e.type(child, "<Esc>")
+  e.wait_for_mode(child, "n")
+  eq(e.notes(child), {})
   -- No agent was started for it.
   eq(e.session(child), nil)
   eq(e.record(child), "")

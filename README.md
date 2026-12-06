@@ -22,8 +22,8 @@ duet is agent-agnostic; Claude Code and Codex CLI are built in.
 
 ## What it does
 
-- **You → the agent.** The agent CLI runs in a Neovim terminal (`:Duet` toggles it). `:Duet send`, `:Duet prompt` and
-  `:Duet ask` send it text with placeholders such as `{file}`, `{selection}` and `{diagnostics}`, filled in from the
+- **You → the agent.** The agent CLI runs in a Neovim terminal (`:Duet` toggles it). `:Duet send` and `:Duet ask`
+  send it text with placeholders such as `{file}`, `{selection}` and `{diagnostics}`, filled in from the
   editor. File references in its output open with `gf` or a CTRL-click.
 - **The agent → you.** duet gives the agent an MCP server with tools to drive the editor: `open_file` (show a file at
   some lines), `show` (a document or file in a buffer), `get_context` (what you are looking at), `request_review` and
@@ -59,10 +59,10 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice (
   opts = {},
   keys = {
     { "<leader>aa", "<Cmd>Duet<CR>", desc = "Duet: toggle the agent" },
-    { "<leader>ap", "<Cmd>Duet prompt<CR>", desc = "Duet: prompt" },
+    { "<leader>ap", "<Cmd>Duet send<CR>", desc = "Duet: prompt" },
     {
       "<leader>ap",
-      "<Cmd>Duet prompt {selection}<CR>",
+      "<Cmd>Duet send -i {selection}<CR>",
       mode = "x",
       desc = "Duet: prompt about the selection",
     },
