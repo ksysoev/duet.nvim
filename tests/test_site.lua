@@ -46,6 +46,7 @@ end
 -- A section body with what the landing page takes from the manual: the install snippets after
 -- *duet-installation* and *duet-rocks*, and the tags it links to.
 local LANDING_BODY = table.concat({
+  right("Start", "*duet-getting-started*"),
   right("Install", "*duet-installation*"),
   "With lazy.nvim: >lua",
   '    { "ksysoev/duet.nvim" }',
@@ -494,8 +495,10 @@ T["landing page"] = function()
     true
   )
   eq(page:find('<code class="language-vim">:Rocks install duet.nvim</code>', 1, true) ~= nil, true)
-  -- Links: the manual's first section, the Setup tag, each section, the repo; all relative but the web's.
-  eq(all(page, 'class="button primary" href="([^"]+)"'), { "a.html" })
+  -- Links: Getting started, the manual's first section, the Setup tag, each section, the repo; all
+  -- relative but the web's.
+  eq(all(page, 'class="button primary" href="([^"]+)"'), { "a.html#duet-getting-started" })
+  eq(page:find('<a class="button" href="a.html">Read the manual</a>', 1, true) ~= nil, true)
   eq(page:find('href="a.html#duet-installation">Setup</a>', 1, true) ~= nil, true)
   eq(all(page, '<li><a href="([%w.]+)">'), { "a.html", "b.html" })
   eq(page:find('href="' .. landing.ROADMAP .. '"', 1, true) ~= nil, true)
@@ -554,7 +557,7 @@ T["the script builds the real manual"] = function()
   end
   local pages = vim.fn.glob(out .. "/*.html", false, true)
   eq(#pages, numbered + 1)
-  eq(numbered, 17)
+  eq(numbered, 18)
   for _, file in ipairs({ "index.html", "style.css", "search.js", "search-index.js" }) do
     eq({ file, vim.fn.filereadable(out .. "/" .. file) }, { file, 1 })
   end
@@ -583,6 +586,13 @@ T["the script builds the real manual"] = function()
   eq(index_html:find('<code class="language-vim">' .. html.escape(rocks) .. "</code>", 1, true) ~= nil, true)
   local hrefs_of_index = all(index_html, 'href="([^"]+)"')
   eq(vim.tbl_contains(hrefs_of_index, "setup.html#duet-installation"), true)
+  -- Getting started is a page of its own, the landing page's first button.
+  eq(all(index_html, 'class="button primary" href="([^"]+)"'), { "getting-started.html#duet-getting-started" })
+  eq(vim.fn.filereadable(out .. "/getting-started.html"), 1)
+  -- The README's "What it does" links to that page.
+  local readme = table.concat(vim.fn.readfile("README.md"), "\n")
+  local what = assert(readme:match("\n## What it does\n(.-)\n## "))
+  eq(what:find("https://ksysoev.github.io/duet.nvim/getting-started.html", 1, true) ~= nil, true)
   for _, href in ipairs(hrefs_of_index) do
     if not href:find("^https://") then
       local file, id = href:match("^([^#]*)#?(.*)$")
