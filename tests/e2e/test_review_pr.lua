@@ -19,14 +19,19 @@ local T = MiniTest.new_set()
 local claude_set, child = e.new_set({ claude = true })
 T["with MCP"] = claude_set
 
-claude_set["prompts/list lists review-pr; prompts/get gives the protocol with the request"] = function()
+claude_set["the prompt review-pr and its argument; prompts/get gives the protocol with the request"] = function()
   e.open_claude(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
 
+  -- Claude Code has the protocol as a skill, so its session's listing leaves the prompt out
+  -- (#441: tests/e2e/test_prompt_skills.lua); the broker's own listing has it.
   bridge:request(1, "prompts/list")
-  local listed = {}
   for _, prompt in ipairs(bridge:wait_response(1).result.prompts) do
+    eq(prompt.name ~= "review-pr", true)
+  end
+  local listed = {}
+  for _, prompt in ipairs(child.lua_get("require('duet.broker').list_prompts()")) do
     listed[prompt.name] = prompt.arguments or {}
   end
   eq(listed["review-pr"], {

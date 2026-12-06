@@ -776,6 +776,35 @@ T["prompts"]["lists and gets the registered prompts"] = function()
   eq(run("return broker.get_prompt('review', { file = 'a.lua' })"), "Review a.lua")
 end
 
+-- A session's listing leaves out the prompts named like a skill its agent was given (#441).
+T["prompts"]["list_prompts(session_id) leaves out the session's skills"] = function()
+  run([[
+    for _, name in ipairs({ "review", "walkthrough", "other" }) do
+      broker.register_prompt({ name = name, handler = function() return name end })
+    end
+    local sessions = {
+      skills = { skills = { "walkthrough", "review-pr" } },
+      none = { skills = {} },
+    }
+    require("duet.terminal").get = function(id)
+      return sessions[id]
+    end
+  ]])
+  local cases = {
+    { name = "no session id", args = {}, listed = { "other", "review", "walkthrough" } },
+    { name = "JSON null", args = { vim.NIL }, listed = { "other", "review", "walkthrough" } },
+    { name = "unknown session", args = { "gone" }, listed = { "other", "review", "walkthrough" } },
+    { name = "a session without skills", args = { "none" }, listed = { "other", "review", "walkthrough" } },
+    { name = "a session with skills", args = { "skills" }, listed = { "other", "review" } },
+  }
+  for _, case in ipairs(cases) do
+    local names = run("return vim.tbl_map(function(p) return p.name end, broker.list_prompts(...))", case.args)
+    eq({ case.name, names }, { case.name, case.listed })
+  end
+  -- A hidden prompt still runs.
+  eq(run("return broker.get_prompt('walkthrough')"), "walkthrough")
+end
+
 T["prompts"]["get_prompt() gives the prompt or an error"] = function()
   run([[
     local results = {

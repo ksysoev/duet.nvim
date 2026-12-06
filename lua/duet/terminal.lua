@@ -19,6 +19,7 @@ local windows = require("duet.terminal.windows")
 ---@field run_dir string absolute path of the per-session directory
 ---@field argv string[] the command line the agent was started with (see |:Duet-info|)
 ---@field files string[] paths of the files written into the run dir for the agent
+---@field skills string[] names of the skills the agent was given when it started (`spec.skills`), in order
 ---@field buf integer terminal buffer
 ---@field job integer|nil job id while the agent runs
 ---@field exit_code integer|nil exit code once the job has exited
@@ -438,6 +439,9 @@ function Session.new(agent, opts)
     files = vim.tbl_map(function(file)
       return file.path
     end, plan.files),
+    skills = vim.tbl_map(function(skill)
+      return skill.name
+    end, spec.skills or {}),
     buf = buf,
     exec_guard = require("duet.terminal.exec_guard").new({
       buf = buf,

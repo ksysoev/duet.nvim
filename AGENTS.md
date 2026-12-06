@@ -98,7 +98,7 @@ lua/duet/
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
                            --   its health: the sign-in (`login status`: auth_report, pure)
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs (pure)
-  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
+  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills (the skills given at start)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
                            --   (the end of the output, where an unseen exited terminal opens)
   terminal/exec.lua        -- whether a just-started job's process has run exec (watch, on util.poll; wait before a wipe)
@@ -143,7 +143,8 @@ lua/duet/
                            --   hook_command (an adapter's command of a duet hook)
   broker.lua               -- MCP tool and prompt registry, agent hook registry, plus pending requests by id
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
-                           --   specs on the registry's first use
+                           --   specs on the registry's first use; list_prompts(session_id) leaves out a session's
+                           --   skills (reads duet.terminal's session.skills)
   broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
                            --   request_review, review_document, walkthrough; the prompts review, walkthrough and
                            --   review-pr; the hook
@@ -421,7 +422,8 @@ restart's hand-over and the release; tests read `exec_guard:pending()` and `exec
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
 on_timeout?, handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
 spec; names follow MCP's tool-name rule (1 to 128 of `A-Za-z0-9_.-`) for tools and prompts alike. `list_tools()` and
-`list_prompts()` give the shapes `bridge/protocol.lua`'s providers list, and `get_prompt(name, args)` runs a prompt at
+`list_prompts(session_id?)` give the shapes `bridge/protocol.lua`'s providers list (`list_prompts` leaves out a prompt
+named like a skill the session's agent was given, `session.skills`: the bridge passes `$DUET_SESSION`), and `get_prompt(name, args)` runs a prompt at
 once. `submit` and `get_prompt` fail with `nil, err, kind`: kind `"unknown"` (no such tool or prompt),
 `"invalid_params"` (a required prompt argument missing, or one that is not a string; the handler does not run), the
 kind a prompt handler returned as its third value, or nil, so the bridge can pick the JSON-RPC error. Both take
