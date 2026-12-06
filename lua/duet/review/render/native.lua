@@ -79,6 +79,7 @@ end
 ---@field protected cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer }
 ---@field protected shown_path? string the path of the file shown (see alone_side())
 ---@field protected alone? duet.review.Alone the file is shown in one pane: the new window (`"+"`) or the old one (`"-"`)
+---@field private color_group? integer the autocmds that draw the coloring again after a reload (see color())
 ---@field private color_ns integer the namespace of the one-pane coloring (see color())
 ---@field private color_mark? { buf: integer, id: integer } the coloring of the file shown alone
 ---@field private signcolumn? table<integer, string> each diff window's own 'signcolumn', while fix_signcolumn() has replaced it
@@ -405,8 +406,12 @@ function Native:ensure_windows(keep)
     return nil, "review: the review's tab is gone"
   end
   local ok, err = pcall(function()
+    -- The tab's last window, not a float: a split cannot be made from one.
     local function last()
-      local wins = vim.api.nvim_tabpage_list_wins(self.tab)
+      local util = require("duet.util")
+      local wins = vim.tbl_filter(function(win)
+        return not util.is_float(win)
+      end, vim.api.nvim_tabpage_list_wins(self.tab))
       return wins[#wins]
     end
     if need_old then
@@ -508,6 +513,9 @@ end
 function Native:uncolor()
   local mark = self.color_mark
   self.color_mark = nil
+  if self.color_group then
+    pcall(vim.api.nvim_clear_autocmds, { group = self.color_group })
+  end
   if mark and vim.api.nvim_buf_is_valid(mark.buf) then
     pcall(vim.api.nvim_buf_del_extmark, mark.buf, self.color_ns, mark.id)
   end
@@ -540,6 +548,22 @@ function Native:color()
     end_right_gravity = true,
   })
   self.color_mark = { buf = buf, id = id }
+  -- A reload from disk (the agent changed the file: :checktime, autoread, :e!) replaces its
+  -- lines, and the mark keeps its old rows: drawn again over the lines read.
+  self.color_group = self.color_group
+    or vim.api.nvim_create_augroup(("duet.review.file.%d"):format(self.color_ns), { clear = true })
+  vim.api.nvim_create_autocmd({ "BufReadPost", "FileChangedShellPost" }, {
+    group = self.color_group,
+    buffer = buf,
+    callback = function()
+      vim.schedule(function()
+        local mark = self.color_mark
+        if mark and mark.buf == buf and vim.api.nvim_buf_is_valid(buf) then
+          self:color()
+        end
+      end)
+    end,
+  })
   -- In the review's window only, not in other windows of the file's own buffer.
   -- nvim__ns_set is experimental (Neovim 0.11): without it the coloring shows in every window.
   if vim.api.nvim__ns_set then
@@ -748,6 +772,22 @@ function Native:hunks()
   return hunks
 end
 
+---The lines of the file shown alone, on its side: the old side's of a deleted file, the new
+---side's (as the file's own buffer has them now) of a context or an added one; 0 for none.
+---@protected
+---@return integer
+function Native:alone_count()
+  local alone = self.alone
+  if not alone then
+    return 0
+  elseif alone.side == "-" then
+    return #self.old_lines
+  elseif self.new_buf and vim.api.nvim_buf_is_valid(self.new_buf) then
+    return self.real and #self:buffer_lines() or #self.new_lines
+  end
+  return 0
+end
+
 ---Where row `row` of window `win` is in the review: its side and line (see
 ---duet.review.diff), or nil when `win` is neither diff window, or its side has no lines. On a
 ---file shown alone, every line is on its side: the new one (`"+"`) for a context or an added
@@ -758,14 +798,7 @@ end
 function Native:location_at(win, row)
   local alone = self.alone
   if alone then
-    local count
-    if alone.side == "-" then
-      count = win == self.old_win and #self.old_lines or 0
-    elseif win == self.new_win and self.new_buf and vim.api.nvim_buf_is_valid(self.new_buf) then
-      count = self.real and #self:buffer_lines() or #self.new_lines
-    else
-      count = 0
-    end
+    local count = win == self:pane(alone) and self:alone_count() or 0
     if row < 1 or row > count then
       return nil
     end
@@ -819,8 +852,15 @@ end
 ---@param line integer
 ---@return integer|nil
 function Native:hunk_end(side, line)
-  if self.alone then
-    return nil
+  local alone = self.alone
+  if alone then
+    -- A context file has no change; an added or a deleted file is one, its whole side (as in
+    -- two panes, so a "hunk" annotation is the same with either).
+    if alone.kind == "context" or side ~= alone.side then
+      return nil
+    end
+    local count = self:alone_count()
+    return line <= count and count or nil
   end
   return diff.hunk_end(self:hunks(), side, line)
 end

@@ -336,7 +336,10 @@ local PANE = [[
     local n = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
     got.lines = n
     got.at = { r:location_at(win, 1), r:location_at(win, n), r:location_at(win, n + 1) or "none" }
-    got.hunk_end = r:hunk_end(got.at[1].side, 1) or "none"
+    -- Its side is one change, to its last line (a "hunk" annotation as with two panes); the
+    -- other side has none.
+    local other = got.at[1].side == "-" and "+" or "-"
+    got.hunk_end = { r:hunk_end(got.at[1].side, 2) or "none", r:hunk_end(other, 1) or "none" }
     got.across = r:across(win, 1) or "none"
     -- goto with the other side goes to the one pane too.
     assert(r["goto"](r, got.at[1].side == "-" and "+" or "-", 2))
@@ -373,7 +376,7 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
     colored = { old = { { group = "DuetReviewFileDeleted", from = 0, to = 3, eol = true } } },
     lines = 3,
     at = { { side = "-", line = 1 }, { side = "-", line = 3 }, "none" },
-    hunk_end = "none",
+    hunk_end = { 3, "none" },
     across = "none",
     cursor = { true, { side = "-", line = 2 } },
   }
@@ -386,7 +389,7 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
     colored = { new = { { group = "DuetReviewFileAdded", from = 0, to = 4, eol = true } } },
     lines = 4,
     at = { { side = "+", line = 1 }, { side = "+", line = 4 }, "none" },
-    hunk_end = "none",
+    hunk_end = { 4, "none" },
     across = "none",
     cursor = { true, { side = "+", line = 2 } },
   })
@@ -509,6 +512,14 @@ T["one pane"]["an added worktree file: its own buffer, editable; typed lines col
   eq(child.lua("return vim.api.nvim_buf_get_lines(_G.buf, 0, -1, false)"), { "1", "mid", "2", "3", "four" })
   eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 5, eol = true } })
   eq(child.lua("return _G.v.renderer:location_at(_G.v.renderer:windows().new, 5)"), { side = "+", line = 5 })
+  -- Changed on disk and read again (the agent edited it): the read lines are colored too.
+  h.write_file(root, "fresh.txt", "1\n2\n3\n4\n5\n6\n")
+  child.lua("vim.api.nvim_buf_call(_G.buf, function() vim.cmd('edit!') end)")
+  child.lua([[_G.wait(function()
+    local marks = _G.colored(_G.buf)
+    return #marks == 1 and marks[1].to == 6
+  end)]])
+  eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 6, eol = true } })
   -- The next file: the buffer leaves the review, without its coloring.
   child.lua("_G.v:open_file(2)")
   child.lua("_G.shown('work.lua')")

@@ -625,7 +625,12 @@ end
 ---the diff windows share the rest equally. Only while the tab is current: another tab is laid
 ---out when it is entered (see the TabEnter autocommand).
 function View:layout()
-  if self.closed or vim.api.nvim_get_current_tabpage() ~= self.tab then
+  if self.closed then
+    return
+  end
+  if vim.api.nvim_get_current_tabpage() ~= self.tab then
+    -- Laid out when the tab is entered (a window opened meanwhile, e.g. by `R`).
+    self.laid_size = nil
     return
   end
   local ok, err = pcall(function()
