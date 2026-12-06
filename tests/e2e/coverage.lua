@@ -1,6 +1,6 @@
 -- Coverage map of duet's user-facing behaviour: every `:Duet` subcommand, config option
 -- (each key of `config.schema`), default terminal key, `{placeholder}`, default prompt
--- template and `:checkhealth duet` section, with the case that covers it.
+-- template, `:checkhealth duet` section and `<Plug>(duet-…)` mapping, with the case that covers it.
 --
 -- Each entry has exactly one of:
 --   case = "<file>: <name>"  the case that covers it: <file> relative to the repository,
@@ -10,8 +10,8 @@
 --                            `note = "lower level because …"`.
 --   reason = "…"             why no case covers it.
 --
--- The rule: the PR that adds a subcommand, option, key, placeholder, template or health
--- check adds its entry here. tests/e2e/test_coverage.lua fails while one has none, or an
+-- The rule: the PR that adds a subcommand, option, key, placeholder, template, health
+-- check or <Plug> mapping adds its entry here. tests/e2e/test_coverage.lua fails while one has none, or an
 -- entry names something that is gone, or a case that its file does not have.
 
 return {
@@ -223,5 +223,21 @@ return {
     agents = { case = "tests/e2e/test_core.lua: :checkhealth duet reports a missing agent command as an error" },
     links = { case = "tests/e2e/test_links.lua: with 'mouse' set to %q" },
     watch = { case = "tests/e2e/test_watch.lua: shows the mode and how many directories are watched" },
+  },
+
+  -- The <Plug>(duet-…) mappings plugin/duet.lua defines, in any mode
+  plugs = {
+    ["<Plug>(duet-toggle)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-open)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-close)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-restart)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-send)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-send-selection)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-ask)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-review)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-annotate)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-walkthrough)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-review-pr)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-history)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
   },
 }

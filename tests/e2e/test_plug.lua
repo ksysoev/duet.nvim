@@ -1,0 +1,140 @@
+-- Acceptance tests of the <Plug>(duet-…) mappings (issue #442): defined by plugin/duet.lua
+-- without loading a duet module, each runs its :Duet command, and the Visual-mode ones keep
+-- the exact selection. The user's keys are mapped to them as a user does, with
+-- vim.keymap.set() and its default (a noremap mapping, which Vim still remaps through a
+-- <Plug> rhs).
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local PASTE_START, PASTE_END = "\27[200~", "\27[201~"
+
+-- Every mapping: its name, a mode it is defined in, and the :Duet arguments it runs.
+local PLUGS = {
+  { "toggle", "n", "toggle" },
+  { "open", "n", "open" },
+  { "close", "n", "close" },
+  { "restart", "n", "restart" },
+  { "send", "n", "send" },
+  { "send", "x", "send" },
+  { "send-selection", "x", "send -i {selection}" },
+  { "ask", "n", "ask" },
+  { "ask", "x", "ask" },
+  { "review", "n", "review" },
+  { "annotate", "n", "annotate" },
+  { "walkthrough", "n", "walkthrough" },
+  { "review-pr", "n", "review-pr" },
+  { "history", "n", "history" },
+}
+
+---Names of the duet modules loaded in the child, sorted.
+---@param child table
+---@return string[]
+local function loaded_modules(child)
+  local names = child.lua_get([[vim.tbl_filter(function(name)
+    return name == "duet" or vim.startswith(name, "duet.")
+  end, vim.tbl_keys(package.loaded))]])
+  table.sort(names)
+  return names
+end
+
+---The <Plug>(duet-…) mappings of the child, as "<mode> <lhs>", sorted.
+---@param child table
+---@return string[]
+local function plug_maps(child)
+  local out = child.lua_get([[(function()
+    local out = {}
+    for _, mode in ipairs({ "n", "x" }) do
+      for _, map in ipairs(vim.api.nvim_get_keymap(mode)) do
+        if vim.startswith(map.lhs, "<Plug>(duet-") then
+          out[#out + 1] = mode .. " " .. map.lhs
+        end
+      end
+    end
+    return out
+  end)()]])
+  table.sort(out)
+  return out
+end
+
+local T = MiniTest.new_set()
+
+-- Criterion 1 ------------------------------------------------------------------------
+
+local bare, bare_child = e.new_set({ bare = true })
+T["without setup()"] = bare
+
+bare[":map <Plug>(duet- lists the mappings and no duet module is loaded"] = function()
+  -- Let the callbacks scheduled at startup run first, so a deferred require would show.
+  bare_child.lua("vim.schedule(function() _G.ticked = true end)")
+  h.wait(function()
+    return bare_child.lua_get("_G.ticked") == true
+  end)
+  local want = vim.tbl_map(function(plug)
+    return plug[2] .. " <Plug>(duet-" .. plug[1] .. ")"
+  end, PLUGS)
+  table.sort(want)
+  eq(plug_maps(bare_child), want)
+  local listed = bare_child.cmd_capture("map <Plug>(duet-")
+  for _, plug in ipairs(PLUGS) do
+    eq(listed:find("<Plug>(duet-" .. plug[1] .. ")", 1, true) ~= nil, true)
+  end
+  eq(loaded_modules(bare_child), {})
+  -- Used, a mapping loads duet.
+  bare_child.lua([[vim.keymap.set("n", "<F3>", "<Plug>(duet-history)")]])
+  e.type(bare_child, "<F3>")
+  h.wait(function()
+    return vim.tbl_contains(loaded_modules(bare_child), "duet.commands")
+  end, e.TIMEOUT)
+end
+
+-- Criterion 2 ------------------------------------------------------------------------
+
+local selection, selection_child = e.new_set()
+T["<Plug>(duet-send-selection)"] = selection
+
+selection["prefills the input with {selection} and sends the exact selected text"] = function()
+  local child = selection_child
+  e.write_file(child, "a.lua", { "alpha beta", "gamma delta", "epsilon zeta" })
+  e.cmd(child, "edit a.lua")
+  local ft = child.lua_get("vim.bo.filetype")
+  child.lua([[vim.keymap.set("x", "<leader>x", "<Plug>(duet-send-selection)")]])
+  -- From `b` of beta (column 7) to column 9 of the line below, then <leader>x (the default
+  -- leader, typed: the keys are input, where <leader> is not a key).
+  e.type(child, "1G7|vj9|\\x")
+  e.wait_for_screen(child, "duet> {selection}")
+  e.type(child, " why?<CR>")
+  e.wait_for_event(child, "submit")
+  local text = table.concat({ "a.lua:L1-L2", "```" .. ft, "beta", "gamma del", "```", "why?" }, "\n")
+  eq(e.record(child), PASTE_START .. text .. PASTE_END .. "\r")
+  eq(e.notes(child), {})
+end
+
+-- Criterion 3 ------------------------------------------------------------------------
+
+local each, each_child = e.new_set({ parametrize = PLUGS })
+T["each mapping"] = each
+
+each["runs its command"] = function(name, mode, args)
+  local child = each_child
+  e.write_file(child, "a.lua", e.numbered(5))
+  e.cmd(child, "edit a.lua")
+  -- Record what :Duet is run with, and the mode then, instead of running it.
+  child.lua([[
+    _G.runs = {}
+    require("duet.commands").run = function(opts)
+      _G.runs[#_G.runs + 1] = { args = opts.args, mode = vim.fn.mode() }
+    end
+  ]])
+  child.lua([[vim.keymap.set(..., "<F3>", "<Plug>(duet-" .. select(2, ...) .. ")")]], { mode, name })
+  e.type(child, mode == "x" and "2Gvj<F3>" or "<F3>")
+  h.wait(function()
+    return #child.lua_get("_G.runs") > 0
+  end, e.TIMEOUT)
+  -- In Visual mode the command runs with the selection still on (a <Cmd> mapping).
+  eq(child.lua_get("_G.runs"), { { args = args, mode = mode == "x" and "v" or "n" } })
+end
+
+return T

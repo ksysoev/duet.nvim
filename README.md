@@ -49,7 +49,8 @@ duet is agent-agnostic; Claude Code and Codex CLI are built in.
 
 ## Install
 
-With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice (duet maps no global keys but the CTRL-click on file links):
+With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice mapped to duet's `<Plug>` mappings
+(`:help duet-plug`; duet maps no global keys but the CTRL-click on file links):
 
 ```lua
 {
@@ -57,23 +58,23 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice (
   cmd = "Duet",
   opts = {},
   keys = {
-    { "<leader>aa", "<Cmd>Duet<CR>", desc = "Duet: toggle the agent" },
-    { "<leader>ap", "<Cmd>Duet send<CR>", desc = "Duet: prompt" },
+    { "<leader>aa", "<Plug>(duet-toggle)", desc = "Duet: toggle the agent" },
+    { "<leader>ap", "<Plug>(duet-send)", desc = "Duet: prompt" },
     {
       "<leader>ap",
-      "<Cmd>Duet send -i {selection}<CR>",
+      "<Plug>(duet-send-selection)",
       mode = "x",
       desc = "Duet: prompt about the selection",
     },
     {
       "<leader>ak",
-      "<Cmd>Duet ask<CR>",
+      "<Plug>(duet-ask)",
       mode = { "n", "x" },
       desc = "Duet: ask with a prompt template",
     },
-    { "<leader>ar", "<Cmd>Duet review<CR>", desc = "Duet: review" },
-    { "<leader>an", "<Cmd>Duet annotate<CR>", desc = "Duet: annotate" },
-    { "<leader>ah", "<Cmd>Duet history<CR>", desc = "Duet: history" },
+    { "<leader>ar", "<Plug>(duet-review)", desc = "Duet: review" },
+    { "<leader>an", "<Plug>(duet-annotate)", desc = "Duet: annotate" },
+    { "<leader>ah", "<Plug>(duet-history)", desc = "Duet: history" },
   },
 }
 ```
