@@ -54,12 +54,13 @@ for _, case in ipairs(named_rule_cases) do
   end
 end
 
--- The loader's `busy` (#479): true or false on a ready screen, missing: nil.
+-- The loader's `busy` (#479): true, false or unknown (nil) on a ready screen, missing: nil.
 T["load()"] = MiniTest.new_set()
 
 local load_cases = {
   { name = "busy true", header = { "ready: true", "input: 1", "busy: true" }, want = true },
   { name = "busy false", header = { "ready: true", "input: 1", "busy: false" }, want = false },
+  { name = "busy unknown", header = { "ready: true", "input: 1", "busy: unknown" }, want = nil, given = true },
   { name = "no busy", header = { "ready: true", "input: 1" }, want = nil },
   { name = "busy that is not a boolean", header = { "ready: true", "input: 1", "busy: yes" }, err = "busy is yes" },
   {
@@ -85,6 +86,7 @@ for _, case in ipairs(load_cases) do
     else
       eq(ok, true)
       eq(capture.busy, case.want)
+      eq(capture.busy_given, case.given or case.want ~= nil)
     end
   end
 end

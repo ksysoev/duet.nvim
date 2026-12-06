@@ -201,7 +201,8 @@ function Delivery:ready()
     end, { later = true, name = "repaint" })
     return
   end
-  local state, read_err = session:read()
+  -- A read of this loop turn (the status's screen check) is reused: one read per turn.
+  local state, read_err = session:read_once()
   if not state then
     self:finish(read_err)
     return
@@ -325,7 +326,7 @@ function Delivery:shown()
   self.last = nil
   self.session:poll(self.timings.grace_ms, function()
     -- One read of the screen gives both whether the agent is ready and its input box.
-    local state, check_err = self.session:read()
+    local state, check_err = self.session:read_once()
     self.last = state
     if not state then
       return nil, check_err

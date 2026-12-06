@@ -3,7 +3,7 @@ version: 2.1.332
 source: variant
 ready: true
 input: 3-4
-busy: false
+busy: unknown
 screen:
 |⏺ an earlier answer
 |─── History 1/1 ────────────────────────────────────────────────────────────────

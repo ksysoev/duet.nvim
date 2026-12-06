@@ -1221,6 +1221,9 @@ local busy_cases = {
   { name = "a spinner with no detail", rows = { "· Wrangling…" }, want = true },
   { name = "a spinner glyph *", rows = { "* Thinking…" }, want = true },
   { name = "a spinner while it compacts", rows = { "✶ Compacting… (esc)" }, want = true },
+  { name = "a spinner of several words", rows = { "✶ Fixing the failing tests… (3s · esc)" }, want = true },
+  { name = "a spinner of several words with no detail", rows = { "✢ Reading the files…" }, want = true },
+  { name = "a … only inside the detail", rows = { "✻ Brewed for 1s (see the files…)" }, want = false },
   {
     name = "a spinner above a tip",
     rows = { "✽ Nucleating… (11s)", "  ⎿  Tip: Use /config to change your default permission", "     Mode)", "" },
@@ -1240,13 +1243,26 @@ local busy_cases = {
     footer = { "  ⏸ manual mode on · ? for shortcuts" },
     want = false,
   },
+  {
+    name = "the hint wrapped onto the next footer row",
+    rows = {},
+    footer = { "  ⏵⏵ auto mode on (shift+tab to cycle) · esc to", "  interrupt" },
+    want = true,
+  },
+  {
+    name = "the hint after a footer row",
+    rows = {},
+    footer = { "  ⏵⏵ auto mode on · 1 shell", "  esc to interrupt" },
+    want = true,
+  },
   { name = "a spinner above a box cut off at the bottom", rows = { "· Wrangling…" }, cut = true, want = true },
+  { name = "a box cut off at the bottom: can't tell", rows = { "⏺ Done." }, cut = true, want = nil },
   {
     name = "the hint typed into a box cut off at the bottom",
     rows = {},
     cut = true,
     input = { "  esc to interrupt" },
-    want = false,
+    want = nil,
   },
 }
 
@@ -1272,12 +1288,12 @@ T["busy()"]["is false without a box"] = function()
 end
 
 -- Every capture: read_screen gives the input it shows and whether the agent works, or why it
--- is not ready. Each ready capture says busy (true or false), so each was checked (#479).
+-- is not ready. Each ready capture says busy (true, false or unknown), so each was checked (#479).
 T["read_screen()"] = MiniTest.new_set()
 
 for _, capture in ipairs(captures.all("claude")) do
   T["read_screen()"][capture.name] = function()
-    if capture.ready and capture.busy == nil then
+    if capture.ready and not capture.busy_given then
       error(capture.file .. ": a ready Claude capture needs a busy line")
     end
     local want = capture.ready and { ready = true, input = capture.input, busy = capture.busy }

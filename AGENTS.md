@@ -469,12 +469,15 @@ also calls `status.check_ready(session, state)` at its ready read, which only lo
 readiness stays the screen's. **The screen check** (#479: an interrupt runs no hook): while the status is busy or
 needs you and `agents.reads_busy(agent)` (`capabilities.screen_busy`: the adapter's `read_screen` gives `busy`),
 a `util.poll` (`state.check`, first read one interval after the start) reads `session:read_once()` every
-`status.SCREEN_CHECK_MS` (2000; tests lower it). Two ready reads in a row with `busy == false` turn the status
-idle, as a report applied now (`state.at`, so an older hook's late report is dropped), and end the turn
-(`turn_ended`), with no notification; a needs you counts them only once a read has seen the screen not ready (its
-dialog) since it was reported. A busy or needs you report resets the count (a needs you, the dialog seen). The
-check stops (no read) as soon as the status is anything else, on a report, the exit or the release
-(`status.lifecycle`), and only ever moves a status to idle. `require("duet").status(opts?)` gives the current session's `status.text()` of
+`status.SCREEN_CHECK_MS` (2000, a public field read when a check starts; tests lower it; not a config option).
+Two ready reads in a row with `busy == false` (nil: can't tell, not quiet) turn the status idle and end the turn
+(`turn_ended`), with no notification; `state.stale_at` then drops a busy or needs you whose hook started before
+it, while a late done or idle applies by `state.at` as usual (a late Stop still notifies). A needs you counts them
+only when the first read after it saw the screen not ready (its dialog, `state.dialog`); one whose first read saw
+it ready is left alone (the check stops). A busy or needs you report resets the count. A read that fails while the
+agent runs is logged and the check goes on. The check stops (no read) as soon as the status is anything else, on a
+report, the exit or the release (`status.lifecycle`), starts again when the poll ends on a status a listener
+reported meanwhile, and only ever moves a status to idle. `require("duet").status(opts?)` gives the current session's `status.text()` of
 `status.current()` (`""` without one; it loads nothing before `duet.terminal` has loaded, and keeps the cwd's root
 until a DirChanged).
 
@@ -482,15 +485,16 @@ until a DirChanged).
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
 adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
-the screen. `is_ready()` and `input()` are one read each; `when_ready(ms, cb, opts?)` polls `read()`, gives `cb` the
+the screen. `is_ready()` and `input()` are one read each; `read_once()` reuses a read of the same loop turn
+(`read_at`, `read_state`); `when_ready(ms, cb, opts?)` polls `read_once()`, gives `cb` the
 ready state, and on a timeout the last `reason` (also in the error and logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
 `pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
 turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
 (`bridge/*`), which do not load `duet.util` and use luv timers and `vim.defer_fn`. Read the screen at most once per event-loop turn: `send/delivery.lua`
-takes readiness and the box from the same `read()` and reuses the read a poll ended on, and `send.lua` starts the
+takes readiness and the box from the same read and reuses the read a poll ended on, and `send.lua` starts the
 next item on a new turn. `session:read_once()` gives the state a read in this loop turn gave (`session.read_state`, kept with `read_at`),
-else reads: the status's screen check uses it. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
+else reads: the status's screen check, `when_ready()` and the delivery's reads use it. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
 redrawn (`terminal/repaint.lua`); the delivery's ready step waits for it, at most `grace_ms`, before its first read.
 
 **Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the

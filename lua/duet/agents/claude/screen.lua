@@ -473,49 +473,66 @@ local SPINNER_GLYPHS = { "·", "✢", "✳", "✶", "✻", "✽", "*" }
 -- The hint in the footer while the agent works.
 local INTERRUPT_HINT = "esc to interrupt"
 
----Whether `line` is a spinner row: a spinner glyph in the first column, one space, then a word
----that ends in `…` (`✳ Nucleating… (1s · ↓ 36 tokens · thinking)`, `· Wrangling…`). A finished
----turn's row (`✻ Churned for 4s · done 8:50 PM`, `✻ Brewed for 1s`) has no `…` there.
+---Whether `line` is a spinner row: a spinner glyph in the first column, one space, then text
+---with a word that ends in `…` before any ` (` (`✳ Nucleating… (1s · ↓ 36 tokens · thinking)`,
+---`· Wrangling…`, `✶ Fixing the tests… (3s)`). A finished turn's row (`✻ Churned for 4s · done
+---8:50 PM`, `✻ Brewed for 1s`) has no `…` there.
 ---@param line string
 ---@return boolean
 local function is_spinner(line)
   for _, glyph in ipairs(SPINNER_GLYPHS) do
     if vim.startswith(line, glyph .. " ") then
-      local word = line:sub(#glyph + 2):match("^%S+")
-      return word ~= nil and vim.endswith(word, "…")
+      local text = line:sub(#glyph + 2)
+      local head = text:match("^(.-) %(") or text
+      for word in head:gmatch("%S+") do
+        if vim.endswith(word, "…") then
+          return true
+        end
+      end
+      return false
     end
   end
   return false
 end
 
 ---Whether the screen shows Claude Code working, for a parsed screen with a live box (see
----M.parse): its footer (the rows below the closing rule) says `esc to interrupt`, or a spinner
----row (see is_spinner) is the nearest row above the box that is not blank, indented or a tool
----result (a tip such as `  ⎿  Tip: …` can come between the spinner and the box). Claude Code
----2.1.337 draws the hint in the footer while it works, in every permission mode, but not
----always the spinner (none while a reply streams), and drops both once the turn ends or the
----user interrupts it (tests/captures/claude/real-2.1.337-*.screen). A box cut off at the
----bottom shows no footer, so only its spinner counts.
+---M.parse): its footer (the rows below the closing rule, joined with one space between them,
+---so a hint wrapped onto the next row counts) says `esc to interrupt`, or a spinner row (see
+---is_spinner) is the nearest row above the box that is not blank, indented or a tool result (a
+---tip such as `  ⎿  Tip: …` can come between the spinner and the box). Claude Code 2.1.337
+---draws the hint in the footer while it works, in every permission mode, but not always the
+---spinner (none while a reply streams), and drops both once the turn ends or the user
+---interrupts it (tests/captures/claude/real-2.1.337-*.screen). A box cut off at the bottom
+---shows no footer: its spinner says true, else nil (can't tell).
 ---@param raw string[] the screen's lines
 ---@param parsed duet.claude.Screen M.parse(raw), with a box
----@return boolean
+---@return boolean|nil busy nil: can't tell
 function M.busy(raw, parsed)
   local box = parsed.box
   if not box then
     return false
   end
   if parsed.below then
+    local rows = {}
     for k = parsed.below.first, parsed.below.last do
-      if raw[k]:find(INTERRUPT_HINT, 1, true) then
-        return true
-      end
+      rows[#rows + 1] = vim.trim(raw[k])
+    end
+    local footer = table.concat(rows, " "):gsub("%s+", " ")
+    if footer:find(INTERRUPT_HINT, 1, true) then
+      return true
     end
   end
   for k = box.top - 1, 1, -1 do
     local kind = parsed.lines[k].kind
     if kind ~= "blank" and kind ~= "indented" and kind ~= "result" then
-      return kind == "other" and is_spinner(raw[k])
+      if kind == "other" and is_spinner(raw[k]) then
+        return true
+      end
+      break
     end
+  end
+  if not parsed.below then
+    return nil
   end
   return false
 end

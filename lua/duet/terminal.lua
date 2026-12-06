@@ -780,7 +780,8 @@ function Session:poll(timeout_ms, check, cb, opts)
 end
 
 ---Call `cb` once the agent's TUI accepts input (see Session:read), with the read that found
----it ready, so the caller need not read the screen again. Polls without blocking (`opts` as
+---it ready, so the caller need not read the screen again. A read made earlier in the same
+---event-loop turn is reused (Session:read_once). Polls without blocking (`opts` as
 ---for Session:poll); `cb` gets an error after `timeout_ms` (with `timed_out` set), or if
 ---the job exits or is stopped first. On a timeout, `cb` also gets why the adapter last said
 ---the agent was not ready (`reason`, nil when it gave none), which the error names too, and
@@ -792,7 +793,7 @@ end
 function Session:when_ready(timeout_ms, cb, opts)
   local last, reason
   return self:poll(timeout_ms, function()
-    local state, err = self:read()
+    local state, err = self:read_once()
     last = state
     if state then
       reason = not state.ready and state.reason or nil

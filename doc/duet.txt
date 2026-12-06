@@ -2768,17 +2768,23 @@ An interrupt (<Esc>) runs no `Stop` and no `idle_prompt` notification, and
 neither does a turn an API error ends with a Claude Code older than 2.1.78,
 or one whose version duet could not read (`claude --version`, asked once
 before the first session, |duet-launch|). So while the status is `busy` or
-`needs you`, duet reads Claude Code's screen every 2 seconds: while it
-works, Claude Code shows a spinner above its input box or
-`esc to interrupt` below it. Two reads in a row that show neither turn `busy` into
-`idle` and end the turn, within about 4 seconds, with no notification: you
-pressed <Esc>. A `needs you` ends so only once a read has seen its dialog
-and the dialog has gone (<Esc> on a permission prompt); one with no dialog,
-such as a question Claude Code asks in its reply, stays until the agent's
-next report. An <Esc> within 2 seconds of a permission prompt's `needs you`
-may come before any read has seen the dialog: that `needs you` then stays
-until the next prompt. The screen only ever ends a status: a status never
-turns `busy` from the screen alone. duet gives an older Claude Code no
+`needs you`, duet reads Claude Code's screen every 2 seconds
+(`require("duet.status").SCREEN_CHECK_MS`, in ms, read when a check
+starts): while it works, Claude Code shows a spinner above its input box or
+`esc to interrupt` below it. Two reads in a row that show neither turn
+`busy` into `idle` and end the turn, within about 4 seconds, with no
+notification: you pressed <Esc>. A screen duet can't tell (an input box
+taller than the terminal, whose footer is off screen) does not count. A
+`needs you` ends so only when the first read after it saw its dialog, and
+the dialog has gone (<Esc> on a permission prompt); one whose first read saw
+no dialog, such as a question Claude Code asks in its reply, stays until the
+agent's next report, whatever you open later (a picker, `/model`). An <Esc>
+within 2 seconds of a permission prompt's `needs you` may come before any
+read has seen the dialog: that `needs you` then stays until the next prompt.
+A hook that started before the screen ended the status and reaches duet
+after it applies if it is a `done` (which notifies) or an `idle`, and is
+dropped if it is a `busy` or a `needs you`. The screen only ever ends a
+status: a status never turns `busy` from the screen alone. duet gives an older Claude Code no
 `StopFailure` or `PostToolUseFailure` hook, as one before 2.1.101 would
 ignore the whole `settings.json` for an event it does not know, plan review
 with it; |duet-health| says when the version is too old. A `--settings`

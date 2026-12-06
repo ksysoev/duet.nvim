@@ -22,7 +22,8 @@
 --   ready/input/busy/reason  what the adapter reads now: check them by eye, they become
 --            the expectation of the tests. The input range is the live box's rows as the
 --            Claude screen parser finds them (duet.agents.claude.screen); busy (ready only)
---            whether the screen shows the agent working; the reason must be a string.
+--            whether the screen shows the agent working (unknown: the adapter can't tell); the
+--            reason must be a string.
 -- Name, version and note can't hold a line break. It won't overwrite a file unless `force`
 -- is v:true. It writes a temporary file in the same directory, loads it, and only then renames
 -- it into place. It returns a summary of what it wrote, with a warning when the file shows
@@ -236,8 +237,7 @@ return function(arg)
     assert(range, "capture: the adapter is ready, but the screen parser finds no input box")
     assert(text == state.input, "capture: the input box's rows do not give the adapter's input")
     out[#out + 1] = "input: " .. range
-    assert(type(state.busy) == "boolean", "capture: ready, and the adapter gives no busy")
-    out[#out + 1] = "busy: " .. tostring(state.busy)
+    out[#out + 1] = "busy: " .. (state.busy == nil and "unknown" or tostring(state.busy))
   else
     assert(type(state.reason) == "string", "capture: not ready, and the adapter gives no reason")
     out[#out + 1] = "reason: " .. state.reason
@@ -254,7 +254,12 @@ return function(arg)
     path,
     #capture.lines,
     tostring(capture.ready),
-    capture.ready and ("input %s, busy=%s"):format(vim.inspect(capture.input), tostring(capture.busy)) or capture.reason
+    capture.ready
+        and ("input %s, busy=%s"):format(
+          vim.inspect(capture.input),
+          capture.busy == nil and "unknown" or tostring(capture.busy)
+        )
+      or capture.reason
   )
   local warning = personal(text, session.root)
   return warning and (summary .. "\n" .. warning) or summary

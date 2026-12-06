@@ -19,8 +19,10 @@
 --- works (`capabilities.screen_busy`, duet.ScreenState's `busy`), the screen is read every
 --- M.SCREEN_CHECK_MS (at most once per event-loop turn, Session:read_once()): two ready reads in a
 --- row that show no work turn busy into idle and end the turn, with no notification. A needs you
---- ends so only once a read has seen the screen not ready (its dialog) since it was reported. The
---- check runs only while the status is busy or needs you. See |duet-status|.
+--- ends so only when the first read after it saw the screen not ready (its dialog). The check runs
+--- only while the status is busy or needs you. A hook that started before such an idle and arrives
+--- after it applies as usual if it is a done or an idle, and is dropped if it is a busy or a needs
+--- you (it would bring back what the screen ended). See |duet-status|.
 
 local M = {}
 
@@ -47,7 +49,10 @@ local M = {}
 ---@field at? number when the hook of the last report applied started (its `at`), if it gave one
 ---@field check? duet.Poll the screen check while the status is busy or needs you (see sync_check)
 ---@field quiet integer ready reads in a row that showed no work, since the last busy or needs you
----@field dialog_seen boolean a read has seen the screen not ready since the last needs you
+---@field dialog? "pending"|"seen"|"none" a needs you's dialog: no read since the report (pending), the
+---  first read saw the screen not ready (seen), or ready (none: the screen check does not end it)
+---@field stale_at? number when the screen check last ended a status (vim.uv.hrtime()): a busy or needs
+---  you whose hook started before it is dropped
 
 -- Each session's state, while the session is around.
 ---@type table<duet.Session, duet.status.State>
@@ -68,7 +73,8 @@ local augroup
 -- The statusline's icon, before the text.
 M.ICON = "󰚩 "
 
--- How often the screen is read while a status is busy or needs you (see sync_check), in ms.
+-- How often the screen is read while a status is busy or needs you (see sync_check), in ms. Public:
+-- read when a check starts, so a test (or a user) may change it; not a config option.
 M.SCREEN_CHECK_MS = 2000
 
 -- How many ready reads in a row that show no work end a busy or needs you.
@@ -126,7 +132,7 @@ end
 local function state_of(session)
   local state = states[session]
   if not state then
-    state = { turn = false, quiet = 0, dialog_seen = false }
+    state = { turn = false, quiet = 0 }
     states[session] = state
   end
   return state
@@ -198,22 +204,24 @@ local function changed(session)
   return true
 end
 
----Whether the session's status is one the screen check ends: busy or needs you.
+---Whether the session's status is one the screen check ends: busy, or a needs you whose first
+---read has not seen the screen ready (see check_screen).
 ---@param session duet.Session
 ---@return boolean
 local function checked(session)
   local now = M.get(session)
-  return now == "busy" or now == "needs_you"
+  return now == "busy" or (now == "needs_you" and state_of(session).dialog ~= "none")
 end
 
----End a busy or needs you the screen no longer shows: idle, as a report applied now (a hook that
----started before it and arrives later is dropped), and the end of the turn. No notification: the
----user interrupted the agent.
+---End a busy or needs you the screen no longer shows: idle, and the end of the turn. No
+---notification: the user interrupted the agent. A busy or needs you whose hook started before
+---now is dropped when it arrives (`stale_at`); a done or an idle applies as usual (`at` stays the
+---last report's), so a Stop that comes late still notifies.
 ---@param session duet.Session
 local function end_stale(session)
   local state = state_of(session)
   state.reported = "idle"
-  state.at = vim.uv.hrtime()
+  state.stale_at = vim.uv.hrtime()
   require("duet.log").debug("status: session %s: idle (the screen shows no work)", session.id)
   if state.turn then
     state.turn = false
@@ -222,8 +230,12 @@ local function end_stale(session)
   changed(session)
 end
 
----One read of the screen check: counts the ready reads that show no work (for a needs you, only
----once a read has seen its dialog), and ends the status at the second in a row.
+---One read of the screen check: counts the ready reads that show no work, and ends the status at
+---the second in a row. A needs you counts them only when the first read after it saw the screen
+---not ready (its dialog: Claude Code reports the needs you seconds after it shows one); when that
+---read saw it ready (a question in the reply, no dialog), the check leaves the needs you alone, so a
+---picker or a menu the user opens later is not taken for its dialog. A read that fails while the
+---agent runs is logged and the check goes on.
 ---@param session duet.Session
 ---@return boolean done the check stops
 local function check_screen(session)
@@ -234,14 +246,17 @@ local function check_screen(session)
   local screen, err = session:read_once()
   if not screen then
     require("duet.log").debug("status: session %s: screen check: %s", session.id, err)
-    return true
+    return session:ended() ~= nil
   end
-  if not screen.ready then
-    state.quiet = 0
-    state.dialog_seen = true
-    return false
+  local needs_you = M.get(session) == "needs_you"
+  if needs_you and state.dialog == "pending" then
+    state.dialog = screen.ready and "none" or "seen"
+    if state.dialog == "none" then
+      require("duet.log").debug("status: session %s: needs you with no dialog: not checked", session.id)
+      return true
+    end
   end
-  if screen.busy ~= false or (M.get(session) == "needs_you" and not state.dialog_seen) then
+  if not screen.ready or screen.busy ~= false then
     state.quiet = 0
     return false
   end
@@ -278,6 +293,9 @@ local function sync_check(session)
     if state.check == poll then
       state.check = nil
     end
+    -- A listener of the idle that ended this check may have reported busy meanwhile: the
+    -- check it started saw this one still running.
+    sync_check(session)
   end, { later = true, interval_ms = M.SCREEN_CHECK_MS, name = "status screen" })
   state.check = poll
 end
@@ -329,6 +347,14 @@ function M.report(session, event, opts)
   end
   local at = opts and opts.at
   local state = state_of(session)
+  if at and state.stale_at and at < state.stale_at and (event == "busy" or event == "needs_you") then
+    log.debug(
+      "status: session %s: %s from a hook started before the screen ended the status: dropped",
+      session.id,
+      event
+    )
+    return
+  end
   if at and state.at and at < state.at then
     log.debug(
       "status: session %s: %s from a hook started %.1f ms before the last report's: dropped",
@@ -362,7 +388,7 @@ function M.report(session, event, opts)
     state.quiet = 0
   end
   if event == "needs_you" then
-    state.dialog_seen = false
+    state.dialog = "pending"
   end
   sync_check(session)
   if turn then

@@ -26,6 +26,13 @@ local function status(opts)
   return child.lua("return require('duet').status(...)", { opts or vim.empty_dict() })
 end
 
+---Hold a busy or needs you a hook reported while the fake shows an idle box (#479): no screen
+---check runs within a case, so a slow runner can't turn it idle between two steps. For the cases
+---whose subject is not the screen check.
+local function hold_status()
+  child.lua("require('duet.status').SCREEN_CHECK_MS = 3600 * 1000")
+end
+
 ---Wait until the status is `want`; fail with the status shown.
 ---@param want string
 local function wait_status(want)
@@ -95,6 +102,7 @@ local OK = { code = 0, stdout = "", stderr = "" }
 claude["busy, done (notified once while hidden), idle once shown; needs you on a permission prompt"] = function()
   eq(status(), "")
   e.open_claude(child)
+  hold_status()
   e.cmd(child, "Duet close")
   eq(run_hook("UserPromptSubmit", { prompt = "hi" }), OK)
   wait_status("busy")
@@ -146,6 +154,7 @@ end
 -- Criterion 6
 claude["a hook of an unknown or a released session is ignored, without an error"] = function()
   e.open_claude(child)
+  hold_status()
   run_hook("UserPromptSubmit", { prompt = "hi" })
   wait_status("busy")
   eq(run_hook("Stop", {}, "no-such-session"), OK)
@@ -172,6 +181,7 @@ end
 
 -- Criterion 5
 claude["a status that disagrees with the screen is logged at debug level; the send goes on"] = function()
+  hold_status()
   child.lua("require('duet').setup(vim.tbl_deep_extend('force', require('duet.config').user_opts(), ...))", {
     { log_level = "debug" },
   })
@@ -188,6 +198,7 @@ end
 -- Turn events
 claude["a send starts a turn, the agent's prompt does not start a second; Stop ends it"] = function()
   e.open_claude(child)
+  hold_status()
   -- Claude reports its start: from then on its turns follow its reports.
   run_hook("SessionStart", { source = "startup" })
   wait_status("idle")
@@ -223,6 +234,7 @@ end
 claude["StopFailure (an API error ended the turn) is done, notified while hidden"] = function()
   scale_version_probe(child)
   e.open_claude(child)
+  hold_status()
   e.cmd(child, "Duet close")
   run_hook("UserPromptSubmit", { prompt = "hi" })
   wait_status("busy")
@@ -240,6 +252,7 @@ for _, case in ipairs({
   claude["needs you, then busy after the granted tool's " .. case.event .. ", in the statusline"] = function()
     scale_version_probe(child)
     e.open_claude(child)
+    hold_status()
     local hooks = settings_hooks()
     eq({ hooks.PostToolUse ~= nil, hooks.PostToolUseFailure ~= nil }, { true, true })
     run_hook("UserPromptSubmit", { prompt = "run it" })
@@ -262,6 +275,7 @@ end
 -- does (`hook:status`, Claude's input, the bridge's start), with the starts in that order.
 claude["a PostToolUse that started before the turn's Stop leaves done"] = function()
   e.open_claude(child)
+  hold_status()
   e.cmd(child, "Duet close")
   local id = e.session(child).id
   ---@param event string

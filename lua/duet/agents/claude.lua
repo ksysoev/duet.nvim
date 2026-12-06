@@ -385,7 +385,8 @@ end
 ---counts of hidden lines in the labels then reads as no change, so send waits out its grace
 ---time (`grace_ms` in duet.send.delivery) before it presses Enter.
 ---`busy` (a ready screen only) is whether the screen shows the agent working: the spinner row
----above the box or `esc to interrupt` in its footer (duet.agents.claude.screen.busy).
+---above the box or `esc to interrupt` in its footer (duet.agents.claude.screen.busy); nil for a
+---box cut off at the bottom with no spinner above it, whose footer is not on screen.
 ---@param lines string[] the terminal's screen
 ---@return duet.ScreenState
 function M:read_screen(lines)

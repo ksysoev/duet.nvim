@@ -17,7 +17,8 @@ local INTERVAL = 50
 
 -- In the child: a session of the fake agent (`_G.s`) with `capabilities.status` and, unless
 -- `plain`, `screen_busy`; its read_screen gives `_G.screens[i]` on its i-th call while the check
--- runs (the last one again past the end) and counts the calls in `_G.reads`; `_G.events` records
+-- runs (the last one again past the end; "error" throws) and counts the calls in `_G.reads`;
+-- `_G.events` records
 -- the listeners' calls (`{ event, status }`). The terminal is hidden, so a done would notify.
 local PRELUDE = [[
   local project, plain, interval = ...
@@ -40,7 +41,11 @@ local PRELUDE = [[
         return { ready = true, busy = false }
       end
       _G.reads = _G.reads + 1
-      return _G.screens[math.min(_G.reads, #_G.screens)]
+      local screen = _G.screens[math.min(_G.reads, #_G.screens)]
+      if screen == "error" then
+        error("a broken read")
+      end
+      return screen
     end,
   })
   require("duet").setup({ agent = "fake" })
@@ -69,7 +74,7 @@ end
 
 ---Report `event` with the screens the check then reads.
 ---@param event string
----@param screens? table[]
+---@param screens? (table|string)[] the screens; "error": the read throws
 local function report(event, screens)
   child.lua(
     [[
@@ -159,6 +164,18 @@ T["check"]["keeps a needs you whose dialog no read has seen"] = function()
   eq(status(), "needs_you")
 end
 
+-- A needs you with no dialog (a question in the reply): a picker the user opens later and
+-- closes is not its dialog.
+T["check"]["keeps a needs you whose first read saw the screen ready, through a later dialog"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { QUIET, DIALOG, QUIET })
+  settle()
+  eq(status(), "needs_you")
+  -- The check stopped at the first read.
+  eq(reads(), 1)
+end
+
 T["check"]["ends a needs you once its dialog has gone"] = function()
   start()
   report("busy", { BUSY })
@@ -221,13 +238,50 @@ T["check"]["a later report applies, and starts a new turn"] = function()
   eq(child.lua_get("_G.events[#_G.events - 1]"), { "turn_started", "busy" })
 end
 
-T["check"]["drops a report whose hook started before the idle"] = function()
+-- Hooks that started before the screen ended the status and arrive after it.
+local late_cases = {
+  { name = "drops a busy", event = "busy", want = "idle", notes = {} },
+  { name = "drops a needs you", event = "needs_you", want = "idle", notes = {} },
+  { name = "takes a done, which notifies", event = "done", want = "done", notes = { "[duet] fake: done" } },
+  { name = "takes an idle", event = "idle", want = "idle", notes = {} },
+}
+
+for _, case in ipairs(late_cases) do
+  T["check"][case.name .. " whose hook started before the idle"] = function()
+    start()
+    child.lua([[_G.t0 = vim.uv.hrtime()]])
+    report("busy", { QUIET })
+    wait_status("idle")
+    child.lua([[require("duet.status").report(_G.s, ..., { at = _G.t0 })]], { case.event })
+    eq(status(), case.want)
+    eq(child.lua_get("vim.tbl_map(function(n) return n.msg end, _G.notes)"), case.notes)
+  end
+end
+
+T["check"]["goes on after a read that fails"] = function()
   start()
-  child.lua([[_G.t0 = vim.uv.hrtime()]])
-  report("busy", { QUIET })
+  report("busy", { "error", QUIET })
   wait_status("idle")
-  child.lua([[require("duet.status").report(_G.s, "done", { at = _G.t0 })]])
-  eq(status(), "idle")
+  eq(reads(), 3)
+end
+
+T["check"]["runs again for a busy a listener reports on the idle that ended it"] = function()
+  start()
+  child.lua([[
+    local st = require("duet.status")
+    local off
+    off = st.on("changed", function(data)
+      if data.status == "idle" then
+        off()
+        st.report(_G.s, "busy")
+      end
+    end)
+  ]])
+  report("busy", { QUIET })
+  child.lua([[_G.wait(function() return _G.reads >= 2 end)]])
+  -- The listener's busy, then the screen ends it again.
+  wait_status("idle")
+  eq(reads(), 4)
 end
 
 T["read_once()"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
