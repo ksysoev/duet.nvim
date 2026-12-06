@@ -18,8 +18,8 @@ local INTERVAL = 50
 -- In the child: a session of the fake agent (`_G.s`) with `capabilities.status` and, unless
 -- `plain`, `screen_busy`; its read_screen gives `_G.screens[i]` on its i-th call while the check
 -- runs (the last one again past the end; "error" throws) and counts the calls in `_G.reads`
--- (each one's vim.uv.hrtime() in `_G.read_times`);
--- `_G.events` records
+-- (each one's vim.uv.hrtime() in `_G.read_times`); the reads before counting starts are in an
+-- earlier millisecond, so read_once() reuses none of them. `_G.events` records
 -- the listeners' calls (`{ event, status }`). The terminal is hidden, so a done would notify.
 local PRELUDE = [[
   local project, plain, interval = ...
@@ -65,6 +65,7 @@ local PRELUDE = [[
     end)
   end
   _G.counting = true
+  assert(h.next_ms())
 ]]
 
 ---Start the child with the prelude.
@@ -75,7 +76,8 @@ local function start(plain, interval)
   child.lua(PRELUDE, { child.home .. "/project", plain or false, interval or INTERVAL })
 end
 
----Report `event` with the screens the check then reads.
+---Report `event` with the screens the check then reads, in a later millisecond than any read
+---before, so the check's read_once() reuses none: the screens change without terminal output.
 ---@param event string
 ---@param screens? (table|string)[] the screens; "error": the read throws
 local function report(event, screens)
@@ -83,6 +85,7 @@ local function report(event, screens)
     [[
     local event, screens = ...
     if screens then
+      assert(h.next_ms())
       _G.screens, _G.reads = screens, 0
     end
     require("duet.status").report(_G.s, event)
