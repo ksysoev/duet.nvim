@@ -273,20 +273,23 @@ function M.hook(payload, req)
   return { exit_code = 0 }
 end
 
----A send through duet has written Enter: a turn starts, unless the session is in one. An agent
----that cannot report its turn's end (no `done` in its `capabilities.status`), or that has reported
----nothing yet, starts one on every send. The status does not change: the agent reports it.
+---A send through duet has written Enter: a turn starts, unless the session is in one that its
+---agent's reports will end. An agent that cannot report its turn's end (no `done` in its
+---`capabilities.status`), or that has reported nothing yet, ends the turn of the previous send
+---and starts one on every send. The status does not change: the agent reports it.
 ---@param session duet.Session
 function M.sent(session)
   local state = state_of(session)
   -- Turns follow the agent's reports once it has made one: before that its hooks may be off
-  -- (a `--settings` of the user's, no bridge), and every send starts one.
-  if state.reported ~= nil and require("duet.agents").reports(session.agent, "done") then
-    if state.turn then
+  -- (a `--settings` of the user's, no bridge).
+  local fed = state.reported ~= nil and require("duet.agents").reports(session.agent, "done")
+  if state.turn then
+    if fed then
       return
     end
-    state.turn = true
+    emit("turn_ended", session)
   end
+  state.turn = true
   emit("turn_started", session, "send")
 end
 
@@ -301,6 +304,37 @@ function M.lifecycle(session)
     emit("turn_ended", session)
   end
   changed(session)
+end
+
+-- The project root of the last cwd asked (M.current()), until the cwd changes.
+---@type { cwd: string, root: string }|nil
+local root_cache
+
+---The session duet.status() shows: the one in the current buffer, else the most recently used one
+---of the current project (as duet.terminal.current()), nil without one. Cheap enough for every
+---statusline redraw: no root is looked up without sessions, and the root of the cwd is kept
+---until the cwd changes.
+---@return duet.Session|nil
+function M.current()
+  local terminal = require("duet.terminal")
+  local here = terminal.session_of(0)
+  if here then
+    return here
+  end
+  local list = terminal.list()
+  if #list == 0 then
+    return nil
+  end
+  local cwd = vim.fn.getcwd()
+  if not root_cache or root_cache.cwd ~= cwd then
+    root_cache = { cwd = cwd, root = terminal.root(cwd) }
+  end
+  for _, session in ipairs(list) do
+    if session.root == root_cache.root then
+      return session
+    end
+  end
+  return nil
 end
 
 ---Log, at debug level, a status that disagrees with the screen a send has read: busy or needs you
@@ -371,10 +405,18 @@ function M.text(status, opts)
 end
 
 define_highlights()
+local load_group = vim.api.nvim_create_augroup("duet.status.highlights", { clear = true })
 vim.api.nvim_create_autocmd("ColorScheme", {
-  group = vim.api.nvim_create_augroup("duet.status.highlights", { clear = true }),
+  group = load_group,
   desc = "duet: the status highlight groups",
   callback = define_highlights,
+})
+vim.api.nvim_create_autocmd("DirChanged", {
+  group = load_group,
+  desc = "duet: the status's project root, looked up again",
+  callback = function()
+    root_cache = nil
+  end,
 })
 
 return M

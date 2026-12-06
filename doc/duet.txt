@@ -1433,8 +1433,9 @@ Run `:checkhealth duet` to check:
   A settings file that exists but cannot be read or is not valid JSON is a
   warning too (a blank one has no settings). When `agents.claude.cmd` or
   `args` pass `--settings`, which turns duet's hooks off (plan review and
-  the agent status, |duet-status|), that is the one warning (whatever
-  |duet-config-plan-enabled| says), and no settings file is checked.
+  the agent status, |duet-status|), that is the one warning, and no settings
+  file is checked. Without |duet-config-plan-enabled|, where only the status
+  is off, it is info, not a warning.
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2661,7 +2662,8 @@ Agent status                                                   *duet-status*
 
 Each session has a status, for a statusline (|duet.status()|) and
 notifications:
-  `starting`   the agent started, and duet has not seen it ready yet
+  `starting`   the agent started, and duet has not seen it ready yet (duet
+             reads its screen until it is, as for a send)
   `running`    it runs, and has reported nothing (an agent that reports no
              status always shows this while it runs)
   `busy`       it works on a prompt
@@ -2682,7 +2684,7 @@ An interrupt (<Esc>) runs no `Stop`: the status stays `busy` until the
 `idle_prompt` notification. `needs you` stays until the turn ends. Codex
 and other agents show only `starting`, `running` and `exited`. A `--settings`
 in |duet-config-agents-args| turns Claude Code's status hooks off
-(|duet-health| warns).
+(|duet-health| says so).
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
 once when it is shown as the turn ends. Until then it stays `done`, even
@@ -2731,10 +2733,14 @@ stops it. A {fn} that throws is logged. The events:
                   `"agent"`), or a send through duet pressed <Enter>
                   (`"send"`; one turn when the agent reports the prompt
                   too). An agent that cannot report the end of a turn, or
-                  has reported nothing yet (its hooks may be off), starts
-                  one on every send.
-  `turn_ended`    the turn ended: `done`, or `idle` during a turn, or the
-                  agent exited during one.
+                  has reported nothing yet (its hooks may be off), ends the
+                  turn of the previous send and starts one on every send.
+                  A send the agent handles without a prompt (a local
+                  command such as `/help`, which runs no hook) leaves its
+                  turn open until the agent's next `done` or `idle`.
+  `turn_ended`    the turn ended: `done`, or `idle` during a turn, the next
+                  send of an agent that reports no turns, or the agent
+                  exited during one.
                                                           *User_DuetStatus*
 Each change also runs the autocommand `User DuetStatus`, whose `data` is the
 same table, and redraws the statuslines.

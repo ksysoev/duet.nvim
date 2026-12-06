@@ -376,7 +376,8 @@ end
 T["agents"]["warns that --settings in agents.claude.cmd or args turns plan review and status off, and checks no hooks"] = function()
   local bin = fake_bin("9.9.9 (Claude Code)")
   local both = "WARNING plan review and agent status are off: agents.claude.cmd or args pass --settings"
-  local status_only = "WARNING agent status is off: agents.claude.cmd or args pass --settings"
+  -- Only the status off (plan review disabled): info, not a warning.
+  local status_only = "agent status is off: agents.claude.cmd or args pass --settings"
   local cases = {
     { name = "args", claude = { cmd = { bin }, args = { "--settings=/mine.json" } }, warn = both },
     { name = "a wrapper's cmd", claude = { cmd = { bin, "--settings", "/wrap.json" } }, warn = both },
@@ -393,10 +394,11 @@ T["agents"]["warns that --settings in agents.claude.cmd or args turns plan revie
     local report = checkhealth()
     -- Plan review off: no word about other hooks either.
     local checked = has(report, "OK plan review: no other ExitPlanMode hook found")
-    eq({ case.name, has(report, both), has(report, status_only), checked }, {
+    eq({ case.name, has(report, both), has(report, status_only), has(report, "WARNING " .. status_only), checked }, {
       case.name,
       case.warn == both,
       case.warn == status_only,
+      false,
       not case.warn and case.plan ~= false,
     })
   end

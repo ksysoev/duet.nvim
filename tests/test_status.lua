@@ -145,6 +145,21 @@ local PRELUDE = [[
   require("duet").setup({ agent = "fake" })
   _G.s = assert(require("duet.terminal").open())
   local st = require("duet.status")
+  -- The session's first ready read (at start, no send) is a change, on a later turn: let it
+  -- pass before the case.
+  assert(_G.wait(function()
+    return st.get(_G.s) == "running"
+  end))
+  _G.flush = function()
+    local flushed = false
+    vim.schedule(function()
+      flushed = true
+    end)
+    assert(_G.wait(function()
+      return flushed
+    end))
+  end
+  _G.flush()
   _G.events = {}
   for _, event in ipairs({ "changed", "turn_started", "turn_ended" }) do
     st.on(event, function(data)
@@ -342,9 +357,8 @@ T["get()"]["the first ready read, an exit and a release run changed; an exit end
     })
     local plain = assert(require("duet.terminal").open("plain"))
     assert(_G.wait(function()
-      return plain:is_ready()
+      return #_G.events > 0
     end))
-    plain:is_ready()
     local ready = vim.deepcopy(_G.events)
     _G.events = {}
     _G.step("busy", true)
@@ -362,6 +376,53 @@ T["get()"]["the first ready read, an exit and a release run changed; an exit end
     { "changed", "exited" },
   })
   eq(got[3], { "running", "busy", "exited" })
+end
+
+-- Review round 2, finding 1: an agent that reports nothing is running without a send.
+T["get()"]["an agent is running once ready, without a send"] = function()
+  start()
+  local got = child.lua([[
+    local plain = assert(require("duet.terminal").open("plain"))
+    local before = require("duet.status").get(plain)
+    assert(_G.wait(function()
+      return require("duet.status").get(plain) == "running"
+    end))
+    return { before, _G.events, h.terminal_text(plain.buf) }
+  ]])
+  eq({ got[1], got[2] }, { "starting", { { "changed", "running" } } })
+end
+
+-- Review round 2, finding 8: not inside the read (a send's ready step).
+T["get()"]["the first ready read's change runs on a later turn"] = function()
+  start()
+  local got = child.lua([[
+    local plain = assert(require("duet.terminal").open("plain"))
+    assert(plain:read().ready)
+    local now = #_G.events
+    assert(_G.wait(function()
+      return #_G.events > 0
+    end))
+    return { now, _G.events }
+  ]])
+  eq(got, { 0, { { "changed", "running" } } })
+end
+
+-- Review round 2, finding 7.
+T["get()"]["status() finds the project's session again after a cd"] = function()
+  start()
+  local got = child.lua([[
+    local other = vim.fn.getcwd() .. "/../other"
+    vim.fn.mkdir(other, "p")
+    _G.s:hide()
+    local duet = require("duet")
+    local out = { (duet.status({ icons = false })) }
+    vim.cmd.cd(other)
+    out[#out + 1] = duet.status({ icons = false })
+    vim.cmd.cd("-")
+    out[#out + 1] = duet.status({ icons = false })
+    return out
+  ]])
+  eq(got, { "running", "", "running" })
 end
 
 T["get()"]["is the lifecycle without reports, and exited once stopped"] = function()
@@ -456,7 +517,47 @@ T["send"]["starts a turn once, before the agent's busy; an agent without status 
     { "changed", "idle" },
   })
   -- The plain agent's first ready read (the first send) is a change of its lifecycle.
-  eq(got[2], { { "changed", "running" }, { "turn_started", "running", "send" }, { "turn_started", "running", "send" } })
+  eq(got[2], {
+    { "changed", "running" },
+    { "turn_started", "running", "send" },
+    { "turn_ended", "running" },
+    { "turn_started", "running", "send" },
+  })
+end
+
+-- Review round 2, finding 3b: the first send before Claude's first report (its hooks unseen yet).
+T["send"]["a send before the agent's first report, then its busy: one turn"] = function()
+  start()
+  child.lua(SENT)
+  local got = child.lua([[
+    _G.sent(nil, "one")
+    _G.step("busy", false)
+    _G.step("done", false)
+    return _G.events
+  ]])
+  eq(got, {
+    { "turn_started", "running", "send" },
+    { "changed", "busy" },
+    { "turn_ended", "idle" },
+    { "changed", "idle" },
+  })
+end
+
+-- Review round 2, finding 4.
+T["send"]["the turn of a send to an agent without reports ends on its exit"] = function()
+  start()
+  child.lua(SENT)
+  local got = child.lua([[
+    _G.sent("plain", "a")
+    local plain = assert(require("duet.terminal").find("plain", _G.s.root))
+    _G.events = {}
+    plain:stop()
+    assert(_G.wait(function()
+      return #_G.events >= 2
+    end))
+    return _G.events
+  ]])
+  eq(got, { { "turn_ended", "exited" }, { "changed", "exited" } })
 end
 
 -- Review finding 1: with its hooks off, an agent that can report never does.
@@ -468,7 +569,11 @@ T["send"]["an agent that has reported nothing yet starts a turn on every send"] 
     _G.sent(nil, "two")
     return _G.events
   ]])
-  eq(got, { { "changed", "running" }, { "turn_started", "running", "send" }, { "turn_started", "running", "send" } })
+  eq(got, {
+    { "turn_started", "running", "send" },
+    { "turn_ended", "running" },
+    { "turn_started", "running", "send" },
+  })
 end
 
 T["send"]["a status that disagrees with the screen is logged at debug level; the send goes on"] = function()

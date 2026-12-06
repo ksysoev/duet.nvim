@@ -765,9 +765,11 @@ function M:health()
   end
   local plan_enabled = require("duet.config").get().plan.enabled
   if passes_settings(self) then
-    -- duet's hooks are off: no other plan hook to compare with.
+    -- duet's hooks are off: no other plan hook to compare with. Without plan review, only the
+    -- status is affected: info, so a user who wants their --settings is not warned forever.
     local off = plan_enabled and "plan review and agent status are off" or "agent status is off"
-    vim.health.warn(
+    local report = plan_enabled and vim.health.warn or vim.health.info
+    report(
       ("%s: agents.claude.cmd or args pass --settings, and Claude Code takes only the last --settings"):format(off),
       {
         "Move those settings to .claude/settings.local.json or ~/.claude/settings.json and drop the flag",

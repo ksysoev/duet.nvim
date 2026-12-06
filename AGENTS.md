@@ -421,12 +421,16 @@ when the terminal is shown in the current tab (and on a later BufWinEnter, TabEn
 through an idle report, and on a change (from the status the last `changed` gave) runs
 the `changed` listeners (`status.on(event, fn)`: `changed`, `turn_started`, `turn_ended`; data `{ session_id, agent,
 root, status, source? }`) and `User DuetStatus`, and notifies a done or needs you not shown. A send calls
-`status.sent(session)` once Enter is written (a turn, `source = "send"`, unless one runs; every send for an agent that
-cannot report done or has reported nothing yet). The terminal calls `status.lifecycle(session)` (under pcall) on the first
+`status.sent(session)` once Enter is written (a turn, `source = "send"`, unless one runs that the agent's reports end;
+for an agent that cannot report done or has reported nothing yet, every send ends the previous send's turn and starts
+one; a busy in a turn starts none; a local command that runs no hook leaves the turn open: a known limit). Each spawn
+starts one poll of the first ready read (it stops once any read has seen the agent ready: `running` without a send).
+The terminal calls `status.lifecycle(session)` (under pcall; the first ready read's on a later turn) on the first
 ready read, the exit and the release: `changed` when the status changed, `turn_ended` for a turn the exit ended. A send
 also calls `status.check_ready(session, state)` at its ready read, which only logs a disagreement:
-readiness stays the screen's. `require("duet").status(opts?)` gives the current session's `status.text()` (`""`
-without one; it loads nothing before `duet.terminal` has loaded).
+readiness stays the screen's. `require("duet").status(opts?)` gives the current session's `status.text()` of
+`status.current()` (`""` without one; it loads nothing before `duet.terminal` has loaded, and keeps the cwd's root
+until a DirChanged).
 
 **Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
 screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else

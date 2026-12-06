@@ -357,6 +357,16 @@ local function spawn(self, plan, win)
   end
   self.job = job
   self.exec_guard:start(job)
+  -- Its first ready read makes the agent "running" (duet.status) without a send. Nothing else:
+  -- a timeout or an exit is silent, a read marks the session ready only when it is, and once any
+  -- read has (a send's), this one reads no more.
+  self:poll(require("duet.config").get().send.ready_timeout_ms, function()
+    if self.seen_ready then
+      return true
+    end
+    local state, err = self:read()
+    return state ~= nil and state.ready, err
+  end, function() end, { later = true, name = "first ready" })
   return true
 end
 
@@ -618,7 +628,9 @@ function Session:read()
   if not agent.read_screen then
     if not self.seen_ready then
       self.seen_ready = true
-      status_changed(self)
+      vim.schedule(function()
+        status_changed(self)
+      end)
     end
     return { ready = true }
   end
@@ -630,7 +642,11 @@ function Session:read()
   end
   if state.ready and not self.seen_ready then
     self.seen_ready = true
-    status_changed(self)
+    -- On a later turn: a send's ready step reads the screen, and the status's listeners and
+    -- autocmds must not run inside it.
+    vim.schedule(function()
+      status_changed(self)
+    end)
   end
   return state
 end

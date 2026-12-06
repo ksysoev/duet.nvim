@@ -90,11 +90,11 @@ function M.status(opts)
   if not package.loaded["duet.terminal"] then
     return ""
   end
-  local session = require("duet.terminal").current()
+  local status = require("duet.status")
+  local session = status.current()
   if not session then
     return ""
   end
-  local status = require("duet.status")
   return status.text(status.get(session), opts)
 end
 

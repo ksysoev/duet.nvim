@@ -210,9 +210,14 @@ generic["shows the lifecycle: starting or running, then exited; a send starts a 
   local c = generic_child
   eq(c.lua_get("require('duet').status()"), "")
   e.open_agent(c, "hello")
-  -- "starting" until duet has seen it ready, e.g. for a send.
-  local before = c.lua_get("require('duet').status({ icons = false })")
-  eq({ before, before == "starting" or before == "running" }, { before, true })
+  -- Running once duet has seen it ready, without a send (review round 2, finding 1).
+  local got
+  h.wait(function()
+    got = c.lua_get("require('duet').status({ icons = false })")
+    return got == "running"
+  end, e.TIMEOUT)
+  eq(got, "running")
+  eq(vim.tbl_contains(e.events(c), "submit"), false)
   c.lua([[
     _G.turns = 0
     _G.changes = {}
