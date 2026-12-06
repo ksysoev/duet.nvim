@@ -943,7 +943,7 @@ T["regressions"]["cursor_location follows a change of 'diffopt'"] = function()
   eq(child.lua("return _G.location('new', 2)"), { side = " ", line = 2 })
 end
 
-T["regressions"]["f when the panel cannot be hidden: a second f opens no second panel"] = function()
+T["regressions"]["f when the panel is the last window: the diff comes back, and no second panel opens"] = function()
   child.lua("_G.open(...)", { RANGE })
   child.lua([[
     vim.cmd("tabonly")
@@ -951,12 +951,33 @@ T["regressions"]["f when the panel cannot be hidden: a second f opens no second 
       vim.api.nvim_set_current_win(_G.v.renderer:windows()[side])
       vim.cmd("quit")
     end
+    ---The tab's windows: the panel's, then how many diff windows.
+    _G.layout = function()
+      local panel, diff = 0, 0
+      for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if win == _G.v:panel_window() then
+          panel = panel + 1
+        elseif vim.wo[win].diff then
+          diff = diff + 1
+        end
+      end
+      return { panel = panel, diff = diff }
+    end
   ]])
+  ---@param want { panel: integer, diff: integer }
+  local function wait_layout(want)
+    child.lua("local want = ...; _G.wait(function() return vim.deep_equal(_G.layout(), want) end)", { want })
+    eq(child.lua("return _G.layout()"), want)
+  end
+  -- The panel cannot be hidden: f shows the diff again instead (#429).
   child.type_keys("f")
+  wait_layout({ panel = 1, diff = 2 })
+  -- Then f hides the panel, the one there is, and shows it again.
   child.type_keys("f")
-  eq(child.lua("return #vim.api.nvim_tabpage_list_wins(0)"), 1)
-  eq(child.lua("return _G.v:panel_window() == vim.api.nvim_get_current_win()"), true)
-  eq(child.lua("return _G.notes[#_G.notes].msg:find('cannot hide the file panel', 1, true) ~= nil"), true)
+  wait_layout({ panel = 0, diff = 2 })
+  child.type_keys("f")
+  wait_layout({ panel = 1, diff = 2 })
+  eq(child.lua("return vim.tbl_map(function(n) return n.msg end, _G.notes)"), {})
 end
 
 -- Review round 3 regressions -----------------------------------------------------

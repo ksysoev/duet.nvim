@@ -658,13 +658,22 @@ function View:toggle_panel()
     return
   end
   if self.panel:shown() then
+    local util = require("duet.util")
+    local others = vim.tbl_filter(function(win)
+      return win ~= self.panel:window() and not util.is_float(win)
+    end, vim.api.nvim_tabpage_list_wins(self.tab))
+    if #others == 0 and self.index then
+      -- The panel is the tab's last window (its only diff window closed, e.g. a file shown
+      -- alone, then `:q`): it cannot go, and the diff comes back instead.
+      self:open_file(self.index)
+      return
+    end
     if vim.api.nvim_get_current_win() == self.panel:window() then
       pcall(vim.api.nvim_set_current_win, self:diff_window())
     end
     local ok, err = self.panel:hide()
     if not ok then
       -- The panel is still shown: forgetting it would open a second one on the next `f`.
-      local util = require("duet.util")
       util.notify(util.error_line("review: cannot hide the file panel", err), vim.log.levels.ERROR)
       return
     end

@@ -324,6 +324,34 @@ T["a diff window closed with :q comes back once f shows the panel"] = function()
   )
 end
 
+T["an added file's only diff window closed with :q comes back once f is pressed"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_shown("add.txt")
+  -- Shown alone (review.collapse_empty_side): closing its window leaves the panel the tab's
+  -- last window, which f cannot hide; the diff comes back instead (#429).
+  e.type(child, "<C-w>l")
+  e.cmd(child, "quit")
+  e.type(child, "f")
+  h.wait(function()
+    return #review().windows == 2
+  end, e.TIMEOUT)
+  eq(review().windows, {
+    { kind = "panel", name = "files", diff = false },
+    { kind = "new", name = "add.txt", diff = false },
+  })
+  eq(
+    vim.tbl_filter(function(note)
+      return note.level == vim.log.levels.ERROR
+    end, e.notes(child)),
+    {}
+  )
+  -- f hides the panel again, now that the diff is back.
+  e.type(child, "f")
+  h.wait(function()
+    return #review().windows == 1
+  end, e.TIMEOUT)
+end
+
 T["q in the only tab, with the panel hidden, leaves an empty buffer"] = function()
   e.cmd(child, "Duet diff HEAD~1 HEAD")
   wait_shown("add.txt")
