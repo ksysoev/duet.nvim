@@ -20,6 +20,7 @@ local M = {}
 ---@field review table review options
 ---@field plan table plan review options
 ---@field history table review history options
+---@field status table agent status options
 
 ---@type duet.Config
 M.defaults = {
@@ -100,6 +101,10 @@ M.defaults = {
     enabled = true,
     -- In days: older history files are removed (0: never).
     keep_days = 30,
+  },
+  status = {
+    -- In ms: how often the screen is read while the status is busy or needs you.
+    screen_check_ms = 2000,
   },
 }
 
@@ -311,6 +316,13 @@ M.schema = {
   history = { type = "table" },
   ["history.enabled"] = { type = "boolean" },
   ["history.keep_days"] = { type = validate_count, desc = "non-negative integer (days; 0: never prune)" },
+  status = { type = "table" },
+  ["status.screen_check_ms"] = {
+    type = function(v)
+      return validate_count(v) and v > 0
+    end,
+    desc = "positive integer (ms)",
+  },
 }
 
 ---@type duet.Config|nil

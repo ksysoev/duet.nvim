@@ -26,11 +26,24 @@ local function status(opts)
   return child.lua("return require('duet').status(...)", { opts or vim.empty_dict() })
 end
 
+---Set duet up again over the set's options with `status.screen_check_ms = ms` (#479).
+---@param ms integer
+local function set_screen_check(ms)
+  child.lua(
+    [[
+    local ms = ...
+    local opts = vim.deepcopy(require("duet.config").user_opts() or {})
+    require("duet").setup(vim.tbl_deep_extend("force", opts, { status = { screen_check_ms = ms } }))
+  ]],
+    { ms }
+  )
+end
+
 ---Hold a busy or needs you a hook reported while the fake shows an idle box (#479): no screen
----check runs within a case, so a slow runner can't turn it idle between two steps. For the cases
----whose subject is not the screen check.
+---check runs within a case (`status.screen_check_ms` an hour), so a slow runner can't turn it
+---idle between two steps. For the cases whose subject is not the screen check.
 local function hold_status()
-  child.lua("require('duet.status').SCREEN_CHECK_MS = 3600 * 1000")
+  set_screen_check(3600 * 1000)
 end
 
 ---Wait until the status is `want`; fail with the status shown.
@@ -372,6 +385,22 @@ claude["busy stays while the agent shows it works"] = function()
   h.settle(5000)
   eq(e.session(child).read_at > before, true)
   eq(status({ icons = false }), "busy")
+end
+
+claude["status.screen_check_ms: the screen is read at that interval while busy"] = function()
+  set_screen_check(200)
+  e.open_claude(child)
+  prompt_agent("work", "working")
+  e.wait_for_terminal(child, "esc to interrupt")
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  -- Two reads 200 ms apart: well before the default's two reads 2 s apart.
+  local got
+  local idle = h.wait(function()
+    got = status({ icons = false })
+    return got == "idle"
+  end, 1500)
+  eq({ got, idle }, { "idle", true })
 end
 
 -- Criterion 3

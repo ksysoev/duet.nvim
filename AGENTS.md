@@ -98,7 +98,8 @@ lua/duet/
                            --   skills as a plugin `duet` in the run dir (`--plugin-dir`, SKILL.md with YAML
                            --   frontmatter), its health: `--help` lists `--plugin-dir` (has_plugin_dir, pure)
   agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box, busy (the spinner row
-                           --   above the box, `esc to interrupt` in its footer) (pure)
+                           --   above the box, `esc to interrupt` in its footer; nil: no footer row, or a
+                           --   menu or picker open) (pure)
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
@@ -468,14 +469,15 @@ ready read, the exit and the release: `changed` when the status changed, `turn_e
 also calls `status.check_ready(session, state)` at its ready read, which only logs a disagreement:
 readiness stays the screen's. **The screen check** (#479: an interrupt runs no hook): while the status is busy or
 needs you and `agents.reads_busy(agent)` (`capabilities.screen_busy`: the adapter's `read_screen` gives `busy`),
-a `util.poll` (`state.check`, first read one interval after the start) reads `session:read_once()` every
-`status.SCREEN_CHECK_MS` (2000, a public field read when a check starts; tests lower it; not a config option).
-Two ready reads in a row with `busy == false` (nil: can't tell, not quiet) turn the status idle and end the turn
-(`turn_ended`), with no notification; `state.stale_at` then drops a busy or needs you whose hook started before
-it, while a late done or idle applies by `state.at` as usual (a late Stop still notifies). A needs you counts them
-only when the first read after it saw the screen not ready (its dialog, `state.dialog`); one whose first read saw
-it ready is left alone (the check stops). A busy or needs you report resets the count. A read that fails while the
-agent runs is logged and the check goes on. The check stops (no read) as soon as the status is anything else, on a
+a `util.poll` (`state.check`, first read one interval after the start; after a needs you report on the next loop
+turn, `first_ms = 0`, a running check started again) reads `session:read_once()` every `status.screen_check_ms`
+(config, default 2000, read when a check starts). Two ready reads in a row with `busy == false` (nil: can't tell, not
+quiet) turn the status idle and end the turn (`turn_ended`), with no notification; `state.stale_at` (the first of
+the two reads' time, `state.quiet_at`) then drops a busy or needs you whose hook started before it, while a late done
+or idle applies by `state.at` as usual (a late Stop still notifies). A needs you counts them only when the first
+read after it saw the screen not ready (its dialog, `state.dialog`); one whose first read saw it ready is left alone
+(the check stops). A busy or needs you report resets the count. A read that fails or a check that throws (caught in
+the check: the poll never sees it) while the agent runs is logged (debug) and the check goes on. The check stops (no read) as soon as the status is anything else, on a
 report, the exit or the release (`status.lifecycle`), starts again when the poll ends on a status a listener
 reported meanwhile, and only ever moves a status to idle. `require("duet").status(opts?)` gives the current session's `status.text()` of
 `status.current()` (`""` without one; it loads nothing before `duet.terminal` has loaded, and keeps the cwd's root
@@ -486,7 +488,7 @@ screen (the pty height read once; the screen's rows when the height is known, ne
 the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
 adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
 the screen. `is_ready()` and `input()` are one read each; `read_once()` reuses a read of the same loop turn
-(`read_at`, `read_state`); `when_ready(ms, cb, opts?)` polls `read_once()`, gives `cb` the
+(`read_at`, `read_state`, dropped by `write()`); `when_ready(ms, cb, opts?)` polls `read_once()`, gives `cb` the
 ready state, and on a timeout the last `reason` (also in the error and logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
 the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
 `pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next

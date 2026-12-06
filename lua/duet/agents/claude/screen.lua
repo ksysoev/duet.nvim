@@ -495,6 +495,20 @@ local function is_spinner(line)
   return false
 end
 
+---Whether a footer row is an entry of a list drawn where the footer's hint would be: the
+---slash-command menu (its selected entry `  ❯ /clear …`, the others `    /compact …`) or the
+---file picker (`  @ a.lua`).
+---@param raw string the row
+---@param line duet.claude.Line the row, classified
+---@return boolean
+local function is_list_entry(raw, line)
+  if line.kind == "choice" then
+    return line.menu == true
+  end
+  local text = vim.trim(raw)
+  return text:match("^/%S") ~= nil or vim.startswith(text, "@ ")
+end
+
 ---Whether the screen shows Claude Code working, for a parsed screen with a live box (see
 ---M.parse): its footer (the rows below the closing rule, joined with one space between them,
 ---so a hint wrapped onto the next row counts) says `esc to interrupt`, or a spinner row (see
@@ -502,8 +516,11 @@ end
 ---tip such as `  ⎿  Tip: …` can come between the spinner and the box). Claude Code 2.1.337
 ---draws the hint in the footer while it works, in every permission mode, but not always the
 ---spinner (none while a reply streams), and drops both once the turn ends or the user
----interrupts it (tests/captures/claude/real-2.1.337-*.screen). A box cut off at the bottom
----shows no footer: its spinner says true, else nil (can't tell).
+---interrupts it (tests/captures/claude/real-2.1.337-*.screen). False only when footer rows are
+---on screen and none shows the hint; with no spinner it can't tell (nil) when no footer row is
+---on screen (a box cut off at the bottom, or a closing rule on the last row) or when the
+---slash-command menu or the file picker is open where the hint or the spinner would be (below
+---the box, see is_list_entry; the menu's selected entry above it, as 2.1.332 draws it).
 ---@param raw string[] the screen's lines
 ---@param parsed duet.claude.Screen M.parse(raw), with a box
 ---@return boolean|nil busy nil: can't tell
@@ -512,10 +529,16 @@ function M.busy(raw, parsed)
   if not box then
     return false
   end
+  local listed = false
+  local footer_rows = 0
   if parsed.below then
     local rows = {}
     for k = parsed.below.first, parsed.below.last do
       rows[#rows + 1] = vim.trim(raw[k])
+      if parsed.lines[k].kind ~= "blank" then
+        footer_rows = footer_rows + 1
+      end
+      listed = listed or is_list_entry(raw[k], parsed.lines[k])
     end
     local footer = table.concat(rows, " "):gsub("%s+", " ")
     if footer:find(INTERRUPT_HINT, 1, true) then
@@ -523,15 +546,18 @@ function M.busy(raw, parsed)
     end
   end
   for k = box.top - 1, 1, -1 do
-    local kind = parsed.lines[k].kind
-    if kind ~= "blank" and kind ~= "indented" and kind ~= "result" then
-      if kind == "other" and is_spinner(raw[k]) then
+    local line = parsed.lines[k]
+    if line.kind ~= "blank" and line.kind ~= "indented" and line.kind ~= "result" then
+      if line.kind == "other" and is_spinner(raw[k]) then
         return true
       end
+      -- Above the box only the menu's selected entry counts: an indented row of output may
+      -- start with a `/` (a path) or an `@`.
+      listed = listed or (line.kind == "choice" and line.menu == true)
       break
     end
   end
-  if not parsed.below then
+  if footer_rows == 0 or listed then
     return nil
   end
   return false

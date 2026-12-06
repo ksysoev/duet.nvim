@@ -40,7 +40,9 @@ local windows = require("duet.terminal.windows")
 ---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
 ---@field read_at integer|nil the loop time (vim.uv.now()) of the last read of the screen
 ---@field read_state duet.ScreenState|nil what the last read of the screen gave (nil when it failed), for
----  Session:read_once()
+---  Session:read_once(); dropped by Session:write() (a later turn in the same millisecond of
+---  vim.uv.now() still reuses it: no callback is scheduled per read, which a vim.wait() whose
+---  condition reads the screen would run without end)
 ---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
 ---  has not landed yet (see start_insert())
 local Session = {}
@@ -829,6 +831,9 @@ function Session:write(data)
   if ended then
     return nil, ended
   end
+  -- What the agent shows changes with what it reads: no later read_once() reuses a read from
+  -- before.
+  self.read_state = nil
   local ok, err = pcall(vim.api.nvim_chan_send, self.job, data)
   if not ok then
     return nil, require("duet.util").error_line(("terminal: cannot write to %s"):format(self.agent.name), err)

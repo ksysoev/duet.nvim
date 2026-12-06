@@ -1,7 +1,7 @@
 -- Unit and integration tests of the status's screen check (issue #479, duet.status): a busy or
 -- needs you that the screen no longer shows ends as idle. A fake agent (`cat`) in a child
 -- Neovim whose read_screen gives scripted states and counts its calls, with the check's
--- interval lowered. The Claude-like fake and the Claude adapter are covered by
+-- interval (`status.screen_check_ms`) lowered. The Claude-like fake and the Claude adapter are covered by
 -- tests/e2e/test_status.lua.
 
 local MiniTest = require("mini.test")
@@ -17,7 +17,8 @@ local INTERVAL = 50
 
 -- In the child: a session of the fake agent (`_G.s`) with `capabilities.status` and, unless
 -- `plain`, `screen_busy`; its read_screen gives `_G.screens[i]` on its i-th call while the check
--- runs (the last one again past the end; "error" throws) and counts the calls in `_G.reads`;
+-- runs (the last one again past the end; "error" throws) and counts the calls in `_G.reads`
+-- (each one's vim.uv.hrtime() in `_G.read_times`);
 -- `_G.events` records
 -- the listeners' calls (`{ event, status }`). The terminal is hidden, so a done would notify.
 local PRELUDE = [[
@@ -25,6 +26,7 @@ local PRELUDE = [[
   vim.fn.mkdir(project, "p")
   vim.cmd.cd(project)
   _G.reads = 0
+  _G.read_times = {}
   _G.counting = false
   _G.screens = { { ready = true, busy = true } }
   h.fake_agent({
@@ -41,6 +43,7 @@ local PRELUDE = [[
         return { ready = true, busy = false }
       end
       _G.reads = _G.reads + 1
+      _G.read_times[_G.reads] = vim.uv.hrtime()
       local screen = _G.screens[math.min(_G.reads, #_G.screens)]
       if screen == "error" then
         error("a broken read")
@@ -48,9 +51,8 @@ local PRELUDE = [[
       return screen
     end,
   })
-  require("duet").setup({ agent = "fake" })
+  require("duet").setup({ agent = "fake", status = { screen_check_ms = interval } })
   local st = require("duet.status")
-  st.SCREEN_CHECK_MS = interval
   _G.s = assert(require("duet.terminal").open())
   assert(_G.wait(function()
     return st.get(_G.s) == "running"
@@ -67,9 +69,10 @@ local PRELUDE = [[
 
 ---Start the child with the prelude.
 ---@param plain? boolean the adapter has no `screen_busy`
-local function start(plain)
+---@param interval? integer the check's interval (default INTERVAL)
+local function start(plain, interval)
   child.setup()
-  child.lua(PRELUDE, { child.home .. "/project", plain or false, INTERVAL })
+  child.lua(PRELUDE, { child.home .. "/project", plain or false, interval or INTERVAL })
 end
 
 ---Report `event` with the screens the check then reads.
@@ -86,6 +89,12 @@ local function report(event, screens)
   ]],
     { event, screens or vim.NIL }
   )
+end
+
+---Wait until the check has read the screen `n` times.
+---@param n integer
+local function wait_reads(n)
+  eq(child.lua("local n = ...; return _G.wait(function() return _G.reads >= n end)", { n }), true)
 end
 
 local function status()
@@ -185,6 +194,22 @@ T["check"]["ends a needs you once its dialog has gone"] = function()
   eq(child.lua_get("vim.tbl_map(function(n) return n.msg end, _G.notes)"), { "[duet] fake: needs your input" })
 end
 
+-- A long interval: only a read on the next loop turn can see the dialog before an Esc.
+T["check"]["reads at once after a needs you, while a busy's check waits out its interval"] = function()
+  start(false, 3600 * 1000)
+  report("busy", { BUSY })
+  report("needs_you", { DIALOG, QUIET })
+  wait_reads(1)
+  h.settle(100)
+  eq({ status(), reads() }, { "needs_you", 1 })
+end
+
+T["check"]["reads at once after a needs you with no check running"] = function()
+  start(false, 3600 * 1000)
+  report("needs_you", { DIALOG })
+  wait_reads(1)
+end
+
 T["check"]["a dialog before the needs you does not count for it"] = function()
   start()
   report("busy", { DIALOG })
@@ -258,11 +283,47 @@ for _, case in ipairs(late_cases) do
   end
 end
 
+-- A prompt sent between the two quiet reads that ended the status: its busy applies.
+T["check"]["takes a busy whose hook started between the two quiet reads"] = function()
+  start()
+  report("busy", { QUIET })
+  wait_status("idle")
+  child.lua([[
+    local t = _G.read_times
+    require("duet.status").report(_G.s, "busy", { at = t[1] + (t[2] - t[1]) / 2 })
+  ]])
+  eq(status(), "busy")
+end
+
 T["check"]["goes on after a read that fails"] = function()
   start()
   report("busy", { "error", QUIET })
   wait_status("idle")
   eq(reads(), 3)
+end
+
+-- The poll never sees the throw: it would end with an error, logged, and start again.
+T["check"]["goes on after a check that throws, without an error"] = function()
+  start()
+  child.lua([[
+    _G.errors = {}
+    local log = require("duet.log")
+    local error_ = log.error
+    log.error = function(...)
+      table.insert(_G.errors, string.format(...))
+      return error_(...)
+    end
+    local read_once = _G.s.read_once
+    _G.s.read_once = function(self)
+      self.read_once = nil
+      error("a broken check")
+      return read_once(self)
+    end
+  ]])
+  report("busy", { QUIET })
+  wait_status("idle")
+  eq(reads(), 2)
+  eq(child.lua_get("_G.errors"), {})
 end
 
 T["check"]["runs again for a busy a listener reports on the idle that ended it"] = function()
@@ -296,6 +357,20 @@ T["read_once()"]["reads the screen at most once per loop turn"] = function()
       return { a == b, _G.reads }
     ]]),
     { true, 1 }
+  )
+end
+
+T["read_once()"]["reads again after a write to the agent"] = function()
+  start()
+  eq(
+    child.lua([[
+      _G.reads = 0
+      _G.s:read_once()
+      assert(_G.s:write("x"))
+      _G.s:read_once()
+      return _G.reads
+    ]]),
+    2
   )
 end
 

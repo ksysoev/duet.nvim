@@ -4,7 +4,7 @@ source: capture
 note: Captured from Claude Code 2.1.330 in a 100-column terminal, after pasting `/clear`.
 ready: true
 input: 7
-busy: false
+busy: unknown
 screen:
 | ▐▛███▛█   Claude Code v2.1.330
 |▝▜██████▀  Opus 5.5 · Claude Pro

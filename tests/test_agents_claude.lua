@@ -1255,6 +1255,45 @@ local busy_cases = {
     footer = { "  ⏵⏵ auto mode on · 1 shell", "  esc to interrupt" },
     want = true,
   },
+  { name = "no footer row: can't tell", rows = { "⏺ Done." }, footer = {}, want = nil },
+  { name = "only blank footer rows: can't tell", rows = { "⏺ Done." }, footer = { "", "" }, want = nil },
+  { name = "a spinner and no footer row", rows = { "· Wrangling…" }, footer = {}, want = true },
+  {
+    name = "the slash-command menu below the box: can't tell",
+    rows = { "⏺ Done." },
+    prompt = "❯ /c",
+    footer = { "  ❯ /clear      Start a new session", "    /compact    Clear the history" },
+    want = nil,
+  },
+  {
+    name = "the menu's other entries only: can't tell",
+    rows = { "⏺ Done." },
+    footer = { "  /config    Open settings" },
+    want = nil,
+  },
+  {
+    name = "the file picker below the box: can't tell",
+    rows = { "⏺ Done." },
+    footer = { "  @ a.lua", "    b/a.txt" },
+    want = nil,
+  },
+  {
+    name = "the slash-command menu above the box: can't tell",
+    rows = { "  ❯ /copy      Copy the last response", "    /config    Open settings" },
+    want = nil,
+  },
+  {
+    name = "a path in the output above the box",
+    rows = { "⏺ Wrote", "  /tmp/a.lua", "  @ b" },
+    want = false,
+  },
+  {
+    name = "the hint below the menu",
+    rows = {},
+    prompt = "❯ /c",
+    footer = { "  ❯ /clear   Start", "  esc to interrupt" },
+    want = true,
+  },
   { name = "a spinner above a box cut off at the bottom", rows = { "· Wrangling…" }, cut = true, want = true },
   { name = "a box cut off at the bottom: can't tell", rows = { "⏺ Done." }, cut = true, want = nil },
   {
@@ -1269,11 +1308,11 @@ local busy_cases = {
 for _, case in ipairs(busy_cases) do
   T["busy()"][case.name] = function()
     local screen = require("duet.agents.claude.screen")
-    local lines = vim.list_extend(vim.list_slice(case.rows), { RULE, "❯ " })
+    local lines = vim.list_extend(vim.list_slice(case.rows), { RULE, case.prompt or "❯ " })
     vim.list_extend(lines, case.input or {})
     if not case.cut then
       lines[#lines + 1] = RULE
-      vim.list_extend(lines, case.footer or {})
+      vim.list_extend(lines, case.footer or { "  ⏸ manual mode on · ? for shortcuts" })
     end
     local parsed = screen.parse(lines)
     eq(parsed.box ~= nil, true)
