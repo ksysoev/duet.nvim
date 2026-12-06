@@ -184,6 +184,17 @@ T["the hook is killed while it waits: the handler is told the bridge is gone"] =
   eq(child.lua_get("_G.cancelled.wait"), { "bridge gone" })
 end
 
+-- Issue #477: async hooks may reach the editor out of order; the start orders them.
+T["the request carries the hook's start: after the agent ran it, before the handler"] = function()
+  register_hook("probe", "_G.handled_at = vim.uv.hrtime(); return { exit_code = 0 }")
+  local before = vim.uv.hrtime()
+  eq(outcome(e.start_hook(child, "probe", "{}")), FAIL_OPEN)
+  local started = child.lua_get("_G.reqs.probe.started")
+  eq(type(started), "number")
+  -- One machine, one clock: the case's and the child's hrtime compare.
+  eq({ started > before, started < child.lua_get("_G.handled_at") }, { true, true })
+end
+
 T["the agent's environment reaches the editor: hook_command() run with it gets to the handler"] = function()
   register_hook("probe", "return { stdout = req.session_id, exit_code = 0 }")
   e.cmd(child, "Duet")

@@ -83,6 +83,9 @@ local WATCH_INTERVAL_MS = 1000
 ---A bridge passes its RPC channel: its requests are cancelled and dropped once it closes.
 ---Without it, a request stays until it is polled after settling, or cancelled.
 ---@field chan? integer
+---When the caller started (vim.uv.hrtime(), ns, the editor's clock: one machine): the hook bridge
+---passes its process's start, so a handler can tell which of two requests the agent made first.
+---@field started? number
 
 ---@class duet.broker.Request
 ---@field id integer
@@ -91,6 +94,7 @@ local WATCH_INTERVAL_MS = 1000
 ---@field kind duet.broker.Kind
 ---@field args table                  -- a tool's arguments, or a hook's payload
 ---@field chan? integer
+---@field started? number            -- the submit's opts.started
 ---@field state duet.broker.State
 ---@field result? string|duet.broker.HookResult
 ---@field cancel_reason? string      -- why it was cancelled, or "timeout"
@@ -119,8 +123,9 @@ local watch
 ---@param kind duet.broker.Kind
 ---@param args table
 ---@param chan? integer
+---@param started? number
 ---@return duet.broker.Request
-function Request.new(id, session_id, tool, kind, args, chan)
+function Request.new(id, session_id, tool, kind, args, chan, started)
   return setmetatable({
     id = id,
     session_id = session_id,
@@ -128,6 +133,7 @@ function Request.new(id, session_id, tool, kind, args, chan)
     kind = kind,
     args = args,
     chan = chan,
+    started = started,
     state = "pending",
     cancel_fns = {},
   }, Request)
@@ -744,6 +750,7 @@ function M.submit(session_id, tool, args, opts)
   if opts.chan and (opts.chan <= 0 or opts.chan % 1 ~= 0) then
     error(("broker: opts.chan must be a positive integer, got %s"):format(opts.chan), 2)
   end
+  vim.validate("opts.started", opts.started, "number", true)
   load_builtin()
   local spec, kind = lookup(tool)
   if not spec then
@@ -751,7 +758,7 @@ function M.submit(session_id, tool, args, opts)
   end
   ---@cast kind duet.broker.Kind
   last_id = last_id + 1
-  local req = Request.new(last_id, session_id, tool, kind, args or {}, opts.chan)
+  local req = Request.new(last_id, session_id, tool, kind, args or {}, opts.chan, opts.started)
   requests[req.id] = req
   log.debug("broker: request %d (%s) from session %s", req.id, tool, session_id)
   if req.chan then

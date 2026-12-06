@@ -415,7 +415,9 @@ else the agent's last report, else the lifecycle state (`"starting"`, `"running"
 async, 30 s; `HOOK_GATES.status`), and `read_status` maps its payload to an event; `agents.read_status(agent,
 payload)` wraps it (`nil, "status: …"` for none, a throw or an event the adapter does not list) and
 `agents.reports(agent, event)` reads the capability. The hook's handler (`builtin.lua` → `status.hook`) ignores an
-unknown or ended session and always returns `{ exit_code = 0 }`. `status.report(session, event)` keeps the state per
+unknown or ended session and always returns `{ exit_code = 0 }`. `status.report(session, event, { at? })` (the hook
+gives `req.started`) drops a report whose `at` is before the last applied one's (async hooks, each its own process,
+may arrive out of order), and keeps the state per
 session (a weak table, never on the session), starts a turn on busy and ends it on done or idle, makes a done idle
 when the terminal is shown in the current tab (and on a later BufWinEnter, TabEnter or WinEnter), keeps an unseen done
 through an idle report, and on a change (from the status the last `changed` gave) runs
@@ -480,7 +482,8 @@ throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"
 (or none); it finds a closed channel at once and cancels that channel's requests ("bridge gone"), before the watch
 (below) would. `resolve()` with a non-string fails the
 request, then raises. A second resolve, reject or cancel is ignored with a log warning. The bridge calls
-`submit(session_id, tool, args, { chan })` (an integer id at once), `poll(id)` (`{ state, result? }`: `pending`,
+`submit(session_id, tool, args, { chan, started? })` (an integer id at once; `started`, the hook bridge's start as
+an hrtime, kept as `req.started`), `poll(id)` (`{ state, result? }`: `pending`,
 `done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
 `cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll` from `submit`, before the handler runs; an
 integer, or a function of the call's arguments that gives one or nil, called at `submit`: one that throws or gives
@@ -569,7 +572,8 @@ Parent gone: each call in flight gets the `isError` result `"duet: the editor is
 
 `hook.lua` (`nvim -l bridge/hook.lua <name>`, `launch.hook_command(name)`) reads its stdin to EOF with
 `io.stdin:read("*a")` (PUC Lua 5.1 too) before it boots (the payload: a JSON object, or empty for none; JSON null is
-`vim.NIL`), boots with `fail_open`, submits `"hook:<name>"` through `call.submit`, and on the settle writes the
+`vim.NIL`), boots with `fail_open`, submits `"hook:<name>"` through `call.submit` with `started` (its hrtime taken
+first, before the read: the order the agent ran its hooks in, #477), and on the settle writes the
 result's `stdout` with `io.stdout` (flushed) and exits with its `exit_code`. Everything else fails open (exit 0,
 nothing on stdout or stderr, logged): no hook name, a payload that is not a JSON object, an unknown hook, an error, a
 cancel or timeout of the request, a result that is not a hook's, the parent gone (`client:on_close`), and a throw of
