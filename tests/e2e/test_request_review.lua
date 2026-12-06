@@ -497,22 +497,30 @@ main["the hint of a review whose send failed reopens the same scope with its ann
   eq(table.concat(e.screen_lines(child), "\n"):find("Review what?", 1, true), nil)
 end
 
-main["while the agent waits, :Duet review and :Duet diff of the same changes do not open"] = function()
+main["while the agent waits, :Duet review of the same changes does not open"] = function()
   connect()
   request(1)
   wait_review()
   e.cmd(child, "Duet review --untracked --worktree")
   wait_note("review: an agent waits for a review of the same changes or document in tab 2: finish it first")
-  e.cmd(child, "Duet diff --untracked")
+  eq(tabs(), 2)
+  -- The smart default picks the same uncommitted changes.
+  local function refusals()
+    local n = 0
+    for _, note in ipairs(e.notes(child)) do
+      n = n + (note.msg:find("an agent waits for a review of the same changes", 1, true) and 1 or 0)
+    end
+    return n
+  end
+  e.cmd(child, "Duet review --untracked")
   h.wait(function()
-    return #vim.tbl_filter(function(note)
-      return note.msg:find("an agent waits for a review", 1, true) ~= nil
-    end, e.notes(child)) == 2
+    return refusals() == 2
   end, e.TIMEOUT)
+  eq(refusals(), 2)
   eq(tabs(), 2)
   eq(bridge:response(1), nil)
   -- Another scope opens.
-  e.cmd(child, "Duet diff")
+  e.cmd(child, "Duet review --worktree")
   h.wait(function()
     return tabs() == 3
   end, e.TIMEOUT)

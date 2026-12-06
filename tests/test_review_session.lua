@@ -384,15 +384,6 @@ end
 
 T["new()"] = MiniTest.new_set()
 
-T["new()"][":Duet diff keeps q as close: its view has no session"] = function()
-  child.lua("_G.open()")
-  eq(child.lua("return _G.session.current() == _G.s"), true)
-  child.lua("vim.cmd('Duet diff HEAD~1 HEAD')")
-  child.lua("_G.wait(function() return require('duet.review.ui').current() ~= _G.s.view end)")
-  eq(child.lua("return _G.session.current()"), vim.NIL)
-  eq(child.lua("return vim.fn.maparg('q', 'n', false, true).desc"), "duet: close the review")
-end
-
 T["events"] = MiniTest.new_set()
 
 -- In the child: `_G.listen()` records every event of `_G.s` in `_G.events`, in order: the
@@ -826,7 +817,12 @@ T[":Duet review"]["Start fresh keeps the annotations a review opened while the q
   eq(child.lua_get("_G.asked"), "Resume 1 annotation")
   -- While the question is up, a view of the same store opens.
   child.lua([[
-    vim.cmd("Duet diff HEAD~1 HEAD")
+    local source = require("duet.review.source")
+    local spec = { base = "HEAD~1", against = "HEAD" }
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    assert(require("duet.review.ui").open(src, { spec = spec }))
     assert(_G.wait(function() return require("duet.review.ui").store_in_view(_G.store) end))
     _G.answer_with("fresh")
   ]])

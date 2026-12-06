@@ -1,5 +1,5 @@
 -- Acceptance tests of a review of a file that has a swap file (issue #292): another Neovim
--- edits it, or a session crashed. `:Duet diff` and `:Duet review` show its new side as a
+-- edits it, or a session crashed. `:Duet review` shows its new side as a
 -- read-only copy read from disk, with one warning and without the swap file's ATTENTION
 -- prompt; it can be annotated and sent; duet's load leaves the swap file as it was, and the
 -- user's own `:edit` of the file still gets the prompt. The agent is the Claude-like fake.
@@ -113,8 +113,8 @@ end
 
 -- Criteria 1, 3 and 4 ------------------------------------------------------------------
 
-T[":Duet diff shows a file with a swap file as a read-only copy, with one warning and no prompt"] = function()
-  e.cmd(child, "Duet diff")
+T[":Duet review --worktree shows a file with a swap file as a read-only copy, with one warning and no prompt"] = function()
+  e.cmd(child, "Duet review --worktree")
   wait_shown()
   local got = child.lua([[
     local wins = require("duet.review.ui").current().renderer:windows()

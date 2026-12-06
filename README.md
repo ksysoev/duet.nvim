@@ -29,8 +29,8 @@ duet is agent-agnostic; Claude Code and Codex CLI are built in.
   some lines), `show` (a document or file in a buffer), `get_context` (what you are looking at), `request_review` and
   `review_document` (ask you for a review and wait for it).
 - **Review loop.** `:Duet review` opens the agent's changes in a diff tab; annotate lines, ranges or files, and `q`
-  sends the annotations to the agent. `:Duet diff` reviews without sending, `:Duet annotate` annotates a document,
-  and with Claude Code a plan the agent wrote in plan mode opens as a review before it starts.
+  sends the annotations to the agent. `:Duet annotate` annotates a document, and with Claude Code a plan the agent
+  wrote in plan mode opens as a review before it starts.
 - **PR review.** `:Duet review-pr PR 123` (or the `review-pr` skill and MCP prompt) has the agent walk you through a
   pull request, anyone's, ordered by risk: its concerns checked first, the low-risk files last with reasons. Your
   annotations become a draft PR review, posted with `gh` only once you approve it.
@@ -73,7 +73,6 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice (
       desc = "Duet: ask with a prompt template",
     },
     { "<leader>ar", "<Cmd>Duet review<CR>", desc = "Duet: review" },
-    { "<leader>ad", "<Cmd>Duet diff<CR>", desc = "Duet: diff" },
     { "<leader>an", "<Cmd>Duet annotate<CR>", desc = "Duet: annotate" },
     { "<leader>ah", "<Cmd>Duet history<CR>", desc = "Duet: history" },
   },
