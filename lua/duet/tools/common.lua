@@ -78,7 +78,7 @@ function M.check(tool, args, specs)
 end
 
 ---The review spec of a tool's diff range arguments, from `root`: `base`, `against` (needs
----`base`), `staged` and `untracked` (default true: an agent creates files), as for |:Duet-diff|.
+---`base`), `staged` and `untracked` (default true: an agent creates files), as for |:Duet-review|.
 ---"" is as missing.
 ---@param tool string the tool's name, for the error
 ---@param args table|userdata|nil the call's arguments

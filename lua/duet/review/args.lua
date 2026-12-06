@@ -1,13 +1,13 @@
----@brief The arguments of `:Duet diff` and `:Duet review` (pure), as revdiff takes them, turned
---- into a review spec (|duet.review.Spec|): >
+---@brief The arguments of `:Duet review` (pure), as revdiff takes them, turned into a review
+--- spec (|duet.review.Spec|): >
 ---   [base] [against] [--staged] [--worktree] [--untracked] [--only=P]... [--include=P]... [--exclude=P]...
 --- <
 --- A path flag takes its value after `=` or as the next word (a word that starts with `-` is
 --- not taken: give such a path after `=`); `-I` is `--include` and `-X` is `--exclude`.
 --- `--worktree` names the uncommitted changes (no refs, no `--staged`), so `:Duet review` skips
---- its smart default. `:Duet review` also takes `--annotations=<file>` (once): a revdiff file whose
---- annotations the review opens with (spec.annotations).
---- See |:Duet-diff| and |:Duet-review|, whose smart default (smart_default()) is here too.
+--- its smart default. `--annotations=<file>` (once) is a revdiff file whose annotations the
+--- review opens with (spec.annotations).
+--- See |:Duet-review|, whose smart default (smart_default()) is here too.
 
 local M = {}
 
@@ -23,8 +23,8 @@ local LISTS = {
   ["-X"] = "exclude",
 }
 
--- Flags that take a file, given once, and the commands that take them: the spec field each sets.
-local FILES = { ["--annotations"] = { field = "annotations", commands = { review = true } } }
+-- Flags that take a file, given once: the spec field each sets.
+local FILES = { ["--annotations"] = "annotations" }
 
 ---Take the value of a flag that needs one: after `=`, else the next word unless it starts with `-`.
 ---@param words string[]
@@ -42,14 +42,13 @@ local function flag_value(words, i, value)
   return value, i
 end
 
----Parse the words after `:Duet diff` (or `:Duet review`).
+---Parse the words after `:Duet review`.
 ---@param words string[]
----@param name? string the command, the prefix of the errors (default "diff"); "review" takes
----`--annotations` too
+---@param name? string the command, the prefix of the errors (default "review")
 ---@return duet.review.Spec|nil spec
----@return string|nil err e.g. `"diff: unknown flag '--foo'"`
+---@return string|nil err e.g. `"review: unknown flag '--foo'"`
 function M.parse(words, name)
-  local cmd = name or "diff"
+  local cmd = name or "review"
   local spec, refs = {}, {}
   local i = 1
   while i <= #words do
@@ -69,12 +68,12 @@ function M.parse(words, name)
       local key = LISTS[flag]
       spec[key] = spec[key] or {}
       table.insert(spec[key], value)
-    elseif FILES[flag] and FILES[flag].commands[cmd] then
+    elseif FILES[flag] then
       value, i = flag_value(words, i, value)
       if not value or value == "" then
         return nil, ("%s: %s needs a file"):format(cmd, flag)
       end
-      local key = FILES[flag].field
+      local key = FILES[flag]
       if spec[key] then
         return nil, ("%s: %s is given twice"):format(cmd, flag)
       end
@@ -183,17 +182,11 @@ function M.smart_default(state)
   return { fields = branch }
 end
 
----Complete the word being typed: the flags of the command that start with it.
+---Complete the word being typed: the flags that start with it.
 ---@param arglead string
----@param name? string the command (default "diff"); "review" has `--annotations=` too
 ---@return string[]
-function M.complete(arglead, name)
-  local flags = { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=" }
-  for flag, file in pairs(FILES) do
-    if file.commands[name or "diff"] then
-      flags[#flags + 1] = flag .. "="
-    end
-  end
+function M.complete(arglead)
+  local flags = { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=", "--annotations=" }
   local out = {}
   for _, flag in ipairs(flags) do
     if vim.startswith(flag, arglead) then

@@ -1,7 +1,7 @@
 -- Acceptance tests of the annotations of a review (issue #19), the way a user annotates a
--- diff: `:Duet diff` in a git project, then the review's keys and the annotation's input. No
--- agent is involved. The annotations are read through the API
--- (`require("duet.review.ui").current().store`).
+-- diff: `:Duet review` in a git project, then the review's keys and the annotation's input. No
+-- agent is involved: a review is closed with its tab, which keeps its annotations. The
+-- annotations are read through the API (`require("duet.review.ui").current().store`).
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -79,11 +79,19 @@ local function wait_where(want)
   end
 end
 
----`:Duet diff <args>` and show `path` in the new window, the cursor on its first line.
+---`:Duet review <args>` and show `path` in the new window, the cursor on its first line. With
+---`resume`, the review's store holds that many saved annotations: answer the question that
+---comes first with Resume.
 ---@param args string
 ---@param path string
-local function open(args, path)
-  e.cmd(child, "Duet diff " .. args)
+---@param resume? integer
+local function open(args, path, resume)
+  e.cmd(child, "Duet review " .. args)
+  if resume then
+    -- The default vim.ui.select asks with a numbered list.
+    e.wait_for_screen(child, ("Resume %d annotation"):format(resume))
+    e.type(child, "1<CR>")
+  end
   if not h.wait(function()
     local w = where()
     return w ~= vim.NIL and w[1] ~= vim.NIL
@@ -412,16 +420,16 @@ end
 
 -- Criterion 3 ------------------------------------------------------------------------
 
-T["annotations last when the review is closed with q and opened again"] = function()
+T["annotations last when the review's tab is closed and it is opened again"] = function()
   open("HEAD~1 HEAD", "mod.lua")
   e.type(child, "6G", "a")
   save("kept")
   e.type(child, "A")
   save("file note")
-  e.type(child, "q")
+  e.cmd(child, "tabclose")
   eq(where(), vim.NIL)
   eq(child.lua("return #vim.fn.glob(require('duet.review.store').dir() .. '/*.json', false, true)"), 1)
-  open("HEAD~1 HEAD", "mod.lua")
+  open("HEAD~1 HEAD", "mod.lua", 2)
   eq(annotations(), { { "mod.lua", "file", false, false, "file note" }, { "mod.lua", "+", 6, false, "kept" } })
   e.wait_for_screen(child, "» kept")
   e.wait_for_screen(child, "» file note")
@@ -483,7 +491,7 @@ end
 
 T["on the file's own buffer, <LocalLeader>a annotates and editing moves the annotation"] = function()
   e.cmd(child, "let maplocalleader = ','")
-  open("", "work.lua")
+  open("--worktree", "work.lua")
   e.type(child, "2G", ",a")
   save("on Y")
   eq(annotations(), { { "work.lua", "+", 2, false, "on Y" } })
@@ -549,11 +557,11 @@ T["an annotation made with one renderer is at the same place with the other"] = 
   }
   eq(by_text(), want)
   eq(marks(), { diff = true, old = { 2 }, new = { 6, 7 } })
-  e.type(child, "q")
+  e.cmd(child, "tabclose")
 
   -- codediff: the same places, and ]a goes to each.
   e.setup(child, { review = { renderer = "codediff" } })
-  open("HEAD~1 HEAD", "mod.lua")
+  open("HEAD~1 HEAD", "mod.lua", 3)
   eq(by_text(), want)
   eq(marks(), { diff = false, old = { 2 }, new = { 6, 7 } })
   e.type(child, "gg", "]a")
@@ -565,11 +573,11 @@ T["an annotation made with one renderer is at the same place with the other"] = 
   -- One more, on a context line of the new window.
   e.type(child, "3G", "a")
   save("on c")
-  e.type(child, "q")
+  e.cmd(child, "tabclose")
 
   -- Native again.
   e.setup(child, { review = { renderer = "native" } })
-  open("HEAD~1 HEAD", "mod.lua")
+  open("HEAD~1 HEAD", "mod.lua", 4)
   table.insert(want, 2, { "mod.lua", " ", 3, false, "on c" })
   eq(by_text(), want)
   eq(marks(), { diff = true, old = { 2 }, new = { 3, 6, 7 } })

@@ -185,8 +185,8 @@ lua/duet/
                            --   editor's wins a conflict, its ids never change; place_key (pure)
   review/format.lua        -- revdiff annotation format: format (byte-identical to revdiff) and parse (pure);
                            --   is_question/has_questions (revdiff's "ask instead of instruct", rules given)
-  review/args.lua          -- :Duet diff/review arguments → a source spec (review: --annotations=<file>, the
-                           --   revdiff file session.lua preloads); smart_default(repo state) (pure)
+  review/args.lua          -- :Duet review arguments → a source spec (--annotations=<file>, the revdiff file
+                           --   session.lua preloads); smart_default(repo state) (pure)
   review/diff.lua          -- hunks of two versions (vim.diff, linematch as diff mode pairs lines), a window line →
                            --   side and line, hunk_end, across (the other window's gap in line with one) (pure)
   review/pad.lua           -- blank virtual lines in the other diff window in line with the virtual lines of a
@@ -194,7 +194,7 @@ lua/duet/
                            --   (across() round-trips) only what the other side's own lines there lack; one Pad per
                            --   owner; where the owner has lines below a line, after them in its own mark (its
                            --   fit(); highlight DuetPadBlank, left out of the heights: own())
-  review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; :Duet diff; open_store() and
+  review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
@@ -598,8 +598,8 @@ markers) uses a `Pad` of its own, placed with `view:across(win, gap)`: the pads 
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
 `q`, `Q` and `O`) opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
-`on_teardown` and `on_shown` (each time the renderer has shown a file, after its annotations are drawn), the view's only hooks for owners; without `store` or `store_error` the view opens the store itself, as
-`:Duet diff`'s does). Owners reach the annotations only through the view's methods, never `view.store` or
+`on_teardown` and `on_shown` (each time the renderer has shown a file, after its annotations are drawn), the view's only hooks for owners; without `store` or `store_error` the view opens the store itself).
+Owners reach the annotations only through the view's methods, never `view.store` or
 `view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
 since: `Store:restore(list)`, which gives how many it skipped), `view:root()`, `view:title()` and `view:describe(cb)` (the title once the source has described itself).
@@ -640,7 +640,7 @@ session's, taken when the review opens). `:Duet review` and `:Duet annotate` ope
 with saved annotations and no open view of it asks "Resume N annotations" / "Start fresh" first (Start fresh: the
 session opens, then `session:start_fresh()` clears them and, once that worked, records them as `discard` with the
 label `view:describe(cb)` gives; a failed open, or a view of the store opened meanwhile, keeps them), cancel opens nothing; the agent's
-reviews and `:Duet diff` never ask (`ui.store_in_view(store)` tells an open view). It maps `q`
+reviews never ask (`ui.store_in_view(store)` tells an open view). It maps `q`
 (submit and close), `Q` (discard, confirmed when there are annotations; the view closes before the store is cleared)
 and `O` (submit, keep open); on the file's own buffer they are `<LocalLeader>q/Q/O` (`REAL_EXTRA` in `ui.lua`: a
 view without such a key leaves them to what they were). `q` closes the view first, then calls

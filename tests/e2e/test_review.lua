@@ -1,6 +1,7 @@
--- Acceptance tests of the review view (issue #18), the way a user reviews a diff: `:Duet diff`
--- in a project that is a git repository, then the view's keys. No agent is involved. Where
--- the cursor is in the diff is read through the API (`require("duet.review.ui").current()`).
+-- Acceptance tests of the review view (issue #18), the way a user reviews a diff: `:Duet review`
+-- with an explicit scope in a project that is a git repository, then the view's keys. No agent
+-- is involved (`q` without annotations sends nothing). Where the cursor is in the diff is read
+-- through the API (`require("duet.review.ui").current()`).
 --
 -- Criterion 2 (a branch of 10+ files is responsive) is a manual check: see "Manual E2E" in
 -- the PR.
@@ -108,9 +109,9 @@ end
 
 -- Criterion 1 ------------------------------------------------------------------
 
-T[":Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the first file"] = function()
+T[":Duet review HEAD~1 HEAD opens a tab with the file panel and the diff of the first file"] = function()
   e.edit(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g" })
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   local r = wait_shown("add.txt")
   eq(child.lua("return #vim.api.nvim_list_tabpages()"), 2)
   eq(r.files, { "add.txt", "del.txt", "mod.lua" })
@@ -148,7 +149,7 @@ local function widths()
 end
 
 T["resizing the editor lays out the review again: the panel a quarter wide, the diff halves equal"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   -- A file with two sides.
   e.type(child, "<Tab>", "<Tab>")
@@ -167,7 +168,7 @@ T["resizing the editor lays out the review again: the panel a quarter wide, the 
 end
 
 T["<Tab> moves through the files, <S-Tab> back"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   e.type(child, "<Tab>")
   wait_shown("del.txt")
@@ -189,15 +190,15 @@ local locations = MiniTest.new_set({
     { "a context line in the new window", "HEAD~1 HEAD", "mod.lua", "new", 7, { side = " ", line = 7 } },
     { "a removed line in the old window", "HEAD~1 HEAD", "mod.lua", "old", 2, { side = "-", line = 2 } },
     { "a context line in the old window, new numbering", "HEAD~1 HEAD", "mod.lua", "old", 6, { side = " ", line = 7 } },
-    { "a changed line of the worktree file", "", "work.lua", "new", 2, { side = "+", line = 2 } },
-    { "a removed line of the worktree file", "", "work.lua", "old", 2, { side = "-", line = 2 } },
-    { "a context line of the worktree file", "", "work.lua", "new", 3, { side = " ", line = 3 } },
+    { "a changed line of the worktree file", "--worktree", "work.lua", "new", 2, { side = "+", line = 2 } },
+    { "a removed line of the worktree file", "--worktree", "work.lua", "old", 2, { side = "-", line = 2 } },
+    { "a context line of the worktree file", "--worktree", "work.lua", "new", 3, { side = " ", line = 3 } },
   },
 })
 T["cursor_location gives the side and line of"] = locations
 
 locations["%s"] = function(_, args, path, window, line, want)
-  e.cmd(child, "Duet diff " .. args)
+  e.cmd(child, "Duet review " .. args)
   h.wait(function()
     local now = review()
     return now ~= vim.NIL and now.shown ~= vim.NIL
@@ -223,7 +224,7 @@ end
 -- The keys ---------------------------------------------------------------------
 
 T["<CR> opens the file under the cursor; f hides and shows the panel"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   e.search(child, "mod.lua")
   e.type(child, "<CR>")
@@ -281,7 +282,7 @@ T["a click on a file in the panel shows its diff, the focus staying in the panel
 end
 
 T["a click on the panel's label, its state line or below its entries changes nothing"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   local lines = wait_panel()
   e.cmd(child, "wincmd t")
@@ -311,7 +312,7 @@ T["a click on the panel's label, its state line or below its entries changes not
 end
 
 T["a release whose press was elsewhere opens nothing; a click on the panel scrolled sideways does"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   local lines = wait_panel()
   e.cmd(child, "wincmd t")
@@ -336,7 +337,7 @@ T["with 'scrolloff' set, a click on the panel's last row opens its entry"] = fun
     e.write_file(child, ("f%02d.txt"):format(i), { "file " .. i })
   end
   e.cmd(child, "set scrolloff=8")
-  e.cmd(child, "Duet diff --untracked")
+  e.cmd(child, "Duet review --untracked --worktree")
   wait_shown("f01.txt")
   -- The entry on the panel's last row: a press there would scroll the panel with the global
   -- 'scrolloff'.
@@ -352,7 +353,7 @@ T["with 'scrolloff' set, a click on the panel's last row opens its entry"] = fun
 end
 
 T["r marks a file reviewed and goes on; F lists the others; <Tab> skips the reviewed"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   e.type(child, "r")
   eq(wait_shown("del.txt").reviewed, { ["add.txt"] = true })
@@ -371,7 +372,7 @@ T["r marks a file reviewed and goes on; F lists the others; <Tab> skips the revi
 end
 
 T["R reloads the changes, keeping the reviewed marks"] = function()
-  e.cmd(child, "Duet diff --untracked")
+  e.cmd(child, "Duet review --untracked --worktree")
   wait_shown("work.lua")
   e.type(child, "r")
   e.write_file(child, "a_new.txt", { "fresh" })
@@ -390,7 +391,7 @@ end
 
 T["? shows the keys; q closes the review's tab"] = function()
   e.edit(child, "mod.lua", { "a", "B", "c", "d", "e", "f", "g" })
-  e.cmd(child, "Duet diff")
+  e.cmd(child, "Duet review --worktree")
   wait_shown("work.lua")
   e.type(child, "?")
   local notes = e.notes(child)
@@ -411,7 +412,7 @@ T["? shows the keys; q closes the review's tab"] = function()
 end
 
 T["a diff window closed with :q comes back once f shows the panel"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   -- A file with two sides.
   e.type(child, "<Tab>", "<Tab>")
@@ -437,7 +438,7 @@ T["a diff window closed with :q comes back once f shows the panel"] = function()
 end
 
 T["an added file's only diff window closed with :q comes back once f is pressed"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   -- Shown alone (review.collapse_empty_side): closing its window leaves the panel the tab's
   -- last window, which f cannot hide; the diff comes back instead (#429).
@@ -467,7 +468,7 @@ T["an added file's only diff window closed with :q comes back once f is pressed"
 end
 
 T["q in the only tab, with the panel hidden, leaves an empty buffer"] = function()
-  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
   e.cmd(child, "tabonly")
   e.type(child, "f")
@@ -481,7 +482,7 @@ end
 
 T["outside the review, <Tab> on the file's own buffer is the user's mapping"] = function()
   e.cmd(child, "nnoremap <Tab> <Cmd>let g:user_tab = get(g:, 'user_tab', 0) + 1<CR>")
-  e.cmd(child, "Duet diff")
+  e.cmd(child, "Duet review --worktree")
   wait_shown("work.lua")
   e.cmd(child, "tabprevious")
   e.cmd(child, "edit work.lua")
@@ -495,7 +496,7 @@ T["outside the review, <Tab> on the file's own buffer is the user's mapping"] = 
 end
 
 T["a selection in the file's own buffer of the review is sent with :'<,'>Duet send"] = function()
-  e.cmd(child, "Duet diff")
+  e.cmd(child, "Duet review --worktree")
   eq(wait_shown("work.lua").windows[3], { kind = "new", name = "work.lua", diff = true })
   e.type(child, "<C-w>b")
   eq(review().focus, "new")
@@ -511,17 +512,17 @@ T["a selection in the file's own buffer of the review is sent with :'<,'>Duet se
   eq(e.notes(child), {})
 end
 
--- :Duet diff ---------------------------------------------------------------------
+-- :Duet review ---------------------------------------------------------------------
 
-T[":Duet diff errors"] = MiniTest.new_set({
+T[":Duet review errors"] = MiniTest.new_set({
   parametrize = {
-    { "a bad ref", "Duet diff nosuchref", "[duet] source: invalid ref 'nosuchref'" },
-    { "an unknown flag", "Duet diff --nope", "[duet] diff: unknown flag '--nope'" },
-    { "three refs", "Duet diff a b c", "[duet] diff: at most two refs, got 3: a b c" },
+    { "a bad ref", "Duet review nosuchref", "[duet] source: invalid ref 'nosuchref'" },
+    { "an unknown flag", "Duet review --nope", "[duet] review: unknown flag '--nope'" },
+    { "three refs", "Duet review a b c", "[duet] review: at most two refs, got 3: a b c" },
   },
 })
 
-T[":Duet diff errors"]["%s: a message, no tab"] = function(_, ex, want)
+T[":Duet review errors"]["%s: a message, no tab"] = function(_, ex, want)
   e.cmd(child, ex)
   h.wait(function()
     return #e.notes(child) > 0
@@ -530,11 +531,11 @@ T[":Duet diff errors"]["%s: a message, no tab"] = function(_, ex, want)
   eq(child.lua("return #vim.api.nvim_list_tabpages()"), 1)
 end
 
-T[":Duet diff outside a repository says so"] = function()
+T[":Duet review outside a repository says so"] = function()
   local dir = child.home .. "/elsewhere"
   vim.fn.mkdir(dir, "p")
   child.fn.chdir(dir)
-  e.cmd(child, "Duet diff")
+  e.cmd(child, "Duet review --worktree")
   h.wait(function()
     return #e.notes(child) > 0
   end, e.TIMEOUT)
@@ -544,12 +545,12 @@ T[":Duet diff outside a repository says so"] = function()
   eq(child.lua("return #vim.api.nvim_list_tabpages()"), 1)
 end
 
-T[":Duet diff completes its flags"] = function()
+T[":Duet review completes its flags"] = function()
   eq(
-    child.fn.getcompletion("Duet diff --", "cmdline"),
-    { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=" }
+    child.fn.getcompletion("Duet review --", "cmdline"),
+    { "--staged", "--worktree", "--untracked", "--only=", "--include=", "--exclude=", "--annotations=" }
   )
-  eq(child.fn.getcompletion("Duet diff --ex", "cmdline"), { "--exclude=" })
+  eq(child.fn.getcompletion("Duet review --ex", "cmdline"), { "--exclude=" })
 end
 
 -- review.worktree_buffer ---------------------------------------------------------
@@ -568,7 +569,7 @@ T["review.worktree_buffer"]["the new side of a worktree file, %s"] = function(
   want_modifiable
 )
   e.setup(child, { review = review_opts })
-  e.cmd(child, "Duet diff")
+  e.cmd(child, "Duet review --worktree")
   wait_shown("work.lua")
   local got = child.lua([[
     local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current().renderer:windows().new)

@@ -1,6 +1,6 @@
 ---@brief The review view: a new tab with a file panel on the left (`duet://review/files`,
 --- filetype `duet_review_files`) and a renderer (|duet.Renderer|) on the right, which shows
---- the diff of the file chosen. Opened by |:Duet-diff|. The panel lists the changed files
+--- the diff of the file chosen. Opened by |:Duet-review|. The panel lists the changed files
 --- with their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first
 --- line is the source's label (`source:describe()`), then the view's description, if any (e.g.
 --- what the agent changed, for a review it asked for). Reviewed marks live in the view. The
@@ -2218,31 +2218,6 @@ function M.is_review_window(win)
   end
   local wins = view.renderer:windows()
   return win == wins.old or win == wins.new
-end
-
----`:Duet diff [base] [against] [flags]`: resolve the arguments into a source and open its
----review. Errors (bad arguments, not a repository, a bad ref) are shown.
----@param args string[]
----@return boolean|nil ok
----@return string|nil err
-function M.cmd_diff(args)
-  local spec, err = require("duet.review.args").parse(args)
-  if not spec then
-    return nil, err
-  end
-  -- `R` resolves the spec again, from this directory.
-  spec.cwd = vim.fn.getcwd()
-  require("duet.review.source").resolve(spec, function(source, resolve_err)
-    if not source then
-      require("duet.util").notify(resolve_err or "review: cannot resolve the diff", vim.log.levels.ERROR)
-      return
-    end
-    local _, open_err = M.open(source, { spec = spec })
-    if open_err then
-      require("duet.util").notify(open_err, vim.log.levels.ERROR)
-    end
-  end)
-  return true
 end
 
 return M

@@ -82,7 +82,6 @@ With lazy.nvim, a spec with keys of your choice: >lua
           desc = "Duet: ask with a prompt template",
         },
         { "<leader>ar", "<Cmd>Duet review<CR>", desc = "Duet: review" },
-        { "<leader>ad", "<Cmd>Duet diff<CR>", desc = "Duet: diff" },
         { "<leader>an", "<Cmd>Duet annotate<CR>", desc = "Duet: annotate" },
         { "<leader>ah", "<Cmd>Duet history<CR>", desc = "Duet: history" },
       },
@@ -140,7 +139,6 @@ for its keys: >lua
             desc = "Duet: ask with a prompt template",
           },
           { "<leader>ar", "<Cmd>Duet review<CR>", desc = "Duet: review" },
-          { "<leader>ad", "<Cmd>Duet diff<CR>", desc = "Duet: diff" },
           { "<leader>an", "<Cmd>Duet annotate<CR>", desc = "Duet: annotate" },
           { "<leader>ah", "<Cmd>Duet history<CR>", desc = "Duet: history" },
         },
@@ -644,10 +642,10 @@ review ~
                                           *duet-config-review-worktree_buffer*
     worktree_buffer ~
         `boolean` (default: `true`)
-        When the new side of a review is the worktree (|:Duet-diff| without
-        two refs or `--staged`), show a changed file's own buffer on the
-        right, so you can edit it during the review and its line numbers
-        stay right. `false`: a read-only scratch buffer, as for the other
+        When the new side of a review is the worktree (e.g. |:Duet-review|
+        `--worktree`, or one ref without `--staged`), show a changed file's
+        own buffer on the right, so you can edit it during the review and
+        its line numbers stay right. `false`: a read-only scratch buffer, as for the other
         sides. A deleted, binary or submodule file, or a symlink, always
         gets a scratch buffer, and so does a file whose buffer cannot be
         loaded (see |duet-review|, "The diff"), and every file with the
@@ -985,12 +983,17 @@ history ~
     ui-select) is used. Without saved reviews, a message says so. <Tab>
     completes `resend`.
 
-                                                                  *:Duet-diff*
-:Duet diff [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
+                                                                *:Duet-review*
+:Duet review [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
+            [--annotations={file}]
     Review the changes of the current directory's git repository in a new
-    tab (see |duet-review|). What is compared, as revdiff takes it:
-      (no ref)            HEAD vs the worktree (staged and unstaged changes)
-      `--worktree`          the same, said explicitly (no ref, no `--staged`)
+    tab (see |duet-review|), then send your annotations to the agent
+    (|duet-review-session|): `q` sends them and closes the review, `Q`
+    throws them away, `O` sends them and keeps the review open. What is
+    compared, as revdiff takes it:
+      (no ref)            the smart default (below)
+      `--worktree`          HEAD vs the worktree (staged and unstaged
+                          changes), without asking (no ref, no `--staged`)
       `--staged`            HEAD vs the index
       {base}              {base} vs the worktree (or the index, `--staged`)
       {base} {against}    {base} vs {against}; also `A..B`
@@ -1006,20 +1009,10 @@ history ~
     outside a repository is an error, and no tab opens. While an agent waits
     for its review of the same scope (|duet-tools-request_review|: the same
     refs, `--staged`, `--untracked` and {paths}), the command is an error
-    naming that review's tab. <Tab> completes the flags. >vim
-        :Duet diff
-        :Duet diff main...HEAD
-        :Duet diff HEAD~3 HEAD --exclude=vendor
-<
-                                                                *:Duet-review*
-:Duet review [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
-            [--annotations={file}]
-    Review changes as |:Duet-diff| does, then send your annotations to the
-    agent (|duet-review-session|): `q` sends them and closes the review,
-    `Q` throws them away, `O` sends them and keeps the review open. The
-    arguments are those of |:Duet-diff|. `--worktree` reviews the
-    uncommitted changes, without asking. Without a ref, `--staged` or
-    `--worktree`, the scope depends on the repository:
+    naming that review's tab.
+
+    Without a ref, `--staged` or `--worktree`, the scope depends on the
+    repository:
       on the default branch (origin/HEAD, `main` or `master`), or at its
       commit (e.g. a detached HEAD there):
         with uncommitted changes, those (HEAD vs the worktree);
@@ -1059,7 +1052,9 @@ history ~
     that opens the review again (above) leaves the flag out. >vim
         :Duet review
         :Duet review --worktree
+        :Duet review --staged
         :Duet review main...HEAD --exclude=vendor
+        :Duet review HEAD~3 HEAD --only=init.lua
         :Duet review --annotations=notes.md
 <
                                                               *:Duet-annotate*
@@ -1157,16 +1152,13 @@ In the file panel and the scratch diff buffers (|duet-review|):
   ]a [a           the next or previous annotation.
   @               list the annotations.
   ?               show the keys.
-  q               close the review; in a review that sends its annotations
-                  (|:Duet-review|, |:Duet-annotate|, the agent's), submit
-                  them (|duet-review-session|).
-  Q               in a review that sends: discard the annotations and
-                  close the review.
-  O               in a review that sends: send the annotations now and
-                  keep reviewing.
+  q               submit the annotations and close the review
+                  (|duet-review-session|).
+  Q               discard the annotations and close the review.
+  O               send the annotations now and keep reviewing.
 On the file's own buffer (the editable new side), only <Tab>, <S-Tab>, `]a`
 and `[a` are mapped as above; the others follow <LocalLeader>:
-<LocalLeader>a, A, e, d, @, and in a review that sends q, Q and O.
+<LocalLeader>a, A, e, d, @, q, Q and O.
 
 In the annotation's input float:
   <C-s>           save (Normal and Insert mode).
@@ -1839,10 +1831,10 @@ The tools ~
                                                 *duet-tools-request_review*
   `request_review` Ask you to review the agent's changes, and wait for
                your review: a review opens in a new tab (as with
-               |:Duet-diff|), which comes to the front even when you were
+               |:Duet-review|), which comes to the front even when you were
                typing in the agent's terminal, and a one-line message
-               says the agent asked for it. Arguments, all optional, as for
-               |:Duet-diff|:
+               says the agent asked for it. Arguments, all optional, as
+               in |:Duet-review| but without its smart default:
                - `base`, `against`: refs; without them, the uncommitted
                  changes of the session's project.
                - `staged`: the staged changes instead.
@@ -1886,7 +1878,7 @@ The tools ~
                duet does not know.
                While the agent waits, no other review of the same scope
                (the same refs, `staged`, `untracked` and `files`) opens
-               (|:Duet-review|, |:Duet-diff| or another agent's
+               (|:Duet-review| or another agent's
                `request_review`: an error names the tab), and the call is
                an error while another review of that scope is open (a
                message names its tab; the session's earlier review then
@@ -2001,7 +1993,7 @@ The tools ~
                `line`, the panel focused, so the tour starts where the
                agent ordered it, not at the first file of the diff's
                list.
-               Changes the tour leaves out: duet diffs every file of the
+               Changes the tour leaves out: duet compares every file of the
                review (as the diff shows it) and finds the hunks no
                step's range overlaps on the same side (a step on the
                new side does not cover removed lines; a step on a file
@@ -3218,9 +3210,9 @@ the agent kills cancels its request ("bridge gone").
 ==============================================================================
 16. REVIEW                                                       *duet-review*
 
-|:Duet-diff| (and |:Duet-review|, which sends your annotations to the agent:
-see |duet-review-session|) opens a review in a new tab: the file panel on the left and the
-diff of one file on the right, its old version left of its new one, in
+|:Duet-review| (which sends your annotations to the agent: see
+|duet-review-session|) opens a review in a new tab: the file panel on the
+left and the diff of one file on the right, its old version left of its new one, in
 Neovim's |diff-mode|. The focus starts in the panel. The files and their
 contents are read in the background, so a large diff does not block the
 editor. The panel is a quarter of the editor wide, 20 to 40 columns, and the
@@ -3326,12 +3318,10 @@ In the panel and the scratch diff buffers:
   ]a [a           the next or previous annotation, across the files.
   @               list the annotations and go to the one chosen.
   ?               show these keys.
-  q               close the review and its tab (in the last tab, an empty
-                  buffer is left). In a |:Duet-review|: submit (see
-                  |duet-review-session|).
-  Q O             in a |:Duet-review| only: discard, send now (see
-                  |duet-review-session|). On the file's own buffer, `q`,
-                  `Q` and `O` of a |:Duet-review| follow <LocalLeader>.
+  q               submit and close the review and its tab (in the last tab,
+                  an empty buffer is left; see |duet-review-session|).
+  Q O             discard, send now (see |duet-review-session|). On the
+                  file's own buffer, `q`, `Q` and `O` follow <LocalLeader>.
 In the scratch diff buffers, `a`, `d` and `e` are the review's keys, not
 Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
 |:diffget| instead. In Visual mode in the scratch diff buffers and the panel,
@@ -3504,9 +3494,9 @@ needed, and wrap around. `@` lists them all with |vim.ui.select()|.
 The annotations of a review are saved under
 `stdpath("state")/duet/reviews/`, one file per project and diff (the refs and
 the flags), soon after each change and when the review closes, so opening the
-same review again shows them. |:Duet-diff| and |:Duet-review| of the same diff
-share them. A review of `main...HEAD` or `main` is saved by the refs as given,
-so it keeps its annotations as the branch moves on. A range between two
+same review again shows them. Reviews of the same diff (|:Duet-review|, the
+agent's) share them. A review of `main...HEAD` or `main` is saved by the
+refs as given, so it keeps its annotations as the branch moves on. A range between two
 commits (`A B` or `A..B`) is saved by the commits its refs name when it opens
 (or when `R` resolves them again): a review of `HEAD~1 HEAD` after another
 commit is a new review, without the annotations left on the commit before.
@@ -3582,8 +3572,8 @@ annotations" opens the review with them, "Start fresh" opens it empty
 (the annotations are removed, then saved in the history as `discard`
 with the review's label as the scope; a review that cannot open, or a
 removal that fails, saves nothing and keeps them), and cancelling opens nothing. There is no question when no
-annotations are saved, when a review of the same store is already open, for
-|:Duet-diff|, or for a review the agent asks for (|duet-tools-request_review|,
+annotations are saved, when a review of the same store is already open, or
+for a review the agent asks for (|duet-tools-request_review|,
 |duet-tools-review_document|, |duet-plan|): those show the saved
 annotations as they are.
 
@@ -3736,7 +3726,7 @@ Status line ~
                                                       *duet-review-statusline*
 require("duet.review.session").statusline()
     A component for 'statusline' or 'winbar' in a review's tab (of
-    |:Duet-diff| or |:Duet-review|): the review's label, the current file
+    |:Duet-review| or the agent's): the review's label, the current file
     of how many and the number of annotations, e.g.
     `main...HEAD (2 commits)  2/5  3 annotations`; `""` outside a review.
     `%` is escaped. It loads nothing while no review was opened. >lua

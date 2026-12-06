@@ -1,5 +1,5 @@
 -- Acceptance tests of review.collapse_empty_side (issue #429), the way a user reviews a change
--- that adds and deletes files: `:Duet diff` or `:Duet review` in a git project, then the view's
+-- that adds and deletes files: `:Duet review` in a git project, then the view's
 -- keys. An added file is shown in one window, every line highlighted with DuetReviewFileAdded,
 -- a deleted one in one window with DuetReviewFileDeleted; a modified file has two. Each case runs
 -- with the native and the codediff renderer. The agent is the Claude-like fake, which records
@@ -131,7 +131,7 @@ local function new_set(renderer)
     if renderer == "codediff" then
       h.require_codediff(child)
     end
-    e.cmd(child, "Duet diff HEAD~1 HEAD")
+    e.cmd(child, "Duet review HEAD~1 HEAD")
     eq(wait_shown("gone.txt"), DELETED)
     -- The cursor in the one pane: every line on the old side.
     e.type(child, "<C-w>l", "2G")
@@ -192,7 +192,7 @@ local function new_set(renderer)
       h.require_codediff(child)
     end
     e.write_file(child, "fresh.txt", { "1", "2", "3" })
-    e.cmd(child, "Duet diff --untracked")
+    e.cmd(child, "Duet review --untracked --worktree")
     local r = wait_shown("fresh.txt")
     eq(r.windows, { { kind = "panel" }, { kind = "new", lines = 3, colored = { { "DuetReviewFileAdded", 1, 3 } } } })
     local own_buffer = [[
@@ -239,7 +239,7 @@ local function new_set(renderer)
       h.require_codediff(child)
     end
     child.lua("require('duet').setup(...)", { { review = { renderer = renderer, collapse_empty_side = false } } })
-    e.cmd(child, "Duet diff HEAD~1 HEAD")
+    e.cmd(child, "Duet review HEAD~1 HEAD")
     local two = { { kind = "panel" }, { kind = "old", colored = {} }, { kind = "new", colored = {} } }
     local function panes(r)
       return vim.tbl_map(function(w)
