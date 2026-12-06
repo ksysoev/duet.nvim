@@ -85,6 +85,9 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim), with keys of your choice m
 `setup()` is optional; `opts` holds your options (`:help duet-config`). For LazyVim, with a which-key group and a note
 on its AI extras that use the same keys, see `:help duet-lazyvim`. Other ways to install: `:help duet-installation`.
 
+lazy.nvim loads duet on its first command or key, so until then `:checkhealth duet` finds no check
+(`No healthcheck found for "duet" plugin.`): run `:Lazy load duet.nvim` (or `:Duet`) first.
+
 With [rocks.nvim](https://github.com/lumen-oss/rocks.nvim), from [LuaRocks](https://luarocks.org) (from the first
 release, v0.1.0, on):
 
