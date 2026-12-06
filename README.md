@@ -117,6 +117,7 @@ to send them as a code block, or pick a prompt template with `:Duet ask`.
 
 Ask the agent to show you something, e.g. "open the function that loads the config" or "show me a summary of your
 plan in the editor": it opens the file at those lines (`open_file`) or a document in a buffer (`show`).
+`:Duet history` lists the documents it showed and your past reviews, newest first, to open one again.
 
 Once it has changed some files, review the changes:
 

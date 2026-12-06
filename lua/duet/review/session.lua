@@ -61,6 +61,8 @@ local M = {}
 ---history (|duet-review-history|; nil: "none")
 ---@field purpose? duet.history.Purpose saved with each entry of the review history, so a resend
 ---words the annotations as the owner did (a walkthrough with `purpose` "review")
+---@field kind? duet.history.Kind saved with each entry of the review history, so `:Duet history`
+---labels it (a plan review, a walkthrough; nil: a review)
 ---@field keys? duet.review.ExtraKey[] more keys of the owner on the view, after `q`, `Q` and `O` (see
 ---duet.review.ViewOpts.keys), e.g. a walkthrough's step keys
 
@@ -72,6 +74,7 @@ local M = {}
 ---@field package ended? boolean `q` or `Q` closes the view: "closed" is not emitted
 ---@field private agent_of? fun(): string|nil
 ---@field private purpose? duet.history.Purpose
+---@field private kind? duet.history.Kind
 ---@field reopen string how to open the review again, for messages
 local ReviewSession = {}
 ReviewSession.__index = ReviewSession
@@ -105,11 +108,15 @@ function ReviewSession.new(opts)
   if not opts.source then
     return nil, "review: nothing to review"
   end
+  vim.validate("opts.kind", opts.kind, function(k)
+    return k == nil or require("duet.history").is_kind(k)
+  end, 'nil, "review", "plan" or "walkthrough"')
   local self = setmetatable({
     closed = false,
     on_submit = opts.on_submit,
     agent_of = opts.agent,
     purpose = opts.purpose,
+    kind = opts.kind,
     listeners = { handed = {}, discarded = {}, closed = {}, shown = {}, ended = {} },
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
@@ -274,6 +281,7 @@ function ReviewSession:record(outcome, text, scope)
       outcome = outcome,
       text = text,
       purpose = self.purpose,
+      kind = self.kind,
     })
   end)
   if not ok or not path then

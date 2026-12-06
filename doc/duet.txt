@@ -942,32 +942,49 @@ history ~
         :Duet ask explain
         :'<,'>Duet ask fix
 <
-:Duet shown [{title}]                                            *:Duet-shown*
-    Show again a document the agent showed (|duet-tools-show|) and move
-    the cursor into it. Without {title}, pick one of the recent documents
-    with |vim.ui.select()|, the most recent first. <Tab> completes the
-    titles. A document whose buffer you wiped is made again from its
-    content. A document shown with `reuse = false` is listed by its own
-    name, such as `Report (2)`. duet keeps the last 20 documents, until
-    Neovim exits; the buffer of one that drops off the list is wiped, at
-    once when no window shows it, else once it is hidden.
-
 :Duet history                                                  *:Duet-history*
+:Duet history {title}
 :Duet history resend
-    Pick a past review of the current project (the git root of the current
-    directory, else the directory) with |vim.ui.select()|, the most recent
-    (last modified) first, and show its file read-only, as |duet.show()| does
-    (|duet-review-history|). With `resend`, send the picked review's
-    annotations to the agent again instead, as |:Duet-review| sends them:
-    |duet-config-review-header|, a blank line, then the annotations (after
-    |duet-config-review-questions-instructions| and a blank line when one
-    is a question). An entry with `purpose: review` (a walkthrough of
-    changes the agent must not edit) is sent with that walkthrough's
-    wording instead (|duet-review-history|). It goes to the current tab's agent, as |:Duet-send| does, not to the
-    `agent` the entry names. A
-    picker plugin that replaces |vim.ui.select()| (snacks.nvim, telescope's
-    ui-select) is used. Without saved reviews, a message says so. <Tab>
-    completes `resend`.
+    Pick, with |vim.ui.select()|, one of the things duet showed you, the
+    newest first, and show it again: the documents the agent showed in
+    this Neovim (|duet-tools-show|, |duet.show()|), whatever their project,
+    and the past reviews of the current project (the git root of the
+    current directory, else the directory; |duet-review-history|). Each
+    entry is labelled with its kind, then its date: >
+        document     2026-12-06 10:15:02  Summary
+        document     2026-12-06 10:12:40  Design (docs/design.md)
+        review       2026-12-06 10:05:11  main...HEAD (2 commits)  submit, claude
+        plan         2026-12-05 17:30:00  Plan  submit, claude
+        walkthrough  2026-12-05 16:02:09  Walkthrough: PR #12  flush, claude
+<
+    A document is shown again with the cursor in it; one whose buffer you
+    wiped is made again from its content (a file: from the file). A
+    document shown with `reuse = false` is listed by its own name, such as
+    `Report (2)`. duet keeps the last 20 documents, in memory, until
+    Neovim exits; the buffer of one that drops off the list is wiped, at
+    once when no window shows it, else once it is hidden. A review (`review`,
+    `plan` for a plan review, `walkthrough`) is shown as its saved file,
+    read-only, as |duet.show()| does, without adding a document to the list.
+    Reviews are ordered by the file's modification time. Without documents
+    or saved reviews, a message says so.
+
+    With {title}, show the document of that title again, without the
+    picker. <Tab> completes `resend` and the titles.
+
+    With `resend` (the only word: `:Duet history resend` always means this,
+    and more words after it are an error; a document whose title starts
+    with "resend" is reached through the picker), pick one of
+    the past reviews only and send its annotations to the agent again, as
+    |:Duet-review| sends them: |duet-config-review-header|, a blank line,
+    then the annotations (after |duet-config-review-questions-instructions|
+    and a blank line when one is a question). An entry with
+    `purpose: review` (a walkthrough of changes the agent must not edit) is sent with
+    that walkthrough's wording instead (|duet-review-history|). It goes to
+    the current tab's agent, as |:Duet-send| does, not to the `agent` the
+    entry names. Without saved reviews, a message says so.
+
+    A picker plugin that replaces |vim.ui.select()| (snacks.nvim,
+    telescope's ui-select) is used.
 
                                                                 *:Duet-review*
 :Duet review [{base}] [{against}] [--staged] [--worktree] [--untracked] [{paths}]
@@ -1276,9 +1293,9 @@ require("duet").show({opts})                                    *duet.show()*
     Show a document, as the agent does with |duet-tools-show|. {opts} is a
     table with:
     - `title`    `string` (required): one line, trimmed, each run of
-                 white space taken as one space (so `:Duet shown` can name
-                 it). A content document is named `duet://show/<title>`;
-                 `:Duet shown` lists it by it.
+                 white space taken as one space (so `:Duet history` can
+                 name it). A content document is named
+                 `duet://show/<title>`; |:Duet-history| lists it by it.
     - `content`  `string`: the text to show, in a scratch buffer
                  ('buftype' `nofile`, 'bufhidden' `hide`, not modifiable).
     - `path`     `string`: a regular file to show instead: absolute,
@@ -1293,7 +1310,7 @@ require("duet").show({opts})                                    *duet.show()*
                  cannot write) and `q` is Vim's again. When that window
                  closes and no other
                  window shows it, an unchanged file is unloaded, so a
-                 later show or |:Duet-shown| loads it read-only again. A
+                 later show or |:Duet-history| loads it read-only again. A
                  file loaded only for a document that could not be shown
                  is unloaded too. One you have loaded is shown as it is.
                  A file with a swap file (another Neovim edits it, or
@@ -1309,7 +1326,7 @@ require("duet").show({opts})                                    *duet.show()*
     - `reuse`    `boolean` (default: `true`): replace the content of the
                  document shown with the same title, in its buffer.
                  `false` makes another buffer, named `… (2)`, `… (3)`, …,
-                 another document (|:Duet-shown| lists each).
+                 another document (|:Duet-history| lists each).
     - `focus`    `boolean` (default: `false`): move the cursor into the
                  document. A float or a new tab takes it anyway, as does a
                  split when a floating agent terminal that had the focus
@@ -1808,7 +1825,7 @@ The tools ~
                floating agent terminal that had the focus is hidden for
                it. Returns "shown"
                at once; errors: bad arguments, "no such file", a
-               directory or another file that is not a regular one. Reopen recent documents with |:Duet-shown|.
+               directory or another file that is not a regular one. Reopen recent documents with |:Duet-history|.
 
                                                 *duet-tools-request_review*
   `request_review` Ask you to review the agent's changes, and wait for
@@ -3606,6 +3623,11 @@ over:
            saves another entry
   `discard`  `Q` with annotations, or "Start fresh" (|duet-review-session|)
            over saved ones
+`kind` is there only for a plan review (`kind: plan`, |duet-plan|)
+and a walkthrough (`kind: walkthrough`, |duet-tools-walkthrough|), and
+|:Duet-history| labels the entry with it; without it, an entry is a
+`review`, or a `walkthrough` when it has `purpose: review` (a file saved
+before duet knew the key). A `kind` value duet does not know counts as none.
 `purpose` is there only for a walkthrough with `purpose` `"review"`
 (|duet-tools-walkthrough|: changes you review and the agent must not edit,
 such as someone else's pull request), whatever the outcome.
@@ -3621,9 +3643,10 @@ do keys it does not know.
 The outcome is saved when the key is pressed. A send that fails after that
 (the agent exits before it takes the prompt) puts the annotations back in
 the review, to resume, and the entry keeps `submit` or `flush`.
-A review without annotations saves nothing. |:Duet-history| shows a saved
-review, the newest first (by the file's modification time, so a clock set back
-does not put new reviews below older ones), and `:Duet history resend` sends
+A review without annotations saves nothing. |:Duet-history| lists the saved
+reviews with the documents shown, the newest first (a review by the file's
+modification time, so a clock set back does not put new reviews below older
+ones), and shows the one picked; `:Duet history resend` sends
 one to the agent again; a resend left in the agent's input box (it is asking
 something) says so: Enter there sends it. `:Duet review --annotations={file}`
 opens a review with a saved review's annotations (|:Duet-review|), e.g. those
