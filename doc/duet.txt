@@ -3299,8 +3299,11 @@ In the panel and the scratch diff buffers:
                   does, but the focus stays in the panel  *duet-review-click*
                   (the cursor moves in the diff's window). A click on the
                   panel's first lines or below its entries, and a drag,
-                  open nothing. It is <LeftRelease> in Normal mode, so it
-                  needs 'mouse' to include Normal mode (the default does).
+                  open nothing. It is <LeftRelease> in Normal mode: it
+                  works from Normal mode only (a click from Insert mode,
+                  e.g. while you edit the file's own buffer, does not open
+                  the entry), and 'mouse' must include Normal mode (the
+                  default does).
   f               hide or show the file panel.
   r               mark the file reviewed, or not (in the panel: the file
                   under the cursor). Once marked, the next file opens.

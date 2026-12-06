@@ -574,6 +574,75 @@ main["a drag from one entry to another selects nothing"] = function()
   eq(answer(1), { APPROVED, false })
 end
 
+---The first line each diff window shows: `{ old, new }`.
+---@return integer[]
+local function toplines()
+  return child.lua([[
+    local wins = require("duet.review.ui").current():windows()
+    local function top(win)
+      return vim.fn.line("w0", win)
+    end
+    return { top(wins.old), top(wins.new) }
+  ]])
+end
+
+main["a click on a step far down a file scrolls both sides of the diff to it"] = function()
+  -- long.lua, committed, then every fifth line of 300 changed in the worktree: no unchanged
+  -- run long enough for diff mode to fold it, so the windows scroll to line 250.
+  local lines = {}
+  for i = 1, 300 do
+    lines[i] = "line " .. i
+  end
+  h.write_file(child.project, "long.lua", lines)
+  h.git(child.project, "add", "long.lua")
+  h.git(child.project, "commit", "-q", "-m", "long")
+  for i = 5, 300, 5 do
+    lines[i] = "LINE " .. i
+  end
+  h.write_file(child.project, "long.lua", lines)
+  connect()
+  bridge:request(1, "tools/call", {
+    name = "walkthrough",
+    arguments = {
+      title = "Far",
+      overview = "A change far down.",
+      groups = {
+        { title = "Far", steps = { { title = "Line 250", body = "Upper-cased.", file = "long.lua", line = 250 } } },
+        {
+          title = "The rest",
+          steps = {
+            { title = "zeta", body = "Z2 Z3.", file = "zeta.lua", line = 2 },
+            { title = "alpha", body = "A1.", file = "alpha.lua", line = 1 },
+            { title = "mid", body = "New.", file = "mid.lua", line = 1 },
+          },
+        },
+      },
+    },
+  })
+  wait_review()
+  e.click_panel(child, "1.1 Line 250")
+  wait_shown("long.lua", "new", 250)
+  -- The step's entry is current (its outline is not WALK's: the panel's lines, not outline()).
+  eq(
+    vim.tbl_filter(function(line)
+      return vim.startswith(line, ">")
+    end, panel()),
+    { ">   1.1 Line 250" }
+  )
+  eq(where()[2], "panel")
+  -- The old side follows the new one, as diff mode scrolls them together.
+  if
+    not h.wait(function()
+      local tops = toplines()
+      return tops[2] > 200 and tops[1] == tops[2]
+    end, e.TIMEOUT)
+  then
+    error("the diff's first lines (old, new): " .. vim.inspect(toplines()))
+  end
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- Criterion 4 --------------------------------------------------------------------------------
 
 local keys =

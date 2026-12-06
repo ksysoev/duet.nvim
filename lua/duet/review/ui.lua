@@ -1391,7 +1391,8 @@ end
 ---Open the entry clicked in the panel (a left click's release), as `<CR>` does, the focus
 ---staying in the panel. Nothing when the release is not on a line of the panel's text (another
 ---window, or below the last line, where the press put the cursor on the last line), nor after a
----drag, which started Visual mode.
+---drag, which started Visual mode, nor for a release whose press did not put the panel's cursor
+---on that line (e.g. a window separator dragged and released over the panel).
 function View:click()
   -- A drag's release can come before Visual mode is seen (the mapping is Normal mode's): by now
   -- it is.
@@ -1399,12 +1400,18 @@ function View:click()
     return
   end
   local win = self:panel_window()
-  local pos = vim.fn.getmousepos()
-  if not win or pos.winid ~= win or pos.line < 1 then
+  if not win or vim.api.nvim_get_current_win() ~= win then
     return
   end
-  -- Below the last line, getmousepos() gives the last line: its row is not the one clicked.
-  if vim.fn.screenpos(win, pos.line, 1).row ~= pos.screenrow then
+  local pos = vim.fn.getmousepos()
+  if pos.winid ~= win or pos.line < 1 or vim.api.nvim_win_get_cursor(win)[1] ~= pos.line then
+    return
+  end
+  -- Below the last line, getmousepos() gives the last line: its row is not the one clicked. The
+  -- panel neither wraps nor folds, and has no virtual lines: line l is on row l - topline + 1
+  -- below a 'winbar', however far it is scrolled sideways.
+  local info = vim.fn.getwininfo(win)[1]
+  if pos.line - info.topline + 1 + info.winbar ~= pos.winrow then
     return
   end
   self:open_under_cursor({ focus = false })

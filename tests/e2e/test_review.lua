@@ -310,6 +310,26 @@ T["a click on the panel's label, its state line or below its entries changes not
   end
 end
 
+T["a release whose press was elsewhere opens nothing; a click on the panel scrolled sideways does"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_shown("add.txt")
+  local lines = wait_panel()
+  e.cmd(child, "wincmd t")
+  e.cmd(child, "normal! 4G")
+  local before = review()
+  -- A release alone on mod.lua's line (e.g. a window separator dragged there): the panel's
+  -- cursor is not on that line.
+  local cell = assert(e.panel_cell(child, "mod.lua"))
+  e.click_at(child, cell[1], cell[2], "<LeftRelease>")
+  h.settle(200)
+  eq({ review(), panel(), child.lua("return vim.api.nvim_win_get_cursor(0)[1]") }, { before, lines, 4 })
+  -- Scrolled sideways, the panel's lines start off its left edge: a click still opens its entry.
+  e.cmd(child, "normal! 2zl")
+  eq(child.lua("return vim.fn.winsaveview().leftcol") > 0, true)
+  e.click_panel(child, "mod.lua")
+  eq(wait_current("mod.lua").focus, "panel")
+end
+
 T["r marks a file reviewed and goes on; F lists the others; <Tab> skips the reviewed"] = function()
   e.cmd(child, "Duet diff HEAD~1 HEAD")
   wait_shown("add.txt")
