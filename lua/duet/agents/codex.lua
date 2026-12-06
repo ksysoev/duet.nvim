@@ -396,12 +396,172 @@ function M.auth_report(result)
   return { level = "ok", message = "codex: signed in" .. (method and (" (" .. method .. ")") or "") }
 end
 
+-- Codex's system configuration (codex-rs/config/src/loader/mod.rs), under the user's: a
+-- `notify` there applies when the user's sets none. Tests point it elsewhere.
+M.SYSTEM_CONFIG = "/etc/codex/config.toml"
+
+---Where the multi-line string delimiter `triple` closes in `line`, from `i` on: the index of its
+---last character, or nil. In a basic one (`"""`) a backslash escapes the next character.
+---@param line string
+---@param i integer
+---@param triple string `"""` or `'''`
+---@return integer|nil
+local function triple_end(line, i, triple)
+  while i <= #line do
+    local c = line:sub(i, i)
+    if c == "\\" and triple == '"""' then
+      i = i + 2
+    elseif line:sub(i, i + 2) == triple then
+      -- Up to two quotes more belong to the string: `""""` ends with one in it.
+      local stop = i + 2
+      while stop < i + 4 and line:sub(stop + 1, stop + 1) == triple:sub(1, 1) do
+        stop = stop + 1
+      end
+      return stop
+    else
+      i = i + 1
+    end
+  end
+  return nil
+end
+
+---The end of the TOML string that starts at `i` of `line` (its opening quote), or nil when it
+---goes on past the line: a multi-line one (`"""`, `'''`) then gives its delimiter as well.
+---@param line string
+---@param i integer
+---@return integer|nil stop the index of the closing quote's last character
+---@return string|nil open the delimiter of a multi-line string that the line leaves open
+local function string_end(line, i)
+  local quote = line:sub(i, i)
+  local triple = quote:rep(3)
+  if line:sub(i, i + 2) == triple then
+    local stop = triple_end(line, i + 3, triple)
+    return stop, not stop and triple or nil
+  end
+  local j = i + 1
+  while j <= #line do
+    local c = line:sub(j, j)
+    if c == "\\" and quote == '"' then
+      j = j + 1
+    elseif c == quote then
+      return j
+    end
+    j = j + 1
+  end
+  return #line
+end
+
+---The line on which a Codex config.toml sets `notify` in its root table (the only place Codex
+---reads it: a profile has no `notify`, and a project's `.codex/config.toml` may not set it), or
+---nil. Not a TOML parser: it reads the root table's keys up to the first table header, skips
+---comments, strings and the lines of multi-line arrays, inline tables and strings. Pure.
+---@param text string the file's contents
+---@return integer|nil
+function M.root_notify(text)
+  local depth, open = 0, nil
+  local lnum = 0
+  -- A UTF-8 byte order mark, which Codex's TOML parser accepts.
+  text = text:gsub("^\239\187\191", "")
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    lnum = lnum + 1
+    local i = 1
+    if open then
+      local stop = triple_end(line, 1, open)
+      if stop then
+        i, open = stop + 1, nil
+      else
+        i = #line + 1
+      end
+    elseif depth == 0 then
+      local trimmed = vim.trim(line)
+      if trimmed:sub(1, 1) == "[" then
+        return nil
+      end
+      if trimmed:match("^notify%s*=") or trimmed:match("^([\"'])notify%1%s*=") then
+        return lnum
+      end
+    end
+    while i <= #line do
+      local c = line:sub(i, i)
+      if c == "#" then
+        break
+      elseif c == '"' or c == "'" then
+        local stop, still_open = string_end(line, i)
+        if still_open then
+          open = still_open
+          break
+        end
+        i = stop --[[@as integer]]
+      elseif c == "[" or c == "{" then
+        depth = depth + 1
+      elseif c == "]" or c == "}" then
+        depth = math.max(depth - 1, 0)
+      end
+      i = i + 1
+    end
+  end
+  return nil
+end
+
+---Codex's config files whose `notify` duet's `-c notify` replaces: the user's
+---(`$CODEX_HOME/config.toml`, the agent's env first, default `~/.codex`; a relative one in the
+---root a session of the current project runs Codex in) and the system's.
+---@param env table<string, any> the agent's environment
+---@return string[]
+local function config_files(env)
+  local home = env.CODEX_HOME
+  if type(home) ~= "string" or home == "" then
+    home = vim.fs.joinpath(vim.uv.os_homedir() or vim.env.HOME or "~", ".codex")
+  elseif not vim.startswith(home, "/") then
+    home = vim.fs.joinpath(require("duet.terminal").root(), home)
+  end
+  local files = { vim.fs.joinpath(home, "config.toml") }
+  if vim.fn.has("win32") == 0 then
+    files[#files + 1] = M.SYSTEM_CONFIG
+  end
+  return files
+end
+
+---Report a `notify` in Codex's config files (read only), which duet's `-c notify` replaces in
+---the sessions it starts: that program no longer runs at the end of a turn there.
+---@param env table<string, any> the agent's environment
+local function check_notify(env)
+  for _, path in ipairs(config_files(env)) do
+    local shown = vim.fn.fnamemodify(path, ":~")
+    local fd, open_err = io.open(path, "rb")
+    local text, read_err
+    if fd then
+      text, read_err = fd:read("*a")
+      fd:close()
+    elseif vim.uv.fs_stat(path) then
+      read_err = open_err
+    end
+    if read_err then
+      vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
+    elseif text then
+      local lnum = M.root_notify(text)
+      if lnum then
+        vim.health.warn(
+          ("%s:%d sets notify: duet's own notify (the agent status) replaces it, so it does not run in the sessions duet starts"):format(
+            shown,
+            lnum
+          ),
+          {
+            "To keep yours, set it in agents.codex.args (`-c notify=[…]`): duet's agent status of Codex is then off",
+          }
+        )
+      end
+    end
+  end
+end
+
 ---Report the CLI version. Runs the whole `cmd` (so wrappers such as `npx …` report the
 ---agent's version, not the wrapper's) plus `--version`, with a short timeout. The user's
 ---`args` are left out: they don't affect the version. Then, once that worked, whether Codex
 ---is signed in: `cmd` plus `login status` (see M.auth_report). Both run in the environment
 ---a session's agent gets: the editor's without M.SESSION_ENV (unless `env` sets them), with `env`. (duet.agents reports that plan review is off.)
----Last, that the agent status is off when `cmd` or `args` set `notify` (M:hook_off()).
+---Last, that the agent status is off when `cmd` or `args` set `notify` (M:hook_off()), or else
+---a `notify` in Codex's config files that duet's replaces (read only, never written).
 function M:health()
   local env = vim.fn.environ()
   for _, name in ipairs(M.SESSION_ENV) do
@@ -439,6 +599,8 @@ function M:health()
   if status_off then
     -- Info, not a warning: a user who wants their own notify is not warned forever.
     vim.health.info("agent status is off: " .. status_off)
+  else
+    check_notify(env)
   end
 end
 

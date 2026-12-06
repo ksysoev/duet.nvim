@@ -571,17 +571,29 @@ end
 T["health()"] = MiniTest.new_set()
 
 ---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the
----adapter's `env`; give its reports as "<kind>: <message>".
+---adapter's `env`; give its reports as "<kind>: <message>". Codex's config files are in a
+---temporary dir (`CODEX_HOME`, unless `env` sets it, and the system's), with `files.home` and
+---`files.system` as their text (missing without one).
 ---@param lines string[]
 ---@param env? table<string, string>
 ---@param args? string[] the adapter's `args`
+---@param files? { home?: string, system?: string }
 ---@return string[]
-local function health_reports(lines, env, args)
+local function health_reports(lines, env, args, files)
   local dir = vim.fn.tempname()
-  vim.fn.mkdir(dir, "p")
+  vim.fn.mkdir(dir .. "/home", "p")
   local script = dir .. "/codex"
   vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
+  files = files or {}
+  if files.home then
+    h.write_file(dir, "home/config.toml", files.home)
+  end
+  if files.system then
+    h.write_file(dir, "system.toml", files.system)
+  end
+  require("duet.agents.codex").SYSTEM_CONFIG = dir .. "/system.toml"
+  env = vim.tbl_extend("keep", env or {}, { CODEX_HOME = dir .. "/home" })
   require("duet.config").setup({ agents = { codex = { cmd = { script }, env = env, args = args } } })
   local reports = {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info }
@@ -741,6 +753,108 @@ local auth_cases = {
 for _, case in ipairs(auth_cases) do
   T["auth_report()"][case.name] = function()
     eq(require("duet.agents.codex").auth_report(case.result), case.want)
+  end
+end
+
+-- A codex that says its version and that it is signed in, so a case reads the config check.
+local SIGNED_IN = {
+  'if [ "$1 $2" = "login status" ]; then echo "Logged in using ChatGPT" >&2; exit 0; fi',
+  'echo "codex-cli 9.9.9"',
+}
+
+T["health()"]["warns about a notify in Codex's config files that duet's replaces"] = function()
+  local reports = health_reports(SIGNED_IN, nil, nil, {
+    home = 'model = "o3"\nnotify = ["notify-send", "Codex"]\n',
+    system = '# managed\n"notify" = ["x"]\n',
+  })
+  eq(#reports, 4)
+  eq(reports[3]:find("^warn: .*/home/config%.toml:2 sets notify: duet's own notify") ~= nil, true)
+  eq(reports[4]:find("^warn: .*/system%.toml:2 sets notify") ~= nil, true)
+end
+
+T["health()"]["reads CODEX_HOME from the adapter's env"] = function()
+  local dir = vim.fn.tempname()
+  h.write_file(dir, "config.toml", "notify = []\n")
+  local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
+  vim.fn.delete(dir, "rf")
+  eq(#reports, 3)
+  local shown = vim.pesc(vim.fn.fnamemodify(dir, ":~") .. "/config.toml")
+  eq(reports[3]:find("^warn: " .. shown .. ":1 sets notify") ~= nil, true)
+end
+
+T["health()"]["reads a relative CODEX_HOME in the project's root"] = function()
+  local root = vim.fn.resolve(vim.fn.tempname())
+  h.write_file(root, "conf/config.toml", "notify = []\n")
+  local cwd = vim.fn.getcwd()
+  vim.fn.chdir(root)
+  local ok, reports = pcall(health_reports, SIGNED_IN, { CODEX_HOME = "conf" })
+  vim.fn.chdir(cwd)
+  vim.fn.delete(root, "rf")
+  eq(ok, true)
+  eq(#reports, 3)
+  eq(reports[3]:find("/conf/config%.toml:1 sets notify") ~= nil, true)
+end
+
+T["health()"]["reports no notify in a profile or another table, nor a missing file"] = function()
+  local reports = health_reports(SIGNED_IN, nil, nil, { home = '[profiles.work]\nnotify = ["x"]\n' })
+  eq(reports, { "ok: codex version: codex-cli 9.9.9", "ok: codex: signed in (ChatGPT)" })
+end
+
+T["health()"]["checks no config file when args set notify"] = function()
+  local reports = health_reports(SIGNED_IN, nil, { "-c", 'notify=["x"]' }, { home = 'notify = ["mine"]\n' })
+  eq(#reports, 3)
+  eq(vim.startswith(reports[3], "info: agent status is off: "), true)
+end
+
+T["health()"]["warns about a config file it cannot read"] = function()
+  -- A directory where the file should be: it exists, and reading it fails.
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir .. "/config.toml", "p")
+  local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
+  vim.fn.delete(dir, "rf")
+  eq(#reports, 3)
+  eq(reports[3]:find("^warn: cannot read .*config%.toml: ") ~= nil, true)
+end
+
+T["root_notify()"] = MiniTest.new_set()
+
+local root_notify_cases = {
+  { name = "none", text = 'model = "o3"\n', want = nil },
+  { name = "an empty file", text = "", want = nil },
+  { name = "at the root", text = 'model = "o3"\nnotify = ["a", "b"]\n', want = 2 },
+  { name = "indented, no spaces", text = '  notify=["a"]', want = 1 },
+  { name = "a quoted key", text = "'notify' = []", want = 1 },
+  { name = "after a table header", text = '[tui]\nnotify = ["a"]\n', want = nil },
+  { name = "in a profile", text = '[profiles.p]\nnotify = ["a"]\n', want = nil },
+  { name = "after an array of tables", text = '[[x]]\nnotify = ["a"]\n', want = nil },
+  { name = "a commented-out line", text = '# notify = ["a"]\n', want = nil },
+  { name = "a key that starts with notify", text = "notify_x = 1\n", want = nil },
+  { name = "a dotted key", text = "tui.notifications = true\n", want = nil },
+  {
+    name = "after a multi-line array with a nested array",
+    text = 'x = [\n  [1, 2],\n  "]",\n]\nnotify = ["a"]\n',
+    want = 5,
+  },
+  { name = "inside a multi-line string", text = 'x = """\nnotify = 1\n[t]\n"""\nnotify = []\n', want = 5 },
+  { name = "inside a literal multi-line string", text = "x = '''\n[t]\n'''\nnotify = []\n", want = 4 },
+  { name = "a one-line multi-line string", text = 'x = """[a"""\nnotify = []\n', want = 2 },
+  { name = "a string with a bracket and an escaped quote", text = 'x = "[\\"#"\nnotify = []\n', want = 2 },
+  { name = "a comment with a bracket", text = "x = 1 # [\nnotify = []\n", want = 2 },
+  { name = "a multi-line inline value", text = "x = {\n  a = 1 }\nnotify = []\n", want = 3 },
+  { name = "CRLF line ends", text = 'model = "o3"\r\nnotify = []\r\n', want = 2 },
+  { name = "after a byte order mark", text = "\239\187\191notify = []\n", want = 1 },
+  { name = "an escaped quote in a multi-line string", text = 'x = """a \\""" b"""\nnotify = []\n', want = 2 },
+  {
+    name = "an escaped quote across lines of a multi-line string",
+    text = 'x = """\n\\"""\n[t]\n"""\nnotify = []\n',
+    want = 5,
+  },
+  { name = "a multi-line string ending in a quote", text = 'x = """a""""\nnotify = []\n', want = 2 },
+}
+
+for _, case in ipairs(root_notify_cases) do
+  T["root_notify()"][case.name] = function()
+    eq(require("duet.agents.codex").root_notify(case.text), case.want)
   end
 end
 
