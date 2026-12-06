@@ -98,7 +98,7 @@ lua/duet/
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
                            --   its health: the sign-in (`login status`: auth_report, pure)
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs (pure)
-  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit)
+  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills (the skills given at start)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
                            --   (the end of the output, where an unseen exited terminal opens)
   terminal/exec.lua        -- whether a just-started job's process has run exec (watch, on util.poll; wait before a wipe)
@@ -143,7 +143,8 @@ lua/duet/
                            --   hook_command (an adapter's command of a duet hook)
   broker.lua               -- MCP tool and prompt registry, agent hook registry, plus pending requests by id
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
-                           --   specs on the registry's first use
+                           --   specs on the registry's first use; list_prompts(session_id) leaves out a session's
+                           --   skills (reads duet.terminal's session.skills)
   broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
                            --   request_review, review_document, walkthrough; the prompts review, walkthrough and
                            --   review-pr; the hook

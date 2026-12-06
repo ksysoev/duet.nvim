@@ -2121,9 +2121,9 @@ The tools ~
 The prompts ~
 Which agents list which: an agent given duet's skills (|duet-skills|:
 Claude Code, while |duet-config-skills| is on) has `walkthrough` and
-`review-pr` as skills, so the MCP server lists only `review` to it (the
-same protocol as a skill and a prompt would show twice in its slash
-menu); `prompts/get` still runs the other two. Any other agent (Codex
+`review-pr` as skills, so the MCP server lists only `review` to it:
+otherwise its slash menu would show each of the other two twice, as a
+skill and as a prompt. `prompts/get` still runs them. Any other agent (Codex
 CLI), or Claude Code with `skills = false`, lists all three. The rule is
 the name: a prompt is left out when a skill of the same name was given to
 the session's agent when it started.

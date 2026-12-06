@@ -70,6 +70,8 @@ codex["prompts/list lists all three prompts"] = function()
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
   eq(listed(bridge), { "review", "review-pr", "walkthrough" })
+  -- The listing is the broker's whole one, arguments included.
+  eq(bridge:response(1).result.prompts, child.lua_get("require('duet.broker').list_prompts()"))
   eq(walkthrough(bridge), WALKTHROUGH .. "\n\nPresent: the last commit")
   bridge:assert_clean()
 end
