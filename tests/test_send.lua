@@ -1287,14 +1287,18 @@ C["send! only pastes"] = function()
   eq(child.lua_get("_G.read(_G.out)"), P .. "draft" .. E)
 end
 
-C["send without text shows usage"] = function()
-  fake()
-  child.cmd("Duet send")
-  eq(child.lua_get("_G.notes[1].msg"), "[duet] send: usage: :Duet send <text>")
-  eq(child.lua_get("#require('duet.terminal').list()"), 0)
-end
+C["send asks for the text"] = MiniTest.new_set({
+  parametrize = {
+    { "Duet send", "" },
+    { "Duet send   ", "" },
+    { "Duet send -i", "" },
+    { "Duet send -i  ", "" },
+    { "Duet send -i start", "start" },
+    { "Duet send  -i  start {this} ", "start {this} " },
+  },
+})
 
-C["prompt sends what was typed"] = function()
+C["send asks for the text"]["and sends what was typed"] = function(ex, default)
   fake()
   child.lua([[
     vim.ui.input = function(opts, cb)
@@ -1302,9 +1306,21 @@ C["prompt sends what was typed"] = function()
       cb("typed text")
     end
   ]])
-  child.cmd("Duet prompt start")
-  eq(child.lua_get("_G.input_opts"), { prompt = "duet> ", default = "start" })
+  child.cmd(ex)
+  eq(child.lua_get("_G.input_opts"), { prompt = "duet> ", default = default })
   eq(wait_out(P .. "typed text" .. E .. "\r"), P .. "typed text" .. E .. "\r")
+end
+
+C["send takes -i only as a whole first word"] = MiniTest.new_set({
+  parametrize = { { "Duet send -ix" }, { "Duet send x -i y" } },
+})
+
+C["send takes -i only as a whole first word"]["and sends the text as it is"] = function(ex)
+  fake()
+  child.lua("vim.ui.input = function() error('no input expected') end")
+  child.cmd(ex)
+  local text = ex:match("^Duet send (.*)$")
+  eq(wait_out(P .. text .. E .. "\r"), P .. text .. E .. "\r")
 end
 
 ---Open `a.lua` with three lines in a temporary project, as the current buffer.
@@ -1408,7 +1424,7 @@ C["send from a tab with only the agent's terminal sends no selection"] = functio
   eq(child.lua_get("_G.read(_G.out) or ''"), "")
 end
 
-C["prompt expands what was typed, with the context from before the input"] = function()
+C["send without text expands what was typed, with the context from before the input"] = function()
   fake()
   code()
   child.api.nvim_win_set_cursor(0, { 3, 0 })
@@ -1419,7 +1435,7 @@ C["prompt expands what was typed, with the context from before the input"] = fun
       cb("Explain {this}")
     end
   ]])
-  child.cmd("Duet prompt")
+  child.cmd("Duet send")
   eq(wait_out(P .. "Explain a.lua:L3" .. E .. "\r"), P .. "Explain a.lua:L3" .. E .. "\r")
 end
 
@@ -1451,7 +1467,7 @@ C["ask uses prompts from the config"] = function()
   child.cmd("Duet ask tests")
   eq(wait_out(P .. "Write tests for a.lua" .. E .. "\r"), P .. "Write tests for a.lua" .. E .. "\r")
   child.cmd("Duet ask explain")
-  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] ask: unknown prompt 'explain' (available: fix, review, tests)")
+  eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] ask: unknown prompt 'explain' (available: critique, fix, tests)")
 end
 
 C["ask without a name picks one"] = function()
@@ -1460,13 +1476,13 @@ C["ask without a name picks one"] = function()
   child.lua([[
     vim.ui.select = function(items, opts, cb)
       _G.picked = { items = items, prompt = opts.prompt, first = opts.format_item(items[1]) }
-      cb("review")
+      cb("critique")
     end
   ]])
   child.cmd("Duet ask")
   eq(
     child.lua_get("_G.picked"),
-    { items = { "explain", "fix", "review" }, prompt = "duet ask", first = "explain: Explain {this}" }
+    { items = { "critique", "explain", "fix" }, prompt = "duet ask", first = "critique: Review {file}" }
   )
   eq(wait_out(P .. "Review a.lua" .. E .. "\r"), P .. "Review a.lua" .. E .. "\r")
 end
@@ -1484,7 +1500,7 @@ C["ask reports errors"] = function()
   fake()
   code()
   child.cmd("Duet ask nope")
-  eq(child.lua_get("_G.notes[1].msg"), "[duet] ask: unknown prompt 'nope' (available: explain, fix, review)")
+  eq(child.lua_get("_G.notes[1].msg"), "[duet] ask: unknown prompt 'nope' (available: critique, explain, fix)")
   child.cmd("Duet ask fix now")
   eq(child.lua_get("_G.notes[2].msg"), "[duet] ask: usage: :Duet ask [name]")
   child.cmd("Duet ask fix")
@@ -1494,7 +1510,7 @@ end
 
 C["ask completes prompt names"] = function()
   fake()
-  eq(child.fn.getcompletion("Duet ask ", "cmdline"), { "explain", "fix", "review" })
+  eq(child.fn.getcompletion("Duet ask ", "cmdline"), { "critique", "explain", "fix" })
   eq(child.fn.getcompletion("Duet ask f", "cmdline"), { "fix" })
   eq(child.fn.getcompletion("Duet ask fix ", "cmdline"), {})
 end
@@ -1524,10 +1540,10 @@ C["duet.render() expands without sending"] = function()
   eq(child.lua_get("#require('duet.terminal').list()"), 0)
 end
 
-C["prompt sends nothing when cancelled"] = function()
+C["send without text sends nothing when cancelled"] = function()
   fake()
   child.lua("vim.ui.input = function(_, cb) cb(nil) end")
-  child.cmd("Duet prompt")
+  child.cmd("Duet send")
   eq(child.lua_get("#require('duet.terminal').list()"), 0)
   eq(child.lua_get("_G.notes"), {})
 end

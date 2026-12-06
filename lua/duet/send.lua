@@ -277,8 +277,29 @@ local function expand_and_send(text, ctx, submit)
   return M.send(expanded, { submit = submit })
 end
 
----`:[range]Duet[!] send <text>`: expand the placeholders in the text (see
----|duet-context|), send it and submit it, or only paste it with `!`.
+---Ask for a prompt with vim.ui.input (prefilled with `default`), expand its placeholders
+---with `ctx` and send it, or only paste it without `submit`. Cancelling, or an empty
+---input, sends nothing.
+---@param default string
+---@param ctx duet.Context
+---@param submit boolean
+local function ask_and_send(default, ctx, submit)
+  vim.ui.input({ prompt = "duet> ", default = default }, function(input)
+    if input == nil or vim.trim(input) == "" then
+      return
+    end
+    local ok, err = expand_and_send(input, ctx, submit)
+    if not ok then
+      ---@cast err string
+      require("duet.util").notify(err, vim.log.levels.ERROR)
+    end
+  end)
+end
+
+---`:[range]Duet[!] send [-i] [text]`: expand the placeholders in the text (see
+---|duet-context|), send it and submit it, or only paste it with `!`. Without text, or
+---with `-i` as the first word, ask for the text with vim.ui.input first (prefilled with
+---the text after `-i`); the context is captured before the input opens.
 ---@param args string[]
 ---@param opts? duet.CommandOpts
 ---@return boolean|nil
@@ -286,40 +307,22 @@ end
 function M.cmd_send(args, opts)
   opts = opts or {}
   local text = opts.rest or table.concat(args, " ")
-  if vim.trim(text) == "" then
-    return nil, "send: usage: :Duet send <text>"
+  -- The text to prefill the input with, or nil to send `text` as it is.
+  local default ---@type string|nil
+  if text:match("^%s*%-i%s*$") or vim.trim(text) == "" then
+    default = ""
+  else
+    default = text:match("^%s*%-i%s+(.*)$")
   end
   local context = require("duet.context")
   -- Command options name no agent, so capture() can't fail.
   local ctx = assert(context.capture(opts))
   context.leave_visual()
+  if default then
+    ask_and_send(default, ctx, not opts.bang)
+    return true
+  end
   return expand_and_send(text, ctx, not opts.bang)
-end
-
----`:[range]Duet[!] prompt [text]`: ask for text with vim.ui.input (prefilled with
----`text`), expand its placeholders and send it, or only paste it with `!`. The context
----is captured before the input opens. Cancelling sends nothing.
----@param args string[]
----@param opts? duet.CommandOpts
----@return boolean
-function M.cmd_prompt(args, opts)
-  opts = opts or {}
-  local default = opts.rest or table.concat(args, " ")
-  local context = require("duet.context")
-  -- Command options name no agent, so capture() can't fail.
-  local ctx = assert(context.capture(opts))
-  context.leave_visual()
-  vim.ui.input({ prompt = "duet> ", default = default }, function(input)
-    if input == nil or vim.trim(input) == "" then
-      return
-    end
-    local ok, err = expand_and_send(input, ctx, not opts.bang)
-    if not ok then
-      ---@cast err string
-      require("duet.util").notify(err, vim.log.levels.ERROR)
-    end
-  end)
-  return true
 end
 
 return M

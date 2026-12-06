@@ -221,7 +221,7 @@ function M.main(doc, resolve)
     "<h2>And more</h2>",
     "<ul>",
     (
-      "<li><strong>Send context.</strong> <code>:Duet send</code>, <code>:Duet prompt</code> and <code>:Duet ask</code>"
+      "<li><strong>Send context.</strong> <code>:Duet send</code> and <code>:Duet ask</code>"
       .. " send the agent text with placeholders such as <code>{file}</code>, <code>{selection}</code> and"
       .. ' <code>{diagnostics}</code>, filled in from the editor. <a href="%s">Sending</a></li>'
     ):format(link("duet-send")),

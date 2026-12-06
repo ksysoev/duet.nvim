@@ -212,7 +212,7 @@ again["applies the second call's options: tables merge deeply, lists replace"] =
     links = { replace_filetypes = { "mydash" } },
   })
   -- The user's prompts merge with the defaults; the first call's are gone.
-  expect_cmdline(child, "Duet ask <C-a>", "Duet ask explain fix other review")
+  expect_cmdline(child, "Duet ask <C-a>", "Duet ask critique explain fix other")
   -- A list replaces the default one instead of merging by index.
   eq(child.lua_get("require('duet.config').get().links.replace_filetypes"), { "mydash" })
   -- The default layout again (no float), with the split's width from the second call.
@@ -269,7 +269,7 @@ dispatcher["an unknown subcommand shows an error with the available ones"] = fun
   e.cmd(child, "Duet nosuch")
   eq(e.notes(child), {
     {
-      msg = "[duet] unknown subcommand 'nosuch'. Available: annotate, ask, close, diff, history, info, open, prompt, restart, review, review-pr, send, shown, toggle, walkthrough",
+      msg = "[duet] unknown subcommand 'nosuch'. Available: annotate, ask, close, diff, history, info, open, restart, review, review-pr, send, shown, toggle, walkthrough",
       level = ERROR,
     },
   })
@@ -283,12 +283,12 @@ dispatcher["completes subcommands, agent names and prompt names"] = function()
   expect_cmdline(
     child,
     "Duet <C-a>",
-    "Duet annotate ask close diff history info open prompt restart review review-pr send shown toggle walkthrough"
+    "Duet annotate ask close diff history info open restart review review-pr send shown toggle walkthrough"
   )
   expect_cmdline(child, "Duet o<Tab>", "Duet open")
   expect_cmdline(child, "Duet open <C-a>", "Duet open claude codex fake")
   expect_cmdline(child, "Duet open f<Tab>", "Duet open fake")
-  expect_cmdline(child, "Duet ask <C-a>", "Duet ask explain fix mine review")
+  expect_cmdline(child, "Duet ask <C-a>", "Duet ask critique explain fix mine")
   expect_cmdline(child, "Duet ask m<Tab>", "Duet ask mine")
 end
 
