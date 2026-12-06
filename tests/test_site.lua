@@ -13,6 +13,8 @@ local tags = dofile("scripts/site/tags.lua")
 local html = dofile("scripts/site/html.lua")
 ---@type site.Search
 local search = dofile("scripts/site/search.lua")
+---@type site.Landing
+local landing = dofile("scripts/site/landing.lua")
 
 local T = MiniTest.new_set()
 
@@ -40,6 +42,21 @@ local function help(sections)
   end
   return table.concat(lines, "\n") .. "\n"
 end
+
+-- A section body with what the landing page takes from the manual: the install snippets after
+-- *duet-installation* and *duet-rocks*, and the tags it links to.
+local LANDING_BODY = table.concat({
+  right("Install", "*duet-installation*"),
+  "With lazy.nvim: >lua",
+  '    { "ksysoev/duet.nvim" }',
+  "<",
+  right("Rocks", "*duet-rocks*"),
+  "With rocks.nvim: >vim",
+  "    :Rocks install duet.nvim",
+  "<",
+  right("Links", "*duet-review* *duet-tools* *:Duet-walkthrough*"),
+  right("More links", "*duet-send* *duet-plan* *:Duet-review-pr*"),
+}, "\n")
 
 -- Neovim's tags for the cases: tag → help file.
 local NVIM = {
@@ -440,15 +457,75 @@ T["page shell"] = function()
   MiniTest.expect.equality(middle:find('id="duet-b" href="#duet-b"', 1, true) ~= nil, true)
   MiniTest.expect.equality(middle:find('<div class="search" role="search" hidden>', 1, true) ~= nil, true)
   -- Every link is relative.
-  for _, page in ipairs({ first, middle, last, html.index(doc) }) do
+  for _, page in ipairs({ first, middle, last }) do
     eq(all(page, '(href="/)'), {})
     eq(all(page, '(src="/)'), {})
   end
-  -- The index: the title line's text, each section, the anchors before the first section.
-  local index_page = html.index(doc)
-  eq(all(index_page, '<li><a href="([%w.]+)">'), { "a.html", "b.html", "c.html" })
-  eq(all(index_page, '<span id="([%w.-]+)"></span>'), { "t.txt", "t-contents" })
-  MiniTest.expect.equality(index_page:find("A test manual", 1, true) ~= nil, true)
+end
+
+---@param body string the first section's body
+---@return string|nil page
+---@return string|nil err
+local function landing_page(body)
+  local doc, index = build(help({ { "A", "duet-a", body }, { "B", "duet-b", "b" } }))
+  return html.index(doc, function(name, page)
+    return tags.resolve(index, name, page)
+  end)
+end
+
+T["landing page"] = function()
+  local page = assert(landing_page(LANDING_BODY))
+  -- The tagline, the three clips, each with its alt text and size; all but the hero lazy-loaded.
+  eq(page:find(html.escape(landing.TAGLINE), 1, true) ~= nil, true)
+  local imgs = all(page, "<img [^>]*>")
+  eq(#imgs, 3)
+  for i, key in ipairs({ "review", "drive", "walkthrough" }) do
+    local gif = landing.GIFS[key]
+    eq(imgs[i], landing.img(gif, i == 1))
+    for _, attr in ipairs({ 'src="https://github.com/user%-attachments/assets/', ' alt="[^"]+"', ' width="%d+"' }) do
+      eq({ key, attr, imgs[i]:find(attr) ~= nil }, { key, attr, true })
+    end
+    eq(imgs[i]:find(' height="%d+"') ~= nil, true)
+    eq(imgs[i]:find(i == 1 and ' fetchpriority="high"' or ' loading="lazy"', 1, true) ~= nil, true)
+  end
+  -- The install snippets, as the manual has them.
+  eq(
+    page:find('<code class="language-lua">' .. html.escape('{ "ksysoev/duet.nvim" }') .. "</code>", 1, true) ~= nil,
+    true
+  )
+  eq(page:find('<code class="language-vim">:Rocks install duet.nvim</code>', 1, true) ~= nil, true)
+  -- Links: the manual's first section, the Setup tag, each section, the repo; all relative but the web's.
+  eq(all(page, 'class="button primary" href="([^"]+)"'), { "a.html" })
+  eq(page:find('href="a.html#duet-installation">Setup</a>', 1, true) ~= nil, true)
+  eq(all(page, '<li><a href="([%w.]+)">'), { "a.html", "b.html" })
+  eq(page:find('href="' .. landing.ROADMAP .. '"', 1, true) ~= nil, true)
+  eq(page:find("early development", 1, true) ~= nil, true)
+  eq(all(page, '(href="/)'), {})
+  eq(all(page, '(src="/)'), {})
+  -- The anchors of the tags before the first section stay on the index.
+  eq(all(page, '<span id="([%w.-]+)"></span>'), { "t.txt", "t-contents" })
+end
+
+T["landing page: fails without"] = MiniTest.new_set({
+  parametrize = {
+    { "the lazy.nvim snippet", LANDING_BODY:gsub(">lua\n[^<]*<\n", "Text.\n", 1), "after *duet-installation*" },
+    { "the rocks.nvim snippet", LANDING_BODY:gsub(">vim\n[^<]*<\n", "Text.\n", 1), "after *duet-rocks*" },
+    { "a tag it links to", LANDING_BODY:gsub("%*duet%-plan%*", "", 1), "does not have: *duet-plan*" },
+  },
+})
+
+T["landing page: fails without"]["it"] = function(_, body, err)
+  local page, got = landing_page(body)
+  eq(page, nil)
+  eq({ got, (got or ""):find(err, 1, true) ~= nil }, { got, true })
+end
+
+T["landing page: the README has its tagline and clips"] = function()
+  local readme = table.concat(vim.fn.readfile("README.md"), "\n")
+  eq(readme:find("**" .. landing.TAGLINE .. "**", 1, true) ~= nil, true)
+  for key, gif in pairs(landing.GIFS) do
+    eq({ key, readme:find('alt="' .. gif.alt .. '" src="' .. gif.url .. '"', 1, true) ~= nil }, { key, true })
+  end
 end
 
 ---Run scripts/site.lua into `out` (default a new directory), on `help_file` when given.
@@ -496,6 +573,25 @@ T["the script builds the real manual"] = function()
   local escaped = html.escape(table.concat(spec, "\n"))
   eq(setup:find('<code class="language-lua">' .. escaped .. "</code>", 1, true) ~= nil, true)
 
+  -- The landing page: its install snippets are Setup's, every local link has its page and anchor.
+  local index_html = table.concat(vim.fn.readfile(out .. "/index.html"), "\n")
+  local rocks_at = vim.fn.index(lines, "release tag `vX.Y.Z` is the rock version `X.Y.Z`): >vim")
+  eq(rocks_at >= 0, true)
+  local rocks = lines[rocks_at + 2]:sub(5)
+  eq(rocks, ":Rocks install duet.nvim")
+  eq(index_html:find('<code class="language-lua">' .. escaped .. "</code>", 1, true) ~= nil, true)
+  eq(index_html:find('<code class="language-vim">' .. html.escape(rocks) .. "</code>", 1, true) ~= nil, true)
+  local hrefs_of_index = all(index_html, 'href="([^"]+)"')
+  eq(vim.tbl_contains(hrefs_of_index, "setup.html#duet-installation"), true)
+  for _, href in ipairs(hrefs_of_index) do
+    if not href:find("^https://") then
+      local file, id = href:match("^([^#]*)#?(.*)$")
+      file = file ~= "" and file or "index.html"
+      local text = table.concat(vim.fn.readfile(out .. "/" .. file), "\n")
+      eq({ href, id == "" or text:find('id="' .. id .. '"', 1, true) ~= nil }, { href, true })
+    end
+  end
+
   -- A link to another section's tag, and to Neovim's help.
   eq(setup:find('href="config.html#duet-config-review-renderer"', 1, true) ~= nil, true)
   eq(setup:find("href=\"https://neovim.io/doc/user/options/#'runtimepath'\"", 1, true) ~= nil, true)
@@ -519,7 +615,7 @@ end
 
 T["the script removes the pages an earlier build had, and nothing else"] = function()
   local dir = h.tmp_dir()
-  h.write_file(dir, "t.txt", help({ { "A", "duet-a", "Text." } }))
+  h.write_file(dir, "t.txt", help({ { "A", "duet-a", LANDING_BODY } }))
   local out = dir .. "/site"
   h.write_file(out, "old.html", "<p>a section since renamed</p>")
   h.write_file(out, "a.html", "<p>stale</p>")
