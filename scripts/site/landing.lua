@@ -186,7 +186,8 @@ function M.main(doc, resolve)
       .. " an MCP server, and adds a review loop: annotate diffs, documents and plans line by line, and hand"
       .. " the notes back to the agent. It is agent-agnostic; Claude Code and Codex CLI are built in.</p>",
     '<p class="actions">',
-    ('<a class="button primary" href="%s">Read the manual</a>'):format(docs),
+    ('<a class="button primary" href="%s">Get started</a>'):format(link("duet-getting-started")),
+    ('<a class="button" href="%s">Read the manual</a>'):format(docs),
     '<a class="button" href="#install">Install</a>',
     ('<a class="button" href="%s">GitHub</a>'):format(esc(M.REPO)),
     "</p>",

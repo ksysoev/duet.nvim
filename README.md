@@ -22,6 +22,9 @@ duet is agent-agnostic; Claude Code and Codex CLI are built in.
 
 ## What it does
 
+New to duet? [Getting started](https://ksysoev.github.io/duet.nvim/getting-started.html) (`:help duet-getting-started`)
+walks you through a first session, from install to a review sent to the agent.
+
 - **You → the agent.** The agent CLI runs in a Neovim terminal (`:Duet` toggles it). `:Duet send` and `:Duet ask`
   send it text with placeholders such as `{file}`, `{selection}` and `{diagnostics}`, filled in from the
   editor. File references in its output open with `gf` or a CTRL-click.

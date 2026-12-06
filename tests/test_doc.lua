@@ -325,6 +325,8 @@ T["other help tags exist"] = function()
     "duet.broker.poll()",
     "duet.broker.cancel()",
     "duet.broker.cancel_channel()",
+    "duet-getting-started",
+    "duet-recipes",
     "duet-requirements",
     "duet-installation",
     "duet-lazyvim",
@@ -381,6 +383,102 @@ T["the lazy.nvim specs are valid and their keys run built-in subcommands"] = fun
   eq(lazyvim[1], install)
   eq(lazyvim[2][1], "folke/which-key.nvim")
   eq(lazyvim[2].opts.spec[1][1], "<leader>a")
+end
+
+---The lines of the chapter whose heading holds `*tag*`, up to the next `====` rule.
+---@param lines string[]
+---@param tag string
+---@return string[]
+local function chapter(lines, tag)
+  local out = {}
+  for i, line in ipairs(lines) do
+    if #out > 0 and line:match("^=+$") then
+      break
+    end
+    if #out > 0 or (lines[i - 1] and lines[i - 1]:match("^=+$") and line:find("*" .. tag .. "*", 1, true)) then
+      out[#out + 1] = line
+    end
+  end
+  return out
+end
+
+---The tags of Neovim's own help ($VIMRUNTIME/doc/tags).
+---@return table<string, boolean>
+local function nvim_tags()
+  local tags = {}
+  for _, line in ipairs(vim.fn.readfile(vim.env.VIMRUNTIME .. "/doc/tags")) do
+    tags[line:match("^([^\t]+)")] = true
+  end
+  return tags
+end
+
+T["getting started shows only commands, mappings and tags that exist"] = function()
+  local lines = vim.fn.readfile("doc/duet.txt")
+  local text = chapter(lines, "duet-getting-started")
+  MiniTest.expect.no_equality(#text, 0)
+  local names = dofile("lua/duet/commands.lua").names()
+  local tags, nvim = help_tags(), nvim_tags()
+  local wrong, subs, plugs, links = {}, {}, {}, {}
+  for _, line in ipairs(text) do
+    -- `:Duet send`, `:Duet! send`, `<Cmd>Duet send`: the word after `Duet` is a subcommand.
+    for sub in line:gmatch("[:>]Duet!?%s+([%w-]+)") do
+      subs[#subs + 1] = sub
+      if not vim.tbl_contains(names, sub) then
+        wrong[#wrong + 1] = "no subcommand :Duet " .. sub
+      end
+    end
+    for plug in line:gmatch("<Plug>%(duet%-[%w-]+%)") do
+      plugs[#plugs + 1] = plug
+      if not tags[plug] then
+        wrong[#wrong + 1] = "no mapping " .. plug
+      end
+    end
+    for link in line:gmatch("|([^|%s]+)|") do
+      links[#links + 1] = link
+      if not tags[link] and not nvim[link] then
+        wrong[#wrong + 1] = "no tag |" .. link .. "|"
+      end
+    end
+  end
+  eq(wrong, {})
+  -- The steps the chapter walks through, each with its command and its chapter.
+  for _, sub in ipairs({ "send", "ask", "review", "walkthrough", "review-pr", "history" }) do
+    eq({ sub, vim.tbl_contains(subs, sub) }, { sub, true })
+  end
+  for _, tag in ipairs({ "duet-plug", "duet-health", "duet-context", "duet-tools", "duet-review", "duet-plan" }) do
+    eq({ tag, vim.tbl_contains(links, tag) }, { tag, true })
+  end
+  MiniTest.expect.no_equality(#plugs, 0)
+  local body = table.concat(text, "\n")
+  eq(body:find("*duet-recipes*", 1, true) ~= nil, true)
+
+  -- The keys it names are the defaults.
+  local defaults = require("duet.config").defaults
+  local walkthrough = defaults.review.walkthrough
+  for _, key in ipairs({ walkthrough.next_step, walkthrough.prev_step }) do
+    eq({ key, body:find("`" .. key .. "`", 1, true) ~= nil }, { key, true })
+  end
+  eq(defaults.terminal.keys["<C-q>"], "normal_mode")
+  eq(defaults.terminal.keys.gf, "open_link")
+  eq(body:find("<C-q> leaves", 1, true) ~= nil, true)
+  eq(body:find("`gf`", 1, true) ~= nil, true)
+end
+
+T["getting started's lazy.nvim spec is valid, its keys those of the full spec"] = function()
+  local lines = vim.fn.readfile("doc/duet.txt")
+  local names = dofile("lua/duet/commands.lua").names()
+  local spec = lua_value(assert(doc_lua_block(lines, "duet-getting-started")), "duet-getting-started")
+  local install = lua_value(assert(doc_lua_block(lines, "duet-installation")), "duet-installation")
+  eq(spec[1], "ksysoev/duet.nvim")
+  eq(spec.cmd, install.cmd)
+  MiniTest.expect.no_equality(#spec.keys, 0)
+  eq(key_problems(spec, names), {})
+  for _, key in ipairs(spec.keys) do
+    local found = vim.iter(install.keys):any(function(k)
+      return vim.deep_equal(k, key)
+    end)
+    eq({ key[2], found }, { key[2], true })
+  end
 end
 
 return T
