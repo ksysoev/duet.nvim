@@ -610,7 +610,7 @@ T["the script builds the real manual"] = function()
   -- Typing part of them puts them first, where Enter goes.
   eq(search.find(entries, "Duet rev")[1].t, ":Duet-review")
   eq(search.find(entries, ":Duet review")[1].t, ":Duet-review")
-  eq(search.find(entries, "config-agent")[1].t, "duet-config-agent")
+  eq(search.find(entries, "config-ag")[1].t, "duet-config-agent")
 end
 
 T["the script removes the pages an earlier build had, and nothing else"] = function()
