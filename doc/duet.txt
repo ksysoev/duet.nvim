@@ -266,6 +266,11 @@ In Visual mode, `<leader>ap` asks for a prompt that starts with the
 `{selection}` placeholder (|:Duet-send|, |duet-context|) and sends the
 exact selection, not whole lines.
 
+lazy.nvim adds duet to 'runtimepath' only when one of the spec's commands
+or keys loads it. Until then `:checkhealth duet` finds no check and says
+`No healthcheck found for "duet" plugin.`: run `:Lazy load duet.nvim` (or
+`:Duet`) before the health check (|duet-health|).
+
 Without a plugin manager, on Neovim 0.12 and later: >lua
     vim.pack.add({ "https://github.com/ksysoev/duet.nvim" })
 <
@@ -1380,6 +1385,12 @@ mapped.
 
 ==============================================================================
 7. HEALTH                                                        *duet-health*
+
+Neovim finds the check only once duet is on 'runtimepath'. A plugin
+manager that loads duet on its first command or key (lazy.nvim with `cmd`
+or `keys`, as in |duet-installation|) puts it there only then, so load it
+first: `:Lazy load duet.nvim`, or run `:Duet`. Before that,
+`:checkhealth duet` says `No healthcheck found for "duet" plugin.`
 
 Run `:checkhealth duet` to check:
 - the Neovim version (>= 0.11 is required),
@@ -4046,7 +4057,8 @@ require("duet.review.ui").open({source}, {opts})
 
 First steps ~
 - Run `:checkhealth duet` (|duet-health|): the Neovim version, `git`, your
-  configuration, the MCP bridge and each agent's command and version.
+  configuration, the MCP bridge and each agent's command and version. With
+  lazy.nvim, load duet first (`:Lazy load duet.nvim`), or it finds no check.
 - Read the log, `stdpath("log")/duet.log`, with more detail: start Neovim
   with `DUET_LOG_LEVEL=debug` (|duet-log|).
 - `:Duet info` (|:Duet-info|) shows how the agent was started and the files
