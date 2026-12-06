@@ -943,8 +943,9 @@ history ~
     first; with `-i`, the input is prefilled with {text}, its placeholders
     not yet replaced. The context is taken when the command runs, before
     the input opens. Cancelling, or an empty input, sends nothing. `-i` is
-    the only flag, and only as the first word: to send text that starts
-    with `-i `, use |duet.send()|. >vim
+    the only flag, and only as the first word (`:Duet send -i` alone
+    asks with an empty input): to send text that starts with `-i`, type
+    it into the input, or prefill it with `:Duet send -i -i {text}`. >vim
         :Duet send
         :Duet send -i Explain {this}
 <

@@ -1295,6 +1295,7 @@ C["send asks for the text"] = MiniTest.new_set({
     { "Duet send -i  ", "" },
     { "Duet send -i start", "start" },
     { "Duet send  -i  start {this} ", "start {this} " },
+    { "Duet send -i -i start", "-i start" },
   },
 })
 
