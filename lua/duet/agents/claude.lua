@@ -15,14 +15,16 @@
 ---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
 --- - Status hook (|duet-status|): async hooks, which the agent does not wait for, on
----   UserPromptSubmit (busy), Stop (done; not StopFailure, which runs instead of Stop when an API
----   error ends the turn: an older Claude Code may reject an event it does not know, and with it
----   duet's settings, plan review included), Notification (`notification_type` permission_prompt,
----   elicitation_dialog or agent_needs_input: needs you; idle_prompt: idle; a matcher of names
----   joined by `|` is a list of exact names) and SessionStart of startup, resume or clear (idle; not
----   compact, which can run during a turn). Each input has `hook_event_name`. A user's interrupt runs
----   no Stop and no idle_prompt notification (2.1.337), nor does an API error end the turn with a
----   Stop: the status stays as it was until the agent's next turn (its UserPromptSubmit, then Stop).
+---   UserPromptSubmit (busy), Stop (done), StopFailure (done: it runs instead of Stop when an API
+---   error ends the turn; Claude Code 2.1.78 added it, and before 2.1.101 a settings file that
+---   names an event Claude Code does not know is ignored whole, plan review with it: so only when
+---   `spec.version` says 2.1.78 or later, see M.STOP_FAILURE_SINCE), Notification
+---   (`notification_type` permission_prompt, elicitation_dialog or agent_needs_input: needs you;
+---   idle_prompt: idle; a matcher of names joined by `|` is a list of exact names) and
+---   SessionStart of startup, resume or clear (idle; not compact, which can run during a turn).
+---   Each input has `hook_event_name`. A user's interrupt runs no Stop and no idle_prompt
+---   notification (2.1.337): the status stays as it was until the agent's next turn (its
+---   UserPromptSubmit, then Stop). Neither does an API error before 2.1.78.
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Skills: a plugin loaded for this session only with `--plugin-dir <dir>` (repeatable; listed by
 ---   `claude --help` in 2.1.334; https://code.claude.com/docs/en/plugins-reference,
@@ -52,6 +54,8 @@ local M = {}
 
 M.name = "claude"
 M.cmd = { "claude" }
+-- `claude --version` prints e.g. "2.1.337 (Claude Code)": duet.launch gives it as `spec.version`.
+M.version_args = { "--version" }
 M.capabilities = {
   mcp = true,
   plan_hook = true,
@@ -67,6 +71,8 @@ M.hook_events = {
   status = {
     { event = "UserPromptSubmit" },
     { event = "Stop" },
+    -- Only with M.STOP_FAILURE_SINCE or later: launch() leaves it out otherwise.
+    { event = "StopFailure" },
     { event = "Notification", matcher = "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt" },
     { event = "SessionStart", matcher = "startup|resume|clear" },
   },
@@ -276,8 +282,11 @@ function M:launch(spec)
   end
   -- Claude Code takes only the last `--settings`: the user's own file in `cmd` or `args` wins,
   -- and duet's hooks are off (health() says so).
-  if spec.hooks and #spec.hooks > 0 and not passes_settings(self) then
-    vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(spec.hooks)) })
+  local hooks = vim.tbl_filter(function(hook)
+    return hook.event ~= "StopFailure" or M.has_stop_failure(spec.version) == true
+  end, spec.hooks or {})
+  if #hooks > 0 and not passes_settings(self) then
+    vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(hooks)) })
   end
   if spec.skills and #spec.skills > 0 then
     -- A plugin of this session only, in the run dir: nothing in ~/.claude or the project's .claude/.
@@ -424,6 +433,7 @@ local NOTIFICATION_STATUS = {
 local EVENT_STATUS = {
   UserPromptSubmit = "busy",
   Stop = "done",
+  StopFailure = "done",
   SessionStart = "idle",
 }
 
@@ -678,22 +688,42 @@ end
 -- The first Claude Code release with `claude auth status`.
 M.AUTH_STATUS_SINCE = { 2, 1, 40 }
 
----Whether the Claude Code of `--version`'s output has `claude auth status`
----(M.AUTH_STATUS_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+-- The first Claude Code release with the hook event StopFailure.
+M.STOP_FAILURE_SINCE = { 2, 1, 78 }
+
+---Whether the Claude Code of `--version`'s output is `since` or later, from the first
+---`<major>.<minor>.<patch>` in it. Pure.
 ---@param output string|nil what `claude --version` printed
----@return boolean|nil has true or false, nil when the output has no version
-function M.has_auth_status(output)
+---@param since integer[] major, minor, patch
+---@return boolean|nil at_least true or false, nil when the output has no version
+local function version_at_least(output, since)
   local major, minor, patch = (output or ""):match("(%d+)%.(%d+)%.(%d+)")
   if not major then
     return nil
   end
   local version = { tonumber(major), tonumber(minor), tonumber(patch) }
-  for i, since in ipairs(M.AUTH_STATUS_SINCE) do
-    if version[i] ~= since then
-      return version[i] > since
+  for i, part in ipairs(since) do
+    if version[i] ~= part then
+      return version[i] > part
     end
   end
   return true
+end
+
+---Whether the Claude Code of `--version`'s output has `claude auth status`
+---(M.AUTH_STATUS_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---@param output string|nil what `claude --version` printed
+---@return boolean|nil has true or false, nil when the output has no version
+function M.has_auth_status(output)
+  return version_at_least(output, M.AUTH_STATUS_SINCE)
+end
+
+---Whether the Claude Code of `--version`'s output runs the hook event StopFailure
+---(M.STOP_FAILURE_SINCE or later), from the first `<major>.<minor>.<patch>` in it. Pure.
+---@param output string|nil what `claude --version` printed (`spec.version`)
+---@return boolean|nil has true or false, nil when the output has no version
+function M.has_stop_failure(output)
+  return version_at_least(output, M.STOP_FAILURE_SINCE)
 end
 
 ---Whether `claude --help` lists `--plugin-dir` (a line that starts with it, after spaces), which
@@ -708,7 +738,8 @@ end
 ---`env FOO=1 claude` report the agent's version, not the wrapper's) plus `--version`,
 ---with a short timeout. The user's `args` are left out: they don't affect the version.
 ---Then, once that worked and the version has it (M.has_auth_status), whether Claude Code is
----signed in: `cmd` plus `auth status` (see M.auth_report). Both run in the environment a session's agent gets: the editor's without
+---signed in: `cmd` plus `auth status` (see M.auth_report). Unless `--settings` turns duet's hooks
+---off, says when the version is too old for StopFailure (M.has_stop_failure). Both run in the environment a session's agent gets: the editor's without
 ---M.SESSION_ENV (unless `env` sets them), with `env`. When a session gets skills, whether
 ---`cmd` plus `--help` lists `--plugin-dir` (M.has_plugin_dir). With `plan.enabled`, also warns
 ---about other ExitPlanMode hooks in Claude Code's settings.
@@ -785,8 +816,17 @@ function M:health()
         "Move those settings to .claude/settings.local.json or ~/.claude/settings.json and drop the flag",
       }
     )
-  elseif plan_enabled then
-    check_plan_hooks(self.env)
+  else
+    if version_ok and M.has_stop_failure(version_out) == false then
+      local since = table.concat(M.STOP_FAILURE_SINCE, ".")
+      vim.health.info(
+        "agent status: a turn that an API error ends stays busy until the next one: "
+          .. ("StopFailure needs Claude Code %s or later"):format(since)
+      )
+    end
+    if plan_enabled then
+      check_plan_hooks(self.env)
+    end
   end
 end
 

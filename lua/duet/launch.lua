@@ -135,6 +135,52 @@ local function bridge_log_level(agent)
   return (agent.env or {}).DUET_LOG_LEVEL or require("duet.log").level_name()
 end
 
+-- How long M.agent_version() waits for the agent's CLI to say its version, in milliseconds.
+M.VERSION_TIMEOUT_MS = 1000
+
+-- What each agent CLI said for its version (M.agent_version()), by its command, version
+-- arguments, env and directory; false when it said nothing (in time).
+---@type table<string, string|false>
+local versions = {}
+
+---What `agent.cmd` plus the adapter's `version_args` prints, trimmed (e.g. Claude Code's
+---"2.1.337 (Claude Code)"), for `spec.version`; nil for an adapter without `version_args`, and
+---when the command fails, prints nothing or takes longer than M.VERSION_TIMEOUT_MS (killed then;
+---the wait ends at twice that when a process it started keeps its output open). It runs in
+---`cwd`, the session's root, as the agent does (a version manager's shim may pick the CLI by
+---directory), at most once per editor for a command, its version arguments, `agent.env` and
+---`cwd` (the user's `args` are left out: they don't change the version), synchronously, before
+---the first session there starts: the result, a failure too, is kept until Neovim exits.
+---@param agent duet.Agent
+---@param cwd string the session's root
+---@return string|nil version
+function M.agent_version(agent, cwd)
+  local version_args = agent.version_args
+  if type(version_args) ~= "table" then
+    return nil
+  end
+  local key = vim.inspect({ agent.cmd, version_args, agent.env or {}, cwd })
+  if versions[key] == nil then
+    local argv = vim.list_extend(vim.deepcopy(agent.cmd), vim.deepcopy(version_args))
+    local log = require("duet.log")
+    local ok, result = pcall(function()
+      -- A session start waits for it once: the CLI must answer at once, or is left without the
+      -- parts that need its version.
+      local opts = { text = true, env = agent.env, cwd = cwd }
+      return vim.system(argv, opts):wait(M.VERSION_TIMEOUT_MS) -- convention-ok: sync-wait: once per agent, 1 s at most
+    end)
+    -- No result: killed after the timeout, its output still open (a child of a wrapper holds it).
+    local done = ok and result ~= nil
+    local out = done and result.code == 0 and vim.trim(result.stdout or "") or ""
+    if out == "" then
+      local why = not ok and tostring(result) or not done and "no answer in time" or ("exit %d"):format(result.code)
+      log.debug("launch: no version from %s: %s", table.concat(argv, " "), why)
+    end
+    versions[key] = out ~= "" and out or false
+  end
+  return versions[key] or nil
+end
+
 ---The hook bridge's script, `<bridge_dir>/hook.lua`; `<root>/bridge/hook.lua` when there is no
 ---bridge (M.options() then offers no hooks).
 ---@return string
@@ -288,7 +334,8 @@ end
 ---with the editor's socket, the session id and the editor's log level in its env), the plan
 ---review hook (an entry of `hooks` named `plan_review`: the hook bridge's command and
 ---`plan.timeout`, while `plan.enabled`), the status hook (`status`, async: the agent does not wait
----for it; see |duet-status|), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
+---for it; see |duet-status|), the system prompt, the skills, the tool timeout and the agent's
+---version (M.agent_version(); none without a bridge: no hooks need it). M.spec() keeps the parts
 ---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
 ---functions) are only built for an agent with `capabilities.system_prompt`, and with both
 ---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools). The bridge's
@@ -351,6 +398,7 @@ function M.options(agent, session_id, cwd)
     -- duet's skills tell the agent to call duet's tools: none for an agent without them.
     skills = caps.skills and caps.mcp and M.skills() or nil,
     tool_timeout_ms = config.tool_timeout_ms,
+    version = M.agent_version(agent, cwd),
   }
 end
 
@@ -471,11 +519,12 @@ end
 ---@field system_prompt? string
 ---@field skills? duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
+---@field version? string what the agent's CLI says its version is (M.agent_version())
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
 ---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`, the hook
 ---`plan_review` needs `plan_hook`, the hook `status` needs `status`, `system_prompt` needs `system_prompt`, `skills` needs
----`skills`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
+---`skills`, `version` an adapter with `version_args`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
 ---events; `spec.hooks` is nil when it has none. A hook the adapter's `hook_off` says this agent
 ---cannot run (e.g. the user's `args` override what it needs) is left out.
@@ -494,6 +543,9 @@ function M.spec(agent, opts)
     if opts[field] ~= nil and caps[cap] then
       spec[field] = opts[field]
     end
+  end
+  if opts.version ~= nil and agent.version_args ~= nil then
+    spec.version = opts.version
   end
   ---@type duet.HookSpec[]
   local hooks = {}

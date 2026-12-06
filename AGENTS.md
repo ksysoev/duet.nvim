@@ -85,7 +85,8 @@ lua/duet/
   agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
                            --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
                            --   allow with tool_input as updatedInput); hook_events (plan_review:
-                           --   PreToolUse of ExitPlanMode); spec.hooks in one settings.json (hooks.<event>);
+                           --   PreToolUse of ExitPlanMode; status: StopFailure only from 2.1.78, has_stop_failure of
+                           --   spec.version); spec.hooks in one settings.json (hooks.<event>);
                            --   no settings.json of its own when its cmd or args pass --settings (hook_off:
                            --   every hook);
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
@@ -145,7 +146,9 @@ lua/duet/
                            --   (parts gated on capabilities), plan check, $NVIM, $DUET_SESSION, $DUET_LUA_DIR and
                            --   $DUET_LOG_LEVEL, run dir files, the bridge lookup (bridge_dir: next to lua_dir(), else
                            --   'runtimepath'; none: a session without MCP, hooks or skills, one notification), argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
-                           --   hook_command (an adapter's command of a duet hook)
+                           --   hook_command (an adapter's command of a duet hook),
+                           --   agent_version (cmd + the adapter's version_args, once per editor for a command, env and root,
+                           --   in that root, 1 s at most: spec.version)
   broker.lua               -- MCP tool and prompt registry, agent hook registry, plus pending requests by id
                            --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
                            --   specs on the registry's first use; list_prompts(session_id) leaves out a session's
@@ -327,6 +330,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field cmd string[]                                              -- before any arguments duet adds
 ---@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
 ---@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
+---@field version_args? string[]                                    -- cmd + these print its version: spec.version
 ---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[] }  -- duet.Capabilities
 ---@field hook_events? table<string, duet.HookEvent[]>             -- per duet hook, the agent events that run it
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
@@ -364,6 +368,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field system_prompt? string
 ---@field skills? { name: string, description: string, content: string }[]  -- duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
+---@field version? string               -- what cmd + version_args printed, trimmed (launch.agent_version())
 
 ---@class duet.LaunchPlan              -- returned by the adapter
 ---@field argv string[]
@@ -391,7 +396,10 @@ neither.
 The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
-defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
+defaults. `launch` must stay pure: what it needs from the CLI comes in the spec, such as `spec.version`
+(`launch.agent_version(agent, root)`, for an adapter with `version_args`; the Claude adapter names the hook event StopFailure
+only from 2.1.78 on, `has_stop_failure`, as a Claude Code before 2.1.101 ignores a settings file with an event it does
+not know). `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them; `hooks`: each duet hook the session offers (`duet.HookOffer`
 `{ name, command, timeout_s?, async? }`) whose capability the agent has (`HOOK_GATES` in `launch.lua`, `plan_review`:
 `plan_hook`; a hook without a gate is left out), once per event of the adapter's `hook_events[name]` (none: no
@@ -785,8 +793,10 @@ answers and fallback prompt instead (`tools/walkthrough.lua`). The plan hook's d
   diagnostics go to stderr or the log.
 - **Don't block the editor.** Run git and other subprocesses through `vim.system` with callbacks. Schedule UI work
   with `vim.schedule`. Sync wrappers are for tests only. The exceptions: health checks, which may run short
-  synchronous subprocesses with a timeout (e.g. `claude --version`), and the terminal's BufWinLeave, which waits at
-  most 500 ms (`terminal/exec.lua` `wait()`) for a just-started agent to run exec before Neovim can hang it up.
+  synchronous subprocesses with a timeout (e.g. `claude --version`), the terminal's BufWinLeave, which waits at
+  most 500 ms (`terminal/exec.lua` `wait()`) for a just-started agent to run exec before Neovim can hang it up,
+  and `launch.agent_version()`, which runs an adapter's `cmd` plus `version_args` once per editor (per command,
+  version arguments, env and session root, in that root, cached) before the first session there, 1 s at most (#478).
 - **Registries and lazy loading.** Nothing under `duet.*` loads at startup, so never rely on a module registering
   itself when it loads. Built-in subcommands go in the built-in section at the bottom of `commands.lua`, and health
   checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same

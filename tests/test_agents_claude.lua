@@ -386,6 +386,42 @@ T["launch()"]["hooks: the status hook, async, on Claude's prompt, stop, notifica
   })
 end
 
+-- StopFailure came with Claude Code 2.1.78: duet names it in the settings from that version on,
+-- and leaves it out when the version is older or not known (spec.version).
+local stop_failure_cases = {
+  { name = "the first release with it", version = "2.1.78 (Claude Code)", want = true },
+  { name = "a later release", version = "2.1.337 (Claude Code)", want = true },
+  { name = "the release before", version = "2.1.77 (Claude Code)", want = false },
+  { name = "an unknown version", version = nil, want = false },
+  { name = "an output with no version", version = "Claude Code", want = false },
+}
+
+for _, case in ipairs(stop_failure_cases) do
+  T["launch()"]["hooks: StopFailure with " .. case.name] = function()
+    local offer = { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true }
+    local opts = { cwd = "/w", session_id = "s1", hooks = { offer }, version = case.version }
+    local spec_ = require("duet.launch").spec(claude(), opts)
+    eq(spec_.version, case.version)
+    local plan = claude():launch(spec({ hooks = spec_.hooks, version = spec_.version }))
+    local hooks = decoded_files(plan)[SETTINGS_PATH].hooks
+    local entry = { type = "command", command = STATUS_CMD, timeout = 30, async = true }
+    eq(hooks.StopFailure, case.want and { { hooks = { entry } } } or nil)
+    -- The other events, whatever the version.
+    eq(hooks.Stop, { { hooks = { entry } } })
+  end
+end
+
+T["launch()"]["hooks: no settings file for StopFailure alone, with no version"] = function()
+  local hook = { name = "status", event = "StopFailure", command = PROMPT_HOOK.command, timeout_s = 30, async = true }
+  local plan = claude():launch(spec({ hooks = { hook } }))
+  eq(plan.argv, { "claude" })
+  eq(plan.files, {})
+end
+
+T["launch()"]["asks the version with --version"] = function()
+  eq(claude().version_args, { "--version" })
+end
+
 T["read_status()"] = MiniTest.new_set()
 
 -- Claude Code's hook inputs (https://code.claude.com/docs/en/hooks), with the common fields.
@@ -400,11 +436,11 @@ local read_status_cases = {
     want = { "busy" },
   },
   { name = "Stop: done", payload = input({ hook_event_name = "Stop", stop_hook_active = false }), want = { "done" } },
-  -- Not run (an older Claude Code may reject the event): none.
+  -- An API error ended the turn (Claude Code 2.1.78 and later).
   {
-    name = "StopFailure: none",
-    payload = input({ hook_event_name = "StopFailure" }),
-    want = { nil, 'status: no status for the hook event "StopFailure"' },
+    name = "StopFailure: done",
+    payload = input({ hook_event_name = "StopFailure", error = "rate_limit", last_assistant_message = "API Error" }),
+    want = { "done" },
   },
   {
     name = "SessionStart: idle",
@@ -1269,6 +1305,24 @@ T["has_auth_status()"] = MiniTest.new_set({
 
 T["has_auth_status()"]["%s"] = function(_, output, want)
   local got = require("duet.agents.claude").has_auth_status(output)
+  eq(got == nil and vim.NIL or got, want)
+end
+
+-- The hook event StopFailure came with Claude Code 2.1.78.
+T["has_stop_failure()"] = MiniTest.new_set({
+  parametrize = {
+    { "the first release with it", "2.1.78 (Claude Code)\n", true },
+    { "the release before", "2.1.77 (Claude Code)\n", false },
+    { "a later patch", "2.1.337 (Claude Code)", true },
+    { "a later minor", "2.2.0 (Claude Code)", true },
+    { "an earlier minor, higher patch", "2.0.99 (Claude Code)", false },
+    { "no version", "Claude Code", vim.NIL },
+    { "nothing", "", vim.NIL },
+  },
+})
+
+T["has_stop_failure()"]["%s"] = function(_, output, want)
+  local got = require("duet.agents.claude").has_stop_failure(output)
   eq(got == nil and vim.NIL or got, want)
 end
 

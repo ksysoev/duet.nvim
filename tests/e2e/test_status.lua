@@ -1,6 +1,7 @@
 -- Acceptance tests of agent status (issue #446): `:Duet` starts Claude Code (the Claude-like fake)
 -- with `--settings <run dir>/settings.json`, whose async hooks of UserPromptSubmit, Stop,
--- Notification and SessionStart run duet's hook bridge `status`. The case is Claude: it runs the
+-- StopFailure (from Claude Code 2.1.78, as `--version` says: #478), Notification and SessionStart
+-- run duet's hook bridge `status`. The case is Claude: it runs the
 -- command of the event's hook, as Claude runs it (`sh -c`, with the agent's environment), with
 -- Claude's input on stdin. The status shows in `require("duet").status()`, in `:Duet info` and in
 -- notifications; sends through duet start a turn. An agent without status events (the generic
@@ -43,14 +44,21 @@ local function notes()
   end, e.notes(child))
 end
 
+---The hooks of the settings file `:Duet` gave the agent of `c` (`--settings`), by event.
+---@param c? table the child (default the set's)
+---@return table
+local function settings_hooks(c)
+  local args = e.wait_for_info(c or child).args
+  local at = vim.fn.index(args, "--settings")
+  assert(at >= 0, "no --settings")
+  return vim.json.decode(table.concat(vim.fn.readfile(args[at + 2]), "\n")).hooks
+end
+
 ---The entry of `event` in the settings file `:Duet` gave the agent (`--settings`).
 ---@param event string
 ---@return table
 local function settings_entry(event)
-  local args = e.wait_for_info(child).args
-  local at = vim.fn.index(args, "--settings")
-  assert(at >= 0, "no --settings")
-  local hooks = vim.json.decode(table.concat(vim.fn.readfile(args[at + 2]), "\n")).hooks
+  local hooks = settings_hooks()
   return assert(assert(hooks[event], "no hook of " .. event)[1], "no entry of " .. event)
 end
 
@@ -200,6 +208,44 @@ claude["a send starts a turn, the agent's prompt does not start a second; Stop e
   run_hook("Stop", {})
   wait_status("idle")
   eq(child.lua_get("_G.turns"), { { "turn_started", "send", "claude" }, { "turn_ended", vim.NIL, "claude" } })
+end
+
+-- #478: a turn an API error ends runs StopFailure instead of Stop.
+---Give the version probe (`<fake> --version`, before the first session) the scaled time of a
+---slow runner.
+---@param c table the child
+local function scale_version_probe(c)
+  c.lua("require('duet.launch').VERSION_TIMEOUT_MS = ...", { h.timeout(1000) })
+end
+
+claude["StopFailure (an API error ended the turn) is done, notified while hidden"] = function()
+  scale_version_probe(child)
+  e.open_claude(child)
+  e.cmd(child, "Duet close")
+  run_hook("UserPromptSubmit", { prompt = "hi" })
+  wait_status("busy")
+  eq(run_hook("StopFailure", { error = "rate_limit", last_assistant_message = "API Error: Rate limit reached" }), OK)
+  wait_status("done")
+  eq(notes(), { "[duet] claude: done" })
+end
+
+-- #478: before 2.1.78, Claude Code has no StopFailure, and before 2.1.101 a settings file with an
+-- event it does not know is dropped whole (plan review with it).
+local old, old_child = e.new_set({ claude = true, agent_env = { FAKE_AGENT_VERSION = "2.1.77" } })
+T["Claude Code 2.1.77"] = old
+
+old["its settings have no StopFailure, and the other hooks"] = function()
+  scale_version_probe(old_child)
+  e.open_claude(old_child)
+  -- The version was read: left out for its version, not for want of one.
+  local version = old_child.lua(
+    "return require('duet.launch').agent_version(require('duet.agents').get('claude'), ...)",
+    { e.session(old_child).root }
+  )
+  eq(version, "2.1.77 (Claude Code)")
+  local hooks = settings_hooks(old_child)
+  eq(hooks.StopFailure, nil)
+  eq({ hooks.Stop ~= nil, hooks.UserPromptSubmit ~= nil, hooks.PreToolUse ~= nil }, { true, true, true })
 end
 
 -- Criterion 4 ---------------------------------------------------------------------------------
