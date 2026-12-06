@@ -2712,6 +2712,9 @@ ends its turn (`Stop`),
 `idle` when it starts or clears its conversation (`SessionStart`) and when
 it has waited for a prompt for a while (the `idle_prompt` notification).
 These hooks run in the background, and Claude Code does not wait for them.
+Each runs in a process of its own, so two that run close together may reach
+duet in the other order: duet drops a report whose hook started before the
+hook of the last report it took.
 An interrupt (<Esc>) runs no `Stop` and no `idle_prompt` notification, and
 a turn an API error ends runs no `Stop`: the status (`busy` or `needs you`)
 and the turn stay as they were until the agent's next turn, the next
@@ -3384,7 +3387,8 @@ A handler gets the request as its second argument, with these methods:
 one that is settled or cancelled already they do nothing and log a warning
 (|duet-log|). The request also has `id`, `session_id`, `tool` (what was
 submitted: the tool's name, or `"hook:<name>"`), `kind` (`"tool"` or
-`"hook"`) and `args` (a hook's payload).
+`"hook"`), `args` (a hook's payload) and `started` (the submit's, if any:
+for a hook, when its process started, as |uv.hrtime()| gives it).
 
                                                  *duet.broker.register_tool()*
 require("duet.broker").register_tool({spec})
@@ -3525,7 +3529,10 @@ require("duet.broker").submit({session_id}, {tool} [, {args} [, {opts}]])
     {session_id} ({args} may be `vim.NIL`, JSON null: none). {tool}
     `"hook:<name>"` is the hook {name}, with its payload as {args}. {opts}
     may set `chan`, the bridge's RPC channel id (a positive integer), so
-    its requests are cancelled when it goes away. Returns the request id,
+    its requests are cancelled when it goes away, and `started`, a number:
+    when the caller started (the hook bridge's process, its
+    |uv.hrtime()|), kept as `req.started` so a handler can tell which
+    of two requests the agent made first. Returns the request id,
     an integer, or `nil`, "broker: unknown tool: <tool>" (or "broker:
     unknown hook: <name>") and `"unknown"`. The handler runs after this
     returns.
