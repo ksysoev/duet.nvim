@@ -244,7 +244,6 @@ end
 
 ---Why this instance cannot run a duet hook, nil when it can: duet's hooks, all of them, go in a
 ---settings file passed with `--settings`, which one in `cmd` or `args` replaces. Pure.
----@param _ string the hook's name: any, since launch() then writes no settings file
 ---@return string|nil
 function M:hook_off(_)
   if passes_settings(self) then
