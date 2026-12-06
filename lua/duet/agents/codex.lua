@@ -400,6 +400,11 @@ end
 -- `notify` there applies when the user's sets none. Tests point it elsewhere.
 M.SYSTEM_CONFIG = "/etc/codex/config.toml"
 
+-- Codex's managed configuration (Unix only), which an administrator sets: it ranks above `-c`
+-- overrides ("Managed config wins over CLI config", codex-rs/config/src/loader), so a `notify`
+-- there replaces duet's. Tests point it elsewhere.
+M.MANAGED_CONFIG = "/etc/codex/managed_config.toml"
+
 ---Where the multi-line string delimiter `triple` closes in `line`, from `i` on: the index of its
 ---last character, or nil. In a basic one (`"""`) a backslash escapes the next character.
 ---@param line string
@@ -522,36 +527,61 @@ local function config_files(env)
   return files
 end
 
+---The line on which a config file of Codex's sets `notify` in its root table (read only), or nil:
+---a missing file, none there, or a file that exists but cannot be read, which is a warning.
+---@param path string
+---@param shown string the path as messages show it
+---@return integer|nil
+local function file_notify(path, shown)
+  local fd, open_err = io.open(path, "rb")
+  local text, read_err
+  if fd then
+    text, read_err = fd:read("*a")
+    fd:close()
+  elseif vim.uv.fs_stat(path) then
+    read_err = open_err
+  end
+  if read_err then
+    vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
+    return nil
+  end
+  return text and M.root_notify(text)
+end
+
 ---Report a `notify` in Codex's config files (read only), which duet's `-c notify` replaces in
----the sessions it starts: that program no longer runs at the end of a turn there.
+---the sessions it starts: that program no longer runs at the end of a turn there. Then, except
+---on Windows (Codex does not read it there), one in Codex's managed config, which replaces
+---duet's: Codex's agent status then never reports done.
 ---@param env table<string, any> the agent's environment
 local function check_notify(env)
   for _, path in ipairs(config_files(env)) do
     local shown = vim.fn.fnamemodify(path, ":~")
-    local fd, open_err = io.open(path, "rb")
-    local text, read_err
-    if fd then
-      text, read_err = fd:read("*a")
-      fd:close()
-    elseif vim.uv.fs_stat(path) then
-      read_err = open_err
+    local lnum = file_notify(path, shown)
+    if lnum then
+      vim.health.warn(
+        ("%s:%d sets notify: duet's own notify (the agent status) replaces it, so it does not run in the sessions duet starts"):format(
+          shown,
+          lnum
+        ),
+        {
+          "To keep yours, set it in agents.codex.args (`-c notify=[…]`): duet's agent status of Codex is then off",
+        }
+      )
     end
-    if read_err then
-      vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
-    elseif text then
-      local lnum = M.root_notify(text)
-      if lnum then
-        vim.health.warn(
-          ("%s:%d sets notify: duet's own notify (the agent status) replaces it, so it does not run in the sessions duet starts"):format(
-            shown,
-            lnum
-          ),
-          {
-            "To keep yours, set it in agents.codex.args (`-c notify=[…]`): duet's agent status of Codex is then off",
-          }
-        )
-      end
-    end
+  end
+  if vim.fn.has("win32") == 1 then
+    return
+  end
+  local shown = vim.fn.fnamemodify(M.MANAGED_CONFIG, ":~")
+  local lnum = file_notify(M.MANAGED_CONFIG, shown)
+  if lnum then
+    vim.health.warn(
+      ("%s:%d sets notify: Codex's managed config replaces duet's own notify (the agent status), so Codex's status will not report done"):format(
+        shown,
+        lnum
+      ),
+      { "The file is managed by an administrator: only they can remove its notify" }
+    )
   end
 end
 
@@ -561,7 +591,8 @@ end
 ---is signed in: `cmd` plus `login status` (see M.auth_report). Both run in the environment
 ---a session's agent gets: the editor's without M.SESSION_ENV (unless `env` sets them), with `env`. (duet.agents reports that plan review is off.)
 ---Last, that the agent status is off when `cmd` or `args` set `notify` (M:hook_off()), or else
----a `notify` in Codex's config files that duet's replaces (read only, never written).
+---a `notify` in Codex's config files that duet's replaces, or in its managed config, which
+---replaces duet's (read only, never written).
 function M:health()
   local env = vim.fn.environ()
   for _, name in ipairs(M.SESSION_ENV) do
