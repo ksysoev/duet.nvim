@@ -1,10 +1,13 @@
 ---@brief Review history (|duet-review-history|): each review handed over (`q`, `O`, and `Q` with
 --- annotations) is saved as a markdown file under
 --- `stdpath("state")/duet/history/<repo>/`: a small front matter (scope, agent, outcome, date,
---- and `purpose: review` for a walkthrough of changes the agent must not edit) and, after a
---- blank line, the revdiff text of its annotations, byte for byte. Files older than
---- `history.keep_days` days are removed after each write and when |:Duet-history| lists them.
---- `:Duet history` shows one; `:Duet history resend` sends one to the agent again.
+--- `kind: plan` or `kind: walkthrough` for a plan review or a walkthrough, and `purpose: review`
+--- for a walkthrough of changes the agent must not edit) and, after a blank line, the revdiff text
+--- of its annotations, byte for byte. Files older than `history.keep_days` days are removed after
+--- each write and when |:Duet-history| lists them. `:Duet history` is one picker of the documents
+--- the agent showed in this Neovim (duet.show) and the saved reviews of the project, newest first;
+--- `:Duet history {title}` shows a document again; `:Duet history resend` sends a review to the
+--- agent again.
 
 local log = require("duet.log")
 local util = require("duet.util")
@@ -21,6 +24,10 @@ local M = {}
 ---None: the agent's own changes, or any other review.
 ---@alias duet.history.Purpose "review"
 
+---What kind of review an entry was, as `:Duet history` labels it: a plan review, a walkthrough,
+---or any other review. Saved as the front matter's `kind` ("review": no key).
+---@alias duet.history.Kind "review"|"plan"|"walkthrough"
+
 ---@class duet.history.Record what record() saves
 ---@field root string the project's root: the entries of one root share a directory
 ---@field scope string what was reviewed, e.g. `main...HEAD (2 commits)` or `notes.md`
@@ -29,6 +36,7 @@ local M = {}
 ---@field text string their revdiff text
 ---@field time? integer os.time() of the entry (default now)
 ---@field purpose? duet.history.Purpose saved as `purpose: review` (nil: no key)
+---@field kind? duet.history.Kind saved as `kind: plan` or `kind: walkthrough` (nil or "review": no key)
 
 ---@class duet.history.Entry an entry read back (read(), list())
 ---@field path string the file
@@ -38,6 +46,9 @@ local M = {}
 ---@field date string `YYYY-MM-DD HH:MM:SS`, local time
 ---@field text string the revdiff text, as record() was given it
 ---@field purpose? duet.history.Purpose the front matter's `purpose` (a value it does not know: nil)
+---@field kind duet.history.Kind the front matter's `kind`; without one (or one it does not know),
+---"walkthrough" when `purpose` is "review", else "review"
+---@field time number the file's modification time, in seconds (fractional; list() sets it, else 0)
 
 local SECONDS_PER_DAY = 86400
 
@@ -95,6 +106,9 @@ local function render(entry, time)
     "outcome: " .. one_line(entry.outcome),
     "date: " .. os.date("%Y-%m-%d %H:%M:%S", time),
   }
+  if entry.kind == "plan" or entry.kind == "walkthrough" then
+    lines[#lines + 1] = "kind: " .. entry.kind
+  end
   -- Only the purpose a resend words differently: an entry without the key is resent as before.
   if entry.purpose == "review" then
     lines[#lines + 1] = "purpose: review"
@@ -126,6 +140,13 @@ local function create(path, content)
   return true
 end
 
+---Whether `kind` is a duet.history.Kind: "review", "plan" or "walkthrough".
+---@param kind any
+---@return boolean
+function M.is_kind(kind)
+  return kind == "review" or kind == "plan" or kind == "walkthrough"
+end
+
 ---Save a review handed over, then prune the history (prune()). The file is named after the
 ---time and the scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`; when that name is
 ---taken, `~2`, `~3`, … goes before `.md` (`~` is not in a slug, so a scope ending in `-<digits>`
@@ -141,6 +162,9 @@ function M.record(entry)
   vim.validate("entry.text", entry.text, "string")
   vim.validate("entry.agent", entry.agent, "string", true)
   vim.validate("entry.purpose", entry.purpose, "string", true)
+  vim.validate("entry.kind", entry.kind, function(k)
+    return k == nil or M.is_kind(k)
+  end, 'nil, "review", "plan" or "walkthrough"')
   local time = entry.time or os.time()
   local dir = M.repo_dir(entry.root)
   local made, mkdir_err = util.mkdir_private(dir)
@@ -172,9 +196,11 @@ end
 ---first line `---`, the fields (one `key: value` per line), a line `---`, a blank line (none
 ---before an empty text: an editor may drop it) and the text. Any other line before the first
 ---`---` after the opening one means the front matter is not closed, e.g. a rule in the text.
----Keys it does not know are ignored, and so is a `purpose` other than "review". Pure.
+---Keys it does not know are ignored, and so is a `purpose` other than "review". The kind is the
+---`kind` key's when it is "plan" or "walkthrough", else "walkthrough" for `purpose: review` (an
+---entry saved before the key), else "review". Pure.
 ---@param data string the file's text
----@return { scope: string, agent: string, outcome: string, date: string, text: string, purpose?: duet.history.Purpose }|nil fields
+---@return { scope: string, agent: string, outcome: string, date: string, text: string, purpose?: duet.history.Purpose, kind: duet.history.Kind }|nil fields
 ---@return string|nil err "no front matter"
 function M.parse(data)
   local head, rest = data:match("^%-%-%-\n(.-\n)%-%-%-\n(.*)$")
@@ -189,12 +215,21 @@ function M.parse(data)
     end
     fields[key] = value
   end
+  local purpose = fields.purpose == "review" and "review" or nil
+  ---@type duet.history.Kind
+  local kind = "review"
+  if fields.kind == "plan" or fields.kind == "walkthrough" then
+    kind = fields.kind
+  elseif purpose == "review" then
+    kind = "walkthrough"
+  end
   return {
     scope = fields.scope or "",
     agent = fields.agent or "none",
     outcome = fields.outcome or "",
     date = fields.date or "",
-    purpose = fields.purpose == "review" and "review" or nil,
+    purpose = purpose,
+    kind = kind,
     text = (rest:gsub("^\n", "", 1)),
   }
 end
@@ -220,6 +255,7 @@ function M.read(path)
   end
   local entry = fields --[[@as duet.history.Entry]]
   entry.path = path
+  entry.time = 0
   return entry
 end
 
@@ -281,6 +317,7 @@ function M.list(root)
   for _, item in ipairs(items) do
     local entry, err = M.read(item.path)
     if entry then
+      entry.time = item.mtime
       out[#out + 1] = entry
     else
       log.warn("%s", err)
@@ -330,41 +367,118 @@ function M.prune(now)
   return removed
 end
 
----How an entry is listed in the picker: `<date>  <scope>  <outcome>, <agent>`.
----@param entry duet.history.Entry
+---An item of `:Duet history`'s picker: a document shown (duet.show) or a saved review.
+---@class duet.history.Item
+---@field kind "document"|duet.history.Kind
+---@field time number seconds (fractional): when it was shown, or the file's modification time
+---@field document? duet.show.Entry
+---@field review? duet.history.Entry
+
+---How an item is listed in the picker: `<kind>  <date>  <title> (<path>)` for a document,
+---`<kind>  <date>  <scope>  <outcome>, <agent>` for a review.
+---@param item duet.history.Item
 ---@return string
-local function label(entry)
-  return ("%s  %s  %s, %s"):format(entry.date, entry.scope, entry.outcome, entry.agent)
+local function label(item)
+  local kind = ("%-11s"):format(item.kind)
+  local doc = item.document
+  if doc then
+    local date = os.date("%Y-%m-%d %H:%M:%S", math.floor(item.time))
+    local where = doc.path and (" (%s)"):format(vim.fn.fnamemodify(doc.path, ":~:.")) or ""
+    return ("%s  %s  %s%s"):format(kind, date, doc.title, where)
+  end
+  local entry = item.review --[[@as duet.history.Entry]]
+  return ("%s  %s  %s  %s, %s"):format(kind, entry.date, entry.scope, entry.outcome, entry.agent)
 end
 
----Pick a saved review of the current project, then call `fn` with it.
----@param prompt string
----@param fn fun(entry: duet.history.Entry)
+---The saved reviews of `root` as picker items, newest first.
+---@param root string
+---@return duet.history.Item[]
+local function review_items(root)
+  local out = {}
+  for _, entry in ipairs(M.list(root)) do
+    out[#out + 1] = { kind = entry.kind, time = entry.time, review = entry }
+  end
+  return out
+end
+
+---Merge two lists of items, each newest first, into one newest first: on the same time the
+---documents come first, and each list keeps its own order.
+---@param docs duet.history.Item[]
+---@param reviews duet.history.Item[]
+---@return duet.history.Item[]
+local function merge(docs, reviews)
+  local out = {}
+  local i, j = 1, 1
+  while i <= #docs or j <= #reviews do
+    if j > #reviews or (i <= #docs and docs[i].time >= reviews[j].time) then
+      out[#out + 1] = docs[i]
+      i = i + 1
+    else
+      out[#out + 1] = reviews[j]
+      j = j + 1
+    end
+  end
+  return out
+end
+
+---`:Duet history`: pick one of the documents shown in this Neovim or the saved reviews of the
+---current project, newest first, and show it.
 ---@return boolean ok
-local function pick(prompt, fn)
+local function pick_all()
   M.prune()
   local root = require("duet.terminal").root()
-  local entries = M.list(root)
-  if #entries == 0 then
-    util.notify(("history: no reviews saved for %s"):format(root))
+  local docs = {}
+  for _, doc in ipairs(require("duet.show").list()) do
+    docs[#docs + 1] = { kind = "document", time = doc.time, document = doc }
+  end
+  local items = merge(docs, review_items(root))
+  if #items == 0 then
+    util.notify(("history: no documents shown and no reviews saved for %s"):format(root))
     return true
   end
-  vim.ui.select(entries, { prompt = prompt, format_item = label }, function(choice)
-    if choice then
-      fn(choice)
+  vim.ui.select(items, { prompt = "History", format_item = label }, function(choice)
+    if not choice then
+      return
+    end
+    if choice.review then
+      M.show(choice.review)
+      return
+    end
+    local buf, err = require("duet.show").reopen(choice.document.title)
+    if not buf then
+      util.notify(err or "history: cannot show the document", vim.log.levels.ERROR)
     end
   end)
   return true
 end
 
----Show a saved review: its file, read-only, through duet.show.
+---`:Duet history resend`: pick a saved review of the current project and send it again.
+---@return boolean ok
+local function pick_resend()
+  M.prune()
+  local root = require("duet.terminal").root()
+  local items = review_items(root)
+  if #items == 0 then
+    util.notify(("history: no reviews saved for %s"):format(root))
+    return true
+  end
+  vim.ui.select(items, { prompt = "Resend which review?", format_item = label }, function(choice)
+    if choice then
+      M.resend(choice.review)
+    end
+  end)
+  return true
+end
+
+---Show a saved review: its file, read-only, through duet.show, not listed among the documents
+---shown (the history lists it already).
 ---@param entry duet.history.Entry
 function M.show(entry)
   local buf, err = require("duet.show").show({
     title = "history/" .. vim.fs.basename(entry.path),
     path = entry.path,
     focus = true,
-  })
+  }, { listed = false })
   if not buf then
     util.notify(err or "history: cannot show the review", vim.log.levels.ERROR)
   end
@@ -407,30 +521,47 @@ function M.resend(entry)
   end
 end
 
----`:Duet history [resend]`: pick a saved review of the current project and show it, or with
----`resend` send it to the agent again.
+---`:Duet history [resend|{title}]`: pick a document shown or a saved review of the current
+---project and show it; with `resend` (alone), pick a saved review and send it to the agent
+---again; with any other text, show the document of that title again.
 ---@param args string[]
+---@param opts? duet.CommandOpts
 ---@return boolean|nil ok
 ---@return string|nil err
-function M.cmd_history(args)
+function M.cmd_history(args, opts)
   if args[1] == nil then
-    return pick("Review history", M.show)
+    return pick_all()
   end
-  if args[1] == "resend" and args[2] == nil then
-    return pick("Resend which review?", M.resend)
+  if args[1] == "resend" then
+    if args[2] ~= nil then
+      return nil, "history: resend takes no arguments"
+    end
+    return pick_resend()
   end
-  return nil, ("history: unknown argument '%s'"):format(args[1] == "resend" and args[2] or args[1])
+  local title = vim.trim((opts and opts.rest) or table.concat(args, " "))
+  local buf, err = require("duet.show").reopen(title)
+  if not buf then
+    -- The command is :Duet history: its errors say so.
+    return nil, (tostring(err):gsub("^show: ", "history: "))
+  end
+  return true
 end
 
----Complete `:Duet history`: `resend` as its first word.
+---Complete `:Duet history`: `resend` as its first word, and the titles of the documents shown
+---(see duet.show.complete()).
 ---@param arglead string
 ---@param args? string[] the complete words before it
 ---@return string[]
 function M.complete(arglead, args)
-  if args and #args > 0 then
+  -- `resend` takes no arguments: nothing completes after it.
+  if args and args[1] == "resend" then
     return {}
   end
-  return vim.startswith("resend", arglead) and { "resend" } or {}
+  local out = {}
+  if (args == nil or #args == 0) and vim.startswith("resend", arglead) then
+    out[1] = "resend"
+  end
+  return vim.list_extend(out, require("duet.show").complete(arglead, args))
 end
 
 return M

@@ -122,6 +122,37 @@ for _, case in ipairs(other_cases) do
   end
 end
 
+-- #439: the owner's kind is saved with the history entry, so `:Duet history` labels it.
+local kind_cases = {
+  { name = "plan", kind = "plan", want = "plan" },
+  { name = "walkthrough", kind = "walkthrough", want = "walkthrough" },
+  { name = "none: a review", want = "review" },
+}
+
+for _, case in ipairs(kind_cases) do
+  T["submit"]["the history entry has the session's kind: " .. case.name] = function()
+    local got = child.lua(
+      [[
+      _G.open({ kind = ... })
+      local root = _G.s.view:root()
+      _G.s:submit()
+      return vim.tbl_map(function(e) return e.kind end, require("duet.history").list(root))
+    ]],
+      { case.kind }
+    )
+    eq(got, { case.want })
+  end
+end
+
+T["submit"]["a kind it does not know is a programmer error, before any view opens"] = function()
+  local got = child.lua([[
+    local tabs = #vim.api.nvim_list_tabpages()
+    local ok, err = pcall(_G.session.ReviewSession.new, { source = {}, kind = "plans", on_submit = function() end })
+    return { ok, tostring(err):find("opts.kind", 1, true) ~= nil, #vim.api.nvim_list_tabpages() == tabs }
+  ]])
+  eq(got, { false, true, true })
+end
+
 T["submit"]["closes the view before on_submit runs, so it runs in the tab the user goes back to"] = function()
   child.lua("_G.open({ on_submit = function() _G.tabs_then = #vim.api.nvim_list_tabpages(); return true end })")
   child.lua("_G.s:submit()")

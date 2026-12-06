@@ -1,8 +1,8 @@
--- Acceptance tests of the tool show and `:Duet shown` (issue #15), through the real bridge
+-- Acceptance tests of the tool show and `:Duet history` (issues #15, #439), through the real bridge
 -- (`nvim -l bridge/mcp.lua`) started for the session, as the agent does: the case is the
 -- agent and writes MCP requests to the bridge. The user edits a file and runs `:Duet`; the
 -- agent shows a document next to the code while the focus stays in the agent's terminal;
--- the user reopens it with `:Duet shown` and closes it with `q`.
+-- the user reopens it with `:Duet history` and closes it with `q`.
 --
 -- Criterion 4 (Claude Code calls show when asked for "a summary table of the changes in a
 -- buffer") needs the real CLI: see "Manual E2E" in the PR.
@@ -226,7 +226,7 @@ T["a file document closed with :q is read-only with q again when shown again"] =
 end
 
 -- Criteria 7 and 8
-T[":Duet shown <title> reopens the document focused, q closes it"] = function()
+T[":Duet history <title> reopens the document focused, q closes it"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
   local bridge = open_and_connect()
 
@@ -238,30 +238,31 @@ T[":Duet shown <title> reopens the document focused, q closes it"] = function()
   eq(document("Notes").shown, 0)
   eq(#windows(), 2)
 
-  e.cmd(child, "Duet shown Notes")
+  e.cmd(child, "Duet history Notes")
   eq(e.where(child).name, "duet://show/Notes")
   eq(#windows(), 3)
   e.type(child, "q")
   eq(document("Notes").shown, 0)
   eq(#windows(), 2)
   -- The completion has the titles.
-  eq(child.lua_get([[vim.fn.getcompletion("Duet shown N", "cmdline")]]), { "Notes" })
+  eq(child.lua_get([[vim.fn.getcompletion("Duet history N", "cmdline")]]), { "Notes" })
 end
 
 -- Criterion 8
-T[":Duet shown picks one of the recent documents, most recent first"] = function()
+T[":Duet history picks one of the recent documents, most recent first"] = function()
   e.edit(child, "src/main.lua", e.numbered(5))
   local bridge = open_and_connect()
 
   eq(show(bridge, { title = "First", content = "one" }), { "shown", false })
   eq(show(bridge, { title = "Second", content = "two" }), { "shown", false })
   e.normal_mode(child)
-  e.type(child, ":Duet shown<CR>")
+  e.type(child, ":Duet history<CR>")
   e.wait_for_screen(child, "Type number and <Enter>")
   local items = {}
   for _, row in ipairs(e.screen_lines(child)) do
-    if row:match("^%d+: ") then
-      items[#items + 1] = vim.trim(row)
+    local n, title = row:match("^(%d+): document +%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d  (.-)%s*$")
+    if n then
+      items[#items + 1] = n .. ": " .. title
     end
   end
   eq(items, { "1: Second", "2: First" })

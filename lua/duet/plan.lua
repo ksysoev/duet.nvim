@@ -130,6 +130,7 @@ function M.call(payload, req)
         return require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", hooks, {
           document = doc,
           description = M.HEADER,
+          kind = "plan",
           reopen = "ask the agent to present its plan again",
         }))
       end,

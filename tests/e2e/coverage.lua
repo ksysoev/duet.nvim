@@ -28,8 +28,9 @@ return {
     },
     send = { case = "tests/e2e/test_send.lua: sends the text as one paste, then Enter" },
     ask = { case = "tests/e2e/test_context.lua: shows a picker with the templates and sends the chosen one" },
-    shown = { case = "tests/e2e/test_show.lua: :Duet shown picks one of the recent documents, most recent first" },
-    history = { case = "tests/e2e/test_history.lua: :Duet history picks a past review and shows its file" },
+    history = {
+      case = "tests/e2e/test_history.lua: :Duet history lists the documents shown and the saved reviews, newest first, labelled by kind",
+    },
     review = {
       case = "tests/e2e/test_review_session.lua: q sends the header and the annotations in revdiff format, starting the agent, and closes",
     },

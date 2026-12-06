@@ -1,14 +1,14 @@
 ---@brief Documents shown to the user: scratch buffers named `duet://show/<title>` (or a real
---- file, read-only), placed in one document window per tab, and the list of recent ones for
---- `:Duet shown`. Used by the `show` MCP tool. See |duet.show()| and |:Duet-shown|.
+--- file, read-only), placed in one document window per tab, and the list of recent ones, which
+--- `:Duet history` lists. Used by the `show` MCP tool. See |duet.show()| and |:Duet-history|.
 
 local M = {}
 
--- How many documents `:Duet shown` lists. A module field so tests can lower it.
+-- How many documents are kept for `:Duet history`. A module field so tests can lower it.
 M.max_history = 20
 
 ---@class duet.ShowOpts
----@field title string names the document: `duet://show/<title>`, and the entry in `:Duet shown`
+---@field title string names the document: `duet://show/<title>`, and the entry in `:Duet history`
 ---@field content? string the text to show (one of `content` and `path`)
 ---@field path? string a file to show read-only: absolute, `~/…` or relative to `root`
 ---@field filetype? string the content's filetype (default "markdown"); not used for a file
@@ -23,6 +23,13 @@ M.max_history = 20
 ---@field path? string
 ---@field filetype string
 ---@field buf integer
+---@field time number when it was last shown: realtime seconds (fractional), comparable with a
+---file's modification time
+
+---Options of a show that are duet's own, not the public API's.
+---@class duet.show.Internal
+---@field listed? boolean put the document in the list of recent ones (default true): false for a
+---review file `:Duet history` shows, which it lists already
 
 -- The content buffer of each title, the last one shown.
 ---@type table<string, integer>
@@ -64,7 +71,7 @@ local augroup
 local PREFIX = "duet://show/"
 
 ---A title as duet keeps it: trimmed, each run of white space one space, so that what
----`:Duet shown` takes (and completes) names it.
+---`:Duet history` takes (and completes) names it.
 ---@param title string
 ---@return string
 local function normalize_title(title)
@@ -197,11 +204,12 @@ end
 ---@param content string
 ---@param filetype string
 ---@param reuse boolean
+---@param listed boolean false: a buffer of its own, never one of a listed document, and not kept as the title's
 ---@return integer|nil buf
 ---@return string|nil err a new buffer that failed is wiped
-local function content_buffer(title, content, filetype, reuse)
+local function content_buffer(title, content, filetype, reuse, listed)
   local lines = require("duet.buf").lines(content)
-  local buf = docs[title] ---@type integer|nil
+  local buf = listed and docs[title] or nil ---@type integer|nil
   -- Unloaded (`:bdelete`), it has lost its lines, options and `q`: made again.
   if buf and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
     pcall(vim.api.nvim_buf_delete, buf, { force = true })
@@ -227,7 +235,9 @@ local function content_buffer(title, content, filetype, reuse)
     end
     return nil, require("duet.util").error_line(("show: cannot show %s"):format(title), err)
   end
-  docs[title] = buf
+  if listed then
+    docs[title] = buf
+  end
   return buf
 end
 
@@ -672,14 +682,22 @@ local function remember(entry)
   end
 end
 
----Show `buf` and remember it as `entry`.
+---The time now, realtime seconds (fractional).
+---@return number
+local function now()
+  local t = vim.uv.clock_gettime("realtime")
+  return t and (t.sec + t.nsec / 1e9) or os.time()
+end
+
+---Show `buf` and, when `listed`, remember it as `entry`.
 ---@param buf integer
 ---@param entry duet.show.Entry
 ---@param focus boolean
 ---@param top boolean put the cursor on the first line
+---@param listed boolean
 ---@return integer|nil buf
 ---@return string|nil err
-local function display(buf, entry, focus, top)
+local function display(buf, entry, focus, top, listed)
   local prev = vim.api.nvim_get_current_win()
   local mode = vim.api.nvim_get_mode().mode
   local win, took = place(buf, entry.title)
@@ -714,8 +732,15 @@ local function display(buf, entry, focus, top)
   else
     require("duet.util").restore_focus(prev, mode, "show")
   end
-  entry.buf = buf
-  remember(entry)
+  if listed then
+    entry.buf = buf
+    entry.time = now()
+    remember(entry)
+  end
+  if not listed and entry.content then
+    -- Nothing forgets it (see forget()): it goes once no window shows it.
+    vim.bo[buf].bufhidden = "wipe"
+  end
   return buf
 end
 
@@ -725,16 +750,23 @@ end
 ---@param filetype string
 ---@param reuse boolean
 ---@param focus boolean
+---@param listed boolean
 ---@return integer|nil buf
 ---@return string|nil err
-local function show_content(title, content, filetype, reuse, focus)
-  local buf, buf_err = content_buffer(title, content, filetype, reuse)
+local function show_content(title, content, filetype, reuse, focus, listed)
+  local buf, buf_err = content_buffer(title, content, filetype, reuse, listed)
   if not buf then
     return nil, buf_err
   end
   -- Listed by its own name: with `reuse = false`, "<title> (2)" is another document.
   local name = vim.api.nvim_buf_get_name(buf):sub(#PREFIX + 1)
-  return display(buf, { title = name, content = content, filetype = filetype, buf = buf }, focus, true)
+  return display(
+    buf,
+    { title = name, content = content, filetype = filetype, buf = buf, time = 0 },
+    focus,
+    true,
+    listed
+  )
 end
 
 ---Show a read-only copy of the file at `path`, read from disk, as a content document, when its
@@ -743,9 +775,10 @@ end
 ---@param title string
 ---@param reuse boolean
 ---@param focus boolean
+---@param listed boolean
 ---@return integer|nil buf
 ---@return string|nil err
-local function show_copy(path, title, reuse, focus)
+local function show_copy(path, title, reuse, focus, listed)
   local fd, open_err = io.open(path, "rb")
   if not fd then
     return nil, ("show: cannot read %s: %s"):format(path, open_err)
@@ -758,7 +791,7 @@ local function show_copy(path, title, reuse, focus)
     content = content:gsub("\r\n", "\n")
   end
   local ok, ft = pcall(vim.filetype.match, { filename = path, contents = require("duet.buf").lines(content) })
-  local buf, show_err = show_content(title, content, ok and ft or "", reuse, focus)
+  local buf, show_err = show_content(title, content, ok and ft or "", reuse, focus, listed)
   if buf then
     require("duet.util").notify(
       ("show: %s has a swap file (another Neovim, or a crashed session); showing a read-only copy. "):format(
@@ -774,17 +807,19 @@ end
 ---file at `opts.path`, read-only. It goes in the current tab's document window, else in a
 ---window `show.layout` opens. See |duet.show()|.
 ---@param opts duet.ShowOpts
+---@param internal? duet.show.Internal duet's own options
 ---@return integer|nil buf
 ---@return string|nil err e.g. "show: no such file: …"
-function M.show(opts)
+function M.show(opts, internal)
   local err = check(opts)
   if err then
     return nil, err
   end
+  local listed = not (internal and internal.listed == false)
   local reuse = opts.reuse ~= false
   local title = normalize_title(opts.title)
   if opts.content then
-    return show_content(title, opts.content, opts.filetype or "markdown", reuse, opts.focus == true)
+    return show_content(title, opts.content, opts.filetype or "markdown", reuse, opts.focus == true, listed)
   end
   local path, path_err = resolve(opts.path, opts.root)
   if not path then
@@ -793,13 +828,18 @@ function M.show(opts)
   local buf, loaded_now, kind = file_buffer(path)
   if not buf then
     if kind == "swap" then
-      return show_copy(path, title, reuse, opts.focus == true)
+      return show_copy(path, title, reuse, opts.focus == true, listed)
     end
     return nil, loaded_now --[[@as string]]
   end
   ensure_autocmds()
-  local shown, show_err =
-    display(buf, { title = title, path = path, filetype = vim.bo[buf].filetype, buf = buf }, opts.focus == true, false)
+  local shown, show_err = display(
+    buf,
+    { title = title, path = path, filetype = vim.bo[buf].filetype, buf = buf, time = 0 },
+    opts.focus == true,
+    false,
+    listed
+  )
   if not shown and not in_doc_window(buf) then
     -- Not shown, so not read-only for duet's sake; loaded only for it, it goes.
     release(buf)
@@ -891,7 +931,7 @@ function M.reopen(title)
     return nil, ("show: no document named '%s'"):format(title)
   end
   if vim.api.nvim_buf_is_valid(entry.buf) and vim.api.nvim_buf_is_loaded(entry.buf) then
-    return display(entry.buf, vim.deepcopy(entry), true, false)
+    return display(entry.buf, vim.deepcopy(entry), true, false, true)
   end
   if entry.content then
     return M.show({ title = title, content = entry.content, filetype = entry.filetype, focus = true })
@@ -899,45 +939,10 @@ function M.reopen(title)
   return M.show({ title = title, path = entry.path, focus = true })
 end
 
----Label of an entry in `:Duet shown`'s picker.
----@param entry duet.show.Entry
----@return string
-local function label(entry)
-  if entry.path then
-    return ("%s (%s)"):format(entry.title, vim.fn.fnamemodify(entry.path, ":~:."))
-  end
-  return entry.title
-end
-
----`:Duet shown [{title}]`: reopen the document `title`, or pick one of the recent ones.
----@param args string[]
----@param opts duet.CommandOpts
----@return boolean|nil ok
----@return string|nil err
-function M.cmd_shown(args, opts)
-  if #args > 0 then
-    local buf, err = M.reopen(vim.trim(opts.rest or table.concat(args, " ")))
-    return buf ~= nil, err
-  end
-  if #history == 0 then
-    require("duet.util").notify("no documents shown yet")
-    return true
-  end
-  vim.ui.select(M.list(), { prompt = "Shown documents", format_item = label }, function(choice)
-    if not choice then
-      return
-    end
-    local buf, err = M.reopen(choice.title)
-    if not buf then
-      require("duet.util").notify(err or "show: cannot reopen", vim.log.levels.ERROR)
-    end
-  end)
-  return true
-end
-
----Complete `:Duet shown`: the titles that start with the text typed after `shown`, the
----words before `arglead` joined by one space, then `arglead`. A title may have spaces, so
----each match is given from the word being typed on, which is what the completion replaces.
+---Complete a document's title (`:Duet history {title}`): the titles that start with the text
+---typed, the words before `arglead` joined by one space, then `arglead`. A title may have
+---spaces, so each match is given from the word being typed on, which is what the completion
+---replaces.
 ---@param arglead string the word being typed
 ---@param args? string[] the complete words before it
 ---@return string[]
