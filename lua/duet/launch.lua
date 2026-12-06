@@ -20,7 +20,8 @@ local SPEC_GATES = {
   skills = "skills",
 }
 
--- Hooks under `spec.hooks` and the capability each needs.
+-- The duet hooks a session may offer (`spec.hooks`) and the capability each needs. An offer of
+-- another hook is left out.
 local HOOK_GATES = {
   plan_review = "plan_hook",
 }
@@ -280,8 +281,8 @@ end
 
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
 ---with the editor's socket, the session id and the editor's log level in its env), the plan
----review hook (`hooks.plan_review`: the hook bridge's command and `plan.timeout`, while
----`plan.enabled`), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
+---review hook (an entry of `hooks` named `plan_review`: the hook bridge's command and
+---`plan.timeout`, while `plan.enabled`), the system prompt, the skills and the tool timeout. M.spec() keeps the parts
 ---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
 ---functions) are only built for an agent with `capabilities.system_prompt`, and with both
 ---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools). The bridge's
@@ -321,7 +322,7 @@ function M.options(agent, session_id, cwd)
   local hooks = nil
   if config.plan.enabled then
     local hook = { vim.v.progpath, "-l", vim.fs.joinpath(dir, "hook.lua"), "plan_review" }
-    hooks = { plan_review = { command = hook, timeout_s = config.plan.timeout } }
+    hooks = { { name = "plan_review", command = hook, timeout_s = config.plan.timeout } }
   end
   return {
     cwd = cwd,
@@ -452,15 +453,17 @@ end
 ---@field cwd string working directory of the agent
 ---@field session_id string duet session id, also the name of its run dir
 ---@field mcp? { name: string, command: string[], env: table<string, string> }
----@field hooks? { plan_review?: duet.HookSpec }
+---@field hooks? duet.HookOffer[] the duet hooks offered, in order
 ---@field system_prompt? string
 ---@field skills? duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
----adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`,
----`hooks.plan_review` needs `plan_hook`, `system_prompt` needs `system_prompt`, `skills` needs
----`skills`.
+---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`, the hook
+---`plan_review` needs `plan_hook`, `system_prompt` needs `system_prompt`, `skills` needs
+---`skills`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
+---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
+---events; `spec.hooks` is nil when it has none.
 ---@param agent duet.Agent
 ---@param opts duet.LaunchOpts
 ---@return duet.LaunchSpec
@@ -477,13 +480,25 @@ function M.spec(agent, opts)
       spec[field] = opts[field]
     end
   end
+  ---@type duet.HookSpec[]
   local hooks = {}
-  for name, cap in pairs(HOOK_GATES) do
-    if opts.hooks and opts.hooks[name] ~= nil and caps[cap] then
-      hooks[name] = opts.hooks[name]
+  local events_of = agent.hook_events or {}
+  for _, offer in ipairs(opts.hooks or {}) do
+    local cap = HOOK_GATES[offer.name]
+    if cap and caps[cap] then
+      for _, ev in ipairs(events_of[offer.name] or {}) do
+        hooks[#hooks + 1] = {
+          name = offer.name,
+          event = ev.event,
+          matcher = ev.matcher,
+          command = vim.deepcopy(offer.command),
+          timeout_s = offer.timeout_s,
+          async = offer.async,
+        }
+      end
     end
   end
-  if next(hooks) then
+  if #hooks > 0 then
     spec.hooks = hooks
   end
   return spec

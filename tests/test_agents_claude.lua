@@ -49,7 +49,12 @@ local function settings_json(command, timeout)
   }
 end
 
-local HOOK = { command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "plan_review" } }
+local HOOK = {
+  name = "plan_review",
+  event = "PreToolUse",
+  matcher = "ExitPlanMode",
+  command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "plan_review" },
+}
 local HOOK_CMD = "/bin/nvim -l /p/bridge/hook.lua plan_review"
 
 T["launch()"] = MiniTest.new_set()
@@ -71,14 +76,14 @@ local launch_cases = {
   },
   {
     name = "plan hook with the default timeout",
-    spec = { hooks = { plan_review = HOOK } },
+    spec = { hooks = { HOOK } },
     argv = { "claude", "--settings", SETTINGS_PATH },
     env = {},
     files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 3600) },
   },
   {
     name = "plan hook with a timeout",
-    spec = { hooks = { plan_review = vim.tbl_extend("force", HOOK, { timeout_s = 120 }) } },
+    spec = { hooks = { vim.tbl_extend("force", HOOK, { timeout_s = 120 }) } },
     argv = { "claude", "--settings", SETTINGS_PATH },
     env = {},
     files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 120) },
@@ -87,7 +92,7 @@ local launch_cases = {
   {
     name = "user args with --settings: no plan hook",
     opts = { args = { "--settings", "/mine.json" } },
-    spec = { mcp = MCP, hooks = { plan_review = HOOK } },
+    spec = { mcp = MCP, hooks = { HOOK } },
     argv = { "claude", "--settings", "/mine.json", "--mcp-config", MCP_PATH },
     env = {},
     files = { [MCP_PATH] = mcp_json({ NVIM = "/s.sock" }) },
@@ -95,7 +100,7 @@ local launch_cases = {
   {
     name = "user args with --settings=: no plan hook",
     opts = { args = { "--settings=/mine.json" } },
-    spec = { hooks = { plan_review = HOOK } },
+    spec = { hooks = { HOOK } },
     argv = { "claude", "--settings=/mine.json" },
     env = {},
     files = {},
@@ -103,7 +108,7 @@ local launch_cases = {
   {
     name = "a cmd with --settings (a wrapper): no plan hook",
     opts = { cmd = { "claude", "--settings", "/wrap.json" } },
-    spec = { hooks = { plan_review = HOOK } },
+    spec = { hooks = { HOOK } },
     argv = { "claude", "--settings", "/wrap.json" },
     env = {},
     files = {},
@@ -111,7 +116,7 @@ local launch_cases = {
   {
     name = "user args with another flag: the plan hook",
     opts = { args = { "--settings-extra", "x" } },
-    spec = { hooks = { plan_review = HOOK } },
+    spec = { hooks = { HOOK } },
     argv = { "claude", "--settings-extra", "x", "--settings", SETTINGS_PATH },
     env = {},
     files = { [SETTINGS_PATH] = settings_json(HOOK_CMD, 3600) },
@@ -150,7 +155,7 @@ local launch_cases = {
   {
     name = "everything, with user args after cmd and before duet's flags",
     opts = { args = { "--model", "opus" }, env = { EXTRA = "1" } },
-    spec = { mcp = MCP, hooks = { plan_review = HOOK }, system_prompt = "hi", tool_timeout_ms = 1000 },
+    spec = { mcp = MCP, hooks = { HOOK }, system_prompt = "hi", tool_timeout_ms = 1000 },
     argv = {
       "claude",
       "--model",
@@ -256,6 +261,83 @@ T["launch()"]["session variables"]["are the ones Claude Code sets, not its confi
   end
 end
 
+-- Hooks of other events, as a later duet hook would have them.
+local PROMPT_HOOK = {
+  name = "status",
+  event = "UserPromptSubmit",
+  command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" },
+  timeout_s = 10,
+  async = true,
+}
+local NOTIFY_HOOK = {
+  name = "status",
+  event = "Notification",
+  matcher = "permission_prompt",
+  command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" },
+}
+local STATUS_CMD = "/bin/nvim -l /p/bridge/hook.lua status"
+
+local hook_cases = {
+  {
+    name = "the plan hook and two more events, one async, one with a matcher",
+    hooks = { HOOK, PROMPT_HOOK, NOTIFY_HOOK },
+    settings = {
+      hooks = {
+        PreToolUse = {
+          { matcher = "ExitPlanMode", hooks = { { type = "command", command = HOOK_CMD, timeout = 3600 } } },
+        },
+        UserPromptSubmit = {
+          { hooks = { { type = "command", command = STATUS_CMD, timeout = 10, async = true } } },
+        },
+        Notification = {
+          {
+            matcher = "permission_prompt",
+            hooks = { { type = "command", command = STATUS_CMD, timeout = 3600 } },
+          },
+        },
+      },
+    },
+  },
+  {
+    name = "two hooks on one event: one list, in order",
+    hooks = { HOOK, vim.tbl_extend("force", PROMPT_HOOK, { event = "PreToolUse", matcher = "Bash", async = false }) },
+    settings = {
+      hooks = {
+        PreToolUse = {
+          { matcher = "ExitPlanMode", hooks = { { type = "command", command = HOOK_CMD, timeout = 3600 } } },
+          { matcher = "Bash", hooks = { { type = "command", command = STATUS_CMD, timeout = 10 } } },
+        },
+      },
+    },
+  },
+}
+
+for _, case in ipairs(hook_cases) do
+  T["launch()"]["hooks: " .. case.name] = function()
+    local plan = claude():launch(spec({ hooks = case.hooks }))
+    eq(plan.argv, { "claude", "--settings", SETTINGS_PATH })
+    eq(decoded_files(plan), { [SETTINGS_PATH] = case.settings })
+  end
+end
+
+T["launch()"]["hooks: none of them with --settings in the user's args"] = function()
+  local agent = assert(require("duet.agents").get("claude"))
+  agent.args = { "--settings", "/mine.json" }
+  local plan = agent:launch(spec({ hooks = { HOOK, PROMPT_HOOK, NOTIFY_HOOK } }))
+  eq(plan.argv, { "claude", "--settings", "/mine.json" })
+  eq(plan.files, {})
+end
+
+T["launch()"]["hooks: the plan hook runs on PreToolUse of ExitPlanMode"] = function()
+  eq(claude().hook_events, { plan_review = { { event = "PreToolUse", matcher = "ExitPlanMode" } } })
+end
+
+T["launch()"]["hooks: duet.launch.spec() gives the plan hook on Claude's event"] = function()
+  local offer = { name = "plan_review", command = HOOK.command, timeout_s = 90 }
+  local got = require("duet.launch").spec(claude(), { cwd = "/w", session_id = "s1", hooks = { offer } })
+  eq(got.hooks, { vim.tbl_extend("force", HOOK, { timeout_s = 90 }) })
+end
+
 T["launch()"]["encodes an empty mcp env as an object"] = function()
   local plan = claude():launch(spec({ mcp = vim.tbl_extend("force", MCP, { env = {} }) }))
   eq(plan.files[1].content:find('"env":{}', 1, true) ~= nil, true)
@@ -263,7 +345,7 @@ end
 
 T["launch()"]["quotes the hook command for sh"] = function()
   local argv = { "/Applications/My Neovim.app/nvim", "-l", "it's.lua", "$HOME", "plain-word_1.0" }
-  local plan = claude():launch(spec({ hooks = { plan_review = { command = argv } } }))
+  local plan = claude():launch(spec({ hooks = { vim.tbl_extend("force", HOOK, { command = argv }) } }))
   local command = vim.json.decode(plan.files[1].content).hooks.PreToolUse[1].hooks[1].command
   eq(command, [['/Applications/My Neovim.app/nvim' -l 'it'\''s.lua' '$HOME' plain-word_1.0]])
   -- The shell splits it back into the original words.
@@ -286,7 +368,7 @@ T["launch()"]["refuses a value that is not UTF-8 in a JSON file"] = MiniTest.new
     },
     {
       "a hook command",
-      { hooks = { plan_review = { command = { "/x\128/nvim" } } } },
+      { hooks = { vim.tbl_extend("force", HOOK, { command = { "/x\128/nvim" } }) } },
       "claude: cannot write settings.json: '/x\239\191\189/nvim' is not valid UTF-8, which a JSON file must be",
     },
   },
@@ -313,7 +395,7 @@ end
 
 T["launch()"]["does no I/O"] = function()
   local run_dir = vim.fn.tempname()
-  claude():launch({ cwd = "/w", session_id = "s", run_dir = run_dir, mcp = MCP, hooks = { plan_review = HOOK } })
+  claude():launch({ cwd = "/w", session_id = "s", run_dir = run_dir, mcp = MCP, hooks = { HOOK } })
   eq(vim.uv.fs_stat(run_dir), nil)
 end
 
@@ -382,8 +464,7 @@ for _, case in ipairs(skill_cases) do
 end
 
 T["launch()"]["skills: --plugin-dir after the settings, before the system prompt"] = function()
-  local plan =
-    claude():launch(spec({ mcp = MCP, hooks = { plan_review = HOOK }, system_prompt = "hi", skills = { TOUR } }))
+  local plan = claude():launch(spec({ mcp = MCP, hooks = { HOOK }, system_prompt = "hi", skills = { TOUR } }))
   eq(plan.argv, {
     "claude",
     "--mcp-config",

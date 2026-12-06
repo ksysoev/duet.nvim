@@ -8,11 +8,15 @@ end
 
 local NONE = { mcp = false, plan_hook = false, system_prompt = false, skills = false }
 
+-- The fake agent runs the plan hook on one event.
+local EVENTS = { plan_review = { { event = "BeforePlan", matcher = "plan" } } }
+
 local function agent(capabilities, launch_fn)
   return {
     name = "fake",
     cmd = { "fake" },
     capabilities = capabilities or NONE,
+    hook_events = EVENTS,
     launch = launch_fn or function(_, spec)
       return { argv = { "fake" }, env = { FAKE = "1" }, files = { { path = spec.run_dir .. "/a.json", content = "a" } } }
     end,
@@ -40,12 +44,14 @@ local T = MiniTest.new_set({
 T["spec()"] = MiniTest.new_set()
 
 local MCP = { name = "duet", command = { "nvim", "-l", "mcp.lua" }, env = { A = "1" } }
-local HOOK = { command = { "nvim", "-l", "hook.lua" }, timeout_s = 5 }
+local OFFER = { name = "plan_review", command = { "nvim", "-l", "hook.lua" }, timeout_s = 5 }
+-- The spec's hook of OFFER on the fake agent's event.
+local HOOK = vim.tbl_extend("force", OFFER, { event = "BeforePlan", matcher = "plan" })
 local ALL = {
   cwd = "/w",
   session_id = "s1",
   mcp = MCP,
-  hooks = { plan_review = HOOK },
+  hooks = { OFFER },
   system_prompt = "be nice",
   skills = { { name = "tour", description = "When asked for a tour", content = "Give the tour." } },
   tool_timeout_ms = 1000,
@@ -63,9 +69,9 @@ local spec_cases = {
     want = { mcp = MCP, tool_timeout_ms = 1000 },
   },
   {
-    name = "plan_hook keeps hooks.plan_review",
+    name = "plan_hook keeps the plan hook, on the adapter's event",
     caps = { mcp = false, plan_hook = true, system_prompt = false },
-    want = { hooks = { plan_review = HOOK } },
+    want = { hooks = { HOOK } },
   },
   {
     name = "system_prompt keeps system_prompt",
@@ -83,7 +89,7 @@ local spec_cases = {
     want = {
       mcp = MCP,
       tool_timeout_ms = 1000,
-      hooks = { plan_review = HOOK },
+      hooks = { HOOK },
       system_prompt = "be nice",
       skills = ALL.skills,
     },
@@ -91,7 +97,7 @@ local spec_cases = {
   {
     name = "an adapter without capabilities.skills gets no skills",
     caps = { mcp = true, plan_hook = true, system_prompt = true },
-    want = { mcp = MCP, tool_timeout_ms = 1000, hooks = { plan_review = HOOK }, system_prompt = "be nice" },
+    want = { mcp = MCP, tool_timeout_ms = 1000, hooks = { HOOK }, system_prompt = "be nice" },
   },
 }
 
@@ -99,6 +105,62 @@ for _, case in ipairs(spec_cases) do
   T["spec()"][case.name] = function()
     eq(launch().spec(agent(case.caps), ALL), vim.tbl_extend("force", base(), case.want))
   end
+end
+
+local PLAN = { mcp = false, plan_hook = true, system_prompt = false }
+
+-- spec.hooks of an agent with `caps` and `hook_events`, offered `offers`.
+local hook_cases = {
+  { name = "no plan_hook: no hooks", caps = NONE, events = EVENTS, offers = { OFFER }, want = nil },
+  { name = "plan_hook but no event for the hook: none", caps = PLAN, events = nil, offers = { OFFER }, want = nil },
+  {
+    name = "plan_hook but events of other hooks only: none",
+    caps = PLAN,
+    events = { status = { { event = "Stop" } } },
+    offers = { OFFER },
+    want = nil,
+  },
+  {
+    name = "two events: an entry each, in order",
+    caps = PLAN,
+    events = { plan_review = { { event = "A", matcher = "m" }, { event = "B" } } },
+    offers = { OFFER },
+    want = {
+      vim.tbl_extend("force", OFFER, { event = "A", matcher = "m" }),
+      vim.tbl_extend("force", OFFER, { event = "B" }),
+    },
+  },
+  {
+    name = "a hook no capability gates: left out",
+    caps = PLAN,
+    events = vim.tbl_extend("force", EVENTS, { unknown = { { event = "X" } } }),
+    offers = { { name = "unknown", command = { "u" } }, OFFER },
+    want = { HOOK },
+  },
+  {
+    name = "async and no timeout carried as offered",
+    caps = PLAN,
+    events = EVENTS,
+    offers = { { name = "plan_review", command = { "c" }, async = true } },
+    want = { { name = "plan_review", event = "BeforePlan", matcher = "plan", command = { "c" }, async = true } },
+  },
+  { name = "no offers: none", caps = PLAN, events = EVENTS, offers = {}, want = nil },
+}
+
+for _, case in ipairs(hook_cases) do
+  T["spec()"]["hooks: " .. case.name] = function()
+    local a = agent(case.caps)
+    a.hook_events = case.events
+    local spec = launch().spec(a, { cwd = "/w", session_id = "s1", hooks = case.offers })
+    eq(spec.hooks, case.want)
+  end
+end
+
+T["spec()"]["hooks: copies the offer's command"] = function()
+  local offer = vim.deepcopy(OFFER)
+  local spec = launch().spec(agent(PLAN), { cwd = "/w", session_id = "s1", hooks = { offer } })
+  assert(spec.hooks, "no hooks")[1].command[1] = "changed"
+  eq(offer.command[1], "nvim")
 end
 
 T["spec()"]["keeps no optional part the caller did not pass"] = function()
@@ -639,8 +701,10 @@ for _, case in ipairs(plan_cases) do
   T["options()"][case.name] = function()
     local opts = options(case.config)
     if case.timeout_s then
-      eq(opts.hooks, { plan_review = { command = launch().hook_command("plan_review"), timeout_s = case.timeout_s } })
-      eq(opts.hooks.plan_review.command[4], "plan_review")
+      eq(opts.hooks, {
+        { name = "plan_review", command = launch().hook_command("plan_review"), timeout_s = case.timeout_s },
+      })
+      eq(opts.hooks[1].command[4], "plan_review")
     else
       eq(opts.hooks, nil)
     end

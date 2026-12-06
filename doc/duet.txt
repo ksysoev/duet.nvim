@@ -1715,7 +1715,7 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     |duet-agents-adapter|. Throws on a malformed adapter, on one with
     `is_ready` or `read_input`: these methods are gone, define
     `read_screen` instead, and on one with the `plan_hook` capability but
-    without `read_plan` and `plan_decision`.
+    without `read_plan`, `plan_decision` and `hook_events.plan_review`.
 
 ==============================================================================
 10. AGENTS                                                       *duet-agents*
@@ -1797,6 +1797,14 @@ Fields:
 - `capabilities`  `{ mcp, plan_hook, system_prompt, skills? }`, all
                   `boolean`. duet turns off features whose capability is
                   `false` (or missing, for `skills`).
+- `hook_events`   (required with `plan_hook`) `table<string, event[]>`:
+                  for each duet hook the agent can run, the agent's events
+                  that run it, each `{ event = string, matcher = string? }`
+                  (`matcher` in the agent's own syntax). duet gives the
+                  adapter one entry of `spec.hooks` per event. A hook with
+                  no event here is not given. Claude Code's adapter runs
+                  `plan_review` on the event `PreToolUse` with the matcher
+                  `ExitPlanMode`.
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
                   `self.env` already include the user's overrides.
@@ -1879,9 +1887,16 @@ Fields:
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
-`hooks.plan_review` (`{ command, timeout_s? }`), `system_prompt`, `skills`
-(a list of `{ name, description, content }`: |duet-skills|) and
-`tool_timeout_ms`.
+`hooks`, `system_prompt`, `skills` (a list of
+`{ name, description, content }`: |duet-skills|) and `tool_timeout_ms`.
+`hooks` is a list of
+`{ name, event, matcher?, command, timeout_s?, async? }`: the duet hook
+`name` (such as `plan_review`) on the agent's `event` and `matcher` from
+`hook_events`, the `command` that runs it (|duet.launch.hook_command()|),
+how long the agent waits for it in seconds, and with `async` whether it
+runs in the background, the agent not waiting for it. The adapter writes
+them all in the agent's format; Claude Code's adapter writes each under
+`hooks.<event>` of its `settings.json`, with `async = true` when `async`.
 
 The returned plan (a `duet.LaunchPlan`) has `argv`, and optionally `env`
 (set over the editor's environment; a value |vim.NIL| unsets that variable
@@ -1935,13 +1950,14 @@ capabilities allow it:
   `--mcp-config`; `/mcp` in Claude Code then lists `duet`. For Codex, it is
   passed with `-c mcp_servers.duet.…` (|duet-agents-codex|).
 - `tool_timeout_ms`: |duet-config-tool_timeout_ms|.
-- `hooks.plan_review` (`plan_hook`): the plan hook of |duet-plan|, while
-  |duet-config-plan-enabled|: the hook bridge's command
+- `hooks`: duet's hooks, each on the events the adapter's `hook_events`
+  give it. `plan_review` (`plan_hook`) is the plan hook of |duet-plan|,
+  while |duet-config-plan-enabled|: the hook bridge's command
   (|duet.launch.hook_command()| of `plan_review`) and
-  |duet-config-plan-timeout|. For Claude Code, it is written to the
-  session's `settings.json` as a PreToolUse hook of `ExitPlanMode` and
-  passed with `--settings`, unless |duet-config-agents-args| pass one
-  (|duet-plan|).
+  |duet-config-plan-timeout|. For Claude Code, the hooks are written to the
+  session's `settings.json` (the plan hook as a PreToolUse hook of
+  `ExitPlanMode`) and passed with `--settings`, unless
+  |duet-config-agents-args| pass one (|duet-plan|).
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
 - `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For

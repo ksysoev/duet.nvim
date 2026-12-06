@@ -3,9 +3,12 @@
 --- 2.1.330 and https://code.claude.com/docs/en/cli-reference, …/mcp, …/hooks, …/settings:
 --- - MCP server: `--mcp-config <file>` with `{ mcpServers = { <name> = { type = "stdio", … } } }`.
 ---   The flag takes several values, so duet's flags come after the user's `args`.
---- - Hooks: `--settings <file>`. Its hooks merge with the user's own hooks.
+--- - Hooks: `--settings <file>`, `hooks.<event>` a list of `{ matcher?, hooks = { { type =
+---   "command", command, timeout, async? } } }` (no matcher: every occurrence of the event;
+---   `async = true`: the hook runs in the background and cannot block). Its hooks merge with the
+---   user's own hooks.
 ---   Claude Code takes only the last `--settings` (2.1.332): with one in `cmd` or `args`, duet's is left
----   out, so the user's applies and plan review is off (health() warns).
+---   out, so the user's applies and duet's hooks, plan review among them, are off (health() warns).
 ---   A hook `timeout` is in seconds.
 --- - Plan hook: a PreToolUse hook of ExitPlanMode. Its input carries the plan in `tool_input.plan`
 ---   (or a file in `tool_input.planFilePath`), and it answers with one line of JSON on stdout,
@@ -41,6 +44,12 @@ local M = {}
 M.name = "claude"
 M.cmd = { "claude" }
 M.capabilities = { mcp = true, plan_hook = true, system_prompt = true, skills = true }
+
+-- The Claude Code events that run each duet hook.
+---@type table<string, duet.HookEvent[]>
+M.hook_events = {
+  plan_review = { { event = "PreToolUse", matcher = "ExitPlanMode" } },
+}
 
 -- The variables an outer Claude Code session sets in the processes it starts, which a Neovim
 -- run from it passes on: with them, the agent duet starts runs as part of that session and
@@ -176,25 +185,24 @@ local function mcp_config(mcp)
   })
 end
 
----@param hook duet.HookSpec
+---The settings file with every hook of the spec: one entry each under `hooks.<event>`, in the
+---spec's order.
+---@param hooks duet.HookSpec[]
 ---@return string
-local function settings_json(hook)
-  return json_file("settings.json", {
-    hooks = {
-      PreToolUse = {
-        {
-          matcher = "ExitPlanMode",
-          hooks = {
-            {
-              type = "command",
-              command = shell_join(hook.command),
-              timeout = hook.timeout_s or M.DEFAULT_HOOK_TIMEOUT_S,
-            },
-          },
-        },
-      },
-    },
-  }, hook.command)
+local function settings_json(hooks)
+  local by_event = {}
+  for _, hook in ipairs(hooks) do
+    local entry = {
+      type = "command",
+      command = shell_join(hook.command),
+      timeout = hook.timeout_s or M.DEFAULT_HOOK_TIMEOUT_S,
+      async = hook.async and true or nil,
+    }
+    by_event[hook.event] = by_event[hook.event] or {}
+    table.insert(by_event[hook.event], { matcher = hook.matcher, hooks = { entry } })
+  end
+  -- The hooks as given: an error names a command before it is quoted for the shell.
+  return json_file("settings.json", { hooks = by_event }, hooks)
 end
 
 ---Whether the agent's `cmd` (a wrapper such as `claude --settings x`) or `args` pass Claude Code a
@@ -235,11 +243,10 @@ function M:launch(spec)
   if spec.mcp then
     vim.list_extend(argv, { "--mcp-config", add_file("mcp.json", mcp_config(spec.mcp)) })
   end
-  local plan_review = spec.hooks and spec.hooks.plan_review
   -- Claude Code takes only the last `--settings`: the user's own file in `cmd` or `args` wins,
-  -- and plan review is off (health() says so).
-  if plan_review and not passes_settings(self) then
-    vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(plan_review)) })
+  -- and duet's hooks are off (health() says so).
+  if spec.hooks and #spec.hooks > 0 and not passes_settings(self) then
+    vim.list_extend(argv, { "--settings", add_file("settings.json", settings_json(spec.hooks)) })
   end
   if spec.skills and #spec.skills > 0 then
     -- A plugin of this session only, in the run dir: nothing in ~/.claude or the project's .claude/.

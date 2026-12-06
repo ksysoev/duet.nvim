@@ -89,6 +89,7 @@ end
 ---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean } default all false
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
+---@field hook_events? table<string, duet.HookEvent[]> default: `plan_review` on an event "plan" with `plan_hook`
 ---@field read_plan? fun(self: duet.Agent, payload: any): duet.HookPlan|nil, string|nil
 ---@field plan_decision? fun(self: duet.Agent, decision?: string, reason?: string, payload?: any): duet.broker.HookResult
 
@@ -99,10 +100,16 @@ function H.fake_agent(spec)
   assert(spec.cmd or spec.script, "fake_agent: cmd or script required")
   local files = spec.files or {}
   local env = spec.env or {}
+  local capabilities = spec.capabilities or { mcp = false, plan_hook = false, system_prompt = false, skills = false }
+  local hook_events = spec.hook_events
+  if hook_events == nil and capabilities.plan_hook then
+    hook_events = { plan_review = { { event = "plan" } } }
+  end
   require("duet.agents").register({
     name = spec.name or "fake",
     cmd = spec.cmd or { "sh", "-c", spec.script },
-    capabilities = spec.capabilities or { mcp = false, plan_hook = false, system_prompt = false, skills = false },
+    capabilities = capabilities,
+    hook_events = hook_events,
     launch = spec.launch or function(self, launch_spec)
       local list = {}
       for _, f in ipairs(files) do

@@ -84,7 +84,8 @@ lua/duet/
   agents/init.lua          -- adapter registry and user overrides
   agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
                            --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
-                           --   allow with tool_input as updatedInput);
+                           --   allow with tool_input as updatedInput); hook_events (plan_review:
+                           --   PreToolUse of ExitPlanMode); spec.hooks in one settings.json (hooks.<event>);
                            --   no settings.json of its own when its cmd or args pass --settings;
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
@@ -313,6 +314,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
 ---@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
 ---@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean }  -- duet.Capabilities
+---@field hook_events? table<string, duet.HookEvent[]>             -- per duet hook, the agent events that run it
 ---@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
 ---@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
 ---@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
@@ -320,6 +322,10 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field health? fun(self)                                            -- extra vim.health reports
 ---@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
 ---@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult  -- pure; ditto
+
+---@class duet.HookEvent              -- an agent event that runs a duet hook (hook_events[name])
+---@field event string                  -- e.g. Claude's "PreToolUse"
+---@field matcher? string               -- e.g. "ExitPlanMode"
 
 ---@class duet.HookPlan                -- returned by read_plan: the plan in the hook `plan_review`'s payload
 ---@field text? string
@@ -335,7 +341,7 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field session_id string
 ---@field run_dir string                -- stdpath("run")/duet/<session-id>; all plan files live here
 ---@field mcp? { name: string, command: string[], env: table<string,string> }
----@field hooks? { plan_review?: { command: string[], timeout_s?: integer } }  -- plan_review: duet.HookSpec
+---@field hooks? { name: string, event: string, matcher?: string, command: string[], timeout_s?: integer, async?: boolean }[]  -- duet.HookSpec[]
 ---@field system_prompt? string
 ---@field skills? { name: string, description: string, content: string }[]  -- duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
@@ -348,7 +354,8 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 
 These blocks restate the annotations in `lua/duet/agents/init.lua`, field by field; change both together.
 `register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
-that names `read_screen`, and one with `capabilities.plan_hook` but without `read_plan` and `plan_decision`. The core
+that names `read_screen`, one with a malformed `hook_events`, and one with `capabilities.plan_hook` but without
+`read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`. The core
 calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
 gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?,
 payload?)` (`payload`: the hook's, which the Claude adapter's allow echoes as `updatedInput`, since Claude Code shows
@@ -360,7 +367,10 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 `agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
 (`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
 defaults. `launch` must stay pure. `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
-`tool_timeout_ms` only when `capabilities` allow them), checks the plan, writes `files` (0600, in a run dir with mode
+`tool_timeout_ms` only when `capabilities` allow them; `hooks`: each duet hook the session offers (`duet.HookOffer`
+`{ name, command, timeout_s?, async? }`) whose capability the agent has (`HOOK_GATES` in `launch.lua`, `plan_review`:
+`plan_hook`; a hook without a gate is left out), once per event of the adapter's `hook_events[name]` (none: no
+entry), so agent event names stay in the adapter), checks the plan, writes `files` (0600, in a run dir with mode
 0700) and adds `$NVIM`, `$DUET_SESSION`, `$DUET_LUA_DIR` (`launch.lua_dir()`, the directory that holds
 `duet/launch.lua`) and, unless the plan sets it, `$DUET_LOG_LEVEL` (the MCP bridge's level,
 below) to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
@@ -376,7 +386,7 @@ env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL, DUET_LUA_DIR } }` (the level from `a
 `bridge/hook.lua`, `bridge/boot.lua` and `plugin/duet.lua`; a LuaRocks
 install: modules in `share/lua/5.1`, bridge/ in the rock's dir, which rocks.nvim links into `site/pack/luarocks/opt`
 and `:packadd`s), else nil: then `options()` logs and notifies once and offers no `mcp`, `hooks` or `skills`, and of
-the system prompt only the option's string), `hooks.plan_review = { command = launch.hook_command("plan_review"), timeout_s = plan.timeout }`
+the system prompt only the option's string), `hooks = { { name = "plan_review", command = launch.hook_command("plan_review"), timeout_s = plan.timeout } }`
 while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
 `false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
 bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
