@@ -447,6 +447,7 @@ local SESSION_BUF = [[
 ---@field visible boolean shown in the current tab
 ---@field window? integer its window in the current tab
 ---@field conversation_id? string the agent's conversation id, once a payload of its hook `status` gave one
+---@field read_at? integer the loop time (vim.uv.now()) of the last read of its screen
 
 ---The current duet session (`require("duet.terminal").current()`, else the latest one) as
 ---data, or nil without one.
@@ -468,6 +469,7 @@ function E.session(child)
       visible = s:is_visible(),
       window = s:window(),
       conversation_id = s.conversation_id,
+      read_at = s.read_at,
     }
   ]])
   if session == vim.NIL then

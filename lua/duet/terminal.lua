@@ -39,6 +39,8 @@ local windows = require("duet.terminal.windows")
 ---  its hidden start float
 ---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
 ---@field read_at integer|nil the loop time (vim.uv.now()) of the last read of the screen
+---@field read_state duet.ScreenState|nil what the last read of the screen gave (nil when it failed), for
+---  Session:read_once()
 ---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
 ---  has not landed yet (see start_insert())
 local Session = {}
@@ -667,9 +669,11 @@ function Session:read()
     return { ready = true }
   end
   self.read_at = vim.uv.now()
+  self.read_state = nil
   local snapshot = require("duet.terminal.screen").snapshot(self)
   local state, read_err = require("duet.agents").read_screen(agent, snapshot.lines)
   self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }
+  self.read_state = state
   if not state then
     return nil, "terminal: " .. read_err
   end
@@ -682,6 +686,21 @@ function Session:read()
     end)
   end
   return state
+end
+
+---The agent's state on its terminal's screen (see Session:read), at most one read per event-loop
+---turn: the state a read in this turn gave, else a new read.
+---@return duet.ScreenState|nil state
+---@return string|nil err the agent is gone, or the adapter's read_screen failed
+function Session:read_once()
+  local err = self:ended()
+  if err then
+    return nil, err
+  end
+  if self.read_state and self.read_at == vim.uv.now() then
+    return self.read_state
+  end
+  return self:read()
 end
 
 ---Whether the agent's TUI accepts input now, as the adapter tells from the terminal's screen

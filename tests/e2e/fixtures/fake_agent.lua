@@ -79,9 +79,16 @@
 -- (`No, exit` exits with 1); the permission question takes a digit 1 to 4 and Enter, which
 -- answer it. The teach-auto-mode dialog (FAKE_AGENT_TEACH) does not replace the box but shows
 -- above it, as Claude Code 2.1.332 draws it; it takes a digit 1 to 3 and Enter (choice 1),
--- and drops a paste (event `paste dropped`). Other keys (Esc included) are ignored there:
--- the fake does not imitate them. The event `ready` comes when the box shows
--- the first time.
+-- and drops a paste (event `paste dropped`). Other keys are ignored there, and Esc in the
+-- trust and teach dialogs: the fake does not imitate them. The event `ready` comes when the
+-- box shows the first time.
+-- After the prompt FAKE_AGENT_WORK, the agent works (event `working`, once drawn), as Claude
+-- Code 2.1.337 draws it: no reply yet, a spinner row above the box and `esc to interrupt` in
+-- the footer, until a lone Esc (the Escape key: an ESC that no byte follows within the escape
+-- timeout) interrupts it. Esc also interrupts the permission question (event `dialog closed`).
+-- Either way the prompt's reply is `  ⎿  Interrupted · What should Claude do instead?`, the
+-- box is back without the spinner and the hint, and the event `interrupted` comes once that is
+-- drawn (after the event `escape dropped` of the Esc).
 --
 -- Two knobs make it slower than Claude Code 2.1.332 is: they are NOT what it does (it takes
 -- a paste in at once and queues an Enter that comes right after, and takes a slash command
@@ -95,6 +102,7 @@
 --   FAKE_AGENT_PROMPTS=<path>         append each submitted prompt to <path>, a JSON string a line
 --   FAKE_AGENT_DIALOG=trust|permission  show this dialog instead of the box at start
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
+--   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above)
 --   FAKE_AGENT_TEACH=<text>           show the teach-auto-mode dialog above the box after the
 --                                     prompt <text>
 --   FAKE_AGENT_ASK_ON_PASTE=<text>    ask a permission question when a paste that contains
@@ -146,6 +154,7 @@ local NAMES = {
   "PROMPTS",
   "DIALOG",
   "ASK",
+  "WORK",
   "TEACH",
   "ASK_ON_PASTE",
   "STATUS_LINE",
@@ -745,6 +754,9 @@ if claude then
     announce("submit")
     if act_on(text) then
       return
+    elseif env.FAKE_AGENT_WORK and text == env.FAKE_AGENT_WORK then
+      state.working = #state.transcript
+      announce("working")
     elseif env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then
       open_dialog("permission")
     elseif env.FAKE_AGENT_TEACH and text == env.FAKE_AGENT_TEACH then
@@ -864,6 +876,26 @@ if claude then
     if move then
       dialog.selected = math.min(#screen.TRUST.choices, math.max(1, dialog.selected + move))
     end
+  end
+
+  ---The Escape key: interrupts the work on a prompt, or the permission question. Nothing
+  ---elsewhere.
+  ---@return boolean acted
+  keys.lone_escape = function()
+    local dialog = state.dialog
+    local prompt = state.working
+    if dialog and dialog.kind == "permission" then
+      prompt = #state.transcript
+      close_dialog()
+    elseif dialog or not prompt then
+      return false
+    end
+    state.working = nil
+    local interrupted = state.interrupted or {}
+    interrupted[prompt] = true
+    state.interrupted = interrupted
+    announce("interrupted")
+    return true
   end
 
   keys.paste = function(text)
@@ -1230,8 +1262,12 @@ local function on_escape_timeout()
   if not in_escape() then
     return
   elseif pending == "\27" or PASTE_START:sub(1, #pending) ~= pending then
+    local lone = pending == "\27"
     pending = ""
     event("escape dropped")
+    if lone and keys.lone_escape and keys.lone_escape() then
+      keys.redraw()
+    end
   else
     event("escape kept")
   end
