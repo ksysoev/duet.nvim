@@ -373,13 +373,19 @@ T["agents"]["a hook of every tool is info, not a warning; ~/.claude/settings.jso
   eq(has(report, "audit-all runs with duet's plan review"), false)
 end
 
-T["agents"]["warns that --settings in agents.claude.cmd or args turns plan review off, and checks no hooks"] = function()
+T["agents"]["warns that --settings in agents.claude.cmd or args turns plan review and status off, and checks no hooks"] = function()
   local bin = fake_bin("9.9.9 (Claude Code)")
-  local warning = "WARNING plan review is off: agents.claude.cmd or args pass --settings"
+  local both = "WARNING plan review and agent status are off: agents.claude.cmd or args pass --settings"
+  local status_only = "WARNING agent status is off: agents.claude.cmd or args pass --settings"
   local cases = {
-    { name = "args", claude = { cmd = { bin }, args = { "--settings=/mine.json" } }, warn = true },
-    { name = "a wrapper's cmd", claude = { cmd = { bin, "--settings", "/wrap.json" } }, warn = true },
-    { name = "plan review disabled", claude = { cmd = { bin }, args = { "--settings=/x" } }, plan = false },
+    { name = "args", claude = { cmd = { bin }, args = { "--settings=/mine.json" } }, warn = both },
+    { name = "a wrapper's cmd", claude = { cmd = { bin, "--settings", "/wrap.json" } }, warn = both },
+    {
+      name = "plan review disabled",
+      claude = { cmd = { bin }, args = { "--settings=/x" } },
+      plan = false,
+      warn = status_only,
+    },
     { name = "other args", claude = { cmd = { bin }, args = { "--model", "opus" } } },
   }
   for _, case in ipairs(cases) do
@@ -387,10 +393,12 @@ T["agents"]["warns that --settings in agents.claude.cmd or args turns plan revie
     local report = checkhealth()
     -- Plan review off: no word about other hooks either.
     local checked = has(report, "OK plan review: no other ExitPlanMode hook found")
-    eq(
-      { case.name, has(report, warning), checked },
-      { case.name, case.warn == true, not case.warn and case.plan ~= false }
-    )
+    eq({ case.name, has(report, both), has(report, status_only), checked }, {
+      case.name,
+      case.warn == both,
+      case.warn == status_only,
+      not case.warn and case.plan ~= false,
+    })
   end
 end
 

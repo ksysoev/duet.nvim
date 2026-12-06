@@ -79,6 +79,25 @@ function M.show(opts)
   return require("duet.show").show(opts)
 end
 
+---The status of the current session (the one in the current buffer, else the project's most
+---recently used) for a statusline: e.g. `󰚩 busy`, and its highlight group. An empty string without
+---a session; loads nothing then. See |duet.status()|.
+---@param opts? duet.StatusTextOpts `icons = false` drops the icon, `highlight = true` wraps the text in its group
+---@return string text
+---@return string|nil hl the highlight group, nil without a session
+function M.status(opts)
+  -- No session before duet.terminal has loaded: a statusline need not load it.
+  if not package.loaded["duet.terminal"] then
+    return ""
+  end
+  local session = require("duet.terminal").current()
+  if not session then
+    return ""
+  end
+  local status = require("duet.status")
+  return status.text(status.get(session), opts)
+end
+
 ---Expand the `{name}` placeholders in `template` with the current context: the visual
 ---selection when called from visual mode. Nothing is sent. See |duet.render()|.
 ---@param template string

@@ -1,0 +1,232 @@
+-- Acceptance tests of agent status (issue #446): `:Duet` starts Claude Code (the Claude-like fake)
+-- with `--settings <run dir>/settings.json`, whose async hooks of UserPromptSubmit, Stop,
+-- Notification and SessionStart run duet's hook bridge `status`. The case is Claude: it runs the
+-- command of the event's hook, as Claude runs it (`sh -c`, with the agent's environment), with
+-- Claude's input on stdin. The status shows in `require("duet").status()`, in `:Duet info` and in
+-- notifications; sends through duet start a turn. An agent without status events (the generic
+-- fake) shows only lifecycle states.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set()
+
+local claude, child = e.new_set({ claude = true })
+T["Claude Code"] = claude
+
+---The status as `require("duet").status(opts)` gives it.
+---@param opts? table
+---@return string
+local function status(opts)
+  return child.lua("return require('duet').status(...)", { opts or vim.empty_dict() })
+end
+
+---Wait until the status is `want`; fail with the status shown.
+---@param want string
+local function wait_status(want)
+  local got
+  if not h.wait(function()
+    got = status({ icons = false })
+    return got == want
+  end, e.TIMEOUT) then
+    error(("the status is %q, not %q"):format(got, want), 2)
+  end
+end
+
+---The notifications shown so far, their text.
+---@return string[]
+local function notes()
+  return vim.tbl_map(function(note)
+    return note.msg
+  end, e.notes(child))
+end
+
+---The entry of `event` in the settings file `:Duet` gave the agent (`--settings`).
+---@param event string
+---@return table
+local function settings_entry(event)
+  local args = e.wait_for_info(child).args
+  local at = vim.fn.index(args, "--settings")
+  assert(at >= 0, "no --settings")
+  local hooks = vim.json.decode(table.concat(vim.fn.readfile(args[at + 2]), "\n")).hooks
+  return assert(assert(hooks[event], "no hook of " .. event)[1], "no entry of " .. event)
+end
+
+---Run the agent's hook of `event` as Claude does: its command with `sh -c`, in the agent's
+---environment (the editor's socket and the session, or `session`), Claude's input with
+---`fields` on stdin. Waits until it has exited and returns its exit code, stdout and stderr.
+---@param event string
+---@param fields? table
+---@param session? string
+---@return table
+local function run_hook(event, fields, session)
+  local entry = settings_entry(event)
+  eq(entry.hooks[1].async, true)
+  local env = e.wait_for_info(child).env
+  local payload = vim.tbl_extend("force", {
+    session_id = "abc123",
+    transcript_path = "/tmp/transcript.jsonl",
+    cwd = child.project,
+    hook_event_name = event,
+  }, fields or {})
+  local hook = e.start_hook(child, nil, vim.json.encode(payload), {
+    command = { "sh", "-c", entry.hooks[1].command },
+    env = { NVIM = env.NVIM, DUET_SESSION = session or env.DUET_SESSION },
+  })
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+end
+
+local OK = { code = 0, stdout = "", stderr = "" }
+
+-- Criterion 1, 3
+claude["busy, done (notified once while hidden), idle once shown; needs you on a permission prompt"] = function()
+  eq(status(), "")
+  e.open_claude(child)
+  e.cmd(child, "Duet close")
+  eq(run_hook("UserPromptSubmit", { prompt = "hi" }), OK)
+  wait_status("busy")
+  eq(status(), "󰚩 busy")
+  eq(run_hook("Stop", { stop_hook_active = false }), OK)
+  wait_status("done")
+  -- Stop again (a second stop of one turn): no second notification.
+  eq(run_hook("Stop", { stop_hook_active = false }), OK)
+  eq(notes(), { "[duet] claude: done" })
+  e.cmd(child, "Duet open")
+  wait_status("idle")
+
+  -- Shown in the current tab: no notification.
+  eq(run_hook("UserPromptSubmit", { prompt = "again" }), OK)
+  wait_status("busy")
+  eq(
+    run_hook("Notification", { notification_type = "permission_prompt", message = "Claude needs your permission" }),
+    OK
+  )
+  wait_status("needs you")
+  eq(run_hook("Stop", { stop_hook_active = false }), OK)
+  wait_status("idle")
+  eq(notes(), { "[duet] claude: done" })
+
+  -- Hidden: needs you notifies.
+  e.cmd(child, "Duet close")
+  run_hook("UserPromptSubmit", { prompt = "three" })
+  wait_status("busy")
+  run_hook("Notification", { notification_type = "permission_prompt", message = "Claude needs your permission" })
+  wait_status("needs you")
+  eq(notes(), { "[duet] claude: done", "[duet] claude: needs your input" })
+end
+
+-- Criterion 2, 7
+claude["status() is empty without a session, the lifecycle before a report; :Duet info shows it"] = function()
+  eq(status(), "")
+  eq(status({ icons = false, highlight = true }), "")
+  e.open_claude(child)
+  local before = status({ icons = false })
+  eq({ before, before == "starting" or before == "running" }, { before, true })
+  run_hook("SessionStart", { source = "startup" })
+  wait_status("idle")
+  eq(status({ highlight = true }), "%#DuetStatusIdle#󰚩 idle%*")
+  eq(child.lua("return { select(2, require('duet').status()) }"), { "DuetStatusIdle" })
+  local lines = vim.split(child.cmd_capture("Duet info"), "\n")
+  eq(lines[3], "status:  idle")
+end
+
+-- Criterion 6
+claude["a hook of an unknown or a released session is ignored, without an error"] = function()
+  e.open_claude(child)
+  run_hook("UserPromptSubmit", { prompt = "hi" })
+  wait_status("busy")
+  eq(run_hook("Stop", {}, "no-such-session"), OK)
+  local old = e.session(child).id
+  -- The status hook of this session runs before the agent stops.
+  local entry_cmd = settings_entry("Stop").hooks[1].command
+  local env = e.wait_for_info(child).env
+  e.cmd(child, "Duet! close")
+  h.wait(function()
+    return status() == ""
+  end, e.TIMEOUT)
+  local hook = e.start_hook(child, nil, vim.json.encode({ hook_event_name = "Stop" }), {
+    command = { "sh", "-c", entry_cmd },
+    env = { NVIM = env.NVIM, DUET_SESSION = old },
+  })
+  eq({ hook:wait_exit(), hook.stdout, hook.stderr }, { 0, "", "" })
+  eq(
+    vim.tbl_filter(function(note)
+      return note.level == vim.log.levels.ERROR or note.msg:find("status", 1, true) ~= nil
+    end, e.notes(child)),
+    {}
+  )
+end
+
+-- Criterion 5
+claude["a status that disagrees with the screen is logged at debug level; the send goes on"] = function()
+  child.lua("require('duet').setup(vim.tbl_deep_extend('force', require('duet.config').user_opts(), ...))", {
+    { log_level = "debug" },
+  })
+  e.open_claude(child)
+  run_hook("UserPromptSubmit", { prompt = "earlier" })
+  wait_status("busy")
+  e.cmd(child, "Duet send hello")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  local log = vim.fs.joinpath(child.lua_get("vim.fn.stdpath('log')"), "duet.log")
+  local text = table.concat(vim.fn.readfile(log), "\n")
+  eq(text:find("status busy, screen ready=true", 1, true) ~= nil, true)
+end
+
+-- Turn events
+claude["a send starts a turn, the agent's prompt does not start a second; Stop ends it"] = function()
+  e.open_claude(child)
+  child.lua([[
+    _G.turns = {}
+    local st = require("duet.status")
+    for _, event in ipairs({ "turn_started", "turn_ended" }) do
+      st.on(event, function(data)
+        table.insert(_G.turns, { event, data.source, data.agent })
+      end)
+    end
+  ]])
+  e.cmd(child, "Duet send hello")
+  e.wait_for_prompts(child, 1)
+  h.wait(function()
+    return #child.lua_get("_G.turns") > 0
+  end, e.TIMEOUT)
+  run_hook("UserPromptSubmit", { prompt = "hello" })
+  wait_status("busy")
+  run_hook("Stop", {})
+  wait_status("idle")
+  eq(child.lua_get("_G.turns"), { { "turn_started", "send", "claude" }, { "turn_ended", vim.NIL, "claude" } })
+end
+
+-- Criterion 4 ---------------------------------------------------------------------------------
+local generic, generic_child = e.new_set()
+T["an agent without status events"] = generic
+
+generic["shows the lifecycle: starting or running, then exited; a send starts a turn"] = function()
+  local c = generic_child
+  eq(c.lua_get("require('duet').status()"), "")
+  e.open_agent(c, "hello")
+  -- "starting" until duet has seen it ready, e.g. for a send.
+  local before = c.lua_get("require('duet').status({ icons = false })")
+  eq({ before, before == "starting" or before == "running" }, { before, true })
+  c.lua([[
+    _G.turns = 0
+    require("duet.status").on("turn_started", function()
+      _G.turns = _G.turns + 1
+    end)
+  ]])
+  e.cmd(c, "Duet send one")
+  e.wait_for_event(c, "submit")
+  h.wait(function()
+    return c.lua_get("_G.turns") == 1
+  end, e.TIMEOUT)
+  eq(c.lua_get("_G.turns"), 1)
+  eq(c.lua_get("require('duet').status({ icons = false })"), "running")
+  -- A failed exit keeps the terminal, and its session.
+  e.cmd(c, "Duet send /exit 3")
+  e.wait_for_agent_exit(c)
+  eq(c.lua_get("require('duet').status({ icons = false })"), "exited")
+end
+
+return T

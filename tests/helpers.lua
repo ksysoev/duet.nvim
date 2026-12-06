@@ -86,12 +86,15 @@ end
 ---@field env? table<string, string> launch env, default {}
 ---@field files? string[] files the launch plan writes: names in the run dir, or absolute paths;
 ---  each holds "content of <name>"
----@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean } default all false
+---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[] } default all false
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
----@field hook_events? table<string, duet.HookEvent[]> default: `plan_review` on an event "plan" with `plan_hook`
+---@field hook_events? table<string, duet.HookEvent[]> default: `plan_review` on an event "plan" with `plan_hook`,
+---  `status` on an event "status" with `capabilities.status`
 ---@field read_plan? fun(self: duet.Agent, payload: any): duet.HookPlan|nil, string|nil
 ---@field plan_decision? fun(self: duet.Agent, decision?: string, reason?: string, payload?: any): duet.broker.HookResult
+---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil default with
+---  `capabilities.status`: the payload's `status`
 
 ---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
 ---`env` and the user's `env` over it (`agents.<name>` in setup()), and writes `files`.
@@ -102,8 +105,20 @@ function H.fake_agent(spec)
   local env = spec.env or {}
   local capabilities = spec.capabilities or { mcp = false, plan_hook = false, system_prompt = false, skills = false }
   local hook_events = spec.hook_events
-  if hook_events == nil and capabilities.plan_hook then
-    hook_events = { plan_review = { { event = "plan" } } }
+  if hook_events == nil and (capabilities.plan_hook or capabilities.status) then
+    hook_events = {}
+    if capabilities.plan_hook then
+      hook_events.plan_review = { { event = "plan" } }
+    end
+    if capabilities.status then
+      hook_events.status = { { event = "status" } }
+    end
+  end
+  local read_status = spec.read_status
+  if read_status == nil and capabilities.status then
+    read_status = function(_, payload)
+      return type(payload) == "table" and payload.status or nil
+    end
   end
   require("duet.agents").register({
     name = spec.name or "fake",
@@ -123,6 +138,7 @@ function H.fake_agent(spec)
     read_screen = spec.read_screen,
     read_plan = spec.read_plan,
     plan_decision = spec.plan_decision,
+    read_status = read_status,
   })
 end
 

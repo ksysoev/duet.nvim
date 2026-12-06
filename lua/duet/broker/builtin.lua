@@ -1,7 +1,7 @@
 ---@brief The built-in MCP tools, prompts and agent hooks, as specs that duet.broker registers the first time
 --- its registry is used. Each handler `require`s its feature module only when it runs
 --- (open_file #14, get_context #14, show #15, request_review #21, review_document #22, the hook
---- plan_review #24, walkthrough #339, the prompt walkthrough #343, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
+--- plan_review #24, walkthrough #339, the prompt walkthrough #343, the hook status #446, …), so loading this module loads no feature. It registers nothing itself. See |duet-tools|.
 
 local M = {}
 
@@ -410,6 +410,16 @@ M.hooks = {
     -- gone"), and the review stops waiting: it stays open and `q` sends a prompt.
     handler = function(payload, req)
       return require("duet.plan").call(payload, req)
+    end,
+  },
+  {
+    name = "status",
+    title = "Agent status",
+    description = "The agent reports what it does (it took a prompt, ended its turn, asks the user "
+      .. "something, waits): duet's status of the session (capabilities.status). The agent does not "
+      .. "wait for it.",
+    handler = function(payload, req)
+      return require("duet.status").hook(payload, req)
     end,
   },
 }

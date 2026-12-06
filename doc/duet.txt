@@ -1074,8 +1074,8 @@ history ~
     `:Duet! close`, which then shows the error.
 
 :Duet info [{agent}]                                             *:Duet-info*
-    Show the agent session: its id, the agent and its state, the project
-    root, the run dir, the command line the agent was started with, one
+    Show the agent session: its id, the agent and its state, its status
+    (|duet-status|), the project root, the run dir, the command line the agent was started with, one
     word per line, and the files duet wrote for it (such as the MCP config,
     see |duet-launch|). Values that look secret are hidden. A flag or
     variable name is split into parts at `-`, `_` and `.`; it looks secret
@@ -1432,8 +1432,9 @@ Run `:checkhealth duet` to check:
   duet's plan review. Regular expressions are matched case-sensitively.
   A settings file that exists but cannot be read or is not valid JSON is a
   warning too (a blank one has no settings). When `agents.claude.cmd` or
-  `args` pass `--settings`, which turns plan review off, that is the one
-  warning, and no settings file is checked.
+  `args` pass `--settings`, which turns duet's hooks off (plan review and
+  the agent status, |duet-status|), that is the one warning (whatever
+  |duet-config-plan-enabled| says), and no settings file is checked.
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -1506,6 +1507,17 @@ require("duet").render({template})                             *duet.render()*
     table with `used` (the placeholders found), `empty` (those that had
     nothing to add, failed ones included) and `errors` (why a placeholder
     failed, by name).
+
+require("duet").status([{opts}])                              *duet.status()*
+    The status of the current session (the one in the current buffer, else
+    the project's most recently used one) for a statusline: `󰚩 busy`,
+    `󰚩 needs you`, … (|duet-status|), and its highlight group as a second
+    value. An empty string (and no group) without a session; before duet
+    has started a session it loads nothing, so a statusline may call it on
+    every redraw. {opts} is a table with:
+    - `icons`      `boolean` (default: `true`): `false` leaves the icon out.
+    - `highlight`  `boolean` (default: `false`): wrap the text in its
+                   group for 'statusline': `%#DuetStatusBusy#󰚩 busy%*`.
 
 require("duet").show({opts})                                    *duet.show()*
     Show a document, as the agent does with |duet-tools-show|. {opts} is a
@@ -1714,8 +1726,10 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     Add an adapter, or replace one with the same name. See
     |duet-agents-adapter|. Throws on a malformed adapter, on one with
     `is_ready` or `read_input`: these methods are gone, define
-    `read_screen` instead, and on one with the `plan_hook` capability but
-    without `read_plan`, `plan_decision` and `hook_events.plan_review`.
+    `read_screen` instead, on one with the `plan_hook` capability but
+    without `read_plan`, `plan_decision` and `hook_events.plan_review`, and
+    on one with a `status` capability that is not a non-empty list of
+    status events, or without `read_status` and `hook_events.status`.
 
 ==============================================================================
 10. AGENTS                                                       *duet-agents*
@@ -1725,10 +1739,11 @@ and how to give it duet's MCP server, hooks and system prompt. The rest of
 duet only talks to adapters. Built-in adapters:
 
   `claude`  Claude Code (https://code.claude.com). Supports the MCP server,
-            plan review and the system prompt.
+            plan review, the system prompt and the agent status
+            (|duet-status|).
   `codex`   OpenAI Codex CLI (https://github.com/openai/codex). Supports the
-            MCP server and the system prompt; not plan review
-            (|duet-agents-codex|).
+            MCP server and the system prompt; not plan review nor the agent
+            status (|duet-agents-codex|).
 
 duet never changes an agent's own configuration files. For Claude Code, it
 writes a per-session `mcp.json` and `settings.json` and passes them with
@@ -1794,17 +1809,25 @@ An adapter is a table: >lua
 Fields:
 - `name`          `string`
 - `cmd`           `string[]`: the command line before any added arguments.
-- `capabilities`  `{ mcp, plan_hook, system_prompt, skills? }`, all
-                  `boolean`. duet turns off features whose capability is
-                  `false` (or missing, for `skills`).
-- `hook_events`   (required with `plan_hook`) `table<string, event[]>`:
+- `capabilities`  `{ mcp, plan_hook, system_prompt, skills?, status? }`,
+                  all `boolean` but `status`. duet turns off features whose
+                  capability is `false` (or missing, for `skills` and
+                  `status`). `status` lists the status events the agent
+                  reports through duet's hook `status` (|duet-status|): a
+                  non-empty list of `"busy"`, `"done"`, `"needs_you"` and
+                  `"idle"`. Without it, the status shows only the
+                  session's lifecycle.
+- `hook_events`   (required with `plan_hook` or `status`)
+                  `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
                   that run it, each `{ event = string, matcher = string? }`
                   (`matcher` in the agent's own syntax). duet gives the
                   adapter one entry of `spec.hooks` per event. A hook with
                   no event here is not given. Claude Code's adapter runs
                   `plan_review` on the event `PreToolUse` with the matcher
-                  `ExitPlanMode`.
+                  `ExitPlanMode`, and `status` on `UserPromptSubmit`,
+                  `Stop`, `StopFailure`, `Notification` and `SessionStart`
+                  (|duet-status|).
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
                   `self.env` already include the user's overrides.
@@ -1884,6 +1907,18 @@ Fields:
                   no decision (exit 0, no output). Claude Code's adapter
                   writes its PreToolUse decision as one line of JSON; an allow
                   echoes `tool_input` as `updatedInput`.
+- `read_status`   (required with `status`)
+                  `fun(self, payload): event|nil, err`: the status event in
+                  the input of the agent's hook `status` (|duet-status|),
+                  decoded from JSON (JSON null is `vim.NIL`): `"busy"` (it
+                  took a prompt), `"done"` (it ended its turn),
+                  `"needs_you"` (it asks the user something) or `"idle"`
+                  (it waits for a prompt), one its `capabilities.status`
+                  lists. Return `nil` and a message (`"status: …"`) for an
+                  input with no status: duet ignores it, as it does an
+                  event the adapter does not list and an error. Must be
+                  pure. Claude Code's adapter reads `hook_event_name` and
+                  a Notification's `notification_type`.
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
@@ -1957,7 +1992,10 @@ capabilities allow it:
   |duet-config-plan-timeout|. For Claude Code, the hooks are written to the
   session's `settings.json` (the plan hook as a PreToolUse hook of
   `ExitPlanMode`) and passed with `--settings`, unless
-  |duet-config-agents-args| pass one (|duet-plan|).
+  |duet-config-agents-args| pass one (|duet-plan|). `status` (an adapter
+  with a `status` capability) reports the agent's status (|duet-status|):
+  the hook bridge's command of `status`, run in the background (`async`:
+  the agent does not wait for it), with a timeout of 30 s.
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
 - `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
@@ -2618,6 +2656,84 @@ session:poll({timeout_ms}, {check}, {cb} [, {opts}])
     no session: {timeout_ms} may be `nil` (no timeout) and {opts} also takes
     `interval_ms` (default 50) and `name`, which starts its error messages
     (default `"poll"`).
+
+Agent status                                                   *duet-status*
+
+Each session has a status, for a statusline (|duet.status()|) and
+notifications:
+  `starting`   the agent started, and duet has not seen it ready yet
+  `running`    it runs, and has reported nothing (an agent that reports no
+             status always shows this while it runs)
+  `busy`       it works on a prompt
+  `needs you`  it asks you something: a permission, a question
+  `done`       it ended its turn, and you have not looked at it yet
+  `idle`       it waits for a prompt
+  `exited`     it no longer runs
+`starting`, `running` and `exited` come from the session itself. The others
+come from the agent, through duet's hook `status`, which its adapter's
+`status` capability enables (|duet-agents-adapter|). Claude Code reports
+them all: `busy` when it takes a prompt (`UserPromptSubmit`), `done` when it
+ends its turn (`Stop`, or `StopFailure` when an API error ended it),
+`needs you` on a permission prompt or a question (`Notification`), and
+`idle` when it starts or clears its conversation (`SessionStart`) and when
+it has waited for a prompt for a while (the `idle_prompt` notification).
+These hooks run in the background, and Claude Code does not wait for them.
+An interrupt (<Esc>) runs no `Stop`: the status stays `busy` until the
+`idle_prompt` notification. `needs you` stays until the turn ends. Codex
+and other agents show only `starting`, `running` and `exited`. A `--settings`
+in |duet-config-agents-args| turns Claude Code's status hooks off
+(|duet-health| warns).
+
+A `done` turns `idle` once the terminal is shown in the current tab: at
+once when it is shown as the turn ends. A `done` or `needs you` while the
+terminal is not shown in the current tab notifies you once ("claude: done",
+"claude: needs your input").
+
+duet tells when the agent is ready for a send by its screen (|duet-send|),
+not by its status. A status that disagrees with the screen at a send is
+written to the log at debug level (|duet-log|).
+
+Statusline ~
+With lualine: >lua
+    sections = {
+      lualine_x = {
+        {
+          function()
+            return require("duet").status()
+          end,
+          color = function()
+            return select(2, require("duet").status())
+          end,
+        },
+      },
+    }
+<
+With 'statusline': >lua
+    vim.o.statusline = "%f %= %{%v:lua.require'duet'.status({ 'highlight': v:true })%}"
+<
+Each status has a highlight group, linked by default: `DuetStatusStarting`,
+`DuetStatusRunning` and `DuetStatusIdle` to `Comment`, `DuetStatusBusy` to
+`DiagnosticInfo`, `DuetStatusNeedsYou` to `DiagnosticWarn`,
+`DuetStatusDone` to `DiagnosticOk` and `DuetStatusExited` to
+`DiagnosticError`.
+
+Events ~
+                                                          *duet.status.on()*
+`require("duet.status").on({event}, {fn})` calls {fn} on {event} of any
+session, with a table of `session_id`, `agent` (its name), `root`, `status`
+(the status now: `starting`, `running`, `busy`, `needs_you`, `done`, `idle`
+or `exited`) and, for `turn_started`, `source`. It returns a function that
+stops it. A {fn} that throws is logged. The events:
+  `changed`       the status changed.
+  `turn_started`  the agent started a turn: it took a prompt (`source`
+                  `"agent"`), or a send through duet pressed <Enter>
+                  (`"send"`; one turn when the agent reports the prompt
+                  too). An agent that cannot report the end of a turn starts
+                  one on every send.
+  `turn_ended`    the turn ended: `done`, or `idle` during a turn.
+                                                          *User_DuetStatus*
+Each change also runs the autocommand `User DuetStatus`, whose `data` is the
+same table, and redraws the statuslines.
 
 ==============================================================================
 12. SENDING TEXT                                                   *duet-send*

@@ -58,6 +58,12 @@ local M = {}
 ---@field plan_hook boolean the agent can run a hook before it leaves plan mode
 ---@field system_prompt boolean the agent accepts extra system prompt text
 ---@field skills? boolean the agent loads skills given for one session (`spec.skills`)
+---@field status? duet.StatusEvent[] the status events the agent reports through the duet hook `status`
+---  (see |duet-status|): a non-empty list. Missing: none, only the session's lifecycle states
+
+---A status event an agent reports (its adapter's read_status): it took a prompt (`busy`), ended its
+---turn (`done`), asks the user something (`needs_you`) or waits for a prompt (`idle`).
+---@alias duet.StatusEvent "busy"|"done"|"needs_you"|"idle"
 
 ---@class duet.Agent
 ---@field name string
@@ -66,7 +72,8 @@ local M = {}
 ---@field env? table<string, string> extra environment (from `agents.<name>.env`)
 ---@field capabilities duet.Capabilities
 ---@field hook_events? table<string, duet.HookEvent[]> for each duet hook the agent can run, the agent's
----  events that run it. `plan_review` is required with `capabilities.plan_hook`
+---  events that run it. `plan_review` is required with `capabilities.plan_hook`, `status` with
+---  `capabilities.status`
 ---@field launch fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan pure: no I/O
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState the TUI's state on its screen
 ---@field format_ref? fun(self: duet.Agent, path: string, range?: integer[]): string file reference
@@ -78,6 +85,9 @@ local M = {}
 ---@field plan_decision? fun(self: duet.Agent, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult
 ---  pure: the hook `plan_review`'s result for the agent: allow or deny with `reason`, or no decision for nil;
 ---  `payload` is the hook's input (as read_plan got it). Required with `capabilities.plan_hook`
+---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil pure: the
+---  status event in a payload of the hook `status`, or nil and why ("status: …"). Required with
+---  `capabilities.status`
 
 ---The plan in a hook's payload, as the adapter's read_plan finds it: its text, or a file that holds it
 ---(absolute, or relative to the session's root), which duet reads.
@@ -143,10 +153,30 @@ local function is_hook_events(v)
   return true
 end
 
+-- The status events an agent may report (duet.StatusEvent).
+local STATUS_EVENTS = { busy = true, done = true, needs_you = true, idle = true }
+
+---Whether `v` is a valid `capabilities.status`: a non-empty list of known status events.
+---@param v any
+---@return boolean
+local function is_status_list(v)
+  if type(v) ~= "table" or not vim.islist(v) or #v == 0 then
+    return false
+  end
+  for _, event in ipairs(v) do
+    if not STATUS_EVENTS[event] then
+      return false
+    end
+  end
+  return true
+end
+
 ---Register an adapter, replacing any adapter with the same name (built-ins included).
 ---Throws on a malformed adapter: that is a programmer error. An adapter with `is_ready` or
 ---`read_input` (removed: `read_screen` reads both) is one, and so is one with `capabilities.plan_hook`
----but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`).
+---but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`),
+---one whose `capabilities.status` is not a non-empty list of status events, and one with it but
+---without `read_status` and the events that run the hook `status` (`hook_events.status`).
 ---@param adapter duet.Agent
 function M.register(adapter)
   vim.validate("adapter", adapter, "table")
@@ -169,6 +199,15 @@ function M.register(adapter)
   if plan_hook then
     local events = (adapter.hook_events or {}).plan_review
     vim.validate("adapter.hook_events.plan_review", events, function(v)
+      return type(v) == "table" and #v > 0
+    end, "non-empty list of events")
+  end
+  -- An agent that reports its status must read the hook's payload, and run the hook.
+  local status = adapter.capabilities.status
+  vim.validate("adapter.capabilities.status", status, is_status_list, true, "non-empty list of status events")
+  vim.validate("adapter.read_status", adapter.read_status, "function", status == nil)
+  if status ~= nil then
+    vim.validate("adapter.hook_events.status", (adapter.hook_events or {}).status, function(v)
       return type(v) == "table" and #v > 0
     end, "non-empty list of events")
   end
@@ -362,11 +401,41 @@ function M.plan_decision(agent, decision, reason, payload)
   return { exit_code = code, stdout = stdout }
 end
 
+---Whether the agent reports the status event `event` (its `capabilities.status` lists it).
+---@param agent duet.Agent
+---@param event string
+---@return boolean
+function M.reports(agent, event)
+  return vim.list_contains((agent.capabilities or {}).status or {}, event)
+end
+
+---The status event in a payload of the hook `status`: the adapter's `read_status`. Fails for an
+---adapter without it, one that fails, and an event its `capabilities.status` does not list.
+---@param agent duet.Agent
+---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
+---@return duet.StatusEvent|nil event
+---@return string|nil err "status: …"
+function M.read_status(agent, payload)
+  if not agent.read_status then
+    return nil, ("status: %s has no read_status"):format(agent.name)
+  end
+  local ok, result, err = pcall(agent.read_status, agent, payload)
+  if not ok then
+    return nil, ("status: %s read_status failed: %s"):format(agent.name, result)
+  elseif result == nil then
+    return nil, type(err) == "string" and err or ("status: %s found no status in the payload"):format(agent.name)
+  elseif type(result) ~= "string" or not M.reports(agent, result) then
+    return nil, ("status: %s read_status returned %s, which it does not report"):format(agent.name, vim.inspect(result))
+  end
+  return result
+end
+
 local FEATURES = {
   { key = "mcp", desc = "agent → editor tools (MCP)" },
   { key = "plan_hook", desc = "plan review" },
   { key = "system_prompt", desc = "system prompt" },
   { key = "skills", desc = "skills" },
+  { key = "status", desc = "agent status" },
 }
 
 ---Report one agent: its binary, its own checks and its capabilities.

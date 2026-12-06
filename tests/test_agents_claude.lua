@@ -329,7 +329,88 @@ T["launch()"]["hooks: none of them with --settings in the user's args"] = functi
 end
 
 T["launch()"]["hooks: the plan hook runs on PreToolUse of ExitPlanMode"] = function()
-  eq(claude().hook_events, { plan_review = { { event = "PreToolUse", matcher = "ExitPlanMode" } } })
+  eq(claude().hook_events.plan_review, { { event = "PreToolUse", matcher = "ExitPlanMode" } })
+end
+
+T["launch()"]["hooks: the status hook, async, on Claude's prompt, stop, notification and start events"] = function()
+  local offer = { name = "status", command = PROMPT_HOOK.command, timeout_s = 30, async = true }
+  local spec_ = require("duet.launch").spec(claude(), { cwd = "/w", session_id = "s1", hooks = { offer } })
+  local plan = claude():launch(spec({ hooks = spec_.hooks }))
+  local entry = { type = "command", command = STATUS_CMD, timeout = 30, async = true }
+  eq(decoded_files(plan), {
+    [SETTINGS_PATH] = {
+      hooks = {
+        UserPromptSubmit = { { hooks = { entry } } },
+        Stop = { { hooks = { entry } } },
+        StopFailure = { { hooks = { entry } } },
+        Notification = {
+          { matcher = "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt", hooks = { entry } },
+        },
+        SessionStart = { { matcher = "startup|resume|clear", hooks = { entry } } },
+      },
+    },
+  })
+end
+
+T["read_status()"] = MiniTest.new_set()
+
+-- Claude Code's hook inputs (https://code.claude.com/docs/en/hooks), with the common fields.
+local function input(fields)
+  return vim.tbl_extend("force", { session_id = "abc", transcript_path = "/t.jsonl", cwd = "/w" }, fields)
+end
+
+local read_status_cases = {
+  {
+    name = "UserPromptSubmit: busy",
+    payload = input({ hook_event_name = "UserPromptSubmit", prompt = "hi" }),
+    want = { "busy" },
+  },
+  { name = "Stop: done", payload = input({ hook_event_name = "Stop", stop_hook_active = false }), want = { "done" } },
+  { name = "StopFailure: done", payload = input({ hook_event_name = "StopFailure" }), want = { "done" } },
+  {
+    name = "SessionStart: idle",
+    payload = input({ hook_event_name = "SessionStart", source = "startup" }),
+    want = { "idle" },
+  },
+  {
+    name = "a permission prompt: needs you",
+    payload = input({ hook_event_name = "Notification", notification_type = "permission_prompt", message = "?" }),
+    want = { "needs_you" },
+  },
+  {
+    name = "an elicitation dialog: needs you",
+    payload = input({ hook_event_name = "Notification", notification_type = "elicitation_dialog" }),
+    want = { "needs_you" },
+  },
+  {
+    name = "an agent that needs input: needs you",
+    payload = input({ hook_event_name = "Notification", notification_type = "agent_needs_input" }),
+    want = { "needs_you" },
+  },
+  {
+    name = "the idle prompt: idle",
+    payload = input({ hook_event_name = "Notification", notification_type = "idle_prompt" }),
+    want = { "idle" },
+  },
+  {
+    name = "another notification: none",
+    payload = input({ hook_event_name = "Notification", notification_type = "auth_success" }),
+    want = { nil, 'status: no status for the notification "auth_success"' },
+  },
+  {
+    name = "another event: none",
+    payload = input({ hook_event_name = "PreToolUse" }),
+    want = { nil, 'status: no status for the hook event "PreToolUse"' },
+  },
+  { name = "no event name", payload = input({}), want = { nil, "status: no status for the hook event nil" } },
+  { name = "JSON null", payload = vim.NIL, want = { nil, "status: the payload is not an object" } },
+  { name = "not an object", payload = "Stop", want = { nil, "status: the payload is not an object" } },
+}
+
+for _, case in ipairs(read_status_cases) do
+  T["read_status()"][case.name] = function()
+    eq({ require("duet.agents").read_status(claude(), case.payload) }, case.want)
+  end
 end
 
 T["launch()"]["hooks: duet.launch.spec() gives the plan hook on Claude's event"] = function()

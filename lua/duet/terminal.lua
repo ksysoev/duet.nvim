@@ -1221,7 +1221,7 @@ function M.cmd_close(args, opts)
   return M.close({ stop = (opts or {}).bang, agent = args[1] })
 end
 
----What `:Duet info` shows of `session`: its id, agent and state, root, run dir, command
+---What `:Duet info` shows of `session`: its id, agent and state, status (duet.status), root, run dir, command
 ---line (secrets hidden, long words cut: see duet.launch's redact()) and files.
 ---@param session duet.Session
 ---@return string[]
@@ -1233,6 +1233,7 @@ local function info_lines(session)
   local lines = {
     "session: " .. session.id,
     ("agent:   %s (%s)"):format(session.agent.name, state),
+    "status:  " .. require("duet.status").text(require("duet.status").get(session), { icons = false }),
     "root:    " .. session.root,
     "run dir: " .. session.run_dir,
     "argv:",

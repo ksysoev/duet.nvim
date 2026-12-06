@@ -1,0 +1,412 @@
+-- Unit and integration tests of agent status (issue #446, duet.status): the statusline text, the
+-- adapter's read_status through duet.agents, and the status of a session of a fake agent (`cat`)
+-- with `capabilities.status` in a child Neovim: reports, turns, notifications by visibility, the
+-- hook `status` through the broker, sends. The hook bridge and Claude's payloads are covered by
+-- tests/e2e/test_status.lua.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
+
+-- text() -------------------------------------------------------------------------------------
+
+T["text()"] = MiniTest.new_set()
+
+local text_cases = {
+  { name = "busy with the icon", status = "busy", want = "󰚩 busy", hl = "DuetStatusBusy" },
+  { name = "needs you", status = "needs_you", want = "󰚩 needs you", hl = "DuetStatusNeedsYou" },
+  { name = "no icon", status = "done", opts = { icons = false }, want = "done", hl = "DuetStatusDone" },
+  {
+    name = "highlighted for 'statusline'",
+    status = "idle",
+    opts = { highlight = true },
+    want = "%#DuetStatusIdle#󰚩 idle%*",
+    hl = "DuetStatusIdle",
+  },
+  {
+    name = "highlighted, no icon",
+    status = "exited",
+    opts = { highlight = true, icons = false },
+    want = "%#DuetStatusExited#exited%*",
+    hl = "DuetStatusExited",
+  },
+  { name = "starting", status = "starting", want = "󰚩 starting", hl = "DuetStatusStarting" },
+  { name = "running", status = "running", want = "󰚩 running", hl = "DuetStatusRunning" },
+}
+
+for _, case in ipairs(text_cases) do
+  T["text()"][case.name] = function()
+    local text, hl = require("duet.status").text(case.status, case.opts)
+    eq({ text, hl }, { case.want, case.hl })
+  end
+end
+
+T["text()"]["each group links by default"] = function()
+  local status = require("duet.status")
+  for _, group in pairs(status.HL) do
+    local hl = vim.api.nvim_get_hl(0, { name = group })
+    eq({ group, type(hl.link) }, { group, "string" })
+  end
+end
+
+-- on() ---------------------------------------------------------------------------------------
+
+T["on()"] = MiniTest.new_set()
+
+T["on()"]["throws on an unknown event"] = function()
+  local ok, err = pcall(require("duet.status").on, "nope", function() end)
+  eq(ok, false)
+  eq(tostring(err):find('status: unknown event "nope"', 1, true) ~= nil, true)
+end
+
+-- agents.read_status() -----------------------------------------------------------------------
+
+T["agents.read_status()"] = MiniTest.new_set()
+
+local function adapter(read_status)
+  return { name = "x", capabilities = { status = { "busy", "done" } }, read_status = read_status }
+end
+
+local read_status_cases = {
+  {
+    name = "the adapter's event",
+    agent = adapter(function()
+      return "busy"
+    end),
+    want = { "busy" },
+  },
+  {
+    name = "no read_status",
+    agent = { name = "x", capabilities = {} },
+    want = { nil, "status: x has no read_status" },
+  },
+  {
+    name = "a throw",
+    agent = adapter(function()
+      error("boom", 0)
+    end),
+    want = { nil, "status: x read_status failed: boom" },
+  },
+  {
+    name = "nil and why",
+    agent = adapter(function()
+      return nil, "status: nothing"
+    end),
+    want = { nil, "status: nothing" },
+  },
+  {
+    name = "nil without why",
+    agent = adapter(function() end),
+    want = { nil, "status: x found no status in the payload" },
+  },
+  {
+    name = "an event it does not report",
+    agent = adapter(function()
+      return "idle"
+    end),
+    want = { nil, 'status: x read_status returned "idle", which it does not report' },
+  },
+  {
+    name = "not a string",
+    agent = adapter(function()
+      return 1
+    end),
+    want = { nil, "status: x read_status returned 1, which it does not report" },
+  },
+}
+
+for _, case in ipairs(read_status_cases) do
+  T["agents.read_status()"][case.name] = function()
+    eq({ require("duet.agents").read_status(case.agent, {}) }, case.want)
+  end
+end
+
+-- Sessions in a child ------------------------------------------------------------------------
+
+local child = h.new_child()
+
+local ALL = { "busy", "done", "needs_you", "idle" }
+
+-- In the child: a project, a session of the fake agent with `capabilities.status` (`_G.s`),
+-- `_G.events` (every listener call: `{ event, status, source }`), `_G.step(event, hidden)` (the
+-- terminal hidden or shown, then the event reported; gives the status) and `_G.hook(payload,
+-- session_id)` (the hook `status` through the broker; gives its settled poll).
+local PRELUDE = [[
+  local project, status = ...
+  vim.fn.mkdir(project, "p")
+  vim.cmd.cd(project)
+  h.fake_agent({
+    script = "cat",
+    capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = status },
+  })
+  h.fake_agent({ name = "plain", script = "cat" })
+  require("duet").setup({ agent = "fake" })
+  _G.s = assert(require("duet.terminal").open())
+  local st = require("duet.status")
+  _G.events = {}
+  for _, event in ipairs({ "changed", "turn_started", "turn_ended" }) do
+    st.on(event, function(data)
+      table.insert(_G.events, { event, data.status, data.source })
+    end)
+  end
+  _G.step = function(event, hidden)
+    if hidden and _G.s:is_visible() then
+      _G.s:hide()
+    elseif not hidden and not _G.s:is_visible() then
+      _G.s:show()
+    end
+    st.report(_G.s, event)
+    return st.get(_G.s)
+  end
+  local broker = require("duet.broker")
+  _G.hook = function(payload, session_id)
+    local id = assert(broker.submit(session_id or _G.s.id, "hook:status", payload))
+    local poll
+    assert(_G.wait(function()
+      poll = broker.poll(id)
+      return poll.state ~= "pending"
+    end))
+    return poll
+  end
+]]
+
+---Start the child with the prelude; the fake agent reports `status` (default all four).
+---@param status? string[]
+local function start(status)
+  child.setup()
+  child.lua(PRELUDE, { child.home .. "/project", status or ALL })
+end
+
+T["report()"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
+
+-- Each step: the event, and whether the terminal is hidden then. `want`: the status after each
+-- step, the listeners' calls and the notifications.
+local report_cases = {
+  {
+    name = "busy then done, hidden: done, one notification",
+    steps = { { "busy", true }, { "done", true }, { "done", true } },
+    want = { "busy", "done", "done" },
+    events = {
+      { "turn_started", "busy", "agent" },
+      { "changed", "busy" },
+      { "turn_ended", "done" },
+      { "changed", "done" },
+    },
+    notes = { "[duet] fake: done" },
+  },
+  {
+    name = "done while shown: idle at once, no notification",
+    steps = { { "busy", false }, { "done", false } },
+    want = { "busy", "idle" },
+    events = {
+      { "turn_started", "busy", "agent" },
+      { "changed", "busy" },
+      { "turn_ended", "idle" },
+      { "changed", "idle" },
+    },
+    notes = {},
+  },
+  {
+    name = "needs you while hidden notifies; it stays in the turn",
+    steps = { { "busy", true }, { "needs_you", true }, { "needs_you", true } },
+    want = { "busy", "needs_you", "needs_you" },
+    events = { { "turn_started", "busy", "agent" }, { "changed", "busy" }, { "changed", "needs_you" } },
+    notes = { "[duet] fake: needs your input" },
+  },
+  {
+    name = "needs you while shown: no notification",
+    steps = { { "busy", false }, { "needs_you", false } },
+    want = { "busy", "needs_you" },
+    events = { { "turn_started", "busy", "agent" }, { "changed", "busy" }, { "changed", "needs_you" } },
+    notes = {},
+  },
+  {
+    name = "idle ends the turn (an interrupt: no done)",
+    steps = { { "busy", true }, { "busy", true }, { "idle", true } },
+    want = { "busy", "busy", "idle" },
+    events = {
+      { "turn_started", "busy", "agent" },
+      { "changed", "busy" },
+      { "turn_ended", "idle" },
+      { "changed", "idle" },
+    },
+    notes = {},
+  },
+}
+
+for _, case in ipairs(report_cases) do
+  T["report()"][case.name] = function()
+    start()
+    local got = child.lua(
+      [[
+      local steps = ...
+      local statuses = {}
+      for _, step in ipairs(steps) do
+        statuses[#statuses + 1] = _G.step(step[1], step[2])
+      end
+      return {
+        statuses,
+        _G.events,
+        vim.tbl_map(function(note)
+          return note.msg
+        end, _G.notes),
+      }
+    ]],
+      { case.steps }
+    )
+    eq(got, { case.want, case.events, case.notes })
+  end
+end
+
+T["report()"]["a done turns idle once the terminal is shown"] = function()
+  start()
+  child.lua("_G.step('busy', true); _G.step('done', true); _G.s:show()")
+  eq(child.lua_get("_G.wait(function() return require('duet.status').get(_G.s) == 'idle' end)"), true)
+  eq(child.lua_get("_G.events[#_G.events]"), { "changed", "idle" })
+end
+
+T["report()"]["an event the agent does not report is ignored"] = function()
+  start({ "busy" })
+  eq(child.lua_get("{ _G.step('busy', true), _G.step('done', true), #_G.events }"), { "busy", "busy", 2 })
+end
+
+T["report()"]["runs User DuetStatus with the data on a change"] = function()
+  start()
+  local got = child.lua([[
+    local got = {}
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "DuetStatus",
+      callback = function(ev)
+        table.insert(got, { ev.data.status, ev.data.session_id == _G.s.id, ev.data.agent })
+      end,
+    })
+    _G.step("busy", true)
+    _G.step("busy", true)
+    return got
+  ]])
+  eq(got, { { "busy", true, "fake" } })
+end
+
+T["report()"]["a listener that fails is logged; the others run; off() stops one"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local calls = 0
+    st.on("changed", function()
+      error("boom")
+    end)
+    local off = st.on("changed", function()
+      calls = calls + 1
+    end)
+    _G.step("busy", true)
+    off()
+    _G.step("needs_you", true)
+    return { calls, #_G.events }
+  ]])
+  eq(got, { 1, 3 })
+end
+
+T["get()"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
+
+T["get()"]["is the lifecycle without reports, and exited once stopped"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local plain = assert(require("duet.terminal").open("plain"))
+    local before = st.get(plain)
+    assert(_G.wait(function()
+      return plain:is_ready()
+    end))
+    local ready = st.get(plain)
+    _G.step("busy", true)
+    _G.s:stop()
+    return { before == "starting" or before == "running", ready, st.get(_G.s) }
+  ]])
+  eq(got, { true, "running", "exited" })
+end
+
+T["hook"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
+
+T["hook"]["the payload's event, read by the adapter; exit 0 always"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local out = {}
+    out.busy = { _G.hook({ status = "busy" }), st.get(_G.s) }
+    out.none = { _G.hook({ other = 1 }), st.get(_G.s) }
+    out.unknown = { _G.hook({ status = "done" }, "no-such-session"), st.get(_G.s) }
+    out.notes = _G.notes
+    return out
+  ]])
+  local done = { state = "done", result = { exit_code = 0 } }
+  eq(got.busy, { done, "busy" })
+  eq(got.none, { done, "busy" })
+  eq(got.unknown, { done, "busy" })
+  eq(got.notes, {})
+end
+
+T["hook"]["a released session is ignored"] = function()
+  start()
+  local got = child.lua([[
+    local id = _G.s.id
+    _G.s:stop()
+    return { _G.hook({ status = "busy" }, id), #_G.events, _G.notes }
+  ]])
+  eq(got, { { state = "done", result = { exit_code = 0 } }, 0, {} })
+end
+
+T["send"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
+
+T["send"]["starts a turn once, before the agent's busy; an agent without status on every send"] = function()
+  start()
+  local got = child.lua([[
+    local send = require("duet.send")
+    local function sent(agent, text)
+      local before = #_G.events
+      assert(send.send(text, { agent = agent }))
+      assert(_G.wait(function()
+        return #_G.events > before
+      end))
+    end
+    sent(nil, "one")
+    _G.step("busy", false)
+    _G.step("done", false)
+    local status = vim.deepcopy(_G.events)
+    _G.events = {}
+    sent("plain", "a")
+    sent("plain", "b")
+    return { status, _G.events }
+  ]])
+  eq(got[1], {
+    { "turn_started", "running", "send" },
+    { "changed", "busy" },
+    { "turn_ended", "idle" },
+    { "changed", "idle" },
+  })
+  eq(got[2], { { "turn_started", "running", "send" }, { "turn_started", "running", "send" } })
+end
+
+T["send"]["a status that disagrees with the screen is logged at debug level; the send goes on"] = function()
+  start()
+  local got = child.lua([[
+    local log = require("duet.log")
+    local lines = {}
+    local debug = log.debug
+    log.debug = function(fmt, ...)
+      table.insert(lines, fmt:format(...))
+      return debug(fmt, ...)
+    end
+    _G.step("busy", false)
+    assert(require("duet.send").send("hello"))
+    assert(h.wait_for_text(_G.s.buf, "hello"))
+    log.debug = debug
+    return vim.tbl_filter(function(line)
+      return line:find("status busy, screen ready=true", 1, true) ~= nil
+    end, lines)
+  ]])
+  eq(#got, 1)
+end
+
+return T

@@ -205,7 +205,10 @@ function Delivery:ready()
   if not state then
     self:finish(read_err)
     return
-  elseif state.ready then
+  end
+  -- Only logged: the send goes on as the screen says.
+  pcall(require("duet.status").check_ready, session, state)
+  if state.ready then
     self:go("paste", state)
     return
   end
@@ -365,6 +368,11 @@ function Delivery:enter(timed_out)
     return
   end
   self.delivered = true
+  -- A turn starts (duet.status): its listeners must not fail the send.
+  local sent_ok, sent_err = pcall(require("duet.status").sent, session)
+  if not sent_ok then
+    require("duet.log").error("session %s: status: %s", session.id, sent_err)
+  end
   local wait = require("duet.send.box").after_enter(self.reading, self.seen)
   if wait == "done" then
     self:go("done")
