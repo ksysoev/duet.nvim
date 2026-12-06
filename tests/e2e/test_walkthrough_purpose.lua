@@ -275,7 +275,11 @@ set["review: q saves purpose review in the history, and :Duet history resend sen
   eq(answer(1), { REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT, false })
   local entry = history_entry()
   eq(entry.purpose, "review")
-  eq(entry.content:match("^%-%-%-\n.-\noutcome: submit\ndate: [^\n]*\npurpose: review\n%-%-%-\n\n") ~= nil, true)
+  eq(
+    entry.content:match("^%-%-%-\n.-\noutcome: submit\ndate: [^\n]*\nkind: walkthrough\npurpose: review\n%-%-%-\n\n")
+      ~= nil,
+    true
+  )
   resend()
   local prompt = e.wait_for_prompts(child, 1)[1]
   eq(prompt, REVIEW_HEADER .. "\n\n" .. REVIEW_INSTRUCTIONS .. "\n\n" .. TEXT)

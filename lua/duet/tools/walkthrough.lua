@@ -414,6 +414,7 @@ function M.call(args, req)
                 reopen = "ask the agent to call walkthrough again",
                 -- The history records it, so a resend keeps the wording (none: the default).
                 purpose = purpose == "review" and "review" or nil,
+                kind = "walkthrough",
               })
             )
           end,

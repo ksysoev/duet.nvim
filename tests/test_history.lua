@@ -71,6 +71,8 @@ T["record()"]["writes the front matter and the text exactly, mode 0600, and read
     outcome = "submit",
     date = "2026-12-03 10:15:00",
     text = TEXT,
+    kind = "review",
+    time = 0,
   })
 end
 
@@ -116,6 +118,41 @@ for _, case in ipairs(purpose_cases) do
     )
     eq(got, {
       "---\nscope: s\nagent: claude\noutcome: discard\ndate: 2026-12-03 10:15:00\n" .. case.line .. "---\n\nx",
+      case.want,
+    })
+  end
+end
+
+-- kind (#439): "plan" and "walkthrough" are written after the date (before a purpose); a review
+-- has no key. read() gives the kind back.
+local kind_cases = {
+  { name = "plan is saved", kind = "plan", line = "kind: plan\n", want = "plan" },
+  { name = "walkthrough is saved", kind = "walkthrough", line = "kind: walkthrough\n", want = "walkthrough" },
+  { name = "review: no key", kind = "review", line = "", want = "review" },
+  { name = "none: no key", line = "", want = "review" },
+  {
+    name = "a walkthrough of changes to review: kind, then purpose",
+    kind = "walkthrough",
+    purpose = "review",
+    line = "kind: walkthrough\npurpose: review\n",
+    want = "walkthrough",
+  },
+}
+
+for _, case in ipairs(kind_cases) do
+  T["record()"]["kind: " .. case.name] = function()
+    local got = lua(
+      ([[
+      local kind, purpose = ...
+      local path = assert(H.record({ root = "/p/proj", scope = "s", agent = "claude", outcome = "submit",
+        text = "x", time = %s, kind = kind, purpose = purpose }))
+      return { content(path), H.read(path).kind }
+    ]]):format(TIME),
+      case.kind,
+      case.purpose
+    )
+    eq(got, {
+      "---\nscope: s\nagent: claude\noutcome: submit\ndate: 2026-12-03 10:15:00\n" .. case.line .. "---\n\nx",
       case.want,
     })
   end
@@ -225,6 +262,26 @@ T["parse()"]["splits the front matter and the text"] = function(case)
   eq(got, case.err and { err = case.err } or case.want)
 end
 
+-- The kind of an entry read back (#439): the `kind` key's, else from `purpose`, else "review".
+local parse_kind_cases = {
+  { name = "kind plan", lines = "kind: plan\n", want = "plan" },
+  { name = "kind walkthrough", lines = "kind: walkthrough\n", want = "walkthrough" },
+  { name = "no kind", lines = "", want = "review" },
+  { name = "no kind, purpose review (saved before the key)", lines = "purpose: review\n", want = "walkthrough" },
+  { name = "kind plan wins over purpose review", lines = "kind: plan\npurpose: review\n", want = "plan" },
+  { name = "a kind it does not know is a review", lines = "kind: other\n", want = "review" },
+  { name = "kind review is a review", lines = "kind: review\n", want = "review" },
+}
+
+T["parse() kind"] = MiniTest.new_set({ parametrize = vim.tbl_map(function(c)
+  return { c }
+end, parse_kind_cases) })
+
+T["parse() kind"]["comes from kind, else purpose"] = function(case)
+  local data = FIELDS:gsub("---\n$", case.lines .. "---\n") .. "\nt"
+  eq(lua("return H.parse(...).kind", data), case.want)
+end
+
 -- list() -------------------------------------------------------------------------
 
 T["list()"] = MiniTest.new_set()
@@ -331,6 +388,17 @@ T["list()"]["a review saved under a symlinked root is listed under the real one,
   eq(got, { same = true, real = { "via link", "via real" }, link = { "via link", "via real" } })
 end
 
+T["list()"]["gives each entry its file's modification time as time"] = function()
+  local got = lua([[
+    local path = assert(H.record({ root = "/p/proj", scope = "s", outcome = "submit", text = "t" }))
+    assert(vim.uv.fs_utime(path, 1700000000.5, 1700000000.5))
+    local stat = vim.uv.fs_stat(path)
+    return { H.list("/p/proj")[1].time, stat.mtime.sec + stat.mtime.nsec / 1e9 }
+  ]])
+  eq(got[1], got[2])
+  eq(math.floor(got[1]), 1700000000)
+end
+
 T["list()"]["is empty for a project without history"] = function()
   eq(lua("return H.list('/p/none')"), {})
 end
@@ -397,13 +465,31 @@ end
 
 T["cmd_history()"] = MiniTest.new_set()
 
-T["cmd_history()"]["completes resend as the first word only"] = function()
+T["cmd_history()"]["completes resend as the first word only, then the titles of the documents shown"] = function()
   eq(lua("return { H.complete('', {}), H.complete('re', {}), H.complete('x', {}), H.complete('', { 'resend' }) }"), {
     { "resend" },
     { "resend" },
     {},
     {},
   })
+  lua([[
+    assert(require("duet.show").show({ title = "My doc", content = "a" }))
+    assert(require("duet.show").show({ title = "resend notes", content = "b" }))
+  ]])
+  eq(
+    lua([[return {
+      H.complete('', {}), H.complete('M', {}), H.complete('My', {}), H.complete('d', { 'My' }), H.complete('re', {}),
+      H.complete('n', { 'resend' }),
+    }]]),
+    {
+      { "resend", "resend notes", "My doc" },
+      { "My doc" },
+      { "My doc" },
+      { "doc" },
+      { "resend", "resend notes" },
+      { "notes" },
+    }
+  )
 end
 
 -- resend() -------------------------------------------------------------------------
@@ -513,9 +599,12 @@ for _, case in ipairs(resend_purpose_cases) do
   end
 end
 
-T["cmd_history()"]["an unknown argument is an error"] = function()
-  eq(lua("return { H.cmd_history({ 'bogus' }) }"), { vim.NIL, "history: unknown argument 'bogus'" })
-  eq(lua("return { H.cmd_history({ 'resend', 'x' }) }"), { vim.NIL, "history: unknown argument 'x'" })
+T["cmd_history()"]["any argument but resend alone is a document's title"] = function()
+  eq(lua("return { H.cmd_history({ 'bogus' }, { rest = ' bogus ' }) }"), { false, "show: no document named 'bogus'" })
+  eq(lua("return { H.cmd_history({ 'resend', 'x' }) }"), { false, "show: no document named 'resend x'" })
+  lua([[assert(require("duet.show").show({ title = "My doc", content = "a" }))]])
+  eq(lua("return { H.cmd_history({ 'My', 'doc' }, { rest = 'My   doc' }) }"), { true })
+  eq(lua("return vim.api.nvim_buf_get_name(0):match('[^/]*$')"), "My doc")
 end
 
 return T

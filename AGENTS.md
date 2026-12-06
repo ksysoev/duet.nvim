@@ -164,7 +164,8 @@ lua/duet/
                            --   duet.review.walkthrough on duet.review.waiting; `purpose` ("changes", or "review":
                            --   changes the agent must not edit) picks the answers and the fallback prompt
   show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
-                           --   swap file), one window per tab, history
+                           --   swap file), one window per tab, the recent ones (list, reopen, complete: :Duet
+                           --   history lists them; a show with `{ listed = false }` is not one)
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
                            --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default;
                            --   context files (spec.context, set_context()) listed after the changes;
@@ -255,11 +256,15 @@ lua/duet/
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
                            --   result, deny, approved, plan_text
   history.lua              -- review history: each review handed over saved as a revdiff markdown file (front
-                           --   matter: scope, agent, outcome, and `purpose: review` for a walkthrough with that
-                           --   purpose, which resend words as that walkthrough's prompt) under
-                           --   stdpath("state")/duet/history/<repo>/ (the root resolved), pruned by mtime
-                           --   (history.keep_days); list (newest mtime first), read, parse (pure: front matter and
-                           --   text; :Duet review --annotations reads a history file with it); :Duet history [resend]
+                           --   matter: scope, agent, outcome, `kind: plan` or `kind: walkthrough` (the session's
+                           --   `kind`; none: a review, or a walkthrough when `purpose: review`), and `purpose:
+                           --   review` for a walkthrough with that purpose, which resend words as that
+                           --   walkthrough's prompt) under stdpath("state")/duet/history/<repo>/ (the root
+                           --   resolved), pruned by mtime (history.keep_days); list (newest mtime first, `time`),
+                           --   read, parse (pure: front matter and text; :Duet review --annotations reads a history
+                           --   file with it); :Duet history: one picker of the documents duet.show lists and the
+                           --   project's reviews, newest first, labelled by kind (a review's file shown unlisted);
+                           --   :Duet history {title} (a document), :Duet history resend (reviews only)
 bridge/                    -- the bridge processes, run with `nvim -l`
   protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure); duet/utf8.lua by dofile
                            --   from <plugin>/lua, else package.path

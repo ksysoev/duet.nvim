@@ -3,6 +3,8 @@
 -- are pruned, `:Duet history` shows one and `:Duet history resend` sends one again, and
 -- `:Duet annotate` / `:Duet review` of a store with saved annotations asks to resume them or
 -- start fresh. The agent is the Claude-like fake, which records each prompt it takes in.
+-- Issue #439: `:Duet history` is one picker of the documents shown and the saved reviews,
+-- newest first, labelled with their kind; `:Duet shown` is gone.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -160,6 +162,65 @@ local function old_file(dir, name, days)
   )
 end
 
+---Stub vim.ui.select in the child: it records the prompt and the labels of the items in
+---`_G.picked`, then picks item `pick` (nil: none, as <Esc>).
+---@param pick? integer
+local function stub_select(pick)
+  child.lua(
+    [[
+    local pick = ...
+    _G.picked = nil
+    vim.ui.select = function(items, opts, on_choice)
+      _G.picked = { prompt = opts.prompt, labels = vim.tbl_map(opts.format_item, items) }
+      on_choice(pick and items[pick] or nil)
+    end
+  ]],
+    { pick }
+  )
+end
+
+---The labels `:Duet history` (with `args`) offers, with the stub, picking none.
+---@param args? string
+---@return { prompt: string, labels: string[] }
+local function picker(args)
+  stub_select()
+  e.cmd(child, "Duet history" .. (args and (" " .. args) or ""))
+  return child.lua_get("_G.picked")
+end
+
+---Hand a review of notes.md over with `q` (one annotation) and wait until it is saved; back
+---in Normal mode.
+local function save_review()
+  open_notes()
+  annotate("3G", "a", "why first?", "<C-s>")
+  e.type(child, "q")
+  e.wait_for_prompts(child, 1)
+  wait_history(1)
+  if e.mode(child) == "t" then
+    e.normal_mode(child)
+  end
+end
+
+---Show a document through the public API, as the agent's show tool does.
+---@param title string
+---@param content string
+local function show(title, content)
+  child.lua("assert(require('duet').show({ title = ..., content = select(2, ...) }))", { title, content })
+end
+
+local DATE = "%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d"
+
+---Fail unless `label` is `<kind, padded to 11>  <date>  <rest>`.
+---@param label string
+---@param kind string
+---@param rest string
+local function expect_label(label, kind, rest)
+  local tail = label:match("^" .. vim.pesc(("%-11s  "):format(kind)) .. DATE .. "  (.*)$")
+  if tail ~= rest then
+    error(("expected a %s labelled %q, got %q"):format(kind, rest, label), 2)
+  end
+end
+
 ---Whether `path` exists in the child.
 ---@param path string
 ---@return boolean
@@ -243,7 +304,7 @@ main[":Duet history prunes too"] = function()
   local old = old_file(repo_dir(), "20200101-000000-old.md", 40)
   local recent = old_file(repo_dir(), "20200101-000001-recent.md", 1)
   e.type(child, ":Duet history<CR>")
-  e.wait_for_screen(child, "Review history")
+  e.wait_for_screen(child, "1: review")
   e.type(child, "<Esc>")
   eq({ exists(old), exists(recent) }, { false, true })
 end
@@ -341,7 +402,7 @@ main[":Duet history picks a past review and shows its file"] = function()
     e.normal_mode(child)
   end
   e.type(child, ":Duet history<CR>")
-  e.wait_for_screen(child, "Review history")
+  e.wait_for_screen(child, "1: review")
   e.wait_for_screen(child, "document: notes.md  submit, claude")
   e.type(child, "1<CR>")
   if
@@ -387,9 +448,118 @@ main[":Duet history resend of a review with a question gives the instructions to
   eq(e.wait_for_prompts(child, 2), { want, want })
 end
 
-main[":Duet history without saved reviews says so"] = function()
+-- #439 criterion 6
+main[":Duet history without documents or saved reviews says so"] = function()
   e.cmd(child, "Duet history")
-  eq(e.notes(child)[#e.notes(child)].msg:find("history: no reviews saved for ", 1, true) ~= nil, true)
+  local note = e.notes(child)[#e.notes(child)]
+  eq(note.msg:find("[duet] history: no documents shown and no reviews saved for ", 1, true), 1)
+  e.cmd(child, "Duet history resend")
+  eq(e.notes(child)[#e.notes(child)].msg:find("[duet] history: no reviews saved for ", 1, true), 1)
+end
+
+-- #439: one picker --------------------------------------------------------------------------
+
+-- Criterion 1
+main[":Duet history lists the documents shown and the saved reviews, newest first, labelled by kind"] = function()
+  save_review()
+  show("First", "one")
+  show("Second", "two")
+  local got = picker()
+  eq(got.prompt, "History")
+  eq(#got.labels, 3)
+  expect_label(got.labels[1], "document", "Second")
+  expect_label(got.labels[2], "document", "First")
+  expect_label(got.labels[3], "review", "document: notes.md  submit, claude")
+end
+
+-- Criteria 2 and 4
+main[":Duet history makes a wiped document again; a review opens read-only and is not listed as a document"] = function()
+  save_review()
+  show("First", "one\ntwo")
+  -- Closed and wiped.
+  child.lua([[
+    require("duet.show").close()
+    vim.api.nvim_buf_delete(vim.fn.bufnr("duet://show/First"), { force = true })
+  ]])
+  stub_select(1)
+  e.cmd(child, "Duet history")
+  eq(e.where(child).name, "duet://show/First")
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "one", "two" })
+
+  local files = history()
+  stub_select(2)
+  e.cmd(child, "Duet history")
+  eq(child.lua_get("_G.picked.labels[2]"):find("review", 1, true), 1)
+  eq(vim.endswith(e.where(child).name, files[1][1]), true)
+  eq(child.lua_get("vim.bo.readonly"), true)
+  eq(table.concat(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), "\n") .. "\n", files[1][2])
+  -- Criterion 4: no `history/…` document.
+  local labels = picker().labels
+  eq(#labels, 2)
+  expect_label(labels[1], "document", "First")
+  expect_label(labels[2], "review", "document: notes.md  submit, claude")
+  eq(e.notes(child), {})
+end
+
+-- Criterion 3 (a walkthrough with purpose: review keeps its wording: test_walkthrough_purpose.lua)
+main[":Duet history resend lists only the reviews"] = function()
+  save_review()
+  show("First", "one")
+  stub_select(1)
+  e.cmd(child, "Duet history resend")
+  local got = child.lua_get("_G.picked")
+  eq(got.prompt, "Resend which review?")
+  eq(#got.labels, 1)
+  expect_label(got.labels[1], "review", "document: notes.md  submit, claude")
+  eq(e.wait_for_prompts(child, 2), { HEADER .. "\n\n" .. TEXT, HEADER .. "\n\n" .. TEXT })
+end
+
+-- The kind of a review: its front matter's `kind`, else `walkthrough` for `purpose: review`.
+main[":Duet history labels plan reviews and walkthroughs, also a walkthrough saved before the kind key"] = function()
+  child.lua(
+    [[
+    local H = require("duet.history")
+    local root = require("duet.terminal").root()
+    local base = os.time() - 3600
+    local function record(entry, t)
+      local path = assert(H.record(vim.tbl_extend("force", { root = root, agent = "claude", outcome = "submit",
+        text = "## a.md (file-level)\nx\n", time = t }, entry)))
+      assert(vim.uv.fs_utime(path, t, t))
+    end
+    record({ scope = "Plan", kind = "plan" }, base)
+    record({ scope = "Tour", kind = "walkthrough" }, base + 60)
+    -- As saved before #439: purpose: review and no kind.
+    record({ scope = "PR 12", purpose = "review" }, base + 120)
+  ]],
+    {}
+  )
+  local labels = picker().labels
+  eq(#labels, 3)
+  expect_label(labels[1], "walkthrough", "PR 12  submit, claude")
+  expect_label(labels[2], "walkthrough", "Tour  submit, claude")
+  expect_label(labels[3], "plan", "Plan  submit, claude")
+end
+
+-- Criterion 5
+main[":Duet shown is an unknown subcommand"] = function()
+  show("First", "one")
+  e.cmd(child, "Duet shown First")
+  local notes = e.notes(child)
+  eq(#notes, 1)
+  eq(notes[1].level, vim.log.levels.ERROR)
+  eq(notes[1].msg:find("[duet] unknown subcommand 'shown'. Available: ", 1, true), 1)
+  eq(vim.tbl_contains(child.fn.getcompletion("Duet ", "cmdline"), "shown"), false)
+end
+
+main[":Duet history {title} shows a document again; <Tab> completes resend and the titles"] = function()
+  show("My notes", "a note")
+  child.lua("require('duet.show').close()")
+  e.cmd(child, "Duet history My notes")
+  eq(e.where(child).name, "duet://show/My notes")
+  eq(child.fn.getcompletion("Duet history ", "cmdline"), { "resend", "My notes" })
+  eq(child.fn.getcompletion("Duet history My ", "cmdline"), { "notes" })
+  e.cmd(child, "Duet history nope")
+  eq(e.notes(child)[#e.notes(child)].msg, "[duet] show: no document named 'nope'")
 end
 
 -- history.enabled ------------------------------------------------------------------------------

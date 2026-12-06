@@ -222,20 +222,10 @@ M.register("prompt", {
   end,
 })
 
-M.register("shown", {
-  desc = "List or reopen the documents the agent showed",
-  impl = function(args, opts)
-    return require("duet.show").cmd_shown(args, opts)
-  end,
-  complete = function(arglead, args)
-    return require("duet.show").complete(arglead, args)
-  end,
-})
-
 M.register("history", {
-  desc = "List past reviews and show one (:Duet history resend sends one again)",
-  impl = function(args)
-    return require("duet.history").cmd_history(args)
+  desc = "List shown documents and past reviews (:Duet history resend sends a review again)",
+  impl = function(args, opts)
+    return require("duet.history").cmd_history(args, opts)
   end,
   complete = function(arglead, args)
     return require("duet.history").complete(arglead, args)

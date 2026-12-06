@@ -1,6 +1,7 @@
 -- Integration tests of duet.show (issue #15), the documents the agent shows the user, and of
 -- the `show` tool through the broker, in a child Neovim: content buffers, files shown
--- read-only, the document window of each layout, `q`, and the history `:Duet shown` reads.
+-- read-only, the document window of each layout, `q`, and the list of recent documents
+-- `:Duet history` reads.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -430,6 +431,28 @@ T["history"]["most recent first, one entry per title, at most max_history"] = fu
   eq(titles, { "d", "n", "a" })
 end
 
+T["history"]["each entry has the time it was last shown; a show with listed = false is not listed"] = function()
+  local got = child.lua([[
+    local function now()
+      local t = vim.uv.clock_gettime("realtime")
+      return t.sec + t.nsec / 1e9
+    end
+    local before = now()
+    assert(_G.show({ title = "a", content = "a" }))
+    local a = _G.S.list()[1].time
+    assert(_G.show({ title = "b", content = "b" }))
+    local unlisted = assert(_G.S.show({ title = "n", path = "lua/notes.md" }, { listed = false }))
+    local list = _G.S.list()
+    return {
+      titles = vim.tbl_map(function(entry) return entry.title end, list),
+      ordered = before <= a and a <= list[1].time and list[1].time <= now(),
+      shown = #vim.fn.win_findbuf(unlisted) > 0,
+      readonly = vim.bo[unlisted].readonly,
+    }
+  ]])
+  eq(got, { titles = { "b", "a" }, ordered = true, shown = true, readonly = true })
+end
+
 T["history"]["reopen makes a wiped content buffer again and focuses it"] = function()
   local got = child.lua([[
     local buf = assert(_G.show({ title = "Doc", content = "one\ntwo", filetype = "text" }))
@@ -443,18 +466,21 @@ T["history"]["reopen makes a wiped content buffer again and focuses it"] = funct
   eq(got[3], true)
 end
 
-T["history"][":Duet shown <title> reopens; an unknown title or no history says so"] = function()
-  child.cmd("Duet shown")
-  eq(child.lua_get("_G.notes"), { { msg = "[duet] no documents shown yet", level = vim.log.levels.INFO } })
+T["history"][":Duet history <title> reopens; an unknown title or no history says so"] = function()
+  child.cmd("Duet history")
+  eq(
+    child.lua_get("_G.notes[1].msg"):match("^%[duet%] history: no documents shown and no reviews saved for ") ~= nil,
+    true
+  )
   child.lua([[
     assert(_G.show({ title = "My doc", content = "x" }))
     _G.S.close()
   ]])
-  child.cmd("Duet shown My doc")
+  child.cmd("Duet history My doc")
   eq(child.lua_get([[vim.api.nvim_buf_get_name(0)]]), "duet://show/My doc")
-  child.cmd("Duet shown nope")
+  child.cmd("Duet history nope")
   eq(child.lua_get("_G.notes[2]"), { msg = "[duet] show: no document named 'nope'", level = vim.log.levels.ERROR })
-  eq(child.lua_get([[vim.fn.getcompletion("Duet shown M", "cmdline")]]), { "My doc" })
+  eq(child.lua_get([[vim.fn.getcompletion("Duet history M", "cmdline")]]), { "My doc" })
 end
 
 -- Review round 1 ---------------------------------------------------------------
@@ -500,10 +526,10 @@ T["regressions"]["closing the document gives a file duet loaded back"] = functio
   eq(got, { true, false, false, 1 })
 end
 
-T["regressions"]["a file document closed with q and reopened with :Duet shown is read-only with q again"] = function()
+T["regressions"]["a file document closed with q and reopened with :Duet history is read-only with q again"] = function()
   child.lua([[_G.doc = assert(_G.show({ title = "notes", path = "lua/notes.md", focus = true }))]])
   child.type_keys("q")
-  child.cmd("Duet shown notes")
+  child.cmd("Duet history notes")
   local got = child.lua([[
     local buf = vim.api.nvim_get_current_buf()
     return {
@@ -623,11 +649,11 @@ T["regressions"]["completion of titles with spaces"] = function()
   local function complete(line)
     return child.lua_get("vim.fn.getcompletion(..., 'cmdline')", { line })
   end
-  eq(complete("Duet shown M"), { "My other doc", "My doc" })
-  eq(complete("Duet shown My "), { "other doc", "doc" })
-  eq(complete("Duet shown My o"), { "other doc" })
-  eq(complete("Duet shown My other d"), { "doc" })
-  eq(complete("Duet shown Plan x"), {})
+  eq(complete("Duet history M"), { "My other doc", "My doc" })
+  eq(complete("Duet history My "), { "other doc", "doc" })
+  eq(complete("Duet history My o"), { "other doc" })
+  eq(complete("Duet history My other d"), { "doc" })
+  eq(complete("Duet history Plan x"), {})
 end
 
 -- Review round 2 ---------------------------------------------------------------
@@ -737,16 +763,16 @@ T["regressions 2"]["q says why the document window cannot be closed"] = function
   eq(got.note:find("show: cannot close the document: .*E37") ~= nil, true)
 end
 
-T["regressions 2"]["a title is trimmed and its runs of spaces are one, so :Duet shown names it"] = function()
+T["regressions 2"]["a title is trimmed and its runs of spaces are one, so :Duet history names it"] = function()
   local got = child.lua([[
     local buf = assert(_G.show({ title = "  My \t  doc ", content = "x" }))
     _G.S.close()
-    vim.cmd("Duet shown My   doc")
+    vim.cmd("Duet history My   doc")
     return {
       name = vim.api.nvim_buf_get_name(buf),
       title = _G.S.list()[1].title,
       current = vim.api.nvim_get_current_buf() == buf,
-      complete = vim.fn.getcompletion("Duet shown My d", "cmdline"),
+      complete = vim.fn.getcompletion("Duet history My d", "cmdline"),
     }
   ]])
   eq(got, { name = "duet://show/My doc", title = "My doc", current = true, complete = { "doc" } })
