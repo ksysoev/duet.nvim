@@ -249,9 +249,10 @@ end
 ---`]s`, the next misspelled word).
 ---@return string[]
 local function plain_extra()
-  -- A key a walkthrough left out when it opened (duet.config.walkthrough_keys()) is no key of
-  -- its view: here it is what it was.
-  local keys = require("duet.config").get().review.walkthrough
+  -- The keys as a walkthrough maps them now (duet.config.walkthrough_keys(): a group key's
+  -- default yields with the leaders of now). A key a walkthrough left out when it opened is no
+  -- key of its view: here it is what it was.
+  local keys = require("duet.config").walkthrough_keys()
   local out = {}
   -- A group key may be left out (nil): see duet.config.
   for _, name in ipairs({ "next_step", "prev_step", "next_group", "prev_group", "mark_group" }) do
@@ -1056,6 +1057,25 @@ function View:across(win, gap)
     return self.renderer:across(win, gap)
   end
   return nil
+end
+
+---Put the blank lines `blank` of an owner's pad (tagged `tag`, duet.review.pad) after the text
+---of the annotation drawn below row `row` of `buf`, in place of those of that pad it had (an
+---empty `blank`: drops them), in the text's own mark: the pad's `fit` (duet.review.Fit), so
+---its blank lines come after the note on screen. With no text there, the annotator draws them
+---in a mark of their own. It keeps them until the pad drops them, and puts them back after the
+---text each time it draws the annotations again (a note added, edited or deleted there). False
+---without annotations (no store): the pad draws a mark of its own.
+---@param buf integer
+---@param row integer
+---@param blank table[]
+---@param tag string
+---@return boolean
+function View:fit(buf, row, blank, tag)
+  if self.annotator then
+    return self.annotator:fit(buf, row, blank, tag)
+  end
+  return false
 end
 
 ---Draw the panel, or the header without one. With `follow`, the panel's cursor goes to the

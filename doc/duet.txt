@@ -931,11 +931,15 @@ review ~
         clashes with and the leader. Its action has no key there; the
         other keys work. Of two walkthrough keys that clash, the later one
         (in the order below) is left out. On the file's own buffer a key
-        left out is what it was. A group key's default left out at
-        |duet.setup()| (below) stays out. A group key you did not set whose default is the key
-        you set as a step key, its start or a key that starts with it
-        (e.g. `next_step = "]g"`, `prev_step = "g"`), is left out
-        instead: that action has no key until you give it one.
+        left out is what it was. A group key you did not set whose
+        default is the key you set as a step key, its start or a key that
+        starts with it (e.g. `next_step = "]g"`, `prev_step = "g"`), is
+        left out instead, with no warning: that action has no key until you
+        give it one. This too is decided at |duet.setup()| and again each
+        time a walkthrough maps its keys, with the leaders of that moment:
+        with `next_step = "<Leader>g"`, the default `]g` of `next_group` is
+        left out while |mapleader| is `]`, and is mapped again by the next
+        walkthrough once |mapleader| is another key.
                                     *duet-config-review-walkthrough-next_step*
         next_step ~
             `string` (default: `"]s"`)
@@ -1458,9 +1462,14 @@ Run `:checkhealth duet` to check:
   |duet-config-agents-env| first, then your environment's, default
   `~/.codex/config.toml`; a relative one in the current project's root)
   and, except on Windows, of `/etc/codex/config.toml`, read and never
-  written (a file that exists but cannot be read is a warning too); or,
-  when `agents.codex.args` or `cmd` set `notify`, info that the agent
-  status is off, and no file is checked.
+  written (a file that exists but cannot be read is a warning too); and,
+  except on Windows, a warning when Codex's managed configuration
+  `/etc/codex/managed_config.toml` sets `notify` in its root table, which
+  Codex applies above duet's `-c notify`: Codex's status then never
+  reports `done`, and only an administrator can change that file (read
+  and never written; one that cannot be read is a warning too). Or, when
+  `agents.codex.args` or `cmd` set `notify`, info that the agent status is
+  off, and no file is checked.
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -1813,7 +1822,11 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   A `-c notify=…` (or `--config`) in |duet-config-agents-args| or
   |duet-config-agents-cmd| wins instead: duet then gives no `notify`, the
   agent status of Codex shows only `starting`, `running` and `exited`, and
-  `:checkhealth duet` says so.
+  `:checkhealth duet` says so. A `notify` in Codex's managed configuration
+  (`/etc/codex/managed_config.toml`, set by an administrator) wins over
+  duet's too: Codex's status then never reports `done`, and
+  `:checkhealth duet` warns about it (except on Windows, where Codex does
+  not read that file).
 The rest of your `~/.codex/config.toml` stays as it is and applies.
 
 Plan review (|duet-plan|) is not supported: Codex runs hooks only from a
@@ -2820,7 +2833,10 @@ passes to Codex, may replace duet's: the status then stays `busy` from a
 send on. Set it in |duet-config-agents-args| instead, so duet sees it. So
 does a notification too large for one argument (Linux allows 128 KiB; it
 holds the turn's prompts and Codex's last message): Codex cannot run the
-command then. Other agents show only `starting`, `running` and `exited`.
+command then. A `notify` in Codex's managed configuration
+(`/etc/codex/managed_config.toml`, set by an administrator) replaces duet's
+as well, so Codex's status never reports `done`; |duet-health| warns about
+one. Other agents show only `starting`, `running` and `exited`.
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
 once when it is shown as the turn ends. Until then it stays `done`, even

@@ -64,8 +64,9 @@ path below exists. `tests/test_doc.lua` checks both, so the PR that adds a modul
 plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
 lua/duet/
   init.lua                 -- setup(), public API (send, review, …)
-  config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough checked again
-                           --   with the leaders of now: a key that clashes left out, with why)
+  config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough with the leaders
+                           --   of now: a group default the user did not set left out, silently, while a step key
+                           --   the user set overlaps it; a key that clashes left out, with why)
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
   util.lua  log.lua        -- notify, one line of a caught error, shorten (a reason in a message), paths, git
@@ -207,7 +208,8 @@ lua/duet/
                            --   namespace (an annotation's text), through the renderer's across(); at paired gaps
                            --   (across() round-trips) only what the other side's own lines there lack; one Pad per
                            --   owner; where the owner has lines below a line, after them in its own mark (its
-                           --   fit(); highlight DuetPadBlank, left out of the heights: own())
+                           --   fit(); highlight DuetPadBlank, left out of the heights: own()); each pad's rows
+                           --   tagged (Pad.tag), so pads of two owners share a note's mark (refit)
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; open_store() and
                            --   the owner's access to the annotations (annotations, clear, restore)
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
@@ -245,7 +247,8 @@ lua/duet/
                            --   (mark(), while the view shows its file; in the review's window only),
                            --   the step markers (a sign and a virtual line above, in a namespace of each
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
-                           --   in the other window with a Pad of its own (review/pad.lua)
+                           --   in the other window with a Pad of its own (review/pad.lua), after a note there
+                           --   (view:fit())
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
@@ -688,7 +691,12 @@ each render and each edit of a shown buffer (where `across()` round-trips, only 
 at that gap lacks, so both sides show the taller note's rows; where they meet the shorter note, they go after its text in
 the note's own mark, through the annotator's `fit`, since Neovim does not keep two marks at one place in the order
 they were made, #390); another owner of virtual lines in the diff (the walkthrough's step
-markers) uses a `Pad` of its own, placed with `view:across(win, gap)`: the pads of two owners add up.
+markers) uses a `Pad` of its own, placed with `view:across(win, gap)`: the pads of two owners add up. Its blank rows
+go through `view:fit(buf, row, blank, tag)` too (#418): the annotator takes them as a guest's, after the note's text
+at that row, else in a mark of their own, keeps them until that pad drops them, and puts them back after the text
+each time it draws the annotations (a note added, edited or deleted there). Each pad's blank rows carry its `tag`
+(a highlight of its own before `DuetPadBlank`), so one pad's `fit` or `clear` replaces or removes only its own rows
+in a note (`pad.refit`).
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
@@ -715,7 +723,8 @@ and the focus stays in the panel, and an owner's `on_select` shows its file with
 `opts.focus = false` the cursor moves in that side's window and the focus stays, as when a walkthrough opens on its
 first step's file; at once only when no other file is being read; before the files are listed, once they are, the
 latest call winning), and `view:windows()` gives the diff's windows, and `view:across(win, gap)` the renderer's
-`across()` (nil without it). A view's help (`?`) drops the line of a single key an owner key
+`across()` (nil without it), and `view:fit(buf, row, blank, tag)` the annotator's `fit` for an owner's `Pad` (false
+without a store: the pad draws a mark of its own). A view's help (`?`) drops the line of a single key an owner key
 replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
 what they were.

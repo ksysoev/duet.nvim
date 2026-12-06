@@ -789,6 +789,48 @@ leader["no leader change after setup(): every key is mapped, no warning"] = func
   eq(answer(1), { APPROVED, false })
 end
 
+-- A group key's default left out at setup() (a step key set with <Leader> overlaps it then) is
+-- decided again when a walkthrough maps its keys: once mapleader changes, nothing overlaps and
+-- the next walkthrough maps it, on the file's own buffer too.
+leader["a group key's default left out at setup() is back once the leader changes"] = function()
+  -- setup() with <Leader> as `]`: `<Leader>g` is `]g`, the default next group key, left out.
+  eq(
+    child.lua([[
+      vim.g.mapleader = "]"
+      local opts = vim.deepcopy(require("duet.config").user_opts())
+      opts.review.walkthrough = { next_step = "<Leader>g" }
+      return require("duet").setup(opts)
+    ]]),
+    true
+  )
+  eq(child.lua_get("require('duet.config').get().review.walkthrough.next_group"), vim.NIL)
+  -- Then mapleader <Space>: `<Leader>g` is ` g`, and `]g` is the next group's again.
+  e.cmd(child, 'let mapleader = " "')
+  connect()
+  call(1)
+  wait_review()
+  eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next group of the walkthrough")
+  eq(child.lua_get("vim.fn.maparg('<Space>g', 'n', false, true).desc"), "duet: next step of the walkthrough")
+  e.type(child, "]g")
+  wait_at("zeta.lua", "new", 2)
+  wait_where("Group 1/3 · Step 1/2")
+  e.type(child, " g")
+  wait_where("Group 1/3 · Step 2/2")
+  -- On the file's own buffer, `]g` is the next group too.
+  e.type(child, "]g")
+  wait_at("mid.lua", "new", 1)
+  wait_where("Group 2/3 · Step 1/1")
+  eq(on_own_buffer("mid.lua"), true)
+  e.type(child, "[g")
+  wait_where("Group 1/3 · Step 1/2")
+  e.type(child, "]g")
+  wait_where("Group 2/3 · Step 1/1")
+  -- The yield is silent.
+  eq(count_notes("review.walkthrough"), 0)
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- A config written before the group keys, with a step key on ]g: setup() works, ]g is the step
 -- key, and the next group has no key.
 local older = new_set({ review = { key_guard_ms = 0, walkthrough = { next_step = "]g" } } })

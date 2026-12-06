@@ -558,6 +558,90 @@ T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after,
   eq(capture.messages, {})
 end
 
+-- A group key's default yields (silently, no problem line) to a step key the user set that
+-- overlaps it with the leaders of map time, whatever it did at setup(). Each case sets the
+-- leaders, runs setup(), sets the leaders again, then checks the keys kept and the problems.
+T["the walkthrough's keys at map time: a group key's default yields with the leaders of now"] = MiniTest.new_set({
+  hooks = {
+    post_case = function()
+      vim.g.mapleader = nil
+      vim.g.maplocalleader = nil
+    end,
+  },
+  parametrize = {
+    {
+      "an overlap at setup() gone at map time: the default is back",
+      { leader = "]" },
+      { next_step = "<Leader>g" },
+      { leader = " " },
+      { next_step = "<Leader>g", prev_step = "[s", next_group = "]g", prev_group = "[g", mark_group = "gR" },
+    },
+    {
+      "no overlap at setup(), one at map time: the default is left out",
+      { leader = " " },
+      { next_step = "<Leader>g" },
+      { leader = "]" },
+      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
+    },
+    {
+      "an overlap at setup() and at map time: the default stays out",
+      { leader = "]" },
+      { next_step = "<Leader>g" },
+      { leader = "]" },
+      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
+    },
+    {
+      "a step key the start of a default at map time",
+      { leader = "z" },
+      { prev_step = "<Leader>" },
+      { leader = "g" },
+      { next_step = "]s", prev_step = "<Leader>", next_group = "]g", prev_group = "[g" },
+    },
+    {
+      "a group key the user set does not yield",
+      { leader = " " },
+      { next_step = "<Leader>g", next_group = "]g" },
+      { leader = "]" },
+      { next_step = "<Leader>g", prev_step = "[s", prev_group = "[g", mark_group = "gR" },
+      {
+        'review.walkthrough.next_group: ]g is the same key as next_step <Leader>g (]g), with mapleader "]": left out',
+      },
+    },
+  },
+})
+
+T["the walkthrough's keys at map time: a group key's default yields with the leaders of now"]["%s"] = function(
+  _,
+  before,
+  user,
+  after,
+  keys,
+  problems
+)
+  set_leaders(before)
+  eq(config().setup({ review = { walkthrough = user } }), true)
+  set_leaders(after)
+  local got, why = config().walkthrough_keys()
+  eq(got, vim.tbl_extend("force", keys, { sign = "▶" }))
+  eq(why, problems or {})
+  eq(capture.messages, {})
+  -- The leaders back as they were at setup(): the keys setup() kept.
+  set_leaders(before)
+  eq(config().walkthrough_keys(), config().get().review.walkthrough)
+end
+
+T["the walkthrough's keys at map time: the keys of the last setup() that worked"] = function()
+  vim.g.mapleader = "]"
+  eq(config().setup({ review = { walkthrough = { next_step = "<Leader>g" } } }), true)
+  -- An invalid setup() keeps the previous config, and the keys the user set in it.
+  eq(config().setup({ review = { walkthrough = { next_step = 1 } } }), nil)
+  vim.g.mapleader = " "
+  eq(config().walkthrough_keys().next_group, "]g")
+  vim.g.mapleader = "]"
+  eq(config().walkthrough_keys().next_group, nil)
+  vim.g.mapleader = nil
+end
+
 T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()
   eq(config().setup({ plan = { timeout = 3000000 } }), true)
   eq(config().get().plan.timeout, 3000000)
