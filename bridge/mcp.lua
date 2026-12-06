@@ -154,7 +154,7 @@ end
 ---@type duet.mcp.PromptProvider
 local prompts = {
   list = function()
-    local res, err, kind = client:call("list_prompts")
+    local res, err, kind = client:call("list_prompts", bridge.session_id)
     if not res then
       return nil, rpc_failure(err, kind)
     end

@@ -464,10 +464,35 @@ function M.unregister_prompt(name)
   prompts[name] = nil
 end
 
----The registered prompts, sorted by name, as the MCP server lists them (copies).
+---The names of the skills session `session_id`'s agent was given, as a set: a prompt of the same
+---name is left out of its listing. None for no session id or a session duet does not know.
+---@param session_id? string
+---@return table<string, true>
+local function skills_of(session_id)
+  local set = {}
+  local session = session_id and require("duet.terminal").get(session_id)
+  for _, name in ipairs(session and session.skills or {}) do
+    set[name] = true
+  end
+  return set
+end
+
+---The registered prompts, sorted by name, as the MCP server lists them (copies). With
+---`session_id`, the prompts named like a skill that session's agent was given are left out: the
+---agent has the protocol as a skill already (Claude Code would list both). get_prompt() still
+---runs them.
+---@param session_id? string the session the listing is for (the bridge's `$DUET_SESSION`)
 ---@return duet.mcp.Prompt[]
-function M.list_prompts()
+function M.list_prompts(session_id)
+  if session_id == vim.NIL then
+    session_id = nil
+  end
+  vim.validate("session_id", session_id, "string", true)
   load_builtin()
+  local skills = skills_of(session_id)
+  local listed = vim.tbl_filter(function(name)
+    return not skills[name]
+  end, sorted_names(prompts))
   return vim.tbl_map(function(name)
     local spec = prompts[name]
     return {
@@ -476,7 +501,7 @@ function M.list_prompts()
       description = spec.description,
       arguments = vim.deepcopy(spec.arguments),
     }
-  end, sorted_names(prompts))
+  end, listed)
 end
 
 ---Run prompt `name` with `args`, at once.

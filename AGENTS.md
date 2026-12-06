@@ -426,7 +426,8 @@ restart's hand-over and the release; tests read `exec_guard:pending()` and `exec
 **Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
 on_timeout?, handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
 spec; names follow MCP's tool-name rule (1 to 128 of `A-Za-z0-9_.-`) for tools and prompts alike. `list_tools()` and
-`list_prompts()` give the shapes `bridge/protocol.lua`'s providers list, and `get_prompt(name, args)` runs a prompt at
+`list_prompts(session_id?)` give the shapes `bridge/protocol.lua`'s providers list (`list_prompts` leaves out a prompt
+named like a skill the session's agent was given, `session.skills`: the bridge passes `$DUET_SESSION`), and `get_prompt(name, args)` runs a prompt at
 once. `submit` and `get_prompt` fail with `nil, err, kind`: kind `"unknown"` (no such tool or prompt),
 `"invalid_params"` (a required prompt argument missing, or one that is not a string; the handler does not run), the
 kind a prompt handler returned as its third value, or nil, so the bridge can pick the JSON-RPC error. Both take

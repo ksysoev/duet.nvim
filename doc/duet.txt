@@ -338,7 +338,8 @@ skills ~
     changes, or `review-pr` when you ask it to review a pull request. For
     Claude Code, a plugin named `duet` in the session's run dir, loaded
     with `--plugin-dir` (its skills are `/duet:<skill>`); nothing is
-    written to `~/.claude` or the project's `.claude/`. `false` gives none.
+    written to `~/.claude` or the project's `.claude/`. `false` gives none,
+    and the MCP prompts of the same names are listed again (|duet-prompts|).
     Read when a session starts: sessions already running keep theirs.
 
                                                         *duet-config-terminal*
@@ -2116,7 +2117,16 @@ The tools ~
                `:Duet history resend` sends them with this prompt
                (|duet-review-history|).
 
+                                                                *duet-prompts*
 The prompts ~
+Which agents list which: an agent given duet's skills (|duet-skills|:
+Claude Code, while |duet-config-skills| is on) has `walkthrough` and
+`review-pr` as skills, so the MCP server lists only `review` to it (the
+same protocol as a skill and a prompt would show twice in its slash
+menu); `prompts/get` still runs the other two. Any other agent (Codex
+CLI), or Claude Code with `skills = false`, lists all three. The rule is
+the name: a prompt is left out when a skill of the same name was given to
+the session's agent when it started.
                                                         *duet-prompts-review*
   `review`     "Call request_review for the current changes, apply every
                annotation, then call it again until there are none. If
@@ -2139,9 +2149,9 @@ The prompts ~
                `what` (optional) is what to present, e.g. "the last
                commit"; the prompt ends with "Present: <what>" ("the
                uncommitted changes" without it). |:Duet-walkthrough| sends the
-               same text. In Claude Code it is the slash command
-               `/duet:walkthrough`, listed with `(MCP)` beside the skill
-               of the same name (|duet-skills|).
+               same text. Not listed to an agent given the skill of the
+               same name (|duet-skills|): in Claude Code the slash command
+               `/duet:walkthrough` is the skill's.
                                                      *duet-prompts-review-pr*
   `review-pr`  The review-pr protocol: how to review a pull request,
                anyone's, with you, as a checklist the agent works through.
@@ -2171,9 +2181,9 @@ The prompts ~
                PR's code. Its argument `what` (optional) is what to
                review; the prompt ends with "Review: <what>" ("the current
                branch against the default one" without it).
-               |:Duet-review-pr| sends the same text. In Claude Code it is
-               the slash command `/duet:review-pr`, listed with `(MCP)`
-               beside the skill of the same name (|duet-skills|).
+               |:Duet-review-pr| sends the same text. Not listed to an agent
+               given the skill of the same name (|duet-skills|): in Claude
+               Code the slash command `/duet:review-pr` is the skill's.
 
 They are described in duet's built-in system prompt, so the agent calls
 them when it points you at code, when you say "this" or "the
@@ -2213,13 +2223,13 @@ and `capabilities.mcp` (Claude Code: the skills call duet's tools), while
 - `walkthrough`: the protocol of |duet-prompts-walkthrough|, used when you
   ask the agent to explain, walk you through or present the changes. In
   Claude Code it is also the slash command `/duet:walkthrough`, listed
-  with `(duet)` beside the MCP prompt of the same name, listed with
-  `(MCP)`: both send the same protocol.
+  with `(duet)`; the MCP prompt of the same name is not listed to it
+  (|duet-prompts|).
 - `review-pr`: the protocol of |duet-prompts-review-pr|, used when you
   ask the agent to review a pull request, a branch or a teammate's change.
   In Claude Code it is also the slash command `/duet:review-pr`, listed
-  with `(duet)` beside the MCP prompt of the same name, listed with
-  `(MCP)`: both send the same protocol.
+  with `(duet)`; the MCP prompt of the same name is not listed to it
+  (|duet-prompts|).
 For Claude Code, duet writes a plugin named `duet` into the session's run
 dir (`plugin/.claude-plugin/plugin.json` and
 `plugin/skills/<name>/SKILL.md`, mode 0600) and passes `--plugin-dir`, so
@@ -3091,9 +3101,13 @@ require("duet.broker").register_prompt({spec})
 require("duet.broker").unregister_prompt({name})
     Remove a prompt.
 
-require("duet.broker").list_prompts()           *duet.broker.list_prompts()*
+                                                  *duet.broker.list_prompts()*
+require("duet.broker").list_prompts([{session_id}])
     The prompts, sorted by name: tables with `name`, `title`,
-    `description` and `arguments`.
+    `description` and `arguments`. With {session_id} (the MCP bridge
+    gives its session's), the prompts named like a skill that session's
+    agent was given when it started are left out (|duet-prompts|);
+    |duet.broker.get_prompt()| still runs them.
 
                                                     *duet.broker.get_prompt()*
 require("duet.broker").get_prompt({name} [, {args}])
