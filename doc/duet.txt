@@ -2733,7 +2733,10 @@ or clears its conversation (`SessionStart`) and when it has waited for a
 prompt for a while (the `idle_prompt` notification).
 Claude Code runs no hook when you answer a permission prompt, so after you
 grant one, `needs you` clears once the tool you granted has run: a long
-command keeps `needs you` until it ends. With a Claude Code older than
+command keeps `needs you` until it ends. Any tool call that ends clears it,
+not only the one you were asked about: when Claude Code runs tools side by
+side (several in one step, or subagents), one that ends while a prompt waits
+shows `busy` although the prompt is still there. With a Claude Code older than
 2.1.119, a granted tool that fails leaves `needs you` until the turn ends.
 These hooks run in the background, and Claude Code does not wait for them.
 Each runs in a process of its own, so two that run close together may reach
