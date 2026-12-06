@@ -980,6 +980,30 @@ T["regressions"]["f when the panel is the last window: the diff comes back, and 
   eq(child.lua("return vim.tbl_map(function(n) return n.msg end, _G.notes)"), {})
 end
 
+T["regressions"]["f when the panel cannot be hidden: a second f opens no second panel"] = function()
+  child.lua("_G.open(...)", { RANGE })
+  child.lua([[
+    _G.v.panel.hide = function()
+      return nil, "boom"
+    end
+  ]])
+  child.type_keys("f")
+  child.type_keys("f")
+  eq(
+    child.lua([[
+      local panels = 0
+      for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.bo[vim.api.nvim_win_get_buf(win)].filetype == "duet_review_files" then
+          panels = panels + 1
+        end
+      end
+      return panels
+    ]]),
+    1
+  )
+  eq(child.lua("return _G.notes[#_G.notes].msg:find('cannot hide the file panel', 1, true) ~= nil"), true)
+end
+
 -- Review round 3 regressions -----------------------------------------------------
 
 T["regressions"]["a global mapping that starts with <Tab> works on the file's own buffer"] = function()

@@ -130,14 +130,20 @@ T[":Duet diff HEAD~1 HEAD opens a tab with the file panel and the diff of the fi
   eq(child.lua("return vim.bo.filetype"), "duet_review_files")
 end
 
----The widths of the review's windows: `{ panel, old, new }`.
+---The widths of the review's windows: `{ panel, old, new }`, the diff windows it has (a file
+---shown alone has one).
 ---@return integer[]
 local function widths()
   return child.lua([[
     local view = require("duet.review.ui").current()
     local wins = view.renderer:windows()
-    local width = vim.api.nvim_win_get_width
-    return { width(view:panel_window()), width(wins.old), width(wins.new) }
+    local out = { vim.api.nvim_win_get_width(view:panel_window()) }
+    for _, win in ipairs({ wins.old or false, wins.new or false }) do
+      if win then
+        out[#out + 1] = vim.api.nvim_win_get_width(win)
+      end
+    end
+    return out
   ]])
 end
 
@@ -339,6 +345,8 @@ T["an added file's only diff window closed with :q comes back once f is pressed"
     { kind = "panel", name = "files", diff = false },
     { kind = "new", name = "add.txt", diff = false },
   })
+  -- Laid out again: the panel its width, not half the screen (120 columns: 30, 1, 89).
+  eq(widths(), { 30, 89 })
   eq(
     vim.tbl_filter(function(note)
       return note.level == vim.log.levels.ERROR

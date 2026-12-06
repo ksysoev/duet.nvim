@@ -206,20 +206,25 @@ T["context files"]["a file shown alone: an annotation on its other side cannot b
     "[duet] review: add.txt:1 (-) is on the old side of an added file, shown alone",
     "[duet] review: del.txt:1 (+) is on the new side of a deleted file, shown alone",
   })
-  -- With the option off, both sides are shown: none is hidden.
+  -- With the option off, a file shown later has both sides; the one shown keeps its pane until
+  -- it is shown again: what the screen shows.
   child.lua("_G.collapse(false)")
-  eq(
-    child.lua([[
-      local n = 0
+  local function hidden()
+    return child.lua([[
+      local out = {}
       for _, a in ipairs(_G.v:annotations()) do
         if _G.v:hidden_reason(a) then
-          n = n + 1
+          out[#out + 1] = a.file .. ":" .. a.side
         end
       end
-      return n
-    ]]),
-    0
-  )
+      return out
+    ]])
+  end
+  eq(child.lua("return _G.v.shown"), "add.txt")
+  eq(hidden(), { "add.txt:-" })
+  child.lua("_G.v:open_file(1)")
+  child.lua("_G.wait(function() return _G.v.renderer:windows().old ~= nil end)")
+  eq(hidden(), {})
 end
 
 T["context files"]["the source failing to tell: the changes listed alone, the annotation not in the review"] = function()

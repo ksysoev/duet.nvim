@@ -645,6 +645,22 @@ function View:layout()
   end
 end
 
+---The view tab's windows, floats left out (none once the tab is gone).
+---@package
+---@return table<integer, true>
+function View:tab_windows()
+  local out = {}
+  if vim.api.nvim_tabpage_is_valid(self.tab) then
+    local util = require("duet.util")
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(self.tab)) do
+      if not util.is_float(win) then
+        out[win] = true
+      end
+    end
+  end
+  return out
+end
+
 ---Whether `win` is a valid window of the view's tab.
 ---@package
 ---@param win? integer
@@ -661,8 +677,8 @@ function View:toggle_panel()
   if self.panel:shown() then
     local util = require("duet.util")
     local others = vim.tbl_filter(function(win)
-      return win ~= self.panel:window() and not util.is_float(win)
-    end, vim.api.nvim_tabpage_list_wins(self.tab))
+      return win ~= self.panel:window()
+    end, vim.tbl_keys(self:tab_windows()))
     if #others == 0 and self.index then
       -- The panel is the tab's last window (its only diff window closed, e.g. a file shown
       -- alone, then `:q`): it cannot go, and the diff comes back instead.
@@ -1144,6 +1160,7 @@ function View:open_file(index, done)
         return
       end
       local old_label, new_label = source:labels()
+      local before = self:tab_windows()
       local called, ok, open_err = pcall(self.renderer.open, self.renderer, file, old, new or {}, {
         old_label = old_label,
         new_label = new_label,
@@ -1163,8 +1180,15 @@ function View:open_file(index, done)
             require("duet.log").warn("review: on_shown: %s", shown_err)
           end
         end
-        -- A renderer that opened its window again (closed with `:q`) took rows from the
-        -- header: it fits its lines again.
+        -- A renderer that opened a window (one closed with `:q`, or the other side of a file
+        -- shown alone before) split another one, e.g. the panel when it was the tab's last:
+        -- the panel's width and the diff's halves again (and the header fits its lines).
+        local opened = vim.tbl_filter(function(win)
+          return not before[win]
+        end, vim.tbl_keys(self:tab_windows()))
+        if #opened > 0 then
+          self:layout()
+        end
         if self.header then
           self.header:render()
         end

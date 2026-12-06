@@ -53,15 +53,6 @@ function M.alone(file, collapse)
   return nil
 end
 
----The side a file is shown alone on, if it is (see M.alone(), the option read now): annotations
----of the other side cannot be shown with it (see duet.Renderer's alone_side).
----@param file duet.review.File
----@return "+"|"-"|nil
-local function alone_side(_, file)
-  local alone = M.alone(file, require("duet.config").get().review.collapse_empty_side == true)
-  return alone and alone.side or nil
-end
-
 ---What a renderer's factory is given (|duet.RendererFactory|). A factory may lay out the
 ---windows it needs from `win`, e.g. split it.
 ---@class duet.review.NativeOpts
@@ -86,6 +77,7 @@ end
 ---@field protected old_lines string[]
 ---@field protected new_lines string[] the new side's lines, when it is a scratch buffer
 ---@field protected cache? { new: integer, diffopt: string, hunks: duet.review.Hunk[], new_count: integer }
+---@field protected shown_path? string the path of the file shown (see alone_side())
 ---@field protected alone? duet.review.Alone the file is shown in one pane: the new window (`"+"`) or the old one (`"-"`)
 ---@field private color_ns integer the namespace of the one-pane coloring (see color())
 ---@field private color_mark? { buf: integer, id: integer } the coloring of the file shown alone
@@ -94,7 +86,19 @@ end
 local Native = {}
 Native.__index = Native
 Native.capabilities = { real_buffer = true }
-Native.alone_side = alone_side
+
+---The side a file is shown alone on, if it is: the file shown, as it is shown; another one as
+---it would be (see M.alone(), the option read now). Annotations of the other side cannot be
+---shown with it (see duet.Renderer's alone_side).
+---@param file duet.review.File
+---@return "+"|"-"|nil
+function Native:alone_side(file)
+  if self.shown_path ~= nil and self.shown_path == file.path then
+    return self.alone and self.alone.side or nil
+  end
+  local alone = M.alone(file, require("duet.config").get().review.collapse_empty_side == true)
+  return alone and alone.side or nil
+end
 
 -- The class, for a renderer of two windows that shows the diff another way
 -- (duet.review.render.codediff): it overrides show(), unshow(), reshow() and hunks().
@@ -677,7 +681,7 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
   if real then
     vim.bo[new_buf].buflisted = true
   end
-  self.old_buf = old_buf
+  self.old_buf, self.shown_path = old_buf, file.path
   self:color()
   -- The buffers shown before, unless the same real buffer is shown again.
   if prev.real and prev.new_buf == new_buf then
@@ -889,6 +893,7 @@ function Native:close()
   self:uncolor()
   local old, new, real = self.old_buf, self.new_buf, self.real
   self.old_buf, self.new_buf, self.real, self.cache, self.alone = nil, nil, nil, nil, nil
+  self.shown_path = nil
   self:drop(old, new, real)
   return true
 end
