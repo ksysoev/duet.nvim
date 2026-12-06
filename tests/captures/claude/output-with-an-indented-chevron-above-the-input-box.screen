@@ -4,6 +4,7 @@ source: variant
 note: An answer whose indented rows hold a `❯` (a shell prompt in a code block) right above the live box: output, not a dialog, since a row in the first column starts it.
 ready: true
 input: 8
+busy: false
 screen:
 |⏺ Run the tests with:
 |

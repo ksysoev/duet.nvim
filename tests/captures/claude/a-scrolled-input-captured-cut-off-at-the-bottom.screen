@@ -6,6 +6,7 @@ note: Captured from Claude Code 2.1.332 in an 80x48 Neovim terminal, with 45 typ
 note: In an 8-line terminal: the box is cut off below its top rule.
 ready: true
 input: 4-5
+busy: false
 screen:
 |
 |

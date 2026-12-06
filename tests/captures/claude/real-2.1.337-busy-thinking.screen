@@ -1,0 +1,48 @@
+name: real 2.1.337 busy thinking
+version: 2.1.337
+source: capture
+size: 80x38
+cwd: /Users/tester/dev/scratch/duet-e2e-proj/repo
+note: Captured from Claude Code 2.1.337 while it thinks about a reply: the spinner row is above a tip, and the footer says esc to interrupt.
+ready: true
+input: 36
+busy: true
+screen:
+|
+| ▐▛███▛█   Claude Code v2.1.337
+|▝▜██████▀  Opus 5.5 · Claude Max
+| ▝▝   ▝▝   ~/dev/scratch/duet-e2e-proj/repo
+|
+|
+|❯ Run the shell command: sleep 40; echo done. Then say ok.                      
+|
+|  Ran 2 shell commands · 1 failed 
+|
+|⏺ I've started the command in the background, because this environment doesn't
+|  allow a long sleep in the foreground. It hasn't finished yet. I'll say ok when
+|  it prints "done".
+|
+|✻ Churned for 4s · done 8:50 PM
+|
+|❯ Think carefully, then write a 700-word story about a lighthouse. No tools.    
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|✽ Nucleating… (11s · ↓ 645 tokens · still thinking)
+|  ⎿  Tip: Use /config to change your default permission mode (including Plan 
+|     Mode)
+|
+|────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on · 1 shell · esc to interrupt · ↓ to manage

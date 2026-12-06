@@ -6,6 +6,7 @@ cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
 note: Cursor at the bottom of a 60-row input typed with ctrl+j
 ready: true
 input: 28-46
+busy: false
 screen:
 |
 | ▐▛███▛█   Claude Code v2.1.332

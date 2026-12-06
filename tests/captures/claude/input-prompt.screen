@@ -5,6 +5,7 @@ size: 100x40
 note: Captured from Claude Code 2.1.330 in a 100x40 Neovim terminal.
 ready: true
 input: 6
+busy: false
 screen:
 | ▐▛███▛█   Claude Code v2.1.330
 |▝▜██████▀  Opus 5.5 · Claude Pro

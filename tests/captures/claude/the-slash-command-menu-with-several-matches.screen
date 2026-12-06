@@ -4,6 +4,7 @@ source: capture
 note: Captured from Claude Code 2.1.330 in a 100-column terminal, after pasting `/co` (cut short).
 ready: true
 input: 4
+busy: false
 screen:
 |❯ /copy
 |  ⎿  No assistant message to copy

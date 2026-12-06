@@ -467,4 +467,57 @@ function M.box_text(raw, box)
   return table.concat(rows, "\n")
 end
 
+-- The glyphs a spinner row starts with (Claude Code cycles through them).
+local SPINNER_GLYPHS = { "·", "✢", "✳", "✶", "✻", "✽", "*" }
+
+-- The hint in the footer while the agent works.
+local INTERRUPT_HINT = "esc to interrupt"
+
+---Whether `line` is a spinner row: a spinner glyph in the first column, one space, then a word
+---that ends in `…` (`✳ Nucleating… (1s · ↓ 36 tokens · thinking)`, `· Wrangling…`). A finished
+---turn's row (`✻ Churned for 4s · done 8:50 PM`, `✻ Brewed for 1s`) has no `…` there.
+---@param line string
+---@return boolean
+local function is_spinner(line)
+  for _, glyph in ipairs(SPINNER_GLYPHS) do
+    if vim.startswith(line, glyph .. " ") then
+      local word = line:sub(#glyph + 2):match("^%S+")
+      return word ~= nil and vim.endswith(word, "…")
+    end
+  end
+  return false
+end
+
+---Whether the screen shows Claude Code working, for a parsed screen with a live box (see
+---M.parse): its footer (the rows below the closing rule) says `esc to interrupt`, or a spinner
+---row (see is_spinner) is the nearest row above the box that is not blank, indented or a tool
+---result (a tip such as `  ⎿  Tip: …` can come between the spinner and the box). Claude Code
+---2.1.337 draws the hint in the footer while it works, in every permission mode, but not
+---always the spinner (none while a reply streams), and drops both once the turn ends or the
+---user interrupts it (tests/captures/claude/real-2.1.337-*.screen). A box cut off at the
+---bottom shows no footer, so only its spinner counts.
+---@param raw string[] the screen's lines
+---@param parsed duet.claude.Screen M.parse(raw), with a box
+---@return boolean
+function M.busy(raw, parsed)
+  local box = parsed.box
+  if not box then
+    return false
+  end
+  if parsed.below then
+    for k = parsed.below.first, parsed.below.last do
+      if raw[k]:find(INTERRUPT_HINT, 1, true) then
+        return true
+      end
+    end
+  end
+  for k = box.top - 1, 1, -1 do
+    local kind = parsed.lines[k].kind
+    if kind ~= "blank" and kind ~= "indented" and kind ~= "result" then
+      return kind == "other" and is_spinner(raw[k])
+    end
+  end
+  return false
+end
+
 return M

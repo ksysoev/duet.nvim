@@ -4,6 +4,7 @@ source: variant
 note: Footer rows below the live box, as Claude Code 2.1.330 draws them.
 ready: true
 input: 2
+busy: false
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |❯ @a

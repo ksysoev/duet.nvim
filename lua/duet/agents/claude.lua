@@ -26,9 +26,11 @@
 ---   answer to a permission prompt, and PreToolUse runs before the check, so needs you clears
 ---   once the granted tool has run; PostToolUseFailure only from 2.1.119, the first version its
 ---   changelog names, see M.POST_TOOL_USE_FAILURE_SINCE).
----   Each input has `hook_event_name`. A user's interrupt runs no Stop and no idle_prompt
----   notification (2.1.337): the status stays as it was until the agent's next turn (its
----   UserPromptSubmit, then Stop). Neither does an API error before 2.1.78.
+---   Each input has `hook_event_name`. A user's interrupt runs no hook, neither Stop nor an
+---   idle_prompt notification (2.1.337), so duet ends a busy or needs-you status from the screen:
+---   read_screen's `busy` (`capabilities.screen_busy`), from the spinner row above the box and
+---   `esc to interrupt` in the footer (2.1.337; see duet.agents.claude.screen.busy and
+---   |duet-status|). An API error before 2.1.78 runs no hook either.
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Skills: a plugin loaded for this session only with `--plugin-dir <dir>` (repeatable; listed by
 ---   `claude --help` in 2.1.334; https://code.claude.com/docs/en/plugins-reference,
@@ -66,6 +68,7 @@ M.capabilities = {
   system_prompt = true,
   skills = true,
   status = { "busy", "done", "needs_you", "idle" },
+  screen_busy = true,
 }
 
 -- The Claude Code events that run each duet hook.
@@ -381,6 +384,8 @@ end
 ---are the rows shown, from the first one under the top rule. A paste that only changes the
 ---counts of hidden lines in the labels then reads as no change, so send waits out its grace
 ---time (`grace_ms` in duet.send.delivery) before it presses Enter.
+---`busy` (a ready screen only) is whether the screen shows the agent working: the spinner row
+---above the box or `esc to interrupt` in its footer (duet.agents.claude.screen.busy).
 ---@param lines string[] the terminal's screen
 ---@return duet.ScreenState
 function M:read_screen(lines)
@@ -388,7 +393,7 @@ function M:read_screen(lines)
   if not parsed.box then
     return { ready = false, reason = parsed.reason }
   end
-  return { ready = true, input = screen.box_text(lines, parsed.box) }
+  return { ready = true, input = screen.box_text(lines, parsed.box), busy = screen.busy(lines, parsed) }
 end
 
 ---JSON null (`vim.NIL`) as nil. Not duet.tools.common's `arg`: an adapter does not load the tools layer.

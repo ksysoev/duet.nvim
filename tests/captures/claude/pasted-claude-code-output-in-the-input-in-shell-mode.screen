@@ -4,6 +4,7 @@ source: variant
 note: An input box is found from the bottom: lines of "─" inside it are the user's text.
 ready: true
 input: 2-5
+busy: false
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |! echo

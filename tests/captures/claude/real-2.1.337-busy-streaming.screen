@@ -1,0 +1,48 @@
+name: real 2.1.337 busy streaming
+version: 2.1.337
+source: capture
+size: 80x38
+cwd: /Users/tester/dev/scratch/duet-e2e-proj/repo
+note: Captured from Claude Code 2.1.337 while it streams a reply: no spinner row on screen, the footer says esc to interrupt.
+ready: true
+input: 36
+busy: true
+screen:
+| 
+|  His boat was the Esperança, eleven meters of blue-painted wood that his father
+|  had built in 1961. She leaked a little at the stern, and her engine coughed
+|  like a smoker on cold mornings. But she rode the swells the way a gull rides
+|  the wind, and Tomas trusted her more than he trusted most people. 
+| 
+|  The sardines had been thinning for years. Everyone said so. The big trawlers
+|  from the north worked the deep water with nets as wide as football fields, and
+|  the scientists on the television talked about quotas and warming seas and
+|  collapse. Tomas didn't need the television to tell him. He could read it in
+|  his catch: smaller fish, fewer of them, and longer days to fill half a hold.
+|  When he was young the shoals had turned the water silver for miles. Now he
+|  sometimes came home with less than he'd spent on fuel.
+|
+|  His daughter Inês called every Sunday from Lisbon. She worked in an office
+|  with glass walls and had a son, Rafael, who was nine and had never been on a
+|  boat.
+|
+|  "Pai, come live with us," she said every week. "There's a room. You can walk
+|  Rafael to school. You can rest."
+| 
+|  "Rest," Tomas would say, as if she had said a word in some foreign language.
+|  "And who would take the Esperança out?"
+|
+|  "Nobody, Pai. That's the point."
+|
+|  In June, Inês brought Rafael for the summer holidays. The boy arrived with a
+|  backpack full of electronics and an expression of polite suffering. He looked
+|  at the boatshed, the drying nets and the gulls fighting over fish heads the
+|  way a tourist looks at a museum he's been dragged into. 
+|
+|  For the first week Tomas left him alone. The boy sat on the quay with his
+|  tablet while Tomas worked on the boat. But on the eighth morning, at four
+|
+|────────────────────────────────────────────────────────────────────────────────
+|❯ 
+|────────────────────────────────────────────────────────────────────────────────
+|  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt

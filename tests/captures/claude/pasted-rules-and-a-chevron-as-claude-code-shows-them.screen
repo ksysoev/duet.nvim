@@ -4,6 +4,7 @@ source: capture
 note: Captured from Claude Code 2.1.330 in an 80-column Neovim terminal: a paste of rules and a `❯` line, expanded. Later lines are indented by two spaces and wrapped.
 ready: true
 input: 3-10
+busy: false
 screen:
 |            ctrl+g to edit in Vim · Update available · run mise upgrade claude
 |────────────────────────────────────────────────────────────────────────────────

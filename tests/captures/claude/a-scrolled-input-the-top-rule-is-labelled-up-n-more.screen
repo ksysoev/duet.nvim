@@ -4,6 +4,7 @@ source: variant
 note: An input of about 50 lines, scrolled to its end: the prompt line is hidden above.
 ready: true
 input: 3-5
+busy: false
 screen:
 |⏺ an earlier answer
 |─── ↑ 38 more ──────────────────────────────────────────────────────────────────

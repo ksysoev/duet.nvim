@@ -3,6 +3,7 @@ version: 2.1.330
 source: variant
 ready: true
 input: 2
+busy: false
 screen:
 |────────────────────────────────────────────────────────────────────────────────
 |❯ fix it

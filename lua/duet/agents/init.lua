@@ -62,6 +62,9 @@ local M = {}
 ---@field skills? boolean the agent loads skills given for one session (`spec.skills`)
 ---@field status? duet.StatusEvent[] the status events the agent reports through the duet hook `status`
 ---  (see |duet-status|): a non-empty list. Missing: none, only the session's lifecycle states
+---@field screen_busy? boolean the adapter's read_screen reports `busy` on a ready screen (it shows when
+---  the agent works), so duet can end a busy or needs-you status the screen no longer shows (|duet-status|).
+---  Requires read_screen
 
 ---A status event an agent reports (its adapter's read_status): it took a prompt (`busy`), ended its
 ---turn (`done`), asks the user something (`needs_you`) or waits for a prompt (`idle`).
@@ -110,6 +113,8 @@ local M = {}
 ---@field ready boolean the TUI accepts input: its input prompt is on screen, not a dialog
 ---@field input? string the input box as shown, nil if none (or the adapter can't read it)
 ---@field reason? string why it is not ready, for the log and the error of a send that times out
+---@field busy? boolean the agent shows it works (a spinner, a hint to interrupt it): true; the screen shows
+---  it does not: false; nil when the adapter can't tell. Read with `capabilities.screen_busy` only
 
 ---Whether an agent's CLI is signed in, as a built-in adapter's health() reports it: the
 ---vim.health function to call (`level`), its message and its advice.
@@ -185,8 +190,9 @@ end
 ---Throws on a malformed adapter: that is a programmer error. An adapter with `is_ready` or
 ---`read_input` (removed: `read_screen` reads both) is one, and so is one with `capabilities.plan_hook`
 ---but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`),
----one whose `capabilities.status` is not a non-empty list of status events, and one with it but
----without `read_status` and the events that run the hook `status` (`hook_events.status`).
+---one whose `capabilities.status` is not a non-empty list of status events, one with it but
+---without `read_status` and the events that run the hook `status` (`hook_events.status`), and one
+---whose `capabilities.screen_busy` is not a boolean, or is true without `read_screen`.
 ---@param adapter duet.Agent
 function M.register(adapter)
   vim.validate("adapter", adapter, "table")
@@ -223,6 +229,12 @@ function M.register(adapter)
     vim.validate("adapter.hook_events.status", (adapter.hook_events or {}).status, function(v)
       return type(v) == "table" and #v > 0
     end, "non-empty list of events")
+  end
+  -- An agent whose screen shows that it works reads it with read_screen.
+  local screen_busy = adapter.capabilities.screen_busy
+  vim.validate("adapter.capabilities.screen_busy", screen_busy, "boolean", true)
+  if screen_busy and not adapter.read_screen then
+    error(("agents: %s: capabilities.screen_busy needs read_screen"):format(adapter.name), 2)
   end
   if adapter.name == "" then
     error("agents: adapter name must not be empty", 2)
@@ -308,6 +320,14 @@ function M.reads_input(agent)
   return agent.read_screen ~= nil
 end
 
+---Whether the agent's adapter reports from the screen whether the agent works (duet.ScreenState's
+---`busy`): `capabilities.screen_busy` and `read_screen`.
+---@param agent duet.Agent
+---@return boolean
+function M.reads_busy(agent)
+  return (agent.capabilities or {}).screen_busy == true and agent.read_screen ~= nil
+end
+
 ---The text to paste before Enter submits it: the adapter's `submit_text` of `text`, or `text`
 ---for an adapter without it. One that fails, or returns no string or a blank one, leaves `text` as it is (the
 ---error is logged): the send goes on.
@@ -334,7 +354,8 @@ end
 
 ---Read the agent's state from its terminal's screen: one `read_screen` call. An adapter
 ---without it is ready, with no input box.
----The result is normalised: `ready` is a boolean, `input` and `reason` strings or nil.
+---The result is normalised: `ready` is a boolean, `input` and `reason` strings or nil, `busy` a
+---boolean or nil.
 ---@param agent duet.Agent
 ---@param lines string[] the terminal's screen (see duet.terminal.screen)
 ---@return duet.ScreenState|nil state
@@ -350,10 +371,16 @@ function M.read_screen(agent, lines)
     return nil, ("%s read_screen returned %s, not a table"):format(agent.name, type(result))
   end
   local ready = result.ready == true
+  ---@type boolean|nil
+  local busy
+  if type(result.busy) == "boolean" then
+    busy = result.busy
+  end
   return {
     ready = ready,
     input = type(result.input) == "string" and result.input or nil,
     reason = not ready and type(result.reason) == "string" and result.reason or nil,
+    busy = busy,
   }
 end
 

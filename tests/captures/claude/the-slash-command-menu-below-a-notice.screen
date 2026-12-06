@@ -4,6 +4,7 @@ source: variant
 note: From the issue: a notice between the input box and the menu.
 ready: true
 input: 2
+busy: false
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |❯ /clear

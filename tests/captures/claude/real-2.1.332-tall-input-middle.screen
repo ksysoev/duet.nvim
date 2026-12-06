@@ -6,6 +6,7 @@ cwd: /Users/tester/dev/scratch/duet-e2e-projects/repo2
 note: Cursor moved up 30 rows (arrow keys sent at once, which Claude Code took for a scroll wheel: the hint above the box)
 ready: true
 input: 28-46
+busy: false
 screen:
 |
 | ▐▛███▛█   Claude Code v2.1.332

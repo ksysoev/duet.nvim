@@ -1212,12 +1212,76 @@ for _, case in ipairs(parse_cases) do
   end
 end
 
--- Every capture: read_screen gives the input it shows, or why it is not ready.
+-- #479: whether the screen shows Claude Code working, on a parsed screen with a live box.
+T["busy()"] = MiniTest.new_set()
+
+local RULE = ("─"):rep(40)
+local busy_cases = {
+  { name = "a spinner while it thinks", rows = { "✳ Nucleating… (1s · ↓ 36 tokens · thinking)" }, want = true },
+  { name = "a spinner with no detail", rows = { "· Wrangling…" }, want = true },
+  { name = "a spinner glyph *", rows = { "* Thinking…" }, want = true },
+  { name = "a spinner while it compacts", rows = { "✶ Compacting… (esc)" }, want = true },
+  {
+    name = "a spinner above a tip",
+    rows = { "✽ Nucleating… (11s)", "  ⎿  Tip: Use /config to change your default permission", "     Mode)", "" },
+    want = true,
+  },
+  { name = "a finished turn's row", rows = { "✻ Churned for 4s · done 8:50 PM" }, want = false },
+  { name = "a finished turn's short row", rows = { "✻ Brewed for 1s" }, want = false },
+  { name = "a spinner above output", rows = { "· Wrangling…", "⏺ Done." }, want = false },
+  { name = "a spinner above a prompt", rows = { "· Wrangling…", "❯ hello" }, want = false },
+  { name = "an interrupted reply", rows = { "∷ Interrupted · What should Claude do instead?", "" }, want = false },
+  { name = "a word with … not after a glyph", rows = { "Nucleating…" }, want = false },
+  { name = "nothing above the box", rows = {}, want = false },
+  { name = "the hint in the footer", rows = {}, footer = { "  ⏸ manual mode on · esc to interrupt" }, want = true },
+  {
+    name = "a footer without the hint",
+    rows = {},
+    footer = { "  ⏸ manual mode on · ? for shortcuts" },
+    want = false,
+  },
+  { name = "a spinner above a box cut off at the bottom", rows = { "· Wrangling…" }, cut = true, want = true },
+  {
+    name = "the hint typed into a box cut off at the bottom",
+    rows = {},
+    cut = true,
+    input = { "  esc to interrupt" },
+    want = false,
+  },
+}
+
+for _, case in ipairs(busy_cases) do
+  T["busy()"][case.name] = function()
+    local screen = require("duet.agents.claude.screen")
+    local lines = vim.list_extend(vim.list_slice(case.rows), { RULE, "❯ " })
+    vim.list_extend(lines, case.input or {})
+    if not case.cut then
+      lines[#lines + 1] = RULE
+      vim.list_extend(lines, case.footer or {})
+    end
+    local parsed = screen.parse(lines)
+    eq(parsed.box ~= nil, true)
+    eq(screen.busy(lines, parsed), case.want)
+  end
+end
+
+T["busy()"]["is false without a box"] = function()
+  local screen = require("duet.agents.claude.screen")
+  local lines = { "· Wrangling…" }
+  eq(screen.busy(lines, screen.parse(lines)), false)
+end
+
+-- Every capture: read_screen gives the input it shows and whether the agent works, or why it
+-- is not ready. Each ready capture says busy (true or false), so each was checked (#479).
 T["read_screen()"] = MiniTest.new_set()
 
 for _, capture in ipairs(captures.all("claude")) do
   T["read_screen()"][capture.name] = function()
-    local want = capture.ready and { ready = true, input = capture.input } or { ready = false, reason = capture.reason }
+    if capture.ready and capture.busy == nil then
+      error(capture.file .. ": a ready Claude capture needs a busy line")
+    end
+    local want = capture.ready and { ready = true, input = capture.input, busy = capture.busy }
+      or { ready = false, reason = capture.reason }
     eq(claude():read_screen(capture.lines), want)
   end
 end

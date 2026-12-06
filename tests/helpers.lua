@@ -86,7 +86,7 @@ end
 ---@field env? table<string, string> launch env, default {}
 ---@field files? string[] files the launch plan writes: names in the run dir, or absolute paths;
 ---  each holds "content of <name>"
----@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[] } default all false
+---@field capabilities? { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[], screen_busy?: boolean } default all false
 ---@field launch? fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan replaces the default launch
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState
 ---@field hook_events? table<string, duet.HookEvent[]> default: `plan_review` on an event "plan" with `plan_hook`,

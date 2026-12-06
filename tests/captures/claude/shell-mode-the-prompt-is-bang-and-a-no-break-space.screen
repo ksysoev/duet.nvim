@@ -4,6 +4,7 @@ source: capture
 note: Captured: Claude Code 2.1.330 puts a no-break space after the `!`.
 ready: true
 input: 4
+busy: false
 screen:
 |❯ an earlier message
 |⏺ an answer

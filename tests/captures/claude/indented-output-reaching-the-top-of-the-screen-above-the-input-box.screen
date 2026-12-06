@@ -4,6 +4,7 @@ source: variant
 note: The rows of a long prompt or reply whose first row (in the first column) has scrolled off, one a shell prompt, then an interrupted turn (no spinner row): output, not a dialog (#334).
 ready: true
 input: 7
+busy: false
 screen:
 |  echo two
 |  ❯ npm test

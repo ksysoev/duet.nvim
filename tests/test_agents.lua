@@ -45,6 +45,7 @@ T["get()"]["returns the default agent"] = function()
     system_prompt = true,
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
+    screen_busy = true,
   })
 end
 
@@ -334,6 +335,46 @@ T["register()"]["takes hook_off and read_conversation"] = function()
   eq(agents().list(), { "claude", "codex", "x" })
 end
 
+-- #479: capabilities.screen_busy, which needs read_screen.
+local CAPS = { mcp = false, plan_hook = false, system_prompt = false }
+local screen_busy_errors = {
+  { name = "not a boolean", busy = "yes", read_screen = true, err = "adapter.capabilities.screen_busy:" },
+  { name = "without read_screen", busy = true, read_screen = false, err = "screen_busy needs read_screen" },
+}
+
+for _, case in ipairs(screen_busy_errors) do
+  T["register()"]["rejects capabilities.screen_busy " .. case.name] = function()
+    local adapter = fake("x", {
+      capabilities = vim.tbl_extend("force", CAPS, { screen_busy = case.busy }),
+      read_screen = case.read_screen and function()
+        return { ready = true }
+      end or nil,
+    })
+    local ok, err = pcall(agents().register, adapter)
+    eq(ok, false)
+    eq(tostring(err):find(case.err, 1, true) ~= nil, true)
+  end
+end
+
+local reads_busy_cases = {
+  { name = "screen_busy and read_screen", busy = true, read_screen = true, want = true },
+  { name = "screen_busy false", busy = false, read_screen = true, want = false },
+  { name = "no screen_busy", busy = nil, read_screen = true, want = false },
+  { name = "neither", busy = nil, read_screen = false, want = false },
+}
+
+for _, case in ipairs(reads_busy_cases) do
+  T["register()"]["reads_busy(): " .. case.name] = function()
+    agents().register(fake("x", {
+      capabilities = vim.tbl_extend("force", CAPS, { screen_busy = case.busy }),
+      read_screen = case.read_screen and function()
+        return { ready = true }
+      end or nil,
+    }))
+    eq(agents().reads_busy(assert(agents().get("x"))), case.want)
+  end
+end
+
 T["register()"]["takes hook_events without plan_hook"] = function()
   agents().register(fake("x", { hook_events = { status = { { event = "S" } } } }))
   eq(agents().list(), { "claude", "codex", "x" })
@@ -352,6 +393,19 @@ local read_screen_cases = {
     reads = true,
   },
 }
+-- #479: busy is a boolean or nil, false kept.
+for _, busy in ipairs({ { true, true }, { false, false }, { "yes", nil }, { 1, nil } }) do
+  read_screen_cases[#read_screen_cases + 1] = {
+    name = "busy " .. vim.inspect(busy[1]) .. ": " .. vim.inspect(busy[2]),
+    methods = {
+      read_screen = function()
+        return { ready = true, input = "❯", busy = busy[1] }
+      end,
+    },
+    state = { ready = true, input = "❯", busy = busy[2] },
+    reads = true,
+  }
+end
 
 T["read_screen()"] = MiniTest.new_set()
 for _, case in ipairs(read_screen_cases) do

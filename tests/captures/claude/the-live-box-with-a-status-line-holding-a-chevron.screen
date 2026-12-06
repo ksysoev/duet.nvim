@@ -4,6 +4,7 @@ source: variant
 note: A `❯` after other text in a footer row is not a dialog's choice (#73).
 ready: true
 input: 2
+busy: false
 screen:
 |────────────────────────────────────────────────────────────────────────────────────────────────────
 |❯ 
