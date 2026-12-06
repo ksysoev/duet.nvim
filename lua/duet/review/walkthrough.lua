@@ -7,11 +7,12 @@
 --- showing its file at its range, highlighted (DuetWalkthroughRange, and every line of it
 --- underlined, DuetWalkthroughRangeLine, which shows on changed lines too; a context step's file, not in
 --- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
---- goes to it, and `r` marks a step reviewed. The group keys (`]g` and `[g` by default) go to
---- the first step of the next and the previous group, and `gR` marks every step of a group
---- reviewed (or not), the group's panel line too. The range is highlighted while the view shows the
---- current step's file (another file shown by any key, it goes; back on that file, it comes back),
---- in the review's window only. Each step on the file shown has a marker at its first
+--- goes to it (a click too, the focus staying in the panel), and `r` marks a step reviewed. The
+--- group keys (`]g` and `[g` by default) go to the first step of the next and the previous
+--- group, and `gR` marks every step of a group reviewed (or not), the group's panel line too.
+--- The range is highlighted while the view shows the current step's file (another file shown by
+--- any key, it goes; back on that file, it comes back), in the review's window only. Each step
+--- on the file shown has a marker at its first
 --- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
 --- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
 --- DuetWalkthroughStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
@@ -243,9 +244,10 @@ function M.open(walk, opts)
   end
 
   ---Go to position `p`: make its entry current, describe it and, for a step on a file, show the
-  ---file at its range.
+  ---file at its range (with `how.focus = false`, the focus stays where it is).
   ---@param p integer
-  local function go(p)
+  ---@param how? duet.review.SelectOpts
+  local function go(p, how)
     if not session or session.closed then
       return
     end
@@ -271,7 +273,7 @@ function M.open(walk, opts)
       else
         clear()
       end
-    end)
+    end, { focus = not (how and how.focus == false) })
   end
 
   ---Move `delta` steps (1 or -1), without wrapping: before the first step is the overview.
@@ -311,7 +313,7 @@ function M.open(walk, opts)
 
   ---The outline again, with the reviewed marks, its current entry the one of `pos`; with
   ---`keep_cursor`, the panel's cursor stays on the entry it is on.
-  ---@param on_select fun(index: integer)
+  ---@param on_select fun(index: integer, opts: duet.review.SelectOpts)
   ---@param keep_cursor boolean
   local function redraw(on_select, keep_cursor)
     ---@cast session -? -- a key runs on an open session
@@ -322,10 +324,12 @@ function M.open(walk, opts)
     )
   end
 
-  local function on_select(index)
+  ---@param index integer
+  ---@param how duet.review.SelectOpts
+  local function on_select(index, how)
     local kind = kinds[index]
     if kind then
-      go(model.position_of(walk, kind))
+      go(model.position_of(walk, kind), how)
     end
   end
 

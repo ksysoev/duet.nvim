@@ -983,13 +983,13 @@ T["panel = false"]["no panel: the label and description in the header, a annotat
   eq(
     child.lua([[
       local mapped = {}
-      for _, lhs in ipairs({ "f", "F", "r", "<CR>" }) do
+      for _, lhs in ipairs({ "f", "F", "r", "<CR>", "<LeftRelease>" }) do
         if vim.fn.maparg(lhs, "n", false, true).buffer == 1 then
           mapped[#mapped + 1] = lhs
         end
       end
       local help = vim.tbl_filter(function(line)
-        return line:match("^  [fFr] ") or line:match("^  <CR> ")
+        return line:match("^  [fFr] ") or line:match("^  <CR> ") or line:match("^  click ")
       end, _G.s.view:help())
       return { mapped, help, vim.fn.maparg("R", "n", false, true).buffer }
     ]]),

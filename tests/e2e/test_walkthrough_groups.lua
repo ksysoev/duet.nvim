@@ -456,6 +456,124 @@ main["? lists the group keys"] = function()
   eq(answer(1), { APPROVED, false })
 end
 
+-- Issue #433: a click on the panel ------------------------------------------------------------
+
+---The file the review shows and the cursor line of its `window` (not made current by a click).
+---@param window "old"|"new"
+---@return table
+local function shown(window)
+  return child.lua(
+    [[
+    local view = require("duet.review.ui").current()
+    local win = view:windows()[...]
+    return { view.shown or vim.NIL, win and vim.api.nvim_win_get_cursor(win)[1] or vim.NIL }
+  ]],
+    { window }
+  )
+end
+
+---Wait until the review shows `file` with the cursor of its `window` on `line`; fail with it.
+---@param file string
+---@param window "old"|"new"
+---@param line integer
+local function wait_shown(file, window, line)
+  if not h.wait(function()
+    return vim.deep_equal(shown(window), { file, line })
+  end, e.TIMEOUT) then
+    error(("not at %s:%d (%s): %s"):format(file, line, window, vim.inspect(shown(window))), 2)
+  end
+end
+
+---The outline's current entry (the line marked `>`), its marks and indent left out.
+---@return string|nil
+local function current_entry()
+  for _, line in ipairs(outline()) do
+    if vim.startswith(line, ">") then
+      return vim.trim(line:sub(2))
+    end
+  end
+  return nil
+end
+
+---What the walkthrough is at: the current entry, the description's first line, the file shown and
+---the cursor line of its `window`.
+---@param window "old"|"new"
+---@return table
+local function state(window)
+  return { current_entry(), panel()[2], shown(window) }
+end
+
+-- Criterion 1: a click on a step goes to it as <CR> does, the focus staying in the panel.
+main["a click on a step of the second group goes to it, the focus staying in the panel"] = function()
+  connect()
+  call(1)
+  wait_review()
+  eq({ where()[2], current_entry() }, { "panel", "Overview" })
+  e.click_panel(child, "2.1 A new file")
+  wait_where("Group 2/3 · Step 1/1")
+  wait_shown("mid.lua", "new", 1)
+  eq({ current_entry(), where()[2] }, { "2.1 A new file", "panel" })
+  -- A step at a line past the first: the diff's cursor is on it, the focus still in the panel.
+  e.click_panel(child, "1.1 The change")
+  wait_where("Group 1/3 · Step 1/2")
+  wait_shown("zeta.lua", "new", 2)
+  eq({ current_entry(), where()[2] }, { "1.1 The change", "panel" })
+  -- A step on the old side: its window's cursor.
+  e.click_panel(child, "3.1 The old a1")
+  wait_where("Group 3/3 · Step 1/1")
+  wait_shown("alpha.lua", "old", 1)
+  eq({ current_entry(), where()[2] }, { "3.1 The old a1", "panel" })
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criteria 2 and 6: a click on a group and on the overview, then <CR> on them, which ends where
+-- the click did, the focus moving to the diff.
+main["a click on a group and on the overview makes each current, as <CR> does"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.click_panel(child, "3. Old side")
+  wait_where("Group 3/3 · Step 1/1")
+  wait_shown("alpha.lua", "old", 1)
+  local group = state("old")
+  eq({ group[1], where()[2] }, { "3.1 The old a1", "panel" })
+  e.click_panel(child, "Overview")
+  wait_where("Upper-case")
+  local overview = state("old")
+  eq({ overview[1], where()[2] }, { "Overview", "panel" })
+  -- The same entries with <CR>.
+  panel_line("3. Old side")
+  e.type(child, "<CR>")
+  wait_where("Group 3/3 · Step 1/1")
+  wait_at("alpha.lua", "old", 1)
+  eq(state("old"), group)
+  panel_line("Overview")
+  e.type(child, "<CR>")
+  wait_where("Upper-case")
+  eq({ state("old"), where()[2] }, { overview, "panel" })
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Criterion 5: a drag is a selection (Visual mode), not a click.
+main["a drag from one entry to another selects nothing"] = function()
+  connect()
+  call(1)
+  wait_review()
+  local before = state("new")
+  eq(before[1], "Overview")
+  e.click_panel(child, "1.1 The change", "2.1 A new file")
+  -- The drag started Visual mode: the release selects nothing.
+  e.wait_for_mode(child, "v")
+  h.settle(300)
+  eq({ state("new"), where()[2] }, { before, "panel" })
+  e.type(child, "<Esc>")
+  e.wait_for_mode(child, "n")
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- Criterion 4 --------------------------------------------------------------------------------
 
 local keys =

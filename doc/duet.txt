@@ -1139,6 +1139,8 @@ In the file panel and the scratch diff buffers (|duet-review|):
   ]c [c           the next or previous change (Vim's own, in the diff
                   windows: |]c|).
   <CR>            open the file under the cursor (in the panel).
+  click           open the entry clicked (in the panel), the focus staying
+                  in the panel (|duet-review-click|).
   f               hide or show the file panel.
   r               mark the file reviewed, or not.
   F               list only the files not reviewed, or all again.
@@ -1166,7 +1168,8 @@ In the annotation's input float:
   <Esc> q         cancel (Normal mode).
 
 A document review (|duet-review-document|), such as a plan review
-(|duet-plan|), has no file panel: `f`, `F`, `r` and <CR> are not mapped.
+(|duet-plan|), has no file panel: `f`, `F`, `r`, <CR> and the click are not
+mapped.
 
 ==============================================================================
 6. HEALTH                                                        *duet-health*
@@ -2033,7 +2036,9 @@ The tools ~
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.
                - `<CR>` on a panel row goes to that step (a group: its
-                 first step; the overview: the overview).
+                 first step; the overview: the overview). A left click on
+                 the row does too, the panel keeping the focus
+                 (|duet-review-click|).
                - `r` (<LocalLeader>r on the file's own buffer, where `r`
                  is Neovim's): mark the step under the panel's cursor
                  (on a group or the overview: none, a warning), else the
@@ -3290,6 +3295,12 @@ In the panel and the scratch diff buffers:
                   codediff renderer maps its own).
   <CR>            in the panel: open the file under the cursor, and move
                   the cursor to its diff.
+  click           in the panel: a left click on an entry opens it as <CR>
+                  does, but the focus stays in the panel  *duet-review-click*
+                  (the cursor moves in the diff's window). A click on the
+                  panel's first lines or below its entries, and a drag,
+                  open nothing. It is <LeftRelease> in Normal mode, so it
+                  needs 'mouse' to include Normal mode (the default does).
   f               hide or show the file panel.
   r               mark the file reviewed, or not (in the panel: the file
                   under the cursor). Once marked, the next file opens.

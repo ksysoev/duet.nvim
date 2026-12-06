@@ -245,6 +245,71 @@ T["<CR> opens the file under the cursor; f hides and shows the panel"] = functio
   )
 end
 
+-- Issue #433: a click on the panel ---------------------------------------------
+
+---Wait until the panel marks `path` current (`>`) and the review shows it; return the review.
+---@param path string
+---@return table
+local function wait_current(path)
+  wait_shown(path)
+  local ok = h.wait(function()
+    return review().current == path
+  end, e.TIMEOUT)
+  if not ok then
+    error(("%s is not current: %s"):format(path, vim.inspect(review())), 2)
+  end
+  return review()
+end
+
+T["a click on a file in the panel shows its diff, the focus staying in the panel"] = function()
+  e.cmd(child, "Duet review HEAD~1 HEAD")
+  wait_shown("add.txt")
+  e.click_panel(child, "mod.lua")
+  local r = wait_current("mod.lua")
+  eq(r.focus, "panel")
+  eq(r.windows, {
+    { kind = "panel", name = "files", diff = false },
+    { kind = "old", name = "mod.lua", diff = true },
+    { kind = "new", name = "mod.lua", diff = true },
+  })
+  eq(wait_panel()[5], ">  M +2 -1 mod.lua")
+  -- A deleted file, shown alone in its old window: the focus stays too.
+  e.click_panel(child, "del.txt")
+  r = wait_current("del.txt")
+  eq(r.focus, "panel")
+  eq(r.windows[2], { kind = "old", name = "del.txt", diff = false })
+end
+
+T["a click on the panel's label, its state line or below its entries changes nothing"] = function()
+  e.cmd(child, "Duet diff HEAD~1 HEAD")
+  wait_shown("add.txt")
+  local lines = wait_panel()
+  e.cmd(child, "wincmd t")
+  local before = review()
+  eq(before.focus, "panel")
+  local last = assert(e.panel_cell(child, "mod.lua"))
+  -- Where each click is, and the panel's line its press puts the cursor on (below the entries:
+  -- the last line, mod.lua's).
+  for _, click in ipairs({
+    { assert(e.panel_cell(child, lines[1])), 1 },
+    { assert(e.panel_cell(child, "? help")), 2 },
+    { { last[1] + 1, last[2] }, #lines },
+    { { last[1] + 3, 2 }, #lines },
+  }) do
+    -- From another line first, so that the press is seen to move the cursor.
+    e.cmd(child, "normal! 3G")
+    e.click_panel(child, click[1])
+    eq(
+      h.wait(function()
+        return child.lua("return vim.api.nvim_win_get_cursor(0)[1]") == click[2]
+      end, e.TIMEOUT),
+      true
+    )
+    h.settle(200)
+    eq({ review(), panel() }, { before, lines })
+  end
+end
+
 T["r marks a file reviewed and goes on; F lists the others; <Tab> skips the reviewed"] = function()
   e.cmd(child, "Duet diff HEAD~1 HEAD")
   wait_shown("add.txt")
