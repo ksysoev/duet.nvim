@@ -60,11 +60,20 @@ end
 ---@field virt integer the extmark of its text
 ---@field clamped boolean drawn on another line than its own (past the end of the buffer)
 
+---The blank lines of another owner's pad, in an annotation's text mark or a mark of their own.
+---@class duet.review.Guest
+---@field row integer where they are: the pad's row, then where their mark moved with the edits
+---@field blank table[]
+---@field mark? integer the mark they are in (nil while none is drawn)
+---@field own? boolean the mark is their own, not an annotation's text
+---@field hidden? integer the text mark they were in when its lines were deleted (rehome_guests())
+
 ---@class duet.review.Annotator
 ---@field store duet.Store
 ---@field target duet.review.AnnotateTarget
 ---@field ns integer the extmark namespace of its marks, its own: two reviews may show one buffer
 ---@field private pad duet.review.Pad the blank lines in line with the annotations' text, in the other window
+---@field private guests table<string, table<integer, table<integer, duet.review.Guest>>> by pad tag, buffer and the row the pad gave: the blank lines another owner's pad fitted (fit())
 ---@field private group integer
 ---@field private marks table<integer, table<integer, duet.review.Anchor>> by buffer: anchor extmark -> its annotation
 ---@field private kept table<integer, { buf: integer, anchor: integer, virt: integer, stuck?: boolean, joined?: integer }> by
@@ -78,15 +87,12 @@ local Annotator = {}
 Annotator.__index = Annotator
 M.Annotator = Annotator
 
----Put the blank lines `blank` of the pad after the text of the annotation drawn below row
----`row` of `buf`, in place of those it had (see duet.review.Fit): in the text's own mark, so
----they come after it on screen.
----@package
+---The text drawn below row `row` of `buf` (the latest annotation's there), or nil.
+---@private
 ---@param buf integer
 ---@param row integer
----@param blank table[]
----@return boolean drawn whether an annotation's text is drawn there
-function Annotator:fit(buf, row, blank)
+---@return { id: integer, col: integer, virt_lines: table[] }|nil
+function Annotator:text_at(buf, row)
   local found
   for _, m in pairs(self.marks[buf] or {}) do
     local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, m.virt, { details = true })
@@ -102,13 +108,141 @@ function Annotator:fit(buf, row, blank)
       found = { id = m.virt, col = pos[2], virt_lines = details.virt_lines }
     end
   end
-  if not found then
-    return false
+  return found
+end
+
+---Put the blank lines `blank` of the pad tagged `tag` after the text of the annotation drawn
+---below row `row` of `buf`, in place of those of that pad it had (see duet.review.Fit): in the
+---text's own mark, so they come after it on screen.
+---
+---Another owner's pad (the walkthrough's, through the view's fit()) is a guest: its lines are
+---always taken, after the text there, else in a mark of their own, and kept until that pad drops
+---them: render() puts them back after the text it draws, so a note added, edited or deleted
+---there has them after it (or, gone, leaves them in a mark of their own).
+---@param buf integer
+---@param row integer
+---@param blank table[]
+---@param tag string
+---@return boolean taken whether an annotation's text is drawn there, or the pad is a guest
+function Annotator:fit(buf, row, blank, tag)
+  if tag == self.pad.tag then
+    local found = self:text_at(buf, row)
+    if found then
+      self:set_text_lines(buf, found.id, require("duet.review.pad").refit(found.virt_lines, blank, tag))
+    end
+    return found ~= nil
   end
-  local virt = require("duet.review.pad").own(found.virt_lines)
-  vim.list_extend(virt, blank)
-  vim.api.nvim_buf_set_extmark(buf, self.ns, row, found.col, { id = found.id, virt_lines = virt, invalidate = true })
+  local bufs = self.guests[tag] or {}
+  self.guests[tag] = bufs
+  bufs[buf] = bufs[buf] or {}
+  local guest = bufs[buf][row]
+  if guest then
+    self:unplace(buf, guest, tag)
+  end
+  bufs[buf][row] = nil
+  if #blank > 0 and vim.api.nvim_buf_is_valid(buf) then
+    guest = { row = row, blank = blank }
+    bufs[buf][row] = guest
+    self:place(buf, guest, tag)
+  end
   return true
+end
+
+---Set the lines of text mark `id` of `buf` to `virt`, where it is.
+---@private
+---@param buf integer
+---@param id integer
+---@param virt table[]
+function Annotator:set_text_lines(buf, id, virt)
+  local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, id, {})
+  if pos[1] then
+    vim.api.nvim_buf_set_extmark(buf, self.ns, pos[1], pos[2], { id = id, virt_lines = virt, invalidate = true })
+  end
+end
+
+---Draw the blank lines of `guest` (of the pad tagged `tag`) after the text drawn below its row
+---of `buf`, else in a mark of their own.
+---@private
+---@param buf integer
+---@param guest duet.review.Guest
+---@param tag string
+function Annotator:place(buf, guest, tag)
+  local found = self:text_at(buf, guest.row)
+  if found then
+    self:set_text_lines(buf, found.id, require("duet.review.pad").refit(found.virt_lines, guest.blank, tag))
+    guest.mark, guest.own = found.id, false
+  else
+    local row = math.min(guest.row, vim.api.nvim_buf_line_count(buf) - 1)
+    guest.mark = vim.api.nvim_buf_set_extmark(buf, self.ns, row, 0, { virt_lines = guest.blank })
+    guest.own = true
+  end
+end
+
+---Take the blank lines of `guest` (of the pad tagged `tag`) out of the mark they are in, where
+---it moved with the edits: its row is where they were.
+---@private
+---@param buf integer
+---@param guest duet.review.Guest
+---@param tag string
+function Annotator:unplace(buf, guest, tag)
+  local id = guest.mark
+  guest.mark = nil
+  if not (id and vim.api.nvim_buf_is_valid(buf)) then
+    return
+  end
+  local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, id, { details = true })
+  if not pos[1] then
+    return
+  end
+  guest.row = pos[1]
+  -- Moved out of a text whose lines were deleted (rehome_guests()): back at it once undo brought
+  -- them back.
+  local hidden = guest.hidden and vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, guest.hidden, { details = true })
+  if hidden and hidden[1] and not (hidden[3] and hidden[3].invalid) then
+    guest.row, guest.hidden = hidden[1], nil
+  end
+  if guest.own then
+    vim.api.nvim_buf_del_extmark(buf, self.ns, id)
+  elseif pos[3] and pos[3].virt_lines and not pos[3].invalid then
+    self:set_text_lines(buf, id, require("duet.review.pad").refit(pos[3].virt_lines, {}, tag))
+  end
+end
+
+---Move the guests' blank lines in `buf` out of an annotation's text whose lines were deleted
+---(its mark invalid: hidden with it) into a mark of their own where it is, so they still show.
+---The hidden copy goes when the text is drawn again (undo brings the lines back: render()).
+---@private
+---@param buf integer
+function Annotator:rehome_guests(buf)
+  for _, bufs in pairs(self.guests) do
+    for _, guest in pairs(bufs[buf] or {}) do
+      if guest.mark and not guest.own then
+        local pos = vim.api.nvim_buf_get_extmark_by_id(buf, self.ns, guest.mark, { details = true })
+        if pos[1] and pos[3] and pos[3].invalid then
+          guest.row, guest.hidden = pos[1], guest.mark
+          local row = math.min(guest.row, vim.api.nvim_buf_line_count(buf) - 1)
+          guest.mark = vim.api.nvim_buf_set_extmark(buf, self.ns, row, 0, { virt_lines = guest.blank })
+          guest.own = true
+        end
+      end
+    end
+  end
+end
+
+---Put the guests' blank lines (see fit()) back on the buffers `shown`, after the text drawn
+---again.
+---@private
+---@param shown table<integer, true>
+function Annotator:refit_guests(shown)
+  for tag, bufs in pairs(self.guests) do
+    for buf, guests in pairs(bufs) do
+      if shown[buf] and vim.api.nvim_buf_is_valid(buf) then
+        for _, guest in pairs(guests) do
+          self:place(buf, guest, tag)
+        end
+      end
+    end
+  end
 end
 
 ---An annotator of the annotations in `store`, for the view that gives `target`.
@@ -124,11 +258,12 @@ function Annotator.new(store, target)
     group = vim.api.nvim_create_augroup("duet.review.annotate." .. count, { clear = true }),
     marks = {},
     kept = {},
+    guests = {},
   }, Annotator)
   self.pad = require("duet.review.pad").Pad.new(function(win, gap)
     return target.across and target.across(win, gap) or nil
-  end, function(buf, row, blank)
-    return self:fit(buf, row, blank)
+  end, function(buf, row, blank, tag)
+    return self:fit(buf, row, blank, tag)
   end)
   return self
 end
@@ -661,6 +796,7 @@ end
 ---@private
 ---@param buf integer
 function Annotator:sync(buf)
+  self:rehome_guests(buf)
   local pending = {}
   local changed = false
   for mark, anchor in pairs(self.marks[buf] or {}) do
@@ -775,6 +911,19 @@ end
 function Annotator:clear()
   -- First, while the marks are known: a kept text drops the pad's blank lines.
   self.pad:clear()
+  -- Other pads' blank lines out of their marks, each where its mark moved to (render() draws
+  -- them again there); those of a buffer gone, dropped.
+  for tag, bufs in pairs(self.guests) do
+    for buf, guests in pairs(bufs) do
+      if vim.api.nvim_buf_is_valid(buf) then
+        for _, guest in pairs(guests) do
+          self:unplace(buf, guest, tag)
+        end
+      else
+        bufs[buf] = nil
+      end
+    end
+  end
   local keep = {}
   for _, k in pairs(self.kept) do
     keep[k.anchor], keep[k.virt] = true, true
@@ -949,6 +1098,7 @@ function Annotator:render()
       end
     end
   end
+  self:refit_guests(shown)
   self:watch_edits(shown)
   -- Another 'diffopt' pairs other lines.
   vim.api.nvim_create_autocmd("OptionSet", {
@@ -1032,6 +1182,7 @@ function Annotator:detach()
   end
   self.kept = {}
   self:clear()
+  self.guests = {}
   pcall(vim.api.nvim_del_augroup_by_id, self.group)
 end
 
