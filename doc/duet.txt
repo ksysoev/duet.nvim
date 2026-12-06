@@ -2682,8 +2682,8 @@ ends its turn (`Stop`),
 it has waited for a prompt for a while (the `idle_prompt` notification).
 These hooks run in the background, and Claude Code does not wait for them.
 Each runs in a process of its own, so two that run close together may reach
-duet in the other order: duet keeps the report of the one that started
-last, and drops one that started before the report it shows.
+duet in the other order: duet drops a report whose hook started before the
+hook of the last report it took.
 An interrupt (<Esc>) runs no `Stop` and no `idle_prompt` notification, and
 a turn an API error ends runs no `Stop`: the status (`busy` or `needs you`)
 and the turn stay as they were until the agent's next turn, the next
