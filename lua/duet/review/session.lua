@@ -108,6 +108,9 @@ function ReviewSession.new(opts)
   if not opts.source then
     return nil, "review: nothing to review"
   end
+  vim.validate("opts.kind", opts.kind, function(k)
+    return k == nil or require("duet.history").is_kind(k)
+  end, 'nil, "review", "plan" or "walkthrough"')
   local self = setmetatable({
     closed = false,
     on_submit = opts.on_submit,

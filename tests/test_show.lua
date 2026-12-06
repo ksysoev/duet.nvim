@@ -463,6 +463,20 @@ T["history"]["an unlisted content document is wiped once no window shows it"] = 
   eq(got, { listed = 0, valid = false })
 end
 
+T["history"]["an unlisted content show leaves the listed document of the same title alone"] = function()
+  local got = child.lua([[
+    local listed = assert(_G.show({ title = "t", content = "listed" }))
+    local unlisted = assert(_G.S.show({ title = "t", content = "unlisted" }, { listed = false }))
+    return {
+      other = unlisted ~= listed,
+      lines = vim.api.nvim_buf_get_lines(listed, 0, -1, false),
+      bufhidden = vim.bo[listed].bufhidden,
+      titles = vim.tbl_map(function(entry) return entry.title end, _G.S.list()),
+    }
+  ]])
+  eq(got, { other = true, lines = { "listed" }, bufhidden = "hide", titles = { "t" } })
+end
+
 T["history"]["reopen makes a wiped content buffer again and focuses it"] = function()
   local got = child.lua([[
     local buf = assert(_G.show({ title = "Doc", content = "one\ntwo", filetype = "text" }))
@@ -489,7 +503,7 @@ T["history"][":Duet history <title> reopens; an unknown title or no history says
   child.cmd("Duet history My doc")
   eq(child.lua_get([[vim.api.nvim_buf_get_name(0)]]), "duet://show/My doc")
   child.cmd("Duet history nope")
-  eq(child.lua_get("_G.notes[2]"), { msg = "[duet] show: no document named 'nope'", level = vim.log.levels.ERROR })
+  eq(child.lua_get("_G.notes[2]"), { msg = "[duet] history: no document named 'nope'", level = vim.log.levels.ERROR })
   eq(child.lua_get([[vim.fn.getcompletion("Duet history M", "cmdline")]]), { "My doc" })
 end
 

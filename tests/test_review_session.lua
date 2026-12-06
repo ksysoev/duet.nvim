@@ -144,6 +144,15 @@ for _, case in ipairs(kind_cases) do
   end
 end
 
+T["submit"]["a kind it does not know is a programmer error, before any view opens"] = function()
+  local got = child.lua([[
+    local tabs = #vim.api.nvim_list_tabpages()
+    local ok, err = pcall(_G.session.ReviewSession.new, { source = {}, kind = "plans", on_submit = function() end })
+    return { ok, tostring(err):find("opts.kind", 1, true) ~= nil, #vim.api.nvim_list_tabpages() == tabs }
+  ]])
+  eq(got, { false, true, true })
+end
+
 T["submit"]["closes the view before on_submit runs, so it runs in the tab the user goes back to"] = function()
   child.lua("_G.open({ on_submit = function() _G.tabs_then = #vim.api.nvim_list_tabpages(); return true end })")
   child.lua("_G.s:submit()")

@@ -559,7 +559,7 @@ main[":Duet history {title} shows a document again; <Tab> completes resend and t
   eq(child.fn.getcompletion("Duet history ", "cmdline"), { "resend", "My notes" })
   eq(child.fn.getcompletion("Duet history My ", "cmdline"), { "notes" })
   e.cmd(child, "Duet history nope")
-  eq(e.notes(child)[#e.notes(child)].msg, "[duet] show: no document named 'nope'")
+  eq(e.notes(child)[#e.notes(child)].msg, "[duet] history: no document named 'nope'")
 end
 
 -- history.enabled ------------------------------------------------------------------------------

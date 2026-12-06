@@ -140,6 +140,13 @@ local function create(path, content)
   return true
 end
 
+---Whether `kind` is a duet.history.Kind: "review", "plan" or "walkthrough".
+---@param kind any
+---@return boolean
+function M.is_kind(kind)
+  return kind == "review" or kind == "plan" or kind == "walkthrough"
+end
+
 ---Save a review handed over, then prune the history (prune()). The file is named after the
 ---time and the scope, e.g. `20261203-101500-main...HEAD__2_commits_.md`; when that name is
 ---taken, `~2`, `~3`, … goes before `.md` (`~` is not in a slug, so a scope ending in `-<digits>`
@@ -156,7 +163,7 @@ function M.record(entry)
   vim.validate("entry.agent", entry.agent, "string", true)
   vim.validate("entry.purpose", entry.purpose, "string", true)
   vim.validate("entry.kind", entry.kind, function(k)
-    return k == nil or k == "review" or k == "plan" or k == "walkthrough"
+    return k == nil or M.is_kind(k)
   end, 'nil, "review", "plan" or "walkthrough"')
   local time = entry.time or os.time()
   local dir = M.repo_dir(entry.root)
@@ -533,7 +540,11 @@ function M.cmd_history(args, opts)
   end
   local title = vim.trim((opts and opts.rest) or table.concat(args, " "))
   local buf, err = require("duet.show").reopen(title)
-  return buf ~= nil, err
+  if not buf then
+    -- The command is :Duet history: its errors say so.
+    return nil, (tostring(err):gsub("^show: ", "history: "))
+  end
+  return true
 end
 
 ---Complete `:Duet history`: `resend` as its first word, and the titles of the documents shown
@@ -542,6 +553,10 @@ end
 ---@param args? string[] the complete words before it
 ---@return string[]
 function M.complete(arglead, args)
+  -- `resend` takes no arguments: nothing completes after it.
+  if args and args[1] == "resend" then
+    return {}
+  end
   local out = {}
   if (args == nil or #args == 0) and vim.startswith("resend", arglead) then
     out[1] = "resend"

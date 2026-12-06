@@ -204,11 +204,12 @@ end
 ---@param content string
 ---@param filetype string
 ---@param reuse boolean
+---@param listed boolean false: a buffer of its own, never one of a listed document, and not kept as the title's
 ---@return integer|nil buf
 ---@return string|nil err a new buffer that failed is wiped
-local function content_buffer(title, content, filetype, reuse)
+local function content_buffer(title, content, filetype, reuse, listed)
   local lines = require("duet.buf").lines(content)
-  local buf = docs[title] ---@type integer|nil
+  local buf = listed and docs[title] or nil ---@type integer|nil
   -- Unloaded (`:bdelete`), it has lost its lines, options and `q`: made again.
   if buf and vim.api.nvim_buf_is_valid(buf) and not vim.api.nvim_buf_is_loaded(buf) then
     pcall(vim.api.nvim_buf_delete, buf, { force = true })
@@ -234,7 +235,9 @@ local function content_buffer(title, content, filetype, reuse)
     end
     return nil, require("duet.util").error_line(("show: cannot show %s"):format(title), err)
   end
-  docs[title] = buf
+  if listed then
+    docs[title] = buf
+  end
   return buf
 end
 
@@ -751,7 +754,7 @@ end
 ---@return integer|nil buf
 ---@return string|nil err
 local function show_content(title, content, filetype, reuse, focus, listed)
-  local buf, buf_err = content_buffer(title, content, filetype, reuse)
+  local buf, buf_err = content_buffer(title, content, filetype, reuse, listed)
   if not buf then
     return nil, buf_err
   end

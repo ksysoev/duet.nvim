@@ -474,7 +474,7 @@ end
 
 T["cmd_history()"] = MiniTest.new_set()
 
-T["cmd_history()"]["completes resend as the first word only, then the titles of the documents shown"] = function()
+T["cmd_history()"]["completes resend as the first word only, then the titles of the documents shown, nothing after resend"] = function()
   eq(lua("return { H.complete('', {}), H.complete('re', {}), H.complete('x', {}), H.complete('', { 'resend' }) }"), {
     { "resend" },
     { "resend" },
@@ -496,7 +496,8 @@ T["cmd_history()"]["completes resend as the first word only, then the titles of 
       { "My doc" },
       { "doc" },
       { "resend", "resend notes" },
-      { "notes" },
+      -- `resend` takes no arguments: a title starting with it is not completed after it.
+      {},
     }
   )
 end
@@ -609,7 +610,10 @@ for _, case in ipairs(resend_purpose_cases) do
 end
 
 T["cmd_history()"]["resend takes no arguments; any other argument is a document's title"] = function()
-  eq(lua("return { H.cmd_history({ 'bogus' }, { rest = ' bogus ' }) }"), { false, "show: no document named 'bogus'" })
+  eq(
+    lua("return { H.cmd_history({ 'bogus' }, { rest = ' bogus ' }) }"),
+    { vim.NIL, "history: no document named 'bogus'" }
+  )
   eq(lua("return { H.cmd_history({ 'resend', 'x' }) }"), { vim.NIL, "history: resend takes no arguments" })
   lua([[assert(require("duet.show").show({ title = "My doc", content = "a" }))]])
   eq(lua("return { H.cmd_history({ 'My', 'doc' }, { rest = 'My   doc' }) }"), { true })
