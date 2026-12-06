@@ -64,8 +64,9 @@ path below exists. `tests/test_doc.lua` checks both, so the PR that adds a modul
 plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
 lua/duet/
   init.lua                 -- setup(), public API (send, review, …)
-  config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough checked again
-                           --   with the leaders of now: a key that clashes left out, with why)
+  config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough with the leaders
+                           --   of now: a group default the user did not set left out, silently, while a step key
+                           --   the user set overlaps it; a key that clashes left out, with why)
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
   util.lua  log.lua        -- notify, one line of a caught error, shorten (a reason in a message), paths, git
