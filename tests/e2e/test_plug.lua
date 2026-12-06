@@ -135,6 +135,9 @@ each["runs its command"] = function(name, mode, args)
   end, e.TIMEOUT)
   -- In Visual mode the command runs with the selection still on (a <Cmd> mapping).
   eq(child.lua_get("_G.runs"), { { args = args, mode = mode == "x" and "v" or "n" } })
+  -- And the command is a built-in subcommand, so the recorder stands in for a real one.
+  local sub = args:match("^%S+")
+  eq({ sub, vim.tbl_contains(child.lua_get([[require("duet.commands").names()]]), sub) }, { sub, true })
 end
 
 return T

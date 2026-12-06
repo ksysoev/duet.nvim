@@ -232,7 +232,9 @@ return {
     ["<Plug>(duet-close)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-restart)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-send)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
-    ["<Plug>(duet-send-selection)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
+    ["<Plug>(duet-send-selection)"] = {
+      case = "tests/e2e/test_plug.lua: prefills the input with {selection} and sends the exact selected text",
+    },
     ["<Plug>(duet-ask)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-review)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
     ["<Plug>(duet-annotate)"] = { case = "tests/e2e/test_plug.lua: runs its command" },
