@@ -453,6 +453,16 @@ T["history"]["each entry has the time it was last shown; a show with listed = fa
   eq(got, { titles = { "b", "a" }, ordered = true, shown = true, readonly = true })
 end
 
+T["history"]["an unlisted content document is wiped once no window shows it"] = function()
+  local got = child.lua([[
+    local buf = assert(_G.S.show({ title = "n", content = "x" }, { listed = false }))
+    local listed = #_G.S.list()
+    _G.S.close()
+    return { listed = listed, valid = vim.api.nvim_buf_is_valid(buf) }
+  ]])
+  eq(got, { listed = 0, valid = false })
+end
+
 T["history"]["reopen makes a wiped content buffer again and focuses it"] = function()
   local got = child.lua([[
     local buf = assert(_G.show({ title = "Doc", content = "one\ntwo", filetype = "text" }))

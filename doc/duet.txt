@@ -980,8 +980,9 @@ history ~
     With {title}, show the document of that title again, without the
     picker. <Tab> completes `resend` and the titles.
 
-    With `resend` (the only word: `:Duet history resend` always means this;
-    a document titled "resend" is reached through the picker), pick one of
+    With `resend` (the only word: `:Duet history resend` always means this,
+    and more words after it are an error; a document whose title starts
+    with "resend" is reached through the picker), pick one of
     the past reviews only and send its annotations to the agent again, as
     |:Duet-review| sends them: |duet-config-review-header|, a blank line,
     then the annotations (after |duet-config-review-questions-instructions|

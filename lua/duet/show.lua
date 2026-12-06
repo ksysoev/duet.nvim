@@ -734,6 +734,10 @@ local function display(buf, entry, focus, top, listed)
     entry.time = now()
     remember(entry)
   end
+  if not listed and entry.content then
+    -- Nothing forgets it (see forget()): it goes once no window shows it.
+    vim.bo[buf].bufhidden = "wipe"
+  end
   return buf
 end
 

@@ -158,6 +158,15 @@ for _, case in ipairs(kind_cases) do
   end
 end
 
+T["record()"]["a kind it does not know is a programmer error"] = function()
+  local ok, err = unpack(lua([[
+    local ok, err = pcall(H.record, { root = "/p/proj", scope = "s", outcome = "submit", text = "x", kind = "plans" })
+    return { ok, tostring(err) }
+  ]]))
+  eq(ok, false)
+  eq(err:find("entry.kind", 1, true) ~= nil, true)
+end
+
 T["record()"]["a name taken gets ~2, then ~3, also for a scope ending in -<digits>"] = function()
   local got = lua(([[
     local out = {}
@@ -599,9 +608,9 @@ for _, case in ipairs(resend_purpose_cases) do
   end
 end
 
-T["cmd_history()"]["any argument but resend alone is a document's title"] = function()
+T["cmd_history()"]["resend takes no arguments; any other argument is a document's title"] = function()
   eq(lua("return { H.cmd_history({ 'bogus' }, { rest = ' bogus ' }) }"), { false, "show: no document named 'bogus'" })
-  eq(lua("return { H.cmd_history({ 'resend', 'x' }) }"), { false, "show: no document named 'resend x'" })
+  eq(lua("return { H.cmd_history({ 'resend', 'x' }) }"), { vim.NIL, "history: resend takes no arguments" })
   lua([[assert(require("duet.show").show({ title = "My doc", content = "a" }))]])
   eq(lua("return { H.cmd_history({ 'My', 'doc' }, { rest = 'My   doc' }) }"), { true })
   eq(lua("return vim.api.nvim_buf_get_name(0):match('[^/]*$')"), "My doc")

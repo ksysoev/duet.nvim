@@ -155,7 +155,9 @@ function M.record(entry)
   vim.validate("entry.text", entry.text, "string")
   vim.validate("entry.agent", entry.agent, "string", true)
   vim.validate("entry.purpose", entry.purpose, "string", true)
-  vim.validate("entry.kind", entry.kind, "string", true)
+  vim.validate("entry.kind", entry.kind, function(k)
+    return k == nil or k == "review" or k == "plan" or k == "walkthrough"
+  end, 'nil, "review", "plan" or "walkthrough"')
   local time = entry.time or os.time()
   local dir = M.repo_dir(entry.root)
   local made, mkdir_err = util.mkdir_private(dir)
@@ -523,7 +525,10 @@ function M.cmd_history(args, opts)
   if args[1] == nil then
     return pick_all()
   end
-  if args[1] == "resend" and args[2] == nil then
+  if args[1] == "resend" then
+    if args[2] ~= nil then
+      return nil, "history: resend takes no arguments"
+    end
     return pick_resend()
   end
   local title = vim.trim((opts and opts.rest) or table.concat(args, " "))
