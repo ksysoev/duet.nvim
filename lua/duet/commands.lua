@@ -242,23 +242,13 @@ M.register("history", {
   end,
 })
 
-M.register("diff", {
-  desc = "Review a diff: the changed files and a side-by-side diff, in a new tab",
-  impl = function(args)
-    return require("duet.review.ui").cmd_diff(args)
-  end,
-  complete = function(arglead)
-    return require("duet.review.args").complete(arglead)
-  end,
-})
-
 M.register("review", {
   desc = "Review changes and send the annotations to the agent (q submits)",
   impl = function(args)
     return require("duet.review.session").cmd_review(args)
   end,
   complete = function(arglead)
-    return require("duet.review.args").complete(arglead, "review")
+    return require("duet.review.args").complete(arglead)
   end,
 })
 

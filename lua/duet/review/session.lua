@@ -468,7 +468,7 @@ function M.current(tab)
   return session and not session.closed and session or nil
 end
 
----A status line component for a review's tab (|:Duet-diff| and |:Duet-review|): its scope,
+---A status line component for a review's tab (|:Duet-review| and the agent's reviews): its scope,
 ---the current file of how many and the number of annotations, e.g.
 ---`main...HEAD (2 commits)  2/5  3 annotations`; "" outside a review. `%` is escaped for
 ---'statusline'.
@@ -623,7 +623,7 @@ local function read_preload(path, cwd)
   return { name = path, records = records, scope = scope }
 end
 
----`:Duet review [base] [against] [flags]`: the arguments of |:Duet-diff|; without refs or
+---`:Duet review [base] [against] [flags]`: the arguments of duet.review.args; without refs or
 ---`--staged`, the smart default (duet.review.args.smart_default()) picks the scope, or asks.
 ---With `--annotations=<file>`, the review opens with the annotations of that revdiff file (or
 ---review history file), read before anything opens. `q` sends the annotations to the agent.

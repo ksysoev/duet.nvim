@@ -196,8 +196,7 @@ function M.main(doc, resolve)
       "Review loop",
       "<code>:Duet review</code> opens the agent's changes in a diff tab: annotate lines, ranges or files, and"
         .. " <code>q</code> sends your notes to the agent. The agent can ask for a review itself and wait for"
-        .. " your annotations as the answer. <code>:Duet diff</code> reviews without sending,"
-        .. " <code>:Duet annotate</code> annotates a document.",
+        .. " your annotations as the answer. <code>:Duet annotate</code> annotates a document.",
       link("duet-review"),
       "hero"
     ),
