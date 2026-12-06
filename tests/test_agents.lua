@@ -191,9 +191,71 @@ local bad_adapters = {
     adapter = fake("x", {
       capabilities = { mcp = false, plan_hook = true, system_prompt = false },
       read_plan = function() end,
+      hook_events = { plan_review = { { event = "E" } } },
     }),
   },
 }
+
+-- An adapter with the plan hook, read_plan and plan_decision, and `hook_events`.
+local function plan_adapter(hook_events)
+  return fake("x", {
+    capabilities = { mcp = false, plan_hook = true, system_prompt = false },
+    read_plan = function() end,
+    plan_decision = function() end,
+    hook_events = hook_events,
+  })
+end
+
+-- Each with the error's field: `hook_events` itself, or the plan hook's events.
+local hook_events_errors = {
+  { name = "plan_hook without hook_events", events = nil, field = "adapter.hook_events.plan_review" },
+  {
+    name = "plan_hook with no event for plan_review",
+    events = { other = { { event = "E" } } },
+    field = "adapter.hook_events.plan_review",
+  },
+  { name = "plan_hook with an empty list", events = { plan_review = {} }, field = "adapter.hook_events.plan_review" },
+  { name = "hook_events not a table", events = "PreToolUse", field = "adapter.hook_events" },
+  { name = "events not a list", events = { plan_review = { event = "E" } }, field = "adapter.hook_events" },
+  { name = "an event without a name", events = { plan_review = { { matcher = "M" } } }, field = "adapter.hook_events" },
+  { name = "an empty event name", events = { plan_review = { { event = "" } } }, field = "adapter.hook_events" },
+  {
+    name = "a matcher not a string",
+    events = { plan_review = { { event = "E", matcher = 1 } } },
+    field = "adapter.hook_events",
+  },
+  {
+    name = "a key not a string",
+    events = { plan_review = { { event = "E" } }, [1] = { { event = "E" } } },
+    field = "adapter.hook_events",
+  },
+}
+
+for _, case in ipairs(hook_events_errors) do
+  T["register()"]["rejects hook_events: " .. case.name] = function()
+    local ok, err = pcall(agents().register, plan_adapter(case.events))
+    eq(ok, false)
+    eq(tostring(err):find(case.field .. ":", 1, true) ~= nil, true)
+  end
+end
+
+local hook_events_ok = {
+  { name = "plan_review on one event", events = { plan_review = { { event = "E" } } } },
+  { name = "a matcher and two events", events = { plan_review = { { event = "E", matcher = "M" }, { event = "F" } } } },
+  { name = "other hooks too", events = { plan_review = { { event = "E" } }, status = { { event = "S" } } } },
+}
+
+for _, case in ipairs(hook_events_ok) do
+  T["register()"]["takes hook_events: " .. case.name] = function()
+    agents().register(plan_adapter(case.events))
+    eq(agents().list(), { "claude", "codex", "x" })
+  end
+end
+
+T["register()"]["takes hook_events without plan_hook"] = function()
+  agents().register(fake("x", { hook_events = { status = { { event = "S" } } } }))
+  eq(agents().list(), { "claude", "codex", "x" })
+end
 
 local read_screen_cases = {
   { name = "no screen methods: ready", methods = {}, state = { ready = true }, reads = false },
@@ -276,6 +338,7 @@ T["register()"]["takes plan_hook with read_plan and plan_decision"] = function()
     capabilities = { mcp = false, plan_hook = true, system_prompt = false },
     read_plan = function() end,
     plan_decision = function() end,
+    hook_events = { plan_review = { { event = "E" } } },
   }))
   eq(agents().list(), { "claude", "codex", "x" })
 end

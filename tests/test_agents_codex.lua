@@ -116,7 +116,7 @@ local launch_cases = {
     opts = { args = { "--model", "o3" }, env = { EXTRA = "1" } },
     spec = {
       mcp = MCP,
-      hooks = { plan_review = { command = { "hook" } } },
+      hooks = { { name = "plan_review", event = "PreToolUse", command = { "hook" } } },
       system_prompt = "hi",
       tool_timeout_ms = 1000,
     },

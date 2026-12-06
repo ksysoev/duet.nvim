@@ -10,7 +10,7 @@ local M = {}
 ---@field session_id string duet session id
 ---@field run_dir string absolute per-session directory; every file in the plan must live in it
 ---@field mcp? { name: string, command: string[], env: table<string, string> } bridge server to attach
----@field hooks? { plan_review?: duet.HookSpec } hook commands the agent should run
+---@field hooks? duet.HookSpec[] hook commands the agent should run, each on one of its events
 ---@field system_prompt? string text added to the agent's system prompt
 ---@field skills? duet.LaunchSkill[] skills the agent loads for this session (duet.launch.register_skill())
 ---@field tool_timeout_ms? integer how long the agent waits for a tool call
@@ -22,9 +22,26 @@ local M = {}
 ---@field description string when the agent should use it
 ---@field content string its instructions (markdown)
 
+---A hook the session offers its agent (duet.LaunchOpts.hooks, built by duet.launch.options()).
+---@class duet.HookOffer
+---@field name string the duet hook (duet.broker.register_hook()), e.g. "plan_review"
+---@field command string[] argv of the hook command (duet.launch.hook_command())
+---@field timeout_s? integer how long the agent waits for the hook, in seconds
+---@field async? boolean the hook runs in the background: the agent does not wait for it
+
+---An agent event that runs a duet hook: an entry of the adapter's `hook_events[name]`.
+---@class duet.HookEvent
+---@field event string the agent's event, e.g. Claude Code's "PreToolUse"
+---@field matcher? string the agent's matcher for that event, e.g. "ExitPlanMode"
+
+---A hook in the launch spec: one per offered hook and event of the adapter's `hook_events` that runs it.
 ---@class duet.HookSpec
+---@field name string the duet hook
+---@field event string the agent's event
+---@field matcher? string the agent's matcher for that event
 ---@field command string[] argv of the hook command
 ---@field timeout_s? integer how long the agent waits for the hook, in seconds
+---@field async? boolean the hook runs in the background: the agent does not wait for it
 
 ---@class duet.LaunchFile
 ---@field path string absolute path inside `spec.run_dir`
@@ -48,6 +65,8 @@ local M = {}
 ---@field args? string[] extra arguments, after `cmd` (from `agents.<name>.args`)
 ---@field env? table<string, string> extra environment (from `agents.<name>.env`)
 ---@field capabilities duet.Capabilities
+---@field hook_events? table<string, duet.HookEvent[]> for each duet hook the agent can run, the agent's
+---  events that run it. `plan_review` is required with `capabilities.plan_hook`
 ---@field launch fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan pure: no I/O
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState the TUI's state on its screen
 ---@field format_ref? fun(self: duet.Agent, path: string, range?: integer[]): string file reference
@@ -101,10 +120,33 @@ local function is_string_list(v)
   return true
 end
 
+---Whether `v` is a valid `hook_events`: a table of duet hook names to lists of duet.HookEvent.
+---@param v any
+---@return boolean
+local function is_hook_events(v)
+  if type(v) ~= "table" then
+    return false
+  end
+  for name, events in pairs(v) do
+    if type(name) ~= "string" or type(events) ~= "table" or not vim.islist(events) then
+      return false
+    end
+    for _, ev in ipairs(events) do
+      if type(ev) ~= "table" or type(ev.event) ~= "string" or ev.event == "" then
+        return false
+      end
+      if ev.matcher ~= nil and type(ev.matcher) ~= "string" then
+        return false
+      end
+    end
+  end
+  return true
+end
+
 ---Register an adapter, replacing any adapter with the same name (built-ins included).
 ---Throws on a malformed adapter: that is a programmer error. An adapter with `is_ready` or
 ---`read_input` (removed: `read_screen` reads both) is one, and so is one with `capabilities.plan_hook`
----but without `read_plan` and `plan_decision`.
+---but without `read_plan`, `plan_decision` and the events that run the hook (`hook_events.plan_review`).
 ---@param adapter duet.Agent
 function M.register(adapter)
   vim.validate("adapter", adapter, "table")
@@ -123,6 +165,13 @@ function M.register(adapter)
   local plan_hook = not not adapter.capabilities.plan_hook
   vim.validate("adapter.read_plan", adapter.read_plan, "function", not plan_hook)
   vim.validate("adapter.plan_decision", adapter.plan_decision, "function", not plan_hook)
+  vim.validate("adapter.hook_events", adapter.hook_events, is_hook_events, true, "table of duet hook names to events")
+  if plan_hook then
+    local events = (adapter.hook_events or {}).plan_review
+    vim.validate("adapter.hook_events.plan_review", events, function(v)
+      return type(v) == "table" and #v > 0
+    end, "non-empty list of events")
+  end
   if adapter.name == "" then
     error("agents: adapter name must not be empty", 2)
   end
