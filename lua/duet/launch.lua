@@ -526,7 +526,8 @@ end
 ---`plan_review` needs `plan_hook`, the hook `status` needs `status`, `system_prompt` needs `system_prompt`, `skills` needs
 ---`skills`, `version` an adapter with `version_args`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
----events; `spec.hooks` is nil when it has none.
+---events; `spec.hooks` is nil when it has none. A hook the adapter's `hook_off` says this agent
+---cannot run (e.g. the user's `args` override what it needs) is left out.
 ---@param agent duet.Agent
 ---@param opts duet.LaunchOpts
 ---@return duet.LaunchSpec
@@ -551,7 +552,7 @@ function M.spec(agent, opts)
   local events_of = agent.hook_events or {}
   for _, offer in ipairs(opts.hooks or {}) do
     local cap = HOOK_GATES[offer.name]
-    if cap and caps[cap] then
+    if cap and caps[cap] and not require("duet.agents").hook_off(agent, offer.name) then
       for _, ev in ipairs(events_of[offer.name] or {}) do
         hooks[#hooks + 1] = {
           name = offer.name,

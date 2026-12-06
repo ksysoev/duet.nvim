@@ -1,7 +1,10 @@
 -- Acceptance cases for the Codex adapter (lua/duet/agents/codex.lua, #29): duet driven from
 -- :Duet through the real adapter, which reads the screens of the fake agent's Codex-like mode
 -- (tests/e2e/fixtures/fake_agent.lua): Codex opened with `:Duet toggle codex` and given duet's
--- MCP server, a context send in Codex's reference format, and Codex beside Claude.
+-- MCP server, a context send in Codex's reference format, and Codex beside Claude. Agent status
+-- (#447): busy from a send, done once Codex runs duet's `notify` (the case runs it, as Codex does,
+-- with the payload as its last argument), the thread id kept on the session, and no `notify` of
+-- duet's next to the user's own.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -249,6 +252,114 @@ trust["waits for the answer, then lands in the composer"] = function()
   eq(e.wait_for_prompts(child, 1), { "hello" })
   eq(e.record(child), "\r" .. sent("hello"))
   eq(e.notes(child), {})
+end
+
+-- e. Agent status through Codex's notify (#447). -------------------------------------------
+local status_set, status_child = e.new_set({ codex = true })
+T["Codex's agent status"] = status_set
+
+---The status as `require("duet").status({ icons = false })` gives it.
+---@param child table
+---@return string
+local function status(child)
+  return child.lua("return require('duet').status({ icons = false })")
+end
+
+---Wait until the status is `want`; fail with the status shown.
+---@param child table
+---@param want string
+local function wait_status(child, want)
+  local got
+  if not h.wait(function()
+    got = status(child)
+    return got == want
+  end, e.TIMEOUT) then
+    error(("the status is %q, not %q"):format(got, want), 2)
+  end
+end
+
+---A notification of Codex's at the end of a turn, of the thread `thread`.
+---@param thread string
+---@return table
+local function turn_complete(thread)
+  return {
+    type = "agent-turn-complete",
+    ["thread-id"] = thread,
+    ["turn-id"] = "turn-1",
+    cwd = "/work",
+    client = "codex-tui",
+    ["input-messages"] = { "hi" },
+    ["last-assistant-message"] = "Done.",
+  }
+end
+
+-- Criterion 1
+status_set["busy from a send, done once Codex runs duet's notify"] = function()
+  local child = status_child
+  e.open_codex(child)
+  e.cmd(child, "Duet send hello")
+  e.wait_for_prompts(child, 1)
+  wait_status(child, "busy")
+  -- Hidden, the done is not seen: it stays done, and notifies.
+  e.cmd(child, "Duet close")
+  eq(e.codex_notify(child, turn_complete("T1")), 0)
+  wait_status(child, "done")
+  eq(
+    vim.tbl_map(function(note)
+      return note.msg
+    end, e.notes(child)),
+    { "[duet] codex: done" }
+  )
+  -- Shown, it is seen: idle.
+  e.cmd(child, "Duet open")
+  wait_status(child, "idle")
+end
+
+-- Criterion 2
+status_set["Codex gets duet's notify"] = function()
+  local child = status_child
+  e.open_codex(child)
+  local args = e.wait_for_info(child).args
+  local hook = vim.fn.fnamemodify("bridge/hook.lua", ":p")
+  eq(
+    override(args, "notify"),
+    ("[%s, %s, %s, %s]"):format(quoted(child.lua_get("vim.v.progpath")), quoted("-l"), quoted(hook), quoted("status"))
+  )
+end
+
+local own, own_child =
+  e.new_set({ codex = true, config = { agents = { codex = { args = { "-c", 'notify=["/bin/true"]' } } } } })
+T["Codex with the user's own notify"] = own
+
+-- Criterion 2
+own["gets no notify of duet's, and :checkhealth duet says the status is off"] = function()
+  local child = own_child
+  e.open_codex(child)
+  local notifies = vim.tbl_filter(function(word)
+    return vim.startswith(word, "notify=")
+  end, e.wait_for_info(child).args)
+  eq(notifies, { 'notify=["/bin/true"]' })
+  e.cmd(child, "checkhealth duet")
+  local report = table.concat(child.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+  eq(report:find("agent status is off: agents.codex.cmd or args set notify", 1, true) ~= nil, true)
+end
+
+-- Criterion 3
+status_set["the session keeps the thread id of Codex's last notification"] = function()
+  local child = status_child
+  e.open_codex(child)
+  eq(e.session(child).conversation_id, nil)
+  eq(e.codex_notify(child, turn_complete("T1")), 0)
+  h.wait(function()
+    return e.session(child).conversation_id == "T1"
+  end, e.TIMEOUT)
+  eq(e.session(child).conversation_id, "T1")
+  eq(e.codex_notify(child, turn_complete("T2")), 0)
+  h.wait(function()
+    return e.session(child).conversation_id == "T2"
+  end, e.TIMEOUT)
+  eq(e.session(child).conversation_id, "T2")
+  eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conv id: T2"), true)
 end
 
 return T

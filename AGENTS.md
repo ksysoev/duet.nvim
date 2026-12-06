@@ -87,7 +87,8 @@ lua/duet/
                            --   allow with tool_input as updatedInput); hook_events (plan_review:
                            --   PreToolUse of ExitPlanMode; status: StopFailure only from 2.1.78, has_stop_failure of
                            --   spec.version); spec.hooks in one settings.json (hooks.<event>);
-                           --   no settings.json of its own when its cmd or args pass --settings;
+                           --   no settings.json of its own when its cmd or args pass --settings (hook_off:
+                           --   every hook);
                            --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
                            --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
                            --   never written) and about a settings file it cannot read; the sign-in
@@ -98,9 +99,12 @@ lua/duet/
   agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
                            --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
-                           --   its health: the sign-in (`login status`: auth_report, pure)
+                           --   the hook `status` as `-c notify=[…]` (status: done only; read_status,
+                           --   read_conversation: `thread-id`; hook_off: a `-c notify` of the user's in cmd or
+                           --   args); its health: the sign-in (`login status`: auth_report, pure), the status off
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs (pure)
-  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills (the skills given at start)
+  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills and session.hooks (the
+                           --   skills and duet hooks given at start), session.conversation_id (duet.status sets it)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
                            --   (the end of the output, where an unseen exited terminal opens)
   terminal/exec.lua        -- whether a just-started job's process has run exec (watch, on util.poll; wait before a wipe)
@@ -254,7 +258,9 @@ lua/duet/
   status.lua               -- agent status (#446): each session's status (lifecycle, else the agent's last report
                            --   through the hook `status`, read by the adapter's read_status), a done seen in the
                            --   current tab turned idle, a notification for a done or needs you not shown, turns
-                           --   (a busy or a send starts one, a done or idle ends it), on(changed|turn_started|
+                           --   (a busy or a send starts one, a done or idle ends it; a send makes an agent that
+                           --   reports done but not busy busy), the conversation id of a payload
+                           --   (session.conversation_id), on(changed|turn_started|
                            --   turn_ended) and `User DuetStatus`; lifecycle (the terminal's first ready read, exit
                            --   and release: changed, an exit ends a turn); text() for a statusline; check_ready (a
                            --   status that disagrees with a send's screen read: logged, debug)
@@ -280,7 +286,8 @@ bridge/                    -- the bridge processes, run with `nvim -l`
                            --   failure policy (exit 1, or fail open: exit 0, no output), main loop, flush, cquit
   call.lua                 -- one broker request in flight: submit, poll with backoff, cancel, withdraw, transport errors
   mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio framing and the MCP glue over boot and call
-  hook.lua                 -- hook entry point, run with `nvim -l` and the hook's name: payload (stdin) → broker
+  hook.lua                 -- hook entry point, run with `nvim -l` and the hook's name: payload (its second argument,
+                           --   else stdin) → broker
                            --   hook → its stdout and exit code; fails open
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
@@ -334,6 +341,8 @@ These are the main interfaces. Change them only deliberately, and update #1 and 
 ---@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
 ---@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult  -- pure; ditto
 ---@field read_status? fun(self, payload: any): duet.StatusEvent|nil, string|nil  -- pure; required with capabilities.status
+---@field hook_off? fun(self, name: string): string|false|nil          -- pure: why this instance can't run duet hook `name`
+---@field read_conversation? fun(self, payload: any): string|nil      -- pure: the conversation id in a `status` payload
 
 ---@alias duet.StatusEvent "busy"|"done"|"needs_you"|"idle"
 
@@ -371,7 +380,12 @@ These blocks restate the annotations in `lua/duet/agents/init.lua`, field by fie
 `register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
 that names `read_screen`, one with a malformed `hook_events`, and one with `capabilities.plan_hook` but without
 `read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`, and one whose `capabilities.status` is not a
-non-empty list of status events (`duet.StatusEvent`) or that lacks `read_status` and a non-empty `hook_events.status`. The core
+non-empty list of status events (`duet.StatusEvent`) or that lacks `read_status` and a non-empty `hook_events.status`,
+and one whose `hook_off` or `read_conversation` is not a function. `agents.hook_off(agent, name)` (nil for an adapter
+without it, for nil or false, and for a throw or a value that is not a string, logged) leaves a hook out of
+`launch.spec()` (the Codex adapter: `status` when the user's `cmd` or `args` set `notify`; the Claude adapter:
+`plan_review` and `status` when they pass `--settings`), and `agents.read_conversation(agent, payload)` gives only a
+non-empty string. The core
 calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
 gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?,
 payload?)` (`payload`: the hook's, which the Claude adapter's allow echoes as `updatedInput`, since Claude Code shows
@@ -423,15 +437,18 @@ else the agent's last report, else the lifecycle state (`"starting"`, `"running"
 async, 30 s; `HOOK_GATES.status`), and `read_status` maps its payload to an event; `agents.read_status(agent,
 payload)` wraps it (`nil, "status: …"` for none, a throw or an event the adapter does not list) and
 `agents.reports(agent, event)` reads the capability. The hook's handler (`builtin.lua` → `status.hook`) ignores an
-unknown or ended session and always returns `{ exit_code = 0 }`. `status.report(session, event, { at? })` (the hook
-gives `req.started`) drops a report whose `at` is before the last applied one's (async hooks, each its own process,
-may arrive out of order), and keeps the state per
+unknown or ended session and always returns `{ exit_code = 0 }`; it sets `session.conversation_id` from
+`agents.read_conversation()` (the last payload that has one; `:Duet info` shows it). `status.report(session, event,
+{ at? })` (the hook gives `req.started`) drops a report whose `at` is before the last applied one's (async hooks, each
+its own process, may arrive out of order), and keeps the state per
 session (a weak table, never on the session), starts a turn on busy and ends it on done or idle, makes a done idle
 when the terminal is shown in the current tab (and on a later BufWinEnter, TabEnter or WinEnter), keeps an unseen done
 through an idle report, and on a change (from the status the last `changed` gave) runs
 the `changed` listeners (`status.on(event, fn)`: `changed`, `turn_started`, `turn_ended`; data `{ session_id, agent,
 root, status, source? }`) and `User DuetStatus`, and notifies a done (once) or each needs you not shown. A send calls
-`status.sent(session)` on the turn after Enter is written (a turn, `source = "send"`, unless one runs that the agent's reports end;
+`status.sent(session)` on the turn after Enter is written (for an agent whose hook `status` is wired, `session.hooks`,
+and that reports done but not busy (Codex): busy, and a turn unless it is in one, ended by its done; else
+a turn, `source = "send"`, unless one runs that the agent's reports end;
 for an agent that cannot report done or has reported nothing yet, every send ends the previous send's turn and starts
 one; a busy in a turn starts none; a local command that runs no hook leaves the turn open: a known limit). Each spawn
 starts a poll of the first ready read (`running` without a send; it stops once any read has seen the agent ready, skips
@@ -578,8 +595,9 @@ so is a name with the hook prefix `"hook:"`, refused before any submit (hooks ru
 agent's cancel is `call:cancel`. stdin closed: exit 0 (the broker cancels its requests once the channel closes).
 Parent gone: each call in flight gets the `isError` result `"duet: the editor is gone"`, then exit 1.
 
-`hook.lua` (`nvim -l bridge/hook.lua <name>`, `launch.hook_command(name)`) reads its stdin to EOF with
-`io.stdin:read("*a")` (PUC Lua 5.1 too) before it boots (the payload: a JSON object, or empty for none; JSON null is
+`hook.lua` (`nvim -l bridge/hook.lua <name> [<payload>]`, `launch.hook_command(name)`) takes the payload from its
+second argument when it has one (Codex's `notify` appends it; stdin is not read then), else reads its stdin to EOF
+with `io.stdin:read("*a")` (PUC Lua 5.1 too), before it boots (the payload: a JSON object, or empty for none; JSON null is
 `vim.NIL`), boots with `fail_open`, submits `"hook:<name>"` through `call.submit` with `started` (its hrtime taken
 first, before the read: the order the agent ran its hooks in, #477), and on the settle writes the
 result's `stdout` with `io.stdout` (flushed) and exits with its `exit_code`. Everything else fails open (exit 0,
@@ -935,7 +953,7 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
     that needs one sets it.
   - In the child, `_G.h` is the same module, `vim.notify` records into `_G.notes` (`h.record_notify`) and `_G.wait`
     is `h.wait(fn, ms?)`. In-process tests use `h.capture_notify()`.
-  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, read_screen? }`
+  - `h.fake_agent{ name?, cmd | script, env?, files?, capabilities?, launch?, read_screen?, hook_off?, … }`
     registers a fake adapter (in the child). Only `test_agents.lua`, whose subject is the registry, registers adapters
     itself.
   - `h.terminal_text(buf)` / `h.wait_for_text(buf, needle, ms?)` read a terminal; `h.click(child, needle, …)`
@@ -1058,7 +1076,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
     with what was shown; `e.terminal_lines`, `e.screen_lines`, `e.layout` (`winlayout()` with window info),
     `e.notes`, `e.record` (the agent's bytes) and `e.events` read state; `e.wait_for_event(child, name, count?)` waits
     for an agent event.
-  - `e.session(child)` is the current session as data (`id`, `buf`, `job`, `exit_code`, `visible`, `window`, …);
+  - `e.session(child)` is the current session as data (`id`, `buf`, `job`, `exit_code`, `visible`, `window`,
+    `conversation_id`, …);
     `e.agent_info(child)` / `e.wait_for_info(child, check?)` read the agent's info file (by default, wait for the current session's); `e.mode(child)` /
     `e.wait_for_mode(child, mode)` the mode, and `e.normal_mode(child)` leaves Terminal mode with `<C-\><C-n>` and
     waits for `nt`; `e.git_repo(child, rel)` makes another git root under `child.project`;
@@ -1081,7 +1100,9 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
     `bridge.stderr`), and `bridge:assert_clean()` fails on a stdout line that is not JSON-RPC; `bridge:wait_exit(ms?)`
     gives its exit code (`bridge.exited_at`, an hrtime). `e.new_set` kills the bridges still running after each case.
     `e.start_hook(child, name?, input?, opts?)` runs the hook bridge (`nvim -l bridge/hook.lua <name>`) the same way,
-    with `input` written to its stdin, which it then closes.
+    with `input` written to its stdin, which it then closes. `e.codex_notify(child, payload, name?)` runs the
+    `-c notify=[…]` the Codex-like fake got, as Codex does (the payload's JSON as the last argument, the agent's
+    `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`), and gives its exit code.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`). duet's own stops are safe from it (see `terminal/exec.lua`),
     but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,

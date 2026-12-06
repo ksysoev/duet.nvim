@@ -545,6 +545,25 @@ T["hook"]["a released session is ignored"] = function()
   eq(got, { { state = "done", result = { exit_code = 0 } }, 0, {} })
 end
 
+T["hook"]["keeps the payload's conversation id on the session, the last one; :Duet info shows it"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    local out = { before = _G.s.conversation_id }
+    _G.hook({ status = "busy", conversation = "c1" })
+    out.first = { _G.s.conversation_id, st.get(_G.s) }
+    -- A payload with no status still gives its id.
+    _G.hook({ conversation = "c2" })
+    out.second = { _G.s.conversation_id, st.get(_G.s) }
+    -- One without an id keeps the last.
+    _G.hook({ status = "done" })
+    out.third = _G.s.conversation_id
+    return out
+  ]])
+  eq(got, { first = { "c1", "busy" }, second = { "c2", "busy" }, third = "c2" })
+  eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conv id: c2"), true)
+end
+
 T["send"] = MiniTest.new_set({ hooks = { post_case = child.stop } })
 
 -- In the child: `_G.sent(agent, text)` sends and waits for the send's turn_started.
@@ -628,6 +647,40 @@ T["send"]["the turn of a send to an agent without reports ends on its exit"] = f
   eq(got, { { "turn_ended", "exited" }, { "changed", "exited" } })
 end
 
+-- #447 with #481: a send's busy counts as a report applied at the send.
+T["send"]["a done whose hook started before a send's busy is dropped; a later one applies"] = function()
+  start({ "done" })
+  child.lua(SENT)
+  local got = child.lua([[
+    local st = require("duet.status")
+    local before = vim.uv.hrtime()
+    _G.sent(nil, "one")
+    _G.s:hide()
+    st.report(_G.s, "done", { at = before })
+    local late = st.get(_G.s)
+    st.report(_G.s, "done", { at = vim.uv.hrtime() })
+    return { late, st.get(_G.s) }
+  ]])
+  eq(got, { "busy", "done" })
+end
+
+-- #447 review round 2: sent() runs a loop turn after Enter, when the agent may have exited.
+T["send"]["a send's turn after the agent's exit starts no turn"] = function()
+  start({ "done" })
+  local got = child.lua([[
+    _G.s:stop()
+    assert(_G.wait(function()
+      return not _G.s:is_running()
+    end))
+    _G.flush()
+    _G.events = {}
+    require("duet.status").sent(_G.s)
+    _G.flush()
+    return { _G.events, require("duet.status").get(_G.s) }
+  ]])
+  eq(got, { {}, "exited" })
+end
+
 -- Review finding 1: with its hooks off, an agent that can report never does.
 T["send"]["an agent that has reported nothing yet starts a turn on every send"] = function()
   start()
@@ -641,6 +694,53 @@ T["send"]["an agent that has reported nothing yet starts a turn on every send"] 
     { "turn_started", "running", "send" },
     { "turn_ended", "running" },
     { "turn_started", "running", "send" },
+  })
+end
+
+T["send"]["an agent that reports done only, its hook wired: busy from a send until its done"] = function()
+  start({ "done" })
+  child.lua(SENT)
+  local got = child.lua([[
+    local st = require("duet.status")
+    local out = { hooks = _G.s.hooks }
+    _G.sent(nil, "one")
+    out.first = vim.deepcopy(_G.events)
+    _G.events = {}
+    -- A second send in the turn: still busy, no other turn.
+    assert(require("duet.send").send("two"))
+    assert(h.wait_for_text(_G.s.buf, "two"))
+    _G.flush()
+    out.second = { vim.deepcopy(_G.events), st.get(_G.s) }
+    _G.step("done", true)
+    out.done = { _G.events, st.get(_G.s) }
+    return out
+  ]])
+  eq(got.hooks, { "status" })
+  eq(got.first, { { "turn_started", "busy", "send" }, { "changed", "busy" } })
+  eq(got.second, { {}, "busy" })
+  eq(got.done, { { { "turn_ended", "done" }, { "changed", "done" } }, "done" })
+end
+
+T["send"]["an agent that reports done only, its hook off: a send leaves the status"] = function()
+  start({ "done" })
+  child.lua(SENT)
+  local got = child.lua([[
+    h.fake_agent({
+      name = "off",
+      script = "cat",
+      capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = { "done" } },
+      hook_off = function(_, name)
+        return name == "status" and "off" or nil
+      end,
+    })
+    _G.sent("off", "a")
+    local off = assert(require("duet.terminal").find("off", _G.s.root))
+    return { off.hooks, require("duet.status").get(off), _G.events }
+  ]])
+  eq(got, {
+    {},
+    "running",
+    { { "changed", "running" }, { "turn_started", "running", "send" } },
   })
 end
 

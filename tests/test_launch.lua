@@ -181,6 +181,19 @@ for _, case in ipairs(hook_cases) do
   end
 end
 
+T["spec()"]["hooks: left out where the adapter's hook_off gives a reason"] = function()
+  local a = agent({ mcp = false, plan_hook = true, system_prompt = false, status = { "done" } })
+  a.hook_events = vim.tbl_extend("force", EVENTS, { status = { { event = "Stop" } } })
+  local asked = {}
+  a.hook_off = function(_, name)
+    asked[#asked + 1] = name
+    return name == "status" and "notify is the user's" or nil
+  end
+  local spec = launch().spec(a, { cwd = "/w", session_id = "s1", hooks = { OFFER, STATUS_OFFER } })
+  eq(spec.hooks, { HOOK })
+  eq(asked, { "plan_review", "status" })
+end
+
 T["spec()"]["hooks: copies the offer's command"] = function()
   local offer = vim.deepcopy(OFFER)
   local spec = launch().spec(agent(PLAN), { cwd = "/w", session_id = "s1", hooks = { offer } })

@@ -100,6 +100,28 @@ T["a payload with JSON nulls and empty objects and arrays reaches the handler"] 
   )
 end
 
+T["a payload as the last argument (Codex's notify) reaches the handler; stdin is not read"] = function()
+  register_hook("argv", "return { stdout = 'ok', exit_code = 0 }")
+  local payload = '{"type":"agent-turn-complete","thread-id":"T1"}'
+  -- Another payload on stdin, which the hook must not take.
+  local hook = e.start_hook(child, nil, '{"from":"stdin"}', {
+    command = { vim.v.progpath, "-l", e.HOOK, "argv", payload },
+  })
+  eq(outcome(hook), { code = 0, stdout = "ok", stderr = "" })
+  eq(child.lua_get("_G.payloads.argv"), { type = "agent-turn-complete", ["thread-id"] = "T1" })
+end
+
+T["fails open: a payload argument that is not a JSON object"] = function()
+  register_hook("argv_bad", "return { stdout = 'ran', exit_code = 0 }")
+  for _, payload in ipairs({ "{not json", "[1,2]" }) do
+    local hook = e.start_hook(child, nil, "{}", {
+      command = { vim.v.progpath, "-l", e.HOOK, "argv_bad", payload },
+    })
+    eq({ payload, outcome(hook) }, { payload, FAIL_OPEN })
+  end
+  eq(child.lua_get("_G.reqs.argv_bad"), vim.NIL)
+end
+
 T["an MCP tools/call of a hook's key is an unknown tool: the hook does not run"] = function()
   register_hook("probe", "return { stdout = 'ran', exit_code = 0 }")
   local bridge = e.start_bridge(child)

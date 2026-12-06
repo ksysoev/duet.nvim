@@ -25,6 +25,15 @@
 ---   Shift+Enter is a newline (there is no `\` then Enter rule, so no submit_text). `@` opens a
 ---   file search popup, so a file reference is a plain path. See duet.agents.codex.screen for
 ---   what is read from the screen.
+--- - Status (|duet-status|): `notify`, an argv array (`-c notify=["nvim", "-l", ".../hook.lua",
+---   "status"]`), which Codex runs at the end of each turn with the JSON payload appended as the
+---   last argument, stdin, stdout and stderr null, and Codex's own environment (its process's, with
+---   its credentials scrubbed: `$NVIM`, `$DUET_SESSION` and `$DUET_LUA_DIR` reach the hook). The
+---   payload: `type` ("agent-turn-complete"), `thread-id`, `turn-id`, `cwd`, `client`,
+---   `input-messages` and `last-assistant-message` (codex-rs/hooks/src/legacy_notify.rs). It is not
+---   a hook of Codex's hooks engine, so it runs without trust. duet's `-c notify` replaces a
+---   `notify` in the user's config.toml; one in `agents.codex.args` wins, and the status is off
+---   (M:hook_off()). Codex reports done only: busy comes from duet's sends.
 --- - Session variables: Codex sets `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` and the ids
 ---   of its session, thread and tool call in the commands it runs (see M.SESSION_ENV).
 
@@ -35,7 +44,13 @@ local M = {}
 
 M.name = "codex"
 M.cmd = { "codex" }
-M.capabilities = { mcp = true, plan_hook = false, system_prompt = true, skills = false }
+M.capabilities = { mcp = true, plan_hook = false, system_prompt = true, skills = false, status = { "done" } }
+
+-- The Codex events that run each duet hook: `status` is Codex's `notify`, run at the end of a turn.
+---@type table<string, duet.HookEvent[]>
+M.hook_events = {
+  status = { { event = "agent-turn-complete" } },
+}
 
 -- The variables an outer Codex session sets in the commands it runs, which a Neovim started by
 -- one passes on: a `codex` that inherits them would think it runs inside that session's sandbox.
@@ -183,12 +198,105 @@ function M:launch(spec)
   if spec.system_prompt then
     add("developer_instructions", toml.string(spec.system_prompt), spec.system_prompt)
   end
+  -- Codex runs one notify program: the command of the first status entry (one per event).
+  for _, hook in ipairs(spec.hooks or {}) do
+    if hook.name == "status" then
+      add("notify", toml.array(hook.command), hook.command)
+      break
+    end
+  end
 
   return {
     argv = argv,
     env = vim.tbl_extend("force", env, self.env or {}),
     files = {},
   }
+end
+
+---The key a `-c` override's word sets: before its first `=`, trimmed (nil without one).
+---@param word string
+---@return string|nil
+local function override_key(word)
+  local key = word:match("^([^=]*)=")
+  return key and vim.trim(key) or nil
+end
+
+---Whether `words` set `notify` with a `-c` override: `-c notify=…` (or `--config`), `-cnotify=…`,
+---`-c=notify=…` or `--config=notify=…`.
+---@param words string[]
+---@return boolean
+local function sets_notify(words)
+  for i, word in ipairs(words) do
+    local value
+    if (word == "-c" or word == "--config") and words[i + 1] then
+      value = words[i + 1]
+    elseif vim.startswith(word, "--config=") then
+      value = word:sub(#"--config=" + 1)
+    elseif vim.startswith(word, "-c") and #word > 2 and word:sub(3, 3) ~= "-" then
+      value = (word:sub(3):gsub("^=", ""))
+    end
+    if value and override_key(value) == "notify" then
+      return true
+    end
+  end
+  return false
+end
+
+---Why this instance cannot run the duet hook `name`, nil when it can: the hook `status` is
+---Codex's `notify`, and a `-c notify=…` in `cmd` or `args` would replace duet's (or duet's
+---theirs). Pure.
+---@param name string
+---@return string|nil
+function M:hook_off(name)
+  if name ~= "status" then
+    return nil
+  end
+  if sets_notify(self.cmd or {}) or sets_notify(self.args or {}) then
+    return "agents.codex.cmd or args set notify with -c, which duet's own -c notify would replace"
+  end
+  return nil
+end
+
+---A payload's value, JSON null as nil.
+---@param v any
+---@return any
+local function arg(v)
+  if v == vim.NIL then
+    return nil
+  end
+  return v
+end
+
+---The status event in a payload of Codex's `notify` (the hook `status`): done at the end of a
+---turn (`type` "agent-turn-complete").
+---@param payload any the notification, decoded
+---@return duet.StatusEvent|nil
+---@return string|nil err "status: …"
+function M:read_status(payload)
+  payload = arg(payload)
+  if type(payload) ~= "table" then
+    return nil, "status: the payload is not an object"
+  end
+  local kind = arg(payload.type)
+  if kind ~= "agent-turn-complete" then
+    return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
+  end
+  return "done"
+end
+
+---The thread id in a payload of Codex's `notify` (`thread-id`), nil without one.
+---@param payload any the notification, decoded
+---@return string|nil
+function M:read_conversation(payload)
+  payload = arg(payload)
+  if type(payload) ~= "table" then
+    return nil
+  end
+  local id = payload["thread-id"]
+  if type(id) == "string" and id ~= "" then
+    return id
+  end
+  return nil
 end
 
 ---Refer to a file in a prompt: `path`, `path (line 10)` or `path (lines 10-20)`. No `@`: in
@@ -293,6 +401,7 @@ end
 ---`args` are left out: they don't affect the version. Then, once that worked, whether Codex
 ---is signed in: `cmd` plus `login status` (see M.auth_report). Both run in the environment
 ---a session's agent gets: the editor's without M.SESSION_ENV (unless `env` sets them), with `env`. (duet.agents reports that plan review is off.)
+---Last, that the agent status is off when `cmd` or `args` set `notify` (M:hook_off()).
 function M:health()
   local env = vim.fn.environ()
   for _, name in ipairs(M.SESSION_ENV) do
@@ -325,6 +434,11 @@ function M:health()
     local auth_ok, auth = run({ "login", "status" })
     local report = M.auth_report(auth_ok and auth or tostring(auth))
     vim.health[report.level](report.message, report.advice)
+  end
+  local status_off = self:hook_off("status")
+  if status_off then
+    -- Info, not a warning: a user who wants their own notify is not warned forever.
+    vim.health.info("agent status is off: " .. status_off)
   end
 end
 
