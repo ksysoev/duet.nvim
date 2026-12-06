@@ -969,9 +969,17 @@ function View:place_cursor(side, line)
     return nil, "review: the diff window is gone"
   end
   local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
-  vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
   vim.api.nvim_win_call(win, function()
+    vim.api.nvim_win_set_cursor(win, { math.max(1, math.min(at, count)), 0 })
     vim.cmd("normal! zv")
+    -- Windows bound by 'scrollbind' without diff mode (the codediff renderer's) follow only the
+    -- current window, and a later sync from the other one would pull this cursor back into its
+    -- view: they follow this one now, its view brought to the cursor first (winline()), as
+    -- codediff's own bind() does.
+    if vim.wo[win].scrollbind and not vim.wo[win].diff then
+      vim.fn.winline()
+      vim.cmd("syncbind")
+    end
   end)
   return true
 end
@@ -1391,8 +1399,10 @@ end
 ---Open the entry clicked in the panel (a left click's release), as `<CR>` does, the focus
 ---staying in the panel. Nothing when the release is not on a line of the panel's text (another
 ---window, or below the last line, where the press put the cursor on the last line), nor after a
----drag, which started Visual mode, nor for a release whose press did not put the panel's cursor
----on that line (e.g. a window separator dragged and released over the panel).
+---drag, which started Visual mode. It checks that the panel is the current window and that the
+---release is on the line of the panel's cursor (where a press on an entry puts it), on that
+---line's row; it cannot tell where the press was, so a release over the cursor's line after a
+---press elsewhere (e.g. a window separator dragged there) opens that entry.
 function View:click()
   -- A drag's release can come before Visual mode is seen (the mapping is Normal mode's): by now
   -- it is.

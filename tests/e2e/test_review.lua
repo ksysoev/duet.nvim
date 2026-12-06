@@ -330,6 +330,27 @@ T["a release whose press was elsewhere opens nothing; a click on the panel scrol
   eq(wait_current("mod.lua").focus, "panel")
 end
 
+T["with 'scrolloff' set, a click on the panel's last row opens its entry"] = function()
+  -- More files than the panel has rows.
+  for i = 1, 60 do
+    e.write_file(child, ("f%02d.txt"):format(i), { "file " .. i })
+  end
+  e.cmd(child, "set scrolloff=8")
+  e.cmd(child, "Duet diff --untracked")
+  wait_shown("f01.txt")
+  -- The entry on the panel's last row: a press there would scroll the panel with the global
+  -- 'scrolloff'.
+  local last = child.lua([[
+    local win = require("duet.review.ui").current():panel_window()
+    local line = vim.fn.line("w$", win)
+    return { line, vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), line - 1, line, false)[1] }
+  ]])
+  eq(last[1] < #panel(), true)
+  local path = last[2]:match("(%S+)$")
+  e.click_panel(child, path)
+  eq(wait_current(path).focus, "panel")
+end
+
 T["r marks a file reviewed and goes on; F lists the others; <Tab> skips the reviewed"] = function()
   e.cmd(child, "Duet diff HEAD~1 HEAD")
   wait_shown("add.txt")

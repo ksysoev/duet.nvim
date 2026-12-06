@@ -138,6 +138,9 @@ function Panel:show(focus)
   wo.foldcolumn = "0"
   wo.cursorline = true
   wo.wrap = false
+  -- A click near the window's edge must not scroll it: its release is read on the row pressed
+  -- (see View:click()).
+  wo.scrolloff = 0
   wo.spell = false
   wo.list = false
   return win

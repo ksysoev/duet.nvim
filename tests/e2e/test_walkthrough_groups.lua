@@ -586,9 +586,13 @@ local function toplines()
   ]])
 end
 
-main["a click on a step far down a file scrolls both sides of the diff to it"] = function()
+---Clicks on steps of a long file, in the second group (the walkthrough opens on the first
+---group's file): one at line 250 of 300, which opens the file, then one at line 50 of the file
+---shown. Each time the new side's cursor lands on the step's line, both sides scrolled there,
+---and the focus stays in the panel.
+local function click_far_down()
   -- long.lua, committed, then every fifth line of 300 changed in the worktree: no unchanged
-  -- run long enough for diff mode to fold it, so the windows scroll to line 250.
+  -- run long enough for diff mode to fold it, so the windows scroll to the step's line.
   local lines = {}
   for i = 1, 300 do
     lines[i] = "line " .. i
@@ -607,7 +611,6 @@ main["a click on a step far down a file scrolls both sides of the diff to it"] =
       title = "Far",
       overview = "A change far down.",
       groups = {
-        { title = "Far", steps = { { title = "Line 250", body = "Upper-cased.", file = "long.lua", line = 250 } } },
         {
           title = "The rest",
           steps = {
@@ -616,31 +619,57 @@ main["a click on a step far down a file scrolls both sides of the diff to it"] =
             { title = "mid", body = "New.", file = "mid.lua", line = 1 },
           },
         },
+        {
+          title = "Far",
+          steps = {
+            { title = "Line 250", body = "Upper-cased.", file = "long.lua", line = 250 },
+            { title = "Line 50", body = "Upper-cased.", file = "long.lua", line = 50 },
+          },
+        },
       },
     },
   })
   wait_review()
-  e.click_panel(child, "1.1 Line 250")
-  wait_shown("long.lua", "new", 250)
-  -- The step's entry is current (its outline is not WALK's: the panel's lines, not outline()).
-  eq(
-    vim.tbl_filter(function(line)
-      return vim.startswith(line, ">")
-    end, panel()),
-    { ">   1.1 Line 250" }
-  )
-  eq(where()[2], "panel")
-  -- The old side follows the new one, as diff mode scrolls them together.
-  if
-    not h.wait(function()
-      local tops = toplines()
-      return tops[2] > 200 and tops[1] == tops[2]
-    end, e.TIMEOUT)
-  then
-    error("the diff's first lines (old, new): " .. vim.inspect(toplines()))
+  for _, step in ipairs({ { "2.1 Line 250", 250 }, { "2.2 Line 50", 50 } }) do
+    local entry, line = step[1], step[2]
+    e.click_panel(child, entry)
+    wait_shown("long.lua", "new", line)
+    -- The step's entry is current (its outline is not WALK's: the panel's lines, not outline()).
+    eq(
+      vim.tbl_filter(function(l)
+        return vim.startswith(l, ">")
+      end, panel()),
+      { ">   " .. entry }
+    )
+    -- The old side follows the new one, as diff mode (or codediff's 'scrollbind') scrolls them
+    -- together, with the step's line in view.
+    if
+      not h.wait(function()
+        local tops = toplines()
+        return tops[2] <= line and line < tops[2] + 30 and tops[1] == tops[2]
+      end, e.TIMEOUT)
+    then
+      error(("%s: the diff's first lines (old, new): %s"):format(entry, vim.inspect(toplines())))
+    end
+    -- After the redraws, the cursor is still there.
+    h.settle(200)
+    eq(
+      { entry, shown("new"), toplines()[1] == toplines()[2], where()[2] },
+      { entry, { "long.lua", line }, true, "panel" }
+    )
   end
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })
+end
+
+main["a click on a step far down a file scrolls both sides of the diff to it"] = click_far_down
+
+local codediff = new_set({ review = { key_guard_ms = 0, renderer = "codediff" } })
+T["walkthrough groups with codediff"] = codediff
+
+codediff["a click on a step far down a file scrolls both sides of the diff to it"] = function()
+  h.require_codediff(child)
+  click_far_down()
 end
 
 -- Criterion 4 --------------------------------------------------------------------------------
