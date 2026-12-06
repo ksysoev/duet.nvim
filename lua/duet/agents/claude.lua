@@ -15,12 +15,14 @@
 ---   `hookSpecificOutput` with `hookEventName = "PreToolUse"`, `permissionDecision` ("allow" or
 ---   "deny") and `permissionDecisionReason`; exit 0 with no output is no decision.
 --- - Status hook (|duet-status|): async hooks, which the agent does not wait for, on
----   UserPromptSubmit (busy), Stop and StopFailure (done: StopFailure runs instead of Stop when an
----   API error ends the turn), Notification (`notification_type` permission_prompt,
+---   UserPromptSubmit (busy), Stop (done; not StopFailure, which runs instead of Stop when an API
+---   error ends the turn: an older Claude Code may reject an event it does not know, and with it
+---   duet's settings, plan review included), Notification (`notification_type` permission_prompt,
 ---   elicitation_dialog or agent_needs_input: needs you; idle_prompt: idle; a matcher of names
 ---   joined by `|` is a list of exact names) and SessionStart of startup, resume or clear (idle; not
 ---   compact, which can run during a turn). Each input has `hook_event_name`. A user's interrupt runs
----   no Stop: the status stays busy until the idle_prompt notification.
+---   no Stop and no idle_prompt notification (2.1.337), nor does an API error end the turn with a
+---   Stop: the status stays as it was until the agent's next turn (its UserPromptSubmit, then Stop).
 --- - System prompt: `--append-system-prompt <text>`.
 --- - Skills: a plugin loaded for this session only with `--plugin-dir <dir>` (repeatable; listed by
 ---   `claude --help` in 2.1.334; https://code.claude.com/docs/en/plugins-reference,
@@ -65,7 +67,6 @@ M.hook_events = {
   status = {
     { event = "UserPromptSubmit" },
     { event = "Stop" },
-    { event = "StopFailure" },
     { event = "Notification", matcher = "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt" },
     { event = "SessionStart", matcher = "startup|resume|clear" },
   },
@@ -413,7 +414,6 @@ local NOTIFICATION_STATUS = {
 local EVENT_STATUS = {
   UserPromptSubmit = "busy",
   Stop = "done",
-  StopFailure = "done",
   SessionStart = "idle",
 }
 

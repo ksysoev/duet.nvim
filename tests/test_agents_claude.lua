@@ -342,7 +342,6 @@ T["launch()"]["hooks: the status hook, async, on Claude's prompt, stop, notifica
       hooks = {
         UserPromptSubmit = { { hooks = { entry } } },
         Stop = { { hooks = { entry } } },
-        StopFailure = { { hooks = { entry } } },
         Notification = {
           { matcher = "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt", hooks = { entry } },
         },
@@ -366,7 +365,12 @@ local read_status_cases = {
     want = { "busy" },
   },
   { name = "Stop: done", payload = input({ hook_event_name = "Stop", stop_hook_active = false }), want = { "done" } },
-  { name = "StopFailure: done", payload = input({ hook_event_name = "StopFailure" }), want = { "done" } },
+  -- Not run (an older Claude Code may reject the event): none.
+  {
+    name = "StopFailure: none",
+    payload = input({ hook_event_name = "StopFailure" }),
+    want = { nil, 'status: no status for the hook event "StopFailure"' },
+  },
   {
     name = "SessionStart: idle",
     payload = input({ hook_event_name = "SessionStart", source = "startup" }),

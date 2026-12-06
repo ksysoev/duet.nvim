@@ -224,11 +224,12 @@ local report_cases = {
     notes = {},
   },
   {
-    name = "needs you while hidden notifies; it stays in the turn",
+    -- Each is a new question (review round 3, finding 3).
+    name = "each needs you while hidden notifies; it stays in the turn",
     steps = { { "busy", true }, { "needs_you", true }, { "needs_you", true } },
     want = { "busy", "needs_you", "needs_you" },
     events = { { "turn_started", "busy", "agent" }, { "changed", "busy" }, { "changed", "needs_you" } },
-    notes = { "[duet] fake: needs your input" },
+    notes = { "[duet] fake: needs your input", "[duet] fake: needs your input" },
   },
   {
     name = "needs you while shown: no notification",
@@ -238,7 +239,7 @@ local report_cases = {
     notes = {},
   },
   {
-    name = "idle ends the turn (an interrupt: no done)",
+    name = "idle ends the turn",
     steps = { { "busy", true }, { "busy", true }, { "idle", true } },
     want = { "busy", "busy", "idle" },
     events = {
@@ -390,6 +391,30 @@ T["get()"]["an agent is running once ready, without a send"] = function()
     return { before, _G.events, h.terminal_text(plain.buf) }
   ]])
   eq({ got[1], got[2] }, { "starting", { { "changed", "running" } } })
+end
+
+-- Review round 3, finding 2: a dialog at start (the folder trust) outlasts the start-up poll.
+T["get()"]["an agent ready only after the start-up poll's timeout is running"] = function()
+  start()
+  local got = child.lua([[
+    h.fake_agent({
+      name = "late",
+      script = "cat",
+      read_screen = function()
+        return { ready = _G.late_ready == true, reason = "a dialog" }
+      end,
+    })
+    require("duet").setup({ agent = "fake", send = { ready_timeout_ms = 100 } })
+    local late = assert(require("duet.terminal").open("late"))
+    h.settle(400)
+    local before = require("duet.status").get(late)
+    _G.late_ready = true
+    local ok = _G.wait(function()
+      return require("duet.status").get(late) == "running"
+    end)
+    return { before, ok }
+  ]])
+  eq(got, { "starting", true })
 end
 
 -- Review round 2, finding 8: not inside the read (a send's ready step).

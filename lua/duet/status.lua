@@ -5,7 +5,7 @@
 --- something (needs you) or waits for a prompt (idle). Before its first report, and for an agent
 --- without the capability, the status is the session's lifecycle: starting, running or exited.
 --- A done the user has seen (the terminal shown in the current tab) turns idle. A done or needs you
---- while the terminal is not shown in the current tab notifies once. Each change runs the listeners
+--- while the terminal is not shown in the current tab notifies (a done once, each needs you). Each change runs the listeners
 --- of "changed" (M.on()) and the autocmd `User DuetStatus`, and so does a change of the lifecycle
 --- (duet.terminal calls M.lifecycle() on the first ready read, the exit and the release); a turn's
 --- start and end run those of "turn_started" and "turn_ended" (a send through duet starts a turn
@@ -205,8 +205,8 @@ end
 ---Take a status event of the session's agent: its turn starts on a busy and ends on a done or an
 ---idle; a done shown in the current tab is idle at once (seen), and an idle keeps a done not seen
 ---yet. On a change (from the status the last "changed" gave), the listeners of
----"changed" run, and a done or needs you while the terminal is not shown in the current tab
----notifies. An event the agent does not report (its `capabilities.status`) is ignored.
+---"changed" run. A done while the terminal is not shown in the current tab notifies, and so
+---does each needs you. An event the agent does not report (its `capabilities.status`) is ignored.
 ---@param session duet.Session
 ---@param event duet.StatusEvent
 function M.report(session, event)
@@ -236,11 +236,11 @@ function M.report(session, event)
   if turn then
     emit(turn, session, turn == "turn_started" and "agent" or nil)
   end
-  if not changed(session) then
-    return
-  end
-  local notice = NOTICES[M.get(session)]
-  if notice and not visible then
+  local is_changed = changed(session)
+  local now = M.get(session)
+  -- A done notifies once; each needs you is a new question.
+  local notice = NOTICES[now]
+  if notice and not visible and (is_changed or now == "needs_you") then
     require("duet.util").notify(notice:format(session.agent.name))
   end
 end

@@ -34,6 +34,7 @@ local windows = require("duet.terminal.windows")
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
 ---  its hidden start float
 ---@field last_screen { rows: integer, lines: integer }|nil size of the last screen read, for the log
+---@field read_at integer|nil the loop time (vim.uv.now()) of the last read of the screen
 ---@field insert_pending boolean|nil duet asked for Terminal mode in the terminal (`:startinsert`), and it
 ---  has not landed yet (see start_insert())
 local Session = {}
@@ -314,6 +315,28 @@ local function setup_buffer(self)
   })
 end
 
+---Read the screen until the agent is ready for the first time, so its status (duet.status) is
+---"running" without a send. Nothing else: a read marks the session ready only when it is; once any
+---read has (a send's), and in a loop turn whose screen was read already, this one does not read;
+---a timeout while the agent still runs starts it again (a dialog at start, e.g. the folder
+---trust), an exit or a release ends it silently.
+---@param self duet.Session
+local function watch_first_ready(self)
+  self:poll(require("duet.config").get().send.ready_timeout_ms, function()
+    if self.seen_ready then
+      return true
+    elseif self.read_at == vim.uv.now() then
+      return false
+    end
+    local state, err = self:read()
+    return state ~= nil and state.ready, err
+  end, function(_, timed_out)
+    if timed_out and self:is_running() and not self.seen_ready then
+      watch_first_ready(self)
+    end
+  end, { later = true, name = "first ready" })
+end
+
 ---Start the job in `win`, or hidden if `win` is nil, in the exec guard's hidden float (see
 ---duet.terminal.exec_guard's call_hidden()).
 ---@param self duet.Session
@@ -357,16 +380,7 @@ local function spawn(self, plan, win)
   end
   self.job = job
   self.exec_guard:start(job)
-  -- Its first ready read makes the agent "running" (duet.status) without a send. Nothing else:
-  -- a timeout or an exit is silent, a read marks the session ready only when it is, and once any
-  -- read has (a send's), this one reads no more.
-  self:poll(require("duet.config").get().send.ready_timeout_ms, function()
-    if self.seen_ready then
-      return true
-    end
-    local state, err = self:read()
-    return state ~= nil and state.ready, err
-  end, function() end, { later = true, name = "first ready" })
+  watch_first_ready(self)
   return true
 end
 
@@ -634,6 +648,7 @@ function Session:read()
     end
     return { ready = true }
   end
+  self.read_at = vim.uv.now()
   local snapshot = require("duet.terminal.screen").snapshot(self)
   local state, read_err = require("duet.agents").read_screen(agent, snapshot.lines)
   self.last_screen = { rows = snapshot.rows, lines = #snapshot.lines }

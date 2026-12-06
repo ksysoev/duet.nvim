@@ -420,11 +420,12 @@ session (a weak table, never on the session), starts a turn on busy and ends it 
 when the terminal is shown in the current tab (and on a later BufWinEnter, TabEnter or WinEnter), keeps an unseen done
 through an idle report, and on a change (from the status the last `changed` gave) runs
 the `changed` listeners (`status.on(event, fn)`: `changed`, `turn_started`, `turn_ended`; data `{ session_id, agent,
-root, status, source? }`) and `User DuetStatus`, and notifies a done or needs you not shown. A send calls
-`status.sent(session)` once Enter is written (a turn, `source = "send"`, unless one runs that the agent's reports end;
+root, status, source? }`) and `User DuetStatus`, and notifies a done (once) or each needs you not shown. A send calls
+`status.sent(session)` on the turn after Enter is written (a turn, `source = "send"`, unless one runs that the agent's reports end;
 for an agent that cannot report done or has reported nothing yet, every send ends the previous send's turn and starts
 one; a busy in a turn starts none; a local command that runs no hook leaves the turn open: a known limit). Each spawn
-starts one poll of the first ready read (it stops once any read has seen the agent ready: `running` without a send).
+starts a poll of the first ready read (`running` without a send; it stops once any read has seen the agent ready, skips
+a loop turn whose screen was read already (`session.read_at`), and starts again after a timeout while the agent runs).
 The terminal calls `status.lifecycle(session)` (under pcall; the first ready read's on a later turn) on the first
 ready read, the exit and the release: `changed` when the status changed, `turn_ended` for a turn the exit ended. A send
 also calls `status.check_ready(session, state)` at its ready read, which only logs a disagreement:

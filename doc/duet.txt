@@ -1827,7 +1827,7 @@ Fields:
                   no event here is not given. Claude Code's adapter runs
                   `plan_review` on the event `PreToolUse` with the matcher
                   `ExitPlanMode`, and `status` on `UserPromptSubmit`,
-                  `Stop`, `StopFailure`, `Notification` and `SessionStart`
+                  `Stop`, `Notification` and `SessionStart`
                   (|duet-status|).
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
@@ -2663,7 +2663,8 @@ Agent status                                                   *duet-status*
 Each session has a status, for a statusline (|duet.status()|) and
 notifications:
   `starting`   the agent started, and duet has not seen it ready yet (duet
-             reads its screen until it is, as for a send)
+             reads its screen until it is, however long a dialog at start
+             takes)
   `running`    it runs, and has reported nothing (an agent that reports no
              status always shows this while it runs)
   `busy`       it works on a prompt
@@ -2675,22 +2676,25 @@ notifications:
 come from the agent, through duet's hook `status`, which its adapter's
 `status` capability enables (|duet-agents-adapter|). Claude Code reports
 them all: `busy` when it takes a prompt (`UserPromptSubmit`), `done` when it
-ends its turn (`Stop`, or `StopFailure` when an API error ended it),
+ends its turn (`Stop`),
 `needs you` on a permission prompt or a question (`Notification`), and
 `idle` when it starts or clears its conversation (`SessionStart`) and when
 it has waited for a prompt for a while (the `idle_prompt` notification).
 These hooks run in the background, and Claude Code does not wait for them.
-An interrupt (<Esc>) runs no `Stop`: the status stays `busy` until the
-`idle_prompt` notification. `needs you` stays until the turn ends. Codex
+An interrupt (<Esc>) runs no `Stop` and no `idle_prompt` notification, and
+a turn an API error ends runs no `Stop`: the status (`busy` or `needs you`)
+and the turn stay as they were until the agent's next turn, the next
+prompt's `UserPromptSubmit` and `Stop`. duet does not correct the status
+from the screen. `needs you` stays until the turn ends. Codex
 and other agents show only `starting`, `running` and `exited`. A `--settings`
 in |duet-config-agents-args| turns Claude Code's status hooks off
 (|duet-health| says so).
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
 once when it is shown as the turn ends. Until then it stays `done`, even
-through an `idle` report. A `done` or `needs you` while the
-terminal is not shown in the current tab notifies you once ("claude: done",
-"claude: needs your input").
+through an `idle` report. A `done` while the terminal is not shown in the
+current tab notifies you once ("claude: done"), and so does each question
+(`needs you`, "claude: needs your input").
 
 duet tells when the agent is ready for a send by its screen (|duet-send|),
 not by its status. A status that disagrees with the screen at a send is
