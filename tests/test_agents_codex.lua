@@ -127,6 +127,32 @@ local launch_cases = {
     env = { EXTRA = "1" },
   },
   {
+    name = "the status hook: one notify, the first entry's command",
+    spec = {
+      system_prompt = "hi",
+      hooks = {
+        {
+          name = "status",
+          event = "agent-turn-complete",
+          command = { "/bin/nvim", "-l", "/p/bridge/hook.lua", "status" },
+        },
+        { name = "status", event = "other", command = { "second" } },
+      },
+    },
+    argv = {
+      "codex",
+      "-c",
+      'developer_instructions="hi"',
+      "-c",
+      'notify=["/bin/nvim", "-l", "/p/bridge/hook.lua", "status"]',
+    },
+  },
+  {
+    name = "a hook other than status: no notify",
+    spec = { hooks = { { name = "other", event = "x", command = { "c" } } } },
+    argv = { "codex" },
+  },
+  {
     name = "a wrapper cmd",
     opts = { cmd = { "npx", "@openai/codex" } },
     spec = { system_prompt = "hi" },
@@ -268,6 +294,93 @@ T["launch()"]["refuses a value that is not UTF-8"]["works"] = function(_, extra,
   eq(vim.uv.fs_stat(run_dir), nil)
 end
 
+T["launch()"]["gets no status hook when args set notify"] = function()
+  require("duet.config").setup({ agents = { codex = { args = { "-c", 'notify=["mine"]' } } } })
+  local launch = require("duet.launch")
+  local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
+  eq(s.hooks, nil)
+  local argv = codex():launch(vim.tbl_extend("force", s, { run_dir = RUN })).argv
+  local notifies = vim.tbl_filter(function(word)
+    return vim.startswith(word, "notify=")
+  end, argv)
+  eq(notifies, { 'notify=["mine"]' })
+end
+
+T["hook_off()"] = MiniTest.new_set()
+
+-- What hook_off("status") says with `cmd` and `args`: off (true) or not.
+local hook_off_cases = {
+  { name = "nothing set", args = {}, off = false },
+  { name = "-c notify=…", args = { "-c", 'notify=["x"]' }, off = true },
+  { name = "--config notify=…", args = { "--config", 'notify=["x"]' }, off = true },
+  { name = "-cnotify=…", args = { '-cnotify=["x"]' }, off = true },
+  { name = "--config=notify=…", args = { '--config=notify=["x"]' }, off = true },
+  { name = "a key with spaces", args = { "-c", ' notify = ["x"]' }, off = true },
+  { name = "in cmd", cmd = { "codex", "-c", 'notify=["x"]' }, args = {}, off = true },
+  { name = "another key", args = { "-c", 'model="o3"' }, off = false },
+  { name = "a key that starts with notify", args = { "-c", "notify_x=1" }, off = false },
+  { name = "a dotted key under notify's name", args = { "-c", "tui.notifications=true" }, off = false },
+  { name = "notify not after -c", args = { "--model", 'notify=["x"]' }, off = false },
+  { name = "-c last", args = { "-c" }, off = false },
+}
+
+for _, case in ipairs(hook_off_cases) do
+  T["hook_off()"][case.name] = function()
+    require("duet.config").setup({ agents = { codex = { cmd = case.cmd, args = case.args } } })
+    local reason = codex():hook_off("status")
+    eq(reason ~= nil, case.off)
+    if reason then
+      eq(reason:find("notify", 1, true) ~= nil, true)
+    end
+  end
+end
+
+T["hook_off()"]["is nil for another hook"] = function()
+  require("duet.config").setup({ agents = { codex = { args = { "-c", 'notify=["x"]' } } } })
+  eq(codex():hook_off("plan_review"), nil)
+end
+
+T["read_status()"] = MiniTest.new_set()
+
+local read_status_cases = {
+  {
+    name = "agent-turn-complete: done",
+    payload = { type = "agent-turn-complete", ["thread-id"] = "t" },
+    want = "done",
+  },
+  { name = "another type", payload = { type = "other" }, err = 'status: no status for the notification "other"' },
+  { name = "no type", payload = {}, err = "status: no status for the notification nil" },
+  { name = "null", payload = vim.NIL, err = "status: the payload is not an object" },
+  { name = "a string", payload = "x", err = "status: the payload is not an object" },
+}
+
+for _, case in ipairs(read_status_cases) do
+  T["read_status()"][case.name] = function()
+    local event, err = codex():read_status(case.payload)
+    eq({ event, err }, { case.want, case.err })
+    if case.want then
+      eq(require("duet.agents").read_status(codex(), case.payload), case.want)
+    end
+  end
+end
+
+T["read_conversation()"] = MiniTest.new_set()
+
+local conversation_cases = {
+  { name = "thread-id", payload = { type = "agent-turn-complete", ["thread-id"] = "T1" }, want = "T1" },
+  { name = "none", payload = { type = "agent-turn-complete" }, want = nil },
+  { name = "empty", payload = { ["thread-id"] = "" }, want = nil },
+  { name = "not a string", payload = { ["thread-id"] = 7 }, want = nil },
+  { name = "null", payload = { ["thread-id"] = vim.NIL }, want = nil },
+  { name = "not an object", payload = vim.NIL, want = nil },
+}
+
+for _, case in ipairs(conversation_cases) do
+  T["read_conversation()"][case.name] = function()
+    eq(codex():read_conversation(case.payload), case.want)
+  end
+end
+
 T["launch()"]["does no I/O"] = function()
   local run_dir = vim.fn.tempname()
   codex():launch({ cwd = "/w", session_id = "s", run_dir = run_dir, mcp = MCP, system_prompt = "x" })
@@ -284,7 +397,9 @@ end
 T["launch()"]["gets what duet.launch offers a Codex session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(codex(), assert(launch.options(codex(), "s1", "/work")))
-  eq(s.hooks, nil)
+  eq(#assert(s.hooks, "no hooks"), 1)
+  eq({ s.hooks[1].name, s.hooks[1].event }, { "status", "agent-turn-complete" })
+  eq(s.hooks[1].command, launch.hook_command("status"))
   eq(s.mcp ~= nil, true)
   eq(type(s.tool_timeout_ms), "number")
   eq(type(s.system_prompt), "string")
@@ -458,14 +573,15 @@ T["health()"] = MiniTest.new_set()
 ---adapter's `env`; give its reports as "<kind>: <message>".
 ---@param lines string[]
 ---@param env? table<string, string>
+---@param args? string[] the adapter's `args`
 ---@return string[]
-local function health_reports(lines, env)
+local function health_reports(lines, env, args)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   local script = dir .. "/codex"
   vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
-  require("duet.config").setup({ agents = { codex = { cmd = { script }, env = env } } })
+  require("duet.config").setup({ agents = { codex = { cmd = { script }, env = env, args = args } } })
   local reports = {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info }
   for kind in pairs(saved) do
@@ -513,6 +629,12 @@ T["health()"]["runs its checks without an outer session's variables"] = function
   eq(ok, true)
   -- "-/mine" has a "/" and a "-": not a method duet shows.
   eq(reports, { "ok: codex version: codex-cli -/mine", "ok: codex: signed in" })
+end
+
+T["health()"]["says, last, that the agent status is off when args set notify"] = function()
+  local reports = health_reports({ 'echo "codex-cli 9.9.9"' }, nil, { "-c", 'notify=["x"]' })
+  eq(reports[1], "ok: codex version: codex-cli 9.9.9")
+  eq(reports[#reports], "info: agent status is off: " .. codex():hook_off("status"))
 end
 
 T["health()"]["checks no sign-in when the version check fails"] = function()

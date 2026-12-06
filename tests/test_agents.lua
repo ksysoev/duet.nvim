@@ -52,7 +52,7 @@ T["get()"]["returns the built-in codex adapter"] = function()
   local agent = assert(agents().get("codex"))
   eq(agent.name, "codex")
   eq(agent.cmd, { "codex" })
-  eq(agent.capabilities, { mcp = true, plan_hook = false, system_prompt = true, skills = false })
+  eq(agent.capabilities, { mcp = true, plan_hook = false, system_prompt = true, skills = false, status = { "done" } })
   eq(agents().complete_names("co"), { "codex" })
 end
 
@@ -318,6 +318,22 @@ T["register()"]["takes capabilities.status with read_status and hook_events.stat
   eq({ agents().reports(agent, "busy"), agents().reports(agent, "idle") }, { true, false })
 end
 
+for _, field in ipairs({ "hook_off", "read_conversation" }) do
+  T["register()"]["rejects a " .. field .. " that is not a function"] = function()
+    local ok, err = pcall(agents().register, fake("x", { [field] = "no" }))
+    eq(ok, false)
+    eq(tostring(err):find("adapter." .. field .. ":", 1, true) ~= nil, true)
+  end
+end
+
+T["register()"]["takes hook_off and read_conversation"] = function()
+  agents().register(fake("x", {
+    hook_off = function() end,
+    read_conversation = function() end,
+  }))
+  eq(agents().list(), { "claude", "codex", "x" })
+end
+
 T["register()"]["takes hook_events without plan_hook"] = function()
   agents().register(fake("x", { hook_events = { status = { { event = "S" } } } }))
   eq(agents().list(), { "claude", "codex", "x" })
@@ -558,6 +574,95 @@ for _, case in ipairs(bad_adapters) do
       ---@diagnostic disable-next-line: param-type-mismatch -- bad adapters, on purpose
       agents().register(case.adapter)
     end)
+  end
+end
+
+T["hook_off()"] = MiniTest.new_set()
+
+-- What hook_off() gives for an adapter whose hook_off is `fn` (nil: none).
+local hook_off_cases = {
+  { name = "no hook_off: nil", fn = nil, want = nil },
+  {
+    name = "a reason",
+    fn = function(_, name)
+      return name == "status" and "off" or nil
+    end,
+    want = "off",
+  },
+  { name = "nil: the hook runs", fn = function() end, want = nil },
+  {
+    name = "a throw: nil",
+    fn = function()
+      error("boom")
+    end,
+    want = nil,
+  },
+  {
+    name = "not a string: nil",
+    fn = function()
+      return true
+    end,
+    want = nil,
+  },
+}
+
+for _, case in ipairs(hook_off_cases) do
+  T["hook_off()"][case.name] = function()
+    agents().register(fake("x", { hook_off = case.fn }))
+    eq(agents().hook_off(assert(agents().get("x")), "status"), case.want)
+  end
+end
+
+T["hook_off()"]["gives the hook's name to the adapter"] = function()
+  local seen
+  agents().register(fake("x", {
+    hook_off = function(self, name)
+      seen = { self.name, name }
+    end,
+  }))
+  agents().hook_off(assert(agents().get("x")), "plan_review")
+  eq(seen, { "x", "plan_review" })
+end
+
+T["read_conversation()"] = MiniTest.new_set()
+
+-- What read_conversation() gives for an adapter whose read_conversation is `fn` (nil: none).
+local conversation_cases = {
+  { name = "no read_conversation: nil", fn = nil, want = nil },
+  {
+    name = "an id",
+    fn = function(_, payload)
+      return payload.id
+    end,
+    want = "T1",
+  },
+  {
+    name = "an empty string: nil",
+    fn = function()
+      return ""
+    end,
+    want = nil,
+  },
+  {
+    name = "not a string: nil",
+    fn = function()
+      return 42
+    end,
+    want = nil,
+  },
+  {
+    name = "a throw: nil",
+    fn = function()
+      error("boom")
+    end,
+    want = nil,
+  },
+}
+
+for _, case in ipairs(conversation_cases) do
+  T["read_conversation()"][case.name] = function()
+    agents().register(fake("x", { read_conversation = case.fn }))
+    eq(agents().read_conversation(assert(agents().get("x")), { id = "T1" }), case.want)
   end
 end
 

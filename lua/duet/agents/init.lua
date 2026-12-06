@@ -88,6 +88,11 @@ local M = {}
 ---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil pure: the
 ---  status event in a payload of the hook `status`, or nil and why ("status: …"). Required with
 ---  `capabilities.status`
+---@field hook_off? fun(self: duet.Agent, name: string): string|nil pure: why this instance (its `cmd`,
+---  `args` and `env` as the user set them) cannot run the duet hook `name`, nil when it can. duet then
+---  does not offer that hook (duet.launch.spec())
+---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil pure: the agent's
+---  conversation id in a payload of the hook `status`, nil when it has none
 
 ---The plan in a hook's payload, as the adapter's read_plan finds it: its text, or a file that holds it
 ---(absolute, or relative to the session's root), which duet reads.
@@ -190,6 +195,8 @@ function M.register(adapter)
   vim.validate("adapter.format_ref", adapter.format_ref, "function", true)
   vim.validate("adapter.submit_text", adapter.submit_text, "function", true)
   vim.validate("adapter.health", adapter.health, "function", true)
+  vim.validate("adapter.hook_off", adapter.hook_off, "function", true)
+  vim.validate("adapter.read_conversation", adapter.read_conversation, "function", true)
   -- An agent that runs the plan hook must read its payload and answer it.
   -- Truthy, as duet.launch gates the hook.
   local plan_hook = not not adapter.capabilities.plan_hook
@@ -426,6 +433,48 @@ function M.read_status(agent, payload)
     return nil, type(err) == "string" and err or ("status: %s found no status in the payload"):format(agent.name)
   elseif type(result) ~= "string" or not M.reports(agent, result) then
     return nil, ("status: %s read_status returned %s, which it does not report"):format(agent.name, vim.inspect(result))
+  end
+  return result
+end
+
+---Why the agent cannot run the duet hook `name`: the adapter's `hook_off`. Nil when it can, and
+---for an adapter without it; one that throws or gives another value than a string or nil is
+---logged, and nil.
+---@param agent duet.Agent
+---@param name string the duet hook
+---@return string|nil reason
+function M.hook_off(agent, name)
+  if not agent.hook_off then
+    return nil
+  end
+  local ok, result = pcall(agent.hook_off, agent, name)
+  if not ok then
+    require("duet.log").error("agents: %s hook_off failed: %s", agent.name, result)
+    return nil
+  elseif result ~= nil and type(result) ~= "string" then
+    require("duet.log").error("agents: %s hook_off returned %s", agent.name, vim.inspect(result))
+    return nil
+  end
+  return result
+end
+
+---The agent's conversation id in a payload of the hook `status`: the adapter's
+---`read_conversation`. Nil for an adapter without it, one that throws (logged) and a value that
+---is not a non-empty string.
+---@param agent duet.Agent
+---@param payload any the hook's payload (decoded JSON; `vim.NIL` for null)
+---@return string|nil id
+function M.read_conversation(agent, payload)
+  if not agent.read_conversation then
+    return nil
+  end
+  local ok, result = pcall(agent.read_conversation, agent, payload)
+  if not ok then
+    require("duet.log").error("agents: %s read_conversation failed: %s", agent.name, result)
+    return nil
+  end
+  if type(result) ~= "string" or result == "" then
+    return nil
   end
   return result
 end

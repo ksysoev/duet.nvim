@@ -1,12 +1,13 @@
 -- duet's hook bridge, the command an agent runs for a hook: `nvim -l <plugin>/bridge/hook.lua <name>`
--- (`duet.launch.hook_command(name)` gives it to adapters).
+-- (`duet.launch.hook_command(name)` gives it to adapters), or `… <name> <payload>`.
 --
--- It reads the hook's JSON payload on stdin until EOF, submits it to `duet.broker` in the parent
--- editor as the hook "hook:<name>" (over msgpack-RPC on the editor's socket, bridge/rpc.lua),
--- polls the request until it is settled (bridge/call.lua), then writes the handler's `stdout` and
--- exits with its `exit_code` (duet.broker.HookResult). The editor never waits for the hook: the
--- handler settles its request when it can, e.g. once the user has acted. The process's start,
--- main loop and exit are bridge/boot.lua's, with the fail-open policy.
+-- It reads the hook's JSON payload from its second argument when it has one (Codex's `notify`
+-- appends it to the command, and gives no stdin), else on stdin until EOF, submits it to
+-- `duet.broker` in the parent editor as the hook "hook:<name>" (over msgpack-RPC on the editor's
+-- socket, bridge/rpc.lua), polls the request until it is settled (bridge/call.lua), then writes
+-- the handler's `stdout` and exits with its `exit_code` (duet.broker.HookResult). The editor never
+-- waits for the hook: the handler settles its request when it can, e.g. once the user has acted.
+-- The process's start, main loop and exit are bridge/boot.lua's, with the fail-open policy.
 --
 -- Environment (the agent's, which duet sets up and its hooks inherit; all but the last):
 --   NVIM            the editor's socket
@@ -37,9 +38,15 @@ end
 local function main()
   -- The payload first: the agent writes all of it and closes stdin, whether or not the editor
   -- is there. A blocking read is fine: the process does nothing else until it has it. "*a", not
-  -- "a": Neovim's Lua may be PUC Lua 5.1 rather than LuaJIT.
-  -- selene: allow(incorrect_standard_library_use)
-  local input, read_err = io.stdin:read("*a")
+  -- "a": Neovim's Lua may be PUC Lua 5.1 rather than LuaJIT. A payload in the arguments (`nvim
+  -- -l` gives them in `arg`) is the one: stdin is not read then.
+  local input, read_err
+  if arg and type(arg[2]) == "string" then
+    input = arg[2]
+  else
+    -- selene: allow(incorrect_standard_library_use)
+    input, read_err = io.stdin:read("*a")
+  end
 
   -- boot.lua next: it puts duet's Lua modules on package.path.
   local boot = dofile(dir .. "/boot.lua")

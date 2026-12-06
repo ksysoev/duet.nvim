@@ -95,6 +95,9 @@ end
 ---@field plan_decision? fun(self: duet.Agent, decision?: string, reason?: string, payload?: any): duet.broker.HookResult
 ---@field read_status? fun(self: duet.Agent, payload: any): duet.StatusEvent|nil, string|nil default with
 ---  `capabilities.status`: the payload's `status`
+---@field read_conversation? fun(self: duet.Agent, payload: any): string|nil default with
+---  `capabilities.status`: the payload's `conversation`
+---@field hook_off? fun(self: duet.Agent, name: string): string|nil
 
 ---Register a fake agent adapter. Its default launch runs `cmd` and the user's `args`, with
 ---`env` and the user's `env` over it (`agents.<name>` in setup()), and writes `files`.
@@ -120,6 +123,12 @@ function H.fake_agent(spec)
       return type(payload) == "table" and payload.status or nil
     end
   end
+  local read_conversation = spec.read_conversation
+  if read_conversation == nil and capabilities.status then
+    read_conversation = function(_, payload)
+      return type(payload) == "table" and payload.conversation or nil
+    end
+  end
   require("duet.agents").register({
     name = spec.name or "fake",
     cmd = spec.cmd or { "sh", "-c", spec.script },
@@ -139,6 +148,8 @@ function H.fake_agent(spec)
     read_plan = spec.read_plan,
     plan_decision = spec.plan_decision,
     read_status = read_status,
+    read_conversation = read_conversation,
+    hook_off = spec.hook_off,
   })
 end
 

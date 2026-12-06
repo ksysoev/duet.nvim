@@ -9,7 +9,10 @@
 --- of "changed" (M.on()) and the autocmd `User DuetStatus`, and so does a change of the lifecycle
 --- (duet.terminal calls M.lifecycle() on the first ready read, the exit and the release); a turn's
 --- start and end run those of "turn_started" and "turn_ended" (a send through duet starts a turn
---- too; an exit ends one). See |duet-status|.
+--- too; an exit ends one). An agent whose hook `status` is wired and that reports done but not
+--- busy (Codex: its `notify` at the end of a turn) is busy from a send through duet until its
+--- done. A payload of the hook also gives the session the agent's conversation id
+--- (`session.conversation_id`, the adapter's read_conversation). See |duet-status|.
 
 local M = {}
 
@@ -245,9 +248,11 @@ function M.report(session, event)
   end
 end
 
----Run the hook `status` (duet.broker's, from the agent through `bridge/hook.lua`): the status
----event in the payload, read by the session's adapter (duet.agents.read_status()), reported. A
----session that is unknown or no longer runs, or a payload with no status, is ignored (logged).
+---Run the hook `status` (duet.broker's, from the agent through `bridge/hook.lua`): the agent's
+---conversation id in the payload, when it has one (duet.agents.read_conversation()), kept as
+---`session.conversation_id`; the status event in the payload, read by the session's adapter
+---(duet.agents.read_status()), reported. A session that is unknown or no longer runs, or a
+---payload with no status, is ignored (logged).
 ---Never fails: the agent does not wait for the hook.
 ---@param payload any the hook's payload
 ---@param req duet.broker.Request
@@ -260,7 +265,13 @@ function M.hook(payload, req)
       log.debug("status: no running session %s: ignored", tostring(req.session_id))
       return
     end
-    local event, read_err = require("duet.agents").read_status(session.agent, payload)
+    local agents = require("duet.agents")
+    local conversation = agents.read_conversation(session.agent, payload)
+    if conversation then
+      session.conversation_id = conversation
+      log.debug("status: session %s: conversation %s", session.id, conversation)
+    end
+    local event, read_err = agents.read_status(session.agent, payload)
     if not event then
       log.debug("status: session %s: %s", session.id, read_err)
       return
@@ -276,10 +287,28 @@ end
 ---A send through duet has written Enter: a turn starts, unless the session is in one that its
 ---agent's reports will end. An agent that cannot report its turn's end (no `done` in its
 ---`capabilities.status`), or that has reported nothing yet, ends the turn of the previous send
----and starts one on every send. The status does not change: the agent reports it.
+---and starts one on every send. The status does not change: the agent reports it, except for
+---an agent whose hook `status` is wired (`session.hooks`) and that reports done but not busy
+---(Codex): the send makes it busy, and starts a turn unless it is in one; its done ends it.
 ---@param session duet.Session
 function M.sent(session)
   local state = state_of(session)
+  local agents = require("duet.agents")
+  if
+    vim.list_contains(session.hooks or {}, "status")
+    and agents.reports(session.agent, "done")
+    and not agents.reports(session.agent, "busy")
+  then
+    ensure_autocmds()
+    state.reported = "busy"
+    require("duet.log").debug("status: session %s: busy (send)", session.id)
+    if not state.turn then
+      state.turn = true
+      emit("turn_started", session, "send")
+    end
+    changed(session)
+    return
+  end
   -- Turns follow the agent's reports once it has made one: before that its hooks may be off
   -- (a `--settings` of the user's, no bridge).
   local fed = state.reported ~= nil and require("duet.agents").reports(session.agent, "done")

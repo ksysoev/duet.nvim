@@ -20,6 +20,10 @@ local windows = require("duet.terminal.windows")
 ---@field argv string[] the command line the agent was started with (see |:Duet-info|)
 ---@field files string[] paths of the files written into the run dir for the agent
 ---@field skills string[] names of the skills the agent was given when it started (`spec.skills`), in order
+---@field hooks string[] names of the duet hooks the agent was given when it started (`spec.hooks`), each
+---  once, in order
+---@field conversation_id string|nil the agent's conversation id, from its last payload of the hook
+---  `status` that had one (duet.status; the adapter's read_conversation)
 ---@field buf integer terminal buffer
 ---@field job integer|nil job id while the agent runs
 ---@field exit_code integer|nil exit code once the job has exited
@@ -67,6 +71,19 @@ end
 local function next_use()
   use_counter = use_counter + 1
   return use_counter
+end
+
+---The names of the duet hooks in `hooks` (a launch spec's), each once, in order.
+---@param hooks duet.HookSpec[]|nil
+---@return string[]
+local function hook_names(hooks)
+  local names = {}
+  for _, hook in ipairs(hooks or {}) do
+    if not vim.list_contains(names, hook.name) then
+      names[#names + 1] = hook.name
+    end
+  end
+  return names
 end
 
 local function new_id()
@@ -480,6 +497,7 @@ function Session.new(agent, opts)
     skills = vim.tbl_map(function(skill)
       return skill.name
     end, spec.skills or {}),
+    hooks = hook_names(spec.hooks),
     buf = buf,
     exec_guard = require("duet.terminal.exec_guard").new({
       buf = buf,
@@ -1270,8 +1288,8 @@ function M.cmd_close(args, opts)
   return M.close({ stop = (opts or {}).bang, agent = args[1] })
 end
 
----What `:Duet info` shows of `session`: its id, agent and state, status (duet.status), root, run dir, command
----line (secrets hidden, long words cut: see duet.launch's redact()) and files.
+---What `:Duet info` shows of `session`: its id, agent and state, status (duet.status), root, run dir, the
+---agent's conversation id when known, command line (secrets hidden, long words cut: see duet.launch's redact()) and files.
 ---@param session duet.Session
 ---@return string[]
 local function info_lines(session)
@@ -1285,8 +1303,11 @@ local function info_lines(session)
     "status:  " .. require("duet.status").text(require("duet.status").get(session), { icons = false }),
     "root:    " .. session.root,
     "run dir: " .. session.run_dir,
-    "argv:",
   }
+  if session.conversation_id then
+    lines[#lines + 1] = "conversation: " .. session.conversation_id
+  end
+  lines[#lines + 1] = "argv:"
   for _, word in ipairs(require("duet.launch").redact(session.argv)) do
     lines[#lines + 1] = "  " .. word
   end

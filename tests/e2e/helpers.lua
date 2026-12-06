@@ -446,6 +446,7 @@ local SESSION_BUF = [[
 ---@field run_dir string
 ---@field visible boolean shown in the current tab
 ---@field window? integer its window in the current tab
+---@field conversation_id? string the agent's conversation id, once a payload of its hook `status` gave one
 
 ---The current duet session (`require("duet.terminal").current()`, else the latest one) as
 ---data, or nil without one.
@@ -466,6 +467,7 @@ function E.session(child)
       run_dir = s.run_dir,
       visible = s:is_visible(),
       window = s:window(),
+      conversation_id = s.conversation_id,
     }
   ]])
   if session == vim.NIL then
@@ -1152,6 +1154,37 @@ function E.start_hook(child, name, input, opts)
   end
   hook:close_stdin()
   return hook
+end
+
+---Run the `notify` program duet gave Codex (the `-c notify=[…]` in the Codex-like fake's
+---arguments, see `E.agent_info`) as Codex runs it at the end of a turn: `payload` as JSON in
+---the last argument, stdin closed, with the agent's `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`.
+---Waits until it has exited and returns its exit code. Fails the case when the agent has no
+---`notify`.
+---@param child table
+---@param payload table the notification (e.g. `{ type = "agent-turn-complete", ["thread-id"] = … }`)
+---@param name? string the agent's files (see `E.info_path`): "codex" beside Claude
+---@return integer code
+function E.codex_notify(child, payload, name)
+  local info = E.wait_for_info(child, nil, nil, name)
+  local value
+  for i = 1, #info.args - 1 do
+    if info.args[i] == "-c" and vim.startswith(info.args[i + 1], "notify=") then
+      value = info.args[i + 1]:sub(#"notify=" + 1)
+    end
+  end
+  if not value then
+    error("the agent has no -c notify: " .. vim.inspect(info.args), 2)
+  end
+  -- duet's TOML strings use JSON's escapes: the array decodes as JSON.
+  local command = vim.json.decode(value)
+  table.insert(command, vim.json.encode(payload))
+  local env = info.env
+  local hook = E.start_hook(child, nil, nil, {
+    command = command,
+    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+  })
+  return hook:wait_exit()
 end
 
 ---Kill every bridge still running (`E.new_set` does after each case).

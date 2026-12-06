@@ -1075,7 +1075,9 @@ history ~
 
 :Duet info [{agent}]                                             *:Duet-info*
     Show the agent session: its id, the agent and its state, its status
-    (|duet-status|), the project root, the run dir, the command line the agent was started with, one
+    (|duet-status|), the project root, the run dir, the agent's conversation
+    id once it has given one (`conversation:`, e.g. Codex's thread id), the
+    command line the agent was started with, one
     word per line, and the files duet wrote for it (such as the MCP config,
     see |duet-launch|). Values that look secret are hidden. A flag or
     variable name is split into parts at `-`, `_` and `.`; it looks secret
@@ -1730,7 +1732,8 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     `read_screen` instead, on one with the `plan_hook` capability but
     without `read_plan`, `plan_decision` and `hook_events.plan_review`, and
     on one with a `status` capability that is not a non-empty list of
-    status events, or without `read_status` and `hook_events.status`.
+    status events, or without `read_status` and `hook_events.status`, and
+    on one whose `hook_off` or `read_conversation` is not a function.
 
 ==============================================================================
 10. AGENTS                                                       *duet-agents*
@@ -1743,8 +1746,8 @@ duet only talks to adapters. Built-in adapters:
             plan review, the system prompt and the agent status
             (|duet-status|).
   `codex`   OpenAI Codex CLI (https://github.com/openai/codex). Supports the
-            MCP server and the system prompt; not plan review nor the agent
-            status (|duet-agents-codex|).
+            MCP server, the system prompt and the agent status (`done`
+            only: |duet-status|); not plan review (|duet-agents-codex|).
 
 duet never changes an agent's own configuration files. For Claude Code, it
 writes a per-session `mcp.json` and `settings.json` and passes them with
@@ -1775,7 +1778,15 @@ on its command line, after |duet-config-agents-args|, and writes no file:
   `developer_instructions` you set in `~/.codex/config.toml` or a profile
   does not apply to sessions duet starts. To keep yours, set
   `system_prompt = false` (Codex then gets no duet prompt), or put your
-  instructions in an `AGENTS.md`, which Codex reads as well.
+  instructions in an `AGENTS.md`, which Codex reads as well;
+- `notify`: the hook bridge's command of `status` (|duet-hook-bridge|),
+  which Codex runs at the end of each turn with a JSON notification as its
+  last argument: the agent status (|duet-status|). It replaces a `notify`
+  you set in `~/.codex/config.toml` or a profile, for sessions duet starts.
+  A `-c notify=…` (or `--config`) in |duet-config-agents-args| or
+  |duet-config-agents-cmd| wins instead: duet then gives no `notify`, the
+  agent status of Codex shows only `starting`, `running` and `exited`, and
+  `:checkhealth duet` says so.
 The rest of your `~/.codex/config.toml` stays as it is and applies.
 
 Plan review (|duet-plan|) is not supported: Codex runs hooks only from a
@@ -1828,7 +1839,8 @@ Fields:
                   `plan_review` on the event `PreToolUse` with the matcher
                   `ExitPlanMode`, and `status` on `UserPromptSubmit`,
                   `Stop`, `Notification` and `SessionStart`
-                  (|duet-status|).
+                  (|duet-status|); Codex's runs `status` as its `notify`
+                  (the event `agent-turn-complete`).
 - `launch`        `fun(self, spec): plan`. Must be pure: no files written,
                   no processes started. `self.cmd`, `self.args` and
                   `self.env` already include the user's overrides.
@@ -1919,7 +1931,22 @@ Fields:
                   input with no status: duet ignores it, as it does an
                   event the adapter does not list and an error. Must be
                   pure. Claude Code's adapter reads `hook_event_name` and
-                  a Notification's `notification_type`.
+                  a Notification's `notification_type`; Codex's the
+                  notification's `type` (`agent-turn-complete`: `"done"`).
+                  An agent that reports `"done"` but not `"busy"` is
+                  `busy` from a send through duet, while its hook `status`
+                  is given.
+- `hook_off`      (optional) `fun(self, name): string|nil`: why this
+                  instance (`self.cmd`, `self.args` and `self.env` as the
+                  user set them) cannot run duet's hook `name`, or `nil`
+                  when it can. duet then does not give the agent that hook.
+                  Must be pure. Codex's adapter says so for `status` when
+                  the user's `args` set `notify`.
+- `read_conversation` (optional) `fun(self, payload): string|nil`: the
+                  agent's conversation id in the input of its hook
+                  `status`, or `nil`. duet keeps the last one on the
+                  session (`session.conversation_id`, |:Duet-info|). Must
+                  be pure. Codex's adapter reads `thread-id`.
 
 `spec` (a `duet.LaunchSpec`) has `cwd`, `session_id`, `run_dir` (the
 per-session directory), and optionally `mcp` (`{ name, command, env }`),
@@ -1996,7 +2023,9 @@ capabilities allow it:
   |duet-config-agents-args| pass one (|duet-plan|). `status` (an adapter
   with a `status` capability) reports the agent's status (|duet-status|):
   the hook bridge's command of `status`, run in the background (`async`:
-  the agent does not wait for it), with a timeout of 30 s.
+  the agent does not wait for it), with a timeout of 30 s. For Codex, it is
+  passed with `-c notify=[…]` (|duet-agents-codex|). A hook the adapter's
+  `hook_off` says the agent cannot run, as configured, is not given.
 - `system_prompt`: |duet-config-system_prompt|, by default duet's built-in
   prompt.
 - `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
@@ -2685,10 +2714,20 @@ An interrupt (<Esc>) runs no `Stop` and no `idle_prompt` notification, and
 a turn an API error ends runs no `Stop`: the status (`busy` or `needs you`)
 and the turn stay as they were until the agent's next turn, the next
 prompt's `UserPromptSubmit` and `Stop`. duet does not correct the status
-from the screen. `needs you` stays until the turn ends. Codex
-and other agents show only `starting`, `running` and `exited`. A `--settings`
+from the screen. `needs you` stays until the turn ends. A `--settings`
 in |duet-config-agents-args| turns Claude Code's status hooks off
 (|duet-health| says so).
+
+Codex reports only `done`, through its `notify` program, which it runs at
+the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send
+through duet (|duet-send|) makes Codex `busy` until its `done`. A turn you
+start by typing in Codex's terminal shows `busy` only from duet's next
+send; an interrupted turn (<Esc>), or a send that starts no turn (a slash
+command such as `/status`), leaves `busy` until a turn ends. Codex has no
+`needs you` nor `idle`. Each notification also gives the session Codex's
+thread id (`session.conversation_id`, shown by |:Duet-info|). A `notify` of
+yours in |duet-config-agents-args| turns Codex's status off. Other agents
+show only `starting`, `running` and `exited`.
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
 once when it is shown as the turn ends. Until then it stays `done`, even
@@ -2736,7 +2775,8 @@ stops it. A {fn} that throws is logged. The events:
   `turn_started`  the agent started a turn: it took a prompt (`source`
                   `"agent"`), or a send through duet pressed <Enter>
                   (`"send"`; one turn when the agent reports the prompt
-                  too). An agent that cannot report the end of a turn, or
+                  too, or, for Codex, while it is in one). An agent that
+                  cannot report the end of a turn, or
                   has reported nothing yet (its hooks may be off), ends the
                   turn of the previous send and starts one on every send.
                   A send the agent handles without a prompt (a local
@@ -3566,10 +3606,11 @@ The hook bridge ~
                                                           *duet-hook-bridge*
 The hook bridge is the command the agent runs for a duet hook
 (|duet.launch.hook_command()|): >sh
-    nvim -l <bridge>/hook.lua <name>
+    nvim -l <bridge>/hook.lua <name> [<payload>]
 <
-It reads the hook's JSON payload (an object, or nothing) on stdin until it
-is closed, submits it to the broker as the hook <name>
+It reads the hook's JSON payload (an object, or nothing) from the argument
+{payload} when there is one (Codex's `notify` gives it there), else on stdin
+until it is closed (stdin is not read then), submits it to the broker as the hook <name>
 (|duet.broker.register_hook()|), polls the request as the bridge polls a
 tool call, then writes the handler's `stdout` and exits with its
 `exit_code`. Its environment is the bridge's (|duet-bridge|): the agent's,
