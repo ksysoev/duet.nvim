@@ -1,6 +1,7 @@
 -- Shared by the review view tests that drive a child Neovim (tests/test_review_ui.lua,
 -- tests/test_review_ui_renderer.lua and tests/test_review_ui_context.lua): the fixture repository and the child's
--- prelude. Not a test file.
+-- prelude; and by every test that opens a view without a review session: `_G.open_view` (M.install()). Not a test
+-- file.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -39,6 +40,29 @@ local function fixture()
   })
 end
 
+-- In the child: `_G.open_view(source, opts?)` opens a review view of `source` as its one owner, the review
+-- session, does (duet.review.ui.open() requires it): the annotation store first (ui.open_store()), given with
+-- `opts`, and a `q` that closes the view unless `opts.keys` gives the keys (`{}`: none). Gives what ui.open() gives.
+local OPEN_VIEW = [[
+  _G.open_view = function(source, opts)
+    local ui = require("duet.review.ui")
+    local store, err = ui.open_store(source)
+    opts = vim.tbl_extend("force", { store = store, store_error = err }, opts or {})
+    if opts.keys == nil then
+      opts.keys = {
+        {
+          lhs = "q",
+          desc = "close the review",
+          run = function(view)
+            view:close()
+          end,
+        },
+      }
+    end
+    return ui.open(source, opts)
+  end
+]]
+
 -- In the child: `_G.open(spec)` resolves `spec` and opens its review in `_G.v`, then waits
 -- for its first file; `_G.shown(path)` waits until the diff shows `path`.
 local PRELUDE = [[
@@ -57,7 +81,7 @@ local PRELUDE = [[
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    _G.v = assert(_G.ui.open(src, { spec = spec }))
+    _G.v = assert(_G.open_view(src, { spec = spec }))
     assert(_G.wait(function()
       return _G.v.shown ~= nil
     end), "no file shown")
@@ -116,6 +140,7 @@ function M.new_set(child, on_root)
         child.setup()
         root = fixture()
         on_root(root)
+        M.install(child)
         child.lua(PRELUDE, { root })
       end,
       post_case = function()
@@ -126,6 +151,13 @@ function M.new_set(child, on_root)
       end,
     },
   })
+end
+
+---Define `_G.open_view(source, opts?)` in `child` (started), for a test that opens a review view without a
+---review session: see OPEN_VIEW.
+---@param child table
+function M.install(child)
+  child.lua(OPEN_VIEW)
 end
 
 ---The short hash of `rev` in the fixture repository `root`.

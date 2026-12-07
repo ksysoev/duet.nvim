@@ -45,7 +45,7 @@ local SEED = [[
     for _, a in ipairs(annotations) do
       assert(store:add(a))
     end
-    _G.v = assert(_G.ui.open(src, { spec = spec, store = store }))
+    _G.v = assert(_G.open_view(src, { spec = spec, store = store }))
     assert(_G.wait(function()
       return _G.v.shown ~= nil
     end), "no file shown")

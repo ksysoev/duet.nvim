@@ -7,6 +7,7 @@
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
+local rh = dofile("tests/review_ui_helpers.lua")
 local eq = MiniTest.expect.equality
 
 local child = h.new_child()
@@ -107,6 +108,7 @@ local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
       child.setup()
+      rh.install(child)
       child.lua(PRELUDE, { child.home .. "/project" })
     end,
     post_case = child.stop,
@@ -587,7 +589,7 @@ T["a show before the files are listed shows its file once they are"] = function(
     local src = assert(source.wait(function(cb)
       source.resolve({ cwd = _G.project }, cb)
     end))
-    local view = assert(require("duet.review.ui").open(src, {}))
+    local view = assert(_G.open_view(src, {}))
     local listed = view.files ~= nil
     view:show("zeta.lua", "+", 3, function(ok)
       _G.shown_ok = ok
@@ -606,7 +608,7 @@ T["a show with focus = false moves the cursor in the diff and enters no window o
     local src = assert(source.wait(function(cb)
       source.resolve({ cwd = _G.project }, cb)
     end))
-    local view = assert(require("duet.review.ui").open(src, {}))
+    local view = assert(_G.open_view(src, {}))
     assert(_G.wait(function()
       return view.shown ~= nil
     end), "no file shown")
@@ -650,7 +652,7 @@ local SOURCE = [[
 T["<CR> on an entry of an outline before the files are listed shows it once they are"] = function()
   child.lua(SOURCE)
   local got = child.lua([[
-    local view = assert(require("duet.review.ui").open(_G.source(), {
+    local view = assert(_G.open_view(_G.source(), {
       outline = {
         entries = { { label = "the step", file = "zeta.lua", line = 3 } },
         on_select = function(i)
@@ -685,7 +687,7 @@ T["after a failed listing, a show during R waits for the new listing"] = functio
       end
       return files(self, cb)
     end
-    local view = assert(require("duet.review.ui").open(src, {}))
+    local view = assert(_G.open_view(src, {}))
     assert(_G.wait(function()
       for _, note in ipairs(_G.notes) do
         if note.msg:find("listing broke", 1, true) then
@@ -717,7 +719,7 @@ T["a failed R while an earlier R lists: a show waits for that listing"] = functi
         cb(nil, "review: listing broke")
       end)
     end }, { __index = real })
-    local view = assert(require("duet.review.ui").open(broken, { spec = { cwd = _G.project } }))
+    local view = assert(_G.open_view(broken, { spec = { cwd = _G.project } }))
     assert(_G.wait(function()
       for _, note in ipairs(_G.notes) do
         if note.msg:find("listing broke", 1, true) then
@@ -780,7 +782,7 @@ T["a show before the listing that fails: the first file is shown, as without it"
       end
       return old_lines(self, file, cb)
     end
-    local view = assert(require("duet.review.ui").open(src, {}))
+    local view = assert(_G.open_view(src, {}))
     view:show("zeta.lua", "+", 2, function(ok)
       _G.shown_ok = ok
     end)
