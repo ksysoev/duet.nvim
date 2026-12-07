@@ -113,6 +113,7 @@
 --   FAKE_AGENT_PASTE_LINES=<n>        newlines that make a paste a summary (default 3)
 --   FAKE_AGENT_PASTE_DELAY_MS=<n>     see above (default 0)
 --   FAKE_AGENT_COMMAND_DELAY_MS=<n>   see above (default 0)
+--   FAKE_AGENT_OSC9=<message>         the Codex-like mode's turn-end notification (see below)
 --   FAKE_AGENT_VERSION=<x.y.z>        what `--version` (the first argument) prints before
 --                                     ` (Claude Code)`, then it exits 0 (default 2.1.332)
 -- In this mode the arguments `--name <name>` (as Claude Code's) label the box's top rule with
@@ -138,6 +139,13 @@
 -- until a lone Esc interrupts it; the reply is then `■ Conversation interrupted - tell the
 -- model what to do differently.`, the status row gone, and the event `interrupted` comes once
 -- that is drawn. It has no other dialogs, no popups and no Shift+Enter.
+-- With FAKE_AGENT_OSC9=<message>, a turn's end (the frame that first shows the reply to a
+-- prompt, not one FAKE_AGENT_WORK works on) also writes Codex's desktop notification, after
+-- that frame, at the composer's cursor (the empty composer's input, where Codex leaves it):
+-- `ESC ] 9 ; <message> BEL`, wrapped in tmux's DCS passthrough (`ESC P tmux;`, the sequence
+-- with each ESC doubled, `ESC \`) when its own env has a non-empty `TMUX` or `TMUX_PANE`
+-- (codex-rs/tui/src/notifications/osc.rs, terminal_capabilities.rs). Nothing redraws over it
+-- until the next change. Event `notified` once written (`notified tmux` when wrapped).
 --
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
@@ -168,10 +176,14 @@ local NAMES = {
   "PASTE_DELAY_MS",
   "COMMAND_DELAY_MS",
   "VERSION",
+  "OSC9",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
 end
+-- tmux's, which Codex reads to wrap its escapes (FAKE_AGENT_OSC9).
+env.TMUX = os.getenv("TMUX")
+env.TMUX_PANE = os.getenv("TMUX_PANE")
 
 ---Whether the Claude-like mode is on (see the header).
 local claude = env.FAKE_AGENT_MODE == "claude"
@@ -974,6 +986,8 @@ if codex then
   local interrupted = {} ---@type table<integer, boolean> prompts whose work Esc interrupted
   local pastes = {} -- summary -> the pasted text, pending in the draft
   local announced = {}
+  -- FAKE_AGENT_OSC9: the notification the next frame writes, at a turn's end.
+  local notify = nil ---@type string|nil
   -- FAKE_AGENT_DIALOG=trust: the folder-trust question (onboarding/trust_directory.rs) before the
   -- composer; its selected option (1 or 2), nil once answered.
   local trust = env.FAKE_AGENT_DIALOG == "trust" and 1 or nil
@@ -1056,17 +1070,31 @@ if codex then
         rows[#rows + 1] = WORKING_ROW
         rows[#rows + 1] = ""
       end
+      local composer ---@type integer|nil the composer's row in `rows`
       if not trust then
+        composer = #rows + 1
         add_rows(rows, text == "" and PLACEHOLDER or text)
         rows[#rows + 1] = ""
         rows[#rows + 1] = FOOTER
       end
       -- The bottom of it, as a TUI shows it.
       local frame = {}
-      for i = math.max(1, #rows - height + 1), #rows do
+      local top = math.max(1, #rows - height + 1)
+      for i = top, #rows do
         frame[#frame + 1] = "\27[2K" .. rows[i]
       end
       write_all("\27[H" .. table.concat(frame, "\r\n") .. "\27[J")
+      if notify and composer and text == "" then
+        -- FAKE_AGENT_OSC9: at the empty composer's cursor, after the `› `.
+        local osc = "\27]9;" .. notify .. "\7"
+        local tmux = (env.TMUX or "") ~= "" or (env.TMUX_PANE or "") ~= ""
+        if tmux then
+          osc = "\27Ptmux;" .. (osc:gsub("\27", "\27\27")) .. "\27\\"
+        end
+        write_all(("\27[%d;3H"):format(composer - top + 1) .. osc)
+        keys.announce(tmux and "notified tmux" or "notified")
+      end
+      notify = nil
     end
     local names = announced
     announced = {}
@@ -1135,6 +1163,8 @@ if codex then
     if not act_on(prompt) and env.FAKE_AGENT_WORK and prompt == env.FAKE_AGENT_WORK then
       working = #transcript
       keys.announce("working")
+    elseif env.FAKE_AGENT_OSC9 and env.FAKE_AGENT_OSC9 ~= "" then
+      notify = env.FAKE_AGENT_OSC9
     end
   end
 
