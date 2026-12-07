@@ -1,5 +1,5 @@
 ---@brief The review view: a new tab with a file panel on the left (`duet://review/files`,
---- filetype `duet_review_files`) and a renderer (|duet.Renderer|) on the right, which shows
+--- filetype `duet_review_files`) and a renderer (duet.Renderer) on the right, which shows
 --- the diff of the file chosen. Opened by |:Duet-review|. The panel lists the changed files
 --- with their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first
 --- line is the source's label (`source:describe()`), then the view's description, if any (e.g.
@@ -82,8 +82,8 @@ local M = {}
 ---@field guard_ms? integer for this long after opening, every key typed in the view's tab is
 ---ignored, with one notice, e.g. keys typed for the window it took the focus from (0 or nil:
 ---none; see View:start_guard())
----@field store? duet.Store the review's annotations, opened by the owner (see M.open_store());
----without it and `store_error`, the view opens the store of `source` itself
+---@field store? duet.Store the review's annotations, opened by the owner (see M.open_store()):
+---M.open() requires it or `store_error`
 ---@field store_error? string why the owner has no store for the review: the view opens without
 ---one, and its annotation keys say why
 
@@ -330,7 +330,6 @@ local HELP = {
   "  ]a [a          next / previous annotation",
   "  @              list the annotations",
   "  ?              this help",
-  "  q              close the review",
   "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @",
   "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
 }
@@ -1684,7 +1683,7 @@ function View:reload()
   end)
 end
 
----Where the cursor is in the review (see |duet.Renderer|), nil outside the diff windows
+---Where the cursor is in the review (see duet.Renderer), nil outside the diff windows
 ---or on a side with no lines.
 ---@return { side: duet.Side, line: integer }|nil
 function View:cursor_location()
@@ -1736,9 +1735,6 @@ function View:map_keys(buf, panel)
       key.run(self)
     end, { buffer = buf, nowait = true, desc = "duet: " .. key.desc })
   end
-  map("q", function()
-    self:close()
-  end, "close the review")
   for _, key in ipairs(self.keys) do
     map(key.lhs, function()
       key.run(self)
@@ -1746,9 +1742,9 @@ function View:map_keys(buf, panel)
   end
 end
 
----The lines of the help (`?`): HELP with the keys of the view's owner in place of `q`, without
----the panel's keys when there is no panel. The line of a single key the owner replaces (`q`,
----`r`, …) goes.
+---The lines of the help (`?`): HELP with the keys of the view's owner after `?`, without the
+---panel's keys when there is no panel. The line of a single key the owner replaces (`r`, …)
+---goes.
 ---@return string[]
 function View:help()
   local lines, extra, owned, real, plain = {}, {}, {}, {}, {}
@@ -1783,7 +1779,7 @@ function View:help()
     return not panel_line(line)
   end, HELP)
   for _, line in ipairs(help) do
-    if line:match("^  q ") then
+    if line:match("^  %? ") then
       if not replaced(line) then
         lines[#lines + 1] = line
       end
@@ -2036,13 +2032,18 @@ end
 ---Open the review of `source` in a new tab, with the focus on the file panel (without one: on
 ---the diff's new side). The files and their contents load in the background. Fails, without
 ---a tab, when the view and an open view of the same annotation store cannot be open together
----(duet.review.ViewOpts.exclusive).
+---(duet.review.ViewOpts.exclusive). Internal to the review session (duet.review.session), its
+---only owner, which opens the store first (M.open_store()) and gives its own `q`: without
+---`opts.store` and `opts.store_error` it throws. The view maps no close key of its own.
 ---@param source duet.review.SourceLike
 ---@param opts? duet.review.ViewOpts
 ---@return duet.review.View|nil view
 ---@return string|nil err
 function M.open(source, opts)
   opts = opts or {}
+  if opts.store == nil and opts.store_error == nil then
+    error("review.ui.open: opts.store or opts.store_error is required (see open_store())", 2)
+  end
   local conflict_err = M.conflict(source, opts.exclusive == true)
   if conflict_err then
     return nil, conflict_err
@@ -2114,11 +2115,7 @@ function M.open(source, opts)
         overlay:release(buf, self)
       end,
     })
-    if opts.store or opts.store_error then
-      self:use_store(opts.store, opts.store_error)
-    else
-      self:use_store(M.open_store(source))
-    end
+    self:use_store(opts.store, opts.store_error)
     if self.panel then
       self:show_panel(true)
     else

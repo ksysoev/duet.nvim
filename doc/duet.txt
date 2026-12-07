@@ -3796,10 +3796,11 @@ open it elsewhere. The
 file's own buffer is still code: from it, `{this}`, `{selection}` and the
 agent's `get_context` read the file, as from any window. A diff window you
 close (e.g. with |:q|) opens again with the next file, or when `f` shows the
-panel. The changes |duet.Renderer| finds follow 'diffopt' (`icase`,
-`iwhite`, `linematch`, …) as Neovim's internal diff reads it: with an external diff
-('diffopt' without `internal`, or 'diffexpr' set) diff mode may highlight
-other changes than the ones `cursor_location()` gives. Each time a file is
+panel. The changes duet reads (an annotation's side and line) follow
+'diffopt' (`icase`, `iwhite`, `linematch`, …) as Neovim's internal diff
+reads it: with an external diff ('diffopt' without `internal`, or
+'diffexpr' set) diff mode may highlight other changes than the ones duet
+reads. Each time a file is
 shown, also again after `R`, the cursors of both sides start at its first
 change. A second review of the same diff names its buffers with
 ` (2)`.
@@ -4277,94 +4278,6 @@ require("duet.review.session").statusline()
     `%` is escaped. It loads nothing while no review was opened. >lua
         vim.o.statusline = "%{%v:lua.require'duet.review.session'.statusline()%} %=%l:%c"
 <
-Renderer ~
-                                                              *duet.Renderer*
-A renderer has:
-  `open(file, old_lines, new_lines, ctx)`  show a file; `ctx` has
-                     `old_label`, `new_label` and, for the file's own
-                     buffer, `real_path`. Returns true or `nil, err`.
-  `location_at(win, row)`  `{ side, line }` of row {row} of window {win},
-                     without moving the cursor: in the new window `"+"` on
-                     an added or changed line, else `" "`; in the old
-                     window `"-"` on a removed or changed line, else `" "`
-                     with the line in new-file numbering. `nil` for a
-                     window not its own, and in the window of a side with
-                     no lines (the old side of an added file, the new side
-                     of a deleted one). Optional: without it, the view
-                     moves the cursor to the row for `cursor_location()`
-                     and back.
-  `cursor_location()`  `location_at()` of the current window's cursor.
-  `alone_side(file)`   optional: `"+"` or `"-"`, the side {file} is shown
-                     alone on (a context file, or an added or a deleted
-                     file with |duet-config-review-collapse_empty_side|),
-                     or `nil` for both. An annotation on a line of the
-                     other side cannot be shown with it: `]a` skips it,
-                     and `@` says why.
-  `hunk_end(side, line)`  optional: the last line of the change {line} of
-                     {side} is in, in that side's numbering (an annotation
-                     with the word "hunk"). Without it, the view walks the
-                     rows with `location_at()`.
-  `across(win, gap)`   optional: `{ win, gap }`, the gap of the other window
-                     that diff mode shows in line with gap {gap} of {win}
-                     (gap g is below line g, 0 above the first line), or
-                     `nil` for none. The text of an annotation drawn in
-                     {gap} gets as many blank lines there, less the other
-                     side's text there when `across()` of that gap gives
-                     {gap} of {win} back. Without it, nothing is padded.
-  `goto(side, line)`   move the cursor there (`"-"`: the old window). `goto`
-                     is a Lua keyword: call it as `r["goto"](r, side, line)`.
-  `windows()`          `{ old, new }`, the diff windows; `old` may be `nil`
-                     (the document renderer of |duet-review-document| has
-                     only `new`, and so has a context or an added file
-                     shown alone), and so may `new` (a deleted file shown
-                     alone: |duet-config-review-collapse_empty_side|).
-  `close()`            leave the windows without the review's buffers.
-Its factory is given `{ win, on_buffer, on_release }` and may lay out the
-windows it needs from `win`, e.g. split it. The factory and `open()` may
-throw: the view calls them under `pcall`, and an error fails the review's
-open or the file's.
-
-Sources ~
-                                                     *duet.review.SourceLike*
-What a review shows comes from its source: a resolved git diff source
-(`require("duet.review.source").resolve()`) or any table with these. The
-view reads nothing else of it. Callbacks run on the main loop, on a later
-turn.
-  `root`               the project's root, for the annotation store and
-                     messages.
-  `scope()`            what is reviewed, a string: with `root`, it names the
-                     annotation store, so the same scope finds the same
-                     saved annotations.
-  `describe(cb)`       `cb({ label })` or `cb(nil, err)`: the review's label
-                     (a git source adds `commits`, which the view does not
-                     read).
-  `files(cb)`          `cb(files)` or `cb(nil, err)`, in review order: each
-                     `{ path, status, added, removed }` (`status` one of
-                     `"A"`, `"M"`, `"D"`, `"R"`), optionally `old_path` (a
-                     rename's old path) and `binary` (shown as such, no
-                     lines).
-  `old_lines(file, cb)`, `new_lines(file, cb)`
-                     `cb(lines)` or `cb(nil, err)`: the file's two versions.
-  `labels()`           the labels of the old and the new side's buffers.
-  `real_path(file)`    the file's own path, to show its own (editable)
-                     buffer on the new side instead of `new_lines()`, or
-                     `nil`.
-
-                                                         *duet.review.ui.open()*
-require("duet.review.ui").open({source}, {opts})
-    Open a review of {source} (|duet.review.SourceLike|), e.g. a resolved
-    diff source (`require("duet.review.source").resolve()`), in a new tab.
-    {opts}:
-    `renderer`, a function that makes the renderer from
-    `{ win, on_buffer, on_release }` (default: the native renderer, Neovim's
-    diff mode); `spec`, the spec {source} came from,
-    which `R` resolves again; `keys`, more Normal-mode keys
-    `{ lhs, desc, run(view) }` mapped over the view's own ones (`?` lists
-    them); `on_teardown(view)`, called once when the review ends;
-    `on_shown(view, path)`, called each time the review has shown a file,
-    after its annotations are drawn (e.g. to draw marks of your own on it).
-    Returns the view, or `nil` and an error.
-    `require("duet.review.ui").current()` is the view of the current tab.
 
 ==============================================================================
 18. TROUBLESHOOTING                                     *duet-troubleshooting*
