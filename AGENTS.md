@@ -106,8 +106,10 @@ lua/duet/
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
                            --   the hook `status` as `-c notify=[…]` (status: done only; read_status,
                            --   read_conversation: `thread-id`; hook_off: a `-c notify` of the user's in cmd or
-                           --   args); screen_busy (#484: a turn no notify ends ends as idle); its health: the
-                           --   sign-in (`login status`: auth_report, pure), the status off
+                           --   args); screen_busy (#484: a turn no notify ends ends as idle); an outer Codex
+                           --   session's variables (SESSION_ENV) and tmux's (TERMINAL_ENV, #503) unset in the
+                           --   agent's env and its health's; its health: the sign-in (`login status`:
+                           --   auth_report, pure), the status off
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs, busy (the
                            --   footer's `esc to interrupt`, else the nearest first-column row above the composer:
                            --   the status row `(0s • esc to interrupt)`; nil: without the hint or cut with `…`) (pure)

@@ -181,6 +181,12 @@ local session_env_cases = {
     kept = { CODEX_SANDBOX = true },
   },
   {
+    name = "keep tmux's where the user sets them in agents.codex.env",
+    opts = { env = { TMUX = "/tmp/tmux-1/default,1,0" } },
+    set = { TMUX = "/tmp/tmux-1/default,1,0" },
+    kept = { TMUX = true },
+  },
+  {
     name = "leave the user's configuration variables",
     opts = { env = { CODEX_HOME = "/cfg", CODEX_API_KEY = "k" } },
     set = { CODEX_HOME = "/cfg", CODEX_API_KEY = "k" },
@@ -195,7 +201,7 @@ for _, case in ipairs(session_env_cases) do
     eq(set_env(plan.env), case.set)
     local want = vim.tbl_filter(function(name)
       return not case.kept[name]
-    end, require("duet.agents.codex").SESSION_ENV)
+    end, vim.list_extend(vim.list_slice(require("duet.agents.codex").SESSION_ENV), { "TMUX", "TMUX_PANE" }))
     table.sort(want)
     eq(unset_env(plan.env), want)
   end
@@ -639,23 +645,31 @@ T["health()"]["reports the version and the sign-in (duet.agents reports plan rev
 end
 
 -- Both checks run in the environment the agent gets: without an outer Codex session's
--- variables, unless agents.codex.env sets them.
+-- variables and tmux's (#503), unless agents.codex.env sets them.
 T["health()"]["runs its checks without an outer session's variables"] = function()
-  local saved = { CODEX_SANDBOX = vim.env.CODEX_SANDBOX, CODEX_THREAD_ID = vim.env.CODEX_THREAD_ID }
-  vim.env.CODEX_SANDBOX = "seatbelt"
-  vim.env.CODEX_THREAD_ID = "outer"
+  local outer = {
+    CODEX_SANDBOX = "seatbelt",
+    CODEX_THREAD_ID = "outer",
+    TMUX = "/tmp/tmux-1/default,1,0",
+    TMUX_PANE = "%1",
+  }
+  local saved = {}
+  for name, value in pairs(outer) do
+    saved[name] = vim.env[name] or false
+    vim.env[name] = value
+  end
   local ok, reports = pcall(health_reports, {
     -- Each check prints what it saw: `-` for an unset variable.
-    'seen="${CODEX_SANDBOX:--}/${CODEX_THREAD_ID:--}"',
+    'seen="${CODEX_SANDBOX:--}/${CODEX_THREAD_ID:--}/${TMUX:--}/${TMUX_PANE:--}"',
     'if [ "$1 $2" = "login status" ]; then echo "Logged in using $seen"; exit 0; fi',
     'echo "codex-cli $seen"',
   }, { CODEX_THREAD_ID = "mine" })
   for name, value in pairs(saved) do
-    vim.env[name] = value
+    vim.env[name] = value or nil
   end
   eq(ok, true)
-  -- "-/mine" has a "/" and a "-": not a method duet shows.
-  eq(reports, { "ok: codex version: codex-cli -/mine", "ok: codex: signed in" })
+  -- "-/mine/-/-" has a "/" and a "-": not a method duet shows.
+  eq(reports, { "ok: codex version: codex-cli -/mine/-/-", "ok: codex: signed in" })
 end
 
 T["health()"]["says, last, that the agent status is off when args set notify"] = function()

@@ -448,4 +448,41 @@ status_set["busy stays while the Working row shows; an Esc ends it as idle"] = f
   eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
 end
 
+-- #503 ----------------------------------------------------------------------------------------
+
+-- Codex's desktop notification at a turn's end; longer than a row, as a reply often is: wrapped
+-- for tmux, its text would reach the first column below the composer.
+local NOTIFICATION = ("Agent turn complete. "):rep(8)
+local tmux_set, tmux_child = e.new_set({ codex = true, agent_env = { FAKE_AGENT_OSC9 = NOTIFICATION } })
+T["Codex started from a Neovim in tmux"] = tmux_set
+
+tmux_set["gets no tmux variables, so its turn-end notification leaves the composer clean"] = function()
+  local child = tmux_child
+  child.lua([[
+    vim.env.TMUX = "/tmp/tmux-1/default,1,0"
+    vim.env.TMUX_PANE = "%1"
+  ]])
+  e.open_codex(child)
+
+  e.cmd(child, "Duet send first")
+  e.wait_for_terminal(child, "• echo: first")
+  -- The notification is written, after the reply, unwrapped (wrapped: `notified tmux`).
+  e.wait_for_event(child, "notified")
+  wait_for_box(child, PROMPT .. "Ask Codex to do anything")
+  eq(table.concat(e.terminal_lines(child), "\n"):find("9;Agent", 1, true), nil)
+
+  e.cmd(child, "Duet send second")
+  eq(e.wait_for_prompts(child, 2), { "first", "second" })
+  eq(e.notes(child), {})
+  local info = e.wait_for_info(child)
+  eq({ info.env.TMUX, info.env.TMUX_PANE }, { nil, nil })
+  e.wait_for_event(child, "notified", 2)
+  eq(
+    vim.tbl_filter(function(event)
+      return vim.startswith(event, "notified")
+    end, e.events(child)),
+    { "notified", "notified" }
+  )
+end
+
 return T
