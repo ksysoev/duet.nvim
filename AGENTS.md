@@ -258,8 +258,9 @@ lua/duet/
                            --   r, group keys: next/previous group, mark a group reviewed), the position and
                            --   reviewed steps, the current step's range highlighted
                            --   (mark(), while the view shows its file; in the review's window only),
-                           --   the step markers (a sign and a virtual line above, in a namespace of each
-                           --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
+                           --   the step markers (a sign and a virtual line above; the steps on one line in
+                           --   one mark, their lines in step order, #518; in a namespace of each walkthrough's
+                           --   own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
                            --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt',
                            --   a 'fillchars'); a step's lines follow the edits typed in the file's own buffer

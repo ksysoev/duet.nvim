@@ -270,7 +270,8 @@ function M.open(walk, opts)
   end
 
   ---Draw the markers of the steps on the file shown, each in the diff window of its side, the
-  ---current step's with its own highlight.
+  ---current step's with its own highlight. The steps on one line share one mark, their virtual
+  ---lines in step order: Neovim keeps no order among marks at one place (#518).
   local function draw_markers()
     clear_markers()
     if not (session and not session.closed and shown_path) then
@@ -282,20 +283,25 @@ function M.open(walk, opts)
     local drawn_in = {} ---@type table<integer, true>
     -- The windows with a marker above their first line.
     local at_top = {} ---@type table<integer, true>
+    -- The lines with markers, in the order of their first step: each with its virtual lines, in
+    -- step order, and whether the current step is one of its steps.
+    local lines = {} ---@type { buf: integer, row: integer, virt: table[], current: boolean }[]
+    local line_of = {} ---@type table<string, integer>
     for k, step in ipairs(steps) do
       local line = step.file == shown_path and at[k].line or nil
       local win = line and wins[step.side == "-" and "old" or "new"]
       if line and win and vim.api.nvim_win_is_valid(win) then
         local buf = vim.api.nvim_win_get_buf(win)
         local row = math.min(line, vim.api.nvim_buf_line_count(buf)) - 1
+        local key = buf .. ":" .. row
+        if not line_of[key] then
+          lines[#lines + 1] = { buf = buf, row = row, virt = {}, current = false }
+          line_of[key] = #lines
+        end
+        local entry = lines[line_of[key]]
         local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
-        vim.api.nvim_buf_set_extmark(buf, markers_ns, row, 0, {
-          sign_text = sign,
-          sign_hl_group = hl,
-          virt_lines = { { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } } },
-          virt_lines_above = true,
-          priority = MARKER_PRIORITY,
-        })
+        entry.virt[#entry.virt + 1] = { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } }
+        entry.current = entry.current or k == pos
         marked[buf] = true
         track(k, buf)
         drawn_in[win] = true
@@ -303,6 +309,15 @@ function M.open(walk, opts)
           at_top[win] = true
         end
       end
+    end
+    for _, entry in ipairs(lines) do
+      vim.api.nvim_buf_set_extmark(entry.buf, markers_ns, entry.row, 0, {
+        sign_text = sign,
+        sign_hl_group = entry.current and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep",
+        virt_lines = entry.virt,
+        virt_lines_above = true,
+        priority = MARKER_PRIORITY,
+      })
     end
     scope(markers_ns, vim.tbl_keys(drawn_in))
     draw_pad()
