@@ -28,7 +28,7 @@
 local M = {}
 
 ---The gap of the other window in line with gap `gap` of `win` (gap g: below line g), or nil
----for none. The renderer's across() (|duet.Renderer|).
+---for none. The renderer's across() (duet.Renderer).
 ---@alias duet.review.Across fun(win: integer, gap: integer): { win: integer, gap: integer }|nil
 
 ---The owner's own lines below row `row` (0-based) of `buf` followed by the blank lines `blank`

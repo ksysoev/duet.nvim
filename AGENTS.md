@@ -210,10 +210,10 @@ lua/duet/
                            --   owner; where the owner has lines below a line, after them in its own mark (its
                            --   fit(); highlight DuetPadBlank, left out of the heights: own()); each pad's rows
                            --   tagged (Pad.tag), so pads of two owners share a note's mark (refit)
-  review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; open_store() and
-                           --   the owner's access to the annotations (annotations, clear, restore);
-                           --   the triggers of on_relined (edits of a shown buffer, 'diffopt'), after
-                           --   the annotator's pad
+  review/ui.lua            -- review tab (internal to review/session.lua, its one owner): lifecycle, keys,
+                           --   reviewed marks, reload; open_store() and the owner's access to the annotations
+                           --   (annotations, clear, restore); the triggers of on_relined (edits of a shown
+                           --   buffer, 'diffopt'), after the annotator's pad
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
                            --   and an optional side and line); the file list is one, built by the view
@@ -636,7 +636,8 @@ cancel or timeout of the request, a result that is not a hook's, the parent gone
 the script itself (its body runs under `xpcall`, the settle's work under `pcall`; exit with `cquit 0`).
 
 **Review source** (`duet.review.SourceLike`, the class in `review/ui.lua`; git's is `review/source.lua`'s
-`Source`): what a review shows. `root` (the store key's, and the review's directory in messages), `scope()` (what is
+`Source`): what a review shows, given to the review session (`source`; a `document` is made one), which gives it to
+its view; no public API takes one. `root` (the store key's, and the review's directory in messages), `scope()` (what is
 reviewed: `store.key(root, scope)` names the annotation store, so a git source's scope stays byte-identical for saved
 stores), `describe(cb)` (`{ label }`; git adds `commits`, which the view does not read), `files(cb)`
 (`duet.review.File[]`, review order; the view and renderer read `path`, `status`, `added`, `removed` and the optional
@@ -653,7 +654,8 @@ run on the main loop, on a later turn. The view (`review/ui.lua`) and the review
 other field (no `mode`, refs, `filter` or side `kind`), so a document review is another source, not a branch
 (`review/document.lua`'s: one file, the title, with no old lines).
 
-**Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`): made by a factory from `{ win,
+**Renderer** (`lua/duet/review/render/*.lua`, the class in `review/ui.lua`; the review session's `renderer`
+option, which it gives its view, the only way one is chosen): made by a factory from `{ win,
 on_buffer, on_release }` (the window to take over; callbacks for each buffer shown, so the view maps its keys, and
 for a real buffer that leaves); a factory may lay out its own windows from `win`. `open(file, old, new, ctx)`
 (`ctx`: `old_label`, `new_label`, `real_path?`), `location_at(win, row) -> {side, line}` (from
@@ -706,10 +708,15 @@ description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? 
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
 `on_teardown`, `on_shown` (each time the renderer has shown a file, after its annotations are drawn) and `on_relined`
 (while it shows one, each time its sides may pair other lines: TextChanged, InsertLeave and FileChangedShellPost of a
-shown buffer that can be edited, an OptionSet of 'diffopt'; the view owns those triggers (`watch_relines()`, once per
-file shown), so it fires without a store too, and calls the annotator's `relined()` first: the annotations' lines
-written back on TextChanged and their pad drawn again; the annotator itself keeps only TextChangedI and WinResized),
-the view's only hooks for owners; without `store` or `store_error` the view opens the store itself).
+buffer the diff's windows show that can be edited, an OptionSet of 'diffopt'; the view owns those triggers
+(`watch_relines()`, armed when a file is shown, the buffer checked when the event comes), so it fires without a store
+too, and calls the annotator's `relined()` first: the annotations' lines written back on TextChanged and their pad
+drawn again; the annotator itself keeps only TextChangedI and WinResized), the view's only hooks for owners).
+The view (`review/ui.lua`) is internal: the review session is its one owner, and no public API opens one. `ui.open()`
+without `store` and without `store_error` throws, naming them (a programmer error), and the view maps no close key of
+its own: its owner gives `q` (the session's submits and closes). Tests that open a view without a session use
+`_G.open_view` (`tests/review_ui_helpers.lua`'s `install(child)`), which opens the store first and gives a `q` that
+closes the view.
 Owners reach the annotations only through the view's methods, never `view.store` or
 `view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
@@ -731,8 +738,8 @@ and the focus stays in the panel, and an owner's `on_select` shows its file with
 first step's file; at once only when no other file is being read; before the files are listed, once they are, the
 latest call winning), and `view:windows()` gives the diff's windows, and `view:across(win, gap)` the renderer's
 `across()` (nil without it), and `view:fit(buf, row, blank, tag)` the annotator's `fit` for an owner's `Pad` (false
-without a store: the pad draws a mark of its own). A view's help (`?`) drops the line of a single key an owner key
-replaces (`q`, `r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
+without a store: the pad draws a mark of its own). A view's help (`?`) lists the owner's keys after `?` and drops the
+line of a single key an owner key replaces (`r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
 what they were.
 `on_submit` is the one decider of what becomes of the annotations; owners hear the rest through events:

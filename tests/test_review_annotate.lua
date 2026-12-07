@@ -6,6 +6,7 @@
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
+local rh = dofile("tests/review_ui_helpers.lua")
 local eq = MiniTest.expect.equality
 
 local child = h.new_child()
@@ -53,7 +54,7 @@ local PRELUDE = [[
       source.resolve(spec, cb)
     end))
     -- _G.renderer: a factory of the case, else the native renderer.
-    _G.v = assert(_G.ui.open(src, { spec = spec, renderer = _G.renderer }))
+    _G.v = assert(_G.open_view(src, { spec = spec, renderer = _G.renderer }))
     assert(_G.wait(function()
       return _G.v.shown ~= nil
     end), "no file shown")
@@ -113,6 +114,7 @@ local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
       child.setup()
+      rh.install(child)
       root = fixture()
       child.lua(PRELUDE, { root })
     end,

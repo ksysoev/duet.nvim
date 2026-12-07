@@ -120,7 +120,7 @@ T["open"]["no changes: the panel says so"] = function()
   child.lua([[
     local source = require("duet.review.source")
     local src = assert(source.wait(function(cb) source.resolve({}, cb) end))
-    _G.v = assert(_G.ui.open(src))
+    _G.v = assert(_G.open_view(src))
     _G.wait(function() return _G.panel_lines()[3] == "no changes" end)
   ]])
   eq(child.lua("return _G.panel_lines()"), { "uncommitted changes", "? help", "no changes" })
@@ -369,6 +369,51 @@ T["worktree buffer"]["<Tab> on the file's buffer outside the review's tab is the
 end
 
 T["close"] = MiniTest.new_set()
+
+T["close"]["open() without a store or store_error throws, naming them, and opens no tab"] = function()
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve({}, cb)
+    end))
+    local ok, err = pcall(_G.ui.open, src, { spec = {} })
+    return { ok = ok, err = tostring(err), tabs = #vim.api.nvim_list_tabpages(), current = _G.ui.current() == nil }
+  ]])
+  eq({ got.ok, got.tabs, got.current }, { false, 1, true })
+  eq(got.err:find("opts.store or opts.store_error is required", 1, true) ~= nil, true)
+end
+
+T["close"]["a view has no q of its own: an owner gives it"] = function()
+  child.lua("_G.range = ...", { RANGE })
+  child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(_G.range, cb)
+    end))
+    _G.v = assert(_G.open_view(src, { spec = _G.range, keys = {} }))
+    assert(_G.wait(function()
+      return _G.v.shown ~= nil
+    end), "no file shown")
+  ]])
+  local got = child.lua([[
+    local function q_in(win)
+      local buf = vim.api.nvim_win_get_buf(win)
+      return vim.api.nvim_buf_call(buf, function()
+        return vim.fn.maparg("q", "n", false, true).buffer == 1
+      end)
+    end
+    local wins = _G.v.renderer:windows()
+    local help = table.concat(_G.v:help(), "\n")
+    return {
+      panel = q_in(_G.v:panel_window()),
+      old = q_in(wins.old),
+      help_q = help:find("\n  q ", 1, true) ~= nil,
+      close_line = help:find("close the review", 1, true) ~= nil,
+      this_help = help:find("  ?              this help", 1, true) ~= nil,
+    }
+  ]])
+  eq(got, { panel = false, old = false, help_q = false, close_line = false, this_help = true })
+end
 
 T["close"]["q closes the tab, wipes the review's buffers and keeps the file's own buffer"] = function()
   child.lua("_G.open({})")
@@ -920,7 +965,7 @@ T["regressions"]["without a panel, the header stays off the file's own buffer, d
     local src = assert(source.wait(function(cb)
       source.resolve({}, cb)
     end))
-    _G.v = assert(_G.ui.open(src, { spec = {}, panel = false }))
+    _G.v = assert(_G.open_view(src, { spec = {}, panel = false }))
     _G.wait(function()
       return _G.v.shown == "work.lua" and _G.v:status().label ~= "loading…"
     end)
@@ -953,7 +998,7 @@ T["regressions"]["a view that fails to open while mapping its keys leaves no pan
     local src = assert(source.wait(function(cb)
       source.resolve({}, cb)
     end))
-    local view, err = _G.ui.open(src, { keys = { { lhs = "", desc = "bad", run = function() end } } })
+    local view, err = _G.open_view(src, { keys = { { lhs = "", desc = "bad", run = function() end } } })
     return {
       view = view == nil,
       err = err ~= nil,
@@ -978,7 +1023,7 @@ local HEADER = [[
     if files then
       src.files = files
     end
-    _G.v = assert(_G.ui.open(src, { spec = {}, panel = false }))
+    _G.v = assert(_G.open_view(src, { spec = {}, panel = false }))
     local buf = vim.api.nvim_win_get_buf(_G.v:header_window())
     local function first()
       return vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1]
@@ -1020,7 +1065,7 @@ T["no panel"]["a renderer without windows before its first file: the focus goes 
   local got = child.lua([[
     local source = require("duet.review.source")
     local src = assert(source.wait(function(cb) source.resolve({}, cb) end))
-    local view, err = _G.ui.open(src, {
+    local view, err = _G.open_view(src, {
       spec = {},
       panel = false,
       renderer = function(opts)
