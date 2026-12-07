@@ -794,6 +794,20 @@ T["blocks"]["a note on the last added line and a marker above the line after: th
   in_line(BLOCK_LINES)
 end
 
+T["blocks"]["a note on the first added line and a marker above the line after: every line faces filler"] = function()
+  child.lua("_G.open(...)", { RANGE, "block.lua" })
+  child.lua("_G.add({ side = '+', start_line = 6, text = 'on x1' })")
+  mark_new(8)
+  -- Old: a drawn filler line facing x1, a blank row facing the note, a drawn filler line facing
+  -- x2 (one for each line of the block, as the marker's blank row comes after them), then the
+  -- marker's blank row and diff mode's filler lines, the last of which the marker faces.
+  eq(child.lua("return _G.below('new', 5, 7)"), { "x1", "» on x1", "x2", "", "", "marker", "f" })
+  eq(child.lua("return _G.below('old', 7, 7)"), { "-", "", "-", "", "-", "-", "f" })
+  faces_blank("new", "on x1")
+  eq(child.lua("return _G.pads('old')"), {})
+  in_line(BLOCK_LINES)
+end
+
 T["blocks"]["drawn again: 'diffopt' without and with filler lines, a resize"] = function()
   child.o.columns = 160
   child.lua("_G.open(...)", { RANGE, "block.lua" })

@@ -38,8 +38,9 @@
 --- above line g0 + k + 1 (a walkthrough's marker on the line after the block) stay right above
 --- that line, so they face diff mode's filler lines, never a blank line: the row right above the
 --- filler side's line in line with it is always a filler line. The layer ends the filler side's
---- lines with a blank line for each of them (not counted for the drawn filler lines), so the
---- lines below stay in line.
+--- lines with a blank line for each of them, so the lines below stay in line; when it draws
+--- filler lines too, it draws one for each line of the block, so no line of the block faces
+--- those blank lines.
 ---
 --- "After everything else" at a gap is a mark above the line after it at a column past the
 --- line's end (below the last line, for the gap below it), and "after the lines below line g" a
@@ -447,6 +448,12 @@ function Layer:draw(wins)
     local last = 0
     for j in pairs(entry.rows) do
       last = math.max(last, j)
+    end
+    -- The blank lines of the lines above the line after the block come after the drawn filler
+    -- lines: with any drawn, one for each line of the block, so none of them faces those blank
+    -- lines.
+    if last > 0 and entry.after > 0 then
+      last = b.k
     end
     local fill = { { fill_char(b.win):rep(vim.o.columns), "DiffDelete" } }
     local blank = { { "", BLANK } }
