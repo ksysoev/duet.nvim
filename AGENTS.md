@@ -263,7 +263,8 @@ lua/duet/
                            --   own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
                            --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt',
-                           --   a 'fillchars'); a step's lines follow the edits typed in the file's own buffer
+                           --   a 'fillchars'), the markers too once their marks no longer match the steps'
+                           --   lines (an edit put steps on one line, or apart); a step's lines follow the edits typed in the file's own buffer
                            --   (`relined` with `typed`: an extmark of its own tracks them while its file is
                            --   shown; markers, range and step keys read them), not the file read again from
                            --   disk (FileChangedShellPost: its tracks put back, its line number kept)
