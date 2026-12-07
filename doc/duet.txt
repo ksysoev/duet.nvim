@@ -1330,14 +1330,15 @@ This is an overview; the links lead to the details.
                                                                  *duet-plug*
 duet defines these for your own keys; each runs the |:Duet| command after
 it. Map a key to one with |vim.keymap.set()| (or a lazy.nvim `keys` entry),
-in a mode it is defined in: n is Normal mode, x Visual mode. >lua
+in a mode it is defined in: n is Normal mode, x Visual mode, t
+|Terminal-mode|. >lua
     vim.keymap.set("n", "<leader>aa", "<Plug>(duet-toggle)")
     vim.keymap.set("x", "<leader>ap", "<Plug>(duet-send-selection)")
 <
   mode  mapping                        runs ~
-  n     *<Plug>(duet-toggle)*          `:Duet toggle`
+  n t   *<Plug>(duet-toggle)*          `:Duet toggle`
   n     *<Plug>(duet-open)*            `:Duet open`
-  n     *<Plug>(duet-close)*           `:Duet close`
+  n t   *<Plug>(duet-close)*           `:Duet close`
   n     *<Plug>(duet-restart)*         `:Duet restart`
   n x   *<Plug>(duet-send)*            `:Duet send` (asks for the text)
   x     *<Plug>(duet-send-selection)*  `:Duet send -i {selection}`
@@ -1353,6 +1354,19 @@ Neovim sources duet's plugin file at startup, and load no module until you
 use one. A plugin manager that loads duet later (lazy.nvim with `cmd` or
 `keys`) defines them only then: list your keys in its spec (lazy.nvim's
 `keys`), which loads duet first, or map them to the |:Duet| commands.
+
+In the agent's terminal, toggle and close both hide it; in another terminal
+(a shell) they do what they do in Normal mode. So one key can toggle the
+agent from the code and from its terminal: >lua
+    vim.keymap.set({ "n", "t" }, "<M-a>", "<Plug>(duet-toggle)")
+<
+In a lazy.nvim `keys` entry, give it `mode = { "n", "t" }`: without a mode,
+lazy.nvim maps Normal mode only.
+Note: a global `t` mapping catches its key in every terminal, so that key
+never reaches the agent, nor a shell. To map a key in the agent's terminal
+only, give it the `"hide"` action of |duet-config-terminal-keys|: >lua
+    require("duet").setup({ terminal = { keys = { ["<M-a>"] = "hide" } } })
+<
 
 Agent terminal ~
 Set with |duet-config-terminal-keys|; the defaults:

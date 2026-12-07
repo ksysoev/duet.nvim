@@ -385,6 +385,34 @@ T["the lazy.nvim specs are valid and their keys run built-in subcommands"] = fun
   eq(lazyvim[2].opts.spec[1][1], "<leader>a")
 end
 
+T["the duet-plug table lists each mapping with the modes and command plugin/duet.lua gives it"] = function()
+  local rows = {} ---@type string[]
+  local want = {} ---@type string[]
+  for _, line in ipairs(vim.fn.readfile("doc/duet.txt")) do
+    local modes, plug, cmd = line:match("^  ([nxt][nxt ]*)%s%s+%*(<Plug>%(duet%-[%w-]+%))%*%s+`:(Duet[^`]*)`")
+    if plug then
+      rows[#rows + 1] = ("%s %s %s"):format(plug, (modes:gsub("%s+$", "")), cmd)
+      -- Each mode it is defined in, with the command it runs there.
+      local defined = {} ---@type string[]
+      local cmds = {} ---@type string[]
+      for _, mode in ipairs({ "n", "x", "o", "i", "c", "t" }) do
+        local found = plug_rhs(plug, mode)
+        if found then
+          defined[#defined + 1] = mode
+          cmds[#cmds + 1] = found:match("^<Cmd>(.*)<CR>$") or found
+        end
+      end
+      cmds = vim.fn.uniq(cmds) --[[@as string[] ]]
+      want[#want + 1] = ("%s %s %s"):format(plug, table.concat(defined, " "), table.concat(cmds, " | "))
+    end
+  end
+  MiniTest.expect.no_equality(#rows, 0)
+  eq(rows, want)
+  -- Toggle and close are Terminal-mode ones too (#470).
+  eq(vim.tbl_contains(rows, "<Plug>(duet-toggle) n t Duet toggle"), true)
+  eq(vim.tbl_contains(rows, "<Plug>(duet-close) n t Duet close"), true)
+end
+
 ---The lines of the chapter whose heading holds `*tag*`, up to the next `====` rule.
 ---@param lines string[]
 ---@param tag string
