@@ -27,7 +27,10 @@ T["ready lines"] = MiniTest.new_set()
 
 -- Start an agent that prints "TOP", 80 more lines and "END", with an adapter whose
 -- read_screen looks for "TOP" and records how many lines it got, in _G.got (once per read
--- of the screen).
+-- of the screen). The session's start-up poll reads the screen too, until a read has seen the
+-- agent ready (#505): a case counts only its own reads, after ready_start() on a screen that
+-- is ready, else in one call with _G.reads(fn), which gives fn's result and the reads made in
+-- it.
 -- `opts` go to Session.new(); with `rows`, the terminal opens in a split that tall. `script`
 -- replaces what the agent prints before "END".
 -- The agent prints only once Session.new() has returned: Neovim 0.11 drops the rows that
@@ -58,6 +61,11 @@ local function tall_output(opts, rows, script)
       opts.win = vim.api.nvim_get_current_win()
     end
     _G.s = assert(T.Session.new(require("duet.agents").get("tall"), opts))
+    _G.reads = function(fn)
+      local from = #_G.got
+      local result = fn()
+      return { result, vim.list_slice(_G.got, from + 1) }
+    end
     vim.fn.chansend(s.job, "\n")
     assert(wait(function() return text(s.id):find("END", 1, true) ~= nil end))
   ]],
@@ -65,9 +73,19 @@ local function tall_output(opts, rows, script)
   )
 end
 
+---Wait until the session's start-up poll has seen the agent ready (it reads no more), then
+---empty _G.got, so a case counts its own reads.
+local function ready_start()
+  child.lua([[
+    assert(wait(function() return select(2, s:state()).was_ready end))
+    _G.got = {}
+  ]])
+end
+
 T["ready lines"]["see the whole screen when it is taller than READY_LINES"] = function()
   child.o.lines = 120
   tall_output({})
+  ready_start()
   eq(child.lua_get("vim.api.nvim_win_get_height(s:window()) > 82"), true)
   eq(child.lua_get("{ s:is_ready(), s:input() }"), { true, "TOP" })
   eq(child.lua_get("_G.got"), { 82, 82 })
@@ -76,9 +94,8 @@ end
 T["ready lines"]["are the screen's rows on a small screen, not the scrollback above"] = function()
   tall_output({}, 20)
   eq(child.lua_get("vim.api.nvim_win_get_height(s:window())"), 20)
-  eq(child.lua_get("{ s:is_ready(), s:input() == nil }"), { false, true })
   -- The 20 rows of the screen, less the blank row under END.
-  eq(child.lua_get("_G.got"), { 19, 19 })
+  eq(child.lua_get("reads(function() return { s:is_ready(), s:input() == nil } end)"), { { false, true }, { 19, 19 } })
 end
 
 T["ready lines"]["follow the tallest window showing the terminal"] = function()
@@ -127,6 +144,7 @@ end
 T["ready lines"]["keep the last screen height while the terminal is hidden"] = function()
   child.o.lines = 120
   tall_output({})
+  ready_start()
   eq(child.lua_get("s:is_ready()"), true)
   child.lua("s:hide()")
   eq(child.lua_get("s:is_visible()"), false)
@@ -144,6 +162,7 @@ T["ready lines"]["start at the screen's top, not in the scrollback, above blank 
     "i=1; while [ $i -le 200 ]; do echo old $i; i=$((i+1)); done; printf '\\033[2J\\033[H';"
       .. " echo TOP; i=1; while [ $i -le 60 ]; do echo line $i; i=$((i+1)); done"
   )
+  ready_start()
   eq(child.lua_get("vim.api.nvim_buf_line_count(s.buf) > vim.api.nvim_win_get_height(s:window())"), true)
   eq(child.lua_get("s:is_ready()"), true)
   eq(child.lua_get("_G.got"), { 62 })
@@ -158,6 +177,7 @@ T["ready lines"]["leave out a winbar"] = function()
     "i=1; while [ $i -le 200 ]; do echo old $i; i=$((i+1)); done; printf '\\033[2J\\033[H';"
       .. " echo TOP; i=1; while [ $i -le 60 ]; do echo line $i; i=$((i+1)); done"
   )
+  ready_start()
   eq(child.lua_get("s:is_ready()"), true)
   eq(child.lua_get("_G.got"), { 62 })
 end
@@ -165,6 +185,7 @@ end
 T["ready lines"]["take the height the terminal had when it was hidden"] = function()
   child.o.lines = 120
   tall_output({})
+  ready_start()
   eq(child.lua_get("s:is_ready()"), true)
   -- Shrink the terminal's window to 30 rows and hide it, with no readiness check in between.
   child.lua("local win = s:window(); vim.cmd('new'); vim.api.nvim_win_set_height(win, 30); vim.cmd('redraw')")
@@ -219,14 +240,20 @@ T["ready lines"]["keep a grown terminal's height until Neovim resizes it"] = fun
   eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 0 end)"), true)
   -- Until Neovim's next refresh the screen is still 20 blank rows: the new height would
   -- reach 40 rows into the scrollback.
-  child.lua("vim.api.nvim_win_set_height(s:window(), 60); s:is_ready()")
-  eq(child.lua_get("{ s.rows, _G.got[#_G.got] }"), { 20, 0 })
+  -- In one call: a read of the start-up poll would see the new height once Neovim has resized.
+  eq(
+    child.lua_get(
+      "(function() vim.api.nvim_win_set_height(s:window(), 60); s:is_ready(); return { s.rows, _G.got[#_G.got] } end)()"
+    ),
+    { 20, 0 }
+  )
   eq(child.lua_get("wait(function() s:is_ready(); return s.rows == 60 end)"), true)
 end
 
 T["ready lines"]["leave out Neovim's autocmd window"] = function()
   child.o.lines = 120
   tall_output({})
+  ready_start()
   eq(child.lua_get("s:is_ready()"), true)
   child.lua("s:hide()")
   eq(child.lua_get("vim.api.nvim_buf_call(s.buf, function() return s:is_ready() end)"), true)
@@ -237,6 +264,7 @@ end
 T["ready lines"]["take the layout's height for a terminal never shown"] = function()
   child.o.lines = 120
   tall_output({ hidden = true })
+  ready_start()
   eq(child.lua_get("s:is_visible()"), false)
   eq(child.lua_get("{ s:is_ready(), s:input() }"), { true, "TOP" })
   eq(child.lua_get("_G.got"), { 82, 82 })
@@ -252,7 +280,12 @@ T["ready lines"]["are none while the screen is blank, not the scrollback's"] = f
     "echo TOP; i=1; while [ $i -le 130 ]; do echo line $i; i=$((i+1)); done;"
       .. " echo END; read x; printf '\\033[2J\\033[H'; exec cat"
   )
-  eq(child.lua_get("{ s:is_ready(), _G.got[1] > 0 }"), { false, true })
+  eq(
+    child.lua_get(
+      "(function() local r = reads(function() return s:is_ready() end); return { r[1], r[2][1] > 0 } end)()"
+    ),
+    { false, true }
+  )
   child.lua("vim.fn.chansend(s.job, '\\r')")
   eq(child.lua_get("wait(function() s:is_ready(); return _G.got[#_G.got] == 0 end)"), true)
   eq(child.lua_get("{ s:is_ready(), s:input() == nil, _G.got[#_G.got] }"), { false, true, 0 })
@@ -680,10 +713,10 @@ T["hidden start"]["falls back to the autocmd window when no float can be opened"
     end
   ]])
   tall_output({ hidden = true })
-  eq(child.lua_get("{ s.rows == nil, running(s.job), s:is_visible() }"), { true, true, false })
-  eq(child.lua_get("s:is_ready()"), false)
-  -- The autocmd window's 5-row screen (its pty's), less the blank row under END.
-  eq(child.lua_get("_G.got"), { 4 })
+  eq(child.lua_get("{ running(s.job), s:is_visible() }"), { true, false })
+  -- The autocmd window's 5-row screen (its pty's), less the blank row under END. No window gave
+  -- the height (the start-up poll's reads record the pty's too).
+  eq(child.lua_get("reads(function() return { s:is_ready(), s.rows } end)"), { { false, 5 }, { 4 } })
 end
 
 T["hidden start"]["restart of a hidden session keeps the size"] = function()
