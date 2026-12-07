@@ -338,6 +338,33 @@ T["relined"]["a change of the file's own buffer in Normal mode"] = function()
   eq(child.lua_get("_G.relined"), { "mod.lua" })
 end
 
+T["relined"]["a buffer put in the diff's window after the file was shown, not one elsewhere"] = function()
+  open_relined()
+  -- The file's own buffer wiped and the file edited again in the new window: a new buffer.
+  child.lua([[
+    local win = _G.s.view:windows().new
+    local old = vim.api.nvim_win_get_buf(win)
+    vim.cmd("enew")
+    vim.cmd("bwipeout! " .. old)
+    vim.api.nvim_set_current_win(win)
+    vim.cmd("edit mod.lua")
+    assert(vim.api.nvim_win_get_buf(win) ~= old, "the same buffer")
+    _G.relined = {}
+  ]])
+  child.type_keys("gg", "yyp")
+  eq(child.lua_get("_G.wait(function() return #_G.relined > 0 end)"), true)
+  eq(child.lua_get("_G.relined"), { "mod.lua" })
+  -- An edit of a buffer the review does not show: none.
+  child.lua([[
+    _G.relined = {}
+    vim.cmd("tabnew")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "elsewhere" })
+  ]])
+  child.type_keys("yyp")
+  h.settle(100)
+  eq(child.lua_get("_G.relined"), {})
+end
+
 T["relined"]["the end of Insert mode, not each key typed"] = function()
   open_relined()
   child.type_keys("o", "x", "y", "z")

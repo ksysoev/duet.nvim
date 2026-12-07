@@ -1246,7 +1246,8 @@ end
 ---a change of a shown buffer that can be edited in Normal mode, the end of Insert mode in one
 ---(not each key typed), the file read again (|:checktime|, which triggers no TextChanged while
 ---the buffer is not the current one) and another 'diffopt'. Once per file shown, in place of
----the last file's.
+---the last file's. The buffer events are not tied to the buffers shown now: relined() takes
+---those of a buffer the diff's windows show when they come (one put there by `:edit` too).
 ---@private
 function View:watch_relines()
   if self.relined_group then
@@ -1255,22 +1256,13 @@ function View:watch_relines()
   relined_groups = relined_groups + 1
   local group = vim.api.nvim_create_augroup("duet.review.relined." .. relined_groups, { clear = true })
   self.relined_group = group
-  local wins = self.renderer:windows()
-  local seen = {} ---@type table<integer, true>
-  for _, win in ipairs({ wins.old or false, wins.new or false }) do
-    local buf = win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win)
-    if buf and not seen[buf] and vim.bo[buf].modifiable then
-      seen[buf] = true
-      vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave", "FileChangedShellPost" }, {
-        group = group,
-        buffer = buf,
-        desc = "duet: the review's sides may pair other lines",
-        callback = function(ev)
-          self:relined(buf, ev.event == "TextChanged")
-        end,
-      })
-    end
-  end
+  vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave", "FileChangedShellPost" }, {
+    group = group,
+    desc = "duet: the review's sides may pair other lines",
+    callback = function(ev)
+      self:relined(ev.buf, ev.event == "TextChanged")
+    end,
+  })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = "diffopt",
@@ -1291,8 +1283,12 @@ function View:relined(buf, changed)
   if self.closed or not path then
     return
   end
-  -- A buffer the diff no longer shows (another file, or none, shown since) is not this file's.
+  -- A buffer the diff does not show, or one that cannot be edited (a side read from git), is
+  -- not the file's own.
   if buf then
+    if not (vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modifiable) then
+      return
+    end
     local wins = self.renderer:windows()
     local function shows(win)
       return win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf
@@ -1302,7 +1298,10 @@ function View:relined(buf, changed)
     end
   end
   if self.annotator then
-    self.annotator:relined(buf, changed)
+    local ok, err = pcall(self.annotator.relined, self.annotator, buf, changed)
+    if not ok then
+      require("duet.log").warn("review: the annotations' pad: %s", err)
+    end
   end
   if self.on_relined then
     local ok, err = pcall(self.on_relined, self, path)
