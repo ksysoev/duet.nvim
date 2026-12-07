@@ -16,8 +16,10 @@
 --- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
 --- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
 --- DuetWalkthroughStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
---- are never annotations. They go when the walkthrough ends. Annotations are the review's, handed
---- over as any review's are (the session's `q`, `Q`, `O`).
+--- are never annotations. Blank lines in the other window keep the sides in line with them
+--- (duet.review.pad), drawn again when the sides may pair other lines (the session's `relined`:
+--- an edit of the file's own buffer, another 'diffopt'). They go when the walkthrough ends.
+--- Annotations are the review's, handed over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
 
@@ -151,6 +153,15 @@ function M.open(walk, opts)
     end
   end
 
+  ---Draw the pad of the markers drawn (only), e.g. again once the sides pair other lines.
+  local function draw_pad()
+    if not (session and not session.closed and shown_path) then
+      return
+    end
+    local wins = session.view:windows()
+    pad:draw(markers_ns, vim.tbl_values({ old = wins.old, new = wins.new }))
+  end
+
   ---Draw the markers of the steps on the file shown, each in the diff window of its side, the
   ---current step's with its own highlight.
   local function draw_markers()
@@ -186,7 +197,7 @@ function M.open(walk, opts)
       end
     end
     scope(markers_ns, vim.tbl_keys(drawn_in))
-    pad:draw(markers_ns, vim.tbl_values({ old = wins.old, new = wins.new }))
+    draw_pad()
     -- A marker above the first line shows only scrolled up to: so it is, in a window at its top
     -- (after the annotations of the file shown are drawn, whose lines there count too).
     for win in pairs(at_top) do
@@ -485,6 +496,12 @@ function M.open(walk, opts)
     else
       clear()
     end
+  end)
+  -- An edit of the file's own buffer or another 'diffopt' may pair other lines: the markers'
+  -- pad, in line with them, again. The markers and the range are extmarks that move with
+  -- their lines: they stay.
+  session:on("relined", function()
+    draw_pad()
   end)
   -- The walkthrough starts at the overview, on the first step's file (else the view would show
   -- the first file of its list), the cursor at its line and the panel focused.

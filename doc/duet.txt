@@ -1393,6 +1393,8 @@ In the file panel and the scratch diff buffers (|duet-review|):
   <CR>            open the file under the cursor (in the panel).
   click           open the entry clicked (in the panel), the focus staying
                   in the panel (|duet-review-click|).
+  double-click    open the entry clicked (in the panel) as <CR> does
+                  (|duet-review-click|).
   f               hide or show the file panel.
   r               mark the file reviewed, or not.
   F               list only the files not reviewed, or all again.
@@ -3858,6 +3860,13 @@ In the panel and the scratch diff buffers:
                   e.g. while you edit the file's own buffer, does not open
                   the entry), and 'mouse' must include Normal mode (the
                   default does).
+  double-click    in the panel: a double click on an entry opens it as <CR>
+                  does, the focus moving to the diff (on a heading, such as
+                  a walkthrough's overview, the focus stays). A triple or
+                  quadruple click ends the same way, and none selects text
+                  (Visual mode). A double click where a click opens nothing
+                  opens nothing. It is <2-LeftMouse> (and <3-LeftMouse>,
+                  <4-LeftMouse>) in Normal mode.
   f               hide or show the file panel.
   r               mark the file reviewed, or not (in the panel: the file
                   under the cursor). Once marked, the next file opens.
