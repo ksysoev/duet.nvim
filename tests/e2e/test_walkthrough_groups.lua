@@ -556,6 +556,29 @@ main["a click on a group and on the overview makes each current, as <CR> does"] 
   eq(answer(1), { APPROVED, false })
 end
 
+-- Issue #435: a double click on a heading makes it current as <CR> does; a triple click on a step
+-- goes to it, the focus moving to the diff; neither leaves Visual mode.
+main["a double click on the overview and a triple click on a step end as <CR> does"] = function()
+  connect()
+  call(1)
+  wait_review()
+  e.click_panel(child, "2.1 A new file")
+  wait_where("Group 2/3 · Step 1/1")
+  wait_shown("mid.lua", "new", 1)
+  e.multi_click_panel(child, "Overview", 2)
+  wait_where("Upper-case")
+  h.settle(300)
+  eq({ current_entry(), where()[2], e.mode(child) }, { "Overview", "panel", "n" })
+  e.multi_click_panel(child, "1.1 The change", 3)
+  wait_where("Group 1/3 · Step 1/2")
+  wait_shown("zeta.lua", "new", 2)
+  h.settle(300)
+  eq({ current_entry(), where()[2], e.mode(child) }, { "1.1 The change", "new", "n" })
+  e.cmd(child, "wincmd t")
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- Criterion 5: a drag is a selection (Visual mode), not a click.
 main["a drag from one entry to another selects nothing"] = function()
   connect()

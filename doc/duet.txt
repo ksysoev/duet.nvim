@@ -1045,6 +1045,8 @@ status ~
     in the current tab, otherwise open it (see |:Duet-open|). Without
     {agent}, acts on the shown session, else the current one
     (|duet.terminal.current()|), else starts |duet-config-agent|.
+    Run from a window that shows the agent (e.g. one of two after a
+    `:split`), it hides that window.
 
 :Duet open [{agent}]                                             *:Duet-open*
     Show the agent terminal and move the cursor into it. Starts the agent if
@@ -1057,6 +1059,7 @@ status ~
     Hide the agent terminal; the agent keeps running. With `!`, stop the
     agent and wipe its terminal buffer. Without {agent}, acts on the shown
     session, else the current one.
+    Run from a window that shows the agent, it hides that window.
     duet stops an agent with a hangup, so it can clean up. A stop right
     after the start, before duet has seen the agent's process start its
     program, kills that process (SIGKILL) instead: a hangup before that
@@ -1390,6 +1393,8 @@ In the file panel and the scratch diff buffers (|duet-review|):
   <CR>            open the file under the cursor (in the panel).
   click           open the entry clicked (in the panel), the focus staying
                   in the panel (|duet-review-click|).
+  double-click    open the entry clicked (in the panel) as <CR> does
+                  (|duet-review-click|).
   f               hide or show the file panel.
   r               mark the file reviewed, or not.
   F               list only the files not reviewed, or all again.
@@ -3862,6 +3867,13 @@ In the panel and the scratch diff buffers:
                   e.g. while you edit the file's own buffer, does not open
                   the entry), and 'mouse' must include Normal mode (the
                   default does).
+  double-click    in the panel: a double click on an entry opens it as <CR>
+                  does, the focus moving to the diff (on a heading, such as
+                  a walkthrough's overview, the focus stays). A triple or
+                  quadruple click ends the same way, and none selects text
+                  (Visual mode). A double click where a click opens nothing
+                  opens nothing. It is <2-LeftMouse> (and <3-LeftMouse>,
+                  <4-LeftMouse>) in Normal mode.
   f               hide or show the file panel.
   r               mark the file reviewed, or not (in the panel: the file
                   under the cursor). Once marked, the next file opens.

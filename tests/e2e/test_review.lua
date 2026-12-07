@@ -352,6 +352,65 @@ T["with 'scrolloff' set, a click on the panel's last row opens its entry"] = fun
   eq(wait_current(path).focus, "panel")
 end
 
+-- Issue #435: a double click on the panel --------------------------------------
+
+T["a double, triple or quadruple click on a file opens it, the focus moving to the diff"] = function()
+  e.cmd(child, "Duet review HEAD~1 HEAD")
+  wait_shown("add.txt")
+  -- Each count from the panel ends as <CR> does: the diff's window current, in Normal mode.
+  for _, click in ipairs({ { "mod.lua", 2, "new" }, { "del.txt", 3, "old" }, { "add.txt", 4, "new" } }) do
+    e.cmd(child, "wincmd t")
+    e.multi_click_panel(child, click[1], click[2])
+    wait_current(click[1])
+    eq(
+      h.wait(function()
+        return review().focus == click[3]
+      end, e.TIMEOUT),
+      true
+    )
+    -- The rest of the click (its later presses, their releases) selects nothing where it lands.
+    h.settle(300)
+    local r = review()
+    eq({ r.current, r.focus, e.mode(child) }, { click[1], click[3], "n" })
+  end
+  -- From the diff, where the last one left the focus: the first press moves it to the panel.
+  eq(review().focus, "new")
+  e.multi_click_panel(child, "del.txt", 2)
+  wait_current("del.txt")
+  eq(
+    h.wait(function()
+      return review().focus == "old"
+    end, e.TIMEOUT),
+    true
+  )
+  h.settle(300)
+  eq(e.mode(child), "n")
+  -- A single click still keeps the focus in the panel.
+  e.cmd(child, "wincmd t")
+  e.click_panel(child, "mod.lua")
+  eq(wait_current("mod.lua").focus, "panel")
+  eq(e.mode(child), "n")
+end
+
+T["a multi-click on the panel's label or below its entries opens nothing"] = function()
+  e.cmd(child, "Duet review HEAD~1 HEAD")
+  wait_shown("add.txt")
+  local lines = wait_panel()
+  e.cmd(child, "wincmd t")
+  local before = review()
+  local last = assert(e.panel_cell(child, "mod.lua"))
+  for _, click in ipairs({
+    { assert(e.panel_cell(child, lines[1])), 2 },
+    { { last[1] + 1, last[2] }, 2 },
+    { { last[1] + 3, 2 }, 3 },
+    { { last[1] + 2, 2 }, 4 },
+  }) do
+    e.multi_click_panel(child, click[1], click[2])
+    h.settle(300)
+    eq({ review(), panel(), e.mode(child) }, { before, lines, "n" })
+  end
+end
+
 T["r marks a file reviewed and goes on; F lists the others; <Tab> skips the reviewed"] = function()
   e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
