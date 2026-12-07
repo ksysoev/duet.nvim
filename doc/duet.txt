@@ -4023,10 +4023,11 @@ new one. A file's annotation shows above the first line of the new window.
 The other window has as many blank lines where diff mode lines it up with the
 text, so the lines below it stay in line on both sides. Inside a change whose
 other side has filler lines, they are in line with the filler lines: a drawn
-filler line faces each line of the change down to the last one with text below
-or above it, a blank line faces each line of that text, and the change's side
-ends with as many blank lines as it has drawn filler lines facing it (not above
-the first line of the file). Where the
+filler line (the `diff` item of 'fillchars') faces each line of the change
+down to the last one with text below or above it, a blank line faces each line
+of that text, and the change's side ends with as many blank lines as it has
+drawn filler lines facing it (not above the first line of the file). Text
+above the line after the change stays right above that line. Where the
 line diff mode pairs it with has an annotation too, the two texts share their
 rows: each side shows as many as the taller text. A file's
 annotation has none: diff mode would hide lines above the other window's first

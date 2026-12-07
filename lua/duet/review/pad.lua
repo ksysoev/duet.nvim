@@ -33,15 +33,17 @@
 --- out each block for the virtual lines of all its pads at once: in the filler side, after
 --- everything else at G, for each j up to the last with virtual lines, one drawn filler line
 --- (DiffDelete, the window's 'fillchars' `diff` character) facing line g0 + j, then a blank line
---- for each virtual line at gap g0 + j; in the other side, after everything else at g0 + k, a
---- blank line for each drawn filler line, facing the last of diff mode's filler lines.
+--- for each virtual line at gap g0 + j; in the other side, after the lines below line g0 + k, a
+--- blank line for each drawn filler line, facing the last of diff mode's filler lines. The lines
+--- above line g0 + k + 1 (a walkthrough's marker on the line after the block) are not the
+--- layer's: their pad pads them at G as anywhere else, so they stay right above their line.
 ---
 --- "After everything else" at a gap is a mark above the line after it at a column past the
---- line's end (below the last line, for the gap below it): Neovim draws the virtual lines at a
---- gap in the order of their marks' places, those below the line before first, each row by
---- column. On an empty line there is no column past the start, and the order of the marks at
---- one place is Neovim's own: another owner's lines above that line (a walkthrough's marker)
---- may come after the layer's. A block above the filler side's first line has no layer's lines,
+--- line's end (below the last line, for the gap below it), and "after the lines below line g" a
+--- mark below it at its end: Neovim draws the virtual lines at a gap in the order of their
+--- marks' places, those below the line before first, each row by column. On an empty line there
+--- is no column past the start, and the order of the marks at one place is Neovim's own:
+--- another owner's lines at that place may come after the layer's. A block above the filler side's first line has no layer's lines,
 --- as across() gives no gap there: diff mode syncs that window's 'topfill' to its filler lines
 --- only, so lines drawn above them would never show.
 
@@ -153,13 +155,14 @@ end
 
 ---The heights of the virtual lines of namespace `ns` in `win`'s buffer, by gap (gap g: below
 ---line g, where lines above line g + 1 are drawn too): the owner's own lines, or with `all`
----every line drawn (pads' blank lines too).
+---every line drawn (pads' blank lines too); and of those, the lines above line g + 1, by gap.
 ---@param win integer
 ---@param ns integer
 ---@param all? boolean
----@return table<integer, integer>
+---@return table<integer, integer> heights
+---@return table<integer, integer> above
 local function gap_heights(win, ns, all)
-  local heights = {}
+  local heights, above = {}, {}
   local buf = vim.api.nvim_win_get_buf(win)
   for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
     -- Always there: asked for with `details`.
@@ -169,9 +172,12 @@ local function gap_heights(win, ns, all)
     if height > 0 and not details.invalid then
       local gap = details.virt_lines_above and row or row + 1
       heights[gap] = (heights[gap] or 0) + height
+      if details.virt_lines_above then
+        above[gap] = (above[gap] or 0) + height
+      end
     end
   end
-  return heights
+  return heights, above
 end
 
 ---The valid windows of `wins`, the namespace `ns` drawn in them only (where Neovim has
@@ -274,23 +280,22 @@ function Pad:draw(ns, wins)
   local shown = scope(self.ns, wins)
   self.wins = shown
   local layer = self.layer and self.layer()
-  local heights = {}
+  local heights, above = {}, {}
   for _, win in ipairs(shown) do
-    heights[win] = gap_heights(win, ns)
+    heights[win], above[win] = gap_heights(win, ns)
   end
   for _, win in ipairs(shown) do
     for gap, height in pairs(heights[win]) do
       local at = self.across(win, gap)
       local other = at and vim.api.nvim_win_is_valid(at.win) and vim.api.nvim_win_get_buf(at.win)
-      -- A gap of the other window's lines (one of another renderer may not be); a gap of a
-      -- block facing filler lines is the layer's.
-      if
-        at
-        and other
-        and at.gap >= 1
-        and at.gap <= vim.api.nvim_buf_line_count(other)
-        and not (layer and M.block(self.across, win, gap))
-      then
+      -- A gap of a block facing filler lines is the layer's, but for the lines above the line
+      -- after the block, which stay the pad's (see the module's header).
+      local b = layer and M.block(self.across, win, gap)
+      if b then
+        height = b.j == b.k and above[win][gap] or 0
+      end
+      -- A gap of the other window's lines (one of another renderer may not be).
+      if at and other and at.gap >= 1 and at.gap <= vim.api.nvim_buf_line_count(other) and height > 0 then
         -- Paired gaps: the other side's own lines there count, so both show the taller.
         local back = self.across(at.win, at.gap)
         if back and back.win == win and back.gap == gap then
@@ -380,15 +385,17 @@ local function fill_char(win)
 end
 
 ---Draw `lines` in `buf` after every other virtual line at gap `gap`: above the line after it,
----at that line's end; the gap below the last line, below it, at its end.
+---at that line's end; the gap below the last line, below it, at its end. With `below`, after the
+---lines below line `gap` only (before those above the line after it): below it, at its end.
 ---@param buf integer
 ---@param ns integer
 ---@param gap integer
 ---@param lines table[]
-local function draw_after(buf, ns, gap, lines)
+---@param below? boolean
+local function draw_after(buf, ns, gap, lines, below)
   local last = vim.api.nvim_buf_line_count(buf)
-  local above = gap < last
-  vim.api.nvim_buf_set_extmark(buf, ns, above and gap or last - 1, END_COL, {
+  local above = gap < last and not below
+  vim.api.nvim_buf_set_extmark(buf, ns, above and gap or math.min(gap, last) - 1, END_COL, {
     strict = false,
     virt_lines = lines,
     virt_lines_above = above,
@@ -410,15 +417,21 @@ function Layer:draw(wins)
   -- By the filler window and gap: the block, the window of its lines and the rows at each j.
   local blocks = {}
   for _, win in ipairs(shown) do
-    local heights = {}
+    local heights, above = {}, {}
     for ns in pairs(sources) do
-      for gap, height in pairs(gap_heights(win, ns, true)) do
+      local all, up = gap_heights(win, ns, true)
+      for gap, height in pairs(all) do
         heights[gap] = (heights[gap] or 0) + height
+        above[gap] = (above[gap] or 0) + (up[gap] or 0)
       end
     end
     for gap, height in pairs(heights) do
       local b = M.block(self.across, win, gap)
-      if b then
+      -- The lines above the line after the block are their pad's (see the module's header).
+      if b and b.j == b.k then
+        height = height - above[gap]
+      end
+      if b and height > 0 then
         local key = b.win .. ":" .. b.gap
         blocks[key] = blocks[key] or { block = b, lines_win = win, rows = {} }
         blocks[key].rows[b.j] = (blocks[key].rows[b.j] or 0) + height
@@ -444,7 +457,7 @@ function Layer:draw(wins)
     local filler_buf = vim.api.nvim_win_get_buf(b.win)
     local lines_buf = vim.api.nvim_win_get_buf(entry.lines_win)
     draw_after(filler_buf, self.ns, b.gap, filler_side)
-    draw_after(lines_buf, self.ns, b.g0 + b.k, lines_side)
+    draw_after(lines_buf, self.ns, b.g0 + b.k, lines_side, true)
     self.bufs[filler_buf], self.bufs[lines_buf] = true, true
   end
 end

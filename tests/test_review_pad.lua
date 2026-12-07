@@ -621,15 +621,18 @@ T["blocks"]["at the top of a file: nothing drawn above the first line"] = functi
   eq(child.lua("return _G.below('old', 0, 4)"), { "r1", "» on r1", "r2", "a" })
 end
 
----In the child: a marker above new c of block.lua (line 3, the line after the removed r1 and
----r2), and its pad with the view's fit and layer, as the walkthrough's.
-local function mark_block_c()
-  child.lua([[
+---In the child: a marker above line `line` of the new window, and its pad with the view's fit
+---and layer, as the walkthrough's.
+---@param line integer
+local function mark_new(line)
+  child.lua(
+    [[
+    local line = ...
     local ns = vim.api.nvim_create_namespace("test.marker")
     local new = _G.win("new")
     local buf = vim.api.nvim_win_get_buf(new)
     vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    vim.api.nvim_buf_set_extmark(buf, ns, 2, 0, { virt_lines = { { { "marker" } } }, virt_lines_above = true })
+    vim.api.nvim_buf_set_extmark(buf, ns, line - 1, 0, { virt_lines = { { { "marker" } } }, virt_lines_above = true })
     _G.marker_pad = _G.marker_pad or require("duet.review.pad").Pad.new(function(win, gap)
       return _G.v:across(win, gap)
     end, function(buf, row, blank, tag)
@@ -638,7 +641,15 @@ local function mark_block_c()
       return _G.v:layer()
     end)
     _G.marker_pad:draw(ns, { _G.win("old"), new })
-  ]])
+  ]],
+    { line }
+  )
+end
+
+---In the child: a marker above new c of block.lua (line 3, the line after the removed r1 and
+---r2), as mark_new().
+local function mark_block_c()
+  mark_new(3)
 end
 
 T["blocks"]["the issue's case: a note on a removed line and a marker above the line after it"] = function()
@@ -709,6 +720,28 @@ T["blocks"]["a marker inside the block: its lines face blank rows too"] = functi
   in_line(BLOCK_LINES)
 end
 
+-- The lines above the line after a block are not the layer's: the marker stays right above its
+-- line, padded before the filler lines as anywhere else.
+T["blocks"]["a marker above the line after added lines: right above its line, no drawn filler"] = function()
+  child.lua("_G.open(...)", { RANGE, "block.lua" })
+  -- Above new f (line 8), after the added x1 and x2.
+  mark_new(8)
+  eq(child.lua("return _G.below('new', 5, 4)"), { "x1", "x2", "marker", "f" })
+  eq(child.lua("return _G.below('old', 7, 4)"), { "", "-", "-", "f" })
+  eq({ child.lua("return _G.layer('old')"), child.lua("return _G.layer('new')") }, { {}, {} })
+  in_line(BLOCK_LINES)
+end
+
+T["blocks"]["a note on the last added line and a marker above the line after: the marker right above it"] = function()
+  child.lua("_G.open(...)", { RANGE, "block.lua" })
+  child.lua("_G.add({ side = '+', start_line = 7, text = 'on x2' })")
+  mark_new(8)
+  -- The layer's blank rows for the drawn filler lines come before the marker.
+  eq(child.lua("return _G.below('new', 5, 7)"), { "x1", "x2", "» on x2", "", "", "marker", "f" })
+  eq(child.lua("return _G.below('old', 7, 7)"), { "", "-", "-", "", "-", "-", "f" })
+  in_line(BLOCK_LINES)
+end
+
 T["blocks"]["drawn again: 'diffopt' without and with filler lines, a resize"] = function()
   child.o.columns = 160
   child.lua("_G.open(...)", { RANGE, "block.lua" })
@@ -743,6 +776,22 @@ T["blocks"]["drawn again: 'diffopt' without and with filler lines, a resize"] = 
     return child.lua("return _G.layer('new')[1][2]") > 1 + tall
   end)
   eq(child.lua("return _G.layer('new')"), { { 2, 1 + note_rows() } })
+  in_line(BLOCK_LINES)
+end
+
+T["blocks"]["drawn again: another 'fillchars', its diff character in the drawn filler lines"] = function()
+  child.lua("_G.open(...)", { RANGE, "block.lua" })
+  child.lua("_G.add({ side = '-', start_line = 3, text = 'on r1' })")
+  child.lua("vim.api.nvim_set_current_win(_G.win('new'))")
+  child.cmd("set fillchars+=diff:x")
+  -- The drawn filler line facing r1, then diff mode's own two: all of x.
+  local shown = child.lua("return _G.below('new', 2, 5)")
+  eq(
+    vim.tbl_map(function(text)
+      return text:match("^x+$") and "x" or text
+    end, shown),
+    { "x", "", "x", "x", "c" }
+  )
   in_line(BLOCK_LINES)
 end
 

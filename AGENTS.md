@@ -216,10 +216,11 @@ lua/duet/
                            --   lines facing filler lines (block(), #506) is its Layer's (one per view,
                            --   view:layer()): drawn filler lines and blank rows after everything else at the
                            --   filler's gap (a mark above the next line at its end), blank rows after the block
+                           --   (below its last line at its end; the lines above the next line stay the pad's)
   review/ui.lua            -- review tab (internal to review/session.lua, its one owner): lifecycle, keys,
                            --   reviewed marks, reload; open_store() and the owner's access to the annotations
                            --   (annotations, clear, restore); the triggers of on_relined (edits of a shown
-                           --   buffer, 'diffopt'), after the annotator's pad
+                           --   buffer, 'diffopt', 'fillchars'), after the annotator's pad
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
                            --   and an optional side and line); the file list is one, built by the view
@@ -256,7 +257,8 @@ lua/duet/
                            --   the step markers (a sign and a virtual line above, in a namespace of each
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
-                           --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt')
+                           --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt',
+                           --   a 'fillchars')
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
@@ -712,9 +714,11 @@ the gaps of a block of lines facing filler lines (`pad.block()`, #506) to the vi
 argument of `Pad.new`), which each pad draws again after itself and its `clear()` redraws: for the virtual lines
 of all its pads' namespaces at once, the filler side gets, after everything else at its gap, a drawn filler line
 (DiffDelete, the 'fillchars' `diff` character) per line of the block down to the last with virtual lines, each
-followed by a blank row per virtual line there, and the lines' side gets as many blank rows after the block. Its
-marks are above the line after the gap at a column past its end, after the other marks there; on an empty line the
-order of the marks at one place is Neovim's. A block above the first line gets none (diff mode's 'topfill').
+followed by a blank row per virtual line there, and the lines' side gets as many blank rows after the block (below
+its last line at a column past its end, before the lines above the next line). The virtual lines above the line after
+the block (a walkthrough's marker) are not the layer's: their pad pads them as anywhere else, so they stay right above
+their line. Its marks are above the line after the gap at a column past its end, after the other marks there; on an
+empty line the order of the marks at one place is Neovim's. A block above the first line gets none (diff mode's 'topfill').
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
@@ -722,7 +726,8 @@ description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? 
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
 `on_teardown`, `on_shown` (each time the renderer has shown a file, after its annotations are drawn) and `on_relined`
 (while it shows one, each time its sides may pair other lines: TextChanged, InsertLeave and FileChangedShellPost of a
-buffer the diff's windows show that can be edited, an OptionSet of 'diffopt'; the view owns those triggers
+buffer the diff's windows show that can be edited, an OptionSet of 'diffopt' or 'fillchars' (the filler layer's drawn
+filler lines); the view owns those triggers
 (`watch_relines()`, armed when a file is shown, the buffer checked when the event comes), so it fires without a store
 too, and calls the annotator's `relined()` first: the annotations' lines written back on TextChanged and their pad
 drawn again; the annotator itself keeps only TextChangedI and WinResized), the view's only hooks for owners).

@@ -80,7 +80,8 @@ local M = {}
 ---@field on_relined? fun(view: duet.review.View, path: string) called while the view shows a file
 ---(its path) each time its sides may pair other lines, after the annotations' text is padded
 ---again: a change of a shown buffer in Normal mode, the end of Insert mode in one (not each key
----typed), the file read again (|:checktime|) and another 'diffopt'. E.g. an owner's own pad
+---typed), the file read again (|:checktime|) and another 'diffopt' or 'fillchars' (the filler
+---layer's drawn filler lines, duet.review.pad). E.g. an owner's own pad
 ---drawn again (duet.review.pad)
 ---@field exclusive? boolean no other view of the same annotation store may be open with this one:
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
@@ -1267,7 +1268,8 @@ end
 ---Watch what may make the sides of the file shown pair other lines, each calling relined():
 ---a change of a shown buffer that can be edited in Normal mode, the end of Insert mode in one
 ---(not each key typed), the file read again (|:checktime|, which triggers no TextChanged while
----the buffer is not the current one) and another 'diffopt'. Once per file shown, in place of
+---the buffer is not the current one), another 'diffopt' and another 'fillchars' (the character
+---of the filler layer's drawn filler lines, duet.review.pad). Once per file shown, in place of
 ---the last file's. The buffer events are not tied to the buffers shown now: relined() takes
 ---those of a buffer the diff's windows show when they come (one put there by `:edit` too).
 ---@private
@@ -1287,8 +1289,8 @@ function View:watch_relines()
   })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
-    pattern = "diffopt",
-    desc = "duet: the review's sides may pair other lines",
+    pattern = { "diffopt", "fillchars" },
+    desc = "duet: the review's sides may pair other lines, or their filler lines change",
     callback = function()
       self:relined()
     end,
@@ -1298,7 +1300,7 @@ end
 ---The sides of the file shown may pair other lines (see watch_relines()): the annotator pads
 ---the annotations' text again, then the owner hears of it (ViewOpts.on_relined).
 ---@private
----@param buf? integer the buffer that changed, nil for none (a 'diffopt')
+---@param buf? integer the buffer that changed, nil for none (a 'diffopt' or 'fillchars')
 ---@param changed? boolean `buf`'s text changed in Normal mode (TextChanged)
 function View:relined(buf, changed)
   local path = self.shown
