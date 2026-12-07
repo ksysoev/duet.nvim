@@ -1,7 +1,8 @@
 -- Integration tests of an owner's outline in the review view (issue #338), duet.review.ui and
 -- duet.review.panel, in a child Neovim on a fixture repository: the panel draws the owner's
 -- entries in place of the files, `<CR>` on one shows its file at its line, set_current() and
--- set_outline() change them, and set_description() draws a new description in the panel or,
+-- set_outline() change them, selecting an entry whose file is not shown reads it once (#521),
+-- and set_description() draws a new description in the panel or,
 -- without one, in the header.
 
 local MiniTest = require("mini.test")
@@ -197,6 +198,169 @@ T["outline"]["<CR> on an entry before the files are listed makes it current; its
   eq(
     child.lua("return { _G.selected, _G.v.shown == nil, #_G.notes, _G.panel_lines()[5] }"),
     { { 2 }, true, 0, ">•   step" }
+  )
+end
+
+-- In the child: `_G.open_counted(opts)` opens the review as `_G.open` does, on a source that
+-- counts its reads per side and file in `_G.reads`; while `_G.hold` is set, a read waits in
+-- `_G.held` until `_G.release()`, and a read of `_G.fail` fails. `_G.step_outline()` has a step
+-- on b.lua without a line, whose on_select shows line 3 as a walkthrough's does, recording its
+-- `done` in `_G.done`.
+local COUNTED = [[
+  _G.reads, _G.held, _G.done = { old = {}, new = {} }, {}, {}
+  _G.open_counted = function(opts)
+    local src = _G.source()
+    for name, side in pairs({ old_lines = "old", new_lines = "new" }) do
+      local read = src[name]
+      src[name] = function(self, file, cb)
+        _G.reads[side][file.path] = (_G.reads[side][file.path] or 0) + 1
+        local function go()
+          if file.path == _G.fail then
+            return vim.schedule(function() cb(nil, "boom") end)
+          end
+          read(self, file, cb)
+        end
+        if _G.hold then
+          table.insert(_G.held, go)
+        else
+          go()
+        end
+      end
+    end
+    _G.v = assert(_G.open_view(src, vim.tbl_extend("force", { spec = _G.spec }, opts or {})))
+    assert(_G.wait(function() return _G.v.shown ~= nil end), "no file shown")
+    _G.reads = { old = {}, new = {} }
+  end
+  _G.release = function()
+    local held = _G.held
+    _G.held, _G.hold = {}, nil
+    for _, go in ipairs(held) do
+      go()
+    end
+  end
+  -- A recorder of a show()'s done.
+  _G.recorder = function(name)
+    return function(ok)
+      table.insert(_G.done, { name, ok })
+    end
+  end
+  _G.step_outline = function()
+    return {
+      entries = { { label = "intro", file = "a.lua" }, { label = "step", file = "b.lua" } },
+      current = 1,
+      on_select = function(index, opts)
+        table.insert(_G.selected, index)
+        _G.v:show("b.lua", "+", 3, _G.recorder("step"), { focus = opts.focus })
+      end,
+    }
+  end
+]]
+
+T["reads"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.lua(COUNTED)
+    end,
+  },
+})
+
+T["reads"]["<CR> on a step whose file is not shown reads it once and goes to the step's line"] = function()
+  child.lua("_G.open_counted({ outline = _G.step_outline() })")
+  child.lua("_G.enter(4)")
+  child.lua([[assert(_G.wait(function() return #_G.done == 1 end), "the step's show not done")]])
+  eq(
+    child.lua([[
+    local win = _G.v.renderer:windows().new
+    return {
+      reads = _G.reads,
+      done = _G.done,
+      shown = _G.v.shown,
+      focus = vim.api.nvim_get_current_win() == win,
+      line = vim.api.nvim_win_get_cursor(win)[1],
+    }
+  ]]),
+    {
+      reads = { old = { ["b.lua"] = 1 }, new = { ["b.lua"] = 1 } },
+      done = { { "step", true } },
+      shown = "b.lua",
+      focus = true,
+      line = 3,
+    }
+  )
+end
+
+T["reads"]["a click on a step whose file is not shown reads it once; the focus stays in the panel"] = function()
+  child.lua("_G.open_counted({ outline = _G.step_outline() })")
+  child.lua([[
+    local panel = _G.v:panel_window()
+    vim.api.nvim_set_current_win(panel)
+    local pos = vim.fn.screenpos(panel, 4, 3)
+    vim.api.nvim_input_mouse("left", "press", "", 0, pos.row - 1, pos.col - 1)
+    vim.api.nvim_input_mouse("left", "release", "", 0, pos.row - 1, pos.col - 1)
+  ]])
+  child.lua([[assert(_G.wait(function() return #_G.done == 1 end), "the step's show not done")]])
+  eq(
+    child.lua([[
+    local win = _G.v.renderer:windows().new
+    return {
+      reads = _G.reads,
+      done = _G.done,
+      shown = _G.v.shown,
+      panel = vim.api.nvim_get_current_win() == _G.v:panel_window(),
+      line = vim.api.nvim_win_get_cursor(win)[1],
+    }
+  ]]),
+    {
+      reads = { old = { ["b.lua"] = 1 }, new = { ["b.lua"] = 1 } },
+      done = { { "step", true } },
+      shown = "b.lua",
+      panel = true,
+      line = 3,
+    }
+  )
+end
+
+T["reads"]["show() of the file being read joins its read; another file asked for later wins"] = function()
+  child.lua("_G.open_counted()")
+  child.lua([[
+    _G.hold = true
+    _G.v:show("b.lua", "+", 3, _G.recorder("b1"))
+    _G.v:show("b.lua", "+", 5, _G.recorder("b2"))
+  ]])
+  eq(child.lua("return _G.reads"), { old = { ["b.lua"] = 1 }, new = { ["b.lua"] = 1 } })
+  -- a.lua is shown, b.lua being read: a.lua is read again, and wins.
+  child.lua([[_G.v:show("a.lua", "+", 2, _G.recorder("a"))]])
+  child.lua("_G.release()")
+  child.lua([[assert(_G.wait(function() return #_G.done == 1 end), "a.lua's show not done")]])
+  h.settle(100)
+  eq(child.lua("return { _G.reads, _G.done, _G.v.shown, vim.api.nvim_win_get_cursor(0)[1] }"), {
+    { old = { ["a.lua"] = 1, ["b.lua"] = 1 }, new = { ["a.lua"] = 1, ["b.lua"] = 1 } },
+    { { "a", true } },
+    "a.lua",
+    2,
+  })
+end
+
+T["reads"]["a read that fails tells every show() waiting on it, and shows the error once"] = function()
+  child.lua("_G.open_counted()")
+  child.lua([[
+    _G.hold, _G.fail = true, "b.lua"
+    -- The first waiter throws: the second is still told.
+    _G.v:show("b.lua", "+", 3, function(ok)
+      _G.recorder("b1")(ok)
+      error("b1 throws")
+    end)
+    _G.v:show("b.lua", "+", 5, _G.recorder("b2"))
+    _G.release()
+  ]])
+  child.lua([[assert(_G.wait(function() return #_G.done == 2 end), "not every show done")]])
+  h.settle(100)
+  eq(
+    child.lua([[
+    local errors = vim.tbl_filter(function(n) return n.msg:find("boom", 1, true) ~= nil end, _G.notes)
+    return { _G.done, #errors, errors[1] and errors[1].msg, _G.v.shown }
+  ]]),
+    { { { "b1", false }, { "b2", false } }, 1, "[duet] review: b.lua: boom", "a.lua" }
   )
 end
 
