@@ -466,14 +466,10 @@ tmux_set["gets no tmux variables, so its turn-end notification leaves the compos
 
   e.cmd(child, "Duet send first")
   e.wait_for_terminal(child, "• echo: first")
-  -- The notification is written (wrapped for tmux or not: checked below), after the reply.
-  h.wait(function()
-    return vim.iter(e.events(child)):any(function(event)
-      return vim.startswith(event, "notified")
-    end)
-  end, e.TIMEOUT)
-  eq(table.concat(e.terminal_lines(child), "\n"):find("9;Agent", 1, true), nil)
+  -- The notification is written, after the reply, unwrapped (wrapped: `notified tmux`).
+  e.wait_for_event(child, "notified")
   wait_for_box(child, PROMPT .. "Ask Codex to do anything")
+  eq(table.concat(e.terminal_lines(child), "\n"):find("9;Agent", 1, true), nil)
 
   e.cmd(child, "Duet send second")
   eq(e.wait_for_prompts(child, 2), { "first", "second" })
