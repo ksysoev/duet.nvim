@@ -173,15 +173,21 @@ S["closing one of three tabs leaves the tabline: no repaint"] = function()
 end
 
 S["closing a tab with showtabline=2 leaves the tabline: no repaint"] = function()
-  -- Turning the tabline on is a real resize: count the sizes from after it.
-  local before = child.lua([[
+  -- Turning the tabline on is a real resize: look only at what the agent prints after it.
+  local from = child.lua([[
     vim.o.showtabline = 2
     local stty = _G.stty()
     _G.wait(function() return h.terminal_text(s.buf):find(stty, 1, true) ~= nil end)
-    return #sizes()
+    return #h.terminal_text(s.buf) + 1
   ]])
   eq(close_tab("tabnew"), { marked = false, resizes = {} })
-  eq(#child.lua("return sizes()"), before)
+  -- The agent never gets the smaller size a repaint would give. Neovim may resize the pty itself,
+  -- on a redraw while the new tab shows (it can leave it as wide as that tab's window, #505), so
+  -- the agent may print other sizes.
+  h.settle(300)
+  eq(child.lua("return _G.resizes"), {})
+  local text = child.lua("return h.terminal_text(s.buf)")
+  eq(text:find(child.lua("return stty(-1)"), from, true), nil)
 end
 
 S["a hidden terminal is not repainted"] = function()
