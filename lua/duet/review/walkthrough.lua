@@ -19,6 +19,10 @@
 --- are never annotations. Blank lines in the other window keep the sides in line with them
 --- (duet.review.pad), drawn again when the sides may pair other lines (the session's `relined`:
 --- an edit of the file's own buffer, another 'diffopt'). They go when the walkthrough ends.
+--- A step on the file's own buffer follows the edits made to it in the review (typed, in Normal
+--- or Insert mode): its marker, its range and the line a step key goes to move with its lines
+--- (an extmark of its own tracks them while its file is shown); one whose lines are deleted goes
+--- to the nearest line. The file read again from disk (|:checktime|) keeps each step's line number.
 --- Annotations are the review's, handed over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
@@ -80,6 +84,12 @@ function M.open(walk, opts)
   -- The steps marked reviewed, by their position.
   local reviewed = {} ---@type table<integer, true>
   local entries, kinds = model.outline(walk, reviewed)
+  -- Where each step is now, by its position: its lines as given, moved by the edits of the file's
+  -- own buffer typed in the review (follow()). The model's steps stay as given.
+  local at = {} ---@type table<integer, { line?: integer, end_line?: integer }>
+  for k, step in ipairs(steps) do
+    at[k] = { line = step.line, end_line = step.end_line }
+  end
   local session ---@type duet.review.ReviewSession|nil
   -- The highlight of the current step's range: its buffer and extmarks (the background, the
   -- underline).
@@ -87,6 +97,12 @@ function M.open(walk, opts)
   opened = opened + 1
   local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. opened)
   local range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. opened)
+  -- The extmarks that track the lines of the steps on the file shown, in a buffer that can be
+  -- edited (no decoration): by the step's position, its buffer and extmark, and, for a range
+  -- whose end is past the buffer's end (tracked from its first line only), how many lines it
+  -- spans after its first.
+  local track_ns = vim.api.nvim_create_namespace("duet.walkthrough.track." .. opened)
+  local tracks = {} ---@type table<integer, { buf: integer, id: integer, span?: integer }>
   -- The buffers the markers are drawn in, and the file the view shows (nil before the first).
   local marked = {} ---@type table<integer, true>
   local shown_path ---@type string|nil
@@ -103,14 +119,103 @@ function M.open(walk, opts)
     return session and session.view:layer() or nil
   end)
 
+  -- follow(), defined below: clear_markers() takes the tracks' lines before it drops them.
+  local follow ---@type fun(buf: integer, reload?: boolean)
+
   local function clear_markers()
     pad:clear()
+    -- An edit whose relined has not come yet (one made while the buffer is not the current one,
+    -- through the API, …) is not lost when the markers are drawn again. A reload keeps the
+    -- extmarks' rows, and puts the tracks back (retrack()): it moves no step.
+    for buf in pairs(marked) do
+      follow(buf)
+    end
     for buf in pairs(marked) do
       if vim.api.nvim_buf_is_valid(buf) then
         vim.api.nvim_buf_clear_namespace(buf, markers_ns, 0, -1)
+        vim.api.nvim_buf_clear_namespace(buf, track_ns, 0, -1)
       end
     end
     marked = {}
+    tracks = {}
+  end
+
+  ---Track the lines of step `k` in `buf` from where it is now (at[k]): an extmark from its first
+  ---line to the start of the line after its last, which moves with the lines typed above and
+  ---inside them, not with one put after it. A step past the end of the buffer (drawn at its last
+  ---line) gets none: it keeps its line number; a range past it, its span.
+  ---@param k integer
+  ---@param buf integer
+  local function track(k, buf)
+    local first, last = at[k].line, at[k].end_line
+    local count = vim.api.nvim_buf_line_count(buf)
+    if not (first and vim.bo[buf].modifiable and first <= count) then
+      return
+    end
+    local extent = {} ---@type vim.api.keyset.set_extmark
+    local span ---@type integer|nil
+    if last and last > count then
+      span = last - first
+    elseif last and last > first then
+      -- The end is the start of the next line (the buffer's end after its last line), and stays
+      -- before a line put there.
+      extent.end_row = last
+      extent.end_col = 0
+      extent.end_right_gravity = false
+    end
+    tracks[k] = { buf = buf, id = vim.api.nvim_buf_set_extmark(buf, track_ns, first - 1, 0, extent), span = span }
+    marked[buf] = true
+  end
+
+  ---The steps tracked in `buf` take the lines their tracks moved to: edits typed in the review
+  ---(a deleted step's mark is on the nearest line, the buffer's last one at most, so the step
+  ---keeps a track). With `reload` (the file read again, which keeps the extmarks' rows, also
+  ---past a shorter buffer's end) not clamped: a step past the end keeps its line number.
+  ---@param buf integer
+  ---@param reload? boolean
+  function follow(buf, reload)
+    for k, t in pairs(tracks) do
+      if t.buf == buf and vim.api.nvim_buf_is_valid(buf) then
+        local mark = vim.api.nvim_buf_get_extmark_by_id(buf, track_ns, t.id, { details = true })
+        if mark[1] then
+          local count = reload and math.huge or vim.api.nvim_buf_line_count(buf)
+          local first = math.min(mark[1] + 1, count)
+          local last = at[k].end_line
+          local details = mark[3] or {}
+          if t.span then
+            last = first + t.span
+          elseif last and details.end_row then
+            -- The end is exclusive: the start of the line after the range.
+            last = details.end_row + ((details.end_col or 0) > 0 and 1 or 0)
+            last = math.max(first, math.min(last, count))
+          elseif last then
+            last = first
+          end
+          at[k] = { line = first, end_line = last }
+        end
+      end
+    end
+  end
+
+  ---Put the tracks in `buf` back where the steps are, e.g. after the file was read again, which
+  ---must not move them (nor a later edit take a place the reading moved). An edit whose relined
+  ---has not come yet (through the API) is taken first: the reading kept the rows.
+  ---@param buf integer
+  local function retrack(buf)
+    follow(buf, true)
+    local again = {} ---@type integer[]
+    for k, t in pairs(tracks) do
+      if t.buf == buf then
+        again[#again + 1] = k
+      end
+    end
+    for _, k in ipairs(again) do
+      pcall(vim.api.nvim_buf_del_extmark, buf, track_ns, tracks[k].id)
+      tracks[k] = nil
+      if vim.api.nvim_buf_is_valid(buf) then
+        track(k, buf)
+      end
+    end
   end
 
   ---Scroll `win` up to the lines above its first one (the markers there), when it shows the
@@ -178,7 +283,7 @@ function M.open(walk, opts)
     -- The windows with a marker above their first line.
     local at_top = {} ---@type table<integer, true>
     for k, step in ipairs(steps) do
-      local line = step.file == shown_path and step.line or nil
+      local line = step.file == shown_path and at[k].line or nil
       local win = line and wins[step.side == "-" and "old" or "new"]
       if line and win and vim.api.nvim_win_is_valid(win) then
         local buf = vim.api.nvim_win_get_buf(win)
@@ -192,6 +297,7 @@ function M.open(walk, opts)
           priority = MARKER_PRIORITY,
         })
         marked[buf] = true
+        track(k, buf)
         drawn_in[win] = true
         if row == 0 then
           at_top[win] = true
@@ -216,15 +322,17 @@ function M.open(walk, opts)
     shown = nil
   end
 
-  ---Mark the range of `step` in the diff window of its side, once it shows the step's file; with
-  ---`scroll`, scroll up to the markers above the first line when the range starts there.
-  ---@param step duet.walkthrough.Step
+  ---Mark the range of step `k` (where it is now) in the diff window of its side, once it shows the
+  ---step's file; with `scroll`, scroll up to the markers above the first line when the range
+  ---starts there.
+  ---@param k integer
   ---@param scroll boolean
-  local function mark(step, scroll)
+  local function mark(k, scroll)
     clear()
     -- Again each time: a :colorscheme clears them.
     define_highlights()
-    local line = step.line
+    local step = steps[k]
+    local line = at[k].line
     if not (session and line) then
       return
     end
@@ -236,7 +344,7 @@ function M.open(walk, opts)
     local buf = vim.api.nvim_win_get_buf(win)
     local count = vim.api.nvim_buf_line_count(buf)
     local first = math.min(line, count)
-    local last = math.min(step.end_line or line, count)
+    local last = math.min(at[k].end_line or line, count)
     -- The background, and an underline on every line, which shows where the diff's highlights
     -- cover the background (a changed line); both up to the window's edge.
     -- Recorded as they are made, so clear() removes the first should the second fail.
@@ -278,13 +386,13 @@ function M.open(walk, opts)
       return
     end
     ---@cast step -?
-    view:show(step.file, step.side, step.line, function(ok)
+    view:show(step.file, step.side, at[p].line, function(ok)
       if pos ~= p then
         return
       end
       -- Not shown: the previous step's range goes all the same.
       if ok then
-        mark(step, true)
+        mark(p, true)
       else
         clear()
       end
@@ -494,15 +602,22 @@ function M.open(walk, opts)
     -- <CR>, …: not), drawn again on the buffers shown.
     local step = steps[pos]
     if step and step.file == event.path then
-      mark(step, false)
+      mark(pos, false)
     else
       clear()
     end
   end)
   -- An edit of the file's own buffer or another 'diffopt' may pair other lines: the markers'
   -- pad, in line with them, again. The markers and the range are extmarks that move with
-  -- their lines: they stay.
-  session:on("relined", function()
+  -- their lines: they stay. A typed edit moves the steps on that buffer with them (the next
+  -- draw, and a step key, take their lines from there); the file read again does not: their
+  -- tracks go back to the steps' line numbers.
+  session:on("relined", function(event)
+    if event.buf and event.typed then
+      follow(event.buf)
+    elseif event.buf then
+      retrack(event.buf)
+    end
     draw_pad()
   end)
   -- The walkthrough starts at the overview, on the first step's file (else the view would show

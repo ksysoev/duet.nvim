@@ -300,7 +300,8 @@ end
 T["relined"] = MiniTest.new_set()
 
 -- In the child: a review of the worktree (mod.lua: a B c → a B c d, the new side its own
--- buffer), `_G.relined` the paths of its "relined" events, the new window current. With `opts`
+-- buffer), `_G.relined` the paths of its "relined" events and `_G.how` how each came (`{ buf =
+-- the buffer's or false, typed }`), the new window current. With `opts`
 -- the store is left out (`no_store`).
 local function open_relined(opts)
   child.lua(
@@ -324,8 +325,10 @@ local function open_relined(opts)
       return _G.s.view.shown == "mod.lua"
     end), "no file shown")
     _G.relined = {}
+    _G.how = {}
     _G.s:on("relined", function(event)
       table.insert(_G.relined, event.path)
+      table.insert(_G.how, { buf = event.buf == vim.api.nvim_win_get_buf(_G.s.view:windows().new), typed = event.typed })
     end)
     vim.api.nvim_set_current_win(_G.s.view:windows().new)
   ]],
@@ -338,6 +341,7 @@ T["relined"]["a change of the file's own buffer in Normal mode"] = function()
   child.type_keys("gg", "yyp")
   eq(child.lua_get("_G.wait(function() return #_G.relined > 0 end)"), true)
   eq(child.lua_get("_G.relined"), { "mod.lua" })
+  eq(child.lua_get("_G.how"), { { buf = true, typed = true } })
 end
 
 T["relined"]["a buffer put in the diff's window after the file was shown, not one elsewhere"] = function()
@@ -377,6 +381,7 @@ T["relined"]["the end of Insert mode, not each key typed"] = function()
   -- One, for the InsertLeave: none for each key, nor a TextChanged after it.
   h.settle(100)
   eq(child.lua_get("_G.relined"), { "mod.lua" })
+  eq(child.lua_get("_G.how"), { { buf = true, typed = true } })
 end
 
 T["relined"]["the file read again (:checktime), the buffer not the current one"] = function()
@@ -389,6 +394,8 @@ T["relined"]["the file read again (:checktime), the buffer not the current one"]
   ]])
   eq(child.lua_get("_G.wait(function() return #_G.relined > 0 end)"), true)
   eq(child.lua_get("_G.relined"), { "mod.lua" })
+  -- Read again, not typed.
+  eq(child.lua_get("_G.how"), { { buf = true, typed = false } })
   eq(child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(vim.fn.getcwd() .. '/mod.lua'), 0, -1, false)"), {
     "a",
     "B",
@@ -402,6 +409,8 @@ T["relined"]["another 'diffopt'"] = function()
   open_relined()
   child.lua("vim.o.diffopt = vim.o.diffopt .. ',icase'")
   eq(child.lua_get("_G.relined"), { "mod.lua" })
+  -- No buffer changed.
+  eq(child.lua_get("_G.how"), { { buf = false, typed = false } })
 end
 
 T["relined"]["none once the view has gone"] = function()

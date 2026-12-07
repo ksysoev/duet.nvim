@@ -262,7 +262,10 @@ lua/duet/
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
                            --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt',
-                           --   a 'fillchars')
+                           --   a 'fillchars'); a step's lines follow the edits typed in the file's own buffer
+                           --   (`relined` with `typed`: an extmark of its own tracks them while its file is
+                           --   shown; markers, range and step keys read them), not the file read again from
+                           --   disk (FileChangedShellPost: its tracks put back, its line number kept)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
@@ -735,7 +738,10 @@ buffer the diff's windows show that can be edited, an OptionSet of 'diffopt' or 
 filler lines); the view owns those triggers
 (`watch_relines()`, armed when a file is shown, the buffer checked when the event comes), so it fires without a store
 too, and calls the annotator's `relined()` first: the annotations' lines written back on TextChanged and their pad
-drawn again; the annotator itself keeps only TextChangedI and WinResized), the view's only hooks for owners).
+drawn again; the annotator itself keeps only TextChangedI and WinResized; `on_relined(view, path, { buf?, typed })`:
+`typed` for TextChanged and InsertLeave, false only for FileChangedShellPost: a reading may also come as a typed one,
+a `:checktime` of the current buffer's TextChanged after it, `:edit!`'s alone, the extmarks' rows kept), the view's only
+hooks for owners).
 The view (`review/ui.lua`) is internal: the review session is its one owner, and no public API opens one. `ui.open()`
 without `store` and without `store_error` throws, naming them (a programmer error), and the view maps no close key of
 its own: its owner gives `q` (the session's submits and closes). Tests that open a view without a session use
@@ -774,7 +780,7 @@ ok, err?, text, annotations }`, after an `O`, or a `q` that closed the view, onc
 store is cleared; on `q` it comes after `ended`, as the view closes first; a copy of the annotations), `discarded` (`{ text, annotations }`, after `Q` closed
 the view and cleared the store; after `ended` too), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
 `new()` fails), `shown` (`{ path }`, each time the view has shown a file: an owner's own marks, such as a
-walkthrough's step markers, are drawn on it), `relined` (`{ path }`, from `on_relined`, after the annotator has
+walkthrough's step markers, are drawn on it), `relined` (`{ path, buf?, typed }`, from `on_relined`, after the annotator has
 drawn its pad again: an owner's own pad, such as the walkthrough's markers', is drawn again) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
 the session adds in `new()`: each hand-over with annotations is saved in the review history (`duet.history.record`,
 unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh, which records it directly: no event), as

@@ -2428,6 +2428,13 @@ The tools ~
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.
+               A step follows the edits made in the review to the file's
+               own buffer (typed in Normal or Insert mode): its marker,
+               its range and the line `]s` / `[s` go to stay on its code
+               as lines are added or deleted above or in it, and a step
+               whose lines are deleted goes to the nearest line. Changes
+               on disk do not move it: the file read again (|:checktime|)
+               keeps each step at its line number.
                - `<CR>` on a panel row goes to that step (a group: its
                  first step; the overview: the overview). A left click on
                  the row does too, the panel keeping the focus

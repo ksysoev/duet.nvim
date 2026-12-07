@@ -28,6 +28,10 @@ local M = {}
 
 ---@class duet.review.RelinedEvent
 ---@field path string the file shown (a listed file's path)
+---@field buf? integer the shown buffer that changed, nil for none (another 'diffopt')
+---@field typed boolean `buf` changed (TextChanged, InsertLeave): false only when the file was read
+---again (FileChangedShellPost). A reading may come as a typed one too: |:checktime| of the current
+---buffer triggers TextChanged after it, `:edit!` only that (extmarks keep their rows)
 
 ---@class duet.review.HandedEvent
 ---@field final boolean `q` (the view is closed), not `O`
@@ -173,8 +177,8 @@ function ReviewSession.new(opts)
     on_shown = function(_, path)
       self:emit("shown", { path = path })
     end,
-    on_relined = function(_, path)
-      self:emit("relined", { path = path })
+    on_relined = function(_, path, info)
+      self:emit("relined", { path = path, buf = info.buf, typed = info.typed })
     end,
     on_teardown = function(v)
       self.closed = true
