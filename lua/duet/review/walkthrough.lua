@@ -98,9 +98,11 @@ function M.open(walk, opts)
   local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. opened)
   local range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. opened)
   -- The extmarks that track the lines of the steps on the file shown, in a buffer that can be
-  -- edited (no decoration): by the step's position, its buffer and extmark.
+  -- edited (no decoration): by the step's position, its buffer and extmark, and, for a range
+  -- whose end is past the buffer's end (tracked from its first line only), how many lines it
+  -- spans after its first.
   local track_ns = vim.api.nvim_create_namespace("duet.walkthrough.track." .. opened)
-  local tracks = {} ---@type table<integer, { buf: integer, id: integer }>
+  local tracks = {} ---@type table<integer, { buf: integer, id: integer, span?: integer }>
   -- The buffers the markers are drawn in, and the file the view shows (nil before the first).
   local marked = {} ---@type table<integer, true>
   local shown_path ---@type string|nil
@@ -117,8 +119,17 @@ function M.open(walk, opts)
     return session and session.view:layer() or nil
   end)
 
+  -- follow(), defined below: clear_markers() takes the tracks' lines before it drops them.
+  local follow ---@type fun(buf: integer)
+
   local function clear_markers()
     pad:clear()
+    -- An edit whose relined has not come yet (one made while the buffer is not the current one,
+    -- through the API, …) is not lost when the markers are drawn again. A reload keeps the
+    -- extmarks' rows, and puts the tracks back (retrack()): it moves no step.
+    for buf in pairs(marked) do
+      follow(buf)
+    end
     for buf in pairs(marked) do
       if vim.api.nvim_buf_is_valid(buf) then
         vim.api.nvim_buf_clear_namespace(buf, markers_ns, 0, -1)
@@ -130,38 +141,50 @@ function M.open(walk, opts)
   end
 
   ---Track the lines of step `k` in `buf` from where it is now (at[k]): an extmark from its first
-  ---line to the start of its last, which moves with the lines typed above and inside them. A step
-  ---past the end of the buffer (drawn at its last line) gets none: it keeps its line number.
+  ---line to the start of the line after its last, which moves with the lines typed above and
+  ---inside them, not with one put after it. A step past the end of the buffer (drawn at its last
+  ---line) gets none: it keeps its line number; a range past it, its span.
   ---@param k integer
   ---@param buf integer
   local function track(k, buf)
     local first, last = at[k].line, at[k].end_line
-    if not (first and vim.bo[buf].modifiable and first <= vim.api.nvim_buf_line_count(buf)) then
+    local count = vim.api.nvim_buf_line_count(buf)
+    if not (first and vim.bo[buf].modifiable and first <= count) then
       return
     end
     local extent = {} ---@type vim.api.keyset.set_extmark
-    if last and last > first then
-      extent.end_row = math.min(last, vim.api.nvim_buf_line_count(buf)) - 1
+    local span ---@type integer|nil
+    if last and last > count then
+      span = last - first
+    elseif last and last > first then
+      -- The end is the start of the next line (the buffer's end after its last line), and stays
+      -- before a line put there.
+      extent.end_row = last
       extent.end_col = 0
-      -- A line put at the start of the last line, inside the range, moves its end down.
-      extent.end_right_gravity = true
+      extent.end_right_gravity = false
     end
-    tracks[k] = { buf = buf, id = vim.api.nvim_buf_set_extmark(buf, track_ns, first - 1, 0, extent) }
+    tracks[k] = { buf = buf, id = vim.api.nvim_buf_set_extmark(buf, track_ns, first - 1, 0, extent), span = span }
     marked[buf] = true
   end
 
   ---The steps tracked in `buf` take the lines their tracks moved to: edits typed in the review
   ---(a deleted step's mark is on the nearest line).
   ---@param buf integer
-  local function follow(buf)
+  function follow(buf)
     for k, t in pairs(tracks) do
       if t.buf == buf and vim.api.nvim_buf_is_valid(buf) then
         local mark = vim.api.nvim_buf_get_extmark_by_id(buf, track_ns, t.id, { details = true })
         if mark[1] then
           local first = mark[1] + 1
           local last = at[k].end_line
-          if last then
-            last = math.max(first, (mark[3] and mark[3].end_row or mark[1]) + 1)
+          local details = mark[3] or {}
+          if t.span then
+            last = first + t.span
+          elseif last and details.end_row then
+            -- The end is exclusive: the start of the line after the range.
+            last = math.max(first, details.end_row + ((details.end_col or 0) > 0 and 1 or 0))
+          elseif last then
+            last = first
           end
           at[k] = { line = first, end_line = last }
         end

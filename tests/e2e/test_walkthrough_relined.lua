@@ -65,9 +65,10 @@ T, own = e.new_set({
 ---Commit names.lua as `old` (the names lower-case, one line more) and write NEW in the project,
 ---run `:Duet`, wait for the agent's input box, start the bridge for its session and call WALK as
 ---call 1; wait until the review shows names.lua. The review's keys on the file's own buffer
----follow <LocalLeader>, here `,`.
+---follow <LocalLeader>, here `,`. `walk` in place of WALK.
 ---@param old string[]
-local function walkthrough(old)
+---@param walk? table
+local function walkthrough(old, walk)
   h.git_repo({ { files = { ["names.lua"] = old }, message = "initial" }, { files = { ["names.lua"] = NEW } } }, {
     root = child.project,
   })
@@ -77,7 +78,7 @@ local function walkthrough(old)
   e.wait_for_mode(child, "t")
   bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
-  bridge:request(1, "tools/call", { name = "walkthrough", arguments = WALK })
+  bridge:request(1, "tools/call", { name = "walkthrough", arguments = walk or WALK })
   if
     not h.wait(function()
       return child.lua([[
@@ -468,6 +469,102 @@ T["the file read again from disk (:checktime): the step keeps its line number"] 
   e.type(child, "[s")
   e.type(child, "]s")
   wait_step_at(8, "four")
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- WALK with step 1.2 on a range: `line` to `end_line` of the new side.
+---@param line integer
+---@param end_line integer
+---@return table
+local function walk_range(line, end_line)
+  local walk = vim.deepcopy(WALK)
+  walk.groups[1].steps[2].line = line
+  walk.groups[1].steps[2].end_line = end_line
+  return walk
+end
+
+---Wait until the range highlighted is `want` (`{ first, last }`); fail with what it is.
+---@param want integer[]
+local function wait_range(want)
+  if not h.wait(function()
+    return vim.deep_equal(range(), want)
+  end, e.TIMEOUT) then
+    eq(range(), want)
+  end
+end
+
+T["the last line of a step's range deleted: the range ends a line earlier"] = function()
+  -- GAMMA and DELTA.
+  walkthrough(OLD_EDIT, walk_range(6, 7))
+  e.type(child, "]s", "]s")
+  wait_range({ 6, 7 })
+  e.type(child, "7G", "dd")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  -- GAMMA alone, not five after it.
+  wait_range({ 6, 6 })
+  -- A line put after the range is not in it.
+  e.type(child, "6G", "o", "local ZETA = 6", "<Esc>")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_range({ 6, 6 })
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Driven through the API (nvim_buf_set_lines on the file's own buffer while the panel is the
+-- current window), as a plugin or format-on-save edits it: no TextChanged comes for it before
+-- the step key redraws the markers.
+T["an edit of the file's own buffer with no relined before the next step: the step follows it"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  child.lua(
+    [[
+    local path = ...
+    local buf = vim.fn.bufnr(path)
+    assert(vim.api.nvim_get_current_buf() ~= buf, "the file's buffer is the current one")
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "-- top" })
+  ]],
+    { vim.fs.joinpath(child.project, "names.lua") }
+  )
+  e.type(child, "]s")
+  e.type(child, "]s")
+  wait_step_at(8, "local DELTA = 4")
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+T["a range past the end of the file read again: a typed edit keeps its length"] = function()
+  -- GAMMA to five, the last line.
+  walkthrough(OLD_EDIT, walk_range(6, 8))
+  e.type(child, "]s", "]s")
+  wait_range({ 6, 8 })
+  -- five dropped on disk: the range ends at the buffer's end (DELTA, line 7).
+  e.cmd(child, "set autoread")
+  e.write_file(child, "names.lua", vim.list_slice(NEW, 1, 7))
+  e.cmd(child, "checktime")
+  if not h.wait(function()
+    return #e.buffer_lines(child, "names.lua") == 7
+  end, e.TIMEOUT) then
+    error("names.lua not read again: " .. vim.inspect(e.buffer_lines(child, "names.lua")), 2)
+  end
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_range({ 6, 7 })
+  -- A line typed above (the range is 7 to 9 now, 8 shown), then one after DELTA: the range
+  -- takes its third line again.
+  e.type(child, "gg", "yyP")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_range({ 7, 8 })
+  e.type(child, "G", "o", "local ETA = 7", "<Esc>")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_range({ 7, 9 })
   no_errors()
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
