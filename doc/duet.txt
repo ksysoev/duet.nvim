@@ -1045,6 +1045,8 @@ status ~
     in the current tab, otherwise open it (see |:Duet-open|). Without
     {agent}, acts on the shown session, else the current one
     (|duet.terminal.current()|), else starts |duet-config-agent|.
+    Run from a window that shows the agent (e.g. one of two after a
+    `:split`), it hides that window.
 
 :Duet open [{agent}]                                             *:Duet-open*
     Show the agent terminal and move the cursor into it. Starts the agent if
@@ -1057,6 +1059,7 @@ status ~
     Hide the agent terminal; the agent keeps running. With `!`, stop the
     agent and wipe its terminal buffer. Without {agent}, acts on the shown
     session, else the current one.
+    Run from a window that shows the agent, it hides that window.
     duet stops an agent with a hangup, so it can clean up. A stop right
     after the start, before duet has seen the agent's process start its
     program, kills that process (SIGKILL) instead: a hangup before that

@@ -391,4 +391,51 @@ quit["exits Neovim and stops the agent"] = function(how)
   eq(vim.uv.fs_stat(dir), nil)
 end
 
+-- #500: hidden from one of two windows that show it, the agent leaves that window, not the other.
+
+local two, two_child = e.new_set({
+  parametrize = {
+    { ":Duet toggle" },
+    { ":Duet close" },
+    { "<Plug>(duet-toggle)" },
+    { "<Plug>(duet-close)" },
+    { "terminal.keys hide" },
+  },
+})
+T["two windows"] = two
+
+two["hiding from the lower window closes that one"] = function(how)
+  if how == "terminal.keys hide" then
+    e.setup_terminal(two_child, { keys = { ["<C-x>"] = "hide" } })
+  elseif how:sub(1, 1) == "<" then
+    two_child.lua("vim.keymap.set('t', '<C-x>', ...)", { how })
+  end
+  e.cmd(two_child, "Duet")
+  e.wait_for_event(two_child, "ready")
+  local session = assert(e.session(two_child))
+  e.normal_mode(two_child)
+  e.cmd(two_child, "split")
+  local upper = two_child.api.nvim_get_current_win()
+  e.cmd(two_child, "wincmd j")
+  local lower = two_child.api.nvim_get_current_win()
+  eq(two_child.fn.win_findbuf(session.buf), { upper, lower })
+  if how:sub(1, 1) == ":" then
+    e.cmd(two_child, how:sub(2))
+  else
+    e.type(two_child, "i")
+    e.wait_for_mode(two_child, "t")
+    e.type(two_child, "<C-x>")
+  end
+  eq(
+    h.wait(function()
+      return not two_child.api.nvim_win_is_valid(lower)
+    end, e.TIMEOUT),
+    true
+  )
+  eq(two_child.fn.win_findbuf(session.buf), { upper })
+  eq(e.session(two_child).visible, true)
+  eq(e.job_running(two_child, session.job), true)
+  eq(e.notes(two_child), {})
+end
+
 return T
