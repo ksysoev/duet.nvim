@@ -3,7 +3,8 @@
 -- the agent; the user edits the file's own buffer (the new side of the uncommitted changes) or
 -- changes 'diffopt', so the diff's sides pair other lines, and each marker's blank row in the
 -- other window stays in line with it, with no step in between. The agent's terminal runs the
--- Claude-like fake.
+-- Claude-like fake. Issue #507: a step follows the edits typed in the file's own buffer (its
+-- marker, its range and the line a step key goes to), not the file read again from disk.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -341,6 +342,133 @@ T["another 'diffopt': each marker's blank row stays in line with it"] = function
   e.cmd(child, "set diffopt+=linematch:40")
   wait_in_line()
   wait_below("old", 7, { "" })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Issue #507: a step on the file's own buffer follows the edits typed in the review.
+
+---Where step 1.2 is drawn in the new window: `{ marker, range, cursor, text }`, the line of its
+---marker, the lines of the range highlighted, the cursor's line and the text of the marker's line.
+---@return table
+local function step_at()
+  local marker = child.lua([[
+    local view = require("duet.review.ui").current()
+    local buf = vim.api.nvim_win_get_buf(view:windows().new)
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.walkthrough.steps.") then
+        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+          local text = mark[4].virt_lines and mark[4].virt_lines[1][1][1] or ""
+          if text:find("step 1.2", 1, true) then
+            return { mark[2] + 1, vim.api.nvim_buf_get_lines(buf, mark[2], mark[2] + 1, false)[1] }
+          end
+        end
+      end
+    end
+    return vim.NIL
+  ]])
+  marker = marker ~= vim.NIL and marker or {}
+  return { marker[1], range(), e.where(child).line, marker[2] }
+end
+
+---Wait until step 1.2 is shown at `line` of the new window, whose text is `text`: its marker
+---above that line, the range highlighted there and the cursor on it; fail with where it is.
+---@param line integer
+---@param text string
+local function wait_step_at(line, text)
+  local want = { line, { line, line }, line, text }
+  if not h.wait(function()
+    return vim.deep_equal(step_at(), want)
+  end, e.TIMEOUT) then
+    eq(step_at(), want)
+  end
+end
+
+---No warning nor error shown, and no Vim error.
+local function no_errors()
+  for _, note in ipairs(e.notes(child)) do
+    eq({ note.msg, note.level >= vim.log.levels.WARN }, { note.msg, false })
+  end
+  eq(child.lua_get("vim.v.errmsg"), "")
+end
+
+T["a line typed above a step in Normal mode: the step's marker, range and line follow it"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  e.type(child, "]s", "]s")
+  wait_step_at(7, "local DELTA = 4")
+  -- A line put above, in the file's own buffer (Normal mode): DELTA is line 8 now.
+  e.type(child, "gg", "yyP")
+  eq(e.buffer_lines(child, "names.lua")[8], "local DELTA = 4")
+  -- Away and back: drawn again at DELTA, the cursor on it, not on the step's line 7.
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_step_at(8, "local DELTA = 4")
+  -- And through the overview and back, where its marker is drawn again too.
+  e.type(child, "[s", "[s")
+  e.type(child, "]s", "]s")
+  wait_step_at(8, "local DELTA = 4")
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+T["a line typed above a step in Insert mode: the step follows it"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  e.type(child, "]s", "]s")
+  wait_step_at(7, "local DELTA = 4")
+  e.type(child, "3G", "o", "local EPSILON = 5", "<Esc>")
+  eq(e.buffer_lines(child, "names.lua")[8], "local DELTA = 4")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_step_at(8, "local DELTA = 4")
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+T["a step's lines deleted: its marker goes to the nearest line, no error"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  e.type(child, "]s", "]s")
+  wait_step_at(7, "local DELTA = 4")
+  -- A line put above (DELTA is line 8), then DELTA deleted: the step is at the line after it,
+  -- five, not at its line 7 (GAMMA).
+  e.type(child, "gg", "yyP")
+  e.type(child, "8G", "dd")
+  eq(e.buffer_lines(child, "names.lua")[8], "five")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_step_at(8, "five")
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+T["the file read again from disk (:checktime): the step keeps its line number"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  e.type(child, "]s", "]s")
+  wait_step_at(7, "local DELTA = 4")
+  -- Two lines put at the top on disk, not in the review: line 7 is "four" now.
+  e.cmd(child, "set autoread")
+  e.write_file(child, "names.lua", vim.list_extend({ "x", "y" }, vim.deepcopy(NEW)))
+  e.cmd(child, "checktime")
+  if not h.wait(function()
+    return e.buffer_lines(child, "names.lua")[1] == "x"
+  end, e.TIMEOUT) then
+    error("names.lua not read again: " .. vim.inspect(e.buffer_lines(child, "names.lua")), 2)
+  end
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_step_at(7, "four")
+  -- A line typed after it moves the step from there, not from DELTA's line.
+  e.type(child, "gg", "yyP")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_step_at(8, "four")
+  no_errors()
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end

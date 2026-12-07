@@ -28,6 +28,9 @@ local M = {}
 
 ---@class duet.review.RelinedEvent
 ---@field path string the file shown (a listed file's path)
+---@field buf? integer the shown buffer that changed, nil for none (another 'diffopt')
+---@field typed boolean `buf` was edited in the editor (a change in Normal mode, the end of Insert
+---mode), not read again from disk (|:checktime|)
 
 ---@class duet.review.HandedEvent
 ---@field final boolean `q` (the view is closed), not `O`
@@ -173,8 +176,8 @@ function ReviewSession.new(opts)
     on_shown = function(_, path)
       self:emit("shown", { path = path })
     end,
-    on_relined = function(_, path)
-      self:emit("relined", { path = path })
+    on_relined = function(_, path, info)
+      self:emit("relined", { path = path, buf = info.buf, typed = info.typed })
     end,
     on_teardown = function(v)
       self.closed = true

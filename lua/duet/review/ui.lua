@@ -60,6 +60,12 @@ local M = {}
 ---open.
 ---@alias duet.RendererFactory fun(opts: duet.review.NativeOpts): duet.Renderer
 
+---What made the sides of the file shown pair other lines (ViewOpts.on_relined).
+---@class duet.review.RelinedInfo
+---@field buf? integer the shown buffer that changed, nil for none (a 'diffopt' or 'fillchars')
+---@field typed boolean `buf` was edited in the editor (a change in Normal mode, the end of Insert
+---mode), not read again from disk (|:checktime|)
+
 ---@class duet.review.ViewOpts
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---(duet.review.render.native.new)
@@ -77,11 +83,11 @@ local M = {}
 ---@field on_shown? fun(view: duet.review.View, path: string) called each time the renderer has shown a
 ---file (the path of a listed file), after its annotations are drawn: e.g. an owner's own marks in
 ---the diff's windows, drawn again on the buffers of the file shown
----@field on_relined? fun(view: duet.review.View, path: string) called while the view shows a file
+---@field on_relined? fun(view: duet.review.View, path: string, info: duet.review.RelinedInfo) called while the view shows a file
 ---(its path) each time its sides may pair other lines, after the annotations' text is padded
 ---again: a change of a shown buffer in Normal mode, the end of Insert mode in one (not each key
 ---typed), the file read again (|:checktime|) and another 'diffopt' or 'fillchars' (the filler
----layer's drawn filler lines, duet.review.pad). E.g. an owner's own pad
+---layer's drawn filler lines, duet.review.pad), with what did (`info`). E.g. an owner's own pad
 ---drawn again (duet.review.pad)
 ---@field exclusive? boolean no other view of the same annotation store may be open with this one:
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
@@ -518,7 +524,7 @@ end
 ---@field private keys duet.review.ExtraKey[]
 ---@field private on_teardown? fun(view: duet.review.View)
 ---@field private on_shown? fun(view: duet.review.View, path: string)
----@field private on_relined? fun(view: duet.review.View, path: string)
+---@field private on_relined? fun(view: duet.review.View, path: string, info: duet.review.RelinedInfo)
 ---@field private relined_group? integer the autocommands of the file shown that call relined()
 local View = {}
 View.__index = View
@@ -1284,7 +1290,7 @@ function View:watch_relines()
     group = group,
     desc = "duet: the review's sides may pair other lines",
     callback = function(ev)
-      self:relined(ev.buf, ev.event == "TextChanged")
+      self:relined(ev.buf, ev.event == "TextChanged", ev.event ~= "FileChangedShellPost")
     end,
   })
   vim.api.nvim_create_autocmd("OptionSet", {
@@ -1302,7 +1308,8 @@ end
 ---@private
 ---@param buf? integer the buffer that changed, nil for none (a 'diffopt' or 'fillchars')
 ---@param changed? boolean `buf`'s text changed in Normal mode (TextChanged)
-function View:relined(buf, changed)
+---@param typed? boolean `buf` was edited in the editor (TextChanged, InsertLeave), not read again
+function View:relined(buf, changed, typed)
   local path = self.shown
   if self.closed or not path then
     return
@@ -1328,7 +1335,7 @@ function View:relined(buf, changed)
     end
   end
   if self.on_relined then
-    local ok, err = pcall(self.on_relined, self, path)
+    local ok, err = pcall(self.on_relined, self, path, { buf = buf, typed = typed == true })
     if not ok then
       require("duet.log").warn("review: on_relined: %s", err)
     end
