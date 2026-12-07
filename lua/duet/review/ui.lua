@@ -10,7 +10,7 @@
 --- description. The panel draws an outline (duet.review.Outline): the file list is the one the
 --- view builds, and an owner may give its own (ViewOpts.outline, View:set_outline()); `<CR>` on
 --- an entry shows its file at its line, and so does a left click on it, the focus staying in the
---- panel.
+--- panel, and a double click on it, the focus moving to the diff.
 
 local M = {}
 
@@ -312,7 +312,7 @@ local overlay = require("duet.review.overlay").Overlay.new({
 })
 
 -- The help's lines of the panel's keys, left out without a panel.
-local PANEL_HELP = { "  <CR> ", "  click ", "  f ", "  r ", "  F " }
+local PANEL_HELP = { "  <CR> ", "  click ", "  double-click ", "  f ", "  r ", "  F " }
 
 local HELP = {
   "duet review keys:",
@@ -320,6 +320,7 @@ local HELP = {
   "  ]c [c          next / previous change",
   "  <CR>           open the file under the cursor (file panel)",
   "  click          open the entry clicked; the focus stays (file panel)",
+  "  double-click   open the entry clicked, as <CR> does (file panel)",
   "  f              show or hide the file panel",
   "  r              mark the file reviewed (or not); once reviewed, go to the next one",
   "  F              list only the files not reviewed",
@@ -481,6 +482,8 @@ end
 ---(ViewOpts.guard_ms)
 ---@field superseded boolean a newer review took its place (see View:supersede())
 ---@field private guard_ns? integer the on_key namespace of the key guard
+---@field private clicked? { index: integer, row: integer, col: integer } the panel entry the
+---last click opened (click()), and the screen cell of that click
 ---@field private guard_poll? duet.Poll ends the key guard
 ---@field private label? string what the view shows: the source's label, or the error describing it
 ---@field private described? string the source's label, nil until it has described itself or when it
@@ -1399,6 +1402,26 @@ function View:open_under_cursor(opts)
   self:selected(i, select_opts)
 end
 
+---Whether the mouse is on the line of the panel's cursor, on that line's row, with the panel the
+---current window: where a press on an entry puts the cursor. Below the last line, getmousepos()
+---gives the last line, whose row is not the one under the mouse.
+---@private
+---@return boolean
+function View:mouse_on_cursor_line()
+  local win = self:panel_window()
+  if not win or vim.api.nvim_get_current_win() ~= win then
+    return false
+  end
+  local pos = vim.fn.getmousepos()
+  if pos.winid ~= win or pos.line < 1 or vim.api.nvim_win_get_cursor(win)[1] ~= pos.line then
+    return false
+  end
+  -- The panel neither wraps nor folds, and has no virtual lines: line l is on row
+  -- l - topline + 1 below a 'winbar', however far it is scrolled sideways.
+  local info = vim.fn.getwininfo(win)[1]
+  return pos.line - info.topline + 1 + info.winbar == pos.winrow
+end
+
 ---Open the entry clicked in the panel (a left click's release), as `<CR>` does, the focus
 ---staying in the panel. Nothing when the release is not on a line of the panel's text (another
 ---window, or below the last line, where the press put the cursor on the last line), nor after a
@@ -1407,27 +1430,60 @@ end
 ---line's row; it cannot tell where the press was, so a release over the cursor's line after a
 ---press elsewhere (e.g. a window separator dragged there) opens that entry.
 function View:click()
+  self.clicked = nil
   -- A drag's release can come before Visual mode is seen (the mapping is Normal mode's): by now
   -- it is.
-  if vim.api.nvim_get_mode().mode ~= "n" then
+  if vim.api.nvim_get_mode().mode ~= "n" or not self:mouse_on_cursor_line() then
     return
   end
-  local win = self:panel_window()
-  if not win or vim.api.nvim_get_current_win() ~= win then
+  local index = self:panel_entry()
+  if not index then
     return
   end
   local pos = vim.fn.getmousepos()
-  if pos.winid ~= win or pos.line < 1 or vim.api.nvim_win_get_cursor(win)[1] ~= pos.line then
-    return
-  end
-  -- Below the last line, getmousepos() gives the last line: its row is not the one clicked. The
-  -- panel neither wraps nor folds, and has no virtual lines: line l is on row l - topline + 1
-  -- below a 'winbar', however far it is scrolled sideways.
-  local info = vim.fn.getwininfo(win)[1]
-  if pos.line - info.topline + 1 + info.winbar ~= pos.winrow then
-    return
-  end
+  self.clicked = { index = index, row = pos.screenrow, col = pos.screencol }
   self:open_under_cursor({ focus = false })
+end
+
+-- The on_key namespace that keeps the rest of a panel's double click (see keep_multiclick()).
+local multiclick_ns = vim.api.nvim_create_namespace("duet.review.multiclick")
+
+---Drop the rest of a double click that moved the focus out of the panel: the next presses
+---(`<3-LeftMouse>`, `<4-LeftMouse>`) and the drags and releases of the left button with a
+---count, which the panel's buffer-local mappings no longer see and which would select text in
+---Visual mode where they land. Any other key typed, a new single click among them, ends it.
+local function keep_multiclick()
+  vim.on_key(function(_, typed)
+    if typed == "" then
+      return nil -- not typed, e.g. keys the view's own work fed
+    end
+    -- With modifiers too, which keytrans() puts before the count (`<S-3-LeftMouse>`).
+    local kind = vim.fn.keytrans(typed):match("^<[%u%-]*[234]%-Left(%u%l+)>$")
+    if kind == "Mouse" or kind == "Drag" or kind == "Release" then
+      return ""
+    end
+    vim.on_key(nil, multiclick_ns)
+    return nil
+  end, multiclick_ns)
+end
+
+---Open the entry double-clicked in the panel (the press of a double, triple or quadruple left
+---click), as `<CR>` does, the focus moving to the diff, and drop the rest of the click. It is
+---the entry the click's first release opened (see click()), on which the panel's cursor stays,
+---though its row may have changed since (a walkthrough's description above it): Neovim counts
+---the presses of one cell only, so a press on that cell opens it. Nothing where the first
+---release opened nothing; a heading is made current.
+function View:multi_click()
+  local clicked = self.clicked
+  if not clicked or vim.api.nvim_get_current_win() ~= self:panel_window() then
+    return
+  end
+  local pos = vim.fn.getmousepos()
+  if pos.screenrow ~= clicked.row or pos.screencol ~= clicked.col or self:panel_entry() ~= clicked.index then
+    return
+  end
+  self:open_under_cursor()
+  keep_multiclick()
 end
 
 ---Mark the file reviewed, or not (`r`): the one under the panel's cursor, else the current
@@ -1711,6 +1767,14 @@ function View:map_keys(buf, panel)
     map("<LeftRelease>", function()
       self:click()
     end, "open the entry clicked")
+    -- A double click opens with the focus moved, and no count selects text (Visual mode).
+    for count = 2, 4 do
+      map(("<%d-LeftMouse>"):format(count), function()
+        self:multi_click()
+      end, "open the entry double-clicked")
+      map(("<%d-LeftDrag>"):format(count), "<Nop>", "the rest of a double click")
+      map(("<%d-LeftRelease>"):format(count), "<Nop>", "the rest of a double click")
+    end
   end
   -- Without a panel, there is nothing to show, mark or filter.
   if self.has_panel then

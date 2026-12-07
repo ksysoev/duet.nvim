@@ -1111,7 +1111,9 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   - `e.cmd(child, ex)`, `e.type(child, keys)`, `e.click(child, needle, key?, offset?, rest?)` (`rest`: more mouse
     events at the same place, e.g. the release and second press of a double click), `e.click_at(child, row, col,
     key?)` (a screen cell, such as another window or a status line), `e.click_panel(child, text, to?)` (a left click
-    on `text` in the current review's panel, or a cell `e.panel_cell(child, text)` gives; with `to`, a drag there) and
+    on `text` in the current review's panel, or a cell `e.panel_cell(child, text)` gives; with `to`, a drag there),
+    `e.multi_click_panel(child, text, count)` (a double, triple or quadruple click there: the presses in one input,
+    with no probe between them to reset Neovim's click count) and
     `e.search(child, needle)` (a typed `/\V…<CR>` that puts the cursor on the text) act as the user; `e.write_file(child, rel, lines)` writes a project
     file, `e.edit(child, rel, lines)` writes it and opens it with `:edit`, `e.buffer_lines(child, rel)` and
     `e.wait_for_buffer(child, rel, lines, ms?)` read its buffer (`rel` always under `child.project`), and
