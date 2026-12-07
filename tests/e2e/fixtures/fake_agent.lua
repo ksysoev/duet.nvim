@@ -102,7 +102,8 @@
 --   FAKE_AGENT_PROMPTS=<path>         append each submitted prompt to <path>, a JSON string a line
 --   FAKE_AGENT_DIALOG=trust|permission  show this dialog instead of the box at start
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
---   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above)
+--   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above; in
+--                                     the Codex-like mode too)
 --   FAKE_AGENT_TEACH=<text>           show the teach-auto-mode dialog above the box after the
 --                                     prompt <text>
 --   FAKE_AGENT_ASK_ON_PASTE=<text>    ask a permission question when a paste that contains
@@ -132,7 +133,11 @@
 -- once drawn, after the prompt is saved in FAKE_AGENT_PROMPTS); bytes read before the
 -- composer shows (event `ready`) are dropped (event `input before ready`). `/exit` and the
 -- file commands act as in the other modes, and warnings are events, as in the Claude-like
--- mode. It has no other dialogs, no popups and no Shift+Enter.
+-- mode. After the prompt FAKE_AGENT_WORK, the agent works (event `working`, once drawn): no
+-- reply yet, and Codex's status row `• Working (0s • esc to interrupt)` above the composer,
+-- until a lone Esc interrupts it; the reply is then `■ Conversation interrupted - tell the
+-- model what to do differently.`, the status row gone, and the event `interrupted` comes once
+-- that is drawn. It has no other dialogs, no popups and no Shift+Enter.
 --
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
@@ -965,6 +970,8 @@ if codex then
   local shown = false -- the composer has shown: `ready` came
   local text = "" -- the composer's input
   local transcript = {} ---@type string[] prompts taken in, oldest first
+  local working = nil ---@type integer|nil the prompt (its index in transcript) worked on
+  local interrupted = {} ---@type table<integer, boolean> prompts whose work Esc interrupted
   local pastes = {} -- summary -> the pasted text, pending in the draft
   local announced = {}
   -- FAKE_AGENT_DIALOG=trust: the folder-trust question (onboarding/trust_directory.rs) before the
@@ -979,6 +986,10 @@ if codex then
   }
   local TRUST_OPTIONS = { "Trust and continue", "Quit" }
   local TRUST_HINT = "  enter continue · esc cancel"
+  -- Codex's status row while a turn runs (status_indicator_widget.rs), and its reply to an
+  -- interrupted turn (chatwidget's interrupted_turn snapshots).
+  local WORKING_ROW = "• Working (0s • esc to interrupt)"
+  local INTERRUPTED = "■ Conversation interrupted - tell the model what to do differently."
 
   keys.announce = function(name)
     announced[#announced + 1] = name
@@ -1026,14 +1037,23 @@ if codex then
         rows[#rows + 1] = ""
         rows[#rows + 1] = TRUST_HINT
       end
-      for _, prompt in ipairs(trust and {} or transcript) do
+      for n, prompt in ipairs(trust and {} or transcript) do
         add_rows(rows, prompt)
         rows[#rows + 1] = ""
-        -- Codex's reply: `• ` in the first column, wrapped rows indented.
-        local echo = "echo: " .. carets(vim.split(prompt, "\n", { plain = true })[1])
-        for i, part in ipairs(wrap(echo, math.max(1, width - 3))) do
-          rows[#rows + 1] = (i == 1 and "• " or "  ") .. part
+        if interrupted[n] then
+          rows[#rows + 1] = INTERRUPTED
+          rows[#rows + 1] = ""
+        elseif n ~= working then
+          -- Codex's reply: `• ` in the first column, wrapped rows indented.
+          local echo = "echo: " .. carets(vim.split(prompt, "\n", { plain = true })[1])
+          for i, part in ipairs(wrap(echo, math.max(1, width - 3))) do
+            rows[#rows + 1] = (i == 1 and "• " or "  ") .. part
+          end
+          rows[#rows + 1] = ""
         end
+      end
+      if working and not trust then
+        rows[#rows + 1] = WORKING_ROW
         rows[#rows + 1] = ""
       end
       if not trust then
@@ -1112,7 +1132,22 @@ if codex then
     transcript[#transcript + 1] = prompt
     save_prompt(prompt)
     keys.announce("submit")
-    act_on(prompt)
+    if not act_on(prompt) and env.FAKE_AGENT_WORK and prompt == env.FAKE_AGENT_WORK then
+      working = #transcript
+      keys.announce("working")
+    end
+  end
+
+  ---The Escape key: interrupts the work on a prompt. Nothing elsewhere.
+  ---@return boolean acted
+  keys.lone_escape = function()
+    if trust or not working then
+      return false
+    end
+    interrupted[working] = true
+    working = nil
+    keys.announce("interrupted")
+    return true
   end
 
   keys.delete = function()

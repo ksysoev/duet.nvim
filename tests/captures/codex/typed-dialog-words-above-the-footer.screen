@@ -5,6 +5,7 @@ size: 80x6
 note: Modelled on completed_turn_clears_visible_running_hook.snap: a typed input that says what a dialog's hint says.
 ready: true
 input: 1-2
+busy: false
 screen:
 |› Explain:
 |  press enter to confirm or esc to cancel

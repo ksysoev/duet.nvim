@@ -5,6 +5,7 @@ size: 80x8
 note: Built from Codex's snapshot codex_tui__chatwidget__tests__completed_turn_clears_visible_running_hook.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
 ready: true
 input: 5
+busy: true
 screen:
 |
 |• Working (0s • esc to interrupt) · Running hook

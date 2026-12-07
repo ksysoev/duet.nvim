@@ -1,0 +1,18 @@
+name: a long header cut before the clock, above an earlier reply
+version: 0.173.0
+source: variant
+size: 40x8
+note: Built from Codex's snapshot codex_tui__status_indicator_widget__tests__renders_truncated.snap (github.com/openai/codex, codex-rs/tui, main in December 2026), with a summary of the model's reasoning as the header, above the composer.
+note: The row is cut before its clock: busy can't be told. The reply above it does not decide.
+ready: true
+input: 6
+busy: unknown
+screen:
+|• The build runs make.
+|
+|• Investigating the failing parser t…
+|
+|
+|› Ask Codex to do anything
+|
+|  ? for shortcuts
