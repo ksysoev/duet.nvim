@@ -6,6 +6,7 @@
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
+local rh = dofile("tests/review_ui_helpers.lua")
 local eq = MiniTest.expect.equality
 
 local child = h.new_child()
@@ -56,7 +57,7 @@ local PRELUDE = [[
     local src = assert(source.wait(function(cb)
       source.resolve(spec, cb)
     end))
-    _G.v = assert(require("duet.review.ui").open(src, { spec = spec }))
+    _G.v = assert(_G.open_view(src, { spec = spec }))
     assert(_G.wait(function()
       return _G.v.files ~= nil
     end), "no files")
@@ -126,6 +127,7 @@ local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
       child.setup()
+      rh.install(child)
       root = fixture()
       child.lua(PRELUDE, { root })
     end,
