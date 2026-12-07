@@ -24,6 +24,7 @@ local M = {}
 ---@field changed? fun() called after each change of the annotations, e.g. to draw the counts
 ---@field hidden? fun(a: duet.Annotation): string|nil why annotation `a` cannot be shown (e.g. its file is not listed), nil when it can: next() skips it and list() says why; default: shown when its file is in files()
 ---@field across? duet.review.Across the gap of the other window in line with a gap of one (the renderer's across()): the annotations' text is padded there with blank lines, so the sides stay in line
+---@field layer? fun(): duet.review.Layer|nil the view's filler layer (duet.review.pad), which lays out the blocks facing filler lines for the annotations' text and the other owners' lines; nil: none
 
 local INPUT_NAME = "duet://review/annotation"
 local HL = "DuetAnnotation"
@@ -264,6 +265,8 @@ function Annotator.new(store, target)
     return target.across and target.across(win, gap) or nil
   end, function(buf, row, blank, tag)
     return self:fit(buf, row, blank, tag)
+  end, function()
+    return target.layer and target.layer() or nil
   end)
   return self
 end

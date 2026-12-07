@@ -99,6 +99,8 @@ function M.open(walk, opts)
     return session and session.view:across(win, gap) or nil
   end, function(buf, row, blank, tag)
     return session ~= nil and session.view:fit(buf, row, blank, tag)
+  end, function()
+    return session and session.view:layer() or nil
   end)
 
   local function clear_markers()

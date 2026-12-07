@@ -80,7 +80,8 @@ local M = {}
 ---@field on_relined? fun(view: duet.review.View, path: string) called while the view shows a file
 ---(its path) each time its sides may pair other lines, after the annotations' text is padded
 ---again: a change of a shown buffer in Normal mode, the end of Insert mode in one (not each key
----typed), the file read again (|:checktime|) and another 'diffopt'. E.g. an owner's own pad
+---typed), the file read again (|:checktime|) and another 'diffopt' or 'fillchars' (the filler
+---layer's drawn filler lines, duet.review.pad). E.g. an owner's own pad
 ---drawn again (duet.review.pad)
 ---@field exclusive? boolean no other view of the same annotation store may be open with this one:
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
@@ -482,6 +483,7 @@ end
 ---@field package store? duet.Store the review's annotations, nil when its file cannot be read:
 ---owners use View:annotations(), clear_annotations() and restore_annotations()
 ---@field package annotator? duet.review.Annotator nil without a store
+---@field private filler_layer? duet.review.Layer the diff's filler layer (View:layer()), once asked for
 ---@field package store_error? string why there is no store
 ---@field closed boolean
 ---@field store_key? string the key of the review's annotation store, nil when it cannot be made
@@ -949,6 +951,9 @@ function View:annotate_target()
     across = function(win, gap)
       return self:across(win, gap)
     end,
+    layer = function()
+      return self:layer()
+    end,
   }
 end
 
@@ -1069,6 +1074,22 @@ function View:across(win, gap)
     return self.renderer:across(win, gap)
   end
   return nil
+end
+
+---The filler layer of the diff (duet.review.pad): it lays out the blocks facing filler lines for
+---the virtual lines of every owner's pad, so an owner gives it to its Pad. Nil for a renderer
+---without across().
+---@return duet.review.Layer|nil
+function View:layer()
+  if not self.renderer.across then
+    return nil
+  end
+  if not self.filler_layer then
+    self.filler_layer = require("duet.review.pad").Layer.new(function(win, gap)
+      return self:across(win, gap)
+    end)
+  end
+  return self.filler_layer
 end
 
 ---Put the blank lines `blank` of an owner's pad (tagged `tag`, duet.review.pad) after the text
@@ -1247,7 +1268,8 @@ end
 ---Watch what may make the sides of the file shown pair other lines, each calling relined():
 ---a change of a shown buffer that can be edited in Normal mode, the end of Insert mode in one
 ---(not each key typed), the file read again (|:checktime|, which triggers no TextChanged while
----the buffer is not the current one) and another 'diffopt'. Once per file shown, in place of
+---the buffer is not the current one), another 'diffopt' and another 'fillchars' (the character
+---of the filler layer's drawn filler lines, duet.review.pad). Once per file shown, in place of
 ---the last file's. The buffer events are not tied to the buffers shown now: relined() takes
 ---those of a buffer the diff's windows show when they come (one put there by `:edit` too).
 ---@private
@@ -1267,8 +1289,8 @@ function View:watch_relines()
   })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
-    pattern = "diffopt",
-    desc = "duet: the review's sides may pair other lines",
+    pattern = { "diffopt", "fillchars" },
+    desc = "duet: the review's sides may pair other lines, or their filler lines change",
     callback = function()
       self:relined()
     end,
@@ -1278,7 +1300,7 @@ end
 ---The sides of the file shown may pair other lines (see watch_relines()): the annotator pads
 ---the annotations' text again, then the owner hears of it (ViewOpts.on_relined).
 ---@private
----@param buf? integer the buffer that changed, nil for none (a 'diffopt')
+---@param buf? integer the buffer that changed, nil for none (a 'diffopt' or 'fillchars')
 ---@param changed? boolean `buf`'s text changed in Normal mode (TextChanged)
 function View:relined(buf, changed)
   local path = self.shown
@@ -2065,6 +2087,9 @@ function View:teardown()
   end
   if self.annotator then
     self.annotator:detach()
+  end
+  if self.filler_layer then
+    self.filler_layer:clear()
   end
   if self.relined_group then
     pcall(vim.api.nvim_del_augroup_by_id, self.relined_group)
