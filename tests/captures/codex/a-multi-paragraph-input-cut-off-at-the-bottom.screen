@@ -5,6 +5,7 @@ size: 60x7
 note: Modelled on blockquote_paste.snap with the footer off screen: the last paragraph is input, not a footer.
 ready: true
 input: 2-5
+busy: false
 screen:
 |
 |› Please explain:

@@ -432,12 +432,17 @@ T["submit_text()"]["is not defined: a trailing backslash is sent as it is"] = fu
   eq(require("duet.agents").submit_text(codex(), [[C:\tmp\]]), [[C:\tmp\]])
 end
 
--- Every capture: read_screen gives the input it shows, or why it is not ready.
+-- Every capture: read_screen gives the input it shows and whether a turn runs, or why it is not
+-- ready. Each ready capture says busy (true, false or unknown), so each was checked (#484).
 T["read_screen()"] = MiniTest.new_set()
 
 for _, capture in ipairs(captures.all("codex")) do
   T["read_screen()"][capture.name] = function()
-    local want = capture.ready and { ready = true, input = capture.input } or { ready = false, reason = capture.reason }
+    if capture.ready and not capture.busy_given then
+      error(capture.file .. ": a ready Codex capture needs a busy line")
+    end
+    local want = capture.ready and { ready = true, input = capture.input, busy = capture.busy }
+      or { ready = false, reason = capture.reason }
     eq(codex():read_screen(capture.lines), want)
   end
 end

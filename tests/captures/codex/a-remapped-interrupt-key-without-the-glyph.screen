@@ -1,0 +1,15 @@
+name: a remapped interrupt key, without the activity glyph
+version: 0.173.0
+source: variant
+size: 80x6
+note: Built from Codex's snapshot codex_tui__status_indicator_widget__tests__renders_remapped_interrupt_hint.snap (github.com/openai/codex, codex-rs/tui, main in December 2026), above the composer, its time as 1m 05s.
+note: Reduced motion draws no glyph; the key is the user's.
+ready: true
+input: 3
+busy: true
+screen:
+|Working (1m 05s • f12 to interrupt)
+|
+|› Ask Codex to do anything
+|
+|  ? for shortcuts

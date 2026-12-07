@@ -4,7 +4,9 @@
 -- MCP server, a context send in Codex's reference format, and Codex beside Claude. Agent status
 -- (#447): busy from a send, done once Codex runs duet's `notify` (the case runs it, as Codex does,
 -- with the payload as its last argument), the thread id kept on the session, and no `notify` of
--- duet's next to the user's own.
+-- duet's next to the user's own. #484: a busy that no notify ends (an interrupt, a slash command)
+-- ends as idle once Codex's screen shows no status row: the fake works after the prompt `work`
+-- (`• Working (0s • esc to interrupt)` above the composer) until an Esc interrupts it.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -255,7 +257,7 @@ trust["waits for the answer, then lands in the composer"] = function()
 end
 
 -- e. Agent status through Codex's notify (#447). -------------------------------------------
-local status_set, status_child = e.new_set({ codex = true })
+local status_set, status_child = e.new_set({ codex = true, agent_env = { FAKE_AGENT_WORK = "work" } })
 T["Codex's agent status"] = status_set
 
 ---The status as `require("duet").status({ icons = false })` gives it.
@@ -297,8 +299,9 @@ end
 status_set["busy from a send, done once Codex runs duet's notify"] = function()
   local child = status_child
   e.open_codex(child)
-  e.cmd(child, "Duet send hello")
-  e.wait_for_prompts(child, 1)
+  -- The fake works on it: its status row keeps the busy until the notify.
+  e.cmd(child, "Duet send work")
+  e.wait_for_event(child, "working")
   wait_status(child, "busy")
   -- Hidden, the done is not seen: it stays done, and notifies.
   e.cmd(child, "Duet close")
@@ -360,6 +363,89 @@ status_set["the session keeps the thread id of Codex's last notification"] = fun
   end, e.TIMEOUT)
   eq(e.session(child).conversation_id, "T2")
   eq(vim.tbl_contains(vim.split(child.cmd_capture("Duet info"), "\n"), "conv id: T2"), true)
+end
+
+-- #484 ----------------------------------------------------------------------------------------
+
+---Record the turn events in the child's `_G.turns`.
+---@param child table
+local function record_turns(child)
+  child.lua([[
+    _G.turns = {}
+    local st = require("duet.status")
+    for _, event in ipairs({ "turn_started", "turn_ended" }) do
+      st.on(event, function()
+        table.insert(_G.turns, event)
+      end)
+    end
+  ]])
+end
+
+---Wait until the status is idle, within `ms` (scaled on a slow runner); fail with the status.
+---@param child table
+---@param ms integer
+local function wait_idle(child, ms)
+  local got
+  local idle = h.wait(function()
+    got = status(child)
+    return got == "idle"
+  end, ms)
+  eq({ got, idle }, { "idle", true })
+end
+
+---Run `:Duet send <text>` with Codex hidden, wait for its busy, then for the idle the screen
+---check gives once the composer shows no status row: two reads 2 s apart, the first up to 2 s
+---after the send, so within 6 s. The turn ends, and no notification comes (hidden, a done
+---would notify).
+---@param child table
+---@param text string
+local function send_ends_idle(child, text)
+  e.open_codex(child)
+  record_turns(child)
+  e.cmd(child, "Duet close")
+  e.cmd(child, "Duet send " .. text)
+  eq(e.wait_for_prompts(child, 1), { text })
+  wait_status(child, "busy")
+  wait_idle(child, 6000)
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
+  eq(e.notes(child), {})
+end
+
+-- Criterion 2
+status_set["a send's busy with no Working row on screen ends as idle within ~4 s, no notification"] = function()
+  send_ends_idle(status_child, "hello")
+end
+
+-- Criterion 3: the fake runs no slash command; it takes `/ps` in as Codex takes in a command
+-- that starts no turn and opens no view: no status row, no notify.
+status_set["a slash command (/ps) sent through duet ends as idle the same way"] = function()
+  send_ends_idle(status_child, "/ps")
+end
+
+-- Criterion 2
+status_set["busy stays while the Working row shows; an Esc ends it as idle"] = function()
+  local child = status_child
+  -- Reads 200 ms apart: many reads while it works, before the Esc.
+  child.lua([[
+    local opts = vim.deepcopy(require("duet.config").user_opts() or {})
+    require("duet").setup(vim.tbl_deep_extend("force", opts, { status = { screen_check_ms = 200 } }))
+  ]])
+  e.open_codex(child)
+  record_turns(child)
+  e.cmd(child, "Duet send work")
+  e.wait_for_event(child, "working")
+  e.wait_for_terminal(child, "esc to interrupt")
+  wait_status(child, "busy")
+  local before = e.session(child).read_at
+  h.settle(1500)
+  eq(e.session(child).read_at > before, true)
+  eq(status(child), "busy")
+  e.wait_for_mode(child, "t")
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  e.wait_for_terminal(child, "Conversation interrupted")
+  wait_idle(child, 1500)
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
 end
 
 return T

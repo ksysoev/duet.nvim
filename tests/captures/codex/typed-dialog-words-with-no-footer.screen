@@ -5,6 +5,7 @@ size: 60x4
 note: Modelled on blockquote_paste.snap with the footer off screen: a typed input whose last paragraph says what a dialog's hint says.
 ready: true
 input: 1-3
+busy: false
 screen:
 |› Explain this hint:
 |

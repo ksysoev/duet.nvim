@@ -5,6 +5,7 @@ size: 80x7
 note: Modelled on chatwidget_exec_and_status_layout_vt100_snapshot.snap (footer: the model and folder, then the queue hint) with the queue hint gone and a numbered list typed in the composer.
 ready: true
 input: 2-3
+busy: false
 screen:
 |
 |› 1. Read the plan
