@@ -413,20 +413,39 @@ end
 ---@param text string|integer[]
 ---@param to? string|integer[]
 function E.click_panel(child, text, to)
-  local function cell(where)
-    if type(where) == "table" then
-      return where
-    end
-    return assert(E.panel_cell(child, where), ("%q is not in the review's panel"):format(where))
-  end
-  local from = cell(text)
+  local from = E.panel_target(child, text)
   E.click_at(child, from[1], from[2], "<LeftMouse>")
   local last = from
   if to then
-    last = cell(to)
+    last = E.panel_target(child, to)
     E.click_at(child, last[1], last[2], "<LeftDrag>")
   end
   E.click_at(child, last[1], last[2], "<LeftRelease>")
+end
+
+---The screen cell of `text` in the current review's panel (see `E.panel_cell`), failing when no
+---line has it; a cell (`{ row, col }`) as is.
+---@param child table
+---@param where string|integer[]
+---@return integer[]
+function E.panel_target(child, where)
+  if type(where) == "table" then
+    return where
+  end
+  return assert(E.panel_cell(child, where), ("%q is not in the review's panel"):format(where))
+end
+
+---Click `count` times (2: a double click) with the left button on `text` in the current review's
+---panel (see `E.panel_target`): the presses and releases in one input, with nothing between them
+---(no probe, as `E.click` sends, which would reset Neovim's click count), so Neovim reads
+---`<2-LeftMouse>`, `<3-LeftMouse>`, … from the second press on.
+---@param child table
+---@param text string|integer[]
+---@param count integer
+function E.multi_click_panel(child, text, count)
+  local at = E.panel_target(child, text)
+  local cell = ("<%d,%d>"):format(at[2] - 1, at[1] - 1)
+  child.api.nvim_input(("<LeftMouse>%s<LeftRelease>%s"):format(cell, cell):rep(count))
 end
 
 -- Runs in the child: the buffer of the current duet session, else of the latest one.
