@@ -121,7 +121,8 @@ lua/duet/
   terminal/exec_guard.lua  -- ExecGuard (session.exec_guard): the process until it has run exec (pending, watch,
                            --   hidden start float); stop (SIGKILL before exec), settle (BufWinLeave wait)
   terminal/repaint.lua     -- after a tab close that took the tabline away (TabClosed, showtabline=1, one tab
-                           --   left): the pty a row smaller, then its size, so the agent redraws (#207);
+                           --   left): the pty a row smaller, then its size, so the agent redraws (#207),
+                           --   each once the agent answered (the first once it was quiet: #505);
                            --   session:repainting(), which a send's ready step waits for
   terminal/size.lua        -- split and float sizes, window configs (pure)
   terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize

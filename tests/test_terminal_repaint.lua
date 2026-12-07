@@ -269,6 +269,84 @@ T["with a slow agent"]["it reads the smaller size, then its own, before a send"]
   eq(back < text:find("hello", from, true), true)
 end
 
+-- The repaint's steps with a session whose polls and clock the case steps through, so the order
+-- of the agent's output and duet's resizes does not depend on how loaded the machine is (#505).
+
+local F = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua([[
+        -- The clock and the pending polls, stepped by step(ms): each step is one poll interval.
+        _G.now, _G.polls = 0, {}
+        -- selene: allow(incorrect_standard_library_use)
+        vim.uv.now = function() return _G.now end
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.api.nvim_win_set_buf(0, buf)
+        _G.fs = {
+          id = "fake",
+          buf = buf,
+          job = -1,
+          is_running = function() return true end,
+          poll = function(_, ms, check, cb)
+            table.insert(_G.polls, { start = _G.now, ms = ms, check = check, cb = cb })
+          end,
+        }
+        _G.resizes = {}
+        -- selene: allow(incorrect_standard_library_use)
+        vim.fn.jobresize = function(_, columns, rows)
+          table.insert(_G.resizes, { columns, rows })
+          return 1
+        end
+        _G.step = function(ms)
+          for _ = 1, ms / 50 do
+            _G.now = _G.now + 50
+            local due = _G.polls
+            _G.polls = {}
+            for _, p in ipairs(due) do
+              if p.check() then
+                p.cb(nil, false)
+              elseif _G.now - p.start >= p.ms then
+                p.cb(nil, true)
+              else
+                table.insert(_G.polls, p)
+              end
+            end
+          end
+        end
+        -- The agent draws something.
+        _G.draw = function() vim.api.nvim_buf_set_lines(buf, -1, -1, false, { "drawn" }) end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+T["with a stepped clock"] = F
+
+F["output that comes before the first resize is not taken as its answer"] = function()
+  local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(fs.buf) }"))
+  child.lua("require('duet.terminal.repaint').tab_closed({ fs }); step(50)")
+  -- The agent still draws, answering a resize Neovim made while the tab closed: no resize yet.
+  child.lua("draw(); step(50)")
+  eq(child.lua("step(100); return _G.resizes"), {})
+  -- Quiet for REPAINT_MS: the pty a row smaller.
+  eq(child.lua("step(50); return _G.resizes"), { { cols, rows - 1 } })
+  -- No answer yet: the size is not given back.
+  eq(child.lua("step(200); return _G.resizes"), { { cols, rows - 1 } })
+  -- Its answer: the size back once REPAINT_MS has passed since the resize.
+  eq(child.lua("draw(); step(50); return _G.resizes"), { { cols, rows - 1 }, { cols, rows } })
+  eq(child.lua("draw(); step(150); return require('duet.terminal.repaint').active(fs)"), false)
+end
+
+F["an agent that keeps drawing is resized after REPAINT_MAX_MS"] = function()
+  local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(fs.buf) }"))
+  local max = child.lua("return require('duet.terminal.repaint').REPAINT_MAX_MS")
+  child.lua("require('duet.terminal.repaint').tab_closed({ fs }); step(50)")
+  child.lua(("for _ = 1, %d / 50 - 1 do draw(); step(50) end"):format(max))
+  eq(child.lua("return _G.resizes"), {})
+  eq(child.lua("draw(); step(50); return _G.resizes"), { { cols, rows - 1 } })
+end
+
 T["with an agent that draws nothing"] = MiniTest.new_set({
   hooks = {
     pre_case = function()
