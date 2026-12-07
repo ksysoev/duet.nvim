@@ -77,6 +77,11 @@ local M = {}
 ---@field on_shown? fun(view: duet.review.View, path: string) called each time the renderer has shown a
 ---file (the path of a listed file), after its annotations are drawn: e.g. an owner's own marks in
 ---the diff's windows, drawn again on the buffers of the file shown
+---@field on_relined? fun(view: duet.review.View, path: string) called while the view shows a file
+---(its path) each time its sides may pair other lines, after the annotations' text is padded
+---again: a change of a shown buffer in Normal mode, the end of Insert mode in one (not each key
+---typed), the file read again (|:checktime|) and another 'diffopt'. E.g. an owner's own pad
+---drawn again (duet.review.pad)
 ---@field exclusive? boolean no other view of the same annotation store may be open with this one:
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
 ---@field guard_ms? integer for this long after opening, every key typed in the view's tab is
@@ -105,6 +110,9 @@ local M = {}
 local views = {}
 
 local augroup
+
+-- Makes the augroup of each file shown (View:watch_relines()) unique.
+local relined_groups = 0
 
 ---@class duet.review.Key
 ---@field mode string
@@ -505,6 +513,8 @@ end
 ---@field private keys duet.review.ExtraKey[]
 ---@field private on_teardown? fun(view: duet.review.View)
 ---@field private on_shown? fun(view: duet.review.View, path: string)
+---@field private on_relined? fun(view: duet.review.View, path: string)
+---@field private relined_group? integer the autocommands of the file shown that call relined()
 local View = {}
 View.__index = View
 
@@ -1192,6 +1202,10 @@ function View:open_file(index, done)
         if self.annotator then
           self.annotator:render()
         end
+        local watched, watch_err = pcall(self.watch_relines, self)
+        if not watched then
+          require("duet.log").warn("review: relined triggers: %s", watch_err)
+        end
         if self.on_shown then
           local shown_ok, shown_err = pcall(self.on_shown, self, file.path)
           if not shown_ok then
@@ -1224,6 +1238,75 @@ function View:open_file(index, done)
   source:old_lines(file, got("old"))
   if not real then
     source:new_lines(file, got("new"))
+  end
+end
+
+---Watch what may make the sides of the file shown pair other lines, each calling relined():
+---a change of a shown buffer that can be edited in Normal mode, the end of Insert mode in one
+---(not each key typed), the file read again (|:checktime|, which triggers no TextChanged while
+---the buffer is not the current one) and another 'diffopt'. Once per file shown, in place of
+---the last file's. The buffer events are not tied to the buffers shown now: relined() takes
+---those of a buffer the diff's windows show when they come (one put there by `:edit` too).
+---@private
+function View:watch_relines()
+  if self.relined_group then
+    pcall(vim.api.nvim_del_augroup_by_id, self.relined_group)
+  end
+  relined_groups = relined_groups + 1
+  local group = vim.api.nvim_create_augroup("duet.review.relined." .. relined_groups, { clear = true })
+  self.relined_group = group
+  vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave", "FileChangedShellPost" }, {
+    group = group,
+    desc = "duet: the review's sides may pair other lines",
+    callback = function(ev)
+      self:relined(ev.buf, ev.event == "TextChanged")
+    end,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = "diffopt",
+    desc = "duet: the review's sides may pair other lines",
+    callback = function()
+      self:relined()
+    end,
+  })
+end
+
+---The sides of the file shown may pair other lines (see watch_relines()): the annotator pads
+---the annotations' text again, then the owner hears of it (ViewOpts.on_relined).
+---@private
+---@param buf? integer the buffer that changed, nil for none (a 'diffopt')
+---@param changed? boolean `buf`'s text changed in Normal mode (TextChanged)
+function View:relined(buf, changed)
+  local path = self.shown
+  if self.closed or not path then
+    return
+  end
+  -- A buffer the diff does not show, or one that cannot be edited (a side read from git), is
+  -- not the file's own.
+  if buf then
+    if not (vim.api.nvim_buf_is_valid(buf) and vim.bo[buf].modifiable) then
+      return
+    end
+    local wins = self.renderer:windows()
+    local function shows(win)
+      return win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf
+    end
+    if not (shows(wins.old) or shows(wins.new)) then
+      return
+    end
+  end
+  if self.annotator then
+    local ok, err = pcall(self.annotator.relined, self.annotator, buf, changed)
+    if not ok then
+      require("duet.log").warn("review: the annotations' pad: %s", err)
+    end
+  end
+  if self.on_relined then
+    local ok, err = pcall(self.on_relined, self, path)
+    if not ok then
+      require("duet.log").warn("review: on_relined: %s", err)
+    end
   end
 end
 
@@ -1919,6 +2002,10 @@ function View:teardown()
   if self.annotator then
     self.annotator:detach()
   end
+  if self.relined_group then
+    pcall(vim.api.nvim_del_augroup_by_id, self.relined_group)
+    self.relined_group = nil
+  end
   if self.store then
     -- Saved now, not after the debounce: the store stays open (another view may hold it,
     -- and a review opened again gets it), but its file is up to date once the review closes.
@@ -2072,6 +2159,7 @@ function M.open(source, opts)
     keys = opts.keys or {},
     on_teardown = opts.on_teardown,
     on_shown = opts.on_shown,
+    on_relined = opts.on_relined,
     exclusive = opts.exclusive == true,
     superseded = false,
   }, View)

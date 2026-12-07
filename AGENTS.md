@@ -215,7 +215,8 @@ lua/duet/
                            --   tagged (Pad.tag), so pads of two owners share a note's mark (refit)
   review/ui.lua            -- review tab (internal to review/session.lua, its one owner): lifecycle, keys,
                            --   reviewed marks, reload; open_store() and the owner's access to the annotations
-                           --   (annotations, clear, restore)
+                           --   (annotations, clear, restore); the triggers of on_relined (edits of a shown
+                           --   buffer, 'diffopt'), after the annotator's pad
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
                            --   and an optional side and line); the file list is one, built by the view
@@ -237,7 +238,7 @@ lua/duet/
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
   review/session.lua       -- review session: q submit / Q discard / O flush over a view, on_submit; events
-                           --   (on: handed, discarded, closed, ended); :Duet review (smart default, sends to the
+                           --   (on: handed, discarded, closed, shown, relined, ended); :Duet review (smart default, sends to the
                            --   agent), :Duet annotate (a document); the resume prompt of those two; history
                            --   records (a listener); statusline()
   review/deliver.lua       -- the send path of a review's annotations: review_prompt(), send_review(),
@@ -252,7 +253,7 @@ lua/duet/
                            --   the step markers (a sign and a virtual line above, in a namespace of each
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
-                           --   (view:fit())
+                           --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt')
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
@@ -708,7 +709,12 @@ in a note (`pad.refit`).
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
 `q`, `Q` and `O`) opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
-`on_teardown` and `on_shown` (each time the renderer has shown a file, after its annotations are drawn), the view's only hooks for owners).
+`on_teardown`, `on_shown` (each time the renderer has shown a file, after its annotations are drawn) and `on_relined`
+(while it shows one, each time its sides may pair other lines: TextChanged, InsertLeave and FileChangedShellPost of a
+buffer the diff's windows show that can be edited, an OptionSet of 'diffopt'; the view owns those triggers
+(`watch_relines()`, armed when a file is shown, the buffer checked when the event comes), so it fires without a store
+too, and calls the annotator's `relined()` first: the annotations' lines written back on TextChanged and their pad
+drawn again; the annotator itself keeps only TextChangedI and WinResized), the view's only hooks for owners).
 The view (`review/ui.lua`) is internal: the review session is its one owner, and no public API opens one. `ui.open()`
 without `store` and without `store_error` throws, naming them (a programmer error), and the view maps no close key of
 its own: its owner gives `q` (the session's submits and closes). Tests that open a view without a session use
@@ -746,7 +752,8 @@ ok, err?, text, annotations }`, after an `O`, or a `q` that closed the view, onc
 store is cleared; on `q` it comes after `ended`, as the view closes first; a copy of the annotations), `discarded` (`{ text, annotations }`, after `Q` closed
 the view and cleared the store; after `ended` too), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
 `new()` fails), `shown` (`{ path }`, each time the view has shown a file: an owner's own marks, such as a
-walkthrough's step markers, are drawn on it) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
+walkthrough's step markers, are drawn on it), `relined` (`{ path }`, from `on_relined`, after the annotator has
+drawn its pad again: an owner's own pad, such as the walkthrough's markers', is drawn again) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
 the session adds in `new()`: each hand-over with annotations is saved in the review history (`duet.history.record`,
 unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh, which records it directly: no event), as
 the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the label, or the source's scope

@@ -1,0 +1,304 @@
+-- Acceptance tests of the walkthrough's step markers through edits (issue #490): the agent calls
+-- the MCP tool `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case being
+-- the agent; the user edits the file's own buffer (the new side of the uncommitted changes) or
+-- changes 'diffopt', so the diff's sides pair other lines, and each marker's blank row in the
+-- other window stays in line with it, with no step in between. The agent's terminal runs the
+-- Claude-like fake.
+
+local MiniTest = require("mini.test")
+local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local APPROVED = "No annotations. The user approved the changes."
+
+-- 'diffopt' as Neovim 0.11's default: the sides pair the lines of a change by linematch.
+local DIFFOPT = "internal,filler,closeoff,linematch:40"
+
+-- The worktree's names.lua: the names upper-cased. DELTA is line 7.
+local NEW =
+  { "one", "local ALPHA = 1", "local BETA = 2", "three", "four", "local GAMMA = 3", "local DELTA = 4", "five" }
+
+-- A step on old beta (line 3), one on new DELTA (line 7), and one on the whole file, so no
+-- change is left uncovered (no steps of the group "Not covered", nor their markers).
+local WALK = {
+  title = "Names",
+  overview = "Upper-cased the names.",
+  groups = {
+    {
+      title = "Core",
+      steps = {
+        { title = "Old beta", body = "Was lower-case.", file = "names.lua", side = "old", line = 3 },
+        { title = "New delta", body = "Upper-case.", file = "names.lua", line = 7 },
+        { title = "The rest", body = "The other names.", file = "names.lua" },
+      },
+    },
+  },
+}
+
+-- The child of the case running: the set's hook sets it.
+local child
+-- The bridge of the case running: walkthrough() starts it; nil between cases.
+---@type duet.e2e.Bridge
+local bridge
+
+local T, own
+T, own = e.new_set({
+  claude = true,
+  config = { review = { key_guard_ms = 0 } },
+  hooks = {
+    pre_case = function()
+      child = own
+    end,
+    post_case = function()
+      if bridge then
+        local b = bridge
+        ---@diagnostic disable-next-line: cast-local-type -- nil only between cases: walkthrough() sets it before a case uses it
+        bridge = nil
+        b:assert_clean()
+      end
+    end,
+  },
+})
+
+---Commit names.lua as `old` (the names lower-case, one line more) and write NEW in the project,
+---run `:Duet`, wait for the agent's input box, start the bridge for its session and call WALK as
+---call 1; wait until the review shows names.lua. The review's keys on the file's own buffer
+---follow <LocalLeader>, here `,`.
+---@param old string[]
+local function walkthrough(old)
+  h.git_repo({ { files = { ["names.lua"] = old }, message = "initial" }, { files = { ["names.lua"] = NEW } } }, {
+    root = child.project,
+  })
+  e.cmd(child, "let maplocalleader = ','")
+  e.cmd(child, "set diffopt=" .. DIFFOPT)
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+  bridge:request(1, "tools/call", { name = "walkthrough", arguments = WALK })
+  if
+    not h.wait(function()
+      return child.lua([[
+      local view = require("duet.review.ui").current()
+      return view ~= nil and view.shown == "names.lua"
+    ]])
+    end, e.TIMEOUT)
+  then
+    error("no review shows names.lua", 2)
+  end
+end
+
+---The answer of call `id`: `{ text, is_error }`.
+---@param id integer
+---@return table
+local function answer(id)
+  local response = bridge:wait_response(id)
+  assert(response.result, "not a result: " .. vim.inspect(response))
+  return { response.result.content[1].text, response.result.isError == true }
+end
+
+---The screen rows of the current review's diff windows, from their top: `{ old = { … }, new =
+---{ … } }`, each row's text area trimmed.
+---@return table
+local function rows()
+  return child.lua([[
+    vim.cmd("redraw")
+    local wins = require("duet.review.ui").current():windows()
+    local out = {}
+    for which, win in pairs({ old = wins.old, new = wins.new }) do
+      local pos = vim.fn.win_screenpos(win)
+      local info = vim.fn.getwininfo(win)[1]
+      local list = {}
+      for r = pos[1], pos[1] + info.height - 1 do
+        local cells = {}
+        for c = pos[2] + info.textoff, pos[2] + info.width - 1 do
+          cells[#cells + 1] = vim.fn.screenstring(r, c)
+        end
+        list[#list + 1] = vim.trim(table.concat(cells))
+      end
+      out[which] = list
+    end
+    return out
+  ]])
+end
+
+---The markers on the screen, each with the row the other window shows in line with it:
+---`{ "▶ step 1.1: Old beta", "" }`, … (a blank row: its pad), in step order.
+---@return table[]
+local function facing()
+  local now = rows()
+  local out = {}
+  for which, other in pairs({ old = "new", new = "old" }) do
+    for r, text in ipairs(now[which]) do
+      if vim.startswith(text, "▶ step") then
+        out[#out + 1] = { text, now[other][r] }
+      end
+    end
+  end
+  table.sort(out, function(a, b)
+    return a[1] < b[1]
+  end)
+  return out
+end
+
+-- Both markers, each in line with a blank row of the other window.
+local IN_LINE = { { "▶ step 1.1: Old beta", "" }, { "▶ step 1.2: New delta", "" } }
+
+---Wait until each marker faces a blank row; fail with the screen.
+local function wait_in_line()
+  if not h.wait(function()
+    return vim.deep_equal(facing(), IN_LINE)
+  end, e.TIMEOUT) then
+    error(("markers: %s, screen: %s"):format(vim.inspect(facing()), vim.inspect(rows())), 2)
+  end
+end
+
+---The text of the `n` screen rows below `line` of the current review's `which` window (its text
+---area, trimmed).
+---@param which "old"|"new"
+---@param line integer
+---@param n integer
+---@return string[]
+local function below(which, line, n)
+  return child.lua(
+    [[
+    local which, line, n = ...
+    vim.cmd("redraw")
+    local win = require("duet.review.ui").current():windows()[which]
+    local top = vim.fn.screenpos(win, line, 1).row
+    local pos = vim.fn.win_screenpos(win)
+    local info = vim.fn.getwininfo(win)[1]
+    local out = {}
+    for r = top + 1, top + n do
+      local cells = {}
+      for c = pos[2] + info.textoff, pos[2] + info.width - 1 do
+        cells[#cells + 1] = vim.fn.screenstring(r, c)
+      end
+      out[#out + 1] = vim.trim(table.concat(cells))
+    end
+    return out
+  ]],
+    { which, line, n }
+  )
+end
+
+---Wait until the `n` screen rows below `line` of `which` are `want` (n: its count); fail with
+---what they are.
+---@param which "old"|"new"
+---@param line integer
+---@param want string[]
+local function wait_below(which, line, want)
+  if not h.wait(function()
+    return vim.deep_equal(below(which, line, #want), want)
+  end, e.TIMEOUT) then
+    eq(below(which, line, #want), want)
+  end
+end
+
+---The lines of the current step's range highlighted in the new window: `{ first, last }` of its
+---marks, nil without one.
+---@return integer[]|nil
+local function range()
+  local got = child.lua([[
+    local view = require("duet.review.ui").current()
+    local buf = vim.api.nvim_win_get_buf(view:windows().new)
+    local first, last
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.walkthrough.range.") then
+        for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+          first = math.min(first or math.huge, mark[2] + 1)
+          last = math.max(last or 0, mark[4].end_row or mark[2])
+        end
+      end
+    end
+    return first and { first, last } or vim.NIL
+  ]])
+  return got ~= vim.NIL and got or nil
+end
+
+-- names.lua as committed: print(1) after gamma, which no line of NEW pairs with (its filler is
+-- above DELTA), so DELTA's marker faces the gap below gamma.
+local OLD_EDIT = {
+  "one",
+  "local alpha = 1",
+  "local beta = 2",
+  "three",
+  "four",
+  "local gamma = 3",
+  "print(1)",
+  "local delta = 4",
+  "five",
+}
+
+T["an edit inside a hunk: each marker's blank row stays in line with it, on both sides"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  wait_below("old", 6, { "" })
+  -- At step 1.2, DELTA highlighted.
+  e.type(child, "]s", "]s")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(range(), { 7, 7 })
+    end, e.TIMEOUT),
+    true
+  )
+  -- A line typed after GAMMA, in the file's own buffer: it pairs with print(1), so DELTA's
+  -- marker faces the gap below print(1) now. The marker and the range stay on DELTA, not on
+  -- the step's line 7.
+  e.type(child, "6G", "o", "print(2)", "<Esc>")
+  wait_in_line()
+  wait_below("old", 7, { "" })
+  wait_below("new", 7, { "▶ step 1.2: New delta", "local DELTA = 4" })
+  eq(range(), { 8, 8 })
+  -- And typed away again (Normal mode).
+  e.type(child, "7Gdd")
+  wait_in_line()
+  wait_below("old", 6, { "" })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+T["an edit inside a hunk: the marker's blank row goes after a note there"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  -- A note on print(1), then the line typed that pairs with it: the marker's blank row comes
+  -- below print(1), after the note (#418).
+  e.type(child, "<C-w>b", "<C-w>h", "7G", "a", "on print", "<C-s>")
+  e.type(child, "<C-w>l", "6G", "o", "print(2)", "<Esc>")
+  wait_in_line()
+  wait_below("old", 7, { "» on print", "", "local delta = 4" })
+  e.type(child, ",q")
+  eq(answer(1), { "## names.lua:7 (-)\non print\n", false })
+end
+
+-- names.lua as committed: print(0) before gamma. With linematch no line of NEW pairs with it
+-- (its filler is above GAMMA), and DELTA's marker faces the gap below gamma; without it, GAMMA
+-- pairs with print(0), and the marker faces the gap below print(0).
+local OLD_DIFFOPT = {
+  "one",
+  "local alpha = 1",
+  "local beta = 2",
+  "three",
+  "four",
+  "print(0)",
+  "local gamma = 3",
+  "local delta = 4",
+  "five",
+}
+
+T["another 'diffopt': each marker's blank row stays in line with it"] = function()
+  walkthrough(OLD_DIFFOPT)
+  wait_in_line()
+  wait_below("old", 7, { "" })
+  e.cmd(child, "set diffopt-=linematch:40")
+  wait_in_line()
+  wait_below("old", 6, { "" })
+  e.cmd(child, "set diffopt+=linematch:40")
+  wait_in_line()
+  wait_below("old", 7, { "" })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+return T
