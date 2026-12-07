@@ -295,6 +295,125 @@ T["shown"]["each file the view shows is an event, after its annotations are draw
   eq(child.lua_get("_G.events"), { { "mod.lua", true }, { "add.txt", false } })
 end
 
+T["relined"] = MiniTest.new_set()
+
+-- In the child: a review of the worktree (mod.lua: a B c → a B c d, the new side its own
+-- buffer), `_G.relined` the paths of its "relined" events, the new window current. With `opts`
+-- the store is left out (`no_store`).
+local function open_relined(opts)
+  child.lua(
+    [[
+    local opts = ...
+    if opts.no_store then
+      require("duet.review.ui").open_store = function()
+        return nil, "no store here"
+      end
+    end
+    vim.fn.writefile({ "a", "B", "c", "d" }, "mod.lua")
+    local spec = {}
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(spec, cb)
+    end))
+    _G.s = assert(_G.session.ReviewSession.new({ source = src, spec = spec, on_submit = function()
+      return true
+    end }))
+    assert(_G.wait(function()
+      return _G.s.view.shown == "mod.lua"
+    end), "no file shown")
+    _G.relined = {}
+    _G.s:on("relined", function(event)
+      table.insert(_G.relined, event.path)
+    end)
+    vim.api.nvim_set_current_win(_G.s.view:windows().new)
+  ]],
+    { opts or {} }
+  )
+end
+
+T["relined"]["a change of the file's own buffer in Normal mode"] = function()
+  open_relined()
+  child.type_keys("gg", "yyp")
+  eq(child.lua_get("_G.wait(function() return #_G.relined > 0 end)"), true)
+  eq(child.lua_get("_G.relined"), { "mod.lua" })
+end
+
+T["relined"]["the end of Insert mode, not each key typed"] = function()
+  open_relined()
+  child.type_keys("o", "x", "y", "z")
+  eq(child.fn.mode(), "i")
+  eq(child.lua_get("_G.relined"), {})
+  child.type_keys("<Esc>")
+  eq(child.lua_get("_G.wait(function() return #_G.relined > 0 end)"), true)
+  -- One, for the InsertLeave: none for each key, nor a TextChanged after it.
+  h.settle(100)
+  eq(child.lua_get("_G.relined"), { "mod.lua" })
+end
+
+T["relined"]["the file read again (:checktime), the buffer not the current one"] = function()
+  open_relined()
+  child.lua([[
+    vim.o.autoread = true
+    vim.cmd.wincmd("p")
+    vim.fn.writefile({ "a", "B", "x", "c", "d" }, "mod.lua")
+    vim.cmd("checktime")
+  ]])
+  eq(child.lua_get("_G.wait(function() return #_G.relined > 0 end)"), true)
+  eq(child.lua_get("_G.relined"), { "mod.lua" })
+  eq(child.lua_get("vim.api.nvim_buf_get_lines(vim.fn.bufnr(vim.fn.getcwd() .. '/mod.lua'), 0, -1, false)"), {
+    "a",
+    "B",
+    "x",
+    "c",
+    "d",
+  })
+end
+
+T["relined"]["another 'diffopt'"] = function()
+  open_relined()
+  child.lua("vim.o.diffopt = vim.o.diffopt .. ',icase'")
+  eq(child.lua_get("_G.relined"), { "mod.lua" })
+end
+
+T["relined"]["none once the view has gone"] = function()
+  open_relined()
+  child.lua("_G.s:discard()")
+  child.lua("vim.o.diffopt = vim.o.diffopt .. ',icase'")
+  h.settle(100)
+  eq(child.lua_get("_G.relined"), {})
+end
+
+T["relined"]["fires in a view without an annotation store"] = function()
+  open_relined({ no_store = true })
+  eq(child.lua_get("_G.s.view.annotator == nil"), true)
+  child.type_keys("gg", "yyp")
+  eq(child.lua_get("_G.wait(function() return #_G.relined > 0 end)"), true)
+  child.lua("vim.o.diffopt = vim.o.diffopt .. ',icase'")
+  eq(child.lua_get("_G.relined"), { "mod.lua", "mod.lua" })
+end
+
+T["relined"]["comes after the annotator has padded its annotations' text again"] = function()
+  open_relined()
+  child.lua([[
+    _G.order = {}
+    local annotator = _G.s.view.annotator
+    local draw_pads = annotator.draw_pads
+    annotator.draw_pads = function(a)
+      table.insert(_G.order, "pad")
+      return draw_pads(a)
+    end
+    _G.s:on("relined", function()
+      table.insert(_G.order, "relined")
+    end)
+  ]])
+  child.lua("vim.o.diffopt = vim.o.diffopt .. ',icase'")
+  eq(child.lua_get("_G.order"), { "pad", "relined" })
+  child.lua("_G.order = {}")
+  child.type_keys("gg", "yyp")
+  eq(child.lua_get("_G.wait(function() return #_G.order >= 2 end)"), true)
+  eq(child.lua_get("_G.order"), { "pad", "relined" })
+end
+
 T["guard_ms"] = MiniTest.new_set()
 
 local GUARD_NOTE = "[duet] review: keys ignored for a moment: the review opened while you were typing"

@@ -233,7 +233,7 @@ lua/duet/
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
   review/session.lua       -- review session: q submit / Q discard / O flush over a view, on_submit; events
-                           --   (on: handed, discarded, closed, ended); :Duet review (smart default, sends to the
+                           --   (on: handed, discarded, closed, shown, relined, ended); :Duet review (smart default, sends to the
                            --   agent), :Duet annotate (a document); the resume prompt of those two; history
                            --   records (a listener); statusline()
   review/deliver.lua       -- the send path of a review's annotations: review_prompt(), send_review(),
@@ -248,7 +248,7 @@ lua/duet/
                            --   the step markers (a sign and a virtual line above, in a namespace of each
                            --   walkthrough's own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
-                           --   (view:fit())
+                           --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt')
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
@@ -702,7 +702,12 @@ in a note (`pad.refit`).
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
 `q`, `Q` and `O`) opens the annotation store first
 (`ui.open_store(source)`: the store, or nil and why) and then a view (`ui.open` with `store` or `store_error`, `keys` and
-`on_teardown` and `on_shown` (each time the renderer has shown a file, after its annotations are drawn), the view's only hooks for owners; without `store` or `store_error` the view opens the store itself).
+`on_teardown`, `on_shown` (each time the renderer has shown a file, after its annotations are drawn) and `on_relined`
+(while it shows one, each time its sides may pair other lines: TextChanged, InsertLeave and FileChangedShellPost of a
+shown buffer that can be edited, an OptionSet of 'diffopt'; the view owns those triggers (`watch_relines()`, once per
+file shown), so it fires without a store too, and calls the annotator's `relined()` first: the annotations' lines
+written back on TextChanged and their pad drawn again; the annotator itself keeps only TextChangedI and WinResized),
+the view's only hooks for owners; without `store` or `store_error` the view opens the store itself).
 Owners reach the annotations only through the view's methods, never `view.store` or
 `view.annotator`: `view:annotations()` (synced with edits of the file's own buffer; nil and why without a store),
 `view:clear_annotations()`, `view:restore_annotations(list)` (put back after a failed send, not over a place annotated
@@ -735,7 +740,8 @@ ok, err?, text, annotations }`, after an `O`, or a `q` that closed the view, onc
 store is cleared; on `q` it comes after `ended`, as the view closes first; a copy of the annotations), `discarded` (`{ text, annotations }`, after `Q` closed
 the view and cleared the store; after `ended` too), `closed` (the view went away without `q` or `Q`, e.g. `:tabclose`; never when
 `new()` fails), `shown` (`{ path }`, each time the view has shown a file: an owner's own marks, such as a
-walkthrough's step markers, are drawn on it) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
+walkthrough's step markers, are drawn on it), `relined` (`{ path }`, from `on_relined`, after the annotator has
+drawn its pad again: an owner's own pad, such as the walkthrough's markers', is drawn again) and `ended` (however it went, after `closed`). The history is a listener of `handed` and `discarded`
 the session adds in `new()`: each hand-over with annotations is saved in the review history (`duet.history.record`,
 unless `history.enabled` is false): outcome `submit` (`q`), `flush` (`O`), `failed` (`on_submit` failed) or `discard` (`Q`, or Start fresh, which records it directly: no event), as
 the key ended (a send that fails later keeps `submit`/`flush`), with `view:title()` (the label, or the source's scope

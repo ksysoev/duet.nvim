@@ -17,10 +17,16 @@ local M = {}
 ---| "discarded" # `Q` closed the view and cleared the annotations: duet.review.DiscardedEvent
 ---| "closed" # the view went away without `q` or `Q`, e.g. its tab closed with `:tabclose`
 ---| "shown" # the view has shown a file: duet.review.ShownEvent (e.g. an owner's marks drawn on it)
+---| "relined" # the sides of the file shown may pair other lines (an edit of its own buffer, the
+---file read again, another 'diffopt'), after the annotations' text is padded again:
+---duet.review.RelinedEvent (e.g. an owner's pad drawn again)
 ---| "ended" # the view went away, however it did (after "closed"); on `q` and `Q` it comes before
 ---"handed" and "discarded", since the view closes first: not the last event
 
 ---@class duet.review.ShownEvent
+---@field path string the file shown (a listed file's path)
+
+---@class duet.review.RelinedEvent
 ---@field path string the file shown (a listed file's path)
 
 ---@class duet.review.HandedEvent
@@ -117,7 +123,7 @@ function ReviewSession.new(opts)
     agent_of = opts.agent,
     purpose = opts.purpose,
     kind = opts.kind,
-    listeners = { handed = {}, discarded = {}, closed = {}, shown = {}, ended = {} },
+    listeners = { handed = {}, discarded = {}, closed = {}, shown = {}, relined = {}, ended = {} },
     reopen = opts.reopen or "open the review again",
   }, ReviewSession)
   -- The review history: every handover and discard that had annotations.
@@ -167,6 +173,9 @@ function ReviewSession.new(opts)
     on_shown = function(_, path)
       self:emit("shown", { path = path })
     end,
+    on_relined = function(_, path)
+      self:emit("relined", { path = path })
+    end,
     on_teardown = function(v)
       self.closed = true
       by_view[v] = nil
@@ -204,8 +213,9 @@ function ReviewSession:set_on_submit(fn)
 end
 
 ---Call `fn` on each `event` from now on, after the listeners added before it: "handed" and
----"discarded" with their duet.review.HandedEvent or duet.review.DiscardedEvent, "closed" and
----"ended" (once each, as the view goes) with none. An error in `fn` is shown and logged; the
+---"discarded" with their duet.review.HandedEvent or duet.review.DiscardedEvent, "shown" and
+---"relined" with a duet.review.ShownEvent or duet.review.RelinedEvent, "closed" and "ended"
+---(once each, as the view goes) with none. An error in `fn` is shown and logged; the
 ---other listeners still run.
 ---@param event duet.review.SessionEvent
 ---@param fn fun(event?: table)

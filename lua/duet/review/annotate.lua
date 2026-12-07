@@ -1100,15 +1100,6 @@ function Annotator:render()
   end
   self:refit_guests(shown)
   self:watch_edits(shown)
-  -- Another 'diffopt' pairs other lines.
-  vim.api.nvim_create_autocmd("OptionSet", {
-    group = self.group,
-    pattern = "diffopt",
-    desc = "duet: pad the annotations' text again",
-    callback = function()
-      self:draw_pads()
-    end,
-  })
   self:draw_pads()
   vim.api.nvim_create_autocmd("WinResized", {
     group = self.group,
@@ -1123,11 +1114,9 @@ function Annotator:render()
   })
 end
 
----Follow the edits of the buffers that can be edited, of the annotations and those `shown`:
----the lines of their annotations are written back to the store, and the pads are drawn again
----(an edit changes which lines the sides pair): after a change in Normal mode, when Insert
----mode ends (not on each key typed) and when the file is read again (|:checktime|, which
----triggers no TextChanged while the buffer is not the current one).
+---Follow the typing in Insert mode in the buffers that can be edited, of the annotations and
+---those `shown`: the lines of their annotations are written back to the store on each change.
+---The other edits come through relined(), which the view calls.
 ---@private
 ---@param shown table<integer, true> the buffers the windows show
 function Annotator:watch_edits(shown)
@@ -1137,29 +1126,33 @@ function Annotator:watch_edits(shown)
   end
   for buf in pairs(edited) do
     if vim.bo[buf].modifiable then
-      vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+      vim.api.nvim_create_autocmd("TextChangedI", {
         group = self.group,
         buffer = buf,
-        desc = "duet: write the lines of the annotations back to the store, pad their text again",
-        callback = function(ev)
+        desc = "duet: write the lines of the annotations back to the store",
+        callback = function()
           if self.marks[buf] then
             self:sync(buf)
           end
-          if ev.event == "TextChanged" then
-            self:draw_pads()
-          end
-        end,
-      })
-      vim.api.nvim_create_autocmd({ "InsertLeave", "FileChangedShellPost" }, {
-        group = self.group,
-        buffer = buf,
-        desc = "duet: pad the annotations' text again",
-        callback = function()
-          self:draw_pads()
         end,
       })
     end
   end
+end
+
+---The sides of the diff may pair other lines (the view's triggers, duet.review.ViewOpts
+---`on_relined`): after a change of `buf` in Normal mode (`changed`) the lines of its annotations
+---are written back to the store; then their text is padded again. The view calls it after a
+---change in Normal mode, when Insert mode ends (not on each key typed), when the file is read
+---again (|:checktime|, which triggers no TextChanged while the buffer is not the current one)
+---and on another 'diffopt'.
+---@param buf? integer the buffer that changed, nil for none (a 'diffopt')
+---@param changed? boolean `buf`'s text changed in Normal mode (TextChanged)
+function Annotator:relined(buf, changed)
+  if changed and buf and self.marks[buf] then
+    self:sync(buf)
+  end
+  self:draw_pads()
 end
 
 ---Pad the annotations' text in the other window of the file shown (see duet.review.pad).

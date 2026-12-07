@@ -4362,8 +4362,13 @@ require("duet.review.ui").open({source}, {opts})
     `{ lhs, desc, run(view) }` mapped over the view's own ones (`?` lists
     them); `on_teardown(view)`, called once when the review ends;
     `on_shown(view, path)`, called each time the review has shown a file,
-    after its annotations are drawn (e.g. to draw marks of your own on it).
-    Returns the view, or `nil` and an error.
+    after its annotations are drawn (e.g. to draw marks of your own on it);
+    `on_relined(view, path)`, called while the review shows a file each time
+    its two sides may pair other lines: a change of the file's own buffer in
+    Normal mode, the end of Insert mode there (not each key typed), the file
+    read again (|:checktime|) and a change of 'diffopt', after the
+    annotations' text is lined up again (e.g. to line up your own virtual
+    lines again). Returns the view, or `nil` and an error.
     `require("duet.review.ui").current()` is the view of the current tab.
 
 ==============================================================================
