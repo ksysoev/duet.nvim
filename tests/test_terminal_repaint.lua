@@ -279,7 +279,6 @@ local F = MiniTest.new_set({
       child.lua([[
         -- The clock and the pending polls, stepped by step(ms): each step is one poll interval.
         _G.now, _G.polls = 0, {}
-        -- selene: allow(incorrect_standard_library_use)
         vim.uv.now = function() return _G.now end
         local buf = vim.api.nvim_create_buf(false, true)
         vim.api.nvim_win_set_buf(0, buf)
@@ -293,7 +292,6 @@ local F = MiniTest.new_set({
           end,
         }
         _G.resizes = {}
-        -- selene: allow(incorrect_standard_library_use)
         vim.fn.jobresize = function(_, columns, rows)
           table.insert(_G.resizes, { columns, rows })
           return 1

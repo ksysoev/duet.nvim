@@ -31,7 +31,7 @@ M.REPAINT_MS = 150
 -- that keeps drawing, and for it to answer a resize, for an agent that draws nothing on one. The
 -- three steps together stay under the time a send waits for a repaint (duet.send.delivery's
 -- grace_ms, 2000 ms).
-M.REPAINT_MAX_MS = 600
+M.REPAINT_MAX_MS = 550
 
 ---A session's repaint: "pending" (marked, not started yet, or waiting for the agent to be
 ---quiet), "shrunk" (the pty is a
