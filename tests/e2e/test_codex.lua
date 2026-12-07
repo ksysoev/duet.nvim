@@ -416,9 +416,10 @@ status_set["a send's busy with no Working row on screen ends as idle within ~4 s
   send_ends_idle(status_child, "hello")
 end
 
--- Criterion 3
-status_set["a slash command sent through duet ends as idle the same way"] = function()
-  send_ends_idle(status_child, "/status")
+-- Criterion 3: the fake runs no slash command; it takes `/ps` in as Codex takes in a command
+-- that starts no turn and opens no view: no status row, no notify.
+status_set["a slash command (/ps) sent through duet ends as idle the same way"] = function()
+  send_ends_idle(status_child, "/ps")
 end
 
 -- Criterion 2

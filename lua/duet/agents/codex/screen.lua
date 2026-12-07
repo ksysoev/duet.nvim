@@ -72,7 +72,7 @@ local FOOTER = {
   "again to quit",
   "again to edit",
   "esc close",
-  "for agents",
+  "← for agents",
 }
 
 ---@param line string
@@ -196,14 +196,14 @@ local ELAPSED = "%(%d+[hms][%dhms ]*"
 ---(another key when the user remapped it), and maybe ` · ` and a message (codex-rs/tui,
 ---status_indicator_widget.rs). Codex takes the row away once the turn ends or is interrupted.
 ---Busy when a first-column row above the composer, not a prompt row (`› `), has that clock
----and hint, or when the footer below the input says `… to interrupt` (Codex 0.174.0 draws
+---and hint at its end (or before ` · `), or when the footer below the input says `… to interrupt` (Codex 0.174.0 draws
 ---`← for agents · esc to interrupt` there while a turn runs, also in the moments it hides the
 ---status row). It can't tell (nil) when such a row has the clock without the hint (`(0s)`: Codex
 ---hides it while it reconnects, `• Reconnecting to server… (3s)`) or is cut to the terminal's
 ---width with `…` (`• Working (0s • esc…`). Else false. Rows of output, quoted text and queued
----messages are indented, so they don't count. Codex also hides the row while an answer streams
----into the transcript (chatwidget/streaming.rs): without the footer's hint the screen then
----reads as not busy.
+---messages are indented, so they don't count. Codex also hides the row while it streams a
+---message into the transcript, its last answer or one between tool calls
+---(chatwidget/streaming.rs): without the footer's hint the screen then reads as not busy.
 ---@param lines string[] the screen's lines
 ---@param parsed duet.codex.Screen M.parse(lines), with a composer
 ---@return boolean|nil busy nil: can't tell
@@ -224,12 +224,15 @@ function M.busy(lines, parsed)
   for k = 1, parsed.first - 1 do
     local line = lines[k]:gsub("%s+$", "")
     if line ~= "" and not line:match("^%s") and not prompt_of(line) then
-      if line:find(ELAPSED .. " • .- to interrupt%)") then
+      -- The clock ends the row or comes before ` · ` and a message, as in the status row; a
+      -- reply that quotes it inside a sentence is not one.
+      local hint = ELAPSED .. " • [^()]- to interrupt%)"
+      if line:find(hint .. "$") or line:find(hint .. " · ") then
         return true
       end
       local clock_only = line:find(ELAPSED .. "%)$") or line:find(ELAPSED .. "%) · ")
-      local cut = vim.endswith(line, "…") and line:find(ELAPSED) ~= nil
-      unsure = unsure or clock_only ~= nil or cut
+      local cut = line:find(ELAPSED .. "[^()]*…$")
+      unsure = unsure or clock_only ~= nil or cut ~= nil
     end
   end
   if unsure then

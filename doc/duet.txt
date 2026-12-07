@@ -2850,8 +2850,10 @@ command such as `/ps`) and a turn an API error ends. A slash command that
 opens a view over the composer (`/status`) stays `busy` until you close the
 view. A row without the hint (`(3s)`, while Codex reconnects) or cut to the
 terminal's width (it ends in `…`) does not count. Codex may hide the row
-while an answer streams into its transcript: a long answer can show `idle`
-before its `done`.
+while it streams a message into its transcript, its answer or one between
+tool calls: a message that streams for more than a few seconds can turn the
+status `idle` before the turn ends, and it stays `idle` until the turn's
+`done`.
 A `notify` of yours in |duet-config-agents-args| turns Codex's status off.
 A `notify` duet does not see, such as one a wrapper script in
 |duet-config-agents-cmd| passes to Codex, may replace duet's: a turn then
