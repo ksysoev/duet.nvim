@@ -739,7 +739,9 @@ filler lines); the view owns those triggers
 (`watch_relines()`, armed when a file is shown, the buffer checked when the event comes), so it fires without a store
 too, and calls the annotator's `relined()` first: the annotations' lines written back on TextChanged and their pad
 drawn again; the annotator itself keeps only TextChangedI and WinResized; `on_relined(view, path, { buf?, typed })`:
-`typed` for TextChanged and InsertLeave, not for the file read again), the view's only hooks for owners).
+`typed` for TextChanged and InsertLeave, false only for FileChangedShellPost: a reading may also come as a typed one,
+a `:checktime` of the current buffer's TextChanged after it, `:edit!`'s alone, the extmarks' rows kept), the view's only
+hooks for owners).
 The view (`review/ui.lua`) is internal: the review session is its one owner, and no public API opens one. `ui.open()`
 without `store` and without `store_error` throws, naming them (a programmer error), and the view maps no close key of
 its own: its owner gives `q` (the session's submits and closes). Tests that open a view without a session use

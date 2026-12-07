@@ -570,4 +570,59 @@ T["a range past the end of the file read again: a typed edit keeps its length"] 
   eq(answer(1), { APPROVED, false })
 end
 
+T["a step on the last line deleted: it goes to the line above and follows edits from there"] = function()
+  -- five, the last line.
+  walkthrough(OLD_EDIT, walk_range(8, 8))
+  e.type(child, "]s", "]s")
+  wait_step_at(8, "five")
+  e.type(child, "G", "dd")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_step_at(7, "local DELTA = 4")
+  -- Two lines put above: the step follows DELTA down.
+  e.type(child, "gg", "yy", "2P")
+  e.type(child, "[s")
+  e.type(child, "]s")
+  wait_step_at(9, "local DELTA = 4")
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
+-- Driven through the API as above: a line put at the top of the file's own buffer and written
+-- (no relined for either), then the file changed on disk and read again: the step follows the
+-- line put there, which the reading kept.
+T["an edit with no relined, then the file read again: the step follows the edit"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  e.cmd(child, "set autoread")
+  child.lua(
+    [[
+    local path = ...
+    local buf = vim.fn.bufnr(path)
+    assert(vim.api.nvim_get_current_buf() ~= buf, "the file's buffer is the current one")
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "-- top" })
+    vim.api.nvim_buf_call(buf, function()
+      vim.cmd("silent write")
+    end)
+  ]],
+    { vim.fs.joinpath(child.project, "names.lua") }
+  )
+  local lines = vim.list_extend({ "-- top" }, vim.deepcopy(NEW))
+  table.insert(lines, "-- end")
+  e.write_file(child, "names.lua", lines)
+  e.cmd(child, "checktime")
+  if not h.wait(function()
+    return e.buffer_lines(child, "names.lua")[10] == "-- end"
+  end, e.TIMEOUT) then
+    error("names.lua not read again: " .. vim.inspect(e.buffer_lines(child, "names.lua")), 2)
+  end
+  e.type(child, "]s")
+  e.type(child, "]s")
+  wait_step_at(8, "local DELTA = 4")
+  no_errors()
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 return T

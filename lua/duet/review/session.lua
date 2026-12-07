@@ -29,8 +29,9 @@ local M = {}
 ---@class duet.review.RelinedEvent
 ---@field path string the file shown (a listed file's path)
 ---@field buf? integer the shown buffer that changed, nil for none (another 'diffopt')
----@field typed boolean `buf` was edited in the editor (a change in Normal mode, the end of Insert
----mode), not read again from disk (|:checktime|)
+---@field typed boolean `buf` changed (TextChanged, InsertLeave): false only when the file was read
+---again (FileChangedShellPost). A reading may come as a typed one too: |:checktime| of the current
+---buffer triggers TextChanged after it, `:edit!` only that (extmarks keep their rows)
 
 ---@class duet.review.HandedEvent
 ---@field final boolean `q` (the view is closed), not `O`

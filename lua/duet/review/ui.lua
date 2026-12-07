@@ -63,8 +63,9 @@ local M = {}
 ---What made the sides of the file shown pair other lines (ViewOpts.on_relined).
 ---@class duet.review.RelinedInfo
 ---@field buf? integer the shown buffer that changed, nil for none (a 'diffopt' or 'fillchars')
----@field typed boolean `buf` was edited in the editor (a change in Normal mode, the end of Insert
----mode), not read again from disk (|:checktime|)
+---@field typed boolean `buf` changed (TextChanged, InsertLeave): false only when the file was read
+---again (FileChangedShellPost). A reading may come as a typed one too: |:checktime| of the current
+---buffer triggers TextChanged after it, `:edit!` only that (extmarks keep their rows)
 
 ---@class duet.review.ViewOpts
 ---@field renderer? duet.RendererFactory default: the native renderer
@@ -1308,7 +1309,7 @@ end
 ---@private
 ---@param buf? integer the buffer that changed, nil for none (a 'diffopt' or 'fillchars')
 ---@param changed? boolean `buf`'s text changed in Normal mode (TextChanged)
----@param typed? boolean `buf` was edited in the editor (TextChanged, InsertLeave), not read again
+---@param typed? boolean `buf` changed (TextChanged, InsertLeave), not read again (FileChangedShellPost)
 function View:relined(buf, changed, typed)
   local path = self.shown
   if self.closed or not path then

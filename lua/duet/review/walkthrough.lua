@@ -120,7 +120,7 @@ function M.open(walk, opts)
   end)
 
   -- follow(), defined below: clear_markers() takes the tracks' lines before it drops them.
-  local follow ---@type fun(buf: integer)
+  local follow ---@type fun(buf: integer, reload?: boolean)
 
   local function clear_markers()
     pad:clear()
@@ -168,21 +168,26 @@ function M.open(walk, opts)
   end
 
   ---The steps tracked in `buf` take the lines their tracks moved to: edits typed in the review
-  ---(a deleted step's mark is on the nearest line).
+  ---(a deleted step's mark is on the nearest line, the buffer's last one at most, so the step
+  ---keeps a track). With `reload` (the file read again, which keeps the extmarks' rows, also
+  ---past a shorter buffer's end) not clamped: a step past the end keeps its line number.
   ---@param buf integer
-  function follow(buf)
+  ---@param reload? boolean
+  function follow(buf, reload)
     for k, t in pairs(tracks) do
       if t.buf == buf and vim.api.nvim_buf_is_valid(buf) then
         local mark = vim.api.nvim_buf_get_extmark_by_id(buf, track_ns, t.id, { details = true })
         if mark[1] then
-          local first = mark[1] + 1
+          local count = reload and math.huge or vim.api.nvim_buf_line_count(buf)
+          local first = math.min(mark[1] + 1, count)
           local last = at[k].end_line
           local details = mark[3] or {}
           if t.span then
             last = first + t.span
           elseif last and details.end_row then
             -- The end is exclusive: the start of the line after the range.
-            last = math.max(first, details.end_row + ((details.end_col or 0) > 0 and 1 or 0))
+            last = details.end_row + ((details.end_col or 0) > 0 and 1 or 0)
+            last = math.max(first, math.min(last, count))
           elseif last then
             last = first
           end
@@ -193,9 +198,11 @@ function M.open(walk, opts)
   end
 
   ---Put the tracks in `buf` back where the steps are, e.g. after the file was read again, which
-  ---must not move them (nor a later edit take a place the reading moved).
+  ---must not move them (nor a later edit take a place the reading moved). An edit whose relined
+  ---has not come yet (through the API) is taken first: the reading kept the rows.
   ---@param buf integer
   local function retrack(buf)
+    follow(buf, true)
     local again = {} ---@type integer[]
     for k, t in pairs(tracks) do
       if t.buf == buf then
