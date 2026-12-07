@@ -182,6 +182,39 @@ local function in_line(pairs)
   end
 end
 
+---Fail unless each screen row of the note `text` (its lines, the first after "» ") in the
+---`"old"` or `"new"` window faces a blank row of the other window (#506): not a filler line, a
+---line or another text, so a note out of line inside a block is caught, not only the lines.
+---@param window "old"|"new"
+---@param text string
+local function faces_blank(window, text)
+  local other = window == "old" and "new" or "old"
+  local shown = child.lua(
+    [[
+    local window, other = ...
+    local top = vim.fn.win_screenpos(_G.win(window))[1]
+    assert(top == vim.fn.win_screenpos(_G.win(other))[1], "the windows start on other rows")
+    local height = vim.api.nvim_win_get_height(_G.win(window))
+    return { _G.below(window, 0, height), _G.below(other, 0, height) }
+  ]],
+    { window, other }
+  )
+  local here, there = shown[1], shown[2]
+  local lines = vim.split(text, "\n")
+  lines[1] = "» " .. lines[1]
+  for i = 1, #here - #lines + 1 do
+    if vim.deep_equal(vim.list_slice(here, i, i + #lines - 1), lines) then
+      for k = 0, #lines - 1 do
+        if there[i + k] ~= "" then
+          error(("%s's note row %q faces %q in the %s window"):format(window, here[i + k], there[i + k], other), 2)
+        end
+      end
+      return
+    end
+  end
+  error(("no note %q shown in the %s window: %s"):format(text, window, vim.inspect(here)), 2)
+end
+
 -- old c, d, e, g and new c, d, e, g.
 local BELOW = { { 3, 3 }, { 4, 4 }, { 5, 5 }, { 6, 7 } }
 
@@ -207,6 +240,7 @@ T["pads"]["the sides stay in line below an annotation of either side, each place
   eq(child.lua("return _G.layer('new')"), { { 6, 1 } })
   eq(child.lua("return _G.below('old', 5, 3)"), { "-", "", "-" })
   eq(child.lua("return _G.below('new', 5, 3)"), { "f", "» f", "" })
+  faces_blank("new", "f")
   in_line(BELOW)
 end
 
@@ -333,6 +367,8 @@ T["pads"]["a line past the other side's count in a change: the filler layer's, i
   eq(child.lua("return _G.pads('old')"), {})
   eq(child.lua("return _G.below('old', 2, 7)"), { "» on b", "-", "-", "", "", "-", "-" })
   eq(child.lua("return _G.below('new', 2, 7)"), { "", "x", "y", "» on y", "more", "", "" })
+  faces_blank("old", "on b")
+  faces_blank("new", "on y\nmore")
   -- Old c and new c.
   in_line({ { 3, 5 } })
 end
@@ -583,6 +619,9 @@ for _, case in ipairs(REMOVED) do
     eq(child.lua("return _G.below('old', 2, ...)", { #case.old }), case.old)
     eq(child.lua("return _G.below('new', 2, ...)", { #case.new }), case.new)
     eq(child.lua("return _G.pads('new')"), {})
+    for _, note in ipairs(case.notes) do
+      faces_blank("old", (note[2]:gsub("\\n", "\n")))
+    end
     in_line(BLOCK_LINES)
   end
 end
@@ -595,6 +634,8 @@ T["blocks"]["added lines, the filler in the old window: notes on both"] = functi
   eq(child.lua("return _G.below('new', 5, 8)"), { "x1", "» on x1", "more", "x2", "» on x2", "", "", "f" })
   eq(child.lua("return _G.below('old', 7, 8)"), { "-", "", "", "-", "", "-", "-", "f" })
   eq(child.lua("return _G.pads('old')"), {})
+  faces_blank("new", "on x1\nmore")
+  faces_blank("new", "on x2")
   in_line(BLOCK_LINES)
 end
 
@@ -604,6 +645,7 @@ T["blocks"]["at the end of a file: the note on the last added line"] = function(
   -- Below b (line 2 of both).
   eq(child.lua("return _G.below('new', 2, 5)"), { "x1", "x2", "» on x2", "", "" })
   eq(child.lua("return _G.below('old', 2, 5)"), { "-", "-", "", "-", "-" })
+  faces_blank("new", "on x2")
   in_line({ { 1, 1 }, { 2, 2 } })
 end
 
@@ -659,6 +701,7 @@ T["blocks"]["the issue's case: a note on a removed line and a marker above the l
   -- The marker faces its blank row, right below b; the note faces the layer's blank row.
   eq(child.lua("return _G.below('old', 2, 6)"), { "", "r1", "» on r1", "r2", "", "c" })
   eq(child.lua("return _G.below('new', 2, 6)"), { "marker", "-", "", "-", "-", "c" })
+  faces_blank("old", "on r1")
   in_line(BLOCK_LINES)
   -- The note drawn again, then the marker: the same.
   child.lua("_G.v.annotator:render()")
@@ -684,6 +727,7 @@ T["blocks"]["the issue's case: a note on a removed line and a marker above the l
   ]])
   eq(child.lua("return _G.below('old', 2, 5)"), { "r1", "» on r1", "r2", "", "c" })
   eq(child.lua("return _G.below('new', 2, 5)"), { "-", "", "-", "-", "c" })
+  faces_blank("old", "on r1")
   in_line(BLOCK_LINES)
   -- The note deleted: no drawn filler line left.
   child.lua([[
@@ -717,28 +761,36 @@ T["blocks"]["a marker inside the block: its lines face blank rows too"] = functi
   ]])
   eq(child.lua("return _G.below('old', 2, 6)"), { "r1", "» on r1", "marker", "r2", "", "c" })
   eq(child.lua("return _G.below('new', 2, 6)"), { "-", "", "", "-", "-", "c" })
+  faces_blank("old", "on r1")
   in_line(BLOCK_LINES)
 end
 
--- The lines above the line after a block are not the layer's: the marker stays right above its
--- line, padded before the filler lines as anywhere else.
+-- The lines above the line after a block stay right above it, so they face diff mode's filler
+-- lines (the row right above the filler side's f is always one): that cannot be helped. The
+-- layer ends the filler side's lines with a blank row for each, so the lines below stay in line.
 T["blocks"]["a marker above the line after added lines: right above its line, no drawn filler"] = function()
   child.lua("_G.open(...)", { RANGE, "block.lua" })
   -- Above new f (line 8), after the added x1 and x2.
   mark_new(8)
   eq(child.lua("return _G.below('new', 5, 4)"), { "x1", "x2", "marker", "f" })
   eq(child.lua("return _G.below('old', 7, 4)"), { "", "-", "-", "f" })
-  eq({ child.lua("return _G.layer('old')"), child.lua("return _G.layer('new')") }, { {}, {} })
+  -- The layer's blank row after everything else below old e; nothing in the new window.
+  eq({ child.lua("return _G.layer('old')"), child.lua("return _G.layer('new')") }, { { { 7, 1 } }, {} })
+  eq(child.lua("return _G.pads('old')"), {})
   in_line(BLOCK_LINES)
 end
 
-T["blocks"]["a note on the last added line and a marker above the line after: the marker right above it"] = function()
+T["blocks"]["a note on the last added line and a marker above the line after: the note faces a blank row"] = function()
   child.lua("_G.open(...)", { RANGE, "block.lua" })
   child.lua("_G.add({ side = '+', start_line = 7, text = 'on x2' })")
   mark_new(8)
-  -- The layer's blank rows for the drawn filler lines come before the marker.
+  -- Old: a drawn filler line facing each of x1 and x2, a blank row facing the note, then one
+  -- for the marker, which stays right above f and faces diff mode's last filler line; new: the
+  -- layer's blank rows below the note face the old side's blank row and first filler line.
   eq(child.lua("return _G.below('new', 5, 7)"), { "x1", "x2", "» on x2", "", "", "marker", "f" })
-  eq(child.lua("return _G.below('old', 7, 7)"), { "", "-", "-", "", "-", "-", "f" })
+  eq(child.lua("return _G.below('old', 7, 7)"), { "-", "-", "", "", "-", "-", "f" })
+  faces_blank("new", "on x2")
+  eq(child.lua("return _G.pads('old')"), {})
   in_line(BLOCK_LINES)
 end
 

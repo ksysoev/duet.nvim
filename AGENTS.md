@@ -216,7 +216,8 @@ lua/duet/
                            --   lines facing filler lines (block(), #506) is its Layer's (one per view,
                            --   view:layer()): drawn filler lines and blank rows after everything else at the
                            --   filler's gap (a mark above the next line at its end), blank rows after the block
-                           --   (below its last line at its end; the lines above the next line stay the pad's)
+                           --   (below its last line at its end); the lines above the next line stay right
+                           --   above it, facing filler (a blank row each on the filler side)
   review/ui.lua            -- review tab (internal to review/session.lua, its one owner): lifecycle, keys,
                            --   reviewed marks, reload; open_store() and the owner's access to the annotations
                            --   (annotations, clear, restore); the triggers of on_relined (edits of a shown
@@ -716,8 +717,9 @@ of all its pads' namespaces at once, the filler side gets, after everything else
 (DiffDelete, the 'fillchars' `diff` character) per line of the block down to the last with virtual lines, each
 followed by a blank row per virtual line there, and the lines' side gets as many blank rows after the block (below
 its last line at a column past its end, before the lines above the next line). The virtual lines above the line after
-the block (a walkthrough's marker) are not the layer's: their pad pads them as anywhere else, so they stay right above
-their line. Its marks are above the line after the gap at a column past its end, after the other marks there; on an
+the block (a walkthrough's marker) stay right above that line, so they face filler lines (the row right above the
+filler side's line in line with it is always filler): the layer ends the filler side's rows with a blank row for each
+of them, not counted for the drawn filler lines, so the lines below stay in line. Its marks are above the line after the gap at a column past its end, after the other marks there; on an
 empty line the order of the marks at one place is Neovim's. A block above the first line gets none (diff mode's 'topfill').
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
