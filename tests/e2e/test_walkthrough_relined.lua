@@ -625,4 +625,168 @@ T["an edit with no relined, then the file read again: the step follows the edit"
   eq(answer(1), { APPROVED, false })
 end
 
+-- Issue #517: a step's panel entry goes to the step's line as the edits moved it, not to its
+-- line in the call, which <CR> and a click once put the cursor on first: the window scrolled to
+-- that line, then back up to the step's, so it showed another part of the file than a step key.
+
+-- tall.lua as committed: `line 1` to `line 60`.
+---@return string[]
+local function tall_old()
+  local lines = {}
+  for i = 1, 60 do
+    lines[i] = "line " .. i
+  end
+  return lines
+end
+
+-- tall.lua in the worktree: 100 lines added after line 9, and line 25 changed, at line 125 now.
+-- Deleting the added lines in the review moves it back to line 25, on the window's first screen.
+---@return string[]
+local function tall_new()
+  local lines = vim.list_slice(tall_old(), 1, 9)
+  for i = 1, 100 do
+    lines[#lines + 1] = "added " .. i
+  end
+  vim.list_extend(lines, vim.list_slice(tall_old(), 10, 60))
+  lines[125] = "CHANGED 25"
+  return lines
+end
+
+-- A step on tall.lua's top, one on other.lua, and one on tall.lua's changed line.
+local TALL_WALK = {
+  title = "Tall",
+  overview = "A change far down.",
+  groups = {
+    {
+      title = "Core",
+      steps = {
+        { title = "Top", body = "The top.", file = "tall.lua", line = 5 },
+        { title = "Other", body = "Another file.", file = "other.lua", line = 1 },
+        { title = "Far", body = "Far down.", file = "tall.lua", line = 125 },
+      },
+    },
+  },
+}
+
+---Commit tall.lua and other.lua, change both in the project, open the agent and call TALL_WALK
+---as call 1; wait until the review shows tall.lua.
+local function tall_walkthrough()
+  h.git_repo({
+    { files = { ["tall.lua"] = tall_old(), ["other.lua"] = { "o1", "o2" } }, message = "initial" },
+    { files = { ["tall.lua"] = tall_new(), ["other.lua"] = { "O1", "o2" } } },
+  }, { root = child.project })
+  e.cmd(child, "set diffopt=" .. DIFFOPT)
+  e.open_claude(child)
+  e.wait_for_mode(child, "t")
+  bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+  bridge:request(1, "tools/call", { name = "walkthrough", arguments = TALL_WALK })
+  if
+    not h.wait(function()
+      return child.lua_get("require('duet.review.ui').current() ~= nil")
+        and child.lua_get("require('duet.review.ui').current().shown") == "tall.lua"
+    end, e.TIMEOUT)
+  then
+    error("no review shows tall.lua", 2)
+  end
+end
+
+---What the review shows: `{ file, the new window's cursor line, its topline, the current
+---window ("new", "panel" or "other") }`, after a redraw.
+---@return table
+local function tall_view()
+  return child.lua([[
+    vim.cmd("redraw")
+    local view = require("duet.review.ui").current()
+    local win = view:windows().new
+    local cur = vim.api.nvim_get_current_win()
+    local kind = cur == win and "new" or cur == view:panel_window() and "panel" or "other"
+    return {
+      view.shown or "",
+      vim.api.nvim_win_get_cursor(win)[1],
+      vim.fn.getwininfo(win)[1].topline,
+      kind,
+    }
+  ]])
+end
+
+---Wait until the review shows tall.lua with the new window's cursor on `line` and the current
+---window `kind`; give what it shows then (tall_view()), or fail with it.
+---@param line integer
+---@param kind string
+---@return table
+local function wait_tall(line, kind)
+  local got
+  if
+    not h.wait(function()
+      got = tall_view()
+      return got[1] == "tall.lua" and got[2] == line and got[4] == kind
+    end, e.TIMEOUT)
+  then
+    error("not at tall.lua:" .. line .. " in " .. kind .. ": " .. vim.inspect(got), 2)
+  end
+  return got
+end
+
+---Wait until the review shows other.lua.
+local function wait_other()
+  if not h.wait(function()
+    return tall_view()[1] == "other.lua"
+  end, e.TIMEOUT) then
+    error("other.lua not shown: " .. vim.inspect(tall_view()), 2)
+  end
+end
+
+---Step 1.1, then the 100 added lines deleted in tall.lua's own buffer: step 1.3 is at line 25.
+---Then the step keys to step 1.3 from other.lua: what that direct go shows (tall_view()).
+---@return table
+local function tall_moved()
+  tall_walkthrough()
+  e.type(child, "]s")
+  wait_tall(5, "new")
+  e.type(child, "10G", "100dd")
+  eq(e.buffer_lines(child, "tall.lua")[25], "CHANGED 25")
+  e.type(child, "]s")
+  wait_other()
+  e.type(child, "]s")
+  return wait_tall(25, "new")
+end
+
+T["a moved step's entry, <CR>: the cursor on its line, the window as a step key leaves it"] = function()
+  local direct = tall_moved()
+  -- tall.lua shown, at its top: <CR> on step 1.3's entry.
+  e.type(child, "gg")
+  e.cmd(child, "wincmd t")
+  e.search(child, "1.3 Far")
+  e.type(child, "<CR>")
+  eq(wait_tall(25, "new"), direct)
+  -- tall.lua not shown: other.lua is.
+  e.type(child, "[s")
+  wait_other()
+  e.cmd(child, "wincmd t")
+  e.search(child, "1.3 Far")
+  e.type(child, "<CR>")
+  eq(wait_tall(25, "new"), direct)
+  no_errors()
+  e.cmd(child, "wincmd t")
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
+T["a moved step's entry, a click: the cursor on its line, the window as a step key leaves it"] = function()
+  local direct = tall_moved()
+  e.type(child, "gg")
+  e.click_panel(child, "1.3 Far")
+  local want = { direct[1], direct[2], direct[3], "panel" }
+  eq(wait_tall(25, "panel"), want)
+  -- tall.lua not shown: other.lua is.
+  e.click_panel(child, "1.2 Other")
+  wait_other()
+  e.click_panel(child, "1.3 Far")
+  eq(wait_tall(25, "panel"), want)
+  no_errors()
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
 return T

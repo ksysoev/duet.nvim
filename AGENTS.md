@@ -270,7 +270,8 @@ lua/duet/
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
-                           --   files, outline (+ entry kinds; a group's ✓ once all its steps are reviewed),
+                           --   files, outline (+ entry kinds; a group's ✓ once all its steps are reviewed; a
+                           --   step's entry has no `line`: on_select goes to the step's line as edits moved it),
                            --   group_steps, description (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
                            --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's

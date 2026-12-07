@@ -27,8 +27,9 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---@field line_hl? string a highlight group for the whole row, under the others
 ---@field file? string the path of the file it targets (a duet.review.File's path); nil: an entry
 ---that targets no file (a heading, or text): `<CR>` (or a click) makes it current and shows nothing
----@field side? duet.Side with `line`: the side of the diff it is on, default "+" (the new side)
----@field line? integer a line of the file, in the side's numbering
+---@field side? duet.Side the side of the diff its line is on, default "+" (the new side)
+---@field line? integer a line of the file, in the side's numbering; nil: the file is shown and the
+---owner's on_select places the cursor (before the files are listed: line 1 until it does)
 
 ---What an owner gives the view to list in its panel in place of the files.
 ---@class duet.review.Outline
