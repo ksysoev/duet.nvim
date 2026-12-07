@@ -53,7 +53,10 @@ T["get()"]["returns the built-in codex adapter"] = function()
   local agent = assert(agents().get("codex"))
   eq(agent.name, "codex")
   eq(agent.cmd, { "codex" })
-  eq(agent.capabilities, { mcp = true, plan_hook = false, system_prompt = true, skills = false, status = { "done" } })
+  eq(
+    agent.capabilities,
+    { mcp = true, plan_hook = false, system_prompt = true, skills = false, status = { "done" }, screen_busy = true }
+  )
   eq(agents().complete_names("co"), { "codex" })
 end
 

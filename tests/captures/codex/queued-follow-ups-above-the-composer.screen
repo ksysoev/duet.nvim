@@ -4,6 +4,7 @@ source: variant
 note: Built from Codex's snapshot codex_tui__chatwidget__tests__chatwidget_tall.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
 ready: true
 input: 21
+busy: true
 screen:
 |
 |• Working (0s • esc to interrupt)

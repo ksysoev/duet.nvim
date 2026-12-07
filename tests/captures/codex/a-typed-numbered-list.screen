@@ -5,6 +5,7 @@ size: 100x6
 note: Modelled on footer_collapse_queue_full.snap with a numbered list typed in the composer.
 ready: true
 input: 2-3
+busy: false
 screen:
 |
 |› 1. Read the plan

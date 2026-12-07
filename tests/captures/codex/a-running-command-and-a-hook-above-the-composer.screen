@@ -5,6 +5,7 @@ size: 80x10
 note: Built from Codex's snapshot codex_tui__chatwidget__tests__hook_runs_while_exec_active_snapshot.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
 ready: true
 input: 7
+busy: true
 screen:
 |
 |• Running echo done

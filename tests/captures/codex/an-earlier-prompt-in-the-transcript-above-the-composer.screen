@@ -5,6 +5,7 @@ size: 80x12
 note: Modelled on completed_turn_clears_visible_running_hook.snap, with a prompt and Codex's reply above (the transcript draws a prompt as › and the text).
 ready: true
 input: 6
+busy: false
 screen:
 |› Explain the build
 |

@@ -1,0 +1,20 @@
+name: a transcript that quotes the status row, with no turn running
+version: 0.173.0
+source: variant
+size: 80x10
+note: Built from Codex's snapshot codex_tui__chatwidget__tests__interrupted_turn_clears_visible_running_hook.snap (github.com/openai/codex, codex-rs/tui, main in December 2026), after the interrupt, with a prompt and a command's output above.
+note: A prompt and indented output that show the status row's text don't count: not busy.
+ready: true
+input: 7
+busy: false
+screen:
+|› Why does it say • Working (0s • esc to interrupt)?
+|
+|• Ran cat status.txt
+|  └ • Working (0s • esc to interrupt)
+|
+|
+|› Ask Codex to do anything
+|
+|  GPT-5.6-Sol default · /tmp/project
+|  ? for shortcuts

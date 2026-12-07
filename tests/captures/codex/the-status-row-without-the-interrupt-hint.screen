@@ -1,0 +1,17 @@
+name: the status row without the interrupt hint, with details
+version: 0.173.0
+source: variant
+size: 30x8
+note: Built from Codex's snapshot codex_tui__status_indicator_widget__tests__renders_wrapped_details_panama_two_lines.snap (github.com/openai/codex, codex-rs/tui, main in December 2026), above the composer.
+note: Without the hint busy can't be told.
+ready: true
+input: 5
+busy: unknown
+screen:
+|Working (0s)
+|  └ A man a plan a canal
+|    panama
+|
+|› Ask Codex to do anything
+|
+|  ? for shortcuts

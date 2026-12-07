@@ -5,6 +5,7 @@ size: 100x9
 note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__default_unified_mention_popup.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
 ready: true
 input: 7
+busy: false
 screen:
 |  Mentions
 |   All Results   Filesystem Only   Plugins
