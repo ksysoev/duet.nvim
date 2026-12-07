@@ -1864,6 +1864,13 @@ adapter starts `codex` without them, unless you set one in
 |duet-config-agents-env|. Its configuration variables, such as `CODEX_HOME`,
 are passed on.
 
+It also starts `codex` without `TMUX` and `TMUX_PANE`, which a Neovim run in
+tmux has: duet's terminal is Neovim's, not a tmux pane, and with them Codex
+wraps the desktop notification it writes at the end of a turn for tmux,
+which Neovim's terminal shows as text in Codex's composer, so the next send
+waits for a composer that is not ready. Set them in |duet-config-agents-env|
+to keep them.
+
 Writing an adapter                                       *duet-agents-adapter*
 
 An adapter is a table: >lua

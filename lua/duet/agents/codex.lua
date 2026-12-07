@@ -40,6 +40,9 @@
 ---   turn runs (`• Working (0s • esc to interrupt)`; see duet.agents.codex.screen.busy).
 --- - Session variables: Codex sets `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` and the ids
 ---   of its session, thread and tool call in the commands it runs (see M.SESSION_ENV).
+--- - tmux: with `TMUX` or `TMUX_PANE` set, Codex wraps the escapes it writes (its OSC 9 desktop
+---   notification at a turn's end) in tmux's DCS passthrough (codex-rs/tui/src/notifications/osc.rs,
+---   terminal_capabilities.rs), which Neovim's terminal shows as text (see M.TERMINAL_ENV).
 
 local screen = require("duet.agents.codex.screen")
 local utf8 = require("duet.utf8")
@@ -74,6 +77,19 @@ M.SESSION_ENV = {
   "CODEX_THREAD_ID",
   "CODEX_TOOL_CALL_ID",
 }
+
+-- The variables that tell Codex it runs in a tmux pane, which a Neovim run in tmux passes on. With
+-- them Codex wraps the escapes it writes (its OSC 9 desktop notification at a turn's end) in tmux's
+-- DCS passthrough; the agent's terminal is Neovim's, which shows that as text on the composer row,
+-- and a send then waits for a ready composer until it times out (#503). Each is unset in the
+-- agent's env, unless the user sets it in `agents.codex.env`.
+M.TERMINAL_ENV = { "TMUX", "TMUX_PANE" }
+
+---The variables unset in the agent's env: M.SESSION_ENV and M.TERMINAL_ENV.
+---@return string[]
+local function unset_env()
+  return vim.list_extend(vim.list_slice(M.SESSION_ENV), M.TERMINAL_ENV)
+end
 
 -- How long Codex waits for the bridge to answer `initialize`, in seconds. The bridge connects to
 -- the editor before it answers, with a deadline of 4 × `$DUET_RPC_TIMEOUT_MS` (20 s by default,
@@ -179,7 +195,7 @@ function M:launch(spec)
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
   local env = {}
-  for _, name in ipairs(M.SESSION_ENV) do
+  for _, name in ipairs(unset_env()) do
     env[name] = vim.NIL
   end
 
@@ -602,13 +618,13 @@ end
 ---agent's version, not the wrapper's) plus `--version`, with a short timeout. The user's
 ---`args` are left out: they don't affect the version. Then, once that worked, whether Codex
 ---is signed in: `cmd` plus `login status` (see M.auth_report). Both run in the environment
----a session's agent gets: the editor's without M.SESSION_ENV (unless `env` sets them), with `env`. (duet.agents reports that plan review is off.)
+---a session's agent gets: the editor's without M.SESSION_ENV and M.TERMINAL_ENV (unless `env` sets them), with `env`. (duet.agents reports that plan review is off.)
 ---Last, that the agent status is off when `cmd` or `args` set `notify` (M:hook_off()), or else
 ---a `notify` in Codex's config files that duet's replaces, or in its managed config, which
 ---replaces duet's (read only, never written).
 function M:health()
   local env = vim.fn.environ()
-  for _, name in ipairs(M.SESSION_ENV) do
+  for _, name in ipairs(unset_env()) do
     env[name] = nil
   end
   env = vim.tbl_extend("force", env, self.env or {})
