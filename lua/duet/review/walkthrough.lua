@@ -269,6 +269,44 @@ function M.open(walk, opts)
     pad:draw(markers_ns, vim.tbl_values({ old = wins.old, new = wins.new }))
   end
 
+  ---@class duet.walkthrough.MarkerLine
+  ---@field buf integer
+  ---@field win integer
+  ---@field row integer
+  ---@field virt table[]   -- the virtual lines of its steps, in step order
+  ---@field steps integer[] -- its steps' positions
+  ---@field current boolean -- the current step is one of them
+
+  ---The lines of the diff windows with step markers, where the steps on the file shown are now
+  ---(at[k]; a step past the end of the buffer at its last line), in the order of their first step.
+  ---@param view duet.review.View
+  ---@return duet.walkthrough.MarkerLine[]
+  local function marker_lines(view)
+    local sign = require("duet.config").get().review.walkthrough.sign
+    local wins = view:windows()
+    local lines = {} ---@type duet.walkthrough.MarkerLine[]
+    local line_of = {} ---@type table<string, integer>
+    for k, step in ipairs(steps) do
+      local line = step.file == shown_path and at[k].line or nil
+      local win = line and wins[step.side == "-" and "old" or "new"]
+      if line and win and vim.api.nvim_win_is_valid(win) then
+        local buf = vim.api.nvim_win_get_buf(win)
+        local row = math.min(line, vim.api.nvim_buf_line_count(buf)) - 1
+        local key = buf .. ":" .. row
+        if not line_of[key] then
+          lines[#lines + 1] = { buf = buf, win = win, row = row, virt = {}, steps = {}, current = false }
+          line_of[key] = #lines
+        end
+        local entry = lines[line_of[key]]
+        local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
+        entry.virt[#entry.virt + 1] = { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } }
+        entry.steps[#entry.steps + 1] = k
+        entry.current = entry.current or k == pos
+      end
+    end
+    return lines
+  end
+
   ---Draw the markers of the steps on the file shown, each in the diff window of its side, the
   ---current step's with its own highlight. The steps on one line share one mark, their virtual
   ---lines in step order: Neovim keeps no order among marks at one place (#518).
@@ -279,38 +317,10 @@ function M.open(walk, opts)
     end
     define_highlights()
     local sign = require("duet.config").get().review.walkthrough.sign
-    local wins = session.view:windows()
     local drawn_in = {} ---@type table<integer, true>
     -- The windows with a marker above their first line.
     local at_top = {} ---@type table<integer, true>
-    -- The lines with markers, in the order of their first step: each with its virtual lines, in
-    -- step order, and whether the current step is one of its steps.
-    local lines = {} ---@type { buf: integer, row: integer, virt: table[], current: boolean }[]
-    local line_of = {} ---@type table<string, integer>
-    for k, step in ipairs(steps) do
-      local line = step.file == shown_path and at[k].line or nil
-      local win = line and wins[step.side == "-" and "old" or "new"]
-      if line and win and vim.api.nvim_win_is_valid(win) then
-        local buf = vim.api.nvim_win_get_buf(win)
-        local row = math.min(line, vim.api.nvim_buf_line_count(buf)) - 1
-        local key = buf .. ":" .. row
-        if not line_of[key] then
-          lines[#lines + 1] = { buf = buf, row = row, virt = {}, current = false }
-          line_of[key] = #lines
-        end
-        local entry = lines[line_of[key]]
-        local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
-        entry.virt[#entry.virt + 1] = { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } }
-        entry.current = entry.current or k == pos
-        marked[buf] = true
-        track(k, buf)
-        drawn_in[win] = true
-        if row == 0 then
-          at_top[win] = true
-        end
-      end
-    end
-    for _, entry in ipairs(lines) do
+    for _, entry in ipairs(marker_lines(session.view)) do
       vim.api.nvim_buf_set_extmark(entry.buf, markers_ns, entry.row, 0, {
         sign_text = sign,
         sign_hl_group = entry.current and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep",
@@ -318,6 +328,14 @@ function M.open(walk, opts)
         virt_lines_above = true,
         priority = MARKER_PRIORITY,
       })
+      marked[entry.buf] = true
+      for _, k in ipairs(entry.steps) do
+        track(k, entry.buf)
+      end
+      drawn_in[entry.win] = true
+      if entry.row == 0 then
+        at_top[entry.win] = true
+      end
     end
     scope(markers_ns, vim.tbl_keys(drawn_in))
     draw_pad()
@@ -326,6 +344,30 @@ function M.open(walk, opts)
     for win in pairs(at_top) do
       show_above_first(win)
     end
+  end
+
+  ---Whether the markers drawn in `buf` are no longer one mark per line of its steps, with the
+  ---lines of its steps: an edit typed there (lines deleted, an undo) put steps on one line, or
+  ---apart, while their marks moved as extmarks do.
+  ---@param buf integer
+  ---@return boolean
+  local function markers_stale(buf)
+    if not (session and not session.closed and shown_path and vim.api.nvim_buf_is_valid(buf)) then
+      return false
+    end
+    local want, have = {}, {} ---@type table<integer, integer>, table<integer, integer>
+    for _, entry in ipairs(marker_lines(session.view)) do
+      if entry.buf == buf then
+        want[entry.row] = #entry.virt
+      end
+    end
+    for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, markers_ns, 0, -1, { details = true })) do
+      if have[mark[2]] then
+        return true
+      end
+      have[mark[2]] = #((mark[4] or {}).virt_lines or {})
+    end
+    return not vim.deep_equal(want, have)
   end
 
   local function clear()
@@ -624,16 +666,21 @@ function M.open(walk, opts)
   end)
   -- An edit of the file's own buffer or another 'diffopt' may pair other lines: the markers'
   -- pad, in line with them, again. The markers and the range are extmarks that move with
-  -- their lines: they stay. A typed edit moves the steps on that buffer with them (the next
-  -- draw, and a step key, take their lines from there); the file read again does not: their
-  -- tracks go back to the steps' line numbers.
+  -- their lines: they stay, unless steps now share a line their marks do not (#518), or no
+  -- longer do: the markers are drawn again. A typed edit moves the steps on that buffer with
+  -- them (the next draw, and a step key, take their lines from there); the file read again
+  -- does not: their tracks go back to the steps' line numbers.
   session:on("relined", function(event)
     if event.buf and event.typed then
       follow(event.buf)
     elseif event.buf then
       retrack(event.buf)
     end
-    draw_pad()
+    if event.buf and markers_stale(event.buf) then
+      draw_markers()
+    else
+      draw_pad()
+    end
   end)
   -- The walkthrough starts at the overview, on the first step's file (else the view would show
   -- the first file of its list), the cursor at its line and the panel focused.

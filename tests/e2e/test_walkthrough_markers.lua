@@ -247,9 +247,16 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
   -- From step 1.2's line to the end of the file: 1.2 to 1.4 go to the last line, line 5.
   e.type(child, "6G", "dG")
   eq(#e.buffer_lines(child, "nums.lua"), 5)
+  -- At once, with no step key: one marker on that line.
+  local texts = { "▶ step 1.2: Second", "▶ step 1.3: Third", "▶ step 1.4: Fourth" }
+  wait_marks({
+    { 4, STEP, { { "▶ step 1.1: First", STEP } } },
+    { 5, CURRENT, { { texts[1], CURRENT }, { texts[2], STEP }, { texts[3], STEP } } },
+  })
+  wait_above("line 5", texts)
+  -- And on the steps again.
   e.type(child, "[s")
   e.type(child, "]s")
-  local texts = { "▶ step 1.2: Second", "▶ step 1.3: Third", "▶ step 1.4: Fourth" }
   wait_marks({
     { 4, STEP, { { "▶ step 1.1: First", STEP } } },
     { 5, CURRENT, { { texts[1], CURRENT }, { texts[2], STEP }, { texts[3], STEP } } },
@@ -261,6 +268,15 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
     { 5, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT }, { texts[3], STEP } } },
   })
   wait_above("line 5", texts)
+  -- The lines back (undo): the markers as the steps are now, one mark per line.
+  e.type(child, "u")
+  eq(#e.buffer_lines(child, "nums.lua"), 10)
+  wait_marks({
+    { 4, STEP, { { "▶ step 1.1: First", STEP } } },
+    { 6, STEP, { { texts[1], STEP } } },
+    { 8, CURRENT, { { texts[2], CURRENT } } },
+    { 9, STEP, { { texts[3], STEP } } },
+  })
   no_errors()
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
