@@ -342,9 +342,9 @@ F["output that comes before the first resize is not taken as its answer"] = func
   eq(child.lua("draw(); step(150); return require('duet.terminal.repaint').active(fs)"), false)
 end
 
-F["an agent that keeps drawing is resized after REPAINT_MAX_MS"] = function()
+F["an agent that keeps drawing is resized after QUIET_MAX_MS"] = function()
   local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(fs.buf) }"))
-  local max = child.lua("return require('duet.terminal.repaint').REPAINT_MAX_MS")
+  local max = child.lua("return require('duet.terminal.repaint').QUIET_MAX_MS")
   child.lua("require('duet.terminal.repaint').tab_closed({ fs }); step(50)")
   child.lua(("for _ = 1, %d / 50 - 1 do draw(); step(50) end"):format(max))
   eq(child.lua("return _G.resizes"), {})

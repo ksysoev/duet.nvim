@@ -27,11 +27,15 @@ local M = {}
 -- own size before a paste. 150 ms was enough for Claude Code in a manual run.
 M.REPAINT_MS = 150
 
--- How long a step waits at most: for the agent to be quiet before the first resize, for an agent
--- that keeps drawing, and for it to answer a resize, for an agent that draws nothing on one. The
--- three steps together stay under the time a send waits for a repaint (duet.send.delivery's
--- grace_ms, 2000 ms).
-M.REPAINT_MAX_MS = 550
+-- How long a step waits at most for the agent to answer a resize, for an agent that draws
+-- nothing on one.
+M.REPAINT_MAX_MS = 750
+
+-- How long the repaint waits at most for the agent to be quiet before the first resize, for an
+-- agent that keeps drawing. With both steps of REPAINT_MAX_MS, it stays under the time a send waits
+-- for a repaint (duet.send.delivery's grace_ms, 2000 ms); an agent that keeps drawing answers a
+-- resize long before REPAINT_MAX_MS anyway.
+M.QUIET_MAX_MS = 300
 
 ---A session's repaint: "pending" (marked, not started yet, or waiting for the agent to be
 ---quiet), "shrunk" (the pty is a
@@ -170,7 +174,7 @@ local function answered(session, fn)
   end, { later = true, name = "repaint" })
 end
 
----Wait until the agent has drawn nothing for REPAINT_MS (its terminal unchanged), or REPAINT_MAX_MS
+---Wait until the agent has drawn nothing for REPAINT_MS (its terminal unchanged), or QUIET_MAX_MS
 ---has passed, then call `fn`, unless the session is released first. Output that comes after a
 ---resize is taken as its answer (see answered()), so the first resize waits for the agent to be
 ---done with what it drew before: on a loaded machine, an agent can answer a resize Neovim made
@@ -182,7 +186,7 @@ end
 local function quiet(session, fn)
   local tick = changedtick(session.buf)
   local since = vim.uv.now()
-  session:poll(M.REPAINT_MAX_MS, function()
+  session:poll(M.QUIET_MAX_MS, function()
     local now = changedtick(session.buf)
     if now ~= tick then
       tick, since = now, vim.uv.now()
@@ -195,11 +199,7 @@ local function quiet(session, fn)
       return
     end
     if timed_out then
-      require("duet.log").debug(
-        "session %s: repaint: still drawing after %d ms: going on",
-        session.id,
-        M.REPAINT_MAX_MS
-      )
+      require("duet.log").debug("session %s: repaint: still drawing after %d ms: going on", session.id, M.QUIET_MAX_MS)
     end
     fn()
   end, { later = true, name = "repaint" })
