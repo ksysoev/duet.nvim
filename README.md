@@ -1,6 +1,11 @@
 # duet.nvim
 
+[![CI](https://github.com/ksysoev/duet.nvim/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/ksysoev/duet.nvim/actions/workflows/ci.yml?query=branch%3Amain)
 [![codecov](https://codecov.io/gh/ksysoev/duet.nvim/graph/badge.svg)](https://codecov.io/gh/ksysoev/duet.nvim)
+[![LuaRocks](https://img.shields.io/luarocks/v/ksysoev/duet.nvim?logo=lua&color=purple)](https://luarocks.org/modules/ksysoev/duet.nvim)
+[![Release](https://img.shields.io/github/v/release/ksysoev/duet.nvim?sort=semver)](https://github.com/ksysoev/duet.nvim/releases)
+[![Neovim](https://img.shields.io/badge/Neovim-0.11%2B-57A143?logo=neovim&logoColor=white)](https://neovim.io)
+[![License: MIT](https://img.shields.io/github/license/ksysoev/duet.nvim)](LICENSE)
 
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
