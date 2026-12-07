@@ -9,7 +9,7 @@
 --- a header window across the top of the tab (duet.review.header) shows the label and the
 --- description. The panel draws an outline (duet.review.Outline): the file list is the one the
 --- view builds, and an owner may give its own (ViewOpts.outline, View:set_outline()); `<CR>` on
---- an entry shows its file at its line, and so does a left click on it, the focus staying in the
+--- an entry shows its file at its line (none: the owner's on_select places the cursor), and so does a left click on it, the focus staying in the
 --- panel, and a double click on it, the focus moving to the diff.
 
 local M = {}
@@ -1439,7 +1439,8 @@ end
 
 ---Open the file of the entry under the panel's cursor and go to its diff, at the entry's line
 ---if it has one (`<CR>`); an entry without a line leaves the cursor to the owner's `on_select`
----(a walkthrough's step: its line as edits moved it). An entry of the owner's outline becomes
+---(a walkthrough's step: its line as edits moved it; before the files are listed, line 1 is
+---queued until on_select's own show() replaces it). An entry of the owner's outline becomes
 ---current, then its `on_select` is called. An entry without a file (a heading) shows nothing
 ---else. With `opts.focus = false` (a click) the cursor moves in the diff's window and the focus
 ---stays in the panel.
