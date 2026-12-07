@@ -5,6 +5,7 @@ size: 60x3
 note: Modelled on blockquote_paste.snap with the rows below the input off screen: no footer to stop at.
 ready: true
 input: 2-3
+busy: false
 screen:
 |
 |› Please explain:

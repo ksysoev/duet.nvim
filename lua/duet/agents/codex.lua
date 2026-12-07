@@ -33,7 +33,11 @@
 ---   `input-messages` and `last-assistant-message` (codex-rs/hooks/src/legacy_notify.rs). It is not
 ---   a hook of Codex's hooks engine, so it runs without trust. duet's `-c notify` replaces a
 ---   `notify` in the user's config.toml; one in `agents.codex.args` wins, and the status is off
----   (M:hook_off()). Codex reports done only: busy comes from duet's sends.
+---   (M:hook_off()). Codex reports done only: busy comes from duet's sends. A turn that runs no
+---   notify (an interrupt, a slash command, an API error, a payload over the OS's argument limit,
+---   a wrapper that replaces the notify) ends as idle from the screen: read_screen's `busy`
+---   (`capabilities.screen_busy`), from the status row Codex draws above the composer while a
+---   turn runs (`• Working (0s • esc to interrupt)`; see duet.agents.codex.screen.busy).
 --- - Session variables: Codex sets `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED` and the ids
 ---   of its session, thread and tool call in the commands it runs (see M.SESSION_ENV).
 
@@ -44,7 +48,14 @@ local M = {}
 
 M.name = "codex"
 M.cmd = { "codex" }
-M.capabilities = { mcp = true, plan_hook = false, system_prompt = true, skills = false, status = { "done" } }
+M.capabilities = {
+  mcp = true,
+  plan_hook = false,
+  system_prompt = true,
+  skills = false,
+  status = { "done" },
+  screen_busy = true,
+}
 
 -- The Codex events that run each duet hook: `status` is Codex's `notify`, run at the end of a turn.
 ---@type table<string, duet.HookEvent[]>
@@ -317,7 +328,9 @@ end
 ---The TUI's state on its screen, in one read: ready while its composer is live (see
 ---duet.agents.codex.screen); not ready while it starts up, signs in or shows a dialog, with
 ---the reason. `input` is the composer's rows as shown (`› ` and the input, the placeholder, or
----a summary such as `[Pasted Content 1005 chars]`), trailing spaces removed.
+---a summary such as `[Pasted Content 1005 chars]`), trailing spaces removed. `busy` (a ready
+---screen only) is whether the screen shows a turn running: Codex's status row above the
+---composer (duet.agents.codex.screen.busy); nil when it can't tell.
 ---@param lines string[] the terminal's screen
 ---@return duet.ScreenState
 function M:read_screen(lines)
@@ -325,7 +338,7 @@ function M:read_screen(lines)
   if not parsed.first then
     return { ready = false, reason = parsed.reason }
   end
-  return { ready = true, input = screen.input(lines, parsed) }
+  return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
 ---Quote a word for a POSIX shell, for the label of a command.

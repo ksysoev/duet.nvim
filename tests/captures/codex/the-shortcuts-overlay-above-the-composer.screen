@@ -5,6 +5,7 @@ size: 100x21
 note: Built from Codex's snapshot codex_tui__bottom_pane__chat_composer__tests__footer_mode_shortcut_overlay.snap (github.com/openai/codex, codex-rs/tui, main in December 2026).
 ready: true
 input: 15
+busy: false
 screen:
 |  Keyboard shortcuts  ·  Tab: Keyboard
 |

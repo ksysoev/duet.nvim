@@ -1028,9 +1028,9 @@ status ~
         `integer` (default: `2000`)
         How often duet reads the agent's screen while its status is `busy`
         or `needs you`, in ms, for an agent whose screen says whether it
-        works (Claude Code): two reads in a row that show no work end the
-        status (an <Esc>). Read each time such a check starts: a check that
-        runs keeps its interval.
+        works (Claude Code, Codex): two reads in a row that show no work
+        end the status (an <Esc>). Read each time such a check starts: a
+        check that runs keeps its interval.
 
 ==============================================================================
 5. COMMANDS                                               *duet-commands* *:Duet*
@@ -1939,7 +1939,8 @@ Fields:
                             waiting for it.
                   `busy`    `boolean|nil`: `true` while the screen shows
                             the agent working (Claude Code: a spinner,
-                            `esc to interrupt`), `false` when it shows it
+                            `esc to interrupt`; Codex: its `Working` row),
+                            `false` when it shows it
                             does not, `nil` when the adapter can't tell.
                             Read only with the `screen_busy` capability.
                   duet reads the screen once per check. With `input`, a
@@ -2837,20 +2838,33 @@ Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send
 through duet (|duet-send|) makes Codex `busy` until its `done`. A turn you
 start by typing in Codex's terminal shows `busy` only from duet's next
-send; an interrupted turn (<Esc>), or a send that starts no turn (a slash
-command such as `/status`), leaves `busy` until a turn ends. Codex has no
-`needs you` nor `idle`. Each notification also gives the session Codex's
-thread id (`session.conversation_id`, shown by |:Duet-info|). A `notify` of
-yours in |duet-config-agents-args| turns Codex's status off. A `notify` duet
-does not see, such as one a wrapper script in |duet-config-agents-cmd|
-passes to Codex, may replace duet's: the status then stays `busy` from a
-send on. Set it in |duet-config-agents-args| instead, so duet sees it. So
-does a notification too large for one argument (Linux allows 128 KiB; it
-holds the turn's prompts and Codex's last message): Codex cannot run the
-command then. A `notify` in Codex's managed configuration
-(`/etc/codex/managed_config.toml`, set by an administrator) replaces duet's
-as well, so Codex's status never reports `done`; |duet-health| warns about
-one. Other agents show only `starting`, `running` and `exited`.
+send. Codex has no `needs you`. Each notification also gives the session
+Codex's thread id (`session.conversation_id`, shown by |:Duet-info|).
+While a turn runs, Codex shows a status row above its composer, such as
+`• Working (0s • esc to interrupt)`, or `esc to interrupt` in its footer,
+and duet reads its screen as it does Claude Code's: two reads in a row
+without either turn `busy` into `idle` and end the turn, within about 4
+seconds, with no notification. So a send that runs no `notify` ends as
+`idle`: an interrupted turn (<Esc>), a send that starts no turn (a slash
+command such as `/ps`) and a turn an API error ends. A slash command that
+opens a view over the composer (`/status`) stays `busy` until you close the
+view. A row without the hint (`(3s)`, while Codex reconnects) or cut to the
+terminal's width (it ends in `…`) does not count. Codex may hide the row
+while it streams a message into its transcript, its answer or one between
+tool calls: a message that streams for more than a few seconds can turn the
+status `idle` before the turn ends, and it stays `idle` until the turn's
+`done`.
+A `notify` of yours in |duet-config-agents-args| turns Codex's status off.
+A `notify` duet does not see, such as one a wrapper script in
+|duet-config-agents-cmd| passes to Codex, may replace duet's: a turn then
+ends as `idle`, not `done`, and gives no notification. Set it in
+|duet-config-agents-args| instead, so duet sees it. So does a notification
+too large for one argument (Linux allows 128 KiB; it holds the turn's
+prompts and Codex's last message): Codex cannot run the command then. A
+`notify` in Codex's managed configuration (`/etc/codex/managed_config.toml`,
+set by an administrator) replaces duet's as well, so Codex's status never
+reports `done`; |duet-health| warns about one. Other agents show only
+`starting`, `running` and `exited`.
 
 A `done` turns `idle` once the terminal is shown in the current tab: at
 once when it is shown as the turn ends. Until then it stays `done`, even

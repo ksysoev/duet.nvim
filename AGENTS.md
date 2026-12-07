@@ -106,8 +106,11 @@ lua/duet/
                            --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
                            --   the hook `status` as `-c notify=[…]` (status: done only; read_status,
                            --   read_conversation: `thread-id`; hook_off: a `-c notify` of the user's in cmd or
-                           --   args); its health: the sign-in (`login status`: auth_report, pure), the status off
-  agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs (pure)
+                           --   args); screen_busy (#484: a turn no notify ends ends as idle); its health: the
+                           --   sign-in (`login status`: auth_report, pure), the status off
+  agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs, busy (the
+                           --   footer's `esc to interrupt`, else the nearest first-column row above the composer:
+                           --   the status row `(0s • esc to interrupt)`; nil: without the hint or cut with `…`) (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills and session.hooks (the
                            --   skills and duet hooks given at start), session.conversation_id (duet.status sets it)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
@@ -1096,7 +1099,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   (`FAKE_AGENT_PASTE_DELAY_MS`, `FAKE_AGENT_COMMAND_DELAY_MS`) stand for a late agent and are off by default. The fake
   does **not** replace the manual run against the real CLI (see "Manual E2E with tmux").
 - **The Codex-like fake**: with `FAKE_AGENT_MODE=codex` the fake draws a Codex CLI screen (the transcript, the `› `
-  composer with its placeholder or input, a paste summary, the footer), so a case runs the real Codex adapter:
+  composer with its placeholder or input, a paste summary, the footer, the status row of a turn that runs until an
+  Esc: `FAKE_AGENT_WORK`), so a case runs the real Codex adapter:
   `e.new_set({ codex = true })` (`tests/e2e/test_codex.lua`). Its one dialog is the folder-trust question (`FAKE_AGENT_DIALOG=trust`); no popups.
 - **E2E helpers**, `tests/e2e/helpers.lua` (`local e = dofile("tests/e2e/helpers.lua")`), on top of the shared ones:
   - `e.new_set(opts?)` returns a set and its child. Before each case the child starts fresh (`e.start`): isolated, in

@@ -1,0 +1,16 @@
+name: the interrupt hint in the footer, without the status row
+version: 0.174.0
+source: variant
+size: 120x8
+note: Modelled on codex-cli 0.174.0's screen in a manual run (#484): for a moment during a turn the status row was gone, and the footer showed the hint. No snapshot of Codex's shows this footer.
+note: The footer's `esc to interrupt`: busy.
+ready: true
+input: 4
+busy: true
+screen:
+|• Ran sleep 20
+|
+|
+|› Ask Codex to do anything
+|
+|  ← for agents · esc to interrupt                      ⚠ 1 warning · f2 to view

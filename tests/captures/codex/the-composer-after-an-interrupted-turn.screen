@@ -1,0 +1,16 @@
+name: the composer after an interrupted turn
+version: 0.173.0
+source: variant
+size: 80x8
+note: Built from Codex's snapshot codex_tui__chatwidget__tests__interrupted_turn_clears_visible_running_hook.snap (github.com/openai/codex, codex-rs/tui, main in December 2026), after the interrupt.
+note: The status row is gone: not busy.
+ready: true
+input: 3
+busy: false
+screen:
+|
+|
+|› Ask Codex to do anything
+|
+|  GPT-5.6-Sol default · /tmp/project
+|  ? for shortcuts

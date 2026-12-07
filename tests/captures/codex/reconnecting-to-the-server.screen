@@ -1,0 +1,17 @@
+name: reconnecting to the server
+version: 0.173.0
+source: variant
+size: 80x8
+note: Built from Codex's snapshot codex_tui__app__tests__disconnect__rejected_startup_reconnecting.snap (github.com/openai/codex, codex-rs/tui, main in December 2026), its <elapsed> as 3s.
+note: Codex hides the interrupt hint while it reconnects: busy can't be told.
+ready: true
+input: 4
+busy: unknown
+screen:
+|• Reconnecting to server… (3s)
+|
+|
+|› startup draft
+|
+|  GPT-5.6-Sol default · /tmp/project
+|  ⌃c quit

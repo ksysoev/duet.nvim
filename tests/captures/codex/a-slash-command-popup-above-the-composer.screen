@@ -6,6 +6,7 @@ note: Built from Codex's snapshot codex_tui__chatwidget__tests__feedback_command
 note: The popup's selected row starts with › too: the composer is the last › row.
 ready: true
 input: 3
+busy: false
 screen:
 |› /feedback  send logs to maintainers or save a ZIP
 |
