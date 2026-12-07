@@ -173,15 +173,21 @@ S["closing one of three tabs leaves the tabline: no repaint"] = function()
 end
 
 S["closing a tab with showtabline=2 leaves the tabline: no repaint"] = function()
-  -- Turning the tabline on is a real resize: count the sizes from after it.
-  local before = child.lua([[
+  -- Turning the tabline on is a real resize: look only at what the agent prints after it.
+  local from = child.lua([[
     vim.o.showtabline = 2
     local stty = _G.stty()
     _G.wait(function() return h.terminal_text(s.buf):find(stty, 1, true) ~= nil end)
-    return #sizes()
+    return #h.terminal_text(s.buf) + 1
   ]])
   eq(close_tab("tabnew"), { marked = false, resizes = {} })
-  eq(#child.lua("return sizes()"), before)
+  -- The agent never gets the smaller size a repaint would give. Neovim may resize the pty itself,
+  -- on a redraw while the new tab shows (it can leave it as wide as that tab's window, #505), so
+  -- the agent may print other sizes.
+  h.settle(300)
+  eq(child.lua("return _G.resizes"), {})
+  local text = child.lua("return h.terminal_text(s.buf)")
+  eq(text:find(child.lua("return stty(-1)"), from, true), nil)
 end
 
 S["a hidden terminal is not repainted"] = function()
@@ -267,6 +273,82 @@ T["with a slow agent"]["it reads the smaller size, then its own, before a send"]
   local back = small and text:find(child.lua("return stty()"), small, true)
   eq({ small ~= nil, back ~= nil }, { true, true })
   eq(back < text:find("hello", from, true), true)
+end
+
+-- The repaint's steps with a session whose polls and clock the case steps through, so the order
+-- of the agent's output and duet's resizes does not depend on how loaded the machine is (#505).
+
+local F = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua([[
+        -- The clock and the pending polls, stepped by step(ms): each step is one poll interval.
+        _G.now, _G.polls = 0, {}
+        vim.uv.now = function() return _G.now end
+        local buf = vim.api.nvim_create_buf(false, true)
+        vim.api.nvim_win_set_buf(0, buf)
+        _G.fs = {
+          id = "fake",
+          buf = buf,
+          job = -1,
+          is_running = function() return true end,
+          poll = function(_, ms, check, cb)
+            table.insert(_G.polls, { start = _G.now, ms = ms, check = check, cb = cb })
+          end,
+        }
+        _G.resizes = {}
+        vim.fn.jobresize = function(_, columns, rows)
+          table.insert(_G.resizes, { columns, rows })
+          return 1
+        end
+        _G.step = function(ms)
+          for _ = 1, ms / 50 do
+            _G.now = _G.now + 50
+            local due = _G.polls
+            _G.polls = {}
+            for _, p in ipairs(due) do
+              if p.check() then
+                p.cb(nil, false)
+              elseif _G.now - p.start >= p.ms then
+                p.cb(nil, true)
+              else
+                table.insert(_G.polls, p)
+              end
+            end
+          end
+        end
+        -- The agent draws something.
+        _G.draw = function() vim.api.nvim_buf_set_lines(buf, -1, -1, false, { "drawn" }) end
+      ]])
+    end,
+    post_once = child.stop,
+  },
+})
+T["with a stepped clock"] = F
+
+F["output that comes before the first resize is not taken as its answer"] = function()
+  local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(fs.buf) }"))
+  child.lua("require('duet.terminal.repaint').tab_closed({ fs }); step(50)")
+  -- The agent still draws, answering a resize Neovim made while the tab closed: no resize yet.
+  child.lua("draw(); step(50)")
+  eq(child.lua("step(100); return _G.resizes"), {})
+  -- Quiet for REPAINT_MS: the pty a row smaller.
+  eq(child.lua("step(50); return _G.resizes"), { { cols, rows - 1 } })
+  -- No answer yet: the size is not given back.
+  eq(child.lua("step(200); return _G.resizes"), { { cols, rows - 1 } })
+  -- Its answer: the size back once REPAINT_MS has passed since the resize.
+  eq(child.lua("draw(); step(50); return _G.resizes"), { { cols, rows - 1 }, { cols, rows } })
+  eq(child.lua("draw(); step(150); return require('duet.terminal.repaint').active(fs)"), false)
+end
+
+F["an agent that keeps drawing is resized after QUIET_MAX_MS"] = function()
+  local cols, rows = unpack(child.lua("return { require('duet.terminal.repaint').window_size(fs.buf) }"))
+  local max = child.lua("return require('duet.terminal.repaint').QUIET_MAX_MS")
+  child.lua("require('duet.terminal.repaint').tab_closed({ fs }); step(50)")
+  child.lua(("for _ = 1, %d / 50 - 1 do draw(); step(50) end"):format(max))
+  eq(child.lua("return _G.resizes"), {})
+  eq(child.lua("draw(); step(50); return _G.resizes"), { { cols, rows - 1 } })
 end
 
 T["with an agent that draws nothing"] = MiniTest.new_set({

@@ -10,7 +10,9 @@
 --- The repair: a real change of the pty's size, one row less than the size Neovim gives the
 --- terminal, then that size; each is a SIGWINCH the agent redraws for. Each step waits for the
 --- agent's answer (see answered()), so a slow agent still reads the smaller size before it gets
---- its own back, and its own before a paste.
+--- its own back, and its own before a paste. The first waits for the agent to be quiet (see
+--- quiet()): a loaded agent may still answer a resize Neovim made while the tab closed, and that
+--- output is not the answer to the smaller size (#505).
 --- Agent-agnostic: any alt-screen TUI redraws on a resize. A TabClosed autocmd (duet.terminal)
 --- that took the tabline away (see M.tabline_went_away; other closes leave the layout alone)
 --- marks the running sessions at once, so a send in the same turn waits (see
@@ -26,11 +28,17 @@ local M = {}
 M.REPAINT_MS = 150
 
 -- How long a step waits at most for the agent to answer a resize, for an agent that draws
--- nothing on one. Both steps together stay under the time a send waits for a repaint
--- (duet.send.delivery's grace_ms, 2000 ms).
+-- nothing on one.
 M.REPAINT_MAX_MS = 750
 
----A session's repaint: "pending" (marked, not started yet), "shrunk" (the pty is a
+-- How long the repaint waits at most for the agent to be quiet before the first resize, for an
+-- agent that keeps drawing. With both steps of REPAINT_MAX_MS, it stays under the time a send waits
+-- for a repaint (duet.send.delivery's grace_ms, 2000 ms); an agent that keeps drawing answers a
+-- resize long before REPAINT_MAX_MS anyway.
+M.QUIET_MAX_MS = 300
+
+---A session's repaint: "pending" (marked, not started yet, or waiting for the agent to be
+---quiet), "shrunk" (the pty is a
 ---row smaller), "settling" (back at its size, the agent redraws). `again`: another tab closed
 ---meanwhile, so the repaint runs once more when it ends.
 ---@class duet.terminal.Repaint
@@ -166,13 +174,51 @@ local function answered(session, fn)
   end, { later = true, name = "repaint" })
 end
 
+---Wait until the agent has drawn nothing for REPAINT_MS (its terminal unchanged), or QUIET_MAX_MS
+---has passed, then call `fn`, unless the session is released first. Output that comes after a
+---resize is taken as its answer (see answered()), so the first resize waits for the agent to be
+---done with what it drew before: on a loaded machine, an agent can answer a resize Neovim made
+---while the tab closed (a row less and back, in that turn) only after the repaint has started,
+---and taking that as the answer to the smaller size gives the size back before the agent has
+---read it: it then never sees the change (#505).
+---@param session duet.Session
+---@param fn fun()
+local function quiet(session, fn)
+  local tick = changedtick(session.buf)
+  local since = vim.uv.now()
+  session:poll(M.QUIET_MAX_MS, function()
+    local now = changedtick(session.buf)
+    if now ~= tick then
+      tick, since = now, vim.uv.now()
+      return false
+    end
+    return vim.uv.now() - since >= M.REPAINT_MS
+  end, function(err, timed_out)
+    if err or not session:is_running() then
+      finish(session)
+      return
+    end
+    if timed_out then
+      require("duet.log").debug("session %s: repaint: still drawing after %d ms: going on", session.id, M.QUIET_MAX_MS)
+    end
+    fn()
+  end, { later = true, name = "repaint" })
+end
+
 ---Run the repaint of a marked session once Neovim has laid the windows out and resized the
 ---terminal (#207): not in the turn the tab closed, nor on the next one, where Neovim may still
 ---have a resize of the pty of its own to make; after one poll interval.
 ---@param session duet.Session
 start = function(session)
   after(session, 0, function()
-    run(session)
+    if not M.window_size(session.buf) then
+      -- Hidden: nothing to resize, nothing to wait for.
+      run(session)
+      return
+    end
+    quiet(session, function()
+      run(session)
+    end)
   end)
 end
 

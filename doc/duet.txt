@@ -3001,9 +3001,12 @@ agent that draws a full screen, such as Claude Code, can be left drawing
 one row off.
 duet then makes each agent whose terminal a window shows draw its screen
 again: it makes the terminal one row smaller, then gives it its size back.
-Each step waits until the agent has drawn for it, at most 750 ms for an
-agent that draws nothing. A send made meanwhile, such as the review's,
-waits for that (usually a few hundred milliseconds).
+Before the first step it waits until the agent has drawn nothing for a
+moment, so what the agent draws for Neovim's own resize is not taken for
+its answer (at most 300 ms, for an agent that keeps drawing). Each step
+waits until the agent has drawn for it, at most 750 ms for an agent that
+draws nothing. A send made meanwhile, such as the review's, waits for that
+(usually a few hundred milliseconds).
 
 If the agent is not running, duet starts it and shows its terminal without
 moving the cursor. A first start in a new folder may ask you something
