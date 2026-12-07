@@ -183,6 +183,19 @@ local function below(which, line, n)
   )
 end
 
+---Wait until the `n` screen rows below `line` of `which` are `want` (n: its count); fail with
+---what they are.
+---@param which "old"|"new"
+---@param line integer
+---@param want string[]
+local function wait_below(which, line, want)
+  if not h.wait(function()
+    return vim.deep_equal(below(which, line, #want), want)
+  end, e.TIMEOUT) then
+    eq(below(which, line, #want), want)
+  end
+end
+
 ---The lines of the current step's range highlighted in the new window: `{ first, last }` of its
 ---marks, nil without one.
 ---@return integer[]|nil
@@ -221,7 +234,7 @@ local OLD_EDIT = {
 T["an edit inside a hunk: each marker's blank row stays in line with it, on both sides"] = function()
   walkthrough(OLD_EDIT)
   wait_in_line()
-  eq(below("old", 6, 1), { "" })
+  wait_below("old", 6, { "" })
   -- At step 1.2, DELTA highlighted.
   e.type(child, "]s", "]s")
   eq(
@@ -235,13 +248,13 @@ T["an edit inside a hunk: each marker's blank row stays in line with it, on both
   -- the step's line 7.
   e.type(child, "6G", "o", "print(2)", "<Esc>")
   wait_in_line()
-  eq(below("old", 7, 1), { "" })
-  eq(below("new", 7, 2), { "▶ step 1.2: New delta", "local DELTA = 4" })
+  wait_below("old", 7, { "" })
+  wait_below("new", 7, { "▶ step 1.2: New delta", "local DELTA = 4" })
   eq(range(), { 8, 8 })
   -- And typed away again (Normal mode).
   e.type(child, "7Gdd")
   wait_in_line()
-  eq(below("old", 6, 1), { "" })
+  wait_below("old", 6, { "" })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -254,7 +267,7 @@ T["an edit inside a hunk: the marker's blank row goes after a note there"] = fun
   e.type(child, "<C-w>b", "<C-w>h", "7G", "a", "on print", "<C-s>")
   e.type(child, "<C-w>l", "6G", "o", "print(2)", "<Esc>")
   wait_in_line()
-  eq(below("old", 7, 3), { "» on print", "", "local delta = 4" })
+  wait_below("old", 7, { "» on print", "", "local delta = 4" })
   e.type(child, ",q")
   eq(answer(1), { "## names.lua:7 (-)\non print\n", false })
 end
@@ -277,13 +290,13 @@ local OLD_DIFFOPT = {
 T["another 'diffopt': each marker's blank row stays in line with it"] = function()
   walkthrough(OLD_DIFFOPT)
   wait_in_line()
-  eq(below("old", 7, 1), { "" })
+  wait_below("old", 7, { "" })
   e.cmd(child, "set diffopt-=linematch:40")
   wait_in_line()
-  eq(below("old", 6, 1), { "" })
+  wait_below("old", 6, { "" })
   e.cmd(child, "set diffopt+=linematch:40")
   wait_in_line()
-  eq(below("old", 7, 1), { "" })
+  wait_below("old", 7, { "" })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end

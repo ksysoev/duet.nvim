@@ -211,7 +211,9 @@ lua/duet/
                            --   fit(); highlight DuetPadBlank, left out of the heights: own()); each pad's rows
                            --   tagged (Pad.tag), so pads of two owners share a note's mark (refit)
   review/ui.lua            -- review tab: lifecycle, keys, reviewed marks, reload; open_store() and
-                           --   the owner's access to the annotations (annotations, clear, restore)
+                           --   the owner's access to the annotations (annotations, clear, restore);
+                           --   the triggers of on_relined (edits of a shown buffer, 'diffopt'), after
+                           --   the annotator's pad
   review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
                            --   and an optional side and line); the file list is one, built by the view

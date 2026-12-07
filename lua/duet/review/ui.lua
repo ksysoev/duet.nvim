@@ -1203,7 +1203,10 @@ function View:open_file(index, done)
         if self.annotator then
           self.annotator:render()
         end
-        self:watch_relines()
+        local watched, watch_err = pcall(self.watch_relines, self)
+        if not watched then
+          require("duet.log").warn("review: relined triggers: %s", watch_err)
+        end
         if self.on_shown then
           local shown_ok, shown_err = pcall(self.on_shown, self, file.path)
           if not shown_ok then
