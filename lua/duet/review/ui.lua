@@ -508,6 +508,8 @@ end
 ---@field private description? string
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
 ---@field private loading? integer the generation of the listing of the files (load()) in flight
+---@field private reading? { gen: integer, index: integer, files: duet.review.File[], source: duet.review.SourceLike, waiters: (fun(ok: boolean)|false)[] }
+---the read of a file in flight (open_file()), which a later open_file() of that file joins
 ---@field private resolving? boolean the latest `R` resolves its spec (reload())
 ---@field private pending_show? { path: string, side?: duet.Side, line?: integer, done?: fun(ok: boolean), opts?: duet.review.ShowOpts }
 ---the show() asked for before the files were listed, done once they are
@@ -1001,7 +1003,8 @@ end
 
 ---Show the file at `path` (a listed file's) and put the cursor on `line` of `side` (default:
 ---line 1 of the new side), in that side's window: at once when the view shows it, else once it
----is read. Before the files are listed, once they are (the latest call wins: an earlier one's
+---is read (a read of that file in flight, e.g. the one `<CR>` on its entry started, is joined,
+---not started again: see open_file()). Before the files are listed, once they are (the latest call wins: an earlier one's
 ---`done` is not called). A file not listed is a warning.
 ---@param path string
 ---@param side? duet.Side
@@ -1168,7 +1171,10 @@ function View:load_real(file, path)
 end
 
 ---Show the file at `index` in the renderer, once its contents are read. A file asked for
----later wins over one still being read: then `done` is not called.
+---later wins over one still being read: then `done` is not called. The file being read, asked
+---for again (e.g. an owner's on_select calls show() for the entry `<CR>` opens) with no other
+---one asked for since, from the same listing and source, is not read again: `done` joins that
+---read, called after those already waiting on it.
 ---@param index integer
 ---@param done? fun(ok: boolean) once the file is shown, or could not be
 function View:open_file(index, done)
@@ -1176,11 +1182,41 @@ function View:open_file(index, done)
   if not file or self.closed then
     return
   end
+  local reading = self.reading
+  if
+    reading
+    and reading.gen == self.file_gen
+    and reading.index == index
+    and reading.files == self.files
+    and reading.source == self.source
+  then
+    table.insert(reading.waiters, done or false)
+    self.index = index
+    self:render(true)
+    return
+  end
   self.index = index
   self.file_gen = self.file_gen + 1
   local gen = self.file_gen
   -- The reads and the labels come from the same source, even if `R` replaces it meanwhile.
   local source = self.source
+  reading = { gen = gen, index = index, files = self.files, source = source, waiters = { done or false } }
+  self.reading = reading
+  -- Every caller waiting on this read, in the order they asked, once it has ended.
+  local function finish(ok)
+    if self.reading == reading then
+      self.reading = nil
+    end
+    -- One that throws does not keep the others waiting.
+    for _, waiter in ipairs(reading.waiters) do
+      if waiter then
+        local called, err = pcall(waiter, ok)
+        if not called then
+          require("duet.log").warn("review: open_file: done: %s", err)
+        end
+      end
+    end
+  end
   self:render(true)
   -- The file's own buffer, when the source gives one.
   local real = source:real_path(file)
@@ -1197,9 +1233,7 @@ function View:open_file(index, done)
         self.index = self:index_of(self.shown) or self.index
         self:render(true)
         require("duet.util").notify(("review: %s: %s"):format(file.path, err), vim.log.levels.ERROR)
-        if done then
-          done(false)
-        end
+        finish(false)
         return
       end
       if which == "old" then
@@ -1261,9 +1295,7 @@ function View:open_file(index, done)
         self:render(true)
         require("duet.util").notify(open_err or "review: cannot show the file", vim.log.levels.ERROR)
       end
-      if done then
-        done(ok == true)
-      end
+      finish(ok == true)
     end
   end
   source:old_lines(file, got("old"))
