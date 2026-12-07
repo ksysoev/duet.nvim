@@ -893,12 +893,20 @@ end
 
 ---Hide the session's window in the current tab. The job keeps running.
 ---@param win? integer the window to close, when the session is shown in more than one
----(e.g. a split and a float); default: Session:window(). A window that does not show the
+---(e.g. a split and a float); default: the current window when it shows the session (the
+---one the user hides it from, #500), else Session:window(). A window that does not show the
 ---session, or is in another tab, is left alone
 ---@return boolean|nil ok
 ---@return string|nil err e.g. E11 in the command-line window
 function Session:hide(win)
-  win = win or self:window()
+  if not win then
+    local current = vim.api.nvim_get_current_win()
+    if vim.api.nvim_win_get_buf(current) == self.buf and not self.exec_guard:is_float(current) then
+      win = current
+    else
+      win = self:window()
+    end
+  end
   if
     not win
     or not vim.api.nvim_win_is_valid(win)
