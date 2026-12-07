@@ -359,9 +359,10 @@ local function step_at()
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
       if vim.startswith(name, "duet.walkthrough.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-          local text = mark[4].virt_lines and mark[4].virt_lines[1][1][1] or ""
-          if text:find("step 1.2", 1, true) then
-            return { mark[2] + 1, vim.api.nvim_buf_get_lines(buf, mark[2], mark[2] + 1, false)[1] }
+          for _, line in ipairs(mark[4].virt_lines or {}) do
+            if line[1][1]:find("step 1.2", 1, true) then
+              return { mark[2] + 1, vim.api.nvim_buf_get_lines(buf, mark[2], mark[2] + 1, false)[1] }
+            end
           end
         end
       end
