@@ -24,10 +24,11 @@ end, {
 
 -- <Plug>(duet-<name>) mappings for the user's own keys (:help duet-plug). Each runs a :Duet
 -- command with <Cmd>, so Visual mode stays on until the command has captured the selection.
+-- Toggle and close are Terminal-mode ones too, so a user's key hides the agent from its terminal.
 local plugs = {
-  { "toggle", "n", "Duet toggle", "toggle the agent terminal" },
+  { "toggle", { "n", "t" }, "Duet toggle", "toggle the agent terminal" },
   { "open", "n", "Duet open", "open and focus the agent terminal" },
-  { "close", "n", "Duet close", "hide the agent terminal" },
+  { "close", { "n", "t" }, "Duet close", "hide the agent terminal" },
   { "restart", "n", "Duet restart", "restart the agent" },
   { "send", { "n", "x" }, "Duet send", "send a prompt you type" },
   { "send-selection", "x", "Duet send -i {selection}", "send a prompt about the selection" },
