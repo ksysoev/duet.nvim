@@ -109,8 +109,8 @@ lua/duet/
                            --   args); screen_busy (#484: a turn no notify ends ends as idle); its health: the
                            --   sign-in (`login status`: auth_report, pure), the status off
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs, busy (the
-                           --   status row above the composer, `(0s • esc to interrupt)`; nil: the row without the
-                           --   hint or cut with `…`) (pure)
+                           --   footer's `esc to interrupt`, else the nearest first-column row above the composer:
+                           --   the status row `(0s • esc to interrupt)`; nil: without the hint or cut with `…`) (pure)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills and session.hooks (the
                            --   skills and duet hooks given at start), session.conversation_id (duet.status sets it)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line

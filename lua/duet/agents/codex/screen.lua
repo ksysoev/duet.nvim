@@ -195,13 +195,17 @@ local ELAPSED = "%(%d+[hms][%dhms ]*"
 ---model's reasoning), then the elapsed time and the interrupt hint, `(0s • esc to interrupt)`
 ---(another key when the user remapped it), and maybe ` · ` and a message (codex-rs/tui,
 ---status_indicator_widget.rs). Codex takes the row away once the turn ends or is interrupted.
----Busy when a first-column row above the composer, not a prompt row (`› `), has that clock
----and hint at its end (or before ` · `), or when the footer below the input says `… to interrupt` (Codex 0.174.0 draws
----`← for agents · esc to interrupt` there while a turn runs, also in the moments it hides the
----status row). It can't tell (nil) when such a row has the clock without the hint (`(0s)`: Codex
----hides it while it reconnects, `• Reconnecting to server… (3s)`) or is cut to the terminal's
----width with `…` (`• Working (0s • esc…`). Else false. Rows of output, quoted text and queued
----messages are indented, so they don't count. Codex also hides the row while it streams a
+---It is the top of the bottom pane: below it come only indented rows (details), the previews
+---of queued input (`• Queued follow-up inputs`, `• Messages to be submitted …`, then indented
+---rows) and popups; the transcript is above it.
+---Busy when the footer below the input says `… to interrupt` (Codex 0.174.0 draws `← for
+---agents · esc to interrupt` there while a turn runs, also in the moments it hides the status
+---row). Else the nearest first-column row above the composer that is not a prompt row (`› `)
+---nor a preview's heading decides: busy when the clock and the hint end it (or come before
+---` · `); can't tell (nil) when it has the clock without the hint (`(0s)`: Codex hides it while
+---it reconnects, `• Reconnecting to server… (3s)`) or is cut to the terminal's width with `…`
+---(`• Working (0s • esc…`, `• Investigating the parser t…`); else false (a cell of the
+---transcript, a reply that quotes the row). Codex also hides the row while it streams a
 ---message into the transcript, its last answer or one between tool calls
 ---(chatwidget/streaming.rs): without the footer's hint the screen then reads as not busy.
 ---@param lines string[] the screen's lines
@@ -211,8 +215,6 @@ function M.busy(lines, parsed)
   if not parsed.first then
     return false
   end
-  -- The footer, below the input: `esc to interrupt` while a turn runs (0.174.0), also while
-  -- the status row is hidden.
   local footer = {}
   for k = (parsed.last or parsed.first) + 1, #lines do
     footer[#footer + 1] = vim.trim(lines[k])
@@ -220,23 +222,22 @@ function M.busy(lines, parsed)
   if table.concat(footer, " "):find(" to interrupt", 1, true) then
     return true
   end
-  local unsure = false
-  for k = 1, parsed.first - 1 do
+  for k = parsed.first - 1, 1, -1 do
     local line = lines[k]:gsub("%s+$", "")
-    if line ~= "" and not line:match("^%s") and not prompt_of(line) then
-      -- The clock ends the row or comes before ` · ` and a message, as in the status row; a
-      -- reply that quotes it inside a sentence is not one.
+    local skip = line == ""
+      or line:match("^%s") ~= nil
+      or prompt_of(line) ~= nil
+      or vim.startswith(line, "• Queued ")
+      or vim.startswith(line, "• Messages to be submitted")
+    if not skip then
       local hint = ELAPSED .. " • [^()]- to interrupt%)"
       if line:find(hint .. "$") or line:find(hint .. " · ") then
         return true
+      elseif line:find(ELAPSED .. "%)$") or line:find(ELAPSED .. "%) · ") or vim.endswith(line, "…") then
+        return nil
       end
-      local clock_only = line:find(ELAPSED .. "%)$") or line:find(ELAPSED .. "%) · ")
-      local cut = line:find(ELAPSED .. "[^()]*…$")
-      unsure = unsure or clock_only ~= nil or cut ~= nil
+      return false
     end
-  end
-  if unsure then
-    return nil
   end
   return false
 end
