@@ -272,6 +272,50 @@ T["an edit inside a hunk: the marker's blank row goes after a note there"] = fun
   eq(answer(1), { "## names.lua:7 (-)\non print\n", false })
 end
 
+---The lines the filler layer of a review (duet.review.pad) drew in any buffer.
+---@return integer
+local function layer_lines()
+  return child.lua([[
+    local n = 0
+    for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+      if vim.startswith(name, "duet.review.pad.layer.") then
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+          for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+            n = n + #(m[4].virt_lines or {})
+          end
+        end
+      end
+    end
+    return n
+  ]])
+end
+
+-- Issue #506: print(1) faces the new side's filler line; a note on it faces a blank row, not the
+-- filler, and DELTA's marker still faces its own blank row.
+T["a note on a removed line facing filler, a marker above the line after it: each faces a blank row"] = function()
+  walkthrough(OLD_EDIT)
+  wait_in_line()
+  e.type(child, "<C-w>b", "<C-w>h", "7G", "a", "on print", "<C-s>")
+  wait_in_line()
+  -- Old: gamma, the marker's blank row, print(1), the note, the layer's blank row facing the
+  -- filler line; new: GAMMA, the marker, a drawn filler line facing print(1), a blank row
+  -- facing the note, the filler line.
+  wait_below("old", 6, { "", "print(1)", "» on print", "", "local delta = 4" })
+  local new = below("new", 6, 5)
+  eq({ new[1], new[2]:match("^%-+$") ~= nil, new[3], new[4]:match("^%-+$") ~= nil, new[5] }, {
+    "▶ step 1.2: New delta",
+    true,
+    "",
+    true,
+    "local DELTA = 4",
+  })
+  eq(layer_lines() > 0, true)
+  -- The walkthrough ends: no drawn filler line left.
+  e.type(child, ",q")
+  eq(answer(1), { "## names.lua:7 (-)\non print\n", false })
+  eq(layer_lines(), 0)
+end
+
 -- names.lua as committed: print(0) before gamma. With linematch no line of NEW pairs with it
 -- (its filler is above GAMMA), and DELTA's marker faces the gap below gamma; without it, GAMMA
 -- pairs with print(0), and the marker faces the gap below print(0).

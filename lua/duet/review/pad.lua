@@ -24,6 +24,26 @@
 --- mark too, through a `fit` of the annotator's (the view's fit()). Each pad's blank lines are
 --- tagged as its own (a highlight of its own before `DuetPadBlank`), so a pad's fit or clear
 --- replaces or removes only its own lines there: the pads still add up.
+---
+--- Blocks facing filler lines (#506): a block is the k lines below gap g0 of one side that the
+--- other side shows as k filler lines at its gap G (the filler side). Neovim draws every virtual
+--- line at a gap before the gap's filler lines, so a blank line drawn at G for a virtual line
+--- inside the block (at gap g0 + j, j = 1..k) would sit above the filler, out of line. A pad
+--- with a layer (the view's Layer, one per view) leaves those gaps to it, and the layer lays
+--- out each block for the virtual lines of all its pads at once: in the filler side, after
+--- everything else at G, for each j up to the last with virtual lines, one drawn filler line
+--- (DiffDelete, the window's 'fillchars' `diff` character) facing line g0 + j, then a blank line
+--- for each virtual line at gap g0 + j; in the other side, after everything else at g0 + k, a
+--- blank line for each drawn filler line, facing the last of diff mode's filler lines.
+---
+--- "After everything else" at a gap is a mark above the line after it at a column past the
+--- line's end (below the last line, for the gap below it): Neovim draws the virtual lines at a
+--- gap in the order of their marks' places, those below the line before first, each row by
+--- column. On an empty line there is no column past the start, and the order of the marks at
+--- one place is Neovim's own: another owner's lines above that line (a walkthrough's marker)
+--- may come after the layer's. A block above the filler side's first line has no layer's lines,
+--- as across() gives no gap there: diff mode syncs that window's 'topfill' to its filler lines
+--- only, so lines drawn above them would never show.
 
 local M = {}
 
@@ -41,15 +61,18 @@ local M = {}
 ---@class duet.review.Pad
 ---@field ns integer the namespace of its blank lines, its own
 ---@field tag string the highlight its blank lines have before `DuetPadBlank`, its own
+---@field source? integer the namespace of the virtual lines it pads, while they are drawn with a layer (the layer reads it)
 ---@field private across duet.review.Across
 ---@field private fit? duet.review.Fit
+---@field private layer? fun(): duet.review.Layer|nil the view's filler layer
+---@field private wins integer[] the windows it last drew in
 ---@field private bufs table<integer, true> the buffers its lines are in
 ---@field private fitted table<integer, table<integer, true>> the rows, by buffer, of the owner's lines it added blank lines to
 local Pad = {}
 Pad.__index = Pad
 M.Pad = Pad
 
--- Makes each pad's namespace unique.
+-- Makes each pad's and layer's namespace unique.
 local count = 0
 
 -- The highlight of a pad's blank lines (empty: it shows nothing), by which they are told from
@@ -105,11 +128,13 @@ function M.refit(virt_lines, blank, tag)
 end
 
 ---A pad that places its lines with `across`; with `fit`, its blank lines at the owner's own
----lines below a line go after them.
+---lines below a line go after them; with `layer`, the gaps of the blocks facing filler lines
+---are the layer's (see the module's header).
 ---@param across duet.review.Across
 ---@param fit? duet.review.Fit
+---@param layer? fun(): duet.review.Layer|nil the view's filler layer (nil: none, or none yet)
 ---@return duet.review.Pad
-function Pad.new(across, fit)
+function Pad.new(across, fit, layer)
   count = count + 1
   local tag = BLANK .. count
   vim.api.nvim_set_hl(0, BLANK, { default = true })
@@ -119,23 +144,28 @@ function Pad.new(across, fit)
     tag = tag,
     across = across,
     fit = fit,
+    layer = layer,
+    wins = {},
     bufs = {},
     fitted = {},
   }, Pad)
 end
 
 ---The heights of the virtual lines of namespace `ns` in `win`'s buffer, by gap (gap g: below
----line g, where lines above line g + 1 are drawn too).
+---line g, where lines above line g + 1 are drawn too): the owner's own lines, or with `all`
+---every line drawn (pads' blank lines too).
 ---@param win integer
 ---@param ns integer
+---@param all? boolean
 ---@return table<integer, integer>
-local function gap_heights(win, ns)
+local function gap_heights(win, ns, all)
   local heights = {}
   local buf = vim.api.nvim_win_get_buf(win)
   for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
     -- Always there: asked for with `details`.
     local row, details = m[2], m[4] or {}
-    local height = details.virt_lines and #M.own(details.virt_lines) or 0
+    local lines = details.virt_lines
+    local height = lines and (all and #lines or #M.own(lines)) or 0
     if height > 0 and not details.invalid then
       local gap = details.virt_lines_above and row or row + 1
       heights[gap] = (heights[gap] or 0) + height
@@ -144,8 +174,68 @@ local function gap_heights(win, ns)
   return heights
 end
 
+---The valid windows of `wins`, the namespace `ns` drawn in them only (where Neovim has
+---|nvim__ns_set()|): not in another window of the file's own buffer.
+---@param ns integer
+---@param wins integer[]
+---@return integer[]
+local function scope(ns, wins)
+  local shown = {}
+  for _, win in ipairs(wins) do
+    if vim.api.nvim_win_is_valid(win) then
+      shown[#shown + 1] = win
+    end
+  end
+  if vim.api.nvim__ns_set then
+    local ok, err = pcall(vim.api.nvim__ns_set, ns, { wins = shown })
+    if not ok then
+      require("duet.log").debug("review: pads in every window: %s", err)
+    end
+  end
+  return shown
+end
+
+---A block of lines facing filler lines (see the module's header).
+---@class duet.review.Block
+---@field win integer the window with the filler lines
+---@field gap integer its gap they are in (0: above its first line)
+---@field g0 integer the gap of the other window above the block's lines
+---@field k integer the filler lines, as many as the block's lines
+---@field j integer the place in it of the gap asked for: gap g0 + j of the other window
+
+---The block facing filler lines that gap `gap` of `win` is in, below one of the block's lines
+---(gap g0 + j, j = 1..k), or nil. None above the other window's first line, where `across`
+---gives no gap (see the module's header).
+---@param across duet.review.Across
+---@param win integer
+---@param gap integer
+---@return duet.review.Block|nil
+function M.block(across, win, gap)
+  -- Without `filler` in 'diffopt' diff mode shows none (diff_filler() still counts them).
+  if not vim.tbl_contains(vim.split(vim.o.diffopt, ","), "filler") then
+    return nil
+  end
+  local at = across(win, gap)
+  if not (at and vim.api.nvim_win_is_valid(at.win)) then
+    return nil
+  end
+  local back = across(at.win, at.gap)
+  if not (back and back.win == win) then
+    return nil
+  end
+  local k = vim.api.nvim_win_call(at.win, function()
+    return vim.fn.diff_filler(at.gap + 1)
+  end)
+  local j = gap - back.gap
+  if j < 1 or j > k then
+    return nil
+  end
+  return { win = at.win, gap = at.gap, g0 = back.gap, k = k, j = j }
+end
+
 ---Remove the blank lines drawn, those after the owner's lines too.
-function Pad:clear()
+---@private
+function Pad:erase()
   for buf, rows in pairs(self.fitted) do
     if vim.api.nvim_buf_is_valid(buf) then
       for row in pairs(rows) do
@@ -162,25 +252,28 @@ function Pad:clear()
   self.bufs = {}
 end
 
+---Remove the blank lines drawn, those after the owner's lines too, and the layer's lines for
+---the owner's virtual lines (the layer draws those of its other pads again).
+function Pad:clear()
+  self:erase()
+  local layer = self.source and self.layer and self.layer()
+  self.source = nil
+  if layer then
+    layer:draw(self.wins)
+  end
+end
+
 ---Pad, in the other window, the virtual lines of namespace `ns` in each of `wins` (the
----diff's windows), in place of the blank lines drawn before. The blank lines show in `wins`
----only (where Neovim has |nvim__ns_set()|): not in another window of the file's own buffer.
+---diff's windows), in place of the blank lines drawn before; then the layer, if any, lays out
+---the blocks facing filler lines again. The blank lines show in `wins` only (where Neovim has
+---|nvim__ns_set()|): not in another window of the file's own buffer.
 ---@param ns integer
 ---@param wins integer[]
 function Pad:draw(ns, wins)
-  self:clear()
-  local shown = {}
-  for _, win in ipairs(wins) do
-    if vim.api.nvim_win_is_valid(win) then
-      shown[#shown + 1] = win
-    end
-  end
-  if vim.api.nvim__ns_set then
-    local ok, err = pcall(vim.api.nvim__ns_set, self.ns, { wins = shown })
-    if not ok then
-      require("duet.log").debug("review: pads in every window: %s", err)
-    end
-  end
+  self:erase()
+  local shown = scope(self.ns, wins)
+  self.wins = shown
+  local layer = self.layer and self.layer()
   local heights = {}
   for _, win in ipairs(shown) do
     heights[win] = gap_heights(win, ns)
@@ -189,8 +282,15 @@ function Pad:draw(ns, wins)
     for gap, height in pairs(heights[win]) do
       local at = self.across(win, gap)
       local other = at and vim.api.nvim_win_is_valid(at.win) and vim.api.nvim_win_get_buf(at.win)
-      -- A gap of the other window's lines (one of another renderer may not be).
-      if at and other and at.gap >= 1 and at.gap <= vim.api.nvim_buf_line_count(other) then
+      -- A gap of the other window's lines (one of another renderer may not be); a gap of a
+      -- block facing filler lines is the layer's.
+      if
+        at
+        and other
+        and at.gap >= 1
+        and at.gap <= vim.api.nvim_buf_line_count(other)
+        and not (layer and M.block(self.across, win, gap))
+      then
         -- Paired gaps: the other side's own lines there count, so both show the taller.
         local back = self.across(at.win, at.gap)
         if back and back.win == win and back.gap == gap then
@@ -212,6 +312,140 @@ function Pad:draw(ns, wins)
         end
       end
     end
+  end
+  if layer then
+    self.source = ns
+    layer:add(self)
+    layer:draw(shown)
+  end
+end
+
+---The filler layer of a review's diff (see the module's header): the lines of the blocks facing
+---filler lines, laid out for the virtual lines of all its pads. One per view.
+---@class duet.review.Layer
+---@field ns integer the namespace of its lines, its own
+---@field private across duet.review.Across
+---@field private pads table<duet.review.Pad, true> weak keys: the pads that drew with it
+---@field private bufs table<integer, true> the buffers its lines are in
+local Layer = {}
+Layer.__index = Layer
+M.Layer = Layer
+
+-- A column past the end of any line: a mark there (not strict) is at the end of its line, after
+-- the marks at its start.
+local END_COL = 2 ^ 30
+
+---A layer that finds the blocks with `across`.
+---@param across duet.review.Across
+---@return duet.review.Layer
+function Layer.new(across)
+  count = count + 1
+  vim.api.nvim_set_hl(0, BLANK, { default = true })
+  return setmetatable({
+    ns = vim.api.nvim_create_namespace("duet.review.pad.layer." .. count),
+    across = across,
+    pads = setmetatable({}, { __mode = "k" }),
+    bufs = {},
+  }, Layer)
+end
+
+---Lay out the virtual lines `pad` pads too, while it has a `source`.
+---@param pad duet.review.Pad
+function Layer:add(pad)
+  self.pads[pad] = true
+end
+
+---Remove the lines drawn.
+function Layer:clear()
+  for buf in pairs(self.bufs) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      vim.api.nvim_buf_clear_namespace(buf, self.ns, 0, -1)
+    end
+  end
+  self.bufs = {}
+end
+
+---The diff character of 'fillchars' in `win` (default `-`).
+---@param win integer
+---@return string
+local function fill_char(win)
+  local value = vim.api.nvim_get_option_value("fillchars", { win = win })
+  for item in value:gmatch("[^,]+") do
+    local char = item:match("^diff:(.+)$")
+    if char then
+      return char
+    end
+  end
+  return "-"
+end
+
+---Draw `lines` in `buf` after every other virtual line at gap `gap`: above the line after it,
+---at that line's end; the gap below the last line, below it, at its end.
+---@param buf integer
+---@param ns integer
+---@param gap integer
+---@param lines table[]
+local function draw_after(buf, ns, gap, lines)
+  local last = vim.api.nvim_buf_line_count(buf)
+  local above = gap < last
+  vim.api.nvim_buf_set_extmark(buf, ns, above and gap or last - 1, END_COL, {
+    strict = false,
+    virt_lines = lines,
+    virt_lines_above = above,
+  })
+end
+
+---Lay out the blocks facing filler lines in `wins` (the diff's windows) for the virtual lines
+---of the pads, in place of the lines drawn before.
+---@param wins integer[]
+function Layer:draw(wins)
+  self:clear()
+  local shown = scope(self.ns, wins)
+  local sources = {}
+  for pad in pairs(self.pads) do
+    if pad.source then
+      sources[pad.source] = true
+    end
+  end
+  -- By the filler window and gap: the block, the window of its lines and the rows at each j.
+  local blocks = {}
+  for _, win in ipairs(shown) do
+    local heights = {}
+    for ns in pairs(sources) do
+      for gap, height in pairs(gap_heights(win, ns, true)) do
+        heights[gap] = (heights[gap] or 0) + height
+      end
+    end
+    for gap, height in pairs(heights) do
+      local b = M.block(self.across, win, gap)
+      if b then
+        local key = b.win .. ":" .. b.gap
+        blocks[key] = blocks[key] or { block = b, lines_win = win, rows = {} }
+        blocks[key].rows[b.j] = (blocks[key].rows[b.j] or 0) + height
+      end
+    end
+  end
+  for _, entry in pairs(blocks) do
+    local b = entry.block
+    local last = 0
+    for j in pairs(entry.rows) do
+      last = math.max(last, j)
+    end
+    local fill = { { fill_char(b.win):rep(vim.o.columns), "DiffDelete" } }
+    local blank = { { "", BLANK } }
+    local filler_side, lines_side = {}, {}
+    for j = 1, last do
+      filler_side[#filler_side + 1] = fill
+      for _ = 1, entry.rows[j] or 0 do
+        filler_side[#filler_side + 1] = blank
+      end
+      lines_side[#lines_side + 1] = blank
+    end
+    local filler_buf = vim.api.nvim_win_get_buf(b.win)
+    local lines_buf = vim.api.nvim_win_get_buf(entry.lines_win)
+    draw_after(filler_buf, self.ns, b.gap, filler_side)
+    draw_after(lines_buf, self.ns, b.g0 + b.k, lines_side)
+    self.bufs[filler_buf], self.bufs[lines_buf] = true, true
   end
 end
 

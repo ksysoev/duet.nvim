@@ -482,6 +482,7 @@ end
 ---@field package store? duet.Store the review's annotations, nil when its file cannot be read:
 ---owners use View:annotations(), clear_annotations() and restore_annotations()
 ---@field package annotator? duet.review.Annotator nil without a store
+---@field private filler_layer? duet.review.Layer the diff's filler layer (View:layer()), once asked for
 ---@field package store_error? string why there is no store
 ---@field closed boolean
 ---@field store_key? string the key of the review's annotation store, nil when it cannot be made
@@ -949,6 +950,9 @@ function View:annotate_target()
     across = function(win, gap)
       return self:across(win, gap)
     end,
+    layer = function()
+      return self:layer()
+    end,
   }
 end
 
@@ -1069,6 +1073,22 @@ function View:across(win, gap)
     return self.renderer:across(win, gap)
   end
   return nil
+end
+
+---The filler layer of the diff (duet.review.pad): it lays out the blocks facing filler lines for
+---the virtual lines of every owner's pad, so an owner gives it to its Pad. Nil for a renderer
+---without across().
+---@return duet.review.Layer|nil
+function View:layer()
+  if not self.renderer.across then
+    return nil
+  end
+  if not self.filler_layer then
+    self.filler_layer = require("duet.review.pad").Layer.new(function(win, gap)
+      return self:across(win, gap)
+    end)
+  end
+  return self.filler_layer
 end
 
 ---Put the blank lines `blank` of an owner's pad (tagged `tag`, duet.review.pad) after the text
@@ -2065,6 +2085,9 @@ function View:teardown()
   end
   if self.annotator then
     self.annotator:detach()
+  end
+  if self.filler_layer then
+    self.filler_layer:clear()
   end
   if self.relined_group then
     pcall(vim.api.nvim_del_augroup_by_id, self.relined_group)

@@ -329,9 +329,10 @@ T["the lines below an annotation's text stay in line in both windows (#367)"] = 
   eq(c[1], c[2])
   eq(g[1], g[2])
   -- Each text pushed the lines below it down, on both sides; the notes on b and B, paired
-  -- lines, share their rows (#378).
+  -- lines, share their rows (#378). The note on f, an added line facing a filler line, faces a
+  -- blank row, and a blank row below it faces the filler line (#506): two rows.
   eq(c[1], before[1][1] + 1)
-  eq(g[1], before[2][1] + 2)
+  eq(g[1], before[2][1] + 3)
 end
 
 T["review.annotation_sign sets the sign"] = function()

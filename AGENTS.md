@@ -212,7 +212,10 @@ lua/duet/
                            --   (across() round-trips) only what the other side's own lines there lack; one Pad per
                            --   owner; where the owner has lines below a line, after them in its own mark (its
                            --   fit(); highlight DuetPadBlank, left out of the heights: own()); each pad's rows
-                           --   tagged (Pad.tag), so pads of two owners share a note's mark (refit)
+                           --   tagged (Pad.tag), so pads of two owners share a note's mark (refit); a block of
+                           --   lines facing filler lines (block(), #506) is its Layer's (one per view,
+                           --   view:layer()): drawn filler lines and blank rows after everything else at the
+                           --   filler's gap (a mark above the next line at its end), blank rows after the block
   review/ui.lua            -- review tab (internal to review/session.lua, its one owner): lifecycle, keys,
                            --   reviewed marks, reload; open_store() and the owner's access to the annotations
                            --   (annotations, clear, restore); the triggers of on_relined (edits of a shown
@@ -703,7 +706,15 @@ go through `view:fit(buf, row, blank, tag)` too (#418): the annotator takes them
 at that row, else in a mark of their own, keeps them until that pad drops them, and puts them back after the text
 each time it draws the annotations (a note added, edited or deleted there). Each pad's blank rows carry its `tag`
 (a highlight of its own before `DuetPadBlank`), so one pad's `fit` or `clear` replaces or removes only its own rows
-in a note (`pad.refit`).
+in a note (`pad.refit`). Neovim draws every virtual line at a gap before that gap's filler lines, so a pad leaves
+the gaps of a block of lines facing filler lines (`pad.block()`, #506) to the view's filler layer
+(`view:layer()`, a `pad.Layer`, nil without the renderer's `across()`; the target's optional `layer()`, the third
+argument of `Pad.new`), which each pad draws again after itself and its `clear()` redraws: for the virtual lines
+of all its pads' namespaces at once, the filler side gets, after everything else at its gap, a drawn filler line
+(DiffDelete, the 'fillchars' `diff` character) per line of the block down to the last with virtual lines, each
+followed by a blank row per virtual line there, and the lines' side gets as many blank rows after the block. Its
+marks are above the line after the gap at a column past its end, after the other marks there; on an empty line the
+order of the marks at one place is Neovim's. A block above the first line gets none (diff mode's 'topfill').
 
 **Review session** (`lua/duet/review/session.lua`): `ReviewSession.new{ source | document, spec?, renderer?,
 description?, panel?, outline?, keys?, on_submit, exclusive?, guard_ms?, agent? }` (`keys`: the owner's, after
@@ -741,7 +752,8 @@ and the focus stays in the panel, and an owner's `on_select` shows its file with
 first step's file; at once only when no other file is being read; before the files are listed, once they are, the
 latest call winning), and `view:windows()` gives the diff's windows, and `view:across(win, gap)` the renderer's
 `across()` (nil without it), and `view:fit(buf, row, blank, tag)` the annotator's `fit` for an owner's `Pad` (false
-without a store: the pad draws a mark of its own). A view's help (`?`) lists the owner's keys after `?` and drops the
+without a store: the pad draws a mark of its own), and `view:layer()` the diff's filler layer for an owner's `Pad`
+(nil without `across()`). A view's help (`?`) lists the owner's keys after `?` and drops the
 line of a single key an owner key replaces (`r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
 what they were.
