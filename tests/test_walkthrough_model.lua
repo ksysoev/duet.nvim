@@ -353,7 +353,7 @@ T["uncovered"]["the group: last, in the outline and the steps, the count in the 
     end, vim.list_slice(entries, 7)),
     {
       { "3. Not covered by the walkthrough", "", 0 },
-      { "3.1 zeta.lua:6-7", "zeta.lua", 6 },
+      { "3.1 zeta.lua:6-7", "zeta.lua", 0 },
       { "3.2 img.png", "img.png", 0 },
     }
   )
@@ -379,10 +379,10 @@ T["outline"]["the overview, the groups and the steps in the order given, with re
     {
       { "Overview", 0, "", "", 0 },
       { "1. Core [focus]", 0, "", "", 0 },
-      { "1.1 The new name", 1, "", "zeta.lua", 2 },
+      { "1.1 The new name", 1, "", "zeta.lua", 0 },
       { "1.2 Why", 1, "", "", 0 },
       { "2. Callers", 0, "✓", "", 0 },
-      { "2.1 A caller [skim]", 1, "✓", "alpha.lua", 1 },
+      { "2.1 A caller [skim]", 1, "✓", "alpha.lua", 0 },
     }
   )
   eq(kinds, {
@@ -626,12 +626,13 @@ end
 
 T["context"]["outline: [context] after the attention, highlighted"] = function()
   local entries = model.outline(context_walk({ attention = "skim" }), {})
-  eq({ entries[3].label, entries[3].file, entries[3].side, entries[3].line }, {
+  eq({ entries[3].label, entries[3].file, entries[3].side }, {
     "1.1 The new name [skim] [context]",
     "zeta.lua",
     "+",
-    2,
   })
+  -- No line: the walkthrough's on_select puts the cursor on the step's line (#517).
+  eq(entries[3].line, nil)
   eq(entries[3].highlights, { { 17, 23, "DuetWalkthroughSkim" }, { 24, 33, "DuetWalkthroughContext" } })
   entries = model.outline(context_walk(), {})
   eq({ entries[3].label, entries[3].highlights }, {

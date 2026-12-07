@@ -1438,10 +1438,11 @@ end
 ---(`<CR>`)
 
 ---Open the file of the entry under the panel's cursor and go to its diff, at the entry's line
----if it has one (`<CR>`). An entry of the owner's outline becomes current, then its
----`on_select` is called. An entry without a file (a heading) shows nothing else. With
----`opts.focus = false` (a click) the cursor moves in the diff's window and the focus stays in the
----panel.
+---if it has one (`<CR>`); an entry without a line leaves the cursor to the owner's `on_select`
+---(a walkthrough's step: its line as edits moved it). An entry of the owner's outline becomes
+---current, then its `on_select` is called. An entry without a file (a heading) shows nothing
+---else. With `opts.focus = false` (a click) the cursor moves in the diff's window and the focus
+---stays in the panel.
 ---@param opts? { focus?: boolean }
 function View:open_under_cursor(opts)
   local select_opts = { focus = not (opts and opts.focus == false) }

@@ -553,7 +553,8 @@ local CONTEXT_SUFFIX = " [context]"
 
 ---The panel's outline of `walk`: the overview, then each group and its steps, in the order
 ---given (never sorted). A group's and a step's label end with its own attention and reason, if
----any (` [focus: <reason>]`). A step targets its file at its line; the overview, a group and a text
+---any (` [focus: <reason>]`). A step targets its file, with no line: the walkthrough's on_select
+---puts the cursor on the step's line as its edits moved it (#517); the overview, a group and a text
 ---step target no file. A context step's label ends with ` [context]` (DuetWalkthroughContext).
 ---A step marked reviewed, and a group whose steps all are, has the mark `✓` (DuetReviewReviewed).
 ---`kinds` says what each entry is, by the entry's index.
@@ -605,7 +606,6 @@ function M.outline(walk, reviewed)
         highlights = #step_highlights > 0 and step_highlights or nil,
         file = step.file,
         side = step.file and step.side or nil,
-        line = step.file and step.line or nil,
       }
       kinds[#kinds + 1] = { kind = "step", step = flat, group = i }
     end

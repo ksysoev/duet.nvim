@@ -672,6 +672,52 @@ T["<CR> on an entry of an outline before the files are listed shows it once they
   eq(got, { false, 1, 3 })
 end
 
+-- Issue #517: a step's entry has no line; the walkthrough's on_select puts the cursor on it.
+T["<CR> on a step's entry before the files are listed ends on the step's line"] = function()
+  local got = child.lua([[
+    local ui = require("duet.review.ui")
+    local open = ui.open
+    -- Right after the review opens, before its files are listed: <CR> on step 1.2's entry.
+    ui.open = function(...)
+      local view, err = open(...)
+      ui.open = open
+      if view then
+        vim.schedule(function()
+          _G.listed = view.files ~= nil
+          local lines = vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
+          for i, line in ipairs(lines) do
+            if line:find("1.2 Zeta", 1, true) then
+              vim.api.nvim_win_set_cursor(view:panel_window(), { i, 0 })
+            end
+          end
+          view:open_under_cursor()
+        end)
+      end
+      return view, err
+    end
+    local w = {
+      title = "Two",
+      overview = "Two files.",
+      groups = {
+        {
+          title = "Both",
+          steps = {
+            { title = "Alpha", body = "", file = "alpha.lua", side = "old", line = 1 },
+            { title = "Zeta", body = "", file = "zeta.lua", line = 3 },
+          },
+        },
+      },
+    }
+    _G.walk(w)
+    local view = ui.current()
+    assert(_G.wait(function()
+      return view.shown == "zeta.lua" and vim.api.nvim_win_get_cursor(view:windows().new)[1] == 3
+    end), "zeta.lua:3 not shown")
+    return { _G.listed, view.shown, vim.api.nvim_win_get_cursor(view:windows().new)[1], _G.panel()[2] }
+  ]])
+  eq(got, { false, "zeta.lua", 3, "Group 1/1 · Step 2/2" })
+end
+
 T["after a failed listing, a show during R waits for the new listing"] = function()
   child.lua(SOURCE)
   local got = child.lua([[
