@@ -156,6 +156,31 @@ local function wait_description(want)
   end
 end
 
+---Wait until the review shows `file` with the cursor on `line` in the window that is current,
+---one of the diff's: a step key moves the focus there only once the file is read, after the step
+---is described. Fail with where it is.
+---@param file string
+---@param line integer
+local function wait_focused(file, line)
+  local function where()
+    return child.lua([[
+      local view = require("duet.review.ui").current()
+      if not view then
+        return vim.NIL
+      end
+      local win = vim.api.nvim_get_current_win()
+      local wins = view:windows()
+      local diff = win == wins.old or win == wins.new
+      return { view.shown or vim.NIL, diff, vim.api.nvim_win_get_cursor(win)[1] }
+    ]])
+  end
+  if not h.wait(function()
+    return vim.deep_equal(where(), { file, true, line })
+  end, e.TIMEOUT) then
+    error(("not at %s:%d in a diff window: %s"):format(file, line, vim.inspect(where())), 2)
+  end
+end
+
 -- Criteria 1 and 2 ---------------------------------------------------------------------------
 
 set["reasons in the panel's marks and in the step's description, a step's else its group's"] = function()
@@ -179,6 +204,9 @@ set["reasons in the panel's marks and in the step's description, a step's else i
   wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus: concurrency]" })
   e.type(child, "]s")
   wait_description({ "Group 2/2 · Step 1/1", "Around › A new file [skim: generated]" })
+  -- The step's file takes the focus once it is read: back to the panel only after that, else
+  -- `q` lands in mid.lua's own buffer, where it starts recording a macro (#514).
+  wait_focused("mid.lua", 1)
   e.cmd(child, "wincmd t")
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })
@@ -199,6 +227,7 @@ set["without reasons: the marks and the description as before"] = function()
   wait_description({ "Group 1/2 · Step 1/2", "Core › The change [focus]" })
   e.type(child, "]s", "]s")
   wait_description({ "Group 2/2 · Step 1/1", "Around › A new file [skim]" })
+  wait_focused("mid.lua", 1)
   e.cmd(child, "wincmd t")
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })
