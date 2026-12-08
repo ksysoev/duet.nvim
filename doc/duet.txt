@@ -3988,7 +3988,9 @@ DuetWalkthroughRangeNr  The line numbers of every line of the current
                     with the text of |hl-Normal| where |hl-Visual| has only
                     a background (as the default colorschemes' has, the
                     colour of |hl-LineNr|'s text: a link would hide the
-                    numbers), set again after each |:colorscheme|.
+                    numbers). Taken from them when duet first defines it,
+                    and again after each |:colorscheme| that clears the
+                    highlights (`:hi clear`, as colorschemes do).
                                                       *hl-DuetWalkthroughGroup*
 DuetWalkthroughGroup  A walkthrough's overview and group rows in the panel.
                     Linked to |hl-Title|.

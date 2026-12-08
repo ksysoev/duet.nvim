@@ -513,6 +513,9 @@ T["the last line of a step's range deleted: the range ends a line earlier"] = fu
   e.type(child, "]s", "]s")
   wait_range({ 6, 7 })
   e.type(child, "7G", "dd")
+  -- At once, before any step key: the background and the line numbers on GAMMA alone, not on
+  -- the line that followed DELTA (#526).
+  wait_range({ 6, 6 })
   e.type(child, "[s")
   e.type(child, "]s")
   -- GAMMA alone, not five after it.

@@ -713,6 +713,11 @@ function M.open(walk, opts)
     else
       draw_pad()
     end
+    -- The current step's range, again where its lines are now: its line numbers' mark ends on
+    -- its last line, which a deleted last line would move to the line after the range (#526).
+    if event.buf and shown and shown.buf == event.buf then
+      mark(pos, false)
+    end
   end)
   -- The walkthrough starts at the overview, on the first step's file (else the view would show
   -- the first file of its list), the cursor at its line and the panel focused.
