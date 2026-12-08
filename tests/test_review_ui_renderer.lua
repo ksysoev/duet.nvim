@@ -727,6 +727,24 @@ T["winbar"]["names the file and side of each window; follows the file shown; own
   )
 end
 
+T["winbar"]["its highlights: linked by default, still after :colorscheme"] = function()
+  child.lua(BARS)
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local function links()
+    return child.lua([[
+      return {
+        vim.api.nvim_get_hl(0, { name = "DuetReviewWinbarName" }).link,
+        vim.api.nvim_get_hl(0, { name = "DuetReviewWinbarPath" }).link,
+      }
+    ]])
+  end
+  eq(links(), { "Title", "Comment" })
+  -- The same file stays shown, so no open() defines them again: a default link survives.
+  child.cmd("colorscheme default")
+  eq(links(), { "Title", "Comment" })
+end
+
 -- The file's own buffer keeps the options of the windows it leaves (see the signcolumn case): a
 -- window that shows it while the review does, or after, gets no review winbar.
 T["winbar"]["the file's own buffer: its winbar in the review only, none in other windows, during or after"] = function()

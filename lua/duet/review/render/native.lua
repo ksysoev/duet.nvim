@@ -390,7 +390,7 @@ end
 ---@param ctx duet.review.OpenCtx
 ---@param alone? duet.review.Alone
 function Native:show_winbars(file, ctx, alone)
-  -- Again each time: a :colorscheme clears them.
+  -- Each time a file is shown. A :colorscheme keeps them: default links survive its :hi clear.
   vim.api.nvim_set_hl(0, "DuetReviewWinbarName", { link = "Title", default = true })
   vim.api.nvim_set_hl(0, "DuetReviewWinbarPath", { link = "Comment", default = true })
   self.bars = {}
