@@ -77,9 +77,10 @@ local PRELUDE = [[
     end))
     return poll
   end
-  -- The range highlights in `buf`: `{ first, last, group }` each (1-based, the lines it is on),
-  -- from the namespaces of every walkthrough's range ("duet.walkthrough.range.<n>"): a mark's
-  -- hl_group up to its end (exclusive, at column 0), its number_hl_group to its end row.
+  -- The range marks in `buf`: `{ first, last, group }` each (1-based, the lines it is on), from
+  -- the namespaces of every walkthrough's range ("duet.walkthrough.range.<n>"): a mark's hl_group
+  -- up to its end (exclusive, at column 0), its number_hl_group to its end row, and its sign to
+  -- its end row as `"<sign> <sign_hl_group>"`.
   _G.ranges = function(buf)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
@@ -88,6 +89,8 @@ local PRELUDE = [[
           local d = mark[4]
           if d.number_hl_group then
             out[#out + 1] = { mark[2] + 1, d.end_row + 1, d.number_hl_group }
+          elseif d.sign_text then
+            out[#out + 1] = { mark[2] + 1, d.end_row + 1, vim.trim(d.sign_text) .. " " .. d.sign_hl_group }
           else
             out[#out + 1] = { mark[2] + 1, d.end_row, d.hl_group }
           end
@@ -121,16 +124,17 @@ local T = MiniTest.new_set({
   },
 })
 
----The marks of a range from `first` to `last` as `_G.ranges` gives them: the background, the text
----(empty by default) and the line numbers, on the same lines.
+---The marks of a range from `first` to `last` as `_G.ranges` gives them: the text's (empty by
+---default) and, on the same lines, the line numbers' with `numbers`, else the sign-column bar's
+---(the child's windows have no line numbers by default).
 ---@param first integer
 ---@param last integer
+---@param numbers? boolean
 ---@return table[]
-local function range(first, last)
+local function range(first, last, numbers)
   return {
-    { first, last, "DuetWalkthroughRange" },
     { first, last, "DuetWalkthroughRangeLine" },
-    { first, last, "DuetWalkthroughRangeNr" },
+    { first, last, numbers and "DuetWalkthroughRangeNr" or "▎ DuetWalkthroughRangeNr" },
   }
 end
 
@@ -528,12 +532,12 @@ end
 
 local HIGHLIGHT_CASES = {
   {
-    "by default: nothing on the text, Visual's background on the line numbers and the background",
+    "by default: nothing on the text, Visual's background on the line numbers and the bar; no background group",
     {},
     {
       line = { default = true },
       nr = "Visual",
-      background = { link = "Visual", default = true },
+      background = {},
     },
   },
   {
@@ -542,7 +546,7 @@ local HIGHLIGHT_CASES = {
     {
       line = { underline = true },
       nr = "Visual",
-      background = { link = "Visual", default = true },
+      background = {},
     },
   },
   {
@@ -551,7 +555,7 @@ local HIGHLIGHT_CASES = {
     {
       line = { default = true },
       nr = { bold = true },
-      background = { link = "Visual", default = true },
+      background = {},
     },
   },
 }
@@ -582,6 +586,7 @@ for _, case in ipairs(HIGHLIGHT_CASES) do
           for key, group in pairs({
             line = "DuetWalkthroughRangeLine",
             nr = "DuetWalkthroughRangeNr",
+            -- Gone (#533): no group of duet's puts a background on the range's text.
             background = "DuetWalkthroughRange",
           }) do
             out[key] = vim.api.nvim_get_hl(0, { name = group })
@@ -679,6 +684,207 @@ T["with 'number' on, the range's line numbers, changed lines too, and no others 
     end),
     true
   )
+end
+
+---The sign column of lines 1 to 3 of window `win` on the screen (two cells: 'signcolumn' is
+---`yes:1` in the diff's windows), one string a line, the cells right before the line numbers, or
+---the text without them.
+---@param win integer
+---@return string[]
+local function sign_cells(win)
+  child.cmd("redraw")
+  return child.lua(
+    [[
+    local win = ...
+    local buf = vim.api.nvim_win_get_buf(win)
+    local width = 0
+    if vim.wo[win].number or vim.wo[win].relativenumber then
+      width = math.max(vim.wo[win].numberwidth, #tostring(vim.api.nvim_buf_line_count(buf)) + 1)
+    end
+    local out = {}
+    for line = 1, 3 do
+      local pos = vim.fn.screenpos(win, line, 1)
+      local col = pos.col - width - 2
+      out[#out + 1] = vim.fn.screenstring(pos.row, col) .. vim.fn.screenstring(pos.row, col + 1)
+    end
+    return out
+  ]],
+    { win }
+  )
+end
+
+---Go to the first step (zeta.lua, lines 2-3 of the new side), once its range is marked.
+local function first_step()
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(
+    h.wait(function()
+      return #child.lua_get("_G.highlighted('new')") > 0
+    end),
+    true
+  )
+end
+
+-- The review's new window's 'number' and 'relativenumber' when the step is shown, and the mark
+-- that gives: the line numbers with either on, else the bar.
+local NUMBERS_CASES = {
+  { "neither: the bar", { number = false, relativenumber = false }, false },
+  { "'number': the line numbers", { number = true, relativenumber = false }, true },
+  { "'relativenumber': the line numbers", { number = false, relativenumber = true }, true },
+  { "both: the line numbers", { number = true, relativenumber = true }, true },
+}
+
+for _, case in ipairs(NUMBERS_CASES) do
+  local name, options, numbers = case[1], case[2], case[3]
+  T["the range's mark with " .. name] = function()
+    child.lua("_G.walk()")
+    child.lua(
+      [[
+      local win = require("duet.review.ui").current():windows().new
+      for option, value in pairs(...) do
+        vim.wo[win][option] = value
+      end
+    ]],
+      { options }
+    )
+    first_step()
+    eq(child.lua_get("_G.highlighted('new')"), range(2, 3, numbers))
+    -- On the screen: the bar on lines 2 and 3 only (line 2's marker sign wins there, below), or no
+    -- bar at all.
+    local win = child.lua_get("require('duet.review.ui').current():windows().new")
+    local cells = sign_cells(win)
+    eq(cells[1], "  ")
+    eq(cells[3], numbers and "  " or "▎ ")
+  end
+end
+
+T["turning 'number' on and off in the review's window switches between the numbers and the bar"] = function()
+  child.lua("_G.walk()")
+  first_step()
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  local function set(command)
+    child.lua(
+      [[
+      local command = ...
+      local win = require("duet.review.ui").current():windows().new
+      vim.api.nvim_win_call(win, function()
+        vim.cmd(command)
+      end)
+    ]],
+      { command }
+    )
+  end
+  local function at()
+    return child.lua_get([[{
+      _G.panel()[2],
+      vim.api.nvim_win_get_cursor(require("duet.review.ui").current():windows().new)[1],
+    }]])
+  end
+  local before = at()
+  eq(before, { "Group 1/2 · Step 1/2", 2 })
+  set("setlocal number")
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3, true))
+  eq(at(), before)
+  set("setlocal nonumber")
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  set("setlocal relativenumber")
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3, true))
+  -- Through the API, from another window: the review window's own values are read.
+  child.lua("vim.wo[require('duet.review.ui').current():windows().new].relativenumber = false")
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  -- 'number' set in another window only: the review's window still has none.
+  child.lua([[
+    local view = require("duet.review.ui").current()
+    vim.api.nvim_win_call(view:windows().old, function()
+      vim.cmd("setlocal number")
+    end)
+  ]])
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  eq(at(), before)
+end
+
+T["'number' set once the review's window shows another buffer marks nothing there"] = function()
+  child.lua("_G.walk()")
+  first_step()
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  local got = child.lua([[
+    local win = require("duet.review.ui").current():windows().new
+    local other = vim.api.nvim_create_buf(true, true)
+    vim.api.nvim_buf_set_lines(other, 0, -1, false, { "o1", "o2", "o3" })
+    vim.api.nvim_win_call(win, function()
+      vim.cmd.buffer(other)
+      vim.cmd("setlocal number")
+    end)
+    return _G.ranges(other)
+  ]])
+  eq(got, {})
+end
+
+T["the bar's sign is below a step marker's: line 2 shows the marker in a sign column of one sign"] = function()
+  child.lua("_G.walk()")
+  first_step()
+  local win = child.lua_get("require('duet.review.ui').current():windows().new")
+  eq(child.lua_get("vim.wo[...].signcolumn", { win }), "yes:1")
+  local marker = child.lua_get("require('duet.config').get().review.walkthrough.sign")
+  eq(sign_cells(win), { "  ", marker .. " ", "▎ " })
+end
+
+T["the bar is in the review's window only, not in another window of the file's own buffer"] = function()
+  child.lua("_G.walk()")
+  first_step()
+  local review = child.lua_get("require('duet.review.ui').current():windows().new")
+  -- zeta.lua's own buffer (the review's new side), in another tab with a sign column.
+  child.cmd("tabnew zeta.lua")
+  child.cmd("setlocal signcolumn=yes:1 nonumber norelativenumber")
+  local other = child.lua_get("vim.api.nvim_get_current_win()")
+  eq(
+    child.lua_get("vim.api.nvim_win_get_buf(...)", { other }),
+    child.lua_get("vim.api.nvim_win_get_buf(...)", { review })
+  )
+  eq(sign_cells(other), { "  ", "  ", "  " })
+  child.cmd("tabprevious")
+  eq(sign_cells(review)[3], "▎ ")
+end
+
+T["the bar goes with the step: the text step, another file, the end"] = function()
+  child.lua("_G.walk()")
+  first_step()
+  local win = child.lua_get("require('duet.review.ui').current():windows().new")
+  eq(sign_cells(win)[3], "▎ ")
+  -- The text step: no bar.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(child.lua_get("_G.highlighted('new')"), {})
+  eq(sign_cells(win)[3], "  ")
+  -- Back on it, then another file (alpha.lua): no bar there, and none left in zeta.lua's buffer.
+  child.lua("require('duet.review.ui').current():extra_key('[s').run()")
+  eq(
+    h.wait(function()
+      return #child.lua_get("_G.highlighted('new')") > 0
+    end),
+    true
+  )
+  child.lua("_G.zeta_buf = vim.api.nvim_win_get_buf(require('duet.review.ui').current():windows().new)")
+  child.lua([[
+    local view = require("duet.review.ui").current()
+    view:show("alpha.lua", "+", 1)
+  ]])
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().shown") == "alpha.lua"
+    end),
+    true
+  )
+  eq(child.lua_get("{ _G.highlighted('new'), _G.ranges(_G.zeta_buf) }"), { {}, {} })
+  -- Back on zeta.lua the bar is there again; the end takes it away.
+  child.lua([[require("duet.review.ui").current():show("zeta.lua", "+", 2)]])
+  eq(
+    h.wait(function()
+      return #child.lua_get("_G.highlighted('new')") > 0
+    end),
+    true
+  )
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  child.lua("require('duet.review.session').current():discard()")
+  eq(child.lua_get("vim.api.nvim_buf_is_valid(_G.zeta_buf) and #_G.ranges(_G.zeta_buf) or 0"), 0)
 end
 
 T["<CR> on a group goes to its first step; on the overview, to the overview"] = function()

@@ -258,8 +258,10 @@ lua/duet/
                            --   answers), a prompt once the agent stops waiting; state() for tests
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
                            --   r, group keys: next/previous group, mark a group reviewed), the position and
-                           --   reviewed steps, the current step's range highlighted
-                           --   (mark(), while the view shows its file; in the review's window only),
+                           --   reviewed steps, the current step's range marked by its line numbers, else
+                           --   (no 'number' nor 'relativenumber', again on their OptionSet) a sign-column
+                           --   bar, no background on its text (mark(), while the view shows its file; in the
+                           --   review's window only),
                            --   the step markers (a sign and a virtual line above; the steps on one line in
                            --   one mark, their lines in step order, #518; in a namespace of each walkthrough's
                            --   own, drawn on each `shown` and step; cleared on `ended`), padded
