@@ -2414,8 +2414,9 @@ The tools ~
                  on (duet does not set them). Without them each line of
                  the range has a bar `▎` in the sign column instead, in
                  the same colours (a window whose 'signcolumn' is "no"
-                 and that has no line numbers shows no range mark); turning 'number' on or off in the
-                 review's window switches between the two. The bar gives
+                 and that has no line numbers shows no range mark);
+                 turning 'number' on or off in the review's window
+                 switches between the two. The bar gives
                  way to a step marker's or an annotation's sign on its
                  line when the sign column has room for one sign. No
                  background is put on the text, which keeps the diff's
@@ -4005,9 +4006,10 @@ DuetWalkthroughRangeNr  The line numbers of every line of the current
                     changed lines too, where the diff's window shows line
                     numbers ('number' or 'relativenumber'); without them,
                     the bar `▎` in the sign column of every line of the
-                    range (none where 'signcolumn' is "no"). Default: the colours of |hl-Visual|,
-                    with the text of |hl-Normal| where |hl-Visual| has only
-                    a background (as the default colorschemes' has, the
+                    range (none where 'signcolumn' is "no"). Default: the
+                    colours of |hl-Visual|, with the text of |hl-Normal|
+                    where |hl-Visual| has only a background (as the
+                    default colorschemes' has, the
                     colour of |hl-LineNr|'s text: a link would hide the
                     numbers). Taken from them when duet first defines it,
                     and again after each |:colorscheme| that clears the

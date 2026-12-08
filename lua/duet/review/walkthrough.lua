@@ -124,13 +124,15 @@ function M.open(walk, opts)
   -- group, the line numbers or the bar) and whether the window showed line numbers then.
   local shown ---@type { buf: integer, win: integer, ids: integer[], numbers: boolean }|nil
   opened = opened + 1
-  local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. opened)
-  local range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. opened)
+  -- This walkthrough's number, for its namespaces and autocmds.
+  local nth = opened
+  local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. nth)
+  local range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. nth)
   -- The extmarks that track the lines of the steps on the file shown, in a buffer that can be
   -- edited (no decoration): by the step's position, its buffer and extmark, and, for a range
   -- whose end is past the buffer's end (tracked from its first line only), how many lines it
   -- spans after its first.
-  local track_ns = vim.api.nvim_create_namespace("duet.walkthrough.track." .. opened)
+  local track_ns = vim.api.nvim_create_namespace("duet.walkthrough.track." .. nth)
   local tracks = {} ---@type table<integer, { buf: integer, id: integer, span?: integer }>
   -- The buffers the markers are drawn in, and the file the view shows (nil before the first).
   local marked = {} ---@type table<integer, true>
@@ -744,7 +746,7 @@ function M.open(walk, opts)
   end
   -- The range's line numbers, or its bar, follow 'number' and 'relativenumber' of its window
   -- (set there by any command: the window's own values are read, not the one the event is for).
-  local numbers_group = vim.api.nvim_create_augroup("duet.review.walkthrough.range." .. opened, { clear = true })
+  local numbers_group = vim.api.nvim_create_augroup("duet.review.walkthrough.range." .. nth, { clear = true })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = numbers_group,
     pattern = { "number", "relativenumber" },
