@@ -611,14 +611,17 @@ for _, case in ipairs(HIGHLIGHT_CASES) do
 end
 
 ---The attributes of the screen cells of the line numbers of lines 1 to 3 of the review's `which`
----window, one string a line (the number column only: the sign column has the step markers).
+---window, one string a line (the number column only: the sign column has the step markers):
+---`"="` where they are those of the same line's numbers in the other window. A screenshot numbers
+---its attributes in the order they first appear on the screen, so the ids of two screenshots
+---differ once anything above them does (the panel's description, the winbars, #528): the other
+---window of the same screenshot is the reference.
 ---@param which "old"|"new"
 ---@return string[]
 local function number_cells(which)
   child.cmd("redraw")
   local shot = child.get_screenshot()
-  local out = {}
-  for line = 1, 3 do
+  local function cells(window, line)
     local pos = child.lua(
       [[
       local win = require("duet.review.ui").current():windows()[...]
@@ -628,9 +631,15 @@ local function number_cells(which)
       local text = info.wincol + info.textoff
       return { row = vim.fn.screenpos(win, select(2, ...), 1).row, from = text - width, to = text - 1 }
     ]],
-      { which, line }
+      { window, line }
     )
-    out[#out + 1] = table.concat(vim.list_slice(shot.attr[pos.row], pos.from, pos.to))
+    return table.concat(vim.list_slice(shot.attr[pos.row], pos.from, pos.to))
+  end
+  local other = which == "old" and "new" or "old"
+  local out = {}
+  for line = 1, 3 do
+    local here = cells(which, line)
+    out[#out + 1] = here == cells(other, line) and "=" or here
   end
   return out
 end
@@ -649,6 +658,8 @@ T["with 'number' on, the range's line numbers, changed lines too, and no others 
     end
   ]])
   local before = number_cells("new")
+  -- No range yet: the numbers are as the old window's.
+  eq(before, { "=", "=", "=" })
   -- Lines 2 and 3 (Z2, Z3), both changed lines, are the range.
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
   eq(

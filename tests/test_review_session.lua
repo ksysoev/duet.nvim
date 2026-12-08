@@ -1125,7 +1125,11 @@ T["panel = false"]["no panel: the label and description in the header, a annotat
       focus = vim.api.nvim_get_current_win() == wins.new,
       header = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       top = layout[1] == "col" and layout[2][1][2] == header,
-      winbar = { vim.wo[wins.old].winbar, vim.wo[wins.new].winbar },
+      -- The diff windows' winbars name the file and side (#528), not the label.
+      winbar = {
+        vim.wo[wins.old].winbar == require("duet.review.render.native").winbar("add.txt", (_G.s.view.source:labels())),
+        vim.wo[wins.new].winbar == require("duet.review.render.native").winbar("add.txt", select(2, _G.s.view.source:labels())),
+      },
       shown = _G.s.view.shown,
     }
   ]])
@@ -1136,7 +1140,7 @@ T["panel = false"]["no panel: the label and description in the header, a annotat
     focus = true,
     header = { "HEAD~1..HEAD (1 commit)  ? help", "Renamed b.", "Why: 100% clarity." },
     top = true,
-    winbar = { "", "" },
+    winbar = { true, true },
     shown = "add.txt",
   })
   -- The panel's keys are not mapped, nor in the help; the others are.

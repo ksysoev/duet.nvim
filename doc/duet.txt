@@ -3858,6 +3858,20 @@ value back when the file leaves it (another file, a file shown alone, the
 review closing). An explicit value (`yes`, `yes:N`, `no`,
 `number`) is left as it is.
 
+Each diff window that shows a file has a 'winbar' that names it and its
+side: the file's path in the repository, then ` · ` and the side's label
+(a short hash, `index` or `worktree`), e.g. `lua/a/b.lua · 1a2b3c4`. The
+file name is in |hl-DuetReviewWinbarName|, the rest in
+|hl-DuetReviewWinbarPath|. A renamed file shows its old path in the left
+window and its new path in the right one; a context file, shown alone,
+reads `<path> · context`. A path too long for the window is cut at its
+start, so the file name and the side stay. The winbar follows the file
+shown (the panel, <Tab>, `]a`, a walkthrough's step, …) and replaces a
+winbar of your own in the diff windows only; each window gets its own
+value back when the file leaves it, and the file's own buffer shown in
+another window has none of the review's. It is always on. A document or
+plan review has none: its header names the text.
+
 An added or a deleted file has one side only: it is shown in one window
 across the diff (|duet-config-review-collapse_empty_side|), with no diff
 mode, every line with a background, |hl-DuetReviewFileAdded| for an added
@@ -3955,6 +3969,12 @@ DuetReviewFileAdded  Every line of an added file shown in one window
 DuetReviewFileDeleted  Every line of a deleted file shown in one window
                     (|duet-config-review-collapse_empty_side|). Linked to
                     |hl-DiffDelete|.
+                                                      *hl-DuetReviewWinbarName*
+DuetReviewWinbarName  The file name (the path's last segment) in a diff
+                    window's winbar (|duet-review|). Linked to |hl-Title|.
+                                                      *hl-DuetReviewWinbarPath*
+DuetReviewWinbarPath  The rest of a diff window's winbar: the path up to the
+                    file name, and the side's label. Linked to `Comment`.
                                                      *hl-DuetReviewDescription*
 DuetReviewDescription  The description under the panel's first line, of a
                     review the agent asked for (|duet-tools-request_review|);

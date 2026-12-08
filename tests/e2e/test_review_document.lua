@@ -130,6 +130,11 @@ set[":Duet annotate <path> reviews the file: a line, a range and the document, q
   eq(child.lua_get("require('duet.review.ui').current():panel_window()"), vim.NIL)
   eq(#child.api.nvim_tabpage_list_wins(0), 2)
   eq(child.lua_get("vim.bo.modifiable"), false)
+  -- No winbar (#528): the header names the document.
+  eq(
+    child.lua_get("vim.tbl_map(function(win) return vim.wo[win].winbar end, vim.api.nvim_tabpage_list_wins(0))"),
+    { "", "" }
+  )
   annotate("3G", "a", "which config?", "<C-s>")
   annotate("4G", "V", "5G", "a", "one step", "<C-s>")
   annotate("A", "short enough", "<C-s>")

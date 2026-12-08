@@ -59,7 +59,9 @@ local function editor_size()
     columns = vim.o.columns,
     lines = math.max(1, vim.o.lines - vim.o.cmdheight - status - top),
     top = top,
-    winbar = vim.o.winbar ~= "",
+    -- The global value: a split nvim_open_win() opens does not copy the current window's
+    -- local one (a review's diff window has one).
+    winbar = vim.go.winbar ~= "",
   }
 end
 

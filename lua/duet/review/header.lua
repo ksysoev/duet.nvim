@@ -3,9 +3,9 @@
 --- `duet_review_header`). Its first line is the source's label, the help key and the state of
 --- the list in the panel's words (`loading files…`, `no changes`, `error: …`), then the
 --- view's description, which the view's owner may change at any time (View:set_description()):
---- the header draws it again and fits its height. A window of its own, not a 'winbar': the diff windows keep the same
---- rows, and the file's own buffer gets no window option of the review's. It draws what its
---- view's `model()` gives (duet.review.PanelModel).
+--- the header draws it again and fits its height. A window of its own, not a 'winbar': the diff
+--- windows' winbars name the file shown (duet.review.render.native). It draws what its view's
+--- `model()` gives (duet.review.PanelModel).
 
 local M = {}
 

@@ -119,7 +119,7 @@ end
 ---@field columns integer editor width
 ---@field lines integer rows available for windows
 ---@field top? integer rows taken above them (the tabline)
----@field winbar? boolean a new split has a winbar (it copies the current window's 'winbar')
+---@field winbar? boolean a new split has a winbar (the global 'winbar' is set)
 
 ---Window config for a layout. Pure: depends only on its arguments.
 ---@param layout "float"|"right"|"left"|"bottom"

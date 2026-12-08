@@ -241,7 +241,9 @@ lua/duet/
                            --   DuetReviewFileAdded/Deleted, a mark of its own namespace that grows with edits,
                            --   gone when the file leaves); an `auto`
                            --   'signcolumn' of the diff windows fixed at its widest while they show a file
-                           --   (fix_signcolumn/restore_signcolumn)
+                           --   (fix_signcolumn/restore_signcolumn); a 'winbar' on each diff window that shows a
+                           --   file, `<path> · <label>` (winbar(), pure; `context` for a context file), its own
+                           --   value back before the buffer leaves (set_winbar/restore_winbar)
   review/render/document.lua -- the document renderer: one read-only window `duet://doc/<title>`, every line " "
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
