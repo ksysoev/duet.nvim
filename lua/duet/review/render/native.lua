@@ -406,8 +406,8 @@ end
 
 ---Keep the review's 'winbar' in the diff windows (see watch_signcolumn(), the same reasons): a
 ---diff window closed gets its own value back first, and another window that shows the file's
----own buffer while the review does, and takes the review's winbar from it, gets the diff
----window's own value.
+---own buffer while the review does, and takes the review's winbar from it, or a window split
+---from a diff window, gets the diff window's own value.
 ---@private
 function Native:watch_winbar()
   if self.winbar_group then
@@ -439,6 +439,25 @@ function Native:watch_winbar()
       end
       if vim.api.nvim_get_option_value("winbar", { scope = "local", win = win }) == bar then
         vim.api.nvim_set_option_value("winbar", own, { scope = "local", win = win })
+      end
+    end,
+  })
+  -- A window split from a diff window (`:split`, `:tab split`) copies its options: the review's
+  -- winbar would stay on it, in another tab after the review too.
+  vim.api.nvim_create_autocmd("WinNew", {
+    group = group,
+    callback = function()
+      local win = vim.api.nvim_get_current_win()
+      if win == self.new_win or win == self.old_win then
+        return
+      end
+      local value = vim.api.nvim_get_option_value("winbar", { scope = "local", win = win })
+      for from, bar in pairs(self.bars) do
+        local own = self.winbar_own and self.winbar_own[from]
+        if own ~= nil and value == bar then
+          vim.api.nvim_set_option_value("winbar", own, { scope = "local", win = win })
+          return
+        end
       end
     end,
   })

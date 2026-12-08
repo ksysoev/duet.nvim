@@ -186,9 +186,12 @@ T["a worktree file in its own buffer: the review's winbar, gone once the review 
     { "work.lua", false, true }
   )
   e.type(child, "q")
-  h.wait(function()
-    return child.lua_get("require('duet.review.ui').current() == nil")
-  end, e.TIMEOUT)
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current() == nil")
+    end, e.TIMEOUT),
+    true
+  )
   -- The file's own buffer in a normal window: the user's winbar, not the review's.
   e.cmd(child, "edit work.lua")
   e.cmd(child, "vsplit")
@@ -216,7 +219,12 @@ T["q in the only tab: the diff window left gets its own winbar back"] = function
   e.cmd(child, "tabonly")
   e.type(child, "f")
   e.type(child, "q")
-  eq(child.lua_get("require('duet.review.ui').current() == nil"), true)
+  eq(
+    h.wait(function()
+      return child.lua_get("require('duet.review.ui').current() == nil")
+    end, e.TIMEOUT),
+    true
+  )
   eq(
     child.lua([[
       return { #vim.api.nvim_tabpage_list_wins(0), vim.api.nvim_get_option_value("winbar", { scope = "local", win = 0 }), vim.wo.winbar }

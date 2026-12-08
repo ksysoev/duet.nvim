@@ -564,6 +564,24 @@ T["hidden start"]["matches the window it is shown in, with a winbar"]["%s"] = fu
   eq(rows, win.height)
 end
 
+-- A winbar local to the current window (a review's diff window) is not copied to the split the
+-- terminal opens (nvim_open_win()), so it does not count.
+T["hidden start"]["matches the window it is shown in, with a winbar of the current window only"] = MiniTest.new_set({
+  parametrize = { { "right" }, { "bottom" } },
+})
+
+T["hidden start"]["matches the window it is shown in, with a winbar of the current window only"]["%s"] = function(
+  layout
+)
+  child.lua("vim.api.nvim_set_option_value('winbar', 'bar', { scope = 'local', win = 0 })")
+  fake("fake", STTY, {}, { terminal = { layout = layout } })
+  local rows = hidden_size()[1]
+  child.lua("s:show()")
+  local win = child.lua_get("vim.fn.getwininfo(s:window())[1]")
+  eq(child.lua_get("vim.wo[s:window()].winbar"), "")
+  eq(rows, win.height)
+end
+
 T["hidden start"]["leaves no window behind once the agent runs, and fires no window autocmds"] = function()
   fake("fake", STTY)
   child.lua([[

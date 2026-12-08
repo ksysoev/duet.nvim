@@ -756,6 +756,73 @@ T["winbar"]["the file's own buffer: its winbar in the review only, none in other
   eq(got, { real = true, review = true, during = "", closed = true, after = "" })
 end
 
+-- The file's own buffer left from a diff window (`:edit`) saves the review's winbar with the
+-- window's other options, 'diff' among them: back in that window (`:buffer`, <C-o>) it is the
+-- review's again, and Neovim gives no other window a closed diff window's options, so after the
+-- review the file's buffer brings none.
+T["winbar"]["the file's own buffer left from a diff window: its winbar back there, none after"] = function()
+  child.lua(BARS)
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local win = _G.v.renderer:windows().new
+    local buf = vim.api.nvim_win_get_buf(win)
+    local review = _G.bar("work.lua", "worktree")
+    local function own(w)
+      local value = vim.api.nvim_get_option_value("winbar", { scope = "local", win = w })
+      return value == review and "review" or value
+    end
+    vim.api.nvim_set_current_win(win)
+    vim.cmd("edit mod.lua")
+    local out = { away = own(win) }
+    vim.cmd("buffer " .. buf)
+    out.back = own(win)
+    vim.cmd("edit mod.lua")
+    _G.v:close()
+    vim.cmd("vsplit")
+    vim.api.nvim_win_set_buf(0, buf)
+    out.after = own(0)
+    return out
+  ]])
+  eq(got, { away = "", back = "review", after = "" })
+end
+
+-- A window split from a diff window copies its window options, the review's winbar with them
+-- (`:split`, `:tab split`): it gets the diff window's own value, so a window that outlives the
+-- review (another tab) never shows it.
+T["winbar"]["a window split from a diff window: its own winbar, during and after"] = function()
+  child.lua(BARS)
+  child.o.winbar = "GLOBAL"
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local want = { old = _G.bar("work.lua", vim.wo[wins.old].winbar:match("· (%w+)")), new = _G.bar("work.lua", "worktree") }
+    local function own(win)
+      return vim.api.nvim_get_option_value("winbar", { scope = "local", win = win })
+    end
+    local out = { splits = {} }
+    for _, cmd in ipairs({ { "new", "split" }, { "old", "vsplit" }, { "new", "tab split" } }) do
+      local side, split = cmd[1], cmd[2]
+      vim.api.nvim_set_current_win(wins[side])
+      vim.cmd(split)
+      local win = vim.api.nvim_get_current_win()
+      out.splits[#out.splits + 1] = { side, split, own(win) }
+      out.tabbed = win
+    end
+    out.review = { own(wins.old) == want.old, own(wins.new) == want.new }
+    _G.v:close()
+    out.after = { vim.api.nvim_win_is_valid(out.tabbed), own(out.tabbed), vim.wo[out.tabbed].winbar }
+    out.tabbed = nil
+    return out
+  ]])
+  eq(got, {
+    splits = { { "new", "split", "" }, { "old", "vsplit", "" }, { "new", "tab split", "" } },
+    review = { true, true },
+    after = { true, "", "GLOBAL" },
+  })
+end
+
 -- A window narrower than the path: the path is cut at its start, the file name and the side stay.
 T["winbar"]["a narrow window: the path cut at its start"] = function()
   child.lua(BARS)
