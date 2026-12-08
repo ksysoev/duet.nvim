@@ -3877,8 +3877,10 @@ across the diff (|duet-config-review-collapse_empty_side|), with no diff
 mode, every line with a background, |hl-DuetReviewFileAdded| for an added
 file (in the right window: its lines are `+` lines, in new-file numbering)
 and |hl-DuetReviewFileDeleted| for a deleted one (in the left window: `-`
-lines, in old-file numbering). Annotations, `]a` and `[a`, and a
-walkthrough's step markers and ranges work in it as in two windows. An
+lines, in old-file numbering). The background is a line highlight, as on a
+|hl-DiffAdd| line in diff mode: inline virtual text without a background of
+its own, such as an LSP inlay hint, gets it too. Annotations, `]a` and `[a`,
+and a walkthrough's step markers and ranges work in it as in two windows. An
 added file of the worktree is its own buffer, which you can edit: the lines
 you type get the background too, which goes once the buffer leaves the
 review. The next file with two sides opens the other window again.

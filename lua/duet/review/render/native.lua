@@ -666,8 +666,10 @@ end
 
 ---Color every line of an added or a deleted file shown alone (|hl-DuetReviewFileAdded|,
 ---|hl-DuetReviewFileDeleted|), in its window only: one mark from the first line to the end, which
----grows with the lines typed into it (the file's own buffer), at the start too. A context file
----has none. The coloring of the file shown before is removed.
+---grows with the lines typed into it (the file's own buffer), at the start too. A line highlight,
+---as diff mode's DiffAdd: inline virtual text without a background of its own (an inlay hint)
+---gets the band's, where a range highlight would leave a hole (#531). A context file has none.
+---The coloring of the file shown before is removed.
 ---@private
 function Native:color()
   self:uncolor()
@@ -684,8 +686,7 @@ function Native:color()
   local id = vim.api.nvim_buf_set_extmark(buf, self.color_ns, 0, 0, {
     end_row = vim.api.nvim_buf_line_count(buf),
     end_col = 0,
-    hl_group = group,
-    hl_eol = true,
+    line_hl_group = group,
     priority = COLOR_PRIORITY,
     right_gravity = false,
     end_right_gravity = true,

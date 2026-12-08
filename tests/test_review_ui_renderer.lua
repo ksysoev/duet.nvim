@@ -287,14 +287,15 @@ local ONE_SIDE = {
 }
 
 -- In the child: `_G.pane()` is the state of the file shown: its windows, the tab's window count,
--- the colored ranges of each diff window's buffer, and for a file shown alone where its rows are.
+-- the colored lines of each diff window's buffer (`line`: a line highlight), and for a file
+-- shown alone where its rows are.
 local PANE = [[
   _G.colored = function(buf)
     local out = {}
     for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
-      local group = m[4].hl_group
+      local group = m[4].line_hl_group or m[4].hl_group
       if type(group) == "string" and group:find("^DuetReviewFile") then
-        out[#out + 1] = { group = group, from = m[2], to = m[4].end_row, eol = m[4].hl_eol }
+        out[#out + 1] = { group = group, from = m[2], to = m[4].end_row, line = m[4].line_hl_group ~= nil }
       end
     end
     return out
@@ -347,7 +348,7 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
     old = true,
     new = false,
     count = 2,
-    colored = { old = { { group = "DuetReviewFileDeleted", from = 0, to = 3, eol = true } } },
+    colored = { old = { { group = "DuetReviewFileDeleted", from = 0, to = 3, line = true } } },
     lines = 3,
     at = { { side = "-", line = 1 }, { side = "-", line = 3 }, "none" },
     hunk_end = { 3, "none" },
@@ -360,7 +361,7 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
     old = false,
     new = true,
     count = 2,
-    colored = { new = { { group = "DuetReviewFileAdded", from = 0, to = 4, eol = true } } },
+    colored = { new = { { group = "DuetReviewFileAdded", from = 0, to = 4, line = true } } },
     lines = 4,
     at = { { side = "+", line = 1 }, { side = "+", line = 4 }, "none" },
     hunk_end = { 4, "none" },
@@ -369,6 +370,70 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
   })
   eq(got.links, { "DiffAdd", "DiffDelete" })
   eq(got.again, deleted)
+end
+
+-- #531: an inlay hint, inline virtual text whose highlight has no background, on a line of a file
+-- shown alone has the band's background, as on a DiffAdd line in diff mode; one whose highlight
+-- has a background keeps it. A range highlight over the lines left a hole there.
+T["one pane"]["inline virtual text without a background of its own has the band's (#531)"] = function()
+  local repo = h.git_repo(ONE_SIDE)
+  child.lua("vim.cmd.cd(...)", { repo })
+  child.lua("_G.collapse(true)")
+  -- Backgrounds of their own: the default DiffDelete has none.
+  child.lua([[
+    vim.api.nvim_set_hl(0, "DuetReviewFileAdded", { bg = "#004400" })
+    vim.api.nvim_set_hl(0, "DuetReviewFileDeleted", { bg = "#440000" })
+  ]])
+  child.lua("_G.open(...)", { RANGE })
+  -- In the child: `_G.hint()` puts an inline virtual text at the end of line 1 (no background)
+  -- and of line 2 (a background of its own) of the file shown alone, with the cursor on the last
+  -- line, away from 'cursorline'; `_G.cells()` reads the backgrounds of their first cells and of
+  -- line 1's text, once the screen's highlights have settled (a later turn of the loop).
+  child.lua([[
+    vim.api.nvim_set_hl(0, "TestHint", { fg = "#888888" })
+    vim.api.nvim_set_hl(0, "TestHintBg", { fg = "#888888", bg = "#330000" })
+    local ns = vim.api.nvim_create_namespace("test.hints")
+    local function shown()
+      local wins = _G.v.renderer:windows()
+      local win = assert(wins.old or wins.new)
+      return win, vim.api.nvim_win_get_buf(win)
+    end
+    _G.hint = function()
+      local win, buf = shown()
+      for row, hl in ipairs({ "TestHint", "TestHintBg" }) do
+        local col = #vim.api.nvim_buf_get_lines(buf, row - 1, row, true)[1]
+        vim.api.nvim_buf_set_extmark(buf, ns, row - 1, col, { virt_text = { { "::", hl } }, virt_text_pos = "inline" })
+      end
+      vim.api.nvim_win_set_cursor(win, { vim.api.nvim_buf_line_count(buf), 0 })
+      vim.cmd("redraw!")
+    end
+    _G.cells = function()
+      local win, buf = shown()
+      local function bg(lnum, offset)
+        local pos = vim.fn.screenpos(win, lnum, 1)
+        return vim.api.nvim__inspect_cell(1, pos.row - 1, pos.col - 1 + offset)[2].background
+      end
+      -- Read once the cells show the hint's own background: the screen has settled.
+      local got
+      _G.wait(function()
+        vim.cmd("redraw!")
+        got = { text = bg(1, 0), hint = bg(1, 1), own = bg(2, 1) }
+        return got.own == 0x330000
+      end)
+      vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+      return got
+    end
+  ]])
+  child.lua("_G.shown('gone.txt'); _G.hint()")
+  local got = { deleted = child.lua("return _G.cells()") }
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('new.txt'); _G.hint()")
+  got.added = child.lua("return _G.cells()")
+  vim.fn.delete(repo, "rf")
+  eq(got, {
+    deleted = { text = 0x440000, hint = 0x440000, own = 0x330000 },
+    added = { text = 0x004400, hint = 0x004400, own = 0x330000 },
+  })
 end
 
 T["one pane"]["an open that fails leaves the file shown alone in its pane, colored"] = function()
@@ -453,7 +518,7 @@ T["one pane"]["an added worktree file: its own buffer, editable; typed lines col
     real = true,
     modifiable = true,
     old = false,
-    colored = { { group = "DuetReviewFileAdded", from = 0, to = 3, eol = true } },
+    colored = { { group = "DuetReviewFileAdded", from = 0, to = 3, line = true } },
   })
   -- Only in the review's window: not in another window that shows the file's own buffer.
   local scoped = child.lua([[
@@ -464,7 +529,7 @@ T["one pane"]["an added worktree file: its own buffer, editable; typed lines col
     local other = vim.api.nvim_get_current_win()
     vim.cmd("tabprevious")
     for _, m in ipairs(vim.api.nvim_buf_get_extmarks(_G.buf, -1, 0, -1, { details = true })) do
-      if m[4].hl_group == "DuetReviewFileAdded" then
+      if m[4].line_hl_group == "DuetReviewFileAdded" then
         local wins = vim.api.nvim__ns_get(m[4].ns_id).wins
         return vim.deep_equal(wins, { _G.v.renderer:windows().new }) and not vim.tbl_contains(wins, other)
       end
@@ -476,7 +541,7 @@ T["one pane"]["an added worktree file: its own buffer, editable; typed lines col
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new)")
   child.type_keys("G", "o", "four", "<Esc>", "gg", "o", "mid", "<Esc>")
   eq(child.lua("return vim.api.nvim_buf_get_lines(_G.buf, 0, -1, false)"), { "1", "mid", "2", "3", "four" })
-  eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 5, eol = true } })
+  eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 5, line = true } })
   eq(child.lua("return _G.v.renderer:location_at(_G.v.renderer:windows().new, 5)"), { side = "+", line = 5 })
   -- Changed on disk and read again (the agent edited it): the read lines are colored too.
   h.write_file(root, "fresh.txt", "1\n2\n3\n4\n5\n6\n")
@@ -485,7 +550,7 @@ T["one pane"]["an added worktree file: its own buffer, editable; typed lines col
     local marks = _G.colored(_G.buf)
     return #marks == 1 and marks[1].to == 6
   end)]])
-  eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 6, eol = true } })
+  eq(child.lua("return _G.colored(_G.buf)"), { { group = "DuetReviewFileAdded", from = 0, to = 6, line = true } })
   -- The next file: the buffer leaves the review, without its coloring.
   child.lua("_G.v:open_file(2)")
   child.lua("_G.shown('work.lua')")

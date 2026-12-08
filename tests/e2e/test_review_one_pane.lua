@@ -53,7 +53,7 @@ local function review()
         local buf = vim.api.nvim_win_get_buf(win)
         local colored = {}
         for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
-          local group = m[4].hl_group
+          local group = m[4].line_hl_group
           if type(group) == "string" and group:find("^DuetReviewFile") then
             colored[#colored + 1] = { group, m[2] + 1, m[4].end_row }
           end
@@ -205,7 +205,8 @@ local function new_set()
         local buf = vim.fn.bufnr(vim.fn.fnamemodify("fresh.txt", ":p"))
         local n = 0
         for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, 0, -1, { details = true })) do
-          if type(m[4].hl_group) == "string" and m[4].hl_group:find("^DuetReviewFile") then
+          local group = m[4].line_hl_group or m[4].hl_group
+          if type(group) == "string" and group:find("^DuetReviewFile") then
             n = n + 1
           end
         end
