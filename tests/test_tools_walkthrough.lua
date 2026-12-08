@@ -802,6 +802,23 @@ T["turning 'number' on and off in the review's window switches between the numbe
   eq(at(), before)
 end
 
+T["'number' set once the review's window shows another buffer marks nothing there"] = function()
+  child.lua("_G.walk()")
+  first_step()
+  eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
+  local got = child.lua([[
+    local win = require("duet.review.ui").current():windows().new
+    local other = vim.api.nvim_create_buf(true, true)
+    vim.api.nvim_buf_set_lines(other, 0, -1, false, { "o1", "o2", "o3" })
+    vim.api.nvim_win_call(win, function()
+      vim.cmd.buffer(other)
+      vim.cmd("setlocal number")
+    end)
+    return _G.ranges(other)
+  ]])
+  eq(got, {})
+end
+
 T["the bar's sign is below a step marker's: line 2 shows the marker in a sign column of one sign"] = function()
   child.lua("_G.walk()")
   first_step()

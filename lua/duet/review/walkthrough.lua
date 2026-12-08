@@ -750,7 +750,16 @@ function M.open(walk, opts)
     pattern = { "number", "relativenumber" },
     desc = "duet: the walkthrough range's line numbers or bar",
     callback = function()
-      if shown and vim.api.nvim_win_is_valid(shown.win) and has_numbers(shown.win) ~= shown.numbers then
+      -- Only while the window still shows the range's buffer and the view the step's file: else
+      -- a pending show()'s callback, or the `shown` event, marks it.
+      if
+        shown
+        and vim.api.nvim_win_is_valid(shown.win)
+        and vim.api.nvim_win_get_buf(shown.win) == shown.buf
+        and steps[pos]
+        and steps[pos].file == shown_path
+        and has_numbers(shown.win) ~= shown.numbers
+      then
         mark(pos, false)
       end
     end,

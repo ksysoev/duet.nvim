@@ -1015,6 +1015,26 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
   e.cmd(child, "colorscheme default")
   eq(groups(), defined)
   eq(highlighted("new"), { 2, 3 })
+  -- The numbers, not the bar: a number highlight on lines 2 and 3, none on 4; no bar on line 3.
+  eq(
+    child.lua([[
+      local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
+      local kinds = {}
+      for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+        if vim.startswith(name, "duet.walkthrough.range.") then
+          for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+            kinds[#kinds + 1] = mark[4].number_hl_group or mark[4].sign_text or mark[4].hl_group
+          end
+        end
+      end
+      table.sort(kinds)
+      return kinds
+    ]]),
+    { "DuetWalkthroughRangeLine", "DuetWalkthroughRangeNr" }
+  )
+  local numbers = line_cells()
+  eq(numbers.sign, { "  ", "▶ ", "  ", "  " })
+  eq({ numbers.number[2] == numbers.number[3], numbers.number[3] ~= numbers.number[4] }, { true, true })
   -- duet defines no group for a background on the range's text (#533).
   eq(child.lua_get("vim.fn.hlexists('DuetWalkthroughRange')"), 0)
   e.type(child, ",q")
