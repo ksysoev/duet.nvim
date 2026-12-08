@@ -187,10 +187,10 @@ local function outline()
   return vim.list_slice(lines, #lines - #OUTLINE + 1)
 end
 
----The range highlighted in the current review's `which` window: `{ first, last }` lines, nil
----without one. The range has three marks on the same lines, the background, the text's group and
----the line numbers'; any other set of marks is given as it is, `{ { first, last, group }, … }`, so
----a check fails.
+---The range marked in the current review's `which` window: `{ first, last }` lines, nil without
+---one. The range has two marks on the same lines, the text's group and either the line numbers'
+---or the sign-column bar `▎` (DuetWalkthroughRangeNr both); any other set of marks is given as it
+---is, `{ { first, last, group }, … }`, so a check fails.
 ---@param which "old"|"new"
 ---@return table|nil
 local function highlighted(which)
@@ -202,11 +202,13 @@ local function highlighted(which)
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
       if vim.startswith(name, "duet.walkthrough.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-          -- An hl_group up to the mark's end (exclusive, at column 0), a number_hl_group to its
-          -- end row.
+          -- An hl_group up to the mark's end (exclusive, at column 0), a number_hl_group and a
+          -- sign to its end row.
           local d = mark[4]
           if d.number_hl_group then
             marks[#marks + 1] = { mark[2] + 1, d.end_row + 1, d.number_hl_group }
+          elseif d.sign_text then
+            marks[#marks + 1] = { mark[2] + 1, d.end_row + 1, vim.trim(d.sign_text) .. " " .. d.sign_hl_group }
           else
             marks[#marks + 1] = { mark[2] + 1, d.end_row, d.hl_group }
           end
@@ -220,10 +222,10 @@ local function highlighted(which)
       return a[3] < b[3]
     end)
     local first, last = marks[1][1], marks[1][2]
-    local want = { "DuetWalkthroughRange", "DuetWalkthroughRangeLine", "DuetWalkthroughRangeNr" }
-    local ok = #marks == #want
-    for i, mark in ipairs(marks) do
-      ok = ok and mark[3] == want[i] and mark[1] == first and mark[2] == last
+    local ok = #marks == 2 and marks[1][3] == "DuetWalkthroughRangeLine"
+    ok = ok and (marks[2][3] == "DuetWalkthroughRangeNr" or marks[2][3] == "▎ DuetWalkthroughRangeNr")
+    for _, mark in ipairs(marks) do
+      ok = ok and mark[1] == first and mark[2] == last
     end
     if ok then
       return { first, last }
@@ -875,8 +877,8 @@ end
 
 -- The range highlight off its step (issue #370) ----------------------------------------------
 
----How many marks of a walkthrough's range are in all buffers (three a range: the background, the
----text's group and the line numbers).
+---How many marks of a walkthrough's range are in all buffers (two a range: the text's group, and
+---the line numbers or the bar).
 ---@return integer
 local function ranges()
   return child.lua([[
@@ -921,7 +923,7 @@ main["another file shown by <Tab> or [a takes the range highlight away; back on 
   wait_shown("mid.lua", 0)
   eq(panel()[2], "Group 1/2 · Step 1/2")
   e.type(child, "<Tab>")
-  wait_shown("zeta.lua", 3)
+  wait_shown("zeta.lua", 2)
   eq(highlighted("new"), { 2, 3 })
   -- [a goes to the annotation on mid.lua: the range goes too.
   e.type(child, "[a")
@@ -929,6 +931,53 @@ main["another file shown by <Tab> or [a takes the range highlight away; back on 
   eq(where(), { "mid.lua", "new", 1 })
   e.type(child, ",q")
   eq(answer(1), { "## mid.lua:1 (+)\nnote\n", false })
+end
+
+---Lines 1 to 4 on the screen, in the current review's new window (with `current`, the current
+---window), from one screenshot: the text of their sign column (two cells, right before the line
+---numbers or, without them, the text), and the attributes of the screen cells of their line
+---number, a string a line (codes are the screenshot's own: compare the lines of one call only),
+---and those of their first two text cells as drawn (colours and the rest, resolved: an extmark of
+---an empty group changes the screenshot's codes, not what shows; a cell of the cursor's line may
+---be drawn otherwise, so compare lines the cursor is not on).
+---@param current? boolean
+---@return { sign: string[], number: string[], text: string[] }
+local function line_cells(current)
+  child.cmd("redraw")
+  local shot = child.get_screenshot()
+  local out = { sign = {}, number = {}, text = {} }
+  for line = 1, 4 do
+    local pos = child.lua(
+      [[
+      local line, current = ...
+      local win = current and vim.api.nvim_get_current_win() or require("duet.review.ui").current():windows().new
+      local width = 0
+      if vim.wo[win].number or vim.wo[win].relativenumber then
+        local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+        width = math.max(vim.wo[win].numberwidth, #tostring(count) + 1)
+      end
+      local pos = vim.fn.screenpos(win, line, 1)
+      local text = {}
+      for col = pos.col, pos.col + 1 do
+        text[#text + 1] = vim.inspect(vim.api.nvim__inspect_cell(1, pos.row - 1, col - 1)[2])
+      end
+      return { row = pos.row, col = pos.col, width = width, text = table.concat(text) }
+    ]],
+      { line, current == true }
+    )
+    local sign = pos.col - pos.width - 2
+    out.sign[#out.sign + 1] = table.concat(vim.list_slice(shot.text[pos.row], sign, sign + 1))
+    out.number[#out.number + 1] = table.concat(vim.list_slice(shot.attr[pos.row], sign + 2, pos.col - 1))
+    out.text[#out.text + 1] = pos.text
+  end
+  return out
+end
+
+---The sign column of lines 1 to 4 (see line_cells()).
+---@param current? boolean
+---@return string[]
+local function sign_cells(current)
+  return line_cells(current).sign
 end
 
 main[":colorscheme while a step is shown keeps its range and markers highlighted"] = function()
@@ -940,8 +989,8 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
   local function groups()
     return child.lua([[
       local out = {}
-      for _, name in ipairs({ "DuetWalkthroughRange", "DuetWalkthroughRangeLine", "DuetWalkthroughRangeNr",
-        "DuetWalkthroughStep", "DuetWalkthroughStepCurrent" }) do
+      for _, name in ipairs({ "DuetWalkthroughRangeLine", "DuetWalkthroughRangeNr", "DuetWalkthroughStep",
+        "DuetWalkthroughStepCurrent" }) do
         local hl = vim.api.nvim_get_hl(0, { name = name })
         local visual = vim.api.nvim_get_hl(0, { name = "Visual", link = false })
         local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
@@ -952,17 +1001,27 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
       return out
     ]])
   end
-  local defined = { "Visual", vim.inspect({ default = true }), "Visual bg", "Comment", "Title" }
+  local defined = { vim.inspect({ default = true }), "Visual bg", "Comment", "Title" }
   eq(groups(), defined)
+  -- The bar (no line numbers) on line 3 (line 2 has the step's marker).
+  eq(sign_cells()[3], "▎ ")
   e.cmd(child, "colorscheme habamax")
   -- No step key since: the groups are defined again, and the range is still drawn with them.
   eq(groups(), defined)
   eq(highlighted("new"), { 2, 3 })
+  eq(sign_cells()[3], "▎ ")
+  -- The line numbers too, after another :colorscheme.
+  e.cmd(child, "setlocal number")
+  e.cmd(child, "colorscheme default")
+  eq(groups(), defined)
+  eq(highlighted("new"), { 2, 3 })
+  -- duet defines no group for a background on the range's text (#533).
+  eq(child.lua_get("vim.fn.hlexists('DuetWalkthroughRange')"), 0)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
 
-main["another window of the file's own buffer shows no range highlight"] = function()
+main["another window of the file's own buffer shows no range mark"] = function()
   connect()
   call(1)
   wait_review()
@@ -986,17 +1045,14 @@ main["another window of the file's own buffer shows no range highlight"] = funct
     error(("no row shows %q:\n%s"):format(text, tostring(shot)))
   end
   eq({ attr("Z2"), attr("Z3") }, { attr("z1"), attr("z1") })
-  -- The review's window keeps it, on the screen: Z2 looks otherwise once the step is left.
+  -- Nor a bar in its sign column (one sign wide, no line numbers).
+  e.cmd(child, "setlocal signcolumn=yes:1 nonumber norelativenumber")
+  eq(sign_cells(true), { "  ", "  ", "  ", "  " })
+  -- The review's window keeps it, on the screen: the bar on line 3 (line 2's marker wins there),
+  -- gone once the step is left.
   e.cmd(child, "tabprevious")
   eq(highlighted("new"), { 2, 3 })
-  ---The attributes of the screen cells from line 2's first column on, in the review's new window
-  ---(to the end of its row: the range is highlighted to the end of its lines).
-  ---@return string
-  local function review_attr()
-    local pos = child.lua_get([[vim.fn.screenpos(require("duet.review.ui").current():windows().new, 2, 1)]])
-    return table.concat(child.get_screenshot().attr[pos.row], "", pos.col)
-  end
-  local marked = review_attr()
+  eq(sign_cells(), { "  ", "▶ ", "▎ ", "  " })
   e.type(child, "]s")
   eq(
     h.wait(function()
@@ -1004,7 +1060,7 @@ main["another window of the file's own buffer shows no range highlight"] = funct
     end, e.TIMEOUT),
     true
   )
-  eq(review_attr() ~= marked, true)
+  eq(sign_cells()[3], "  ")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -1014,12 +1070,13 @@ end
 ---Lines 2 and 3 in the review's new window: whether a cell of a line's text (its first two and
 ---the one past its end) has a highlight that underlines it (every group `vim.inspect_pos` gives
 ---there, resolved: the diff's, syntax and extmarks), and the attributes of the screen cells of
----its line number, in one screenshot (whose attribute codes are its own), a string a line.
----@return { underline: boolean[], number: string[] }
+---its line number, in one screenshot (whose attribute codes are its own), a string a line, and
+---those of its first two text cells as drawn (see line_cells()).
+---@return { underline: boolean[], number: string[], text: string[] }
 local function cells()
   child.cmd("redraw")
   local shot = child.get_screenshot()
-  local out = { underline = {}, number = {} }
+  local out = { underline = {}, number = {}, text = {} }
   for _, line in ipairs({ 2, 3 }) do
     local pos = child.lua(
       [[
@@ -1060,6 +1117,8 @@ local function cells()
     out.underline[#out.underline + 1] = pos.underline
     out.number[#out.number + 1] = table.concat(vim.list_slice(shot.attr[pos.row], pos.col - pos.width, pos.col - 1))
   end
+  local drawn = line_cells().text
+  out.text = { drawn[2], drawn[3] }
   return out
 end
 
@@ -1067,15 +1126,10 @@ end
 ---windows, and check it on the screen against line 3 (Z3, changed the same way, outside the
 ---range): the line number of line 2 looks otherwise (DuetWalkthroughRangeNr), line 3's not; no
 ---text cell is underlined. Once the step is left, both numbers look
----the same. The range's background is linked to an empty group, as a user may set it, so the
----line numbers alone show the range.
+---the same. No background on the text: line 2's text cells look as line 3's.
 local function check_changed_line()
   local walk = vim.deepcopy(WALK)
   walk.groups[1].steps[1].end_line = 2
-  child.lua([[
-    vim.api.nvim_set_hl(0, "TestNone", {})
-    vim.api.nvim_set_hl(0, "DuetWalkthroughRange", { link = "TestNone" })
-  ]])
   connect()
   call(1, walk)
   wait_review()
@@ -1086,9 +1140,12 @@ local function check_changed_line()
   ]])
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 2 })
+  -- Read with the cursor off lines 2 and 3: a cell of the cursor's line may be drawn otherwise.
+  e.type(child, "4G")
   local marked = cells()
   eq(marked.underline, { false, false })
   eq(marked.number[1] ~= marked.number[2], true)
+  eq(marked.text[1], marked.text[2])
   -- The text step: no range.
   e.type(child, "]s")
   eq(
@@ -1107,6 +1164,64 @@ main["on a changed line the range shows by its line number, its text not underli
   -- Neovim 0.11 has no inline: there DiffText covers the changed characters all the same.
   child.lua("pcall(vim.cmd, 'set diffopt+=inline:char')")
   check_changed_line()
+end
+
+-- The range by its line numbers, or a bar without them (issue #533) ---------------------------
+
+main["the range: a bar in the sign column without line numbers, the numbers with them, no background"] = function()
+  -- zeta.lua's lines 1 (z1, unchanged) and 2 (Z2, changed); 3 (Z3, changed) and 4 (z4) are not
+  -- in the range.
+  local walk = vim.deepcopy(WALK)
+  walk.groups[1].steps[1].line = 1
+  walk.groups[1].steps[1].end_line = 2
+  connect()
+  call(1, walk)
+  wait_review()
+  e.type(child, "]s")
+  wait_step("zeta.lua", "new", 1, { 1, 2 })
+  ---Check the text of lines 1 to 4 against the same lines out of the range, unchanged (1 and 4)
+  ---and changed (2 and 3): no background. Each pair is read with the cursor on another line (a
+  ---cell of the cursor's line may be drawn otherwise), then back on line 1.
+  local function plain_text()
+    e.type(child, "3G")
+    local unchanged = line_cells().text
+    e.type(child, "4G")
+    local changed = line_cells().text
+    e.type(child, "1G")
+    eq({ unchanged[1] == unchanged[4], changed[2] == changed[3] }, { true, true })
+  end
+  -- No line numbers (duet sets none): the bar on the range's lines, line 1's marker over it.
+  eq(line_cells().sign, { "▶ ", "▎ ", "  ", "  " })
+  plain_text()
+  -- :setlocal number in the review's window: the numbers of lines 1 and 2, no bar; same step.
+  e.cmd(child, "setlocal number")
+  local numbers = line_cells()
+  eq(numbers.sign, { "▶ ", "  ", "  ", "  " })
+  eq({
+    numbers.number[1] == numbers.number[2],
+    numbers.number[2] ~= numbers.number[3],
+    numbers.number[3] == numbers.number[4],
+  }, { true, true, true })
+  plain_text()
+  eq({ where(), panel()[2] }, { { "zeta.lua", "new", 1 }, "Group 1/2 · Step 1/2" })
+  -- 'relativenumber' alone shows them too; with neither, the bar again.
+  e.cmd(child, "setlocal nonumber relativenumber")
+  eq(line_cells().sign, { "▶ ", "  ", "  ", "  " })
+  e.cmd(child, "setlocal norelativenumber")
+  eq(line_cells().sign, { "▶ ", "▎ ", "  ", "  " })
+  eq({ where(), panel()[2] }, { { "zeta.lua", "new", 1 }, "Group 1/2 · Step 1/2" })
+  -- An annotation's sign wins over the bar on its line.
+  e.type(child, "2G", ",a", "note", "<C-s>")
+  eq(
+    h.wait(function()
+      return sign_cells()[2] == "» "
+    end, e.TIMEOUT),
+    true
+  )
+  eq(sign_cells(), { "▶ ", "» ", "  ", "  " })
+  e.type(child, ",q")
+  eq(answer(1), { "## zeta.lua:2 (+)\nnote\n", false })
+  eq(ranges(), 0)
 end
 
 -- Context steps (issue #342) -----------------------------------------------------------------

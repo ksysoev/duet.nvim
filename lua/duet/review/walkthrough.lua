@@ -4,15 +4,17 @@
 --- description shows the overview, or the current step. It opens at the overview on the first
 --- step's file (of the first step that names one), the panel focused. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
---- showing its file at its range, highlighted (DuetWalkthroughRange, and the line number of every
---- line of it, DuetWalkthroughRangeNr, which shows on changed lines too, where 'number' or
---- 'relativenumber' is on; DuetWalkthroughRangeLine, empty by default, on the text of every line:
---- an underline a user opts into; a context step's file, not in
+--- showing its file at its range, marked by the line number of every line of it
+--- (DuetWalkthroughRangeNr) where 'number' or 'relativenumber' is on in the review's window, else
+--- by a sign-column bar `▎` in DuetWalkthroughRangeNr's colours on every line of it, read again
+--- on an OptionSet of either; no background on its text, which the diff's colours keep
+--- (DuetWalkthroughRangeLine, empty by default, on the text of every line: an underline a user
+--- opts into); a context step's file, not in
 --- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
 --- goes to it (a click too, the focus staying in the panel), and `r` marks a step reviewed. The
 --- group keys (`]g` and `[g` by default) go to the first step of the next and the previous
 --- group, and `gR` marks every step of a group reviewed (or not), the group's panel line too.
---- The range is highlighted while the view shows the current step's file (another file shown by
+--- The range is marked while the view shows the current step's file (another file shown by
 --- any key, it goes; back on that file, it comes back), in the review's window only. Each step
 --- on the file shown has a marker at its first
 --- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
@@ -37,6 +39,12 @@ local opened = 0
 -- shows the annotation's in a sign column of one sign.
 local MARKER_PRIORITY = 100
 
+-- The range's bar, in a window without line numbers, and its sign's priority: below a marker's
+-- and an annotation's, so a line the range shares with either shows theirs in a sign column of
+-- one sign.
+local RANGE_BAR = "▎"
+local RANGE_PRIORITY = 10
+
 ---DuetWalkthroughRangeNr's default: Visual's attributes, with Normal's foreground where Visual
 ---has a background but no foreground. A number highlight is drawn over LineNr, and the default
 ---colorschemes' Visual background is LineNr's foreground: a link to Visual hides the numbers.
@@ -57,7 +65,6 @@ end
 
 local function define_highlights()
   for group, link in pairs({
-    DuetWalkthroughRange = "Visual",
     DuetWalkthroughGroup = "Title",
     DuetWalkthroughFocus = "WarningMsg",
     DuetWalkthroughSkim = "Comment",
@@ -67,9 +74,9 @@ local function define_highlights()
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
-  -- On a changed line diff mode's DiffChange and DiffText cover the range's background: the line
-  -- numbers (DuetWalkthroughRangeNr) show the range there. Nothing on the text by default, which
-  -- an underline would make hard to read; a user may set one (it combines with the diff's).
+  -- The range shows by its line numbers, or a bar (DuetWalkthroughRangeNr): a background on its
+  -- text would mix with the diff's colours. Nothing on the text by default, which an underline
+  -- would make hard to read; a user may set one (it combines with the diff's).
   vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { default = true })
   vim.api.nvim_set_hl(0, "DuetWalkthroughRangeNr", range_nr())
 end
@@ -113,9 +120,9 @@ function M.open(walk, opts)
     at[k] = { line = step.line, end_line = step.end_line }
   end
   local session ---@type duet.review.ReviewSession|nil
-  -- The highlight of the current step's range: its buffer and extmarks (the background, the
-  -- underline).
-  local shown ---@type { buf: integer, ids: integer[] }|nil
+  -- The mark of the current step's range: its buffer, its window, its extmarks (the text's
+  -- group, the line numbers or the bar) and whether the window showed line numbers then.
+  local shown ---@type { buf: integer, win: integer, ids: integer[], numbers: boolean }|nil
   opened = opened + 1
   local markers_ns = vim.api.nvim_create_namespace("duet.walkthrough.steps." .. opened)
   local range_ns = vim.api.nvim_create_namespace("duet.walkthrough.range." .. opened)
@@ -392,6 +399,13 @@ function M.open(walk, opts)
     return not vim.deep_equal(want, have)
   end
 
+  ---Whether window `win` shows line numbers ('number' or 'relativenumber').
+  ---@param win integer
+  ---@return boolean
+  local function has_numbers(win)
+    return vim.wo[win].number or vim.wo[win].relativenumber
+  end
+
   local function clear()
     if shown and vim.api.nvim_buf_is_valid(shown.buf) then
       for _, id in ipairs(shown.ids) do
@@ -424,31 +438,32 @@ function M.open(walk, opts)
     local count = vim.api.nvim_buf_line_count(buf)
     local first = math.min(line, count)
     local last = math.min(at[k].end_line or line, count)
-    -- The background, and DuetWalkthroughRangeLine on every line (empty by default); both up to
-    -- the window's edge. Recorded as they are made, so clear() removes the first should a later
-    -- one fail.
-    shown = { buf = buf, ids = {} }
-    for _, group in ipairs({ "DuetWalkthroughRange", "DuetWalkthroughRangeLine" }) do
-      shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
-        end_row = last,
-        end_col = 0,
-        hl_group = group,
-        hl_eol = true,
-        -- Above the review's own extmarks (a file shown alone is colored); diff mode's own
-        -- DiffChange and DiffText still cover the background, not the underline.
-        priority = 200,
-      })
-    end
-    -- The line numbers of the range, which show where the diff's highlights cover the background
-    -- (a changed line). A mark's number highlight is on every line from its start to its end
-    -- row, so it ends on the last line (at its end, so an edit on that line keeps it there).
-    local last_text = vim.api.nvim_buf_get_lines(buf, last - 1, last, true)[1]
+    -- DuetWalkthroughRangeLine on every line (empty by default), up to the window's edge.
+    -- Recorded as they are made, so clear() removes the first should a later one fail.
+    local numbers = has_numbers(win)
+    shown = { buf = buf, win = win, ids = {}, numbers = numbers }
     shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
-      end_row = last - 1,
-      end_col = #last_text,
-      number_hl_group = "DuetWalkthroughRangeNr",
+      end_row = last,
+      end_col = 0,
+      hl_group = "DuetWalkthroughRangeLine",
+      hl_eol = true,
+      -- Above the review's own extmarks (a file shown alone is colored).
       priority = 200,
     })
+    -- The line numbers of the range, or without them its bar in the sign column. A mark's number
+    -- highlight and sign are on every line from its start to its end row, so it ends on the last
+    -- line (at its end, so an edit on that line keeps it there).
+    local last_text = vim.api.nvim_buf_get_lines(buf, last - 1, last, true)[1]
+    local extent = { end_row = last - 1, end_col = #last_text } ---@type vim.api.keyset.set_extmark
+    if numbers then
+      extent.number_hl_group = "DuetWalkthroughRangeNr"
+      extent.priority = 200
+    else
+      extent.sign_text = RANGE_BAR
+      extent.sign_hl_group = "DuetWalkthroughRangeNr"
+      extent.priority = RANGE_PRIORITY
+    end
+    shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, extent)
     scope(range_ns, { win })
     if scroll and first == 1 then
       show_above_first(win, true)
@@ -727,7 +742,21 @@ function M.open(walk, opts)
       break
     end
   end
+  -- The range's line numbers, or its bar, follow 'number' and 'relativenumber' of its window
+  -- (set there by any command: the window's own values are read, not the one the event is for).
+  local numbers_group = vim.api.nvim_create_augroup("duet.review.walkthrough.range." .. opened, { clear = true })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = numbers_group,
+    pattern = { "number", "relativenumber" },
+    desc = "duet: the walkthrough range's line numbers or bar",
+    callback = function()
+      if shown and vim.api.nvim_win_is_valid(shown.win) and has_numbers(shown.win) ~= shown.numbers then
+        mark(pos, false)
+      end
+    end,
+  })
   session:on("ended", function()
+    pcall(vim.api.nvim_del_augroup_by_id, numbers_group)
     clear()
     clear_markers()
   end)

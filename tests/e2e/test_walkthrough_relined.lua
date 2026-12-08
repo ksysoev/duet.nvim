@@ -208,14 +208,15 @@ local function range()
     local view = require("duet.review.ui").current()
     local buf = vim.api.nvim_win_get_buf(view:windows().new)
     -- Each mark's lines: its hl_group's up to its end (exclusive, at column 0), its
-    -- number_hl_group's to its end row. Marks on other lines than the first's: all of them.
+    -- number_hl_group's or its sign's to its end row. Marks on other lines than the first's: all
+    -- of them.
     local marks = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
       if vim.startswith(name, "duet.walkthrough.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local d = mark[4]
-          local last = d.number_hl_group and d.end_row + 1 or d.end_row
-          marks[#marks + 1] = { mark[2] + 1, last, d.number_hl_group or d.hl_group }
+          local last = (d.number_hl_group or d.sign_text) and d.end_row + 1 or d.end_row
+          marks[#marks + 1] = { mark[2] + 1, last, d.number_hl_group or d.sign_hl_group or d.hl_group }
         end
       end
     end

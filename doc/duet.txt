@@ -2408,17 +2408,20 @@ The tools ~
                  and the previous step, across the groups; `[s` from the
                  first step goes to the overview. A step on a file shows
                  it with the cursor on `line` of its side, the range
-                 highlighted (|hl-DuetWalkthroughRange|) and the line
-                 numbers of its lines too (|hl-DuetWalkthroughRangeNr|),
-                 which show it on changed lines, where the diff's colours
-                 cover its background. The numbers show only where the
-                 diff's window has 'number' or 'relativenumber' on (duet
-                 does not set them); without them a changed line shows
-                 the range only past its end. The text itself is left
-                 alone (|hl-DuetWalkthroughRangeLine| is empty unless you
+                 marked by the line numbers of its lines
+                 (|hl-DuetWalkthroughRangeNr|), on changed lines too,
+                 where the diff's window has 'number' or 'relativenumber'
+                 on (duet does not set them). Without them each line of
+                 the range has a bar `▎` in the sign column instead, in
+                 the same colours; turning 'number' on or off in the
+                 review's window switches between the two. The bar gives
+                 way to a step marker's or an annotation's sign on its
+                 line when the sign column has room for one sign. No
+                 background is put on the text, which keeps the diff's
+                 colours (|hl-DuetWalkthroughRangeLine| is empty unless you
                  set it, e.g. to an underline). A text step
                  leaves the diff as it is. On the file's own buffer they
-                 work as typed. The range is highlighted while the review
+                 work as typed. The range is marked while the review
                  shows the step's file, in the review's window only:
                  another file shown (`<Tab>`, `]a`, `<CR>`, …) takes it
                  away, back on the step's file it is there again.
@@ -3987,11 +3990,6 @@ DuetAnnotation      The sign and the text of an annotation. Linked to
 DuetAnnotationQuestion  The sign and the text of an annotation that asks a
                     question (|duet-review-questions|). Linked to
                     |hl-DiagnosticHint|.
-                                                      *hl-DuetWalkthroughRange*
-DuetWalkthroughRange  The range of the current step of a walkthrough
-                    (|duet-tools-walkthrough|) in the diff: its background.
-                    Linked to |hl-Visual|. On a line the diff marks as
-                    changed, the diff's own highlights may cover it.
                                                   *hl-DuetWalkthroughRangeLine*
 DuetWalkthroughRangeLine  The text of every line of the current step's
                     range, also on changed lines, where it combines with
@@ -4002,9 +4000,11 @@ DuetWalkthroughRangeLine  The text of every line of the current step's
 <
                                                     *hl-DuetWalkthroughRangeNr*
 DuetWalkthroughRangeNr  The line numbers of every line of the current
-                    step's range, which show it on changed lines too. Only
-                    where the diff's window shows line numbers ('number' or
-                    'relativenumber'). Default: the colours of |hl-Visual|,
+                    step's range of a walkthrough (|duet-tools-walkthrough|),
+                    changed lines too, where the diff's window shows line
+                    numbers ('number' or 'relativenumber'); without them,
+                    the bar `▎` in the sign column of every line of the
+                    range. Default: the colours of |hl-Visual|,
                     with the text of |hl-Normal| where |hl-Visual| has only
                     a background (as the default colorschemes' has, the
                     colour of |hl-LineNr|'s text: a link would hide the
