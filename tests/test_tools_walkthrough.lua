@@ -77,14 +77,20 @@ local PRELUDE = [[
     end))
     return poll
   end
-  -- The range highlights in `buf`: `{ first, last, hl_group }` each (1-based), from the
-  -- namespaces of every walkthrough's range ("duet.walkthrough.range.<n>").
+  -- The range highlights in `buf`: `{ first, last, group }` each (1-based, the lines it is on),
+  -- from the namespaces of every walkthrough's range ("duet.walkthrough.range.<n>"): a mark's
+  -- hl_group up to its end (exclusive, at column 0), its number_hl_group to its end row.
   _G.ranges = function(buf)
     local out = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
       if vim.startswith(name, "duet.walkthrough.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-          out[#out + 1] = { mark[2] + 1, mark[4].end_row, mark[4].hl_group }
+          local d = mark[4]
+          if d.number_hl_group then
+            out[#out + 1] = { mark[2] + 1, d.end_row + 1, d.number_hl_group }
+          else
+            out[#out + 1] = { mark[2] + 1, d.end_row, d.hl_group }
+          end
         end
       end
     end
@@ -115,13 +121,17 @@ local T = MiniTest.new_set({
   },
 })
 
----The marks of a range from `first` to `last` as `_G.ranges` gives them: the background and the
----underline, on the same lines.
+---The marks of a range from `first` to `last` as `_G.ranges` gives them: the background, the text
+---(empty by default) and the line numbers, on the same lines.
 ---@param first integer
 ---@param last integer
 ---@return table[]
 local function range(first, last)
-  return { { first, last, "DuetWalkthroughRange" }, { first, last, "DuetWalkthroughRangeLine" } }
+  return {
+    { first, last, "DuetWalkthroughRange" },
+    { first, last, "DuetWalkthroughRangeLine" },
+    { first, last, "DuetWalkthroughRangeNr" },
+  }
 end
 
 ---`_G.WALK` with the first step of the first group's fields replaced by `patch`.
@@ -458,7 +468,7 @@ T["the view: the outline and the overview, steps with their range highlighted, t
   eq(child.lua_get([[vim.api.nvim_buf_is_valid(_G.old_buf) and #_G.ranges(_G.old_buf) or 0]]), 0)
 end
 
-T["a context step's range has the same two marks; the next step takes both away"] = function()
+T["a context step's range has the same marks; the next step takes them away"] = function()
   child.lua([[
     local w = vim.deepcopy(_G.WALK)
     w.groups[1].steps[1] = { title = "The caller", body = "", file = "ctx.lua", line = 2, end_line = 3 }
@@ -475,48 +485,189 @@ T["a context step's range has the same two marks; the next step takes both away"
   )
   eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
   child.lua("_G.ctx_buf = vim.api.nvim_win_get_buf(require('duet.review.ui').current():windows().new)")
-  -- The text step: both marks go.
+  -- The text step: the marks go.
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
   eq(child.lua_get("_G.ranges(_G.ctx_buf)"), {})
 end
 
+T["a file shown alone, added or deleted, has the same range marks"] = function()
+  -- review.collapse_empty_side (default on): new.lua, untracked, alone in the new window;
+  -- alpha.lua, deleted, alone in the old one.
+  child.lua([[
+    h.write_file(_G.project, "new.lua", { "n1", "n2", "n3" })
+    os.remove(_G.project .. "/alpha.lua")
+    _G.walk({
+      title = "Alone",
+      overview = "An added and a deleted file.",
+      groups = {
+        {
+          title = "Files",
+          steps = {
+            { title = "Added", body = "", file = "new.lua", line = 1, end_line = 2 },
+            { title = "Deleted", body = "", file = "alpha.lua", side = "old", line = 2 },
+          },
+        },
+      },
+    })
+  ]])
+  local function on(path, which)
+    return h.wait(function()
+      return child.lua_get("require('duet.review.ui').current().shown") == path
+        and #child.lua_get("_G.highlighted(...)", { which }) > 0
+    end)
+  end
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(on("new.lua", "new"), true)
+  eq(child.lua_get("require('duet.review.ui').current():windows().old"), vim.NIL)
+  eq(child.lua_get("_G.highlighted('new')"), range(1, 2))
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(on("alpha.lua", "old"), true)
+  eq(child.lua_get("require('duet.review.ui').current():windows().new"), vim.NIL)
+  eq(child.lua_get("_G.highlighted('old')"), range(2, 2))
+end
+
 local HIGHLIGHT_CASES = {
   {
-    "by default: an underline, and the background linked to Visual",
-    nil,
-    { line = { underline = true, default = true }, background = { link = "Visual", default = true } },
+    "by default: nothing on the text, Visual's background on the line numbers and the background",
+    {},
+    {
+      line = { default = true },
+      nr = "Visual",
+      background = { link = "Visual", default = true },
+    },
   },
   {
-    "a user's definition of the underline group wins",
-    { undercurl = true },
-    { line = { undercurl = true }, background = { link = "Visual", default = true } },
+    "a user's definition of the text's group wins: an underline",
+    { DuetWalkthroughRangeLine = { underline = true } },
+    {
+      line = { underline = true },
+      nr = "Visual",
+      background = { link = "Visual", default = true },
+    },
+  },
+  {
+    "a user's definition of the line numbers' group wins",
+    { DuetWalkthroughRangeNr = { bold = true } },
+    {
+      line = { default = true },
+      nr = { bold = true },
+      background = { link = "Visual", default = true },
+    },
   },
 }
 
 for _, case in ipairs(HIGHLIGHT_CASES) do
   local name, own, want = case[1], case[2], case[3]
-  T["the range's highlight groups: " .. name] = function()
-    if own then
-      child.lua("vim.api.nvim_set_hl(0, 'DuetWalkthroughRangeLine', ...)", { own })
+  -- A user's definition comes before the walkthrough's (setup), or after a :colorscheme (which
+  -- clears it), as a colorscheme's own does.
+  for _, colorscheme in ipairs({ false, true }) do
+    T["the range's highlight groups: " .. name .. (colorscheme and ", after :colorscheme" or "")] = function()
+      local define = "for group, spec in pairs(...) do vim.api.nvim_set_hl(0, group, spec) end"
+      child.lua(define, { own })
+      child.lua("_G.walk()")
+      child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+      eq(
+        h.wait(function()
+          return #child.lua_get("_G.highlighted('new')") > 0
+        end),
+        true
+      )
+      if colorscheme then
+        child.cmd("colorscheme default")
+        child.lua(define, { own })
+      end
+      eq(
+        child.lua([[
+          local out = {}
+          for key, group in pairs({
+            line = "DuetWalkthroughRangeLine",
+            nr = "DuetWalkthroughRangeNr",
+            background = "DuetWalkthroughRange",
+          }) do
+            out[key] = vim.api.nvim_get_hl(0, { name = group })
+            -- The terminal attributes follow the GUI ones.
+            out[key].cterm = nil
+          end
+          -- The line numbers' default: Visual's background, and Normal's text (the default
+          -- colorscheme's Visual has none), the terminal's colours too.
+          local visual = vim.api.nvim_get_hl(0, { name = "Visual", link = false })
+          local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
+          local nr = out.nr
+          if
+            nr.default
+            and nr.bg == visual.bg
+            and nr.fg == normal.fg
+            and nr.ctermbg == visual.ctermbg
+            and nr.ctermfg == (visual.ctermfg or normal.ctermfg)
+          then
+            out.nr = "Visual"
+          end
+          return out
+        ]]),
+        want
+      )
     end
-    child.lua("_G.walk()")
-    child.lua("require('duet.review.ui').current():extra_key(']s').run()")
-    eq(
-      h.wait(function()
-        return #child.lua_get("_G.highlighted('new')") > 0
-      end),
-      true
-    )
-    eq(
-      child.lua([[
-        local line = vim.api.nvim_get_hl(0, { name = "DuetWalkthroughRangeLine" })
-        -- The terminal attributes follow the GUI ones.
-        line.cterm = nil
-        return { line = line, background = vim.api.nvim_get_hl(0, { name = "DuetWalkthroughRange" }) }
-      ]]),
-      want
-    )
   end
+end
+
+---The attributes of the screen cells of the line numbers of lines 1 to 3 of the review's `which`
+---window, one string a line (the number column only: the sign column has the step markers).
+---@param which "old"|"new"
+---@return string[]
+local function number_cells(which)
+  child.cmd("redraw")
+  local shot = child.get_screenshot()
+  local out = {}
+  for line = 1, 3 do
+    local pos = child.lua(
+      [[
+      local win = require("duet.review.ui").current():windows()[...]
+      local info = vim.fn.getwininfo(win)[1]
+      local count = vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+      local width = math.max(vim.wo[win].numberwidth, #tostring(count) + 1)
+      local text = info.wincol + info.textoff
+      return { row = vim.fn.screenpos(win, select(2, ...), 1).row, from = text - width, to = text - 1 }
+    ]],
+      { which, line }
+    )
+    out[#out + 1] = table.concat(vim.list_slice(shot.attr[pos.row], pos.from, pos.to))
+  end
+  return out
+end
+
+T["with 'number' on, the range's line numbers, changed lines too, and no others are highlighted"] = function()
+  -- A colour of its own, so the numbers differ from any other.
+  child.lua([[
+    vim.api.nvim_set_hl(0, "DuetWalkthroughRangeNr", { fg = "#ff0000", bg = "#00ff00" })
+    vim.o.number = true
+  ]])
+  child.lua("_G.walk()")
+  child.lua([[
+    local view = require("duet.review.ui").current()
+    for _, win in pairs(view:windows()) do
+      vim.wo[win].number = true
+    end
+  ]])
+  local before = number_cells("new")
+  -- Lines 2 and 3 (Z2, Z3), both changed lines, are the range.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(
+    h.wait(function()
+      return #child.lua_get("_G.highlighted('new')") > 0
+    end),
+    true
+  )
+  local marked = number_cells("new")
+  eq(marked[1], before[1])
+  eq({ marked[2] ~= before[2], marked[3] ~= before[3], marked[2] == marked[3] }, { true, true, true })
+  -- The text step: the numbers are as they were.
+  child.lua("require('duet.review.ui').current():extra_key(']s').run()")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(number_cells("new"), before)
+    end),
+    true
+  )
 end
 
 T["<CR> on a group goes to its first step; on the overview, to the overview"] = function()

@@ -4,8 +4,10 @@
 --- description shows the overview, or the current step. It opens at the overview on the first
 --- step's file (of the first step that names one), the panel focused. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
---- showing its file at its range, highlighted (DuetWalkthroughRange, and every line of it
---- underlined, DuetWalkthroughRangeLine, which shows on changed lines too; a context step's file, not in
+--- showing its file at its range, highlighted (DuetWalkthroughRange, and the line number of every
+--- line of it, DuetWalkthroughRangeNr, which shows on changed lines too, where 'number' or
+--- 'relativenumber' is on; DuetWalkthroughRangeLine, empty by default, on the text of every line:
+--- an underline a user opts into; a context step's file, not in
 --- the diff, read-only in one pane, its label marked ` [context]`); `<CR>` on a panel entry
 --- goes to it (a click too, the focus staying in the panel), and `r` marks a step reviewed. The
 --- group keys (`]g` and `[g` by default) go to the first step of the next and the previous
@@ -35,6 +37,24 @@ local opened = 0
 -- shows the annotation's in a sign column of one sign.
 local MARKER_PRIORITY = 100
 
+---DuetWalkthroughRangeNr's default: Visual's attributes, with Normal's foreground where Visual
+---has a background but no foreground. A number highlight is drawn over LineNr, and the default
+---colorschemes' Visual background is LineNr's foreground: a link to Visual hides the numbers.
+---@return vim.api.keyset.highlight
+local function range_nr()
+  local visual = vim.api.nvim_get_hl(0, { name = "Visual", link = false, create = false })
+  local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false, create = false })
+  local spec = vim.deepcopy(visual) --[[@as vim.api.keyset.highlight]]
+  if spec.bg and not spec.fg then
+    spec.fg = normal.fg
+  end
+  if spec.ctermbg and not spec.ctermfg then
+    spec.ctermfg = normal.ctermfg
+  end
+  spec.default = true
+  return spec
+end
+
 local function define_highlights()
   for group, link in pairs({
     DuetWalkthroughRange = "Visual",
@@ -47,9 +67,11 @@ local function define_highlights()
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
-  -- On a changed line diff mode's DiffChange and DiffText cover the range's background; an
-  -- underline combines with them.
-  vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { underline = true, default = true })
+  -- On a changed line diff mode's DiffChange and DiffText cover the range's background: the line
+  -- numbers (DuetWalkthroughRangeNr) show the range there. Nothing on the text by default, which
+  -- an underline would make hard to read; a user may set one (it combines with the diff's).
+  vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { default = true })
+  vim.api.nvim_set_hl(0, "DuetWalkthroughRangeNr", range_nr())
 end
 
 -- The ColorScheme autocmd that defines the highlights again: `:colorscheme` clears them (`:hi
@@ -402,9 +424,9 @@ function M.open(walk, opts)
     local count = vim.api.nvim_buf_line_count(buf)
     local first = math.min(line, count)
     local last = math.min(at[k].end_line or line, count)
-    -- The background, and an underline on every line, which shows where the diff's highlights
-    -- cover the background (a changed line); both up to the window's edge.
-    -- Recorded as they are made, so clear() removes the first should the second fail.
+    -- The background, and DuetWalkthroughRangeLine on every line (empty by default); both up to
+    -- the window's edge. Recorded as they are made, so clear() removes the first should a later
+    -- one fail.
     shown = { buf = buf, ids = {} }
     for _, group in ipairs({ "DuetWalkthroughRange", "DuetWalkthroughRangeLine" }) do
       shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
@@ -417,6 +439,16 @@ function M.open(walk, opts)
         priority = 200,
       })
     end
+    -- The line numbers of the range, which show where the diff's highlights cover the background
+    -- (a changed line). A mark's number highlight is on every line from its start to its end
+    -- row, so it ends on the last line (at its end, so an edit on that line keeps it there).
+    local last_text = vim.api.nvim_buf_get_lines(buf, last - 1, last, true)[1]
+    shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
+      end_row = last - 1,
+      end_col = #last_text,
+      number_hl_group = "DuetWalkthroughRangeNr",
+      priority = 200,
+    })
     scope(range_ns, { win })
     if scroll and first == 1 then
       show_above_first(win, true)

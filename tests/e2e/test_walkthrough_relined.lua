@@ -205,16 +205,27 @@ local function range()
   local got = child.lua([[
     local view = require("duet.review.ui").current()
     local buf = vim.api.nvim_win_get_buf(view:windows().new)
-    local first, last
+    -- Each mark's lines: its hl_group's up to its end (exclusive, at column 0), its
+    -- number_hl_group's to its end row. Marks on other lines than the first's: all of them.
+    local marks = {}
     for name, ns in pairs(vim.api.nvim_get_namespaces()) do
       if vim.startswith(name, "duet.walkthrough.range.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-          first = math.min(first or math.huge, mark[2] + 1)
-          last = math.max(last or 0, mark[4].end_row or mark[2])
+          local d = mark[4]
+          local last = d.number_hl_group and d.end_row + 1 or d.end_row
+          marks[#marks + 1] = { mark[2] + 1, last, d.number_hl_group or d.hl_group }
         end
       end
     end
-    return first and { first, last } or vim.NIL
+    if #marks == 0 then
+      return vim.NIL
+    end
+    for _, mark in ipairs(marks) do
+      if mark[1] ~= marks[1][1] or mark[2] ~= marks[1][2] then
+        return marks
+      end
+    end
+    return { marks[1][1], marks[1][2] }
   ]])
   return got ~= vim.NIL and got or nil
 end
