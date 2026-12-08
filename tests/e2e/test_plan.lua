@@ -160,6 +160,11 @@ T["plan hook: the plan opens; q with annotations denies with them, so Claude rev
   e.wait_for_mode(child, "n")
   eq({ shown[1], shown[2] }, { "plan.md", "duet://doc/plan.md" })
   eq(vim.tbl_contains(shown[3], child.lua_get("require('duet.plan').HEADER")), true)
+  -- No winbar (#528): the header names the plan.
+  eq(
+    child.lua_get("vim.tbl_map(function(win) return vim.wo[win].winbar end, vim.api.nvim_tabpage_list_wins(0))"),
+    { "", "" }
+  )
   eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), {
     "# Plan",
     "",

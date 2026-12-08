@@ -976,9 +976,12 @@ T["regressions"]["without a panel, the header stays off the file's own buffer, d
       local info = vim.fn.getwininfo(win)[1]
       return info.winrow + info.winbar
     end
+    -- The diff windows name the file and their side in a winbar (#528); the header is the label's.
+    local winbar = require("duet.review.render.native").winbar
+    local old_label, new_label = src:labels()
     local during = {
-      old = vim.wo[wins.old].winbar,
-      new = vim.wo[wins.new].winbar,
+      old = vim.wo[wins.old].winbar == winbar("work.lua", old_label),
+      new = vim.wo[wins.new].winbar == winbar("work.lua", new_label),
       header = _G.v.header_window and _G.v:header_window() ~= nil,
       -- The diff's sides start on the same row.
       rows = text_row(wins.old) == text_row(wins.new),
@@ -989,7 +992,7 @@ T["regressions"]["without a panel, the header stays off the file's own buffer, d
     vim.cmd("split")
     return { during = during, tab = tab, split = vim.wo.winbar, name = vim.fs.basename(vim.api.nvim_buf_get_name(0)) }
   ]])
-  eq(got, { during = { old = "", new = "", header = true, rows = true }, tab = "", split = "", name = "work.lua" })
+  eq(got, { during = { old = true, new = true, header = true, rows = true }, tab = "", split = "", name = "work.lua" })
 end
 
 T["regressions"]["a view that fails to open while mapping its keys leaves no panel buffer"] = function()

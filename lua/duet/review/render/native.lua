@@ -10,6 +10,9 @@
 --- buffer for a worktree file), every line with |hl-DuetReviewFileAdded|, and a deleted file in
 --- the old window alone, every line on the old side (`"-"`) with |hl-DuetReviewFileDeleted|.
 --- The next file of the diff opens the other window again.
+--- Each diff window that shows a file gets a 'winbar' that names it and its side,
+--- `<path> · <label>` (see M.winbar()): the old path of a renamed file in the old window, the
+--- word `context` for a context file. The window's own 'winbar' comes back once the file leaves.
 
 local diff = require("duet.review.diff")
 
@@ -83,6 +86,9 @@ end
 ---@field private color_mark? { buf: integer, id: integer } the coloring of the file shown alone
 ---@field private signcolumn? table<integer, string> each diff window's own 'signcolumn', while fix_signcolumn() has replaced it
 ---@field private signcolumn_group? integer the autocmds that keep the fixed value in the diff windows (see watch_signcolumn())
+---@field private winbar_own? table<integer, string> each diff window's own 'winbar' (its local value), while set_winbar() has replaced it
+---@field private bars table<integer, string> the 'winbar' set_winbar() gave each window of the file shown
+---@field private winbar_group? integer the autocmds that keep the review's 'winbar' in the diff windows (see watch_winbar())
 local Native = {}
 Native.__index = Native
 
@@ -110,6 +116,32 @@ function M.fixed_signcolumn(value)
   end
   local most = value:match("^auto:(%d)$") or value:match("^auto:%d%-(%d)$")
   return most and ("yes:" .. most) or nil
+end
+
+---Escape `text` for a 'statusline' expression: `%` doubled.
+---@param text string
+---@return string
+local function escape(text)
+  return (text:gsub("%%", "%%%%"))
+end
+
+---The 'winbar' of a diff window that shows `path` on the side `label` names (a short hash,
+---`index`, `worktree`, or `context` for a context file): `<path> · <label>`, the file name (the
+---last segment) in |hl-DuetReviewWinbarName| and the rest in |hl-DuetReviewWinbarPath|. A path
+---too long for the window is cut at its start (`%<`), so the name and the label stay.
+---@param path string
+---@param label string
+---@return string
+function M.winbar(path, label)
+  local dir, base = path:match("^(.*/)([^/]*)$")
+  if not dir then
+    dir, base = "", path
+  end
+  return ("%%#DuetReviewWinbarPath#%%<%s%%#DuetReviewWinbarName#%s%%#DuetReviewWinbarPath# · %s%%*"):format(
+    escape(dir),
+    escape(base),
+    escape(label)
+  )
 end
 
 ---A read-only scratch buffer with `lines` and the filetype of `path`, wiped once hidden. It
@@ -220,6 +252,7 @@ function M.new(opts)
     new_win = new_win,
     old_lines = {},
     new_lines = {},
+    bars = {},
   }, Native)
 end
 
@@ -330,6 +363,111 @@ function Native:restore_signcolumn(win)
   end
 end
 
+---Give `win` the 'winbar' `text` (see M.winbar()), in that window only (its local value); its
+---own value is kept until restore_winbar(). Called once the window shows the file's buffer: a
+---buffer that enters a window brings the window options it had there.
+---@private
+---@param win integer
+---@param text string
+function Native:set_winbar(win, text)
+  if not self:valid(win) then
+    return
+  end
+  self.winbar_own = self.winbar_own or {}
+  self:watch_winbar()
+  if self.winbar_own[win] == nil then
+    self.winbar_own[win] = vim.api.nvim_get_option_value("winbar", { scope = "local", win = win })
+  end
+  vim.api.nvim_set_option_value("winbar", text, { scope = "local", win = win })
+  self.bars[win] = text
+end
+
+---Name the file shown in the winbar of each window it is shown in (see M.winbar()): the old
+---path (a renamed file's) and the old label in the old window, the path and the new label in
+---the new one; a context file shown alone reads `context`.
+---@private
+---@param file duet.review.File
+---@param ctx duet.review.OpenCtx
+---@param alone? duet.review.Alone
+function Native:show_winbars(file, ctx, alone)
+  -- Again each time: a :colorscheme clears them.
+  vim.api.nvim_set_hl(0, "DuetReviewWinbarName", { link = "Title", default = true })
+  vim.api.nvim_set_hl(0, "DuetReviewWinbarPath", { link = "Comment", default = true })
+  self.bars = {}
+  local old_bar = M.winbar(file.old_path or file.path, ctx.old_label)
+  local new_bar = M.winbar(file.path, alone and alone.kind == "context" and "context" or ctx.new_label)
+  if not alone or alone.side == "-" then
+    self:set_winbar(self.old_win, old_bar)
+  end
+  if not alone or alone.side == "+" then
+    self:set_winbar(self.new_win, new_bar)
+  end
+end
+
+---Keep the review's 'winbar' in the diff windows (see watch_signcolumn(), the same reasons): a
+---diff window closed gets its own value back first, and another window that shows the file's
+---own buffer while the review does, and takes the review's winbar from it, gets the diff
+---window's own value.
+---@private
+function Native:watch_winbar()
+  if self.winbar_group then
+    return
+  end
+  made = made + 1
+  local group = vim.api.nvim_create_augroup(("duet.review.winbar.%d"):format(made), { clear = true })
+  self.winbar_group = group
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    callback = function(ev)
+      local win = tonumber(ev.match)
+      if win then
+        self:restore_winbar(win)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    callback = function(ev)
+      local win = vim.api.nvim_get_current_win()
+      local own = self.winbar_own and self.winbar_own[self.new_win]
+      local bar = self.bars[self.new_win]
+      if own == nil or not bar or not self.real or ev.buf ~= self.new_buf then
+        return
+      end
+      if win == self.new_win or win == self.old_win then
+        return
+      end
+      if vim.api.nvim_get_option_value("winbar", { scope = "local", win = win }) == bar then
+        vim.api.nvim_set_option_value("winbar", own, { scope = "local", win = win })
+      end
+    end,
+  })
+end
+
+---Stop watch_winbar()'s autocmds (on close()).
+---@private
+function Native:unwatch_winbar()
+  if self.winbar_group then
+    pcall(vim.api.nvim_del_augroup_by_id, self.winbar_group)
+    self.winbar_group = nil
+  end
+end
+
+---Give `win` its own 'winbar' again, if set_winbar() replaced it. Called by unshow(), when the
+---file leaves the window, before its buffer does.
+---@private
+---@param win integer
+function Native:restore_winbar(win)
+  local own = self.winbar_own and self.winbar_own[win]
+  if own == nil then
+    return
+  end
+  self.winbar_own[win] = nil
+  if vim.api.nvim_win_is_valid(win) then
+    vim.api.nvim_set_option_value("winbar", own, { scope = "local", win = win })
+  end
+end
+
 ---Put the windows in diff mode, and both cursors on the first change. Called by open() once
 ---the windows show the file's buffers; an error fails the open.
 ---@protected
@@ -349,12 +487,13 @@ function Native:show()
 end
 
 ---Take the diff off a window (before another file is shown in it, and on close()), and give it
----its own 'signcolumn' again.
+---its own 'signcolumn' and 'winbar' again.
 ---@protected
 ---@param win integer
 function Native:unshow(win)
   win_cmd(win, "diffoff")
   self:restore_signcolumn(win)
+  self:restore_winbar(win)
 end
 
 ---Show the diff of the buffers shown before again, after a failed open().
@@ -620,6 +759,7 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
     new_lines = self.new_lines,
     cache = self.cache,
     alone = self.alone,
+    bars = self.bars,
   }
   -- The windows shown now: one of them is closed while a file is shown alone.
   local wins = {}
@@ -662,6 +802,7 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
     else
       self:show()
     end
+    self:show_winbars(file, ctx, alone)
   end)
   if not ok then
     self.new_buf, self.real, self.alone = prev.new_buf, prev.real, prev.alone
@@ -684,6 +825,11 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
     release(held)
     if prev.new_buf and not prev.alone then
       pcall(self.reshow, self)
+    end
+    -- The winbars of the file still shown.
+    self.bars = {}
+    for win, bar in pairs(prev.bars) do
+      pcall(self.set_winbar, self, win, bar)
     end
     return nil, require("duet.util").error_line(("review: cannot show %s"):format(file.path), err)
   end
@@ -897,6 +1043,9 @@ function Native:close()
   -- leave with (see watch_signcolumn()).
   self:restore_signcolumn(self.new_win)
   self:restore_signcolumn(self.old_win)
+  local bars = self.bars
+  self:restore_winbar(self.new_win)
+  self:restore_winbar(self.old_win)
   -- Wiping a buffer a window shows would close the window: an empty one takes its place. The
   -- new side first: it is the one that can fail.
   for _, win in ipairs({ self.new_win, self.old_win }) do
@@ -908,6 +1057,9 @@ function Native:close()
         if not self.alone then
           self:fix_signcolumn()
         end
+        for bar_win, bar in pairs(bars) do
+          self:set_winbar(bar_win, bar)
+        end
         return nil, require("duet.util").error_line("review: cannot close the diff", err)
       end
     end
@@ -915,6 +1067,8 @@ function Native:close()
   self:unshow(self.old_win)
   self:unshow(self.new_win)
   self:unwatch_signcolumn()
+  self:unwatch_winbar()
+  self.bars = {}
   self:uncolor()
   local old, new, real = self.old_buf, self.new_buf, self.real
   self.old_buf, self.new_buf, self.real, self.cache, self.alone = nil, nil, nil, nil, nil

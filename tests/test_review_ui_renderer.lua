@@ -612,6 +612,166 @@ T["signcolumn"]["the file's own buffer: no fixed value in other windows, during 
   eq(got, { real = true, review = "yes:1", during = "auto", after = "auto" })
 end
 
+-- Each diff window names the file it shows and its side in a 'winbar' (#528).
+T["winbar"] = MiniTest.new_set()
+
+-- The text of M.winbar(): the path up to its last segment and the label in DuetReviewWinbarPath,
+-- the file name in DuetReviewWinbarName, `%<` before the path, `%` escaped.
+T["winbar"]["text"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a nested path",
+      "lua/a/b.lua",
+      "1a2b3c4",
+      "%#DuetReviewWinbarPath#%<lua/a/%#DuetReviewWinbarName#b.lua%#DuetReviewWinbarPath# · 1a2b3c4%*",
+    },
+    {
+      "a path in the root",
+      "mod.lua",
+      "worktree",
+      "%#DuetReviewWinbarPath#%<%#DuetReviewWinbarName#mod.lua%#DuetReviewWinbarPath# · worktree%*",
+    },
+    {
+      "a % in the path",
+      "50%/x%y.txt",
+      "index",
+      "%#DuetReviewWinbarPath#%<50%%/%#DuetReviewWinbarName#x%%y.txt%#DuetReviewWinbarPath# · index%*",
+    },
+    {
+      "a % in the label",
+      "a/b",
+      "100%",
+      "%#DuetReviewWinbarPath#%<a/%#DuetReviewWinbarName#b%#DuetReviewWinbarPath# · 100%%%*",
+    },
+  },
+})
+
+T["winbar"]["text"]["%s"] = function(_, path, label, want)
+  eq(child.lua("return require('duet.review.render.native').winbar(...)", { path, label }), want)
+end
+
+-- In the child: `_G.bars()` is the 'winbar' of each diff window open, `_G.bar(path, label)` the
+-- one M.winbar() gives.
+local BARS = [[
+  _G.bar = function(path, label)
+    return require("duet.review.render.native").winbar(path, label)
+  end
+  _G.bars = function()
+    local out = {}
+    for side, win in pairs(_G.v.renderer:windows()) do
+      out[side] = vim.wo[win].winbar
+    end
+    return out
+  end
+]]
+
+T["winbar"]["names the file and side of each window; follows the file shown; own value back on close"] = function()
+  child.lua(BARS)
+  child.o.winbar = "GLOBAL"
+  child.lua("_G.collapse(true)")
+  child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD", context = { "work.lua" } } })
+  local old, new = short("HEAD~1"), short("HEAD")
+  local function bar(path, label)
+    return child.lua("return _G.bar(...)", { path, label })
+  end
+  -- add.txt, added: alone in the new window.
+  eq(child.lua("return _G.shown('add.txt')"), "add.txt")
+  eq(child.lua("return _G.bars()"), { new = bar("add.txt", new) })
+  -- del.txt, deleted: alone in the old window.
+  child.lua("_G.v:open_file(2)")
+  child.lua("_G.shown('del.txt')")
+  eq(child.lua("return _G.bars()"), { old = bar("del.txt", old) })
+  -- mod.lua: both windows.
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(child.lua("return _G.bars()"), { old = bar("mod.lua", old), new = bar("mod.lua", new) })
+  -- A renamed file: the old path in the old window.
+  child.lua("_G.v:open_file(4)")
+  child.lua("_G.shown('ren_new.txt')")
+  eq(child.lua("return _G.bars()"), { old = bar("ren_old.txt", old), new = bar("ren_new.txt", new) })
+  -- A context file: alone, `context`.
+  child.lua("_G.v:open_file(5)")
+  child.lua("_G.shown('work.lua')")
+  eq(child.lua("return _G.bars()"), { new = bar("work.lua", "context") })
+  -- An open that fails keeps the winbar of the file still shown.
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      r.show = function()
+        error("boom")
+      end
+      local ok = r:open({ path = "x/y.lua", status = "M", added = 1, removed = 1 }, { "a" }, { "b" }, {
+        old_label = "o",
+        new_label = "n",
+      })
+      r.show = nil
+      return { ok or false, _G.bars() }
+    ]]),
+    { false, { old = bar("mod.lua", old), new = bar("mod.lua", new) } }
+  )
+  -- The review closing: the windows' own value (the global one) back.
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      local wins = r:windows()
+      assert(r:close())
+      return {
+        vim.api.nvim_get_option_value("winbar", { scope = "local", win = wins.old }),
+        vim.wo[wins.old].winbar,
+        vim.wo[wins.new].winbar,
+      }
+    ]]),
+    { "", "GLOBAL", "GLOBAL" }
+  )
+end
+
+-- The file's own buffer keeps the options of the windows it leaves (see the signcolumn case): a
+-- window that shows it while the review does, or after, gets no review winbar.
+T["winbar"]["the file's own buffer: its winbar in the review only, none in other windows, during or after"] = function()
+  child.lua(BARS)
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local buf = vim.api.nvim_win_get_buf(wins.new)
+    local out = {
+      real = vim.api.nvim_buf_get_name(buf) == _G.root .. "/work.lua",
+      review = vim.wo[wins.new].winbar == _G.bar("work.lua", "worktree"),
+    }
+    vim.cmd("tabnew")
+    vim.api.nvim_win_set_buf(0, buf)
+    out.during = vim.wo.winbar
+    vim.cmd("tabclose")
+    -- The review's tab closed (its windows with it), then the file in a new window.
+    local tab = vim.api.nvim_get_current_tabpage()
+    vim.cmd("tabclose")
+    out.closed = not vim.api.nvim_tabpage_is_valid(tab)
+    vim.cmd("vsplit")
+    vim.api.nvim_win_set_buf(0, buf)
+    out.after = vim.wo.winbar
+    return out
+  ]])
+  eq(got, { real = true, review = true, during = "", closed = true, after = "" })
+end
+
+-- A window narrower than the path: the path is cut at its start, the file name and the side stay.
+T["winbar"]["a narrow window: the path cut at its start"] = function()
+  child.lua(BARS)
+  child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD" } })
+  child.lua("_G.v:open_file(4)")
+  child.lua("_G.shown('ren_new.txt')")
+  local got = child.lua([[
+    local win = _G.v.renderer:windows().new
+    local text = _G.bar("some/very/long/directory/path/ren_new.txt", "worktree")
+    vim.api.nvim_set_option_value("winbar", text, { scope = "local", win = win })
+    vim.api.nvim_win_set_width(win, 30)
+    return vim.api.nvim_eval_statusline(vim.wo[win].winbar, { winid = win, use_winbar = true }).str
+  ]])
+  eq(got, "<y/path/ren_new.txt · worktree")
+end
+
 -- The table of fixed_signcolumn(), the value a diff window gets.
 T["fixed_signcolumn"] = function()
   eq(

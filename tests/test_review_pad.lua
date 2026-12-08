@@ -99,9 +99,9 @@ local PRELUDE = [[
   _G.below = function(window, line, n)
     local win = _G.win(window)
     local pos = vim.fn.win_screenpos(win)
-    -- Line 0: from the window's first row.
-    local top = line == 0 and pos[1] - 1 or _G.row(window, line)
     local info = vim.fn.getwininfo(win)[1]
+    -- Line 0: from the window's first text row, below its winbar (#528).
+    local top = line == 0 and pos[1] - 1 + info.winbar or _G.row(window, line)
     local out = {}
     for r = top + 1, top + n do
       local cells = {}
@@ -194,7 +194,7 @@ local function faces_blank(window, text)
     local window, other = ...
     local top = vim.fn.win_screenpos(_G.win(window))[1]
     assert(top == vim.fn.win_screenpos(_G.win(other))[1], "the windows start on other rows")
-    local height = vim.api.nvim_win_get_height(_G.win(window))
+    local height = vim.fn.getwininfo(_G.win(window))[1].height
     return { _G.below(window, 0, height), _G.below(other, 0, height) }
   ]],
     { window, other }

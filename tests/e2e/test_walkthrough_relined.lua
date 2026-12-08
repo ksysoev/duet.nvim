@@ -112,7 +112,9 @@ local function rows()
       local pos = vim.fn.win_screenpos(win)
       local info = vim.fn.getwininfo(win)[1]
       local list = {}
-      for r = pos[1], pos[1] + info.height - 1 do
+      -- The text rows, below the winbar (#528).
+      local first = pos[1] + info.winbar
+      for r = first, first + info.height - 1 do
         local cells = {}
         for c = pos[2] + info.textoff, pos[2] + info.width - 1 do
           cells[#cells + 1] = vim.fn.screenstring(r, c)

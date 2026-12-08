@@ -1146,6 +1146,18 @@ local function panes()
   ]])
 end
 
+---The winbar of each window of the current review (#528), as Neovim draws it: `{ old?, new? }`.
+---@return table
+local function winbars()
+  return child.lua([[
+    local out = {}
+    for side, win in pairs(require("duet.review.ui").current():windows()) do
+      out[side] = vim.api.nvim_eval_statusline(vim.wo[win].winbar, { winid = win, use_winbar = true }).str
+    end
+    return out
+  ]])
+end
+
 main["a context step shows its unchanged file read-only in one pane; ]s and [s cross it"] = function()
   commit_base()
   connect()
@@ -1164,10 +1176,14 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   eq({ panes().old, panes().count }, { true, 3 })
+  -- The step's file and side in each window's winbar (#528).
+  local head = vim.trim(h.git(child.project, "rev-parse", "--short=7", "HEAD"))
+  eq(winbars(), { old = "zeta.lua · " .. head, new = "zeta.lua · worktree" })
   -- The context step: base.lua as it is in the worktree, alone, read-only, at its range.
   e.type(child, "]s")
   wait_step("base.lua", "new", 2, { 2, 4 })
   eq(panes(), { old = false, count = 2, name = "duet://review/worktree/base.lua", modifiable = false })
+  eq(winbars(), { new = "base.lua · context" })
   -- The panel wraps the description's line.
   local lines = panel()
   eq({ lines[2], lines[3], table.concat(vim.list_slice(lines, 4, 5), " ") }, {
@@ -1190,9 +1206,11 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
   eq({ panes().old, panes().count }, { false, 2 })
+  eq(winbars(), { new = "mid.lua · worktree" })
   e.type(child, "]s")
   wait_step("alpha.lua", "old", 1, { 1, 1 })
   eq({ panes().old, panes().count }, { true, 3 })
+  eq(winbars(), { old = "alpha.lua · " .. head, new = "alpha.lua · worktree" })
   -- And back across it.
   e.type(child, "[s", "[s", "[s")
   wait_step("base.lua", "new", 2, { 2, 4 })
