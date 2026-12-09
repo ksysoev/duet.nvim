@@ -315,7 +315,8 @@ end
 ---before the window is freed), and another window that shows the file's own buffer while the
 ---review does, and takes the fixed value from it, or a window split from a diff window, gets
 ---the diff window's own value. A diff window whose own value is `number` follows its line
----numbers: `yes:1` without them, `number` with them.
+---numbers: `yes:1` without them, `number` with them. A window split from a diff window into
+---another tab gets 'diff' off too (see split_off_diff()).
 ---@private
 function Native:watch_signcolumn()
   if self.signcolumn_group then
@@ -403,6 +404,12 @@ function Native:watch_signcolumn()
       end
     end,
   })
+  vim.api.nvim_create_autocmd("WinNew", {
+    group = group,
+    callback = function()
+      self:split_off_diff(vim.api.nvim_get_current_win())
+    end,
+  })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = { "number", "relativenumber" },
@@ -447,6 +454,57 @@ function Native:follow_numbers()
         entry.fixed = want
         vim.api.nvim_set_option_value("signcolumn", want or entry.own, { scope = "local", win = win })
       end
+    end
+  end
+end
+
+---Turn 'diff' off in `win`, a new window in another tab that diffs alone there, when it was
+---split from a window of the review's tab that diffs (`:tab split`, also run with
+---nvim_win_call()): Neovim's diff is per tab, so it would be a lone diff window, with the fold
+---column, `nowrap` and the folds of diff mode. `diffoff` puts back the fold and wrap values from
+---before. A window that joins a diff of its tab (a split of the user's own diff) is left alone.
+---The window split from is the window entered last when that one shows the same buffer (a
+---window outside the review's tab: the user's, left alone), else, split without entering it, any
+---window of the review's tab that diffs the buffer. Called on WinNew.
+---@private
+---@param win integer
+function Native:split_off_diff(win)
+  if win == self.new_win or win == self.old_win then
+    return
+  end
+  local tab = vim.api.nvim_win_get_tabpage(win)
+  if not vim.wo[win].diff or tab == self.tab or not vim.api.nvim_tabpage_is_valid(self.tab) then
+    return
+  end
+  for _, other in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if other ~= win and vim.wo[other].diff then
+      return
+    end
+  end
+  local buf = vim.api.nvim_win_get_buf(win)
+  local from = self.entered
+  local entered = from ~= nil and vim.api.nvim_win_is_valid(from) and vim.api.nvim_win_get_buf(from) == buf
+  local sources = entered and { from } or vim.api.nvim_tabpage_list_wins(self.tab)
+  for _, source in ipairs(sources) do
+    if self:valid(source) and vim.api.nvim_win_get_buf(source) == buf and vim.wo[source].diff then
+      win_cmd(win, "diffoff")
+      return
+    end
+  end
+end
+
+---Turn 'diff' off in every window of the review's tab that diffs but the renderer's two: a
+---split of a diff window there is a diff view of the file while it is shown, and would add a
+---third buffer to the next file's diff. The window stays, with the file it shows. Called by
+---place() and close() when the file leaves.
+---@private
+function Native:diffoff_splits()
+  if not vim.api.nvim_tabpage_is_valid(self.tab) then
+    return
+  end
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(self.tab)) do
+    if win ~= self.old_win and win ~= self.new_win and vim.wo[win].diff then
+      win_cmd(win, "diffoff")
     end
   end
 end
@@ -906,6 +964,11 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
   for _, win in ipairs(wins) do
     self:unshow(win)
   end
+  -- A split of a diff window leaves the diff with its file (a failed open does not put it back);
+  -- the same file shown again as a diff (`R`) keeps it.
+  if file.path ~= self.shown_path or alone then
+    self:diffoff_splits()
+  end
   local ok, err = pcall(function()
     -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37).
     if new_buf then
@@ -1196,6 +1259,7 @@ function Native:close()
   end
   self:unshow(self.old_win)
   self:unshow(self.new_win)
+  self:diffoff_splits()
   self:unwatch_signcolumn()
   self:unwatch_winbar()
   self.bars = {}

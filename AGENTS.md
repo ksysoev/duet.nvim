@@ -245,7 +245,11 @@ lua/duet/
                            --   following 'number' and 'relativenumber'; a window split from one gets its
                            --   own value; a value the user set meanwhile left alone); a 'winbar' on each diff window that shows a
                            --   file, `<path> · <label>` (winbar(), pure; `context` for a context file), its own
-                           --   value back before the buffer leaves (set_winbar/restore_winbar)
+                           --   value back before the buffer leaves (set_winbar/restore_winbar); a window split
+                           --   from a diff window into another tab, alone in a diff there, gets 'diff' off at
+                           --   once (WinNew: split_off_diff; one that joins a diff of its tab left alone), and
+                           --   every other window of the review's tab that diffs when another file is shown, a
+                           --   file shown alone, or on close (place, close: diffoff_splits)
   review/render/document.lua -- the document renderer: one read-only window `duet://doc/<title>`, every line " "
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
