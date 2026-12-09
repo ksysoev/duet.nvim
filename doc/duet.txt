@@ -3873,8 +3873,9 @@ A window split from a diff window into another tab page (`:tab split`) is
 no diff window there: 'diff' is turned off at once, and it gets the fold
 and wrap options it had before. A split in the review's tab (|:split|,
 |:vsplit|) is a diff view of the file while the review shows it. When the
-review shows another file or closes, it leaves diff mode and stays open on
-the old file.
+review shows another file, shows a file alone or closes, it leaves diff
+mode. A split of the file's own buffer stays open on it; a split of a side
+duet read from git closes with that side's buffer.
 
 Each diff window that shows a file has a 'winbar' that names it and its
 side: the file's path in the repository, then ` · ` and the side's label

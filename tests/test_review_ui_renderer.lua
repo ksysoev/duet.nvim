@@ -1213,13 +1213,18 @@ T["diff"]["a split of a user's own diff in another tab keeps its diff"] = functi
   eq(got, { true, true })
 end
 
--- The user's own diff of the file the review shows, in another tab, split without entering it
--- (nvim_win_call()): the window entered last shows another buffer, yet the split is the user's
--- diff's, not the review's, and keeps 'diff'.
-T["diff"]["a split of a user's own diff of the review's file, not entered: keeps its diff"] = function()
+-- The user's own diff of the file the review shows, in another tab: a window split from it
+-- without entering it (nvim_win_call(), nvim_open_win() with `win`) joins that diff, though the
+-- window entered last is the review's diff window of that file, and keeps 'diff'. A `:tab split`
+-- of the review's diff window made without entering it is alone in its tab and has 'diff' off,
+-- though the user diffs that file elsewhere (#538).
+T["diff"]["the user's own diff of the review's file in another tab: its splits keep diff, the review's not"] = function()
+  child.lua(DIFF)
   eq(child.lua("return _G.open(...)", { {} }), "work.lua")
   local got = child.lua([[
-    local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
+    local wins = _G.v.renderer:windows()
+    local review = vim.api.nvim_get_current_tabpage()
+    local buf = vim.api.nvim_win_get_buf(wins.new)
     vim.cmd("tabnew")
     vim.api.nvim_buf_set_lines(0, 0, -1, false, { "other" })
     vim.cmd("diffthis")
@@ -1227,21 +1232,65 @@ T["diff"]["a split of a user's own diff of the review's file, not entered: keeps
     vim.api.nvim_win_set_buf(0, buf)
     vim.cmd("diffthis")
     local own = vim.api.nvim_get_current_win()
-    vim.cmd("vnew")
-    local before = {}
-    for _, w in ipairs(vim.api.nvim_list_wins()) do
-      before[w] = true
-    end
-    vim.api.nvim_win_call(own, function()
-      vim.cmd("tab split")
-    end)
-    for _, w in ipairs(vim.api.nvim_list_wins()) do
-      if not before[w] then
-        return { vim.api.nvim_win_get_buf(w) == buf, vim.wo[w].diff }
+    local function made(fn)
+      local before = {}
+      for _, w in ipairs(vim.api.nvim_list_wins()) do
+        before[w] = true
+      end
+      fn()
+      for _, w in ipairs(vim.api.nvim_list_wins()) do
+        if not before[w] then
+          return w
+        end
       end
     end
+    local out = {}
+    vim.api.nvim_set_current_tabpage(review)
+    vim.api.nvim_set_current_win(wins.new)
+    local split = made(function()
+      vim.api.nvim_win_call(own, function()
+        vim.cmd("split")
+      end)
+    end)
+    out.win_call = { vim.api.nvim_win_get_tabpage(split) ~= review, vim.wo[split].diff }
+    local opened = made(function()
+      vim.api.nvim_open_win(buf, false, { split = "below", win = own })
+    end)
+    out.open_win = { vim.api.nvim_win_get_tabpage(opened) ~= review, vim.wo[opened].diff }
+    -- The cursor in a window of another buffer: the review's diff window split without entering it.
+    vim.api.nvim_set_current_win(wins.old)
+    local tabbed = made(function()
+      vim.api.nvim_win_call(wins.new, function()
+        vim.cmd("tab split")
+      end)
+    end)
+    out.tabbed = { vim.api.nvim_win_get_buf(tabbed) == buf, vim.wo[tabbed].diff }
+    return out
   ]])
-  eq(got, { true, true })
+  eq(got, { win_call = { true, true }, open_win = { true, true }, tabbed = { true, false } })
+end
+
+-- The file shown again alone (deleted, `R`): the split of its own buffer no longer diffs,
+-- though its path is the same (#538).
+T["diff"]["a split in the review's tab: the same path shown alone, no diff"] = function()
+  child.lua("_G.collapse(true)")
+  eq(child.lua("return _G.open(...)", { {} }), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.cmd("split")
+    local split = vim.api.nvim_get_current_win()
+    local out = { before = vim.wo[split].diff }
+    vim.fn.delete(_G.root .. "/work.lua")
+    _G.v:reload()
+    _G.wait(function()
+      return _G.v.shown == "work.lua" and _G.v.renderer:windows().new == nil
+    end)
+    out.alone = _G.v.renderer:windows().new == nil
+    out.after = { vim.api.nvim_win_is_valid(split), vim.api.nvim_win_is_valid(split) and vim.wo[split].diff }
+    return out
+  ]])
+  eq(got, { before = true, alone = true, after = { true, false } })
 end
 
 -- The same file shown again (`R`) keeps a split of it a diff view (#538).

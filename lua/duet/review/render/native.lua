@@ -458,46 +458,38 @@ function Native:follow_numbers()
   end
 end
 
----Turn 'diff' off in `win`, a new window, when it was split from a window of the review's tab
----that diffs into another tab (`:tab split`, also run with nvim_win_call()): Neovim's diff is
----per tab, so it would be a lone diff window there, with the fold column, `nowrap` and the
----folds of diff mode. `diffoff` puts back the fold and wrap values from before. The window it
----was split from is found as watch_signcolumn()'s WinNew finds it: the window entered last when
----that one shows the same buffer, else a diff window that does. A user's own diff in another
----tab is left alone. Called on WinNew.
+---Turn 'diff' off in `win`, a new window in another tab that diffs alone there, when it was
+---split from a window of the review's tab that diffs (`:tab split`, also run with
+---nvim_win_call()): Neovim's diff is per tab, so it would be a lone diff window, with the fold
+---column, `nowrap` and the folds of diff mode. `diffoff` puts back the fold and wrap values from
+---before. A window that joins a diff of its tab (a split of the user's own diff) is left alone.
+---The window split from is the window entered last when that one shows the same buffer (a
+---window outside the review's tab: the user's, left alone), else, split without entering it, any
+---window of the review's tab that diffs the buffer. Called on WinNew.
 ---@private
 ---@param win integer
 function Native:split_off_diff(win)
   if win == self.new_win or win == self.old_win then
     return
   end
-  if not vim.wo[win].diff or vim.api.nvim_win_get_tabpage(win) == self.tab then
+  local tab = vim.api.nvim_win_get_tabpage(win)
+  if not vim.wo[win].diff or tab == self.tab or not vim.api.nvim_tabpage_is_valid(self.tab) then
     return
+  end
+  for _, other in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    if other ~= win and vim.wo[other].diff then
+      return
+    end
   end
   local buf = vim.api.nvim_win_get_buf(win)
   local from = self.entered
-  if not (from and vim.api.nvim_win_is_valid(from) and vim.api.nvim_win_get_buf(from) == buf) then
-    -- Not entered (nvim_win_call()): a window outside the review's tab that diffs the buffer
-    -- may be the one split, the user's own diff, which the split joins.
-    for _, other in ipairs(vim.api.nvim_list_wins()) do
-      if
-        other ~= win
-        and vim.api.nvim_win_get_tabpage(other) ~= self.tab
-        and vim.api.nvim_win_get_buf(other) == buf
-        and vim.wo[other].diff
-      then
-        return
-      end
+  local entered = from ~= nil and vim.api.nvim_win_is_valid(from) and vim.api.nvim_win_get_buf(from) == buf
+  local sources = entered and { from } or vim.api.nvim_tabpage_list_wins(self.tab)
+  for _, source in ipairs(sources) do
+    if self:valid(source) and vim.api.nvim_win_get_buf(source) == buf and vim.wo[source].diff then
+      win_cmd(win, "diffoff")
+      return
     end
-    from = nil
-    for _, diff_win in ipairs({ self.old_win, self.new_win }) do
-      if self:valid(diff_win) and vim.api.nvim_win_get_buf(diff_win) == buf then
-        from = diff_win
-      end
-    end
-  end
-  if from and self:valid(from) and vim.wo[from].diff then
-    win_cmd(win, "diffoff")
   end
 end
 
@@ -973,8 +965,8 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
     self:unshow(win)
   end
   -- A split of a diff window leaves the diff with its file (a failed open does not put it back);
-  -- the same file shown again (`R`) keeps it.
-  if file.path ~= self.shown_path then
+  -- the same file shown again as a diff (`R`) keeps it.
+  if file.path ~= self.shown_path or alone then
     self:diffoff_splits()
   end
   local ok, err = pcall(function()
