@@ -491,7 +491,9 @@ end
 ---before. A window that joins a diff of its tab (a split of the user's own diff) is left alone.
 ---The window split from is the window entered last when that one shows the same buffer (a
 ---window outside the review's tab: the user's, left alone), else, split without entering it, any
----window of the review's tab that diffs the buffer. Called on WinNew.
+---window of the review's tab that diffs the buffer. A new window that diffs in the review's
+---tab, or split from a split moved out of it (one of check_moved_splits()'s, in its tab, of its
+---buffer), is noted for check_moved_splits(). Called on WinNew.
 ---@private
 ---@param win integer
 function Native:split_off_diff(win)
@@ -509,10 +511,20 @@ function Native:split_off_diff(win)
     end
     return
   end
+  local buf = vim.api.nvim_win_get_buf(win)
+  -- A split of a split moved out of the review's tab, which still diffs there: one of the group
+  -- check_moved_splits() turns off, not a diff of the user's.
+  if vim.wo[win].diff then
+    for _, other in ipairs(vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win))) do
+      if other ~= win and self.splits and self.splits[other] and vim.api.nvim_win_get_buf(other) == buf then
+        self.splits[win] = true
+        return
+      end
+    end
+  end
   if not diffs_alone(win) then
     return
   end
-  local buf = vim.api.nvim_win_get_buf(win)
   local from = self.entered
   local entered = from ~= nil and vim.api.nvim_win_is_valid(from) and vim.api.nvim_win_get_buf(from) == buf
   local sources = entered and { from } or vim.api.nvim_tabpage_list_wins(self.tab)
