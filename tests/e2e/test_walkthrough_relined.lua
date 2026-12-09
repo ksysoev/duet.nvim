@@ -262,15 +262,16 @@ T["an edit inside a hunk: each marker's blank row stays in line with it, on both
   -- A line typed after GAMMA, in the file's own buffer: it pairs with print(1), so DELTA's
   -- marker faces the gap below print(1) now. The marker and the range stay on DELTA, not on
   -- the step's line 7.
+  -- The current step's note (#545) is under its title: a blank row for each on the old side.
   e.type(child, "6G", "o", "print(2)", "<Esc>")
   wait_in_line()
-  wait_below("old", 7, { "" })
-  wait_below("new", 7, { "▶ step 1.2: New delta", "local DELTA = 4" })
+  wait_below("old", 7, { "", "", "local delta = 4" })
+  wait_below("new", 7, { "▶ step 1.2: New delta", "Upper-case.", "local DELTA = 4" })
   eq(range(), { 8, 8 })
   -- And typed away again (Normal mode).
   e.type(child, "7Gdd")
   wait_in_line()
-  wait_below("old", 6, { "" })
+  wait_below("old", 6, { "", "" })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end

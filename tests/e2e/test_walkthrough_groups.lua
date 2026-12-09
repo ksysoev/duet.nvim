@@ -174,13 +174,26 @@ local function wait_outline(want)
   end
 end
 
----Wait until the description's first line (the panel's second) is `want`; fail with it.
+---Where the walkthrough is: the number of the outline's current entry (`1.2`: the second step of
+---group 1), or `Overview`. A step on code has no description (#545): its entry says where.
+---@return string|nil
+local function position()
+  for _, line in ipairs(panel()) do
+    if vim.startswith(line, ">") then
+      local label = line:gsub("^>[ ✓]*", "")
+      return label:match("^%S+")
+    end
+  end
+  return nil
+end
+
+---Wait until the walkthrough is at `want` (position()); fail with where it is.
 ---@param want string
 local function wait_where(want)
   if not h.wait(function()
-    return panel()[2] == want
+    return position() == want
   end, e.TIMEOUT) then
-    error(("description: %q, not %q"):format(panel()[2], want), 2)
+    error(("at %s, not %s"):format(vim.inspect(position()), want), 2)
   end
 end
 
@@ -260,35 +273,36 @@ main["]g and [g go to the first step of each group in order and stop at the ends
   eq(panel()[2], "Upper-case")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   -- The next keys are typed on zeta.lua's own buffer, as typed (no <LocalLeader>).
   eq(on_own_buffer("zeta.lua"), true)
   e.type(child, "]g")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   eq(on_own_buffer("mid.lua"), true)
   e.type(child, "]g")
   wait_at("alpha.lua", "old", 1)
-  wait_where("Group 3/3 · Step 1/1")
+  wait_where("3.1")
   -- At the last group: a message, and nothing moves.
   e.type(child, "]g")
   wait_note("walkthrough: this is the last group")
-  eq({ panel()[2], where() }, { "Group 3/3 · Step 1/1", { "alpha.lua", "old", 1 } })
+  eq({ position(), where() }, { "3.1", { "alpha.lua", "old", 1 } })
   e.type(child, "[g")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   e.type(child, "[g")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   -- From the group's second step (a text step), ]g goes to the next group's first.
   e.type(child, "]s")
-  wait_where("Group 1/3 · Step 2/2")
+  wait_where("1.2")
+  eq(panel()[2], "Group 1/3 · Step 2/2")
   e.type(child, "]g")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   e.type(child, "[g", "[g")
   wait_note("walkthrough: this is the first group")
-  eq(panel()[2], "Group 1/3 · Step 1/2")
+  eq(position(), "1.1")
   -- On the file's own buffer, where the review's q follows <LocalLeader>.
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
@@ -315,7 +329,7 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   -- On zeta.lua's own buffer, as typed.
   e.type(child, "gR")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   wait_outline({
     "   Overview",
     " ✓ 1. Core [focus]",
@@ -349,7 +363,7 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   -- The skim group too, then the last one: no group after it is left, so it stays there.
   e.type(child, "gR")
   wait_at("alpha.lua", "old", 1)
-  wait_where("Group 3/3 · Step 1/1")
+  wait_where("3.1")
   e.type(child, "gR")
   wait_outline({
     "   Overview",
@@ -361,11 +375,11 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
     " ✓ 3. Old side",
     ">✓   3.1 The old a1",
   })
-  eq({ panel()[2], where() }, { "Group 3/3 · Step 1/1", { "alpha.lua", "old", 1 } })
+  eq({ position(), where() }, { "3.1", { "alpha.lua", "old", 1 } })
   -- Pressed again on a group whose steps are all reviewed: unmarked, and it stays.
   e.type(child, "[g", "[g")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   e.type(child, "gR")
   wait_outline({
     "   Overview",
@@ -377,11 +391,11 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
     " ✓ 3. Old side",
     " ✓   3.1 The old a1",
   })
-  eq(panel()[2], "Group 1/3 · Step 1/2")
+  eq(position(), "1.1")
   -- A group partly reviewed (r on its first step): gR marks all of it; the groups after it are
   -- reviewed, so it stays.
   e.type(child, ",r")
-  wait_where("Group 1/3 · Step 2/2")
+  wait_where("1.2")
   wait_outline({
     "   Overview",
     "   1. Core [focus]",
@@ -403,7 +417,7 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
     " ✓ 3. Old side",
     " ✓   3.1 The old a1",
   })
-  eq(panel()[2], "Group 1/3 · Step 2/2")
+  eq(position(), "1.2")
   -- On the panel: the group under its cursor (here a step of group 3), not the current one;
   -- the cursor stays there.
   panel_line("3.1 The old a1")
@@ -418,8 +432,8 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
     "   3. Old side",
     "     3.1 The old a1",
   })
-  eq({ panel()[2], where()[2], vim.trim(child.lua("return vim.api.nvim_get_current_line()")) }, {
-    "Group 1/3 · Step 2/2",
+  eq({ position(), where()[2], vim.trim(child.lua("return vim.api.nvim_get_current_line()")) }, {
+    "1.2",
     "panel",
     "3.1 The old a1",
   })
@@ -510,17 +524,17 @@ main["a click on a step of the second group goes to it, the focus staying in the
   wait_review()
   eq({ where()[2], current_entry() }, { "panel", "Overview" })
   e.click_panel(child, "2.1 A new file")
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   wait_shown("mid.lua", "new", 1)
   eq({ current_entry(), where()[2] }, { "2.1 A new file", "panel" })
   -- A step at a line past the first: the diff's cursor is on it, the focus still in the panel.
   e.click_panel(child, "1.1 The change")
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   wait_shown("zeta.lua", "new", 2)
   eq({ current_entry(), where()[2] }, { "1.1 The change", "panel" })
   -- A step on the old side: its window's cursor.
   e.click_panel(child, "3.1 The old a1")
-  wait_where("Group 3/3 · Step 1/1")
+  wait_where("3.1")
   wait_shown("alpha.lua", "old", 1)
   eq({ current_entry(), where()[2] }, { "3.1 The old a1", "panel" })
   e.type(child, "q")
@@ -534,23 +548,23 @@ main["a click on a group and on the overview makes each current, as <CR> does"] 
   call(1)
   wait_review()
   e.click_panel(child, "3. Old side")
-  wait_where("Group 3/3 · Step 1/1")
+  wait_where("3.1")
   wait_shown("alpha.lua", "old", 1)
   local group = state("old")
   eq({ group[1], where()[2] }, { "3.1 The old a1", "panel" })
   e.click_panel(child, "Overview")
-  wait_where("Upper-case")
+  wait_where("Overview")
   local overview = state("old")
   eq({ overview[1], where()[2] }, { "Overview", "panel" })
   -- The same entries with <CR>.
   panel_line("3. Old side")
   e.type(child, "<CR>")
-  wait_where("Group 3/3 · Step 1/1")
+  wait_where("3.1")
   wait_at("alpha.lua", "old", 1)
   eq(state("old"), group)
   panel_line("Overview")
   e.type(child, "<CR>")
-  wait_where("Upper-case")
+  wait_where("Overview")
   eq({ state("old"), where()[2] }, { overview, "panel" })
   e.type(child, "q")
   eq(answer(1), { APPROVED, false })
@@ -563,14 +577,14 @@ main["a double click on the overview and a triple click on a step end as <CR> do
   call(1)
   wait_review()
   e.click_panel(child, "2.1 A new file")
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   wait_shown("mid.lua", "new", 1)
   e.multi_click_panel(child, "Overview", 2)
-  wait_where("Upper-case")
+  wait_where("Overview")
   h.settle(300)
   eq({ current_entry(), where()[2], e.mode(child) }, { "Overview", "panel", "n" })
   e.multi_click_panel(child, "1.1 The change", 3)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   wait_shown("zeta.lua", "new", 2)
   h.settle(300)
   eq({ current_entry(), where()[2], e.mode(child) }, { "1.1 The change", "new", "n" })
@@ -704,17 +718,17 @@ keys["the group key options change the keys"] = function()
   })
   e.type(child, "gj")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   -- On the file's own buffer too.
   e.type(child, "gj")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   e.type(child, "gk")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   e.type(child, "gm")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   eq(outline()[2], " ✓ 1. Core [focus]")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
@@ -776,12 +790,12 @@ leader["a key that clashes with the leader of now is left out with a warning"] =
   -- The other walkthrough keys work.
   e.type(child, "]s")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   e.type(child, "[g")
   wait_note("walkthrough: this is the first group")
   e.type(child, "gR")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   -- On the file's own buffer, `]a` is the review's too.
   eq(on_own_buffer("mid.lua"), true)
   eq(child.lua_get("vim.fn.maparg(']a', 'n', false, true).desc"), "duet: next annotation, in the review's tab")
@@ -806,7 +820,7 @@ leader["no leader change after setup(): every key is mapped, no warning"] = func
   eq(child.lua_get("vim.fn.maparg('<Space>a', 'n', false, true).desc"), "duet: next group of the walkthrough")
   e.type(child, " a")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   eq(count_notes("review.walkthrough"), 0)
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
@@ -836,18 +850,18 @@ leader["a group key's default left out at setup() is back once the leader change
   eq(child.lua_get("vim.fn.maparg('<Space>g', 'n', false, true).desc"), "duet: next step of the walkthrough")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   e.type(child, " g")
-  wait_where("Group 1/3 · Step 2/2")
+  wait_where("1.2")
   -- On the file's own buffer, `]g` is the next group too.
   e.type(child, "]g")
   wait_at("mid.lua", "new", 1)
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   eq(on_own_buffer("mid.lua"), true)
   e.type(child, "[g")
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   e.type(child, "]g")
-  wait_where("Group 2/3 · Step 1/1")
+  wait_where("2.1")
   -- The yield is silent.
   eq(count_notes("review.walkthrough"), 0)
   e.type(child, ",q")
@@ -867,9 +881,9 @@ older["the group key's default yields to the step key"] = function()
   eq(child.lua_get("vim.fn.maparg(']g', 'n', false, true).desc"), "duet: next step of the walkthrough")
   e.type(child, "]g")
   wait_at("zeta.lua", "new", 2)
-  wait_where("Group 1/3 · Step 1/2")
+  wait_where("1.1")
   e.type(child, "]g")
-  wait_where("Group 1/3 · Step 2/2")
+  wait_where("1.2")
   -- The other group keys are there.
   e.type(child, "[g")
   wait_note("walkthrough: this is the first group")

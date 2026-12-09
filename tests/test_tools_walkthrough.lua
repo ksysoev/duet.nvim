@@ -111,6 +111,15 @@ local PRELUDE = [[
     local view = require("duet.review.ui").current()
     return vim.api.nvim_buf_get_lines(view:panel_buffer(), 0, -1, false)
   end
+  -- The label of the panel's current entry (its `>` and marks dropped): where the walkthrough
+  -- is. A step on code has no description (#545).
+  _G.current = function()
+    for _, line in ipairs(_G.panel()) do
+      if vim.startswith(line, ">") then
+        return (line:gsub("^>[ ✓]*", ""))
+      end
+    end
+  end
 ]]
 
 local T = MiniTest.new_set({
@@ -446,7 +455,9 @@ T["the view: the outline and the overview, steps with their range highlighted, t
   )
   eq(child.lua_get("_G.highlighted('new')"), range(2, 3))
   eq(child.lua_get("vim.api.nvim_win_get_cursor(require('duet.review.ui').current():windows().new)[1]"), 2)
-  eq(child.lua_get("_G.panel()[2]"), "Group 1/2 · Step 1/2")
+  -- A step on code: the current entry, and no description (its note is in the diff).
+  eq(child.lua_get("_G.current()"), "1.1 The change")
+  eq(child.lua_get("vim.list_slice(_G.panel(), 1, 2)"), { "uncommitted changes", "? help" })
   -- A text step: the diff stays, its highlight goes.
   child.lua("require('duet.review.ui').current():extra_key(']s').run()")
   eq(child.lua_get("{ _G.highlighted('new'), _G.panel()[2], require('duet.review.ui').current().shown }"), {
@@ -775,12 +786,12 @@ T["turning 'number' on and off in the review's window switches between the numbe
   end
   local function at()
     return child.lua_get([[{
-      _G.panel()[2],
+      _G.current(),
       vim.api.nvim_win_get_cursor(require("duet.review.ui").current():windows().new)[1],
     }]])
   end
   local before = at()
-  eq(before, { "Group 1/2 · Step 1/2", 2 })
+  eq(before, { "1.1 The change", 2 })
   set("setlocal number")
   eq(child.lua_get("_G.highlighted('new')"), range(2, 3, true))
   eq(at(), before)
@@ -902,7 +913,7 @@ T["<CR> on a group goes to its first step; on the overview, to the overview"] = 
     end),
     true
   )
-  eq(child.lua_get("{ _G.panel()[2], _G.panel()[#_G.panel()] }"), { "Group 2/2 · Step 1/1", ">   2.1 Old a1" })
+  eq(child.lua_get("{ _G.current(), _G.panel()[#_G.panel()] }"), { "2.1 Old a1", ">   2.1 Old a1" })
   child.lua([[
     local view = require("duet.review.ui").current()
     vim.api.nvim_set_current_win(view:panel_window())
@@ -1081,9 +1092,9 @@ T["<CR> on a step's entry before the files are listed ends on the step's line"] 
     assert(_G.wait(function()
       return view.shown == "zeta.lua" and vim.api.nvim_win_get_cursor(view:windows().new)[1] == 3
     end), "zeta.lua:3 not shown")
-    return { _G.listed, view.shown, vim.api.nvim_win_get_cursor(view:windows().new)[1], _G.panel()[2] }
+    return { _G.listed, view.shown, vim.api.nvim_win_get_cursor(view:windows().new)[1], _G.current() }
   ]])
-  eq(got, { false, "zeta.lua", 3, "Group 1/1 · Step 2/2" })
+  eq(got, { false, "zeta.lua", 3, "1.2 Zeta" })
 end
 
 T["after a failed listing, a show during R waits for the new listing"] = function()
@@ -1263,7 +1274,7 @@ T["r on the overview's or a group's row in the panel marks nothing"] = function(
   child.type_keys("r")
   local panel = child.lua_get("_G.panel()")
   eq(vim.tbl_contains(panel, " ✓   1.1 The change"), false)
-  eq(panel[2], "Group 1/2 · Step 1/2")
+  eq(child.lua_get("_G.current()"), "1.1 The change")
   local notes = child.lua_get("_G.notes")
   eq(notes[#notes].msg, "[duet] walkthrough: no step here to mark reviewed")
   eq(notes[#notes].level, vim.log.levels.WARN)

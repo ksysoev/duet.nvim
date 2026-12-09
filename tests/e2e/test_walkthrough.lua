@@ -180,6 +180,22 @@ local function panel()
   ]])
 end
 
+---Where the walkthrough is: the number of the panel's current entry (`1.2`: the second step of
+---group 1), or `Overview`. A step on code has no description (#545): its entry says where.
+---@return string|nil
+local function position()
+  for _, line in ipairs(panel()) do
+    if vim.startswith(line, ">") then
+      local label = line:gsub("^>[ ✓]*", "")
+      return label:match("^%S+")
+    end
+  end
+  return nil
+end
+
+-- The panel's first lines with no description: the label, then the help line.
+local NO_DESCRIPTION = { "uncommitted changes", "? help" }
+
 ---The panel's outline: its last #OUTLINE lines.
 ---@return string[]
 local function outline()
@@ -314,8 +330,9 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   e.type(child, "]s")
   -- The new side is zeta.lua's own buffer: the next keys are typed there.
   wait_step("zeta.lua", "new", 2, { 2, 3 })
-  eq(panel()[2], "Group 1/2 · Step 1/2")
-  eq(panel()[3], "Core › The change [focus]")
+  -- A step on code: the panel's entry is current, its description empty (its note is in the diff).
+  eq(position(), "1.1")
+  eq(vim.list_slice(panel(), 1, 2), NO_DESCRIPTION)
   e.type(child, "]s")
   -- A text step: the description changes, the diff stays, without a highlight.
   eq(
@@ -327,10 +344,10 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   eq({ panel()[2], where()[1], highlighted("new") }, { "Group 1/2 · Step 2/2", "zeta.lua", nil })
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
-  eq(panel()[2], "Group 2/2 · Step 1/2")
+  eq(position(), "2.1")
   e.type(child, "]s")
   wait_step("alpha.lua", "old", 1, { 1, 1 })
-  eq(panel()[2], "Group 2/2 · Step 2/2")
+  eq(position(), "2.2")
   e.type(child, "]s")
   wait_note("walkthrough: this is the last step")
   e.type(child, "[s")
@@ -341,7 +358,7 @@ main["]s and [s step through the groups, each step at its range, highlighted; <C
   e.type(child, "<CR>")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
   eq(outline()[3], ">   1.1 The change")
-  eq(panel()[2], "Group 1/2 · Step 1/2")
+  eq(position(), "1.1")
   -- r on the panel's step marks it reviewed and goes to the next one.
   panel_line("1.1 The change")
   e.type(child, "r")
@@ -426,12 +443,12 @@ main["changes no step covers: a last group lists them, ]s visits them, the overv
   -- Past the last step of the agent: the changes it left out.
   e.type(child, "]s")
   wait_step("alpha.lua", "new", 3, { 3, 3 })
-  -- The panel wraps the description's long line.
-  eq(panel()[2], "Group 2/2 · Step 1/2")
-  eq(table.concat(vim.list_slice(panel(), 3, 4), " "), "Not covered by the walkthrough › alpha.lua:3")
+  -- A step on code, as the agent's: no description.
+  eq(position(), "2.1")
+  eq(vim.list_slice(panel(), 1, 2), NO_DESCRIPTION)
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 4, { 4, 4 })
-  eq(panel()[2], "Group 2/2 · Step 2/2")
+  eq(position(), "2.2")
   e.type(child, "]s")
   wait_note("walkthrough: this is the last step")
   e.type(child, ",q")
@@ -554,11 +571,11 @@ keys["the step key options change the keys"] = function()
   e.type(child, "gp")
   eq(
     h.wait(function()
-      return panel()[2] == "Group 1/2 · Step 1/2"
+      return position() == "1.1"
     end, e.TIMEOUT),
     true
   )
-  eq(panel()[2], "Group 1/2 · Step 1/2")
+  eq(position(), "1.1")
   -- On the file's own buffer, where the review's q follows <LocalLeader>.
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
@@ -777,19 +794,20 @@ main["a step's marker facing a note: the note under its line, the marker's blank
   wait_review()
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 4, { 4, 4 })
-  wait_facing({ "", "z4" }, { "▶ step 1.1: After", "z4" })
-  -- A note on old z3, added under the marker's blank row.
+  -- The current step's marker: its title and its note (`z4.`), each facing a blank row.
+  wait_facing({ "", "", "z4" }, { "▶ step 1.1: After", "z4.", "z4" })
+  -- A note on old z3, added under the marker's blank rows.
   e.type(child, "<C-w>h", "3G", "a", "on z3", "<C-s>")
-  wait_facing({ "» on z3", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
+  wait_facing({ "» on z3", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
   -- Edited.
   e.type(child, "e", "A", " too", "<C-s>")
-  wait_facing({ "» on z3 too", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
+  wait_facing({ "» on z3 too", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
   -- To another step and back.
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
   e.type(child, "[s")
   wait_step("zeta.lua", "new", 4, { 4, 4 })
-  wait_facing({ "» on z3 too", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
+  wait_facing({ "» on z3 too", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
   -- Another file shown, then zeta.lua again.
   for _, step in ipairs({ { "<S-Tab>", "mid.lua" }, { "<Tab>", "zeta.lua" } }) do
     e.type(child, step[1])
@@ -801,10 +819,10 @@ main["a step's marker facing a note: the note under its line, the marker's blank
       true
     )
   end
-  wait_facing({ "» on z3 too", "", "z4" }, { "", "▶ step 1.1: After", "z4" })
-  -- Deleted: the blank row stays.
+  wait_facing({ "» on z3 too", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
+  -- Deleted: the blank rows stay.
   e.type(child, "<C-w>h", "3G", "d")
-  wait_facing({ "", "z4" }, { "▶ step 1.1: After", "z4" })
+  wait_facing({ "", "", "z4" }, { "▶ step 1.1: After", "z4.", "z4" })
   e.type(child, "<C-w>l", ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -921,7 +939,7 @@ main["another file shown by <Tab> or [a takes the range highlight away; back on 
   -- The review lists alpha.lua, mid.lua, zeta.lua: <S-Tab> shows mid.lua, without a range.
   e.type(child, "<S-Tab>")
   wait_shown("mid.lua", 0)
-  eq(panel()[2], "Group 1/2 · Step 1/2")
+  eq(position(), "1.1")
   e.type(child, "<Tab>")
   wait_shown("zeta.lua", 2)
   eq(highlighted("new"), { 2, 3 })
@@ -990,7 +1008,7 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
     return child.lua([[
       local out = {}
       for _, name in ipairs({ "DuetWalkthroughRangeLine", "DuetWalkthroughRangeNr", "DuetWalkthroughStep",
-        "DuetWalkthroughStepCurrent" }) do
+        "DuetWalkthroughStepCurrent", "DuetWalkthroughNote" }) do
         local hl = vim.api.nvim_get_hl(0, { name = name })
         local visual = vim.api.nvim_get_hl(0, { name = "Visual", link = false })
         local normal = vim.api.nvim_get_hl(0, { name = "Normal", link = false })
@@ -1001,7 +1019,7 @@ main[":colorscheme while a step is shown keeps its range and markers highlighted
       return out
     ]])
   end
-  local defined = { vim.inspect({ default = true }), "Visual bg", "Comment", "Title" }
+  local defined = { vim.inspect({ default = true }), "Visual bg", "Comment", "Title", "Comment" }
   eq(groups(), defined)
   -- The bar (no line numbers) on line 3 (line 2 has the step's marker).
   eq(sign_cells()[3], "▎ ")
@@ -1223,13 +1241,13 @@ main["the range: a bar in the sign column without line numbers, the numbers with
     numbers.number[3] == numbers.number[4],
   }, { true, true, true })
   plain_text()
-  eq({ where(), panel()[2] }, { { "zeta.lua", "new", 1 }, "Group 1/2 · Step 1/2" })
+  eq({ where(), position() }, { { "zeta.lua", "new", 1 }, "1.1" })
   -- 'relativenumber' alone shows them too; with neither, the bar again.
   e.cmd(child, "setlocal nonumber relativenumber")
   eq(line_cells().sign, { "▶ ", "  ", "  ", "  " })
   e.cmd(child, "setlocal norelativenumber")
   eq(line_cells().sign, { "▶ ", "▎ ", "  ", "  " })
-  eq({ where(), panel()[2] }, { { "zeta.lua", "new", 1 }, "Group 1/2 · Step 1/2" })
+  eq({ where(), position() }, { { "zeta.lua", "new", 1 }, "1.1" })
   -- An annotation's sign wins over the bar on its line.
   e.type(child, "2G", ",a", "note", "<C-s>")
   eq(
@@ -1319,14 +1337,23 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   wait_step("base.lua", "new", 2, { 2, 4 })
   eq(panes(), { old = false, count = 2, name = "duet://review/worktree/base.lua", modifiable = false })
   eq(winbars(), { new = "base.lua · context" })
-  -- The panel wraps the description's line.
-  local lines = panel()
-  eq({ lines[2], lines[3], table.concat(vim.list_slice(lines, 4, 5), " ") }, {
-    "Group 1/2 · Step 2/3 · context",
-    "Core › The caller [focus]",
-    "Not in the diff, shown for context.",
-  })
+  -- No description in the panel: the step's note in the diff says it is context (#545).
+  eq({ position(), vim.list_slice(panel(), 1, 2) }, { "1.2", NO_DESCRIPTION })
   wait_markers("new", { { 2, "▶", "▶ step 1.2: The caller", CURRENT } })
+  eq(
+    child.lua([[
+      local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
+      for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+        if vim.startswith(name, "duet.walkthrough.steps.") then
+          local mark = vim.api.nvim_buf_get_extmarks(buf, ns, { 1, 0 }, { 1, -1 }, { details = true })[1]
+          local lines = mark and mark[4].virt_lines or {}
+          -- The title's attention, then the first line of the note.
+          return { lines[1] and lines[1][2] and lines[1][2][1], lines[2] and lines[2][1][1] }
+        end
+      end
+    ]]),
+    { " [focus]", "  Not in the diff, shown for context." }
+  )
   eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "b1", "b2", "b3", "b4", "b5" })
   -- The text step leaves it shown; the next step on the diff, on an added file, is alone too
   -- (review.collapse_empty_side); the one after has both windows again.

@@ -2377,13 +2377,17 @@ The tools ~
                and `[context]` after a context step
                (|hl-DuetWalkthroughContext|); the description under the
                label shows the title and the overview, or the current
-               step: "Group i/n · Step j/m" (" · context" after it, and
-               the line "Not in the diff, shown for context." for a
-               context step), its group's and its own title (with the
-               attention, the step's else its group's, and the reason,
-               the step's else its group's when the step has no other
-               attention than its group's), the group's
-               summary and the step's body. The review opens at the
+               step when it has no `line` (a text step, or one on a
+               whole file): "Group i/n · Step j/m" (" · context" after
+               it, and the line "Not in the diff, shown for context."
+               for a context step), its group's and its own title (with
+               the attention, the step's else its group's, and the
+               reason, the step's else its group's when the step has no
+               other attention than its group's), the group's summary
+               and the step's body. For a step on code (a `file` and a
+               `line`) the description is empty: its note is in the
+               diff, under its marker (below), and the panel's current
+               row says where the tour is. The review opens at the
                overview on the first step's file (of the first step
                that names one, a context step's too), the cursor on its
                `line`, the panel focused, so the tour starts where the
@@ -2432,18 +2436,31 @@ The tools ~
                when the review shows it): a sign
                (|duet-config-review-walkthrough-sign|) and a virtual line
                above, `▶ step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
-               current step's |hl-DuetWalkthroughStepCurrent|). Steps
+               current step's |hl-DuetWalkthroughStepCurrent|). The
+               current step's marker also has its attention and reason
+               after its title (`[focus: <reason>]`, the step's, else
+               its group's, as above) and, under the title, its note
+               (|hl-DuetWalkthroughNote|): the line "Not in the diff,
+               shown for context." for a context step, then the step's
+               `body` as plain text, its line breaks kept, indented and
+               wrapped at spaces to the width of the window's text area
+               (again when that width changes: a resize, the panel
+               hidden with `f`). An empty body adds no line. The note
+               is shown with the panel hidden too, and moving to
+               another step takes it away: the other steps keep their
+               title line only. Steps
                on one line share its sign (the current step's while it
-               is one of them), their virtual lines in step order. The
+               is one of them), their virtual lines in step order, the
+               current step's note right after its own title. The
                other window has a blank line where diff mode lines it up
-               with each marker, so the sides stay in line (none above the
-               first line: see |duet-review-annotations|). Markers
+               with each line of a marker, so the sides stay in line (none
+               above the first line: see |duet-review-annotations|). Markers
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.
                A step follows the edits made in the review to the file's
-               own buffer (typed in Normal or Insert mode): its marker,
-               its range and the line `]s` / `[s` go to stay on its code
+               own buffer (typed in Normal or Insert mode): its marker
+               (with its note), its range and the line `]s` / `[s` go to stay on its code
                as lines are added or deleted above or in it, and a step
                whose lines are deleted goes to the nearest line. Changes
                on disk do not move it: the file read again (|:checktime|)
@@ -4061,6 +4078,10 @@ DuetWalkthroughStep   The sign and the virtual line of a walkthrough step's
                                                 *hl-DuetWalkthroughStepCurrent*
 DuetWalkthroughStepCurrent  The marker of the current step. Linked to
                     |hl-Title|.
+                                                       *hl-DuetWalkthroughNote*
+DuetWalkthroughNote   The note of a walkthrough's current step in the diff:
+                    its body, under its marker's title
+                    (|duet-tools-walkthrough|). Linked to `Comment`.
 
 Annotations ~
                                                       *duet-annotation-format*

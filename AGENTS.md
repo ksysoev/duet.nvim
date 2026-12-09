@@ -267,12 +267,17 @@ lua/duet/
                            --   answers), a prompt once the agent stops waiting; state() for tests
   review/walkthrough.lua   -- a walkthrough on a review session: its outline, description and keys (step keys,
                            --   r, group keys: next/previous group, mark a group reviewed), the position and
-                           --   reviewed steps, the current step's range marked by its line numbers, else
+                           --   reviewed steps (the description: the overview's, a step's with no line; none for
+                           --   a step on code), the current step's range marked by its line numbers, else
                            --   (no 'number' nor 'relativenumber', again on their OptionSet) a sign-column
                            --   bar, no background on its text (mark(), while the view shows its file; in the
                            --   review's window only),
                            --   the step markers (a sign and a virtual line above; the steps on one line in
-                           --   one mark, their lines in step order, #518; in a namespace of each walkthrough's
+                           --   one mark, their lines in step order, #518; the current step's: its attention and
+                           --   reason after its title, then its note, model.note()'s lines indented and wrapped
+                           --   to its window's text width (DuetWalkthroughNote; again on WinResized, a turn
+                           --   later, and an OptionSet of 'number', #545), before the next step's title; in a
+                           --   namespace of each walkthrough's
                            --   own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
                            --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt',
@@ -287,7 +292,10 @@ lua/duet/
                            --   add_uncovered (the last group "Not covered by the walkthrough", the count), steps,
                            --   files, outline (+ entry kinds; a group's ✓ once all its steps are reviewed; a
                            --   step's entry has no `line`: on_select goes to the step's line as edits moved it),
-                           --   group_steps, description (pure)
+                           --   group_steps, description (the overview's; a step's with no line, a text step or
+                           --   one on a whole file; "" for a step on code), note (a step on code's, while
+                           --   current: its attention and reason, the context line and the body's lines, not
+                           --   wrapped; nil for the others) (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
                            --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's
                            --   skill walkthrough (skill(): pure)

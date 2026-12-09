@@ -2,8 +2,9 @@
 -- calls the MCP tool `walkthrough` through the real bridge (`nvim -l bridge/mcp.lua`), the case
 -- being the agent. Steps on one line of a diff window share one mark, their virtual lines in step
 -- order (Neovim keeps no order among marks at one place), each with its own highlight, and the
--- line's one sign is the current step's while the current step is one of them. The agent's
--- terminal runs the Claude-like fake.
+-- line's one sign is the current step's while the current step is one of them. The current
+-- step's note (its body, #545) follows its title, before the next step's. The agent's terminal
+-- runs the Claude-like fake.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -14,6 +15,8 @@ local APPROVED = "No annotations. The user approved the changes."
 
 local STEP = "DuetWalkthroughStep"
 local CURRENT = "DuetWalkthroughStepCurrent"
+-- The current step's note (its body), under its title (#545).
+local NOTE = "DuetWalkthroughNote"
 
 -- nums.lua as committed, and in the worktree: its first line upper-cased, the one change.
 local OLD = e.numbered(10)
@@ -208,15 +211,21 @@ T["three steps the agent gives on one line: their markers in step order, one cur
   -- At the overview: in step order, each facing a blank row of the old window; none current.
   wait_above("line 7", texts)
   wait_marks({ { 7, STEP, { { texts[1], STEP }, { texts[2], STEP }, { texts[3], STEP } } } })
-  -- Each step in turn: its line current, the others not, the sign the current one's.
+  -- Each step in turn: its line current, the others not, the sign the current one's; its note
+  -- right after its title.
   for k = 1, 3 do
     e.type(child, "]s")
-    local virt = {}
+    local virt, shown = {}, {}
     for i = 1, 3 do
-      virt[i] = { texts[i], i == k and CURRENT or STEP }
+      virt[#virt + 1] = { texts[i], i == k and CURRENT or STEP }
+      shown[#shown + 1] = texts[i]
+      if i == k then
+        virt[#virt + 1] = { ("  %d."):format(i), NOTE }
+        shown[#shown + 1] = ("%d."):format(i)
+      end
     end
     wait_marks({ { 7, CURRENT, virt } })
-    wait_above("line 7", texts)
+    wait_above("line 7", shown)
   end
   -- The rest, on no line: the sign is a step's again.
   e.type(child, "]s")
@@ -225,8 +234,10 @@ T["three steps the agent gives on one line: their markers in step order, one cur
   e.cmd(child, "wincmd t")
   e.search(child, "Second")
   e.type(child, "<CR>")
-  wait_marks({ { 7, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT }, { texts[3], STEP } } } })
-  wait_above("line 7", texts)
+  wait_marks({
+    { 7, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT }, { "  2.", NOTE }, { texts[3], STEP } } },
+  })
+  wait_above("line 7", { texts[1], texts[2], "2.", texts[3] })
   no_errors()
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
@@ -242,7 +253,7 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
   e.type(child, "]s", "]s")
   wait_marks({
     { 4, STEP, { { "▶ step 1.1: First", STEP } } },
-    { 6, CURRENT, { { "▶ step 1.2: Second", CURRENT } } },
+    { 6, CURRENT, { { "▶ step 1.2: Second", CURRENT }, { "  2.", NOTE } } },
     { 8, STEP, { { "▶ step 1.3: Third", STEP } } },
     { 9, STEP, { { "▶ step 1.4: Fourth", STEP } } },
   })
@@ -253,30 +264,30 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
   local texts = { "▶ step 1.2: Second", "▶ step 1.3: Third", "▶ step 1.4: Fourth" }
   wait_marks({
     { 4, STEP, { { "▶ step 1.1: First", STEP } } },
-    { 5, CURRENT, { { texts[1], CURRENT }, { texts[2], STEP }, { texts[3], STEP } } },
+    { 5, CURRENT, { { texts[1], CURRENT }, { "  2.", NOTE }, { texts[2], STEP }, { texts[3], STEP } } },
   })
-  wait_above("line 5", texts)
+  wait_above("line 5", { texts[1], "2.", texts[2], texts[3] })
   -- And on the steps again.
   e.type(child, "[s")
   e.type(child, "]s")
   wait_marks({
     { 4, STEP, { { "▶ step 1.1: First", STEP } } },
-    { 5, CURRENT, { { texts[1], CURRENT }, { texts[2], STEP }, { texts[3], STEP } } },
+    { 5, CURRENT, { { texts[1], CURRENT }, { "  2.", NOTE }, { texts[2], STEP }, { texts[3], STEP } } },
   })
-  wait_above("line 5", texts)
+  wait_above("line 5", { texts[1], "2.", texts[2], texts[3] })
   e.type(child, "]s")
   wait_marks({
     { 4, STEP, { { "▶ step 1.1: First", STEP } } },
-    { 5, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT }, { texts[3], STEP } } },
+    { 5, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT }, { "  3.", NOTE }, { texts[3], STEP } } },
   })
-  wait_above("line 5", texts)
+  wait_above("line 5", { texts[1], texts[2], "3.", texts[3] })
   -- The lines back (undo): the markers as the steps are now, one mark per line.
   e.type(child, "u")
   eq(#e.buffer_lines(child, "nums.lua"), 10)
   wait_marks({
     { 4, STEP, { { "▶ step 1.1: First", STEP } } },
     { 6, STEP, { { texts[1], STEP } } },
-    { 8, CURRENT, { { texts[2], CURRENT } } },
+    { 8, CURRENT, { { texts[2], CURRENT }, { "  3.", NOTE } } },
     { 9, STEP, { { texts[3], STEP } } },
   })
   no_errors()
@@ -291,7 +302,7 @@ T["two steps on one line with a range: in step order, the range on the current o
   }))
   local texts = { "▶ step 1.1: Range", "▶ step 1.2: Point" }
   e.type(child, "]s")
-  wait_marks({ { 7, CURRENT, { { texts[1], CURRENT }, { texts[2], STEP } } } })
+  wait_marks({ { 7, CURRENT, { { texts[1], CURRENT }, { "  7 to 8.", NOTE }, { texts[2], STEP } } } })
   -- The range's highlight and the steps' tracking marks at the line too.
   eq(
     child.lua([[
@@ -306,10 +317,10 @@ T["two steps on one line with a range: in step order, the range on the current o
     ]]),
     true
   )
-  wait_above("line 7", texts)
+  wait_above("line 7", { texts[1], "7 to 8.", texts[2] })
   e.type(child, "]s")
-  wait_marks({ { 7, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT } } } })
-  wait_above("line 7", texts)
+  wait_marks({ { 7, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT }, { "  7.", NOTE } } } })
+  wait_above("line 7", { texts[1], texts[2], "7." })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -322,10 +333,11 @@ T["three steps above the first line: in step order, the window scrolled up to al
   }))
   e.type(child, "]s")
   local texts = { "▶ step 1.1: First", "▶ step 1.2: Second", "▶ step 1.3: Third" }
+  -- The current step's note too, under its title.
   local function top()
-    return vim.list_slice(rows().new, 1, 4)
+    return vim.list_slice(rows().new, 1, 5)
   end
-  local want = vim.list_extend(vim.deepcopy(texts), { "LINE 1" })
+  local want = { texts[1], "1.", texts[2], texts[3], "LINE 1" }
   if not h.wait(function()
     return vim.deep_equal(top(), want)
   end, e.TIMEOUT) then

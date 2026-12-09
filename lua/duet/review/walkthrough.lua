@@ -1,7 +1,8 @@
 ---@brief A walkthrough on a review view (|duet-tools-walkthrough|): the agent's tour of its
 --- changes (duet.review.walkthrough.model) shown on a review session (duet.review.session) of
 --- them. The panel lists the overview, the groups and their steps in the order given; the view's
---- description shows the overview, or the current step. It opens at the overview on the first
+--- description shows the overview, or the current step when it has no line (a text step, one on
+--- a whole file), and nothing for a step on code, whose note is in the diff. It opens at the overview on the first
 --- step's file (of the first step that names one), the panel focused. The step keys
 --- (|duet-config-review-walkthrough|, `]s` and `[s` by default) move through the steps, each
 --- showing its file at its range, marked by the line number of every line of it
@@ -20,7 +21,12 @@
 --- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
 --- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
 --- DuetWalkthroughStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
---- are never annotations. Blank lines in the other window keep the sides in line with them
+--- are never annotations. The current step's marker is its title, with its attention and reason
+--- after it (` [focus: <reason>]`, the step's, else its group's), then its note
+--- (DuetWalkthroughNote): `Not in the diff, shown for context.` for a context step and its body,
+--- line breaks kept, indented and wrapped at spaces to the width of the window's text area, and
+--- again when that width changes (WinResized, 'number'); the other steps keep their title line.
+--- Blank lines in the other window keep the sides in line with them
 --- (duet.review.pad), drawn again when the sides may pair other lines (the session's `relined`:
 --- an edit of the file's own buffer, another 'diffopt'). They go when the walkthrough ends.
 --- A step on the file's own buffer follows the edits made to it in the review (typed, in Normal
@@ -38,6 +44,18 @@ local opened = 0
 -- The priority of a marker's sign: below an annotation's (the default, 4096), so a line with both
 -- shows the annotation's in a sign column of one sign.
 local MARKER_PRIORITY = 100
+
+-- The indent of the current step's note under its title, and the least width it is wrapped to.
+local NOTE_INDENT = "  "
+local NOTE_MIN_WIDTH = 20
+
+---The width of the text area of `win`: without the sign, number and fold columns.
+---@param win integer
+---@return integer
+local function text_width(win)
+  local info = vim.fn.getwininfo(win)[1]
+  return info.width - info.textoff
+end
 
 -- The range's bar, in a window without line numbers, and its sign's priority: below a marker's
 -- and an annotation's, so a line the range shares with either shows theirs in a sign column of
@@ -71,6 +89,7 @@ local function define_highlights()
     DuetWalkthroughContext = "Comment",
     DuetWalkthroughStep = "Comment",
     DuetWalkthroughStepCurrent = "Title",
+    DuetWalkthroughNote = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -139,6 +158,9 @@ function M.open(walk, opts)
   local shown_path ---@type string|nil
   -- What show_above_first() last scrolled each window up to, by window.
   local scrolled = {} ---@type table<integer, string>
+  -- The text width of each diff window when the markers were last drawn, by window: the current
+  -- step's note is wrapped to it.
+  local widths = {} ---@type table<integer, integer>
 
   -- The blank lines in the other window in line with the markers (duet.review.pad), after an
   -- annotation's text drawn there (the view's fit()), else in a mark of their own.
@@ -304,17 +326,21 @@ function M.open(walk, opts)
   ---@field buf integer
   ---@field win integer
   ---@field row integer
-  ---@field virt table[]   -- the virtual lines of its steps, in step order
+  ---@field virt table[]   -- the virtual lines of its steps, in step order (the current step's: its title, its note)
   ---@field steps integer[] -- its steps' positions
   ---@field current boolean -- the current step is one of them
 
   ---The lines of the diff windows with step markers, where the steps on the file shown are now
   ---(at[k]; a step past the end of the buffer at its last line), in the order of their first step.
+  ---The current step's title has its attention and reason after it, in a chunk of its own, and
+  ---its note's lines follow it, wrapped to its window's text width: before the title of the next
+  ---step on that line.
   ---@param view duet.review.View
   ---@return duet.walkthrough.MarkerLine[]
   local function marker_lines(view)
     local sign = require("duet.config").get().review.walkthrough.sign
     local wins = view:windows()
+    local note = model.note(walk, pos)
     local lines = {} ---@type duet.walkthrough.MarkerLine[]
     local line_of = {} ---@type table<string, integer>
     for k, step in ipairs(steps) do
@@ -330,7 +356,19 @@ function M.open(walk, opts)
         end
         local entry = lines[line_of[key]]
         local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
-        entry.virt[#entry.virt + 1] = { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } }
+        local title = { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } }
+        entry.virt[#entry.virt + 1] = title
+        if k == pos and note then
+          if note.suffix ~= "" then
+            title[2] = { note.suffix, note.suffix_hl or hl }
+          end
+          if #note.lines > 0 then
+            local width = math.max(NOTE_MIN_WIDTH, text_width(win) - #NOTE_INDENT)
+            for _, piece in ipairs(require("duet.buf").wrap(table.concat(note.lines, "\n"), width)) do
+              entry.virt[#entry.virt + 1] = { { NOTE_INDENT .. piece, "DuetWalkthroughNote" } }
+            end
+          end
+        end
         entry.steps[#entry.steps + 1] = k
         entry.current = entry.current or k == pos
       end
@@ -343,10 +381,16 @@ function M.open(walk, opts)
   ---lines in step order: Neovim keeps no order among marks at one place (#518).
   local function draw_markers()
     clear_markers()
+    widths = {}
     if not (session and not session.closed and shown_path) then
       return
     end
     define_highlights()
+    for _, win in pairs(session.view:windows()) do
+      if vim.api.nvim_win_is_valid(win) then
+        widths[win] = text_width(win)
+      end
+    end
     local sign = require("duet.config").get().review.walkthrough.sign
     local drawn_in = {} ---@type table<integer, true>
     -- The windows with a marker above their first line.
@@ -399,6 +443,20 @@ function M.open(walk, opts)
       have[mark[2]] = #((mark[4] or {}).virt_lines or {})
     end
     return not vim.deep_equal(want, have)
+  end
+
+  ---Draw the markers again when the text width of a diff window is no longer the one they were
+  ---drawn for: the current step's note is wrapped to it (and the pad follows its rows).
+  local function rewrap()
+    if not (session and not session.closed and shown_path) then
+      return
+    end
+    for _, win in pairs(session.view:windows()) do
+      if vim.api.nvim_win_is_valid(win) and widths[win] ~= text_width(win) then
+        draw_markers()
+        return
+      end
+    end
   end
 
   local function clear()
@@ -745,6 +803,8 @@ function M.open(walk, opts)
     pattern = { "number", "relativenumber" },
     desc = "duet: the walkthrough range's line numbers or bar",
     callback = function()
+      -- The number column takes from the text area the note is wrapped to.
+      rewrap()
       -- Only while the window still shows the range's buffer and the view the step's file: else
       -- a pending show()'s callback, or the `shown` event, marks it.
       if
@@ -756,6 +816,30 @@ function M.open(walk, opts)
         and util.has_numbers(shown.win) ~= shown.numbers
       then
         mark(pos, false)
+      end
+    end,
+  })
+  -- The current step's note is wrapped to its window's text width: again when it changes (a
+  -- resize, the panel hidden or shown). On a later turn, after the annotator's own WinResized
+  -- has wrapped the annotations again, whose rows the markers' pad is drawn against.
+  local rewrap_pending = false
+  vim.api.nvim_create_autocmd("WinResized", {
+    group = numbers_group,
+    desc = "duet: wrap the walkthrough's note again for the windows' new width",
+    callback = function()
+      if rewrap_pending or not session or session.closed then
+        return
+      end
+      local wins = session.view:windows()
+      for _, win in ipairs(vim.v.event.windows or {}) do
+        if win == wins.old or win == wins.new then
+          rewrap_pending = true
+          vim.schedule(function()
+            rewrap_pending = false
+            rewrap()
+          end)
+          return
+        end
       end
     end,
   })

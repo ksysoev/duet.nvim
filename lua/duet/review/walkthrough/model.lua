@@ -1,9 +1,10 @@
 ---@brief The model of a walkthrough (|duet-tools-walkthrough|): the agent's ordered tour of its
 --- changes, an overview and groups of steps, each step on a range of a file of the diff, on a
 --- range of an unchanged file (a context step) or text only. Pure: parse() checks the shape of the
---- tool's arguments, check() the steps against the diff's files, and outline() and description()
---- give what the review view shows (the panel's entries and the description). The controller is
---- duet.review.walkthrough.
+--- tool's arguments, check() the steps against the diff's files, and outline(), description()
+--- and note() give what the review view shows (the panel's entries, the description of the
+--- overview and of a step with no line, and the note of a step on code, drawn in the diff). The
+--- controller is duet.review.walkthrough.
 
 local M = {}
 
@@ -653,11 +654,29 @@ function M.position_of(walk, kind)
   return 0
 end
 
----The view's description at position `pos`: the title and the overview (0), else where the step
----is ("Group i/n · Step j/m", j of its group's m; `· context` after it for a context step), its
----group's and its own title (with the attention: the step's, else its group's; and the reason: the
----step's, else its group's when the step has no other attention than its group's), the group's
----summary, the line `Not in the diff, shown for context.` of a context step and the step's body.
+---The mark of step `step`'s attention and reason where the step is the current one (the
+---description of a step with no line, the title line of a step on code): the attention is the step's,
+---else its group's. The group's reason goes with the group's attention: a step with an
+---attention of its own takes the group's reason only when the two attentions are the same.
+---@param step duet.walkthrough.Step
+---@param group duet.walkthrough.Group
+---@return string suffix "" without either
+---@return string|nil hl the attention's highlight group
+local function current_suffix(step, group)
+  local reason = step.reason
+  if not reason and (step.attention == nil or step.attention == group.attention) then
+    reason = group.reason
+  end
+  return attention_suffix(step.attention or group.attention, reason)
+end
+
+---The view's description at position `pos`: the title and the overview (0); for a step on code
+---(a file and a line) "": its note is drawn in the diff (note()); for a step with no line (a
+---text step, or one on a whole file, which has no marker in the diff) where it is ("Group i/n ·
+---Step j/m", j of its group's m; `· context` after it for a context step), its group's and its
+---own title (with the attention: the step's, else its group's; and the reason: the step's, else
+---its group's when the step has no other attention than its group's), the group's summary, the
+---line `Not in the diff, shown for context.` of a context step and the step's body.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return string
@@ -673,14 +692,11 @@ function M.description(walk, pos)
     return head .. "\n\n" .. walk.overview
   end
   local step = assert(M.steps(walk)[pos], "walkthrough: no such step")
-  local group = walk.groups[step.group]
-  -- The group's reason goes with the group's attention: a step with an attention of its own
-  -- takes the group's reason only when the two attentions are the same.
-  local reason = step.reason
-  if not reason and (step.attention == nil or step.attention == group.attention) then
-    reason = group.reason
+  if step.file and step.line then
+    return ""
   end
-  local suffix = attention_suffix(step.attention or group.attention, reason)
+  local group = walk.groups[step.group]
+  local suffix = current_suffix(step, group)
   local text = ("Group %d/%d · Step %d/%d%s\n%s › %s%s"):format(
     step.group,
     #walk.groups,
@@ -701,6 +717,41 @@ function M.description(walk, pos)
     text = text .. "\n\n" .. step.body
   end
   return text
+end
+
+---The note of a step on code while it is the current one, drawn in the diff under its title.
+---@class duet.walkthrough.Note
+---@field suffix string the attention and reason after the title (` [focus: <reason>]`); "": none
+---@field suffix_hl? string the attention's highlight group
+---@field lines string[] the note's lines, not wrapped: may be empty
+
+---The note of the step at position `pos`, a step on code: its attention and reason (the step's,
+---else its group's, as description() gives a text step's) and its lines: `Not in the diff, shown
+---for context.` first for a context step, then the body's, its line breaks kept (an empty body:
+---none). nil at the overview (0) and for a step with no line (a text step, one on a whole file),
+---whose text is the description's.
+---@param walk duet.walkthrough.Walkthrough
+---@param pos integer 0: the overview; k: the k-th step of steps()
+---@return duet.walkthrough.Note|nil
+function M.note(walk, pos)
+  local step = pos > 0 and M.steps(walk)[pos] or nil
+  if not (step and step.file and step.line) then
+    return nil
+  end
+  local suffix, hl = current_suffix(step, walk.groups[step.group])
+  local lines = {} ---@type string[]
+  if step.context then
+    lines[#lines + 1] = M.CONTEXT_NOTE
+  end
+  if step.body ~= "" then
+    local body = vim.split(step.body, "\n", { plain = true })
+    -- A body that ends with a line break has no empty last line.
+    while #body > 0 and body[#body] == "" do
+      body[#body] = nil
+    end
+    vim.list_extend(lines, body)
+  end
+  return { suffix = suffix, suffix_hl = hl, lines = lines }
 end
 
 return M
