@@ -2439,13 +2439,19 @@ The tools ~
                current step's |hl-DuetWalkthroughStepCurrent|). The
                current step's marker also has its attention and reason
                after its title (`[focus: <reason>]`, the step's, else
-               its group's, as above) and, under the title, its note
+               its group's, as above; under the title, wrapped as the
+               note is, when the title's line has no room for them
+               in the window) and, under the title, its note
                (|hl-DuetWalkthroughNote|): the line "Not in the diff,
                shown for context." for a context step, then the step's
-               `body` as plain text, its line breaks kept, indented and
-               wrapped at spaces to the width of the window's text area
+               `body` as plain text, its line breaks kept (not the blank
+               lines at its end), indented and
+               wrapped at spaces to the width of the window's text area,
+               20 columns at least, so a narrower text area cuts it
                (again when that width changes: a resize, the panel
-               hidden with `f`). An empty body adds no line. The note
+               hidden with `f`, a 'number', 'relativenumber',
+               'numberwidth', 'foldcolumn' or 'signcolumn' set). An
+               empty body, or one of white space only, adds no line. The note
                is shown with the panel hidden too, and moving to
                another step takes it away: the other steps keep their
                title line only. Steps
@@ -2453,8 +2459,12 @@ The tools ~
                is one of them), their virtual lines in step order, the
                current step's note right after its own title. The
                other window has a blank line where diff mode lines it up
-               with each line of a marker, so the sides stay in line (none
-               above the first line: see |duet-review-annotations|). Markers
+               with each line of a marker, so the sides stay in line. For
+               a marker above the first line of the file the blank lines
+               are above the other window's first line, and both windows
+               are scrolled up to them alike (a window shows the lines
+               above its first one only when scrolled up to them, as with
+               `<C-y>`). Markers
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.

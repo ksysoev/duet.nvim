@@ -727,8 +727,8 @@ end
 
 ---The note of the step at position `pos`, a step on code: its attention and reason (the step's,
 ---else its group's, as description() gives a text step's) and its lines: `Not in the diff, shown
----for context.` first for a context step, then the body's, its line breaks kept (an empty body:
----none). nil at the overview (0) and for a step with no line (a text step, one on a whole file),
+---for context.` first for a context step, then the body's, its line breaks kept, without the blank
+---lines at its end (an empty body, or one of white space only: none). nil at the overview (0) and for a step with no line (a text step, one on a whole file),
 ---whose text is the description's.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param pos integer 0: the overview; k: the k-th step of steps()
@@ -745,8 +745,9 @@ function M.note(walk, pos)
   end
   if step.body ~= "" then
     local body = vim.split(step.body, "\n", { plain = true })
-    -- A body that ends with a line break has no empty last line.
-    while #body > 0 and body[#body] == "" do
+    -- A body that ends with line breaks or blank lines has no blank last lines (one of white
+    -- space only: no lines).
+    while #body > 0 and not body[#body]:find("%S") do
       body[#body] = nil
     end
     vim.list_extend(lines, body)

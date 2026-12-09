@@ -157,7 +157,8 @@ local function wait_description(want)
 end
 
 ---The title line of the current step's marker in the diff (the line in DuetWalkthroughStepCurrent,
----with what follows it on that line: its attention and reason), nil without one.
+---with what follows it on that line, or in the lines under it when the window is too narrow for
+---both: its attention and reason), nil without one.
 ---@return string|nil
 local function current_title()
   local got = child.lua([[
@@ -170,11 +171,20 @@ local function current_title()
       for name, ns in pairs(vim.api.nvim_get_namespaces()) do
         if vim.startswith(name, "duet.walkthrough.steps.") then
           for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
-            for _, line in ipairs(mark[4].virt_lines or {}) do
+            local virt = mark[4].virt_lines or {}
+            for i, line in ipairs(virt) do
               if line[1][2] == "DuetWalkthroughStepCurrent" then
                 local text = {}
                 for _, chunk in ipairs(line) do
                   text[#text + 1] = chunk[1]
+                end
+                -- Under the title where its line has no room for them: its indent as one space.
+                for j = i + 1, #virt do
+                  local hl = virt[j][1][2]
+                  if hl ~= "DuetWalkthroughFocus" and hl ~= "DuetWalkthroughSkim" then
+                    break
+                  end
+                  text[#text + 1] = " " .. vim.trim(virt[j][1][1])
                 end
                 return table.concat(text)
               end

@@ -274,13 +274,20 @@ lua/duet/
                            --   review's window only),
                            --   the step markers (a sign and a virtual line above; the steps on one line in
                            --   one mark, their lines in step order, #518; the current step's: its attention and
-                           --   reason after its title, then its note, model.note()'s lines indented and wrapped
-                           --   to its window's text width (DuetWalkthroughNote; again on WinResized, a turn
-                           --   later, and an OptionSet of 'number', #545), before the next step's title; in a
+                           --   reason after its title (under it, wrapped as the note, when wider than the
+                           --   window's text), then its note, model.note()'s lines indented and wrapped
+                           --   to its window's text width, 20 columns at least (DuetWalkthroughNote; again on
+                           --   WinResized, a turn later, and an OptionSet of 'number', 'relativenumber',
+                           --   'numberwidth', 'foldcolumn' or 'signcolumn', only while there is something to
+                           --   wrap, #545), before the next step's title; in a
                            --   namespace of each walkthrough's
                            --   own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
-                           --   (view:fit()); only that pad drawn again on `relined` (an edit, a 'diffopt',
+                           --   (view:fit()), and for the markers above a first line (no pad there) blank lines
+                           --   of its own above the other window's first line (draw_top(), with the pad), both
+                           --   windows scrolled up to them and kept scrolled alike while at their top
+                           --   (sync_top() on WinScrolled: diff mode syncs 'topfill' to the filler lines only);
+                           --   only that pad drawn again on `relined` (an edit, a 'diffopt',
                            --   a 'fillchars'), the markers too once their marks no longer match the steps'
                            --   lines (an edit put steps on one line, or apart); a step's lines follow the edits typed in the file's own buffer
                            --   (`relined` with `typed`: an extmark of its own tracks them while its file is
@@ -295,7 +302,7 @@ lua/duet/
                            --   group_steps, description (the overview's; a step's with no line, a text step or
                            --   one on a whole file; "" for a step on code), note (a step on code's, while
                            --   current: its attention and reason, the context line and the body's lines, not
-                           --   wrapped; nil for the others) (pure)
+                           --   wrapped, the blank ones at its end dropped; nil for the others) (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
                            --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's
                            --   skill walkthrough (skill(): pure)

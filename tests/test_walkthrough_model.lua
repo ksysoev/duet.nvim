@@ -558,6 +558,30 @@ T["note"]["of each position"] = MiniTest.new_set({
       { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "One.", "", "Two words." } },
     },
     {
+      "blank lines at the end (of white space only): dropped, those inside kept",
+      { body = "One.\n \t\nTwo.\n\n  \n\t\n" },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "One.", " \t", "Two." } },
+    },
+    {
+      "a body of white space only: no lines",
+      { body = "  \n\t\n " },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+    },
+    {
+      "a body of one blank line: no lines",
+      { body = " " },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+    },
+    {
+      "white space at the start of the body and of its lines: kept",
+      { body = "\n  One.\n    Two." },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "", "  One.", "    Two." } },
+    },
+    {
       "a long line: not wrapped",
       { body = ("word "):rep(40) .. "end" },
       1,
