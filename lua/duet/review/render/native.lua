@@ -318,7 +318,7 @@ end
 ---the diff window's own value. A diff window whose own value is `number` follows its line
 ---numbers: `yes:1` without them, `number` with them. A window split from a diff window into
 ---another tab gets 'diff' off too (see split_off_diff()), and so does one moved there later once
----that tab is entered (see check_moved_splits()).
+---a tab is entered (see check_moved_splits()).
 ---@private
 function Native:watch_signcolumn()
   if self.signcolumn_group then
@@ -413,7 +413,7 @@ function Native:watch_signcolumn()
     end,
   })
   -- A split moved into another tab with nvim_win_set_config() fires no event: checked once
-  -- that tab is entered (see check_moved_splits()).
+  -- a tab is entered, any tab (see check_moved_splits()).
   vim.api.nvim_create_autocmd("TabEnter", {
     group = group,
     callback = function()
@@ -558,19 +558,35 @@ end
 
 ---Turn 'diff' off in each window track_splits() and split_off_diff() noted that has since been
 ---moved into another tab (nvim_win_set_config() with `win` in another tab, which fires no
----event) and diffs alone there (see diffs_alone()); `diffoff` puts back the fold and wrap
----values from before. One that joins a diff of its tab is left alone, and checked again later;
----one in the review's tab is diffoff_splits()'s. A window closed, or no longer diffing, is
----forgotten. Called by place(), close() and on TabEnter.
+---event) and diffs there with no window but other such splits: the review's splits moved
+---together do not make a diff of their own (one buffer against itself); `diffoff` puts back the
+---fold and wrap values from before. One that joins a diff of its tab (a window the renderer did
+---not note) is left alone, and checked again while the review is open; one in the review's tab
+---is diffoff_splits()'s. A window closed, or no longer diffing, is forgotten. Called by place(),
+---close() and on TabEnter (any tab entered).
 ---@private
 function Native:check_moved_splits()
-  for win in pairs(self.splits or {}) do
+  local splits = self.splits or {}
+  local off = {}
+  for win in pairs(splits) do
     if not vim.api.nvim_win_is_valid(win) or not vim.wo[win].diff then
-      self.splits[win] = nil
-    elseif vim.api.nvim_win_get_tabpage(win) ~= self.tab and diffs_alone(win) then
-      win_cmd(win, "diffoff")
-      self.splits[win] = nil
+      splits[win] = nil
+    else
+      local tab = vim.api.nvim_win_get_tabpage(win)
+      local joins = false
+      for _, other in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+        if not splits[other] and vim.wo[other].diff then
+          joins = true
+        end
+      end
+      if tab ~= self.tab and not joins then
+        off[#off + 1] = win
+      end
     end
+  end
+  for _, win in ipairs(off) do
+    win_cmd(win, "diffoff")
+    splits[win] = nil
   end
 end
 

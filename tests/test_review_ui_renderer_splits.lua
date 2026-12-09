@@ -395,6 +395,28 @@ T["diff"]["a split moved into a tab with a diff of the user's keeps its diff"] =
   eq(got, { entered = true, other = true, closed = true })
 end
 
+-- Two splits moved into one tab: no diff of the user's there, only the review's file against
+-- itself. Both lose 'diff' once a tab is entered (#540).
+T["diff"]["two splits moved into one tab: no diff once that tab is entered"] = function()
+  child.lua(DIFF)
+  child.lua(MOVED)
+  local got = child.lua([[
+    local m = _G.moved(false)
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.cmd("split")
+    local second = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.api.nvim_win_set_config(second, { split = "below", win = m.split })
+    assert(vim.api.nvim_win_get_tabpage(second) == m.tab, "both in one tab")
+    local out = { moved = { vim.wo[m.split].diff, vim.wo[second].diff } }
+    _G.enter(m.tab)
+    out.entered = { vim.deep_equal(_G.unfolded(m.split), m.want), vim.deep_equal(_G.unfolded(second), m.want) }
+    return out
+  ]])
+  eq(got, { moved = { true, true }, entered = { true, true } })
+end
+
 -- The user's own lone diff window of the review's file in another tab, never a split of the
 -- review's windows: duet leaves it alone (#540).
 T["diff"]["the user's own lone diff of the review's file in another tab keeps its diff"] = function()
