@@ -3867,7 +3867,7 @@ it (another file, a file shown alone, the review closing), and a window
 split from it (|:split|, |:vsplit|, `:tab split`, |nvim_open_win()|) gets its
 own value too. An explicit value (`yes`, `yes:N`, `no`, and `number` with
 line numbers) is left as it is, and so is a 'signcolumn' you set in a diff
-window while it shows the file.
+window to another value while it shows the file.
 
 Each diff window that shows a file has a 'winbar' that names it and its
 side: the file's path in the repository, then ` · ` and the side's label

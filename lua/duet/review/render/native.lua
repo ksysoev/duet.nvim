@@ -353,10 +353,11 @@ function Native:watch_signcolumn()
   })
   -- A window split from a diff window (`:split`, `:tab split`, nvim_open_win() with `win`)
   -- copies its options: the fixed value would stay on it, in another tab after the review too.
-  -- At WinNew it is current and shows the buffer of the window split, which is the window
-  -- entered last when that one shows it (a split of the current window; its WinEnter comes
-  -- later), else the diff window that does (nvim_open_win() enters neither). The value is
-  -- checked too, so a diff window's own explicit value stays.
+  -- At WinNew it is current and shows the buffer of the window split: the window entered last
+  -- when that one shows it (a split of the current window; its WinEnter comes later), a diff
+  -- window or another with the same value, else the diff window that does (nvim_open_win()
+  -- with `win` enters neither). The value is checked too, so a diff window's own explicit
+  -- value stays.
   vim.api.nvim_create_autocmd("WinEnter", {
     group = group,
     callback = function()
@@ -371,8 +372,18 @@ function Native:watch_signcolumn()
         return
       end
       local buf = vim.api.nvim_win_get_buf(win)
+      local value = vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win })
       local from = self.entered
-      if not (from and vim.api.nvim_win_is_valid(from) and vim.api.nvim_win_get_buf(from) == buf) then
+      local split = from and vim.api.nvim_win_is_valid(from) and vim.api.nvim_win_get_buf(from) == buf
+      if
+        split
+        and from ~= self.new_win
+        and from ~= self.old_win
+        and vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = from }) == value
+      then
+        return
+      end
+      if not split or (from ~= self.new_win and from ~= self.old_win) then
         from = nil
         for _, diff_win in ipairs({ self.old_win, self.new_win }) do
           if self:valid(diff_win) and vim.api.nvim_win_get_buf(diff_win) == buf then
@@ -387,7 +398,7 @@ function Native:watch_signcolumn()
       if not entry or not entry.fixed then
         return
       end
-      if vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win }) == entry.fixed then
+      if value == entry.fixed then
         vim.api.nvim_set_option_value("signcolumn", entry.own, { scope = "local", win = win })
       end
     end,
@@ -403,16 +414,19 @@ end
 
 ---Whether the renderer still holds `win`'s 'signcolumn': the window has the value it was left
 ---with (the fixed one, else its own). A value the user set meanwhile is theirs: the entry goes,
----and the window is left alone.
+---and the window is left alone; so does the entry of a window closed.
 ---@private
 ---@param win integer
 ---@return boolean
 function Native:holds_signcolumn(win)
   local entry = self.signcolumn and self.signcolumn[win]
-  if not entry or not vim.api.nvim_win_is_valid(win) then
+  if not entry then
     return false
   end
-  if vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win }) ~= (entry.fixed or entry.own) then
+  if
+    not vim.api.nvim_win_is_valid(win)
+    or vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win }) ~= (entry.fixed or entry.own)
+  then
     self.signcolumn[win] = nil
     return false
   end

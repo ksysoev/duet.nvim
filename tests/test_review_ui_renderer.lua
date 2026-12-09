@@ -745,6 +745,26 @@ T["signcolumn"]["a window split from a diff window it was not entered from: its 
   })
 end
 
+-- The window entered last shows the file's own buffer but is no diff window (a split of one):
+-- nvim_open_win() from the diff window is still a split of the diff window, not of it (#529).
+T["signcolumn"]["a split of a diff window not entered, while a split of it is current: its own signcolumn"] = function()
+  child.lua("vim.o.signcolumn = 'auto'")
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.cmd("split")
+    local split = vim.api.nvim_get_current_win()
+    local win = vim.api.nvim_open_win(0, false, { split = "right", win = wins.new })
+    local function own(w)
+      return vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = w })
+    end
+    return { own(split), own(win), own(wins.new) }
+  ]])
+  eq(got, { "auto", "auto", "yes:1" })
+end
+
 -- A diff window whose own value is `number` follows its line numbers while a file is shown:
 -- `yes:1` without them, `number` with them; the text of both sides stays in line with a sign on
 -- one side. Its own value back on close, whatever 'number' is then (#529).
