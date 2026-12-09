@@ -1,5 +1,6 @@
 -- Shared by the review view tests that drive a child Neovim (tests/test_review_ui.lua,
--- tests/test_review_ui_renderer.lua and tests/test_review_ui_context.lua): the fixture repository and the child's
+-- tests/test_review_ui_renderer.lua, tests/test_review_ui_renderer_splits.lua and tests/test_review_ui_context.lua):
+-- the fixture repository and the child's
 -- prelude; and by every test that opens a view without a review session: `_G.open_view` (M.install()). Not a test
 -- file.
 
