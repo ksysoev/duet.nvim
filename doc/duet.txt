@@ -3877,6 +3877,14 @@ review shows another file, shows a file alone or closes, it leaves diff
 mode. A split of the file's own buffer stays open on it; a split of a side
 duet read from git closes with that side's buffer.
 
+A split moved into another tab page later is no diff window there either,
+when no other window of that tab diffs: with |CTRL-W_T| 'diff' is turned off
+at once; a move with |nvim_win_set_config()|, which runs no autocommand, is
+caught once you enter that tab, the review shows another file, or it closes
+(not at once when the tab moved into is the current one). A split that joins
+a diff in that tab keeps it, and a diff of your own, never split from the
+review's windows, is left alone.
+
 Each diff window that shows a file has a 'winbar' that names it and its
 side: the file's path in the repository, then ` · ` and the side's label
 (a short hash, `index` or `worktree`), e.g. `lua/a/b.lua · 1a2b3c4`. The

@@ -87,6 +87,7 @@ end
 ---@field private signcolumn? table<integer, { own: string, fixed?: string }> each diff window's own 'signcolumn' and the value fix_signcolumn() gave it (nil: none now, `number` with line numbers), while it may replace it
 ---@field private entered? integer the window entered last, while watch_signcolumn() runs (see its WinNew)
 ---@field private signcolumn_group? integer the autocmds that keep the fixed value in the diff windows (see watch_signcolumn())
+---@field private splits? table<integer, true> the windows seen diffing in the review's tab but the renderer's two, wherever they are now (see check_moved_splits())
 ---@field private winbar_own? table<integer, string> each diff window's own 'winbar' (its local value), while set_winbar() has replaced it
 ---@field private bars table<integer, string> the 'winbar' set_winbar() gave each window of the file shown
 ---@field private winbar_group? integer the autocmds that keep the review's 'winbar' in the diff windows (see watch_winbar())
@@ -316,7 +317,8 @@ end
 ---review does, and takes the fixed value from it, or a window split from a diff window, gets
 ---the diff window's own value. A diff window whose own value is `number` follows its line
 ---numbers: `yes:1` without them, `number` with them. A window split from a diff window into
----another tab gets 'diff' off too (see split_off_diff()).
+---another tab gets 'diff' off too (see split_off_diff()), and so does one moved there later once
+---that tab is entered (see check_moved_splits()).
 ---@private
 function Native:watch_signcolumn()
   if self.signcolumn_group then
@@ -410,6 +412,14 @@ function Native:watch_signcolumn()
       self:split_off_diff(vim.api.nvim_get_current_win())
     end,
   })
+  -- A split moved into another tab with nvim_win_set_config() fires no event: checked once
+  -- that tab is entered (see check_moved_splits()).
+  vim.api.nvim_create_autocmd("TabEnter", {
+    group = group,
+    callback = function()
+      self:check_moved_splits()
+    end,
+  })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = group,
     pattern = { "number", "relativenumber" },
@@ -458,6 +468,22 @@ function Native:follow_numbers()
   end
 end
 
+---Whether `win` diffs and no other window of its tab does: a lone diff window, with the fold
+---column, `nowrap` and the folds of diff mode, as Neovim's diff is per tab.
+---@param win integer
+---@return boolean
+local function diffs_alone(win)
+  if not vim.wo[win].diff then
+    return false
+  end
+  for _, other in ipairs(vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win))) do
+    if other ~= win and vim.wo[other].diff then
+      return false
+    end
+  end
+  return true
+end
+
 ---Turn 'diff' off in `win`, a new window in another tab that diffs alone there, when it was
 ---split from a window of the review's tab that diffs (`:tab split`, also run with
 ---nvim_win_call()): Neovim's diff is per tab, so it would be a lone diff window, with the fold
@@ -472,14 +498,19 @@ function Native:split_off_diff(win)
   if win == self.new_win or win == self.old_win then
     return
   end
-  local tab = vim.api.nvim_win_get_tabpage(win)
-  if not vim.wo[win].diff or tab == self.tab or not vim.api.nvim_tabpage_is_valid(self.tab) then
+  if not vim.api.nvim_tabpage_is_valid(self.tab) then
     return
   end
-  for _, other in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-    if other ~= win and vim.wo[other].diff then
-      return
+  if vim.api.nvim_win_get_tabpage(win) == self.tab then
+    -- A split of a diff window there: it may be moved into another tab later.
+    if vim.wo[win].diff then
+      self.splits = self.splits or {}
+      self.splits[win] = true
     end
+    return
+  end
+  if not diffs_alone(win) then
+    return
   end
   local buf = vim.api.nvim_win_get_buf(win)
   local from = self.entered
@@ -505,6 +536,40 @@ function Native:diffoff_splits()
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(self.tab)) do
     if win ~= self.old_win and win ~= self.new_win and vim.wo[win].diff then
       win_cmd(win, "diffoff")
+    end
+  end
+end
+
+---Note every window of the review's tab that diffs but the renderer's two (see
+---check_moved_splits()): a window split there before the check is known to it, though made
+---without a WinNew it saw.
+---@private
+function Native:track_splits()
+  if not vim.api.nvim_tabpage_is_valid(self.tab) then
+    return
+  end
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(self.tab)) do
+    if win ~= self.old_win and win ~= self.new_win and vim.wo[win].diff then
+      self.splits = self.splits or {}
+      self.splits[win] = true
+    end
+  end
+end
+
+---Turn 'diff' off in each window track_splits() and split_off_diff() noted that has since been
+---moved into another tab (nvim_win_set_config() with `win` in another tab, which fires no
+---event) and diffs alone there (see diffs_alone()); `diffoff` puts back the fold and wrap
+---values from before. One that joins a diff of its tab is left alone, and checked again later;
+---one in the review's tab is diffoff_splits()'s. A window closed, or no longer diffing, is
+---forgotten. Called by place(), close() and on TabEnter.
+---@private
+function Native:check_moved_splits()
+  for win in pairs(self.splits or {}) do
+    if not vim.api.nvim_win_is_valid(win) or not vim.wo[win].diff then
+      self.splits[win] = nil
+    elseif vim.api.nvim_win_get_tabpage(win) ~= self.tab and diffs_alone(win) then
+      win_cmd(win, "diffoff")
+      self.splits[win] = nil
     end
   end
 end
@@ -964,11 +1029,13 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
   for _, win in ipairs(wins) do
     self:unshow(win)
   end
+  self:track_splits()
   -- A split of a diff window leaves the diff with its file (a failed open does not put it back);
   -- the same file shown again as a diff (`R`) keeps it.
   if file.path ~= self.shown_path or alone then
     self:diffoff_splits()
   end
+  self:check_moved_splits()
   local ok, err = pcall(function()
     -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37).
     if new_buf then
@@ -1259,7 +1326,10 @@ function Native:close()
   end
   self:unshow(self.old_win)
   self:unshow(self.new_win)
+  self:track_splits()
   self:diffoff_splits()
+  self:check_moved_splits()
+  self.splits = nil
   self:unwatch_signcolumn()
   self:unwatch_winbar()
   self.bars = {}

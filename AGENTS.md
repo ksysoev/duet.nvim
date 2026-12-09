@@ -249,7 +249,10 @@ lua/duet/
                            --   from a diff window into another tab, alone in a diff there, gets 'diff' off at
                            --   once (WinNew: split_off_diff; one that joins a diff of its tab left alone), and
                            --   every other window of the review's tab that diffs when another file is shown, a
-                           --   file shown alone, or on close (place, close: diffoff_splits)
+                           --   file shown alone, or on close (place, close: diffoff_splits); those splits tracked
+                           --   by window id (track_splits), so one moved later into another tab, alone in a diff
+                           --   there (nvim_win_set_config: no event), gets 'diff' off on a file shown, on close
+                           --   and on TabEnter (check_moved_splits)
   review/render/document.lua -- the document renderer: one read-only window `duet://doc/<title>`, every line " "
   review/annotate.lua      -- annotations in a review: add/edit/delete/list/navigate, input float, signs and
                            --   virtual lines, extmark anchors synced to the store; generic over an AnnotateTarget
