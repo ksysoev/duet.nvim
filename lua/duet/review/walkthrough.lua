@@ -401,13 +401,6 @@ function M.open(walk, opts)
     return not vim.deep_equal(want, have)
   end
 
-  ---Whether window `win` shows line numbers ('number' or 'relativenumber').
-  ---@param win integer
-  ---@return boolean
-  local function has_numbers(win)
-    return vim.wo[win].number or vim.wo[win].relativenumber
-  end
-
   local function clear()
     if shown and vim.api.nvim_buf_is_valid(shown.buf) then
       for _, id in ipairs(shown.ids) do
@@ -442,7 +435,7 @@ function M.open(walk, opts)
     local last = math.min(at[k].end_line or line, count)
     -- DuetWalkthroughRangeLine on every line (empty by default), up to the window's edge.
     -- Recorded as they are made, so clear() removes the first should a later one fail.
-    local numbers = has_numbers(win)
+    local numbers = util.has_numbers(win)
     shown = { buf = buf, win = win, ids = {}, numbers = numbers }
     shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, {
       end_row = last,
@@ -760,7 +753,7 @@ function M.open(walk, opts)
         and vim.api.nvim_win_get_buf(shown.win) == shown.buf
         and steps[pos]
         and steps[pos].file == shown_path
-        and has_numbers(shown.win) ~= shown.numbers
+        and util.has_numbers(shown.win) ~= shown.numbers
       then
         mark(pos, false)
       end
