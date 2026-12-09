@@ -31,6 +31,12 @@ local COLOR_PRIORITY = 50
 -- The highlight of every line of a file shown alone, by its kind.
 local COLOR = { added = "DuetReviewFileAdded", deleted = "DuetReviewFileDeleted" }
 
+-- The live renderers: each from its show() (a diff shown) to its close(), whatever review it
+-- belongs to. Their diff windows are no diff a split of another review joins (see
+-- Native:review_window()). Weak, so a renderer dropped without close() goes too.
+---@type table<duet.review.Native, true>
+local live = setmetatable({}, { __mode = "k" })
+
 ---How a file is shown in one pane (see M.alone()): the side of its lines (`"+"`: the new
 ---window, `"-"`: the old one) and why.
 ---@class duet.review.Alone
@@ -570,11 +576,12 @@ end
 
 ---Turn 'diff' off in each window track_splits() and split_off_diff() noted that has since been
 ---moved into another tab (nvim_win_set_config() with `win` in another tab, which fires no
----event) and diffs there with no window but other such splits: the review's splits moved
----together do not make a diff of their own (one buffer against itself); `diffoff` puts back the
----fold and wrap values from before. One that joins a diff of its tab (a window the renderer did
----not note) is left alone, and checked again while the review is open; one in the review's tab
----is diffoff_splits()'s. A window closed, or no longer diffing, is forgotten. Called by place(),
+---event) and diffs there with no window but other such splits and the windows of live
+---renderers (another review's tab, #542: see review_window()): the review's splits moved
+---together do not make a diff of their own (one buffer against itself), and another review's
+---diff is not one the split joins; `diffoff` puts back the fold and wrap values from before.
+---One that joins a diff of its tab (a window of no review's) is left alone, and checked again
+---while the review is open; one in the review's tab is diffoff_splits()'s. A window closed, or no longer diffing, is forgotten. Called by place(),
 ---close() and on TabEnter (any tab entered).
 ---@private
 function Native:check_moved_splits()
@@ -587,7 +594,7 @@ function Native:check_moved_splits()
       local tab = vim.api.nvim_win_get_tabpage(win)
       local joins = false
       for _, other in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
-        if not splits[other] and vim.wo[other].diff then
+        if not splits[other] and vim.wo[other].diff and not self:review_window(other) then
           joins = true
         end
       end
@@ -600,6 +607,21 @@ function Native:check_moved_splits()
     win_cmd(win, "diffoff")
     splits[win] = nil
   end
+end
+
+---Whether `win` is a window of a live renderer (see `live`), of this review or another one: one
+---of its two diff windows, or a split of them it noted (see check_moved_splits()), such as
+---another review's split of its own diff in its tab.
+---@private
+---@param win integer
+---@return boolean
+function Native:review_window(win)
+  for renderer in pairs(live) do
+    if win == renderer.old_win or win == renderer.new_win or (renderer.splits and renderer.splits[win]) then
+      return true
+    end
+  end
+  return false
 end
 
 ---Stop watch_signcolumn()'s autocmds (on close()).
@@ -753,6 +775,7 @@ end
 ---the windows show the file's buffers; an error fails the open.
 ---@protected
 function Native:show()
+  live[self] = true
   win_cmd(self.old_win, "diffthis")
   win_cmd(self.new_win, "diffthis")
   self:fix_signcolumn()
@@ -780,6 +803,7 @@ end
 ---Show the diff of the buffers shown before again, after a failed open().
 ---@protected
 function Native:reshow()
+  live[self] = true
   win_cmd(self.old_win, "diffthis")
   win_cmd(self.new_win, "diffthis")
   self:fix_signcolumn()
@@ -1358,6 +1382,7 @@ function Native:close()
   self:diffoff_splits()
   self:check_moved_splits()
   self.splits = nil
+  live[self] = nil
   self:unwatch_signcolumn()
   self:unwatch_winbar()
   self.bars = {}

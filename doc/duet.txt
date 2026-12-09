@@ -3884,8 +3884,11 @@ once; a move with |nvim_win_set_config()|, which runs no autocommand, is
 caught once you enter a tab page (any), the review shows another file, or it
 closes (not at once when the tab moved into is the current one). A split
 that joins a diff in that tab keeps it, and is checked again while the
-review is open: after the review closes, it is yours. A diff of your own,
-never split from the review's windows, is left alone.
+review is open: after the review closes, it is yours. The diff windows of
+another review open in that tab are no diff the split joins: moved there,
+it leaves diff mode as in a tab with no diff, and that review's diff keeps
+its two windows. A diff of your own, never split from the review's windows,
+is left alone.
 
 Each diff window that shows a file has a 'winbar' that names it and its
 side: the file's path in the repository, then ` · ` and the side's label
