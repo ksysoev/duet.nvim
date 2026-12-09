@@ -156,6 +156,59 @@ local function wait_description(want)
   end
 end
 
+---The title line of the current step's marker in the diff (the line in DuetWalkthroughStepCurrent,
+---with what follows it on that line, or in the lines under it when the window is too narrow for
+---both: its attention and reason), nil without one.
+---@return string|nil
+local function current_title()
+  local got = child.lua([[
+    local view = require("duet.review.ui").current()
+    if not view then
+      return vim.NIL
+    end
+    for _, win in pairs(view:windows()) do
+      local buf = vim.api.nvim_win_get_buf(win)
+      for name, ns in pairs(vim.api.nvim_get_namespaces()) do
+        if vim.startswith(name, "duet.walkthrough.steps.") then
+          for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+            local virt = mark[4].virt_lines or {}
+            for i, line in ipairs(virt) do
+              if line[1][2] == "DuetWalkthroughStepCurrent" then
+                local text = {}
+                for _, chunk in ipairs(line) do
+                  text[#text + 1] = chunk[1]
+                end
+                -- Under the title where its line has no room for them: its indent as one space.
+                for j = i + 1, #virt do
+                  local hl = virt[j][1][2]
+                  if hl ~= "DuetWalkthroughFocus" and hl ~= "DuetWalkthroughSkim" then
+                    break
+                  end
+                  text[#text + 1] = " " .. vim.trim(virt[j][1][1])
+                end
+                return table.concat(text)
+              end
+            end
+          end
+        end
+      end
+    end
+    return vim.NIL
+  ]])
+  return got ~= vim.NIL and got or nil
+end
+
+---Wait until the current step's title line in the diff is `want` (a step on code: its attention
+---and reason are there, #545), and the panel has no description; fail with what it is.
+---@param want string
+local function wait_title(want)
+  if not h.wait(function()
+    return current_title() == want and (panel() or {})[2] == "? help"
+  end, e.TIMEOUT) then
+    error(("title: %s, not %q; panel: %s"):format(vim.inspect(current_title()), want, vim.inspect(panel())), 2)
+  end
+end
+
 ---Wait until the review shows `file` with the cursor on `line` in the window that is current,
 ---one of the diff's: a step key moves the focus there only once the file is read, after the step
 ---is described. Fail with where it is.
@@ -183,7 +236,7 @@ end
 
 -- Criteria 1 and 2 ---------------------------------------------------------------------------
 
-set["reasons in the panel's marks and in the step's description, a step's else its group's"] = function()
+set["reasons in the panel's marks, on a step's title in the diff and in a text step's description"] = function()
   connect()
   bridge:request(1, "tools/call", {
     name = "walkthrough",
@@ -199,11 +252,12 @@ set["reasons in the panel's marks and in the step's description, a step's else i
   })
   -- The panel is focused at the overview; ]s steps through the tour.
   e.type(child, "]s")
-  wait_description({ "Group 1/2 · Step 1/2", "Core › The change [focus: public API]" })
+  wait_title("▶ step 1.1: The change [focus: public API]")
+  -- A text step: in the panel's description.
   e.type(child, "]s")
   wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus: concurrency]" })
   e.type(child, "]s")
-  wait_description({ "Group 2/2 · Step 1/1", "Around › A new file [skim: generated]" })
+  wait_title("▶ step 2.1: A new file [skim: generated]")
   -- The step's file takes the focus once it is read: back to the panel only after that, else
   -- `q` lands in mid.lua's own buffer, where it starts recording a macro (#514).
   wait_focused("mid.lua", 1)
@@ -224,9 +278,11 @@ set["without reasons: the marks and the description as before"] = function()
     "    2.1 A new file [skim]",
   })
   e.type(child, "]s")
-  wait_description({ "Group 1/2 · Step 1/2", "Core › The change [focus]" })
-  e.type(child, "]s", "]s")
-  wait_description({ "Group 2/2 · Step 1/1", "Around › A new file [skim]" })
+  wait_title("▶ step 1.1: The change [focus]")
+  e.type(child, "]s")
+  wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus]" })
+  e.type(child, "]s")
+  wait_title("▶ step 2.1: A new file [skim]")
   wait_focused("mid.lua", 1)
   e.cmd(child, "wincmd t")
   e.type(child, "q")

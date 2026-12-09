@@ -1,6 +1,6 @@
 -- Unit tests of duet.review.walkthrough.model (issue #339): the walkthrough tool's arguments
--- parsed and checked against the diff, and the panel's outline and the description of each
--- position. The tool and its view are in tests/test_tools_walkthrough.lua and
+-- parsed and checked against the diff, and the panel's outline, the description of each
+-- position and the note of a step on code (issue #545). The tool and its view are in tests/test_tools_walkthrough.lua and
 -- tests/e2e/test_walkthrough.lua.
 
 local MiniTest = require("mini.test")
@@ -360,7 +360,12 @@ T["uncovered"]["the group: last, in the outline and the steps, the count in the 
   local steps = model.steps(walk)
   eq(#steps, 5)
   eq({ steps[4].group, steps[4].index, steps[5].index }, { 3, 1, 2 })
-  eq(model.description(walk, 4), "Group 3/3 · Step 1/2\nNot covered by the walkthrough › zeta.lua:6-7")
+  -- A step on lines: nothing in the description, a note with no lines; one on a whole file: the
+  -- description.
+  eq(model.description(walk, 4), "")
+  eq(model.note(walk, 4), { suffix = "", lines = {} })
+  eq(model.description(walk, 5), "Group 3/3 · Step 2/2\nNot covered by the walkthrough › img.png")
+  eq(model.note(walk, 5), nil)
 
   local one = assert(model.parse(args()))
   model.add_uncovered(one, model.uncovered(one, { files[1] }))
@@ -487,13 +492,13 @@ end
 T["description"] = MiniTest.new_set({
   parametrize = {
     { "the overview", 0, "Rename b\n\nRenamed b to B." },
+    { "a step on code: nothing (its note is in the diff)", 1, "" },
     {
-      "a step: where it is, its group's attention and summary, its body",
-      1,
-      "Group 1/2 · Step 1/2\nCore › The new name [focus]\nThe rename itself.\n\nB now.",
+      "a text step: where it is, its group's attention and summary",
+      2,
+      "Group 1/2 · Step 2/2\nCore › Why [focus]\nThe rename itself.",
     },
-    { "a step without a body", 2, "Group 1/2 · Step 2/2\nCore › Why [focus]\nThe rename itself." },
-    { "a step's own attention", 3, "Group 2/2 · Step 1/1\nCallers › A caller [skim]\n\nUses B." },
+    { "a step on code with its own attention: nothing", 3, "" },
   },
 })
 
@@ -507,22 +512,158 @@ T["description"]["an empty overview: the title only"] = function()
   eq(model.description(assert(model.parse(input)), 0), "Rename b")
 end
 
+T["description"]["a text step: its own attention, its body after a blank line"] = function()
+  local input = args()
+  input.groups[1].steps[2] = { title = "Why", body = "Because.\nReally.", attention = "skim" }
+  eq(
+    model.description(assert(model.parse(input)), 2),
+    "Group 1/2 · Step 2/2\nCore › Why [skim]\nThe rename itself.\n\nBecause.\nReally."
+  )
+end
+
+T["description"]["a step on a whole file (no line, no marker in the diff): as a text step"] = function()
+  local walk = assert(model.parse(args({ line = vim.NIL })))
+  eq(model.description(walk, 1), "Group 1/2 · Step 1/2\nCore › The new name [focus]\nThe rename itself.\n\nB now.")
+  eq(model.note(walk, 1), nil)
+end
+
+T["note"] = MiniTest.new_set()
+
+T["note"]["of each position"] = MiniTest.new_set({
+  parametrize = {
+    { "the overview: none", {}, 0, nil },
+    { "a text step: none", {}, 2, nil },
+    {
+      "a step on code: its group's attention, its body",
+      {},
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "B now." } },
+    },
+    {
+      "a step's own attention",
+      {},
+      3,
+      { suffix = " [skim]", suffix_hl = "DuetWalkthroughSkim", lines = { "Uses B." } },
+    },
+    {
+      "an empty body: no lines",
+      { body = "" },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+    },
+    {
+      "a body of several lines: its line breaks kept, an empty line too, none after the last",
+      { body = "One.\n\nTwo words.\n" },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "One.", "", "Two words." } },
+    },
+    {
+      "blank lines at the end (of white space only): dropped, those inside kept",
+      { body = "One.\n \t\nTwo.\n\n  \n\t\n" },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "One.", " \t", "Two." } },
+    },
+    {
+      "a body of white space only: no lines",
+      { body = "  \n\t\n " },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+    },
+    {
+      "a body of one blank line: no lines",
+      { body = " " },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = {} },
+    },
+    {
+      "white space at the start of the body and of its lines: kept",
+      { body = "\n  One.\n    Two." },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { "", "  One.", "    Two." } },
+    },
+    {
+      "a long line: not wrapped",
+      { body = ("word "):rep(40) .. "end" },
+      1,
+      { suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", lines = { ("word "):rep(40) .. "end" } },
+    },
+  },
+})
+
+T["note"]["of each position"]["%s"] = function(_, patch, pos, want)
+  eq(model.note(assert(model.parse(args(patch))), pos), want)
+end
+
+T["note"]["no attention anywhere: no suffix"] = function()
+  local input = args()
+  input.groups[1].attention = nil
+  eq(model.note(assert(model.parse(input)), 1), { suffix = "", lines = { "B now." } })
+end
+
 T["description reasons"] = MiniTest.new_set()
 
 T["description reasons"]["each the step's, else its group's"] = MiniTest.new_set({
   parametrize = {
-    {
-      "the step's own reason, its group's attention",
-      1,
-      "Group 1/2 · Step 1/2\nCore › The new name [focus: public API]\nThe rename itself.\n\nB now.",
-    },
-    { "its group's reason", 2, "Group 1/2 · Step 2/2\nCore › Why [focus: concurrency]\nThe rename itself." },
-    { "its own of both", 3, "Group 2/2 · Step 1/1\nCallers › A caller [skim: generated]\n\nUses B." },
+    { "the step's own reason, its group's attention", 1, " [focus: public API]", "DuetWalkthroughFocus" },
+    { "its own of both", 3, " [skim: generated]", "DuetWalkthroughSkim" },
   },
 })
 
-T["description reasons"]["each the step's, else its group's"]["%s"] = function(_, pos, want)
-  eq(model.description(assert(model.parse(reason_args())), pos), want)
+T["description reasons"]["each the step's, else its group's"]["%s"] = function(_, pos, suffix, hl)
+  local walk = assert(model.parse(reason_args()))
+  -- A step on code: on its title line in the diff (the note), nothing in the description.
+  local note = assert(model.note(walk, pos))
+  eq({ note.suffix, note.suffix_hl }, { suffix, hl })
+  eq(model.description(walk, pos), "")
+end
+
+T["description reasons"]["a text step: its group's reason"] = function()
+  eq(
+    model.description(assert(model.parse(reason_args())), 2),
+    "Group 1/2 · Step 2/2\nCore › Why [focus: concurrency]\nThe rename itself."
+  )
+end
+
+T["description reasons"]["a step on code: the group's reason only with the group's attention"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "no attention of its own: the group's reason",
+      vim.NIL,
+      vim.NIL,
+      " [focus: concurrency]",
+      "DuetWalkthroughFocus",
+    },
+    { "the step's other attention: no reason", "skim", vim.NIL, " [skim]", "DuetWalkthroughSkim" },
+    {
+      "the step's same attention: the group's reason",
+      "focus",
+      vim.NIL,
+      " [focus: concurrency]",
+      "DuetWalkthroughFocus",
+    },
+    { "the step's own reason wins", "focus", "public API", " [focus: public API]", "DuetWalkthroughFocus" },
+  },
+})
+
+T["description reasons"]["a step on code: the group's reason only with the group's attention"]["%s"] = function(
+  _,
+  attention,
+  reason,
+  suffix,
+  hl
+)
+  local input = args({ attention = attention, reason = reason })
+  input.groups[1].reason = "concurrency"
+  local note = assert(model.note(assert(model.parse(input)), 1))
+  eq({ note.suffix, note.suffix_hl }, { suffix, hl })
+end
+
+T["description reasons"]["a reason without an attention: no highlight of its own"] = function()
+  local input = args()
+  input.groups[1].attention = nil
+  input.groups[1].reason = "migration"
+  local note = assert(model.note(assert(model.parse(input)), 1))
+  eq({ note.suffix, note.suffix_hl }, { " [migration]", nil })
 end
 
 T["description reasons"]["the group's reason only with the group's attention"] = MiniTest.new_set({
@@ -643,12 +784,25 @@ T["context"]["outline: [context] after the attention, highlighted"] = function()
   eq(entries[6].label, "2.1 A caller [skim]")
 end
 
-T["context"]["description: where it is says context, then a line that says so"] = function()
+T["context"]["note: a line that says so first, then the body; nothing in the description"] = function()
+  eq(model.note(context_walk(), 1), {
+    suffix = " [focus]",
+    suffix_hl = "DuetWalkthroughFocus",
+    lines = { "Not in the diff, shown for context.", "B now." },
+  })
+  eq(model.description(context_walk(), 1), "")
+  -- An empty body: that line alone.
+  eq(assert(model.note(context_walk({ body = "" }), 1)).lines, { "Not in the diff, shown for context." })
+end
+
+T["context"]["description of a context step on a whole file: says context, then a line that says so"] = function()
+  local walk = context_walk({ line = vim.NIL })
   eq(
-    model.description(context_walk(), 1),
+    model.description(walk, 1),
     "Group 1/2 · Step 1/2 · context\nCore › The new name [focus]\nThe rename itself.\n"
       .. "Not in the diff, shown for context.\n\nB now."
   )
+  eq(model.note(walk, 1), nil)
 end
 
 return T
