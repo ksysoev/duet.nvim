@@ -395,6 +395,134 @@ T["diff"]["a split moved into a tab with a diff of the user's keeps its diff"] =
   eq(got, { entered = true, other = true, closed = true })
 end
 
+-- In the child, after DIFF and MOVED: `_G.two()` opens review A on work.lua (the worktree) and
+-- review B, in a tab of its own, on mod.lua (`range`), with `closed` closes B's renderer and
+-- diffs its two windows again as the user would (`:diffthis`), with `own` splits B's new window
+-- in B's tab (`own` in what it gives); it splits A's new window and
+-- moves that split with nvim_win_set_config() into B's tab, next to B's new window, back in
+-- A's tab; it gives `{ a, b, split, tab, want, before }` (B's tab, the values of a window that
+-- does not diff, B's diff recorded before the move: _G.record()).
+local TWO = [[
+  function _G.two(range, closed, own)
+    _G.open({})
+    local a = _G.v
+    local review = vim.api.nvim_get_current_tabpage()
+    _G.open(range)
+    local b = _G.v
+    b:open_file(_G.index_of("mod.lua"))
+    _G.shown("mod.lua")
+    local tab = vim.api.nvim_get_current_tabpage()
+    assert(tab ~= review, "two tabs")
+    if closed then
+      local wins = b.renderer:windows()
+      assert(b.renderer:close())
+      for _, win in ipairs({ wins.old, wins.new }) do
+        vim.api.nvim_win_call(win, function()
+          vim.cmd("diffthis")
+        end)
+      end
+    end
+    local before = _G.record(b.renderer:windows())
+    if own then
+      vim.api.nvim_set_current_win(b.renderer:windows().new)
+      vim.cmd("split")
+      own = vim.api.nvim_get_current_win()
+      assert(vim.wo[own].diff, "B's split diffs")
+    end
+    vim.api.nvim_set_current_tabpage(review)
+    local wins = a.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.cmd("split")
+    local split = vim.api.nvim_get_current_win()
+    assert(vim.wo[split].diff, "the split diffs")
+    vim.api.nvim_set_current_win(wins.new)
+    vim.api.nvim_win_set_config(split, { split = "right", win = b.renderer:windows().new })
+    assert(vim.api.nvim_win_get_tabpage(split) == tab, "the split moved into B's tab")
+    return {
+      a = a,
+      b = b,
+      split = split,
+      tab = tab,
+      want = { false, vim.go.foldmethod, vim.go.foldcolumn, vim.go.wrap, true },
+      before = before,
+      own = own,
+    }
+  end
+  -- The windows of `tab` that diff.
+  function _G.diffing(tab)
+    local out = {}
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+      if vim.wo[win].diff then
+        out[#out + 1] = win
+      end
+    end
+    return out
+  end
+]]
+
+-- Two reviews in two tabs: a split of A's moved into B's tab does not join B's diff, which
+-- would compare three buffers: it loses 'diff' once a tab is entered, and B's diff stays as it
+-- was, its two windows only (#542).
+T["diff"]["a split moved into another review's tab: no diff once a tab is entered, the other diff kept"] = function()
+  child.lua(DIFF)
+  child.lua(MOVED)
+  child.lua(TWO)
+  local got = child.lua(
+    [[
+    local t = _G.two(...)
+    local wins = t.b.renderer:windows()
+    local out = { moved = vim.wo[t.split].diff }
+    _G.enter(t.tab)
+    out.entered = vim.deep_equal(_G.unfolded(t.split), t.want)
+    out.diffing = vim.deep_equal(_G.diffing(t.tab), { wins.old, wins.new })
+      or vim.deep_equal(_G.diffing(t.tab), { wins.new, wins.old })
+    out.same = vim.deep_equal(_G.record(wins), t.before)
+    return out
+  ]],
+    { RANGE }
+  )
+  eq(got, { moved = true, entered = true, diffing = true, same = true })
+end
+
+-- B's own split of its diff in its tab is B's too, not a diff of the user's: a split of A's
+-- moved there still loses 'diff' once a tab is entered (#542).
+T["diff"]["a split moved into another review's tab with a split of its own: no diff once a tab is entered"] = function()
+  child.lua(DIFF)
+  child.lua(MOVED)
+  child.lua(TWO)
+  local got = child.lua(
+    [[
+    local t = _G.two(...)
+    local wins = t.b.renderer:windows()
+    local out = { moved = vim.wo[t.split].diff }
+    _G.enter(t.tab)
+    out.entered = vim.deep_equal(_G.unfolded(t.split), t.want)
+    out.b = { vim.wo[wins.old].diff, vim.wo[wins.new].diff, vim.wo[t.own].diff }
+    return out
+  ]],
+    { RANGE, false, true }
+  )
+  eq(got, { moved = true, entered = true, b = { true, true, true } })
+end
+
+-- A review closed no longer counts: its windows, diffed again by the user, are a diff of the
+-- user's, which a split of A's moved there joins and keeps (#542).
+T["diff"]["a split moved into a closed review's tab, its windows a diff of the user's, keeps its diff"] = function()
+  child.lua(DIFF)
+  child.lua(MOVED)
+  child.lua(TWO)
+  local got = child.lua(
+    [[
+    local t = _G.two(...)
+    local wins = t.b.renderer:windows()
+    _G.enter(t.tab)
+    return { split = vim.wo[t.split].diff, own = { vim.wo[wins.old].diff, vim.wo[wins.new].diff } }
+  ]],
+    { RANGE, true }
+  )
+  eq(got, { split = true, own = { true, true } })
+end
+
 -- Two splits moved into one tab: no diff of the user's there, only the review's file against
 -- itself. Both lose 'diff' once a tab is entered (#540).
 T["diff"]["two splits moved into one tab: no diff once that tab is entered"] = function()
