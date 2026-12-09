@@ -1213,6 +1213,58 @@ T["diff"]["a split of a user's own diff in another tab keeps its diff"] = functi
   eq(got, { true, true })
 end
 
+-- The user's own diff of the file the review shows, in another tab, split without entering it
+-- (nvim_win_call()): the window entered last shows another buffer, yet the split is the user's
+-- diff's, not the review's, and keeps 'diff'.
+T["diff"]["a split of a user's own diff of the review's file, not entered: keeps its diff"] = function()
+  eq(child.lua("return _G.open(...)", { {} }), "work.lua")
+  local got = child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.v.renderer:windows().new)
+    vim.cmd("tabnew")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "other" })
+    vim.cmd("diffthis")
+    vim.cmd("vsplit")
+    vim.api.nvim_win_set_buf(0, buf)
+    vim.cmd("diffthis")
+    local own = vim.api.nvim_get_current_win()
+    vim.cmd("vnew")
+    local before = {}
+    for _, w in ipairs(vim.api.nvim_list_wins()) do
+      before[w] = true
+    end
+    vim.api.nvim_win_call(own, function()
+      vim.cmd("tab split")
+    end)
+    for _, w in ipairs(vim.api.nvim_list_wins()) do
+      if not before[w] then
+        return { vim.api.nvim_win_get_buf(w) == buf, vim.wo[w].diff }
+      end
+    end
+  ]])
+  eq(got, { true, true })
+end
+
+-- The same file shown again (`R`) keeps a split of it a diff view (#538).
+T["diff"]["a split in the review's tab: the same file shown again keeps it a diff view"] = function()
+  child.lua(DIFF)
+  eq(child.lua("return _G.open(...)", { {} }), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    vim.api.nvim_set_current_win(wins.new)
+    vim.cmd("split")
+    local split = vim.api.nvim_get_current_win()
+    local done
+    _G.v:open_file(_G.index_of("work.lua"), function(ok)
+      done = ok
+    end)
+    _G.wait(function()
+      return done ~= nil
+    end)
+    return { done, vim.wo[split].diff, vim.wo[wins.old].diff, vim.wo[wins.new].diff }
+  ]])
+  eq(got, { true, true, true, true })
+end
+
 -- A split of a diff window in the review's tab is a diff view of the file while it is shown;
 -- once the review shows another file, or closes, it is a plain window of the old file, and the
 -- next file's diff is the renderer's two windows only (#538).

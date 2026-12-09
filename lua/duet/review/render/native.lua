@@ -477,6 +477,18 @@ function Native:split_off_diff(win)
   local buf = vim.api.nvim_win_get_buf(win)
   local from = self.entered
   if not (from and vim.api.nvim_win_is_valid(from) and vim.api.nvim_win_get_buf(from) == buf) then
+    -- Not entered (nvim_win_call()): a window outside the review's tab that diffs the buffer
+    -- may be the one split, the user's own diff, which the split joins.
+    for _, other in ipairs(vim.api.nvim_list_wins()) do
+      if
+        other ~= win
+        and vim.api.nvim_win_get_tabpage(other) ~= self.tab
+        and vim.api.nvim_win_get_buf(other) == buf
+        and vim.wo[other].diff
+      then
+        return
+      end
+    end
     from = nil
     for _, diff_win in ipairs({ self.old_win, self.new_win }) do
       if self:valid(diff_win) and vim.api.nvim_win_get_buf(diff_win) == buf then
@@ -960,8 +972,11 @@ function Native:place(file, ctx, alone, bufs, old_lines, new_lines)
   for _, win in ipairs(wins) do
     self:unshow(win)
   end
-  -- A split of a diff window leaves the diff with its file (a failed open does not put it back).
-  self:diffoff_splits()
+  -- A split of a diff window leaves the diff with its file (a failed open does not put it back);
+  -- the same file shown again (`R`) keeps it.
+  if file.path ~= self.shown_path then
+    self:diffoff_splits()
+  end
   local ok, err = pcall(function()
     -- The new side first: leaving a modified real buffer fails with 'nohidden' (E37).
     if new_buf then
