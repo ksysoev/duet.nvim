@@ -3858,10 +3858,15 @@ While the two windows show a file, they have a sign column of the same
 width, so a sign on one side only (an annotation, a walkthrough's step
 marker) does not move its text sideways against the other side's. An `auto`
 'signcolumn' becomes the widest it allows: `auto` becomes `yes:1`, `auto:N`
-becomes `yes:N` and `auto:N-M` becomes `yes:M`. Each window gets its own
-value back when the file leaves it (another file, a file shown alone, the
-review closing). An explicit value (`yes`, `yes:N`, `no`,
-`number`) is left as it is.
+becomes `yes:N` and `auto:N-M` becomes `yes:M`. A `number` 'signcolumn'
+in a window without line numbers (neither 'number' nor 'relativenumber')
+shows signs as `auto` does, and becomes `yes:1`; it follows 'number' and
+'relativenumber' while the file is shown: `number` with line numbers,
+`yes:1` without. Each window gets its own value back when the file leaves
+it (another file, a file shown alone, the review closing), and a window
+split from it (|:split|, |:vsplit|, `:tab split`) gets its own value too. An
+explicit value (`yes`, `yes:N`, `no`, and `number` with line numbers) is
+left as it is.
 
 Each diff window that shows a file has a 'winbar' that names it and its
 side: the file's path in the repository, then ` · ` and the side's label

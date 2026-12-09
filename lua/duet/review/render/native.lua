@@ -84,7 +84,8 @@ end
 ---@field private color_group? integer the autocmds that draw the coloring again after a reload (see color())
 ---@field private color_ns integer the namespace of the one-pane coloring (see color())
 ---@field private color_mark? { buf: integer, id: integer } the coloring of the file shown alone
----@field private signcolumn? table<integer, string> each diff window's own 'signcolumn', while fix_signcolumn() has replaced it
+---@field private signcolumn? table<integer, { own: string, fixed?: string }> each diff window's own 'signcolumn' and the value fix_signcolumn() gave it (nil: none now, `number` with line numbers), while it may replace it
+---@field private left? integer the window left last, while watch_signcolumn() runs: the one a new window was split from
 ---@field private signcolumn_group? integer the autocmds that keep the fixed value in the diff windows (see watch_signcolumn())
 ---@field private winbar_own? table<integer, string> each diff window's own 'winbar' (its local value), while set_winbar() has replaced it
 ---@field private bars table<integer, string> the 'winbar' set_winbar() gave each window of the file shown
@@ -106,16 +107,26 @@ function Native:alone_side(file)
 end
 
 ---The fixed sign column a window's 'signcolumn' value `value` allows at most, for a diff window:
----`auto` gives `yes:1`, `auto:N` `yes:N` and `auto:N-M` `yes:M`. Nil for an explicit value
----(`yes`, `yes:N`, `no`, `number`), which already gives both sides the same width.
+---`auto` gives `yes:1`, `auto:N` `yes:N` and `auto:N-M` `yes:M`, and `number` `yes:1` in a
+---window without line numbers (`numbers` false), where it shows signs as `auto` does. Nil for
+---an explicit value (`yes`, `yes:N`, `no`, `number` with line numbers), which already gives both
+---sides the same width.
 ---@param value string
+---@param numbers boolean the window shows line numbers ('number' or 'relativenumber')
 ---@return string|nil
-function M.fixed_signcolumn(value)
-  if value == "auto" then
+function M.fixed_signcolumn(value, numbers)
+  if value == "auto" or (value == "number" and not numbers) then
     return "yes:1"
   end
   local most = value:match("^auto:(%d)$") or value:match("^auto:%d%-(%d)$")
   return most and ("yes:" .. most) or nil
+end
+
+---Whether `win` shows line numbers: its 'number' or 'relativenumber'.
+---@param win integer
+---@return boolean
+local function has_numbers(win)
+  return vim.wo[win].number or vim.wo[win].relativenumber
 end
 
 ---Escape `text` for a 'statusline' expression: `%` doubled.
@@ -284,7 +295,9 @@ end
 ---while the window has a sign, so a sign on one side only (an annotation, a step marker) would
 ---move its text sideways against the other side's. Each window's own value is kept until
 ---restore_signcolumn(); a window whose value is explicit is left alone (see
----fixed_signcolumn()). Called by show() and reshow().
+---fixed_signcolumn()). A `number` value is kept track of with line numbers too, as 'number' and
+---'relativenumber' may change while the file is shown (see watch_signcolumn()). Called by show()
+---and reshow().
 ---@protected
 function Native:fix_signcolumn()
   self.signcolumn = self.signcolumn or {}
@@ -292,10 +305,12 @@ function Native:fix_signcolumn()
   for _, win in ipairs({ self.old_win, self.new_win }) do
     if vim.api.nvim_win_is_valid(win) and not self.signcolumn[win] then
       local own = vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win })
-      local fixed = M.fixed_signcolumn(own)
-      if fixed then
-        self.signcolumn[win] = own
-        vim.api.nvim_set_option_value("signcolumn", fixed, { scope = "local", win = win })
+      if M.fixed_signcolumn(own, false) then
+        local fixed = M.fixed_signcolumn(own, has_numbers(win))
+        self.signcolumn[win] = { own = own, fixed = fixed }
+        if fixed then
+          vim.api.nvim_set_option_value("signcolumn", fixed, { scope = "local", win = win })
+        end
       end
     end
   end
@@ -305,7 +320,9 @@ end
 ---it leaves a window, and gives them to a window that shows it later. So a diff window closed
 ---with the fixed value (`:tabclose`, `q`, `:q`) gets its own value back first (WinClosed comes
 ---before the window is freed), and another window that shows the file's own buffer while the
----review does, and takes the fixed value from it, gets the diff window's own value.
+---review does, and takes the fixed value from it, or a window split from a diff window, gets
+---the diff window's own value. A diff window whose own value is `number` follows its line
+---numbers: `yes:1` without them, `number` with them.
 ---@private
 function Native:watch_signcolumn()
   if self.signcolumn_group then
@@ -327,16 +344,72 @@ function Native:watch_signcolumn()
     group = group,
     callback = function(ev)
       local win = vim.api.nvim_get_current_win()
-      local own = self.signcolumn and self.signcolumn[self.new_win]
-      if not own or not self.real or ev.buf ~= self.new_buf or win == self.new_win or win == self.old_win then
+      local entry = self.signcolumn and self.signcolumn[self.new_win]
+      if not entry or not entry.fixed or not self.real or ev.buf ~= self.new_buf then
+        return
+      end
+      if win == self.new_win or win == self.old_win then
         return
       end
       local value = vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win })
-      if value == M.fixed_signcolumn(own) then
-        vim.api.nvim_set_option_value("signcolumn", own, { scope = "local", win = win })
+      if value == entry.fixed then
+        vim.api.nvim_set_option_value("signcolumn", entry.own, { scope = "local", win = win })
       end
     end,
   })
+  -- A window split from a diff window (`:split`, `:tab split`) copies its options: the fixed
+  -- value would stay on it, in another tab after the review too. WinLeave of the window split
+  -- comes first; the value is checked too, so a diff window's own explicit value stays.
+  vim.api.nvim_create_autocmd("WinLeave", {
+    group = group,
+    callback = function()
+      self.left = vim.api.nvim_get_current_win()
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinNew", {
+    group = group,
+    callback = function()
+      local win = vim.api.nvim_get_current_win()
+      if win == self.new_win or win == self.old_win then
+        return
+      end
+      local from = self.left
+      if not from or (from ~= self.new_win and from ~= self.old_win) then
+        return
+      end
+      local entry = self.signcolumn and self.signcolumn[from]
+      if not entry or not entry.fixed then
+        return
+      end
+      if vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win }) == entry.fixed then
+        vim.api.nvim_set_option_value("signcolumn", entry.own, { scope = "local", win = win })
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("OptionSet", {
+    group = group,
+    pattern = { "number", "relativenumber" },
+    callback = function()
+      self:follow_numbers()
+    end,
+  })
+end
+
+---Give each diff window whose own 'signcolumn' is `number` the value its line numbers allow
+---now (see fixed_signcolumn()): `yes:1` without them, `number` with them. On an OptionSet of
+---'number' or 'relativenumber', which any window's command may set: each window is read.
+---@private
+function Native:follow_numbers()
+  for _, win in ipairs({ self.old_win, self.new_win }) do
+    local entry = self.signcolumn and self.signcolumn[win]
+    if entry and entry.own == "number" and vim.api.nvim_win_is_valid(win) then
+      local want = M.fixed_signcolumn(entry.own, has_numbers(win))
+      if want ~= entry.fixed then
+        entry.fixed = want
+        vim.api.nvim_set_option_value("signcolumn", want or entry.own, { scope = "local", win = win })
+      end
+    end
+  end
 end
 
 ---Stop watch_signcolumn()'s autocmds (on close()).
@@ -353,13 +426,13 @@ end
 ---@protected
 ---@param win integer
 function Native:restore_signcolumn(win)
-  local own = self.signcolumn and self.signcolumn[win]
-  if not own then
+  local entry = self.signcolumn and self.signcolumn[win]
+  if not entry then
     return
   end
   self.signcolumn[win] = nil
   if vim.api.nvim_win_is_valid(win) then
-    vim.api.nvim_set_option_value("signcolumn", own, { scope = "local", win = win })
+    vim.api.nvim_set_option_value("signcolumn", entry.own, { scope = "local", win = win })
   end
 end
 

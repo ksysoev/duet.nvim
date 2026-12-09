@@ -531,25 +531,29 @@ end
 
 -- With an `auto` 'signcolumn', a sign on one side only would move its text sideways: both diff
 -- windows get the widest sign column the value allows while they show a file, and their own
--- value back once the file leaves them (#379). An explicit value is left alone.
+-- value back once the file leaves them (#379). An explicit value is left alone; `number`
+-- without line numbers shows signs as `auto` does, and gets `yes:1` (#529).
 T["signcolumn"] = MiniTest.new_set()
 
 T["signcolumn"]["of both diff windows"] = MiniTest.new_set({
   parametrize = {
-    { "auto", "yes:1" },
-    { "auto:2", "yes:2" },
-    { "auto:1-3", "yes:3" },
-    { "no", "no" },
-    { "yes:2", "yes:2" },
-    { "number", "number" },
+    { "auto", "yes:1", false },
+    { "auto:2", "yes:2", false },
+    { "auto:1-3", "yes:3", false },
+    { "no", "no", false },
+    { "yes:2", "yes:2", false },
+    { "number", "yes:1", false },
+    { "number", "number", true },
   },
 })
 
 T["signcolumn"]["of both diff windows"]["the widest an auto value allows; its own value back once the file leaves"] = function(
   own,
-  want
+  want,
+  numbers
 )
   child.lua("vim.o.signcolumn = ...", { own })
+  child.lua("vim.o.number = ...", { numbers })
   child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD", context = { "work.lua" } } })
   child.lua("_G.v:open_file(3)")
   child.lua("_G.shown('mod.lua')")
@@ -565,8 +569,7 @@ T["signcolumn"]["of both diff windows"]["the widest an auto value allows; its ow
       textoff = vim.fn.getwininfo(wins.old)[1].textoff == vim.fn.getwininfo(wins.new)[1].textoff,
     }
   ]])
-  -- `number` without 'number' shows signs as `auto` does: an explicit choice, left alone.
-  eq(got, { old = want, new = want, textoff = own ~= "number" or got.textoff })
+  eq(got, { old = want, new = want, textoff = true })
   -- A context file, shown alone: its window is no diff side.
   child.lua("_G.v:open_file(5)")
   child.lua("_G.shown('work.lua')")
@@ -610,6 +613,145 @@ T["signcolumn"]["the file's own buffer: no fixed value in other windows, during 
     return out
   ]])
   eq(got, { real = true, review = "yes:1", during = "auto", after = "auto" })
+end
+
+-- In the child: `_G.split_from(wins, cmds)` splits a diff window with each `{ side, cmd }` of
+-- `cmds` and gives each split's own (local) 'signcolumn', and the last split window.
+local SPLITS = [[
+  function _G.split_from(wins, cmds)
+    local out, last = {}, nil
+    for _, c in ipairs(cmds) do
+      local side, cmd = unpack(c)
+      vim.api.nvim_set_current_win(wins[side])
+      vim.cmd(cmd)
+      last = vim.api.nvim_get_current_win()
+      out[#out + 1] = { side, cmd, vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = last }) }
+    end
+    return out, last
+  end
+]]
+
+-- A window split from a diff window copies its window options, the fixed value with them
+-- (`:split`, `:tab split`): it gets the diff window's own value, so a window that outlives the
+-- review (another tab) never shows it (#529).
+T["signcolumn"]["a window split from a diff window: its own signcolumn, during and after"] = function()
+  child.lua(SPLITS)
+  child.lua("vim.o.signcolumn = 'auto'")
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local splits, tabbed = _G.split_from(wins, { { "new", "split" }, { "old", "vsplit" }, { "new", "tab split" } })
+    local out = { splits = splits, review = { vim.wo[wins.old].signcolumn, vim.wo[wins.new].signcolumn } }
+    _G.v:close()
+    out.after = { vim.api.nvim_win_is_valid(tabbed), vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = tabbed }) }
+    return out
+  ]])
+  eq(got, {
+    splits = { { "new", "split", "auto" }, { "old", "vsplit", "auto" }, { "new", "tab split", "auto" } },
+    review = { "yes:1", "yes:1" },
+    after = { true, "auto" },
+  })
+end
+
+-- A diff window whose own value the review did not change: a split keeps that value.
+T["signcolumn"]["a window split from a diff window it did not change: that value"] = MiniTest.new_set({
+  parametrize = { { "yes", false }, { "yes:2", false }, { "no", false }, { "number", true } },
+})
+
+T["signcolumn"]["a window split from a diff window it did not change: that value"]["%s"] = function(own, numbers)
+  child.lua(SPLITS)
+  child.lua("vim.o.signcolumn = ...", { own })
+  child.lua("vim.o.number = ...", { numbers })
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  eq(
+    child.lua([[
+      local wins = _G.v.renderer:windows()
+      return (_G.split_from(wins, { { "new", "split" }, { "old", "vsplit" }, { "new", "tab split" } }))
+    ]]),
+    { { "new", "split", own }, { "old", "vsplit", own }, { "new", "tab split", own } }
+  )
+end
+
+-- A window split from a diff window whose explicit `yes:1` the review left alone keeps it, though
+-- the other diff window got that value from `auto`: only the window split from counts.
+T["signcolumn"]["a window split from a diff window it did not change: its value, though the other's is the same"] = function()
+  child.lua(SPLITS)
+  child.lua("vim.o.signcolumn = 'auto'")
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  eq(
+    child.lua([[
+      local r = _G.v.renderer
+      local wins = r:windows()
+      -- The old window's own value, explicit, before the file is shown again.
+      r:unshow(wins.old)
+      vim.api.nvim_set_option_value("signcolumn", "yes:1", { scope = "local", win = wins.old })
+      r:reshow()
+      local out = { vim.wo[wins.old].signcolumn, vim.wo[wins.new].signcolumn }
+      local splits = _G.split_from(wins, { { "old", "split" }, { "new", "split" } })
+      out[#out + 1] = splits[1][3]
+      out[#out + 1] = splits[2][3]
+      return out
+    ]]),
+    { "yes:1", "yes:1", "yes:1", "auto" }
+  )
+end
+
+-- A diff window whose own value is `number` follows its line numbers while a file is shown:
+-- `yes:1` without them, `number` with them; the text of both sides stays in line with a sign on
+-- one side. Its own value back on close, whatever 'number' is then (#529).
+T["signcolumn"]["own number: follows 'number' and 'relativenumber'; number back on close"] = function()
+  child.lua("vim.o.signcolumn = 'number'")
+  child.lua("vim.o.number = false")
+  child.lua("vim.o.relativenumber = false")
+  child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD" } })
+  child.lua("_G.v:open_file(3)")
+  child.lua("_G.shown('mod.lua')")
+  local got = child.lua([[
+    local r = _G.v.renderer
+    local wins = r:windows()
+    local ns = vim.api.nvim_create_namespace("test.signcolumn")
+    vim.api.nvim_buf_set_extmark(vim.api.nvim_win_get_buf(wins.new), ns, 0, 0, { sign_text = "S" })
+    local function state(label)
+      vim.cmd("redraw")
+      return {
+        label,
+        vim.wo[wins.old].signcolumn,
+        vim.wo[wins.new].signcolumn,
+        vim.fn.getwininfo(wins.old)[1].textoff == vim.fn.getwininfo(wins.new)[1].textoff,
+      }
+    end
+    local out = { state("none") }
+    for _, opt in ipairs({ "number", "relativenumber" }) do
+      for _, win in ipairs({ wins.old, wins.new }) do
+        vim.wo[win][opt] = true
+      end
+      out[#out + 1] = state(opt)
+      for _, win in ipairs({ wins.old, wins.new }) do
+        vim.wo[win][opt] = false
+      end
+      out[#out + 1] = state("no " .. opt)
+    end
+    for _, win in ipairs({ wins.old, wins.new }) do
+      vim.wo[win].number = true
+    end
+    vim.wo[wins.old].number = false
+    out[#out + 1] = state("old without")
+    assert(r:close())
+    out[#out + 1] = { "closed", vim.wo[wins.old].signcolumn, vim.wo[wins.new].signcolumn }
+    return out
+  ]])
+  eq(got, {
+    { "none", "yes:1", "yes:1", true },
+    { "number", "number", "number", true },
+    { "no number", "yes:1", "yes:1", true },
+    { "relativenumber", "number", "number", true },
+    { "no relativenumber", "yes:1", "yes:1", true },
+    { "old without", "yes:1", "number", false },
+    { "closed", "number", "number" },
+  })
 end
 
 -- Each diff window names the file it shows and its side in a 'winbar' (#528).
@@ -863,12 +1005,35 @@ T["fixed_signcolumn"] = function()
     child.lua([[
       local f = require("duet.review.render.native").fixed_signcolumn
       local out = {}
-      for _, v in ipairs({ "auto", "auto:1", "auto:9", "auto:2-4", "auto:1-9", "yes", "yes:3", "no", "number" }) do
-        out[#out + 1] = f(v) or "keep"
+      for _, numbers in ipairs({ false, true }) do
+        for _, v in ipairs({ "auto", "auto:1", "auto:9", "auto:2-4", "auto:1-9", "yes", "yes:3", "no", "number" }) do
+          out[#out + 1] = f(v, numbers) or "keep"
+        end
       end
       return out
     ]]),
-    { "yes:1", "yes:1", "yes:9", "yes:4", "yes:9", "keep", "keep", "keep", "keep" }
+    {
+      -- Without line numbers.
+      "yes:1",
+      "yes:1",
+      "yes:9",
+      "yes:4",
+      "yes:9",
+      "keep",
+      "keep",
+      "keep",
+      "yes:1",
+      -- With them.
+      "yes:1",
+      "yes:1",
+      "yes:9",
+      "yes:4",
+      "yes:9",
+      "keep",
+      "keep",
+      "keep",
+      "keep",
+    }
   )
 end
 
