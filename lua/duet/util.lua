@@ -194,6 +194,13 @@ function M.is_float(win)
   return vim.api.nvim_win_get_config(win).relative ~= ""
 end
 
+---Whether `win` shows line numbers: its 'number' or 'relativenumber'.
+---@param win integer
+---@return boolean
+function M.has_numbers(win)
+  return vim.wo[win].number or vim.wo[win].relativenumber
+end
+
 ---The absolute, normalized path a buffer name stands for, or nil when it names no file:
 ---an empty name, or a URI such as `duet://…`, `oil://…` or `file://…`. Pure: the file
 ---system is not looked at, so a directory or a missing file gives its path too.

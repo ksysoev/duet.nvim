@@ -71,8 +71,8 @@ lua/duet/
   health.lua               -- :checkhealth duet, with a check registry
   util.lua  log.lua        -- notify, one line of a caught error, shorten (a reason in a message), paths, git
                            --   root, a private directory (mkdir_private, uv-based), poll (cancellable timer check), recent code windows per
-                           --   tab, restore_focus (back to a window and its mode after a tool moved the focus);
-                           --   file logger
+                           --   tab, restore_focus (back to a window and its mode after a tool moved the focus),
+                           --   has_numbers (a window shows line numbers); file logger
   buf.lua                  -- duet's own buffers: a unique name (`name (2)`, …), a scratch buffer, the lines of
                            --   a read-only buffer (set_lines), text split into lines, word wrap; a file's own
                            --   buffer loaded, unless it has a swap file (load_file, swap_file: no prompt);
@@ -243,7 +243,7 @@ lua/duet/
                            --   'signcolumn' of the diff windows fixed at its widest while they show a file
                            --   (fix_signcolumn/restore_signcolumn; `number` without line numbers `yes:1`,
                            --   following 'number' and 'relativenumber'; a window split from one gets its
-                           --   own value); a 'winbar' on each diff window that shows a
+                           --   own value; a value the user set meanwhile left alone); a 'winbar' on each diff window that shows a
                            --   file, `<path> · <label>` (winbar(), pure; `context` for a context file), its own
                            --   value back before the buffer leaves (set_winbar/restore_winbar)
   review/render/document.lua -- the document renderer: one read-only window `duet://doc/<title>`, every line " "

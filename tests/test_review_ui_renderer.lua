@@ -699,6 +699,52 @@ T["signcolumn"]["a window split from a diff window it did not change: its value,
   )
 end
 
+-- nvim_open_win() with `win` splits a diff window without entering it, nor the window it makes:
+-- no WinLeave nor WinEnter, so the window entered last (the panel, the other diff window) is not
+-- the one split from. The split gets the diff window's own value all the same (#529).
+T["signcolumn"]["a window split from a diff window it was not entered from: its own signcolumn, during and after"] = function()
+  child.lua("vim.o.signcolumn = 'auto'")
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local wins = _G.v.renderer:windows()
+    local other
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if win ~= wins.old and win ~= wins.new and not require("duet.util").is_float(win) then
+        other = win
+      end
+    end
+    assert(other, "a window that is no diff side")
+    local out, made = {}, {}
+    for _, c in ipairs({ { other, "new" }, { other, "old" }, { wins.old, "new" }, { wins.new, "old" } }) do
+      local entered, side = unpack(c)
+      vim.api.nvim_set_current_win(entered)
+      local win = vim.api.nvim_open_win(0, false, { split = "below", win = wins[side] })
+      made[#made + 1] = win
+      out[#out + 1] = {
+        entered == other and "other" or entered == wins.old and "old" or "new",
+        side,
+        vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win }),
+      }
+    end
+    out[#out + 1] = { vim.wo[wins.old].signcolumn, vim.wo[wins.new].signcolumn }
+    _G.v:close()
+    for _, win in ipairs(made) do
+      if vim.api.nvim_win_is_valid(win) then
+        out[#out + 1] = vim.api.nvim_get_option_value("signcolumn", { scope = "local", win = win })
+      end
+    end
+    return out
+  ]])
+  eq(got, {
+    { "other", "new", "auto" },
+    { "other", "old", "auto" },
+    { "old", "new", "auto" },
+    { "new", "old", "auto" },
+    { "yes:1", "yes:1" },
+  })
+end
+
 -- A diff window whose own value is `number` follows its line numbers while a file is shown:
 -- `yes:1` without them, `number` with them; the text of both sides stays in line with a sign on
 -- one side. Its own value back on close, whatever 'number' is then (#529).
@@ -751,6 +797,54 @@ T["signcolumn"]["own number: follows 'number' and 'relativenumber'; number back 
     { "no relativenumber", "yes:1", "yes:1", true },
     { "old without", "yes:1", "number", false },
     { "closed", "number", "number" },
+  })
+end
+
+-- A 'signcolumn' the user sets in a diff window during the review is theirs: neither a change of
+-- the line numbers nor the review closing replaces it, from a value the review tracks with line
+-- numbers (`number`) or one it fixed (`auto`). The file's own buffer keeps the value it leaves
+-- its window with (see the own buffer case): a window that shows it after the review has it (#529).
+T["signcolumn"]["a value the user sets during the review stays"] = MiniTest.new_set({
+  parametrize = { { "number", true }, { "auto", false } },
+})
+
+T["signcolumn"]["a value the user sets during the review stays"]["%s"] = function(own, numbers)
+  child.lua("vim.o.signcolumn = ...", { own })
+  child.lua("vim.o.number = ...", { numbers })
+  child.lua("vim.o.relativenumber = false")
+  child.lua("_G.open(...)", { {} })
+  eq(child.lua("return _G.shown('work.lua')"), "work.lua")
+  local got = child.lua([[
+    local r = _G.v.renderer
+    local wins = r:windows()
+    local buf = vim.api.nvim_win_get_buf(wins.new)
+    assert(vim.api.nvim_buf_get_name(buf) == _G.root .. "/work.lua", "the file's own buffer")
+    local function state(label)
+      return { label, vim.wo[wins.old].signcolumn, vim.wo[wins.new].signcolumn }
+    end
+    vim.api.nvim_set_option_value("signcolumn", "yes:2", { scope = "local", win = wins.new })
+    local out = { state("set") }
+    for _, step in ipairs({ { "relativenumber", true }, { "relativenumber", false }, { "number", false }, { "number", true } }) do
+      local opt, value = unpack(step)
+      for _, win in ipairs({ wins.old, wins.new }) do
+        vim.wo[win][opt] = value
+      end
+      out[#out + 1] = state((value and "" or "no ") .. opt)
+    end
+    assert(r:close())
+    vim.cmd("vsplit")
+    vim.api.nvim_win_set_buf(0, buf)
+    out[#out + 1] = { "after", vim.wo.signcolumn }
+    return out
+  ]])
+  local fixed = own == "auto" and "yes:1" or "number"
+  eq(got, {
+    { "set", fixed, "yes:2" },
+    { "relativenumber", fixed, "yes:2" },
+    { "no relativenumber", fixed, "yes:2" },
+    { "no number", "yes:1", "yes:2" },
+    { "number", fixed, "yes:2" },
+    { "after", "yes:2" },
   })
 end
 
