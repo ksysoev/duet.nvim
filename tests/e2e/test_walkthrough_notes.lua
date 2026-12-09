@@ -76,12 +76,15 @@ T, own = e.new_set({
 
 ---Commit OLD as nums.lua (and ctx.lua) and write NEW in the project, run `:Duet`, start the
 ---bridge for its session and call `w` as call 1; wait until the review shows nums.lua. The
----review's keys on the file's own buffer follow <LocalLeader>, here `,`.
+---review's keys on the file's own buffer follow <LocalLeader>, here `,`. With `new` (and `old`),
+---nums.lua's lines in the project (and those committed) in place of NEW (and OLD).
 ---@param w table
-local function walkthrough(w)
+---@param new? string[]
+---@param old? string[]
+local function walkthrough(w, new, old)
   h.git_repo({
-    { files = { ["nums.lua"] = OLD, ["ctx.lua"] = CTX }, message = "initial" },
-    { files = { ["nums.lua"] = NEW } },
+    { files = { ["nums.lua"] = old or OLD, ["ctx.lua"] = CTX }, message = "initial" },
+    { files = { ["nums.lua"] = new or NEW } },
   }, { root = child.project })
   e.cmd(child, "let maplocalleader = ','")
   e.open_claude(child)
@@ -703,15 +706,26 @@ T["a line added above the step in the file's own buffer: its title and note abov
   approve()
 end
 
+-- A row of diff mode's filler lines, in top_rows().
+local FILLER = "-"
+
 ---The first `n` screen rows of the review's diff windows: `{ new = { … }, old = { … } }`, the
----old window's sorted when `sorted` (a title and blank rows above a first line: in Neovim's order).
+---old window's sorted when `sorted` (a title and blank rows above a first line: in Neovim's
+---order); a row of filler lines is FILLER.
 ---@param n integer
 ---@param sorted? boolean
 ---@return table
 local function top_rows(n, sorted)
   local now = rows()
-  local old = vim.list_slice(now.old or {}, 1, n)
-  local new = vim.list_slice(now.new or {}, 1, n)
+  ---@param list string[]
+  ---@return string[]
+  local function first(list)
+    return vim.tbl_map(function(text)
+      return text:match("^%-+$") and FILLER or text
+    end, vim.list_slice(list, 1, n))
+  end
+  local old = first(now.old or {})
+  local new = first(now.new or {})
   if sorted then
     table.sort(old)
     table.sort(new)
@@ -792,6 +806,188 @@ T["a step on line 1: its note above it, the windows' first lines in line, both s
   approve()
 end
 
+---Turn the mouse wheel `dir` ("Up" or "Down") over the review's `which` window.
+---@param which "old"|"new"
+---@param dir string
+local function wheel(which, dir)
+  local pos = child.lua(
+    [[
+    local win = require("duet.review.ui").current():windows()[...]
+    return vim.fn.win_screenpos(win)
+  ]],
+    { which }
+  )
+  e.click_at(child, pos[1] + 6, pos[2] + 8, ("<ScrollWheel%s>"):format(dir))
+end
+
+T["a step on line 1: the mouse wheel over the other window scrolls it, and the windows together"] = function()
+  -- Neovim's default: three rows a turn.
+  e.cmd(child, "set mousescroll=ver:3,hor:6")
+  walkthrough(walk({
+    { title = "Three rows", body = "Top.\nMore.", file = "nums.lua", line = 1 },
+    { title = "Four rows", body = "One.\nTwo.\nThree.", file = "nums.lua", side = "old", line = 1 },
+  }))
+  -- Three rows above line 1 (#545: a turn of the wheel over the other window was undone, as it
+  -- left that window where diff mode puts it). The focus is in the new window.
+  local three = {
+    new = { "▶ step 1.1: Three rows", "  Top.", "  More.", "LINE 1", "line 2" },
+    old = { "", "", "▶ step 1.2: Four rows", "line 1", "line 2" },
+  }
+  e.type(child, "]s")
+  wait_top(vim.deepcopy(three), true)
+  wheel("old", "Down")
+  wait_top({ new = { "LINE 1", "line 2" }, old = { "line 1", "line 2" } })
+  wheel("old", "Up")
+  wait_top(vim.deepcopy(three), true)
+  -- Over the current window too.
+  wheel("new", "Down")
+  wait_top({ new = { "LINE 1", "line 2" }, old = { "line 1", "line 2" } })
+  wheel("new", "Up")
+  wait_top(vim.deepcopy(three), true)
+  -- Four rows: a turn leaves one. The focus is in the old window.
+  local four = {
+    new = { "", "", "", "▶ step 1.1: Three rows", "LINE 1", "line 2" },
+    old = { "▶ step 1.2: Four rows", "  One.", "  Two.", "  Three.", "line 1", "line 2" },
+  }
+  e.type(child, "]s")
+  wait_top(vim.deepcopy(four), true)
+  wheel("new", "Down")
+  wait_top({ new = { "▶ step 1.1: Three rows", "LINE 1", "line 2" }, old = { "  Three.", "line 1", "line 2" } })
+  wheel("new", "Up")
+  wait_top(vim.deepcopy(four), true)
+  wheel("old", "Down")
+  wait_top({ new = { "▶ step 1.1: Three rows", "LINE 1", "line 2" }, old = { "  Three.", "line 1", "line 2" } })
+  -- A move of the cursor (diff mode syncs the other window) keeps them there.
+  e.type(child, "j")
+  h.settle(100)
+  wait_top({ new = { "▶ step 1.1: Three rows", "LINE 1", "line 2" }, old = { "  Three.", "line 1", "line 2" } })
+  no_errors()
+  approve()
+end
+
+---Wait until the review's diff windows show `text` on the same screen row (the lines of the
+---two sides in line); fail with the screen.
+---@param new_text string the new window's row
+---@param old_text string the old window's row
+local function wait_in_line(new_text, old_text)
+  local function row(list, text)
+    for r, shown in ipairs(list or {}) do
+      if shown == text then
+        return r
+      end
+    end
+  end
+  if
+    not h.wait(function()
+      local now = rows()
+      local r = row(now.new, new_text)
+      return r ~= nil and r == row(now.old, old_text)
+    end, e.TIMEOUT)
+  then
+    error(("%q and %q are not in line: %s"):format(new_text, old_text, vim.inspect(rows())), 2)
+  end
+end
+
+T["lines added at the top: a note on the first unchanged line and inside them, the windows in line"] = function()
+  walkthrough(
+    walk({
+      { title = "Three", body = "Top.\nMore.", file = "nums.lua", line = 3 },
+      { title = "Two", body = "In.\nSide.", file = "nums.lua", line = 2 },
+    }),
+    vim.list_extend({ "added 1", "added 2" }, OLD)
+  )
+  -- The step on the first unchanged line: the old window has only filler lines for the lines
+  -- above it, above its first line, where the pad draws nothing. As many blank rows there as the
+  -- markers have (the other step's title too).
+  local on_three = {
+    new = { "added 1", "▶ step 1.2: Two", "added 2", "▶ step 1.1: Three", "  Top.", "  More.", "line 1", "line 2" },
+    old = { "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
+  }
+  e.type(child, "]s")
+  wait_marks({
+    { 2, { title("1.2: Two", STEP) } },
+    { 3, { title("1.1: Three", CURRENT), note("Top."), note("More.") } },
+  })
+  wait_top(vim.deepcopy(on_three))
+  -- The cursor moved (diff mode syncs the other window): still.
+  e.type(child, "j")
+  h.settle(100)
+  wait_top(vim.deepcopy(on_three))
+  e.type(child, "k")
+  -- Scrolled down row by row, past the added lines and the note, and up again: in line.
+  for _ = 1, 4 do
+    e.type(child, "<C-e>")
+    wait_in_line("line 1", "line 1")
+  end
+  eq(rows().new[1], "  Top.")
+  for _ = 1, 4 do
+    e.type(child, "<C-y>")
+    wait_in_line("line 1", "line 1")
+  end
+  wait_top(vim.deepcopy(on_three))
+  -- The step inside the added lines.
+  local on_two = {
+    new = { "added 1", "▶ step 1.2: Two", "  In.", "  Side.", "added 2", "▶ step 1.1: Three", "line 1", "line 2" },
+    old = { "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
+  }
+  e.type(child, "]s")
+  wait_marks({
+    { 2, { title("1.2: Two", CURRENT), note("In."), note("Side.") } },
+    { 3, { title("1.1: Three", STEP) } },
+  })
+  wait_top(vim.deepcopy(on_two))
+  e.type(child, "<C-e>")
+  wait_in_line("line 1", "line 1")
+  e.type(child, "<C-y>")
+  wait_top(vim.deepcopy(on_two))
+  -- And back.
+  e.type(child, "[s")
+  wait_top(vim.deepcopy(on_three))
+  no_errors()
+  approve()
+end
+
+T["lines deleted at the top: an old step's note inside them, the windows in line"] = function()
+  walkthrough(
+    walk({
+      { title = "Gone", body = "Was.\nGone.", file = "nums.lua", side = "old", line = 2 },
+      { title = "Five", body = "About five.", file = "nums.lua", line = 5 },
+    }),
+    OLD,
+    vim.list_extend({ "gone 1", "gone 2" }, vim.deepcopy(OLD))
+  )
+  local on_gone = {
+    new = { "", "", "", FILLER, FILLER, "line 1", "line 2" },
+    old = { "gone 1", "▶ step 1.1: Gone", "  Was.", "  Gone.", "gone 2", "line 1", "line 2" },
+  }
+  e.type(child, "]s")
+  wait_marks({ { 2, { title("1.1: Gone", CURRENT), note("Was."), note("Gone.") } } }, "old")
+  wait_top(vim.deepcopy(on_gone))
+  e.type(child, "j")
+  h.settle(100)
+  wait_top(vim.deepcopy(on_gone))
+  for _ = 1, 3 do
+    e.type(child, "<C-e>")
+    wait_in_line("line 1", "line 1")
+  end
+  for _ = 1, 3 do
+    e.type(child, "<C-y>")
+    wait_in_line("line 1", "line 1")
+  end
+  wait_top(vim.deepcopy(on_gone))
+  -- Away to a step below: the old step's title only, a blank row for it; and back.
+  e.type(child, "]s")
+  wait_marks({ { 5, { title("1.2: Five", CURRENT), note("About five.") } } })
+  wait_top({
+    new = { "", FILLER, FILLER, "line 1" },
+    old = { "gone 1", "▶ step 1.1: Gone", "gone 2", "line 1" },
+  })
+  e.type(child, "[s")
+  wait_top(vim.deepcopy(on_gone))
+  no_errors()
+  approve()
+end
+
 T["a long attention and reason: under the title, wrapped; a short one on the title's line"] = function()
   local focus = "DuetWalkthroughFocus"
   local reason = "alpha beta gamma delta epsilon zeta eta"
@@ -834,7 +1030,7 @@ T["a long attention and reason: under the title, wrapped; a short one on the tit
   approve()
 end
 
-T["'foldcolumn' and 'signcolumn' set in the note's window: wrapped to the narrower text area"] = function()
+T["'foldcolumn', 'signcolumn' and 'statuscolumn' set in the note's window: wrapped to the narrower text"] = function()
   walkthrough(walk({ { title = "Long", body = LONG, file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   wait_long()
@@ -853,6 +1049,15 @@ T["'foldcolumn' and 'signcolumn' set in the note's window: wrapped to the narrow
   eq(#note_lines("new") >= folded.lines, true)
   e.cmd(child, "setlocal foldcolumn=0")
   wait_long()
+  -- A status column wider than the columns it replaces.
+  local plain = { lines = #note_lines("new"), width = text_width("new") }
+  e.cmd(child, [[setlocal statuscolumn=%l\ a\ status\ %s]])
+  h.wait(function()
+    return text_width("new") < plain.width
+  end, e.TIMEOUT)
+  eq(text_width("new") < plain.width, true)
+  wait_long()
+  eq(#note_lines("new") >= plain.lines, true)
   no_errors()
   approve()
 end

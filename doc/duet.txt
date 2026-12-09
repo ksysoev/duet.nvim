@@ -2450,7 +2450,8 @@ The tools ~
                20 columns at least, so a narrower text area cuts it
                (again when that width changes: a resize, the panel
                hidden with `f`, a 'number', 'relativenumber',
-               'numberwidth', 'foldcolumn' or 'signcolumn' set). An
+               'numberwidth', 'foldcolumn', 'signcolumn' or
+               'statuscolumn' set). An
                empty body, or one of white space only, adds no line. The note
                is shown with the panel hidden too, and moving to
                another step takes it away: the other steps keep their
@@ -2460,11 +2461,18 @@ The tools ~
                current step's note right after its own title. The
                other window has a blank line where diff mode lines it up
                with each line of a marker, so the sides stay in line. For
-               a marker above the first line of the file the blank lines
+               a marker above the first line of the file, and for one
+               among or right below the lines added (or deleted) at the
+               top of the file, which the other window has only filler
+               lines for, the blank lines
                are above the other window's first line, and both windows
                are scrolled up to them alike (a window shows the lines
                above its first one only when scrolled up to them, as with
-               `<C-y>`). Markers
+               `<C-y>`). The mouse wheel over either window scrolls
+               both there; over the window that is not the current one
+               it scrolls that window alone, as in any diff, once the
+               current one cannot follow (its cursor would leave the
+               window). Markers
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.

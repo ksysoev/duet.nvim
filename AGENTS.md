@@ -278,15 +278,20 @@ lua/duet/
                            --   window's text), then its note, model.note()'s lines indented and wrapped
                            --   to its window's text width, 20 columns at least (DuetWalkthroughNote; again on
                            --   WinResized, a turn later, and an OptionSet of 'number', 'relativenumber',
-                           --   'numberwidth', 'foldcolumn' or 'signcolumn', only while there is something to
+                           --   'numberwidth', 'foldcolumn', 'signcolumn' or 'statuscolumn' (that one again once
+                           --   drawn: its width), only while there is something to
                            --   wrap, #545), before the next step's title; in a
                            --   namespace of each walkthrough's
                            --   own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
-                           --   (view:fit()), and for the markers above a first line (no pad there) blank lines
+                           --   (view:fit()), and for the markers at the top of a window, where no pad is (above
+                           --   its first line, and among or right below the lines the other window has only
+                           --   filler lines for above its own first line), blank lines
                            --   of its own above the other window's first line (draw_top(), with the pad), both
-                           --   windows scrolled up to them and kept scrolled alike while at their top
-                           --   (sync_top() on WinScrolled: diff mode syncs 'topfill' to the filler lines only);
+                           --   windows scrolled alike above their first lines in line while they show them
+                           --   (sync_top() on WinScrolled: diff mode syncs 'topfill' to the filler lines only;
+                           --   it follows the window a mouse wheel scrolled, vim.on_key, else the current one,
+                           --   and never undoes a scroll of the user's);
                            --   only that pad drawn again on `relined` (an edit, a 'diffopt',
                            --   a 'fillchars'), the markers too once their marks no longer match the steps'
                            --   lines (an edit put steps on one line, or apart); a step's lines follow the edits typed in the file's own buffer

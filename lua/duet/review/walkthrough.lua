@@ -26,13 +26,16 @@
 --- note is, when the title's line has no room for them), then its note
 --- (DuetWalkthroughNote): `Not in the diff, shown for context.` for a context step and its body,
 --- line breaks kept, indented and wrapped at spaces to the width of the window's text area, and
---- again when that width changes (WinResized, the number, fold and sign columns' options); the
---- other steps keep their title line.
+--- again when that width changes (WinResized, the number, fold, sign and status columns'
+--- options); the other steps keep their title line.
 --- Blank lines in the other window keep the sides in line with them
 --- (duet.review.pad), drawn again when the sides may pair other lines (the session's `relined`:
---- an edit of the file's own buffer, another 'diffopt'). Above the first line, where the pad
---- draws none, the walkthrough draws them itself and keeps both windows scrolled up to them
---- alike (WinScrolled). They go when the walkthrough ends.
+--- an edit of the file's own buffer, another 'diffopt'). Above the first line, and among the
+--- lines the other window has only filler lines for above its own first line (lines added or
+--- deleted at the top of the file), where the pad draws none, the walkthrough draws them itself,
+--- above the other window's first line, and keeps both windows scrolled alike there (WinScrolled;
+--- it follows the window the user scrolled, the one under a mouse wheel too). They go when the
+--- walkthrough ends.
 --- A step on the file's own buffer follows the edits made to it in the review (typed, in Normal
 --- or Insert mode): its marker, its range and the line a step key goes to move with its lines
 --- (an extmark of its own tracks them while its file is shown); one whose lines are deleted goes
@@ -66,6 +69,14 @@ end
 -- one sign.
 local RANGE_BAR = "▎"
 local RANGE_PRIORITY = 10
+
+-- The keys of the mouse wheel that scroll the window under the mouse, as Neovim reads them.
+local WHEEL = {} ---@type table<string, true>
+for _, mod in ipairs({ "", "S-", "C-" }) do
+  for _, dir in ipairs({ "Up", "Down" }) do
+    WHEEL[vim.keycode(("<%sScrollWheel%s>"):format(mod, dir))] = true
+  end
+end
 
 ---DuetWalkthroughRangeNr's default: Visual's attributes, with Normal's foreground where Visual
 ---has a background but no foreground. A number highlight is drawn over LineNr, and the default
@@ -168,13 +179,20 @@ function M.open(walk, opts)
   -- Whether the markers last drawn have something to wrap: the current step's note, or its
   -- attention and reason (on the title's line or under it, by the width).
   local wrapped = false
-  -- The blank lines above the first line of the other diff window, in line with the markers above
-  -- the first line of one (the pad draws none there): their namespace, the buffers they are in,
-  -- and whether the diff's two windows have a marker above a first line now (sync_top() keeps
-  -- them scrolled alike).
+  -- The blank lines above the first line of the other diff window, in line with the markers at
+  -- the top of one, where the pad draws none (above its first line, and among the lines the other
+  -- window only has filler lines for above its own first line): their namespace, the buffers
+  -- they are in, and, while the diff's two windows have such a marker, each window's first line
+  -- in line with one of the other (its anchor, by window: 1, or the line after those lines).
+  -- sync_top() keeps the windows scrolled alike above them.
   local top_ns = vim.api.nvim_create_namespace("duet.walkthrough.top." .. nth)
   local top_bufs = {} ---@type table<integer, true>
-  local top = false
+  local top ---@type table<integer, integer>|nil
+  -- The diff window the last key typed scrolled with the mouse wheel, if it was one: the window
+  -- sync_top() follows, on its next run only. And what sync_top() last scrolled a window to, by
+  -- window, until its next run: not a scroll of the user's.
+  local wheeled ---@type integer|nil
+  local synced = {} ---@type table<integer, string>
 
   -- The blank lines in the other window in line with the markers (duet.review.pad), after an
   -- annotation's text drawn there (the view's fit()), else in a mark of their own.
@@ -197,7 +215,8 @@ function M.open(walk, opts)
       end
     end
     top_bufs = {}
-    top = false
+    top = nil
+    synced = {}
   end
 
   local function clear_markers()
@@ -297,22 +316,33 @@ function M.open(walk, opts)
     end
   end
 
-  ---How many virtual lines `win`'s buffer has above its first line: those of `namespace`, a
-  ---pad's blank lines left out, else every one.
+  ---How many virtual lines `win`'s buffer has above its first line.
   ---@param win integer
-  ---@param namespace? integer
   ---@return integer
-  local function above_first(win, namespace)
+  local function above_first(win)
     local buf = vim.api.nvim_win_get_buf(win)
     local above = 0
-    local marks = vim.api.nvim_buf_get_extmarks(buf, namespace or -1, { 0, 0 }, { 0, -1 }, { details = true })
-    for _, m in ipairs(marks) do
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, -1, { 0, 0 }, { 0, -1 }, { details = true })) do
       local details = m[4] or {}
       if details.virt_lines and details.virt_lines_above then
-        above = above + #(namespace and pad_lines.own(details.virt_lines) or details.virt_lines)
+        above = above + #details.virt_lines
       end
     end
     return above
+  end
+
+  ---How many lines the markers have above the first `upto` lines of `win`'s buffer.
+  ---@param win integer
+  ---@param upto integer
+  ---@return integer
+  local function top_rows(win, upto)
+    local buf = vim.api.nvim_win_get_buf(win)
+    local rows = 0
+    local marks = vim.api.nvim_buf_get_extmarks(buf, markers_ns, { 0, 0 }, { upto - 1, -1 }, { details = true })
+    for _, m in ipairs(marks) do
+      rows = rows + #((m[4] or {}).virt_lines or {})
+    end
+    return rows
   end
 
   ---Scroll `win` up to the lines above its first one (the markers there), when it shows the
@@ -351,11 +381,145 @@ function M.open(walk, opts)
     end
   end
 
-  ---Keep the diff's two windows in line below the markers above the first line of one: as many
-  ---blank lines above the first line of the other (less its own markers there), and both
-  ---scrolled up to them. The pad draws none there: a window shows the lines above its first one
-  ---only as far as it is scrolled up to them ('topfill'), and diff mode syncs the other window's
-  ---to its filler lines only, so sync_top() puts it back.
+  ---The rows of `win` from line `first` to line `last`: the lines, the virtual and filler lines
+  ---between them and those above `first`.
+  ---@param win integer
+  ---@param first integer
+  ---@param last integer
+  ---@return integer
+  local function rows_of(win, first, last)
+    return vim.api.nvim_win_text_height(win, { start_row = first - 1, end_row = last - 1 }).all
+  end
+
+  ---The rows of line `line` of `win` alone, and those above it (virtual and filler lines).
+  ---@param win integer
+  ---@param line integer
+  ---@return integer own
+  ---@return integer above
+  local function line_rows(win, line)
+    local own = vim.api.nvim_win_text_height(win, { start_row = line - 1, start_vcol = 0, end_row = line - 1 }).all
+    return own, rows_of(win, line, line) - own
+  end
+
+  ---The rows `win` shows above its anchor line with the view `view`, or nil when it is scrolled
+  ---past that line.
+  ---@param win integer
+  ---@param view vim.fn.winsaveview.ret
+  ---@return integer|nil
+  local function shown_above(win, view)
+    local anchor = top and top[win]
+    if not anchor or view.topline > anchor then
+      return nil
+    end
+    local rows = view.topfill
+    if view.topline < anchor then
+      local _, above = line_rows(win, view.topline)
+      rows = rows + rows_of(win, view.topline, anchor) - above - (line_rows(win, anchor))
+    end
+    return rows
+  end
+
+  ---The scroll of `win` that shows `rows` rows above its anchor line (all of them at most).
+  ---@param win integer
+  ---@param rows integer
+  ---@return { topline: integer, topfill: integer }
+  local function scroll_for(win, rows)
+    local line = top and top[win] or 1
+    -- The rows above the anchor line with `line` at the top and none of the rows above it.
+    local below = 0
+    while true do
+      local _, above = line_rows(win, line)
+      if rows <= below + above or line == 1 then
+        return { topline = line, topfill = math.max(0, math.min(rows - below, above)) }
+      end
+      line = line - 1
+      below = below + above + (line_rows(win, line))
+    end
+  end
+
+  ---Keep the diff's two windows scrolled alike above their anchor lines, while both show them
+  ---and a marker is at the top of one (draw_top()): diff mode gives the window it syncs only its
+  ---filler lines, which would hide a note or the blank lines in line with it, and put the sides
+  ---out of line. The window to follow is the one the mouse wheel just scrolled (the wheel
+  ---scrolls the window under the mouse alone, also to its filler lines only), else the current
+  ---one, else the current step's; the other one when it alone was scrolled (`event`: a
+  ---WinScrolled's |v:event|), and not to its filler lines only, as diff mode does (also after a
+  ---scroll of the current window by sync_top() itself). So a scroll of the user's is not undone.
+  ---@param event? table<string, any>
+  local function sync_top(event)
+    local last, by_wheel = synced, wheeled
+    synced, wheeled = {}, nil
+    if not (top and session and not session.closed and shown_path) then
+      return
+    end
+    local wins = session.view:windows()
+    local old, new = wins.old, wins.new
+    if not (old and new and top[old] and top[new]) then
+      return
+    end
+    if not (vim.api.nvim_win_is_valid(old) and vim.api.nvim_win_is_valid(new)) then
+      return
+    end
+    local views, fillers = {}, {} ---@type table<integer, vim.fn.winsaveview.ret>, table<integer, integer>
+    for _, win in ipairs({ old, new }) do
+      vim.api.nvim_win_call(win, function()
+        views[win] = vim.fn.winsaveview()
+        fillers[win] = vim.fn.diff_filler(views[win].topline)
+      end)
+    end
+    ---@param win integer
+    ---@return string
+    local function scroll_of(win)
+      return views[win].topline .. ":" .. views[win].topfill
+    end
+    ---Whether `win` was scrolled, and not by sync_top().
+    ---@param win integer
+    ---@return boolean
+    local function scrolled_now(win)
+      local change = (event or {})[tostring(win)]
+      return type(change) == "table" and (change.topline ~= 0 or change.topfill ~= 0) and last[win] ~= scroll_of(win)
+    end
+    local cur = vim.api.nvim_get_current_win()
+    local step = steps[pos]
+    local lead = new
+    if by_wheel and (by_wheel == old or by_wheel == new) and scrolled_now(by_wheel) then
+      lead = by_wheel
+    elseif cur == old or cur == new then
+      lead = cur
+    elseif step and step.file == shown_path and step.side == "-" then
+      lead = old
+    end
+    ---@cast lead integer
+    local follower = lead == old and new or old
+    if
+      lead ~= by_wheel
+      and not scrolled_now(lead)
+      and scrolled_now(follower)
+      and views[follower].topfill ~= fillers[follower]
+    then
+      lead, follower = follower, lead
+    end
+    -- As many rows above the lines in line in both.
+    local rows = shown_above(lead, views[lead])
+    if not (rows and shown_above(follower, views[follower])) then
+      return
+    end
+    local want = scroll_for(follower, rows)
+    if want.topline ~= views[follower].topline or want.topfill ~= views[follower].topfill then
+      vim.api.nvim_win_call(follower, function()
+        vim.fn.winrestview(want)
+      end)
+      synced[follower] = want.topline .. ":" .. want.topfill
+    end
+  end
+
+  ---Keep the diff's two windows in line below the markers at the top of one, where the pad draws
+  ---no blank lines for them: above its first line, and among the lines the other window has only
+  ---filler lines for above its own first line (lines added, or deleted, at the top of the file).
+  ---The other window gets as many blank lines above its first line (less its own markers at its
+  ---top), and both are scrolled alike. A window shows the lines above its first one only as far as
+  ---it is scrolled up to them ('topfill'), and diff mode syncs the other window's to its filler
+  ---lines only, so sync_top() puts it back.
   ---@param wins { old?: integer, new?: integer }
   local function draw_top(wins)
     clear_top()
@@ -363,11 +527,27 @@ function M.open(walk, opts)
     if not (old and new and vim.api.nvim_win_is_valid(old) and vim.api.nvim_win_is_valid(new)) then
       return
     end
-    local rows = { [old] = above_first(old, markers_ns), [new] = above_first(new, markers_ns) }
+    -- Each window's first line in line with a line of the other: after the lines the other has
+    -- its filler lines above its first line for (none without `filler` in 'diffopt').
+    local filler = vim.tbl_contains(vim.split(vim.o.diffopt, ","), "filler")
+    local anchors = {} ---@type table<integer, integer>
+    local paired = true
+    for win, other in pairs({ [old] = new, [new] = old }) do
+      anchors[win] = 1
+        + (filler and vim.api.nvim_win_call(other, function()
+          return vim.fn.diff_filler(1)
+        end) or 0)
+      paired = paired and anchors[win] <= vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win))
+    end
+    if not paired or (anchors[old] > 1 and anchors[new] > 1) then
+      -- No line in line with the other's first one: the first lines, as they are.
+      anchors = { [old] = 1, [new] = 1 }
+    end
+    local rows = { [old] = top_rows(old, anchors[old]), [new] = top_rows(new, anchors[new]) }
     if rows[old] == 0 and rows[new] == 0 then
       return
     end
-    top = true
+    top = anchors
     for win, other in pairs({ [old] = new, [new] = old }) do
       local blank = {}
       for i = 1, rows[other] - rows[win] do
@@ -382,59 +562,7 @@ function M.open(walk, opts)
     scope(top_ns, { old, new })
     show_above_first(old)
     show_above_first(new)
-  end
-
-  ---The diff's two windows scrolled alike to the lines above their first ones, while both are
-  ---at their top and a marker is there (draw_top()): diff mode gives the window it syncs only
-  ---its filler lines, which would hide a note there, or put the sides out of line. The window
-  ---to follow is the current one, else the current step's; the other one when it alone was
-  ---scrolled, and not to its filler lines only (a mouse wheel over it).
-  local function sync_top()
-    if not (top and session and not session.closed and shown_path) then
-      return
-    end
-    local wins = session.view:windows()
-    local old, new = wins.old, wins.new
-    if not (old and new and vim.api.nvim_win_is_valid(old) and vim.api.nvim_win_is_valid(new)) then
-      return
-    end
-    local views, fillers = {}, {} ---@type table<integer, vim.fn.winsaveview.ret>, table<integer, integer>
-    for _, win in ipairs({ old, new }) do
-      vim.api.nvim_win_call(win, function()
-        views[win], fillers[win] = vim.fn.winsaveview(), vim.fn.diff_filler(1)
-      end)
-    end
-    if views[old].topline ~= 1 or views[new].topline ~= 1 then
-      return
-    end
-    local cur = vim.api.nvim_get_current_win()
-    local step = steps[pos]
-    local lead = new
-    if cur == old or cur == new then
-      lead = cur
-    elseif step and step.file == shown_path and step.side == "-" then
-      lead = old
-    end
-    local follower = lead == old and new or old
-    ---@param win integer
-    ---@return boolean
-    local function scrolled_now(win)
-      local change = (vim.v.event or {})[tostring(win)]
-      return type(change) == "table" and (change.topline ~= 0 or change.topfill ~= 0)
-    end
-    if not scrolled_now(lead) and scrolled_now(follower) and views[follower].topfill ~= fillers[follower] then
-      lead, follower = follower, lead
-    end
-    -- As many rows hidden above the first line in both.
-    local hidden = above_first(lead) + fillers[lead] - views[lead].topfill
-    local want = math.max(0, above_first(follower) + fillers[follower] - hidden)
-    if views[follower].topfill ~= want then
-      vim.api.nvim_win_call(follower, function()
-        local view = views[follower]
-        view.topfill = want
-        vim.fn.winrestview(view)
-      end)
-    end
+    sync_top()
   end
 
   ---Draw the pad of the markers drawn (only), e.g. again once the sides pair other lines.
@@ -653,7 +781,7 @@ function M.open(walk, opts)
     end
     shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, range_ns, first - 1, 0, extent)
     scope(range_ns, { win })
-    if scroll and first == 1 then
+    if scroll and first <= (top and top[win] or 1) then
       -- The other window too, to its blank lines in line with the markers here (draw_top()).
       for _, other in pairs(session.view:windows()) do
         if top and other ~= win and vim.api.nvim_win_is_valid(other) then
@@ -941,11 +1069,20 @@ function M.open(walk, opts)
   local numbers_group = vim.api.nvim_create_augroup("duet.review.walkthrough.range." .. nth, { clear = true })
   vim.api.nvim_create_autocmd("OptionSet", {
     group = numbers_group,
-    pattern = { "number", "relativenumber", "numberwidth", "foldcolumn", "signcolumn" },
+    pattern = { "number", "relativenumber", "numberwidth", "foldcolumn", "signcolumn", "statuscolumn" },
     desc = "duet: the walkthrough range's line numbers or bar, its note's width",
-    callback = function()
-      -- The number, fold and sign columns take from the text area the note is wrapped to.
+    callback = function(args)
+      -- The number, fold, sign and status columns take from the text area the note is wrapped to.
       rewrap()
+      if args.match == "statuscolumn" then
+        -- As wide as its text: known once the window is drawn with it.
+        vim.schedule(function()
+          if session and not session.closed then
+            pcall(vim.cmd.redraw)
+            rewrap()
+          end
+        end)
+      end
       -- Only while the window still shows the range's buffer and the view the step's file: else
       -- a pending show()'s callback, or the `shown` event, marks it.
       if
@@ -987,9 +1124,22 @@ function M.open(walk, opts)
   vim.api.nvim_create_autocmd("WinScrolled", {
     group = numbers_group,
     desc = "duet: the diff's windows scrolled alike to the walkthrough's markers above their first lines",
-    callback = sync_top,
+    callback = function()
+      sync_top(vim.v.event)
+    end,
   })
+  -- A mouse wheel over a diff window that is not the current one scrolls it alone: sync_top()
+  -- follows it. Any other key: no longer.
+  local wheel_ns = vim.api.nvim_create_namespace("duet.walkthrough.wheel." .. nth)
+  vim.on_key(function(key)
+    wheeled = nil
+    if top and WHEEL[key] then
+      local win = vim.fn.getmousepos().winid
+      wheeled = top[win] and win or nil
+    end
+  end, wheel_ns)
   session:on("ended", function()
+    vim.on_key(nil, wheel_ns)
     pcall(vim.api.nvim_del_augroup_by_id, numbers_group)
     clear()
     clear_markers()
