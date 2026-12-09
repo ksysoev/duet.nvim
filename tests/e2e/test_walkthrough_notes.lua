@@ -988,6 +988,29 @@ T["lines deleted at the top: an old step's note inside them, the windows in line
   approve()
 end
 
+T["lines joined at the top in Insert mode: no error from a scroll, the markers again after <Esc>"] = function()
+  walkthrough(
+    walk({ { title = "Four", body = "About a.", file = "nums.lua", line = 4 } }),
+    { "x1", "x2", "x3", "a", "b" },
+    { "a", "b" }
+  )
+  e.type(child, "]s")
+  wait_marks({ { 4, { title("1.1: Four", CURRENT), note("About a.") } } })
+  wait_in_line("a", "a")
+  -- The file has fewer lines than the new window's first line in line with the old one's had
+  -- (line 4), until Insert mode ends: each scroll meanwhile leaves the windows as they are.
+  e.type(child, "ggA<Del><Del><Del><Del>")
+  eq(e.buffer_lines(child, "nums.lua"), { "x1x3", "a", "b" })
+  e.type(child, "<C-x><C-e>", "<C-x><C-y>")
+  eq(e.mode(child), "i")
+  no_errors()
+  e.type(child, "<Esc>")
+  wait_marks({ { 2, { title("1.1: Four", CURRENT), note("About a.") } } })
+  wait_in_line("a", "a")
+  no_errors()
+  approve()
+end
+
 T["a long attention and reason: under the title, wrapped; a short one on the title's line"] = function()
   local focus = "DuetWalkthroughFocus"
   local reason = "alpha beta gamma delta epsilon zeta eta"

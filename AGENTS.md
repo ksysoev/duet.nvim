@@ -291,7 +291,8 @@ lua/duet/
                            --   windows scrolled alike above their first lines in line while they show them
                            --   (sync_top() on WinScrolled: diff mode syncs 'topfill' to the filler lines only;
                            --   it follows the window a mouse wheel scrolled, vim.on_key, else the current one,
-                           --   and never undoes a scroll of the user's);
+                           --   and never undoes a scroll of the user's; nothing while a first line in line is
+                           --   past its buffer's end, an edit since, and never an error: caught, logged once);
                            --   only that pad drawn again on `relined` (an edit, a 'diffopt',
                            --   a 'fillchars'), the markers too once their marks no longer match the steps'
                            --   lines (an edit put steps on one line, or apart); a step's lines follow the edits typed in the file's own buffer

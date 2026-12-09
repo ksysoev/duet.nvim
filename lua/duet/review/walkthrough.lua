@@ -445,6 +445,7 @@ function M.open(walk, opts)
   ---one, else the current step's; the other one when it alone was scrolled (`event`: a
   ---WinScrolled's |v:event|), and not to its filler lines only, as diff mode does (also after a
   ---scroll of the current window by sync_top() itself). So a scroll of the user's is not undone.
+  ---Nothing while an anchor is no longer a line of its buffer (an edit since draw_top()).
   ---@param event? table<string, any>
   local function sync_top(event)
     local last, by_wheel = synced, wheeled
@@ -459,6 +460,13 @@ function M.open(walk, opts)
     end
     if not (vim.api.nvim_win_is_valid(old) and vim.api.nvim_win_is_valid(new)) then
       return
+    end
+    -- An anchor past the end of its buffer (lines joined or deleted since draw_top(), e.g. in
+    -- Insert mode): nothing for this scroll. The next `relined` or `shown` sets the anchors again.
+    for _, win in ipairs({ old, new }) do
+      if top[win] > vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)) then
+        return
+      end
     end
     local views, fillers = {}, {} ---@type table<integer, vim.fn.winsaveview.ret>, table<integer, integer>
     for _, win in ipairs({ old, new }) do
@@ -720,6 +728,20 @@ function M.open(walk, opts)
         return
       end
     end
+  end
+
+  ---Whether the walkthrough's diff windows are in the current tab.
+  ---@return boolean
+  local function in_current_tab()
+    if not (session and not session.closed) then
+      return false
+    end
+    for _, win in pairs(session.view:windows()) do
+      if vim.api.nvim_win_is_valid(win) then
+        return vim.api.nvim_win_get_tabpage(win) == vim.api.nvim_get_current_tabpage()
+      end
+    end
+    return false
   end
 
   local function clear()
@@ -1074,8 +1096,9 @@ function M.open(walk, opts)
     callback = function(args)
       -- The number, fold, sign and status columns take from the text area the note is wrapped to.
       rewrap()
-      if args.match == "statuscolumn" then
-        -- As wide as its text: known once the window is drawn with it.
+      if args.match == "statuscolumn" and wrapped and in_current_tab() then
+        -- As wide as its text: known once the window is drawn with it. Only for a note that is
+        -- wrapped, in the current tab: the option is set in any window, and a redraw is not free.
         vim.schedule(function()
           if session and not session.closed then
             pcall(vim.cmd.redraw)
@@ -1121,11 +1144,17 @@ function M.open(walk, opts)
       end
     end,
   })
+  local sync_failed = false
   vim.api.nvim_create_autocmd("WinScrolled", {
     group = numbers_group,
     desc = "duet: the diff's windows scrolled alike to the walkthrough's markers above their first lines",
     callback = function()
-      sync_top(vim.v.event)
+      -- Never an error on a scroll: logged, the first only (one would come with every scroll).
+      local ok, why = pcall(sync_top, vim.v.event)
+      if not ok and not sync_failed then
+        sync_failed = true
+        require("duet.log").warn("walkthrough: windows not scrolled alike: %s", why)
+      end
     end,
   })
   -- A mouse wheel over a diff window that is not the current one scrolls it alone: sync_top()

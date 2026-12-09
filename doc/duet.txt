@@ -2472,7 +2472,10 @@ The tools ~
                both there; over the window that is not the current one
                it scrolls that window alone, as in any diff, once the
                current one cannot follow (its cursor would leave the
-               window). Markers
+               window). That is for the wheel keys as Neovim
+               names them, alone or with Shift or Ctrl (not with
+               another modifier, nor a wheel key mapped to other
+               keys: then the current window is followed). Markers
                are not annotations: they are never counted, handed over
                or visited by `]a` / `[a`, and they go when the walkthrough
                ends.
