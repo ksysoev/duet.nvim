@@ -225,7 +225,8 @@ lua/duet/
                            --   reviewed marks, reload; open_store() and the owner's access to the annotations
                            --   (annotations, clear, restore); the triggers of on_relined (edits of a shown
                            --   buffer, 'diffopt', 'fillchars'), after the annotator's pad
-  review/panel.lua         -- the review's file panel: its buffer, window and lines, drawn from the view's model:
+  review/panel.lua         -- the review's file panel (REVIEWED: the reviewed mark, also the walkthrough outline's):
+                           --   its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
                            --   and an optional side and line); the file list is one, built by the view
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab; the
