@@ -173,6 +173,10 @@ function M.call(args, req)
     return nil, ("open_file: no such file: %s"):format(path)
   elseif stat.type == "directory" then
     return nil, ("open_file: %s is a directory, not a file"):format(path)
+  elseif stat.type ~= "file" then
+    -- `:edit` of a FIFO would block the editor until a writer closes it, a device such as
+    -- /dev/zero would never end the read.
+    return nil, ("open_file: %s is not a regular file"):format(path)
   end
 
   local prev = vim.api.nvim_get_current_win()
