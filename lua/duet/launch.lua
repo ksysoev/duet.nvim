@@ -664,8 +664,8 @@ function M.job_env(env, environ, truecolor)
   return full, true
 end
 
----Write `files` with mode 0600 into a new run dir (mode 0700). On failure, a run dir this
----call created is removed again.
+---Write `files` with mode 0600 into a new run dir (mode 0700). A short write fails like a write
+---error. On failure, a run dir this call created is removed again.
 ---@param run_dir string
 ---@param files duet.LaunchFile[] checked by check()
 ---@return boolean|nil ok
@@ -691,7 +691,10 @@ function M.write(run_dir, files)
     if not fd then
       return fail(("launch: cannot write %s: %s"):format(file.path, err))
     end
-    local _, write_err = vim.uv.fs_write(fd, file.content)
+    local written, write_err = vim.uv.fs_write(fd, file.content)
+    if not write_err and written ~= #file.content then
+      write_err = ("short write (%d of %d bytes)"):format(written, #file.content)
+    end
     vim.uv.fs_close(fd)
     if write_err then
       return fail(("launch: cannot write %s: %s"):format(file.path, write_err))
