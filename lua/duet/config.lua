@@ -501,9 +501,11 @@ local function replace_same_keys(keys, user)
 end
 
 -- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r, and
--- diff mode's ]c and [c), and those of the file's own buffer that follow <LocalLeader> (the review's
--- q, Q, O and r, and the annotation keys): a walkthrough's key (WALKTHROUGH_KEYS) may not be one of
--- them, the start of one or start with one (overlap()), on any of the review's buffers.
+-- diff mode's ]c and [c), those of the file's own buffer that follow <LocalLeader> (the review's
+-- q, Q, O and r, and the annotation keys), and the panel's mouse keys (a click, and the double to
+-- quadruple click with its drag and release): a walkthrough's key (WALKTHROUGH_KEYS) may not be one
+-- of them, the start of one or start with one (overlap()), on any of the review's buffers.
+-- tests/test_review_ui_keys.lua checks that every key a walkthrough's review maps is here.
 local REVIEW_KEYS = {
   "q",
   "Q",
@@ -534,6 +536,16 @@ local REVIEW_KEYS = {
   "<LocalLeader>e",
   "<LocalLeader>d",
   "<LocalLeader>@",
+  "<LeftRelease>",
+  "<2-LeftMouse>",
+  "<2-LeftDrag>",
+  "<2-LeftRelease>",
+  "<3-LeftMouse>",
+  "<3-LeftDrag>",
+  "<3-LeftRelease>",
+  "<4-LeftMouse>",
+  "<4-LeftDrag>",
+  "<4-LeftRelease>",
 }
 
 -- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ, none the start

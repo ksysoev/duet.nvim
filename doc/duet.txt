@@ -950,9 +950,11 @@ review ~
         keys read when a review first shows it. The five keys must all
         differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
         `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
-        `F`, `?`, `<CR>`, `]c`, `[c`, and on the file's own buffer
-        `<LocalLeader>` before `q`, `Q`, `O`, `r`, `a`, `A`, `e`, `d` and
-        `@`). Nor may one be the start of
+        `F`, `?`, `<CR>`, `]c`, `[c`, the panel's mouse keys `<LeftRelease>`,
+        `<2-LeftMouse>`, `<2-LeftDrag>` and `<2-LeftRelease>` and the same
+        with 3 and 4, and on the file's own buffer `<LocalLeader>` before
+        `q`, `Q`, `O`, `r`, `a`, `A`, `e`, `d` and `@`). Nor may one be the
+        start of
         another of these keys, or start with one, as typed (e.g. `]` and
         `]a`, or `\` and `\a` with the default <LocalLeader>): the review
         maps its keys with |:map-nowait|, so the shorter
