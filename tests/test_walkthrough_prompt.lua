@@ -36,22 +36,50 @@ T["text() holds every rule of the protocol"] = function()
     "never from memory",
     "Overview",
     "one concern each",
-    '"skim", last',
+    'a last group marked `attention` "skim"',
     'with a `reason` (e.g. "generated"',
     "a short `reason` (a few words on why it needs care",
-    "the core or riskiest group first",
-    "Tests come first",
-    "Say why the order is what it is",
-    "2 to 5 sentences",
-    "markdown diagram",
-    "(a context step)",
+    "as early as what it depends on allows",
+    "tests next to the code they cover",
+    "the rule its steps are ordered by",
+    "shown above its first step",
+    "what you verified and how",
+    "a specific statement of what the chunk does that stands alone",
+    "the note shown under the title in the diff",
+    "1 to 3 sentences",
+    "First what this chunk does and why it is needed",
+    "stays one sentence",
+    "No markdown in a note on code, and no code quoted",
+    "in the panel for a step without `line`",
+    "group related changes together above all",
+    "Do not restate the diff line by line",
+    "claim anything the diff does not contain",
+    "when you only infer it, say so",
+    "without saying what you ran",
+    "praise the change",
+    "right before the change it explains",
+    "a note that says what connects them",
+    "only where it explains a change",
+    "a step on a file outside the diff",
     "new side only",
+    "a markdown diagram only when the control or data flow changes",
+    "in a text-only step (no `file`)",
+    "never in a note on code",
     "Call `walkthrough` on the diff you present",
     '`base` "HEAD~1" for the last commit',
     "`staged` for the staged ones",
     "with `show`",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
+  end
+end
+
+T["text() no longer asks for long notes or diagrams in them"] = function()
+  local text = child.lua_get([[require("duet.review.walkthrough.prompt").text()]])
+  -- The old rules: long bodies, tests first, a diagram in any body; and markdown is never
+  -- allowed in a note on code without its scope.
+  for _, needle in ipairs({ "2 to 5 sentences", "Tests come first", "in a body only when", "No markdown," }) do
+    eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
   end
 end
 
@@ -89,7 +117,7 @@ T["the protocol is written in one place"] = function()
     "grep",
     "--untracked",
     "-l",
-    "the core or riskiest group first",
+    "Put the core or riskiest group",
     "--",
     "lua",
     "bridge",

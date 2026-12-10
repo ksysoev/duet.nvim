@@ -8,32 +8,47 @@ local M = {}
 
 -- The protocol, one source for every entry point (the MCP prompt, :Duet walkthrough and the
 -- agent's skill). Based on the research in the Walkthrough milestone: order and
--- grouping of the changes matter to the reader.
+-- grouping of the changes matter to the reader. The notes (#547): short, what and why first,
+-- nothing the diff does not hold, and unchanged code where it explains a change.
 local TEXT = table.concat({
   "Walk me through the changes with the `walkthrough` tool of the `duet` MCP server: an ordered, grouped "
     .. "tour of them that I step through in my editor and annotate. Build it this way:",
   "",
   "1. Read the diff first (git diff, or the files themselves). Quote code only from what a tool shows "
     .. "you, never from memory.",
-  "2. Overview (`overview`): what the changes are for and why, the groups in reading order, where the "
-    .. "risk is, and what is mechanical.",
-  "3. Groups: one concern each, untangled from the others. Put mechanical or generated changes "
-    .. '(renames, formatting, generated files, lock files) in a group marked `attention` "skim", last, '
-    .. 'with a `reason` (e.g. "generated", "rename").',
-  "4. Order: the core or riskiest group first. Inside a group, what a part depends on before the part "
-    .. "(an interface before its implementation, data before its use). Tests come first, as the "
-    .. "statement of intent, or right next to the code they cover. Say why the order is what it is, in "
-    .. "the overview or the group's `summary`.",
-  "5. Steps: small, with related hunks together. Each has a `title` and a `body` of 2 to 5 sentences: "
-    .. "what changed, why, and what to check (risks, invariants, edge cases). Point it at its range "
-    .. '(`file`, `line`, `end_line`; `side` "old" for removed lines) and mark what needs care with '
-    .. '`attention` "focus", with a short `reason` (a few words on why it needs care, e.g. "concurrency", '
-    .. '"public API"). Add a step on unchanged lines only where they explain a change. A step '
-    .. "may also point at a file the changes leave unchanged (a context step), e.g. the caller or "
-    .. "the interface a change relies on, placed right before the change that needs it; it shows "
-    .. 'that file read-only at the reviewed version, new side only (no `side` "old"), and covers no '
-    .. "change. Draw a markdown diagram in a body only when the control or data flow changes.",
-  "6. Call `walkthrough` on the diff you present, since every step is checked against it: no `base` "
+  "2. Overview (`overview`, shown in the panel): what the changes are for and why, the route the tour "
+    .. "takes, where the risk is, what is mechanical, and what you verified and how (the tests or "
+    .. "commands you ran).",
+  "3. Groups: one concern each, untangled from the others. A group's `summary`, a line or two shown "
+    .. "above its first step, says what the group is for and the rule its steps are ordered by (e.g. "
+    .. '"the type, then its two callers, then the test"). Put mechanical or generated changes (renames, '
+    .. 'formatting, generated files, lock files) in a last group marked `attention` "skim", with a '
+    .. '`reason` (e.g. "generated", "rename").',
+  "4. Order: group related changes together above all. Inside a group, what a part depends on before the part "
+    .. "(an interface before its implementation, data before its use). Put the core or riskiest group "
+    .. "as early as what it depends on allows, and tests next to the code they cover.",
+  "5. Steps: small, with related hunks together, each pointed at its range (`file`, `line`, "
+    .. '`end_line`; `side` "old" for removed lines). Mark what needs care with `attention` "focus" and '
+    .. 'a short `reason` (a few words on why it needs care, e.g. "concurrency", "public API").',
+  '   - `title`: a specific statement of what the chunk does that stands alone, never "Fix", "Part 2" '
+    .. "or a file name.",
+  "   - `body`, the note shown under the title in the diff (in the panel for a step without `line`): "
+    .. "plain prose, 1 to 3 sentences. First what this chunk does and why it is needed; then, only when "
+    .. "there is something to say, what to check (an assumption it makes, a risk, an edge case) or its "
+    .. 'link to another step ("the caller is step 2.3"). A step with nothing more to add stays one '
+    .. "sentence. No markdown in a note on code, and no code quoted from the lines it points at.",
+  "   - Do not restate the diff line by line, claim anything the diff does not contain, or praise the "
+    .. "change. Give the reason you know from the task, an issue or the code; when you only infer it, "
+    .. "say so. Never call something tested or safe without saying what you ran.",
+  "6. Unmodified code: when a change only makes sense through code that did not change (the handler "
+    .. "that calls a changed function, the interface it implements), add a step on those unchanged "
+    .. "lines, or a context step on a file the changes leave unchanged, right before the change it "
+    .. "explains, with a note that says what connects them; only where it explains a change. A context "
+    .. "step (a step on a file outside the diff) shows that file read-only at the reviewed version, new "
+    .. 'side only (no `side` "old"), and covers no change.',
+  "7. Diagrams: a markdown diagram only when the control or data flow changes, and only in the overview "
+    .. "or in a text-only step (no `file`), which the panel shows; never in a note on code.",
+  "8. Call `walkthrough` on the diff you present, since every step is checked against it: no `base` "
     .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
     .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '
     .. "annotations, answer the questions among them with `show` and apply the change requests, as after "
