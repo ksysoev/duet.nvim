@@ -51,6 +51,49 @@ claude_set["the prompt walkthrough and its argument; prompts/get gives the proto
   bridge:assert_clean()
 end
 
+-- Issue #547: the tool's own text says where each part is shown and how long it should be.
+claude_set["tools/list: the walkthrough tool says where its overview, summary, title and body show"] = function()
+  e.open_claude(child)
+  local bridge = e.start_bridge(child, { session = e.session(child).id })
+  bridge:initialize()
+  bridge:request(1, "tools/list")
+  local tool
+  for _, t in ipairs(bridge:wait_response(1).result.tools) do
+    if t.name == "walkthrough" then
+      tool = t
+    end
+  end
+  assert(tool, "walkthrough is not listed")
+  local props = tool.inputSchema.properties
+  local group = props.groups.items.properties
+  local step = group.steps.items.properties
+  local function has(text, needle)
+    eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
+  end
+  has(tool.description, "an `overview` (shown in the panel")
+  has(
+    tool.description,
+    "a note shown under the step's title in the diff (in the panel for a step without `line`): plain prose, 1 to 3 sentences"
+  )
+  has(tool.description, "right before the change it explains")
+  has(props.overview.description, "shown first, in the panel, in a few lines")
+  has(props.overview.description, "what you verified and how")
+  has(group.summary.description, "Shown above the group's first step, in a line or two")
+  has(group.summary.description, "the rule its steps are ordered by")
+  has(step.title.description, "One line, shown in the panel and above the step's first line")
+  has(step.title.description, "stands alone")
+  has(step.body.description, "shown under the step's title in the diff")
+  has(step.body.description, "1 to 3 sentences")
+  has(step.body.description, "no restating of the diff")
+  has(step.body.description, "A markdown diagram only in a text-only step")
+  -- Guidance only: the body's schema sets no length (#547: no validation added).
+  eq(
+    { step.body.maxLength, step.body.type, tool.inputSchema.required },
+    { nil, "string", { "title", "overview", "groups" } }
+  )
+  bridge:assert_clean()
+end
+
 claude_set[":Duet walkthrough the last commit sends one prompt: the protocol and the request"] = function()
   e.open_claude(child)
   e.cmd(child, "Duet walkthrough the last commit")

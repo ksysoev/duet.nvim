@@ -218,13 +218,18 @@ M.tools = {
     title = "Walk the user through changes",
     description = "Walk the user through changes in their Neovim editor, as an ordered tour, and wait "
       .. "for their review. Call it when the user asks you to explain, present or walk them through "
-      .. "changes: yours, or others' they review (see `purpose`). Give a `title`, an `overview` (the big picture: what changed and why) and "
-      .. "`groups` of `steps`, in the order to read them: the broad picture first, then the details. "
-      .. "A step points at a range of a file of the diff (`file`, `line`, `end_line`; `side` "
-      .. '"old" for removed lines, old-file numbering) and explains it in `body`, or is text only '
-      .. "(no `file`). A step may also point at a file the changes leave unchanged (a context step: "
-      .. "e.g. the caller or the interface a change relies on): it is shown read-only at the "
-      .. "reviewed version, new side only, and covers no change. Mark what deserves care with "
+      .. "changes: yours, or others' they review (see `purpose`). Give a `title`, an `overview` (shown in "
+      .. "the panel: what the changes are for and why, the route, the risk, what you verified; a few "
+      .. "lines) and `groups` of `steps`, in the order to read them: related changes together, what a "
+      .. "part depends on before it. A step points at a range of a file of the diff (`file`, `line`, "
+      .. '`end_line`; `side` "old" for removed lines, old-file numbering), or is text only (no `file`). '
+      .. "Every step explains itself in `body`, a note shown under the step's title in the diff (in the "
+      .. "panel for a step without `line`): plain prose, 1 to 3 sentences, what the chunk does and why "
+      .. "first, then what to check, only when there is something to say; never a restatement of the "
+      .. "diff. A step may also point at unchanged "
+      .. "lines, or at a file the changes leave unchanged (a context step: e.g. the caller or the "
+      .. "interface a change relies on), right before the change it explains: a context step is shown "
+      .. "read-only at the reviewed version, new side only, and covers no change. Mark what deserves care with "
       .. '`attention` "focus", and what is routine with '
       .. '"skim", each with an optional short `reason` (e.g. "concurrency", "generated"). The changes are the uncommitted ones by default, untracked files included; '
       .. "`base` (and `against`) or `staged` choose others, as git diff does. Every step must fit "
@@ -249,7 +254,9 @@ M.tools = {
         title = { type = "string", description = "The walkthrough's title, one line." },
         overview = {
           type = "string",
-          description = "The big picture, shown first: what changed and why, in a few lines (may be empty).",
+          description = "The big picture, shown first, in the panel, in a few lines (may be empty): what the "
+            .. "changes are for and why, the route the tour takes, where the risk is, what is mechanical, and "
+            .. "what you verified and how. A markdown diagram only when the control or data flow changes.",
         },
         groups = {
           type = "array",
@@ -259,7 +266,11 @@ M.tools = {
             type = "object",
             properties = {
               title = { type = "string", description = "The group's title, one line." },
-              summary = { type = "string", description = "What the group's steps do, in a line or two." },
+              summary = {
+                type = "string",
+                description = "Shown above the group's first step, in a line or two: what the group is for "
+                  .. 'and the rule its steps are ordered by (e.g. "the type, then its two callers, then the test").',
+              },
               attention = {
                 type = "string",
                 enum = { "focus", "skim" },
@@ -278,8 +289,19 @@ M.tools = {
                 items = {
                   type = "object",
                   properties = {
-                    title = { type = "string", description = "The step's title, one line." },
-                    body = { type = "string", description = "The explanation, markdown (may be empty)." },
+                    title = {
+                      type = "string",
+                      description = "One line, shown in the panel and above the step's first line: a specific "
+                        .. 'statement of what the chunk does that stands alone (not "Fix" or a file name).',
+                    },
+                    body = {
+                      type = "string",
+                      description = "The note, shown under the step's title in the diff (in the panel for a "
+                        .. "step without `line`): plain prose, 1 to 3 sentences, what the chunk does and why "
+                        .. "first, then what to check, only when there is something to say; no markdown, no "
+                        .. "code quoted from its lines, no restating of the diff (may be empty). A markdown "
+                        .. "diagram only in a text-only step, when the control or data flow changes.",
+                    },
                     attention = {
                       type = "string",
                       enum = { "focus", "skim" },

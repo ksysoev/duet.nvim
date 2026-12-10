@@ -2324,17 +2324,28 @@ The tools ~
                `request_review`, with the tour in it.
                Arguments:
                - `title`: the walkthrough's title, one line (required).
-               - `overview`: the big picture (required, may be empty).
+               - `overview`: the big picture, shown in the panel
+                 (required, may be empty): in a few lines, what the
+                 changes are for and why, the route the tour takes,
+                 where the risk is, what is mechanical, and what the
+                 agent verified and how.
                - `groups`: the groups, in reading order (at least one),
-                 each with a `title`, an optional `summary` and
+                 each with a `title`, an optional `summary` (a line or
+                 two: what the group is for and the rule its steps are
+                 ordered by) and
                  `attention` (`"focus"`: read with care; `"skim"`:
                  routine), an optional `reason` (why, in a few words,
                  e.g. `"concurrency"`: a string, not blank, at most 40
                  characters, on one line (each run of blanks and line
                  breaks a space), shown in the attention's mark:
                  `[focus: concurrency]`, or `[concurrency]` alone), and
-                 `steps` (at least one), each with a `title`, a `body`
-                 (may be empty), optional `attention` and `reason`, and
+                 `steps` (at least one), each with a `title` (one line,
+                 in the panel and above the step's first line: what the
+                 chunk does, a statement that stands alone), a `body`
+                 (the note, may be empty: 1 to 3 sentences of plain
+                 prose, under the title in the diff, in the panel for a
+                 step without `line`), optional `attention` and
+                 `reason`, and
                  on a range of a file of the diff: `file` (relative to
                  the project root, or absolute), `side` (`"new"`, the
                  default, or `"old"` for removed lines, old-file
@@ -2359,6 +2370,10 @@ The tools ~
                - `base`, `against`, `staged`, `untracked`: the changes, as
                  for `request_review` (default: the uncommitted changes,
                  untracked files included).
+               The lengths and the form of the texts are guidance in the
+               tool's description and in the walkthrough protocol
+               (|duet-prompts-walkthrough|): duet checks neither, and
+               shows a longer note whole.
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`
                or `reason`, `end_line` before `line`, a `purpose` other
@@ -2586,14 +2601,25 @@ the session's agent when it started.
   `walkthrough` The walkthrough protocol: how to build a good walkthrough
                and call `walkthrough` (|duet-tools-walkthrough|). Read the
                diff first and quote code only from tools; an overview
-               (intent, the groups, the risk, what is mechanical); groups
-               of one concern each, mechanical changes last, marked
-               "skim"; the core or riskiest group first, what a part
-               depends on before it, tests first or next to their code,
-               and why that order; small steps of 2 to 5 sentences (what
-               changed, why, what to check), context steps on unchanged
-               code a change relies on, right before it, a diagram only
-               when the flow changes; then answer the questions among the
+               (what the changes are for and why, the route, the risk,
+               what is mechanical, what was verified and how); groups of
+               one concern each, each `summary` a line or two that says
+               what the group is for and the rule its steps are ordered
+               by, mechanical changes last, marked "skim"; related
+               changes together, what a part depends on before it, the
+               core or riskiest group as early as that allows, tests next
+               to their code; small steps, each with a title that stands
+               alone and a note of 1 to 3 sentences of plain prose (what
+               the chunk does and why first, then what to check or its
+               link to another step only when there is something to say;
+               no markdown, no code quoted, no restating of the diff,
+               nothing the diff does not hold, an inferred reason said
+               to be one, nothing called tested without what was run);
+               a step on unchanged lines, or a context step, right
+               before a change that only makes sense through that code,
+               saying what connects them; a diagram only when the flow
+               changes, in the overview or a text-only step, never in a
+               note on code; then answer the questions among the
                annotations with `show` and apply the rest. Its argument
                `what` (optional) is what to present, e.g. "the last
                commit"; the prompt ends with "Present: <what>" ("the
@@ -2618,8 +2644,13 @@ the session's agent when it started.
                must return evidence; drop what is not confirmed. 5. Call
                `walkthrough` (|duet-tools-walkthrough|) with `purpose`
                "review" on the range: an overview with the tally "N
-               concerns checked, M kept", groups ordered by risk, each
-               kept concern a "focus" step with its evidence, and a last
+               concerns checked, M kept", groups ordered by risk, steps
+               written as the walkthrough protocol's (a title that
+               stands alone, a note of 1 to 3 sentences of plain prose,
+               steps on unchanged code where a change needs it), each
+               kept concern a "focus" step whose note gives what to
+               check, the evidence and how sure (an uncertain one as a
+               question), and a last
                "skim" group of the low-risk files, each with why it is
                probably safe (mark the group reviewed to skip it). 6.
                Answer questions with `show`, verify what an annotation

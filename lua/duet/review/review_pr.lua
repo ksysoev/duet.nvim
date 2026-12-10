@@ -50,10 +50,21 @@ local TEXT = table.concat({
   "   - `overview`, a few short lines: what the PR claims, whether it does that, the reading order and "
     .. 'why, and the tally "N concerns checked, M kept".',
   "   - Groups ordered by risk, the riskiest first; tests next to the code they cover. Every changed "
-    .. "hunk belongs to a step.",
+    .. "hunk belongs to a step. A group's `summary`, a line or two shown above its first step: what the "
+    .. "group is for and the rule its steps are ordered by.",
+  '   - Each step has a `title` that states what the chunk does and stands alone (never "Fix" or a '
+    .. "file name) and a note (`body`, shown under the title in the diff; in the panel for a step "
+    .. "without `line`): plain prose, 1 to 3 sentences, what the chunk does and why first, then, only "
+    .. "when there is something to say, what to check or its link to another step; a step with nothing "
+    .. "more to add stays one sentence. No markdown in a note on code, no code quoted from its lines, no "
+    .. "restating of the diff, nothing the diff does not contain; when you only infer a reason, say so.",
   '   - Each kept concern, about 5 at most, is a step at its range with `attention` "focus", a short '
-    .. "`reason`, and a body: what to check, the evidence, how sure you are. Concerns come first in "
-    .. "their group.",
+    .. "`reason`, and a note of 1 to 3 sentences that gives, instead, what to check, the evidence and how "
+    .. "sure you are; word an uncertain concern as a question. Concerns come first in their group.",
+  "   - When a change only makes sense through code the PR leaves unchanged (the caller of a changed "
+    .. "function, the interface it implements), add a step on those unchanged lines, or a context step "
+    .. "on a file outside the diff, right before the change it explains, with a note that says what "
+    .. "connects them; only where it explains a change.",
   '   - Last, a group with `attention` "skim" of the low-risk files (renames, formatting, generated, '
     .. "lock or vendored files): each a whole-file step (`file`, no `line`) whose `reason` and body say "
     .. "why it is probably safe. Its `summary` says I can skip it by marking the group reviewed.",

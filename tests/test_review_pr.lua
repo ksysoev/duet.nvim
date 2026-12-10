@@ -88,6 +88,23 @@ T["text() holds every rule of the protocol"] = MiniTest.new_set({
     { "posting only after approval", "revise it until I approve it. Then post it as one review with `gh`" },
     { "comments only", "as comments only (never approve or request changes)" },
     { "without gh or a PR", "without `gh` or a PR, stop at the" },
+    -- The note form and unmodified code, as the walkthrough protocol has them (#547).
+    { "a group's summary and its order", "what the group is for and the rule its steps are ordered by" },
+    { "a title that stands alone", "a `title` that states what the chunk does and stands alone" },
+    { "the note under the title", "a note (`body`, shown under the title in the diff; in the panel for a step" },
+    { "short notes", "plain prose, 1 to 3 sentences" },
+    { "why first", "what the chunk does and why first" },
+    { "no restating", "no restating of the diff, nothing the diff does not contain" },
+    { "an inferred reason", "when you only infer a reason, say so" },
+    { "markdown scoped", "No markdown in a note on code" },
+    {
+      "a concern's note",
+      "a note of 1 to 3 sentences that gives, instead, what to check, the evidence and how sure you are",
+    },
+    { "uncertain concerns as questions", "word an uncertain concern as a question" },
+    { "unmodified code", "code the PR leaves unchanged" },
+    { "before the change it explains", "right before the change it explains" },
+    { "what connects them", "a note that says what connects them" },
   },
 })
 
