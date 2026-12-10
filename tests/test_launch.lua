@@ -639,6 +639,32 @@ T["options()"]["adds registered parts to the built-in prompt, in order, a replac
   eq(options({ system_prompt = "only this" }).system_prompt, "only this")
 end
 
+T["options()"]["the walkthrough part asks for the tour and the notes the protocol asks for"] = function()
+  -- #551: the always-loaded part says what the walkthrough protocol and the tool's description
+  -- say (#547), in their words, and nothing of the guidance they replaced.
+  local walkthrough = vim.split(options().system_prompt, "\n\n", { plain = true })[3]
+  local protocol = require("duet.review.walkthrough.prompt").text()
+  local tool = vim.iter(require("duet.broker").list_tools()):find(function(t)
+    return t.name == "walkthrough"
+  end).description
+  local function where(text)
+    local found = {}
+    for name, source in pairs({ part = walkthrough, protocol = protocol, tool = tool }) do
+      found[name] = source:find(text, 1, true) ~= nil
+    end
+    return found
+  end
+  local all = { part = true, protocol = true, tool = true }
+  eq(where("related changes together"), all)
+  eq(where("plain prose, 1 to 3 sentences"), all)
+  eq(where("what a part depends on before"), all)
+  eq(where("core or riskiest group as early as"), { part = true, protocol = true, tool = false })
+  eq(where("a context step on a file the changes leave unchanged"), { part = true, protocol = true, tool = false })
+  eq(where("right before"), all)
+  eq(where("never a restatement of the diff"), { part = true, protocol = false, tool = true })
+  eq({ walkthrough:find("the broad view first", 1, true), walkthrough:find("an explanation in `body`", 1, true) }, {})
+end
+
 T["options()"]["the walkthrough part leaves a review of changes not the agent's to its answer"] = function()
   -- #413: "apply the annotations" holds for the agent's own changes only; with `purpose`
   -- "review" the answer's instructions, which open the draft with review_document as the

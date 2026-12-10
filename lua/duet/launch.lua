@@ -780,11 +780,15 @@ M.register_system_prompt(
 M.register_system_prompt(
   "walkthrough",
   "When the user asks you to explain, present or walk them through your changes, call `walkthrough`: a "
-    .. "`title`, an `overview` (the big picture) and `groups` of `steps` in reading order, the broad "
-    .. "view first. Each step points at a range of a file of the diff (`file`, `line`, `end_line`; "
-    .. '`side` "old" for removed lines) with an explanation in `body`, or is text only; mark what needs '
-    .. 'care with `attention` "focus" and what is routine with "skim". The user steps through it on a '
-    .. "review of the changes; it returns as `request_review` does, so apply the annotations it "
+    .. "`title`, an `overview` (the big picture) and `groups` of `steps` in reading order: related "
+    .. "changes together, what a part depends on before it, the core or riskiest group as early as that "
+    .. "allows. Each step has a note in `body` (plain prose, 1 to 3 sentences: what the chunk does and "
+    .. "why, never a restatement of the diff) and points at a range of a file of the diff (`file`, "
+    .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. Where unchanged code '
+    .. "explains a change (a caller, an interface), add a step on those lines, or a context step on a "
+    .. "file the changes leave unchanged (read-only, new side only), right before that change. Mark "
+    .. 'what needs care with `attention` "focus" and what is routine with "skim". The user steps '
+    .. "through it on a review of the changes; it returns as `request_review` does, so apply the annotations it "
     .. 'returns the same way, except with `purpose` "review" (changes that are not yours): then never '
     .. "edit the code under review, and follow the instructions its answer gives. When you have "
     .. "finished a change to two or more files, end your reply "
