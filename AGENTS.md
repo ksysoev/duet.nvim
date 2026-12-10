@@ -276,8 +276,18 @@ lua/duet/
                            --   a step on code), the current step's range marked by its line numbers, else
                            --   (no 'number' nor 'relativenumber', again on their OptionSet) a sign-column
                            --   bar, no background on its text (mark(), while the view shows its file; in the
-                           --   review's window only),
-                           --   the step markers (a sign and a virtual line above; the steps on one line in
+                           --   review's window only); the session's events and its autocmds, handed to its
+                           --   markers (review/walkthrough/markers.lua: draw on each `shown` and step, the pad
+                           --   on `relined`, cleared on `ended`, the scroll, resize, option and wheel events);
+                           --   a step's lines follow the edits typed in the file's own buffer (`relined` with
+                           --   `typed`: an extmark of its own tracks them while its file is shown, set for the
+                           --   steps the markers drew; markers, range and step keys read them), not the file
+                           --   read again from disk (FileChangedShellPost: its tracks put back, its line number
+                           --   kept)
+  review/walkthrough/markers.lua -- a walkthrough's step markers (Markers.new), reaching the review only through
+                           --   the target it is given (the view's windows, across, fit and layer, the steps'
+                           --   lines read only, the position and the file shown, the owner's redraw): a sign and
+                           --   a virtual line above (the steps on one line in
                            --   one mark, their lines in step order, #518; the current step's: its attention and
                            --   reason after its title (under it, wrapped as the note, when wider than the
                            --   window's text), then its note, model.note()'s lines indented and wrapped
@@ -289,8 +299,7 @@ lua/duet/
                            --   step on code, its heading (model.heading(): `Group i/n: <title>` with the
                            --   group's attention and reason, DuetWalkthroughGroup, always; the summary under it,
                            --   wrapped as the note, DuetWalkthroughSummary, while that step is current, #546); in a
-                           --   namespace of each walkthrough's
-                           --   own, drawn on each `shown` and step; cleared on `ended`), padded
+                           --   namespace of each walkthrough's own), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
                            --   (view:fit()), and for the markers at the top of a window, where no pad is (above
                            --   its first line, and among or right below the lines the other window has only
@@ -298,15 +307,12 @@ lua/duet/
                            --   of its own above the other window's first line (draw_top(), with the pad), both
                            --   windows scrolled alike above their first lines in line while they show them
                            --   (sync_top() on WinScrolled: diff mode syncs 'topfill' to the filler lines only;
-                           --   it follows the window a mouse wheel scrolled, vim.on_key, else the current one,
+                           --   it follows the window a mouse wheel scrolled, else the current one,
                            --   and never undoes a scroll of the user's; nothing while a first line in line is
                            --   past its buffer's end, an edit since, and never an error: caught, logged once);
                            --   only that pad drawn again on `relined` (an edit, a 'diffopt',
                            --   a 'fillchars'), the markers too once their marks no longer match the steps'
-                           --   lines (an edit put steps on one line, or apart); a step's lines follow the edits typed in the file's own buffer
-                           --   (`relined` with `typed`: an extmark of its own tracks them while its file is
-                           --   shown; markers, range and step keys read them), not the file read again from
-                           --   disk (FileChangedShellPost: its tracks put back, its line number kept)
+                           --   lines (stale(): an edit put steps on one line, or apart)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
