@@ -1,7 +1,7 @@
 -- Unit tests of duet.review.walkthrough.model (issue #339): the walkthrough tool's arguments
 -- parsed and checked against the diff, and the panel's outline, the description of each
--- position and the note of a step on code (issue #545). The tool and its view are in tests/test_tools_walkthrough.lua and
--- tests/e2e/test_walkthrough.lua.
+-- position, the note of a step on code (issue #545) and the heading of a group (issue #546).
+-- The tool and its view are in tests/test_tools_walkthrough.lua and tests/e2e/test_walkthrough.lua.
 
 local MiniTest = require("mini.test")
 local eq = MiniTest.expect.equality
@@ -598,6 +598,127 @@ T["note"]["no attention anywhere: no suffix"] = function()
   local input = args()
   input.groups[1].attention = nil
   eq(model.note(assert(model.parse(input)), 1), { suffix = "", lines = { "B now." } })
+end
+
+-- The heading of a group in the diff (issue #546).
+T["heading"] = MiniTest.new_set()
+
+-- The heading of group 1 of args(), its summary as given.
+---@param summary string[]
+---@return table
+local function core(summary)
+  return { name = "Group 1/2: Core", suffix = " [focus]", suffix_hl = "DuetWalkthroughFocus", summary = summary }
+end
+
+local CODE = { title = "Also", body = "", file = "zeta.lua", line = 3 }
+local TEXT = { title = "Why", body = "" }
+local WHOLE = { title = "Whole", body = "", file = "zeta.lua" }
+
+T["heading"]["of each step"] = MiniTest.new_set({
+  parametrize = {
+    -- { name, the change to args() (false: none), the steps k to ask about, pos, the headings of those steps }
+    {
+      "the first step on code, current: its group's name, attention and summary",
+      false,
+      { 1 },
+      1,
+      { core({ "The rename itself." }) },
+    },
+    { "the first step on code at the overview: no summary", false, { 1 }, 0, { core({}) } },
+    { "the first step on code while another step is current: no summary", false, { 1 }, 3, { core({}) } },
+    { "a text step: none", false, { 2 }, 2, { vim.NIL } },
+    {
+      "a later step on code of the group: none, the first keeps it",
+      function(input)
+        input.groups[1].steps[2] = CODE
+      end,
+      { 1, 2 },
+      2,
+      { core({}), vim.NIL },
+    },
+    {
+      "a text step first: the heading on the first step with a file and a line",
+      function(input)
+        table.insert(input.groups[1].steps, 1, TEXT)
+      end,
+      { 1, 2 },
+      2,
+      { vim.NIL, core({ "The rename itself." }) },
+    },
+    {
+      "a step on a whole file first (no marker): skipped",
+      function(input)
+        table.insert(input.groups[1].steps, 1, WHOLE)
+      end,
+      { 1, 2 },
+      1,
+      { vim.NIL, core({}) },
+    },
+    {
+      "no step on code in the group: none for any of its steps",
+      function(input)
+        input.groups[1].steps = { TEXT, WHOLE }
+      end,
+      { 1, 2 },
+      1,
+      { vim.NIL, vim.NIL },
+    },
+    {
+      "a summary of several lines: its line breaks kept, the blank lines at its end dropped",
+      function(input)
+        input.groups[1].summary = "One.\n\n  Two.\n \t\n\n"
+      end,
+      { 1 },
+      1,
+      { core({ "One.", "", "  Two." }) },
+    },
+    {
+      "a group without a summary or attention: an empty summary, no suffix",
+      false,
+      { 3 },
+      3,
+      { { name = "Group 2/2: Callers", suffix = "", summary = {} } },
+    },
+    {
+      "a group's attention and reason",
+      function(input)
+        input.groups[1].reason = "concurrency"
+      end,
+      { 1 },
+      0,
+      {
+        {
+          name = "Group 1/2: Core",
+          suffix = " [focus: concurrency]",
+          suffix_hl = "DuetWalkthroughFocus",
+          summary = {},
+        },
+      },
+    },
+    {
+      "a group's reason alone: no highlight of an attention",
+      function(input)
+        input.groups[2].reason = "generated"
+      end,
+      { 3 },
+      0,
+      { { name = "Group 2/2: Callers", suffix = " [generated]", summary = {} } },
+    },
+    { "a position past the last step: none", false, { 4 }, 4, { vim.NIL } },
+  },
+})
+
+T["heading"]["of each step"]["%s"] = function(_, change, ks, pos, want)
+  local input = args()
+  if change then
+    change(input)
+  end
+  local walk = assert(model.parse(input))
+  local got = {}
+  for i, k in ipairs(ks) do
+    got[i] = model.heading(walk, k, pos) or vim.NIL
+  end
+  eq(got, want)
 end
 
 T["description reasons"] = MiniTest.new_set()
