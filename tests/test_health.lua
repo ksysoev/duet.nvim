@@ -29,6 +29,15 @@ T["shows the Neovim version and git"] = function()
   eq(has(report, "OK MCP bridge: " .. vim.fs.normalize(vim.fn.getcwd()) .. "/bridge/mcp.lua"), true)
   -- A checkout's version.
   eq(has(report, "version: dev"), true)
+  -- #557: the icons' font is said, not checked.
+  eq(
+    has(
+      report,
+      "duet's icons (signs, statusline, terminal title) need a Nerd Font (v3) in your terminal: "
+        .. "see :help |duet-requirements| to use plain characters instead"
+    ),
+    true
+  )
 end
 
 T["reports no MCP bridge as an error"] = function()

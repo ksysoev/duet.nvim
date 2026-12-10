@@ -7,6 +7,14 @@
 
 local H = {}
 
+---The UTF-8 text of a code point, so a test spells a glyph (duet's Nerd Font icons, #557) by its
+---code point and reads the same whatever the font: `h.glyph(0xEA6B)`.
+---@param codepoint integer
+---@return string
+function H.glyph(codepoint)
+  return vim.fn.nr2char(codepoint)
+end
+
 ---Help tag of a `config.schema` key in doc/duet.txt: `*` segments dropped (they are
 ---documented at the map they belong to), the rest joined with `-`.
 ---@param key string e.g. "agents.*.cmd"

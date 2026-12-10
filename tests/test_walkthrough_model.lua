@@ -4,6 +4,7 @@
 -- The tool and its view are in tests/test_tools_walkthrough.lua and tests/e2e/test_walkthrough.lua.
 
 local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
 local model = require("duet.review.walkthrough.model")
@@ -400,8 +401,8 @@ T["outline"]["the overview, the groups and the steps in the order given, with re
       { "1. Core [focus]", 0, "", "", 0 },
       { "1.1 The new name", 1, "", "zeta.lua", 0 },
       { "1.2 Why", 1, "", "", 0 },
-      { "2. Callers", 0, "✓", "", 0 },
-      { "2.1 A caller [skim]", 1, "✓", "alpha.lua", 0 },
+      { "2. Callers", 0, h.glyph(0xEAB2), "", 0 },
+      { "2.1 A caller [skim]", 1, h.glyph(0xEAB2), "alpha.lua", 0 },
     }
   )
   eq(kinds, {
@@ -466,7 +467,7 @@ T["outline"]["a group's reviewed mark"]["%s"] = function(_, reviewed, want)
   local got = {}
   for _, index in ipairs({ 2, 5 }) do
     local entry = entries[index]
-    local done = entry.marks == "✓" and entry.line_hl == "DuetReviewReviewed"
+    local done = entry.marks == h.glyph(0xEAB2) and entry.line_hl == "DuetReviewReviewed"
     -- Either both or neither.
     eq(done or (entry.marks == nil and entry.line_hl == nil), true)
     got[#got + 1] = done

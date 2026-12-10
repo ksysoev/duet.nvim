@@ -229,7 +229,26 @@ Requirements ~
 - `git` on your PATH, for reviews (|duet-review|).
 - An agent CLI on your PATH: Claude Code (`claude`), the default agent
   (|duet-config-agent|), or Codex CLI (`codex`, |duet-agents-codex|).
-|duet-health| checks them.
+- A Nerd Font (v3, https://www.nerdfonts.com) as your terminal's font, for
+  duet's icons: the signs of a review and a walkthrough, the reviewed mark,
+  the statusline's icon (|duet.status()|) and the terminal title's
+  (|duet-config-title-icons|).
+|duet-health| checks them, but the font: Neovim cannot see which font the
+terminal draws with, so `:checkhealth duet` only says it is needed.
+
+Without a Nerd Font, set each icon to a plain character: >lua
+    require("duet").setup({
+      review = {
+        annotation_sign = "»",
+        questions = { sign = "?" },
+        walkthrough = { sign = "▶" },
+      },
+    })
+<
+For the statusline, `require("duet").status({ icons = false })` leaves its
+icon out (|duet.status()|); for the terminal title, set
+|duet-config-title-icons|. The reviewed mark (, `nf-cod-check`) is not
+an option.
 
 Installation ~
                                                            *duet-installation*
@@ -408,7 +427,7 @@ Defaults: >lua
       review = {
         worktree_buffer = true,
         collapse_empty_side = true,
-        annotation_sign = "»",
+        annotation_sign = "",
         header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
         key_guard_ms = 1000,
         questions = {
@@ -417,7 +436,7 @@ Defaults: >lua
             "explain", "remind", "describe", "what is", "what are",
             "how does", "how do", "clarify",
           },
-          sign = "?",
+          sign = "",
           instructions = "Some annotations below are questions, not change requests. First answer every question: call `show` once with a markdown document, one section per question, each headed by the place it refers to (file:line, or the file). Then apply the change requests.",
         },
         walkthrough = {
@@ -426,7 +445,7 @@ Defaults: >lua
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
-          sign = "▶",
+          sign = "",
         },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
@@ -848,9 +867,11 @@ review ~
         file is shown, so a |duet.setup()| applies to the next file.
                                           *duet-config-review-annotation_sign*
     annotation_sign ~
-        `string` (default: `"»"`)
+        `string` (default: `""`, `nf-cod-comment`, U+EA6B)
         The sign on the lines of an annotation (|duet-review-annotations|),
-        1 or 2 cells wide. Read each time the annotations are drawn.
+        1 or 2 cells wide. The default is a Nerd Font glyph
+        (|duet-requirements|): without one, set a plain character, e.g.
+        `"»"`. Read each time the annotations are drawn.
                                                    *duet-config-review-header*
     header ~
         `string` (default: `"Please address these review comments. Line`
@@ -893,10 +914,12 @@ review ~
             "explaining" is not.
                                            *duet-config-review-questions-sign*
         sign ~
-            `string` (default: `"?"`)
+            `string` (default: `""`, `nf-cod-question`, U+EB32)
             The sign of a question annotation, 1 or 2 cells wide, in place
             of |duet-config-review-annotation_sign| (highlight
-            |hl-DuetAnnotationQuestion|).
+            |hl-DuetAnnotationQuestion|). The default is a Nerd Font glyph
+            (|duet-requirements|): without one, set a plain character,
+            e.g. `"?"`.
                                    *duet-config-review-questions-instructions*
         instructions ~
             `string` (default, in the Defaults of |duet-config|: answer every
@@ -980,10 +1003,12 @@ review ~
             walkthrough shows it.
                                     *duet-config-review-walkthrough-sign*
         sign ~
-            `string` (default: `"▶"`)
+            `string` (default: `""`, `nf-cod-triangle_right`, U+EB70)
             The sign of each step's marker in the diff (1 or 2 cells),
-            which also starts its virtual line (`▶ step 1.2: <title>`,
-            see |duet-tools-walkthrough|).
+            which also starts its virtual line (` step 1.2: <title>`,
+            see |duet-tools-walkthrough|). The default is a Nerd Font glyph
+            (|duet-requirements|): without one, set a plain character,
+            e.g. `"▶"`.
 
                                                             *duet-config-plan*
 plan ~
@@ -1482,6 +1507,8 @@ Run `:checkhealth duet` to check:
 - your configuration (invalid values and unknown options),
 - the location of the log file,
 - duet's version (|duet-version|),
+- that duet's icons need a Nerd Font (v3) in your terminal
+  (|duet-requirements|), as information: it cannot see the font,
 - the MCP bridge's script in use, `bridge/mcp.lua` (|duet-bridge|): an
   error when there is none, next to duet's Lua modules or in duet's
   directory on 'runtimepath',
@@ -2495,7 +2522,7 @@ The tools ~
                in the diff window of its side (on the file's own buffer
                when the review shows it): a sign
                (|duet-config-review-walkthrough-sign|) and a virtual line
-               above, `▶ step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
+               above, ` step 1.2: <title>` (|hl-DuetWalkthroughStep|; the
                current step's |hl-DuetWalkthroughStepCurrent|). The
                current step's marker also has its attention and reason
                after its title (`[focus: <reason>]`, the step's, else
@@ -2566,7 +2593,7 @@ The tools ~
                - `r` (<LocalLeader>r on the file's own buffer, where `r`
                  is Neovim's): mark the step under the panel's cursor
                  (on a group or the overview: none, a warning), else the
-                 current one, reviewed (a ✓ in the panel), or not; once
+                 current one, reviewed (a  in the panel), or not; once
                  the current step is reviewed, go to the next one. On
                  another step, the panel's cursor stays there.
                - `]g` / `[g` (|duet-config-review-walkthrough-next_group|,
@@ -2581,7 +2608,7 @@ The tools ~
                  group under the panel's cursor (on a group or one of its
                  steps; on the overview: none, a warning), else of the
                  current step's group, reviewed, or, when they all are,
-                 not. A group whose steps are all reviewed has a ✓ on its
+                 not. A group whose steps are all reviewed has a  on its
                  own panel line too (|hl-DuetReviewReviewed|), however its
                  steps were marked. Once the current step's group is
                  reviewed, go to the first step of the next group with a
@@ -4008,9 +4035,9 @@ The panel (`duet://review/files`, filetype `duet_review_files`) shows the
 review's label on its first line, e.g. `main...HEAD (3 commits)` or
 `uncommitted changes`, then `? help`, then one row per changed file, sorted
 by path: >
-    >✓ M +3 -1 lua/a.lua  [2]
+    > M +3 -1 lua/a.lua  [2]
 <
-`>` marks the file shown, `✓` a file you marked reviewed, then come the
+`>` marks the file shown, `` a file you marked reviewed, then come the
 status (`A`dded, `M`odified, `D`eleted, `R`enamed, shown as `old → new`),
 the lines added and removed (`bin` for a binary file) and, in brackets, the
 number of annotations on the file. Reviewed marks last while the review is

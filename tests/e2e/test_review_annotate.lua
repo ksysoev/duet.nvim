@@ -272,8 +272,8 @@ T["the text of an annotation shows below its line in its side's window only"] = 
   save("note on new f")
   e.type(child, "<C-w>h", "2G", "a")
   save("note on old b")
-  e.wait_for_screen(child, "» note on new f")
-  local new, old = on_screen("» note on new f"), on_screen("» note on old b")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " note on new f")
+  local new, old = on_screen(h.glyph(0xEA6B) .. " note on new f"), on_screen(h.glyph(0xEA6B) .. " note on old b")
   eq(#new, 1)
   eq(#old, 1)
   eq(window_at(new[1]), "new")
@@ -295,7 +295,7 @@ T["the text of an annotation shows below its line in its side's window only"] = 
       end
       return out
     ]]),
-    { old = { { 2, "»" } }, new = { { 6, "»" } } }
+    { old = { { 2, h.glyph(0xEA6B) } }, new = { { 6, h.glyph(0xEA6B) } } }
   )
 end
 
@@ -324,7 +324,7 @@ T["the lines below an annotation's text stay in line in both windows (#367)"] = 
   save("note on f")
   e.type(child, "<C-w>h", "2G", "a")
   save("note on b")
-  e.wait_for_screen(child, "» note on b")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " note on b")
   local c, g = rows(3, 3), rows(6, 7)
   eq(c[1], c[2])
   eq(g[1], g[2])
@@ -386,13 +386,13 @@ T["a question annotation has its own sign and highlight"] = function()
   save("why this??")
   e.type(child, "4G", "a")
   save("Explain d")
-  e.wait_for_screen(child, "? why this??")
-  e.wait_for_screen(child, "» rename B")
-  e.wait_for_screen(child, "? Explain d")
+  e.wait_for_screen(child, h.glyph(0xEB32) .. " why this??")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " rename B")
+  e.wait_for_screen(child, h.glyph(0xEB32) .. " Explain d")
   eq(new_signs(), {
-    { 2, "»", "DuetAnnotation", "DuetAnnotation" },
-    { 3, "?", "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
-    { 4, "?", "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
+    { 2, h.glyph(0xEA6B), "DuetAnnotation", "DuetAnnotation" },
+    { 3, h.glyph(0xEB32), "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
+    { 4, h.glyph(0xEB32), "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
   })
   -- Its own highlight group, linked by default.
   eq(child.lua("return vim.api.nvim_get_hl(0, { name = 'DuetAnnotationQuestion' }).link"), "DiagnosticHint")
@@ -400,8 +400,8 @@ T["a question annotation has its own sign and highlight"] = function()
   e.type(child, "3G", "e")
   e.type(child, "ggdGi", "rename c")
   e.type(child, "<C-s>")
-  e.wait_for_screen(child, "» rename c")
-  eq(new_signs()[2], { 3, "»", "DuetAnnotation", "DuetAnnotation" })
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " rename c")
+  eq(new_signs()[2], { 3, h.glyph(0xEA6B), "DuetAnnotation", "DuetAnnotation" })
 end
 
 T["review.questions sets the question sign and rules"] = function()
@@ -412,10 +412,10 @@ T["review.questions sets the question sign and rules"] = function()
   e.type(child, "3G", "a")
   save("Explain c??")
   e.wait_for_screen(child, "Q! why B")
-  e.wait_for_screen(child, "» Explain c??")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " Explain c??")
   eq(new_signs(), {
     { 2, "Q!", "DuetAnnotationQuestion", "DuetAnnotationQuestion" },
-    { 3, "»", "DuetAnnotation", "DuetAnnotation" },
+    { 3, h.glyph(0xEA6B), "DuetAnnotation", "DuetAnnotation" },
   })
 end
 
@@ -432,8 +432,8 @@ T["annotations last when the review's tab is closed and it is opened again"] = f
   eq(child.lua("return #vim.fn.glob(require('duet.review.store').dir() .. '/*.json', false, true)"), 1)
   open("HEAD~1 HEAD", "mod.lua", 2)
   eq(annotations(), { { "mod.lua", "file", false, false, "file note" }, { "mod.lua", "+", 6, false, "kept" } })
-  e.wait_for_screen(child, "» kept")
-  e.wait_for_screen(child, "» file note")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " kept")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " file note")
 end
 
 -- Navigation and the panel --------------------------------------------------------------
@@ -502,7 +502,7 @@ T["on the file's own buffer, <LocalLeader>a annotates and editing moves the anno
   eq(annotations(), { { "work.lua", "+", 3, false, "on Y" } })
   e.type(child, "a", "!", "<Esc>")
   eq(e.buffer_lines(child, "work.lua"), { "top!", "x", "Y", "z", "w" })
-  e.wait_for_screen(child, "» on Y")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " on Y")
 end
 
 -- Resumed (issue #27) ------------------------------------------------------------------

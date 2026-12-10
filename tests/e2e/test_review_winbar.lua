@@ -153,7 +153,7 @@ T["with the winbar on, the lines next to an annotation's text stay in line in bo
   e.type(child, "<Tab>")
   wait_winbars({ old = "lua/a/b.lua · " .. short("HEAD~1"), new = "lua/a/b.lua · " .. short("HEAD") })
   e.type(child, "<C-w>l", "2G", "a", "a note", "<C-s>")
-  e.wait_for_screen(child, "» a note")
+  e.wait_for_screen(child, h.glyph(0xEA6B) .. " a note")
   -- Lines 1 and 3, both sides.
   eq(
     child.lua([[

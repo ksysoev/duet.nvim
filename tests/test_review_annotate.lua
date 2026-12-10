@@ -580,8 +580,8 @@ T["render"]["a range: the text below its last line"] = function()
   open(RANGE, "mod.lua")
   annotate("new", 1, { "V", "jj", "a" }, "range")
   eq(marks("new"), {
-    { row = 0, sign = "»", text = vim.NIL, above = false },
-    { row = 2, sign = vim.NIL, text = { "  » range" }, above = false },
+    { row = 0, sign = h.glyph(0xEA6B), text = vim.NIL, above = false },
+    { row = 2, sign = vim.NIL, text = { "  " .. h.glyph(0xEA6B) .. " range" }, above = false },
   })
 end
 
@@ -792,11 +792,11 @@ T["real buffer"]["a kept anchor's sign follows its text and the sign options"] =
   child.lua("_G.at('new', 2)")
   child.type_keys("J")
   eq(child.lua("return vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "x", "Y z", "w" })
-  eq(sign(), "»")
+  eq(sign(), h.glyph(0xEA6B))
   -- Its text becomes a question: the question's sign, on the kept anchor.
   child.lua("_G.v.store:update(_G.id, { text = 'why??' }); _G.v.annotator:render()")
   eq(child.lua("return _G.list()"), { { "work.lua", " ", 3, false, "why??" } })
-  eq(sign(), "?")
+  eq(sign(), h.glyph(0xEB32))
   -- The option changes, the highlight stays: the new sign.
   child.lua("require('duet').setup({ review = { questions = { sign = 'Q!' } } }); _G.v.annotator:render()")
   eq(sign(), "Q!")
@@ -835,7 +835,7 @@ T["real buffer"]["the marks show in the review's windows only, not in another wi
   child.cmd("tabnew")
   child.cmd("edit work.lua")
   eq(screen():find("scoped note", 1, true), nil)
-  eq(screen():find("»", 1, true), nil)
+  eq(screen():find(h.glyph(0xEA6B), 1, true), nil)
 end
 
 T["real buffer"]["R that finds no changes clears the annotations from the file's own buffer"] = function()
@@ -1020,12 +1020,12 @@ T["round 3"]["a stuck annotation shows its new text, and is drawn at its place o
   stuck()
   child.lua("_G.v.store:update(..., { text = 'changed' }); _G.v.annotator:render()", { id_of("on z") })
   -- Kept where the edit put it (row 1, with "z"), with the new text.
-  eq(shown_texts(), { { 1, "  » changed" } })
+  eq(shown_texts(), { { 1, "  " .. h.glyph(0xEA6B) .. " changed" } })
   -- Edited with e: saved at its stored line (3), and drawn there.
   child.lua("_G.at('new', 2)")
   child.type_keys(",e", "A", "!", "<C-s>")
   eq(child.lua("return _G.list()[2]"), { "work.lua", "+", 3, false, "changed!" })
-  eq(shown_texts(), { { 2, "  » changed!" } })
+  eq(shown_texts(), { { 2, "  " .. h.glyph(0xEA6B) .. " changed!" } })
 end
 
 T["round 3"]["deleting the last line of a range shortens it, and its text shows on the line before"] = function()
@@ -1035,7 +1035,7 @@ T["round 3"]["deleting the last line of a range shortens it, and its text shows 
   child.lua("_G.at('new', 2)")
   child.type_keys("dd")
   eq(child.lua("return _G.list()"), { { "work.lua", "+", 1, false, "x and Y" } })
-  eq(shown_texts(), { { 0, "  » x and Y" } })
+  eq(shown_texts(), { { 0, "  " .. h.glyph(0xEA6B) .. " x and Y" } })
 end
 
 T["round 3"]["an edit saved after the file moved it changes it where it is now, no duplicate"] = function()
@@ -1057,7 +1057,7 @@ end
 T["round 3"]["the text wraps to the window's text area, without the number column"] = function()
   child.o.columns = 200
   open(RANGE, "mod.lua")
-  -- A word as wide as the text area after "  » " (the window less its sign and fold columns).
+  -- A word as wide as the text area after "  <sign> " (the window less its sign and fold columns).
   local room = child.lua([[
     local info = vim.fn.getwininfo(_G.v.renderer:windows().new)[1]
     return info.width - info.textoff - 5

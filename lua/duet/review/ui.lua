@@ -1,7 +1,7 @@
 ---@brief The review view: a new tab with a file panel on the left (`duet://review/files`,
 --- filetype `duet_review_files`) and a renderer (duet.Renderer) on the right, which shows
 --- the diff of the file chosen. Opened by |:Duet-review|. The panel lists the changed files
---- with their status, `+N -M`, a ✓ once reviewed and the number of annotations; its first
+--- with their status, `+N -M`, a reviewed mark once reviewed and the number of annotations; its first
 --- line is the source's label (`source:describe()`), then the view's description, if any (e.g.
 --- what the agent changed, for a review it asked for). Reviewed marks live in the view. The
 --- panel is duet.review.panel; the view's keys on the file's own buffer are an overlay
@@ -361,8 +361,8 @@ local STATUS_HL = {
 -- After a context file's path in the file list.
 local CONTEXT_TAG = " [context]"
 
----The file list as an outline: each file's status, `+N -M`, path and number of annotations, a ✓
----once reviewed (a context file: no status nor counts, its path followed by ` [context]`); with
+---The file list as an outline: each file's status, `+N -M`, path and number of annotations, the
+---reviewed mark once reviewed (a context file: no status nor counts, its path followed by ` [context]`); with
 ---`filter`, the reviewed files are left out, except the current one.
 ---@param files duet.review.File[]
 ---@param reviewed table<string, true> by path
@@ -406,7 +406,7 @@ local function file_outline(files, reviewed, counts, filter, index)
       end
       entries[#entries + 1] = {
         label = head .. (n > 0 and ("  [%d]"):format(n) or ""),
-        marks = done and "✓" or " ",
+        marks = done and require("duet.review.panel").REVIEWED or " ",
         highlights = highlights,
         line_hl = done and "DuetReviewReviewed" or nil,
         file = file.path,

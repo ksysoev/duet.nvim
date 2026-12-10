@@ -557,13 +557,15 @@ local CONTEXT_SUFFIX = " [context]"
 ---any (` [focus: <reason>]`). A step targets its file, with no line: the walkthrough's on_select
 ---puts the cursor on the step's line as its edits moved it (#517); the overview, a group and a text
 ---step target no file. A context step's label ends with ` [context]` (DuetWalkthroughContext).
----A step marked reviewed, and a group whose steps all are, has the mark `✓` (DuetReviewReviewed).
+---A step marked reviewed, and a group whose steps all are, has the reviewed mark
+---(duet.review.panel's REVIEWED, DuetReviewReviewed).
 ---`kinds` says what each entry is, by the entry's index.
 ---@param walk duet.walkthrough.Walkthrough
 ---@param reviewed table<integer, true> the steps marked reviewed, by their position in steps()
 ---@return duet.review.OutlineEntry[] entries
 ---@return duet.walkthrough.EntryKind[] kinds
 function M.outline(walk, reviewed)
+  local reviewed_mark = require("duet.review.panel").REVIEWED
   local entries = { { label = "Overview", highlights = { { 0, #"Overview", "DuetWalkthroughGroup" } } } }
   local kinds = { { kind = "overview" } } ---@type duet.walkthrough.EntryKind[]
   local flat = 0
@@ -581,7 +583,7 @@ function M.outline(walk, reviewed)
     entries[#entries + 1] = {
       label = head .. suffix,
       highlights = highlights,
-      marks = all_done and "✓" or nil,
+      marks = all_done and reviewed_mark or nil,
       line_hl = all_done and "DuetReviewReviewed" or nil,
     }
     kinds[#kinds + 1] = { kind = "group", group = i }
@@ -602,7 +604,7 @@ function M.outline(walk, reviewed)
       entries[#entries + 1] = {
         label = label,
         indent = 1,
-        marks = done and "✓" or nil,
+        marks = done and reviewed_mark or nil,
         line_hl = done and "DuetReviewReviewed" or nil,
         highlights = #step_highlights > 0 and step_highlights or nil,
         file = step.file,

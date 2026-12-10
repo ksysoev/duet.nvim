@@ -155,7 +155,7 @@ local NO_DESCRIPTION = { "uncommitted changes", "? help" }
 local function current()
   for _, line in ipairs(panel()) do
     if vim.startswith(line, ">") then
-      return (line:gsub("^>[ ✓]*", ""))
+      return (line:gsub("^>[ " .. h.glyph(0xEAB2) .. "]*", ""))
     end
   end
 end
@@ -288,7 +288,7 @@ end
 ---@param suffix? table the attention's chunk
 ---@return table[]
 local function title(text, hl, suffix)
-  return { { "▶ step " .. text, hl }, suffix }
+  return { { h.glyph(0xEB70) .. " step " .. text, hl }, suffix }
 end
 
 ---The group's name line of marks(): one chunk, or two with the group's attention `suffix`.
@@ -370,7 +370,7 @@ local function wait_long()
     if not ok then
       return false, what
     end
-    local want = { { "▶ step 1.1: Long", "" } }
+    local want = { { h.glyph(0xEB70) .. " step 1.1: Long", "" } }
     for _, line in ipairs(note_lines("new")) do
       want[#want + 1] = { "  " .. line, "" }
     end
@@ -408,7 +408,7 @@ T["a step with a body: its lines between its title and its first line, the descr
   wait_span("new", {
     { "line 4", "line 4" },
     { HEADING, "" },
-    { "▶ step 1.1: Five", "" },
+    { h.glyph(0xEB70) .. " step 1.1: Five", "" },
     { "  First line.", "" },
     { "", "" },
     { "  Second line.", "" },
@@ -459,13 +459,13 @@ T["two steps on a file: the current one's note only; after ]s the other's"] = fu
   })
   wait_span("new", {
     { HEADING, "" },
-    { "▶ step 1.1: Four", "" },
+    { h.glyph(0xEB70) .. " step 1.1: Four", "" },
     { "  About four.", "" },
     { "line 4", "line 4" },
     { "line 5", "line 5" },
     { "line 6", "line 6" },
     { "line 7", "line 7" },
-    { "▶ step 1.2: Eight", "" },
+    { h.glyph(0xEB70) .. " step 1.2: Eight", "" },
     { "line 8", "line 8" },
   })
   e.type(child, "]s")
@@ -475,12 +475,12 @@ T["two steps on a file: the current one's note only; after ]s the other's"] = fu
   })
   wait_span("new", {
     { HEADING, "" },
-    { "▶ step 1.1: Four", "" },
+    { h.glyph(0xEB70) .. " step 1.1: Four", "" },
     { "line 4", "line 4" },
     { "line 5", "line 5" },
     { "line 6", "line 6" },
     { "line 7", "line 7" },
-    { "▶ step 1.2: Eight", "" },
+    { h.glyph(0xEB70) .. " step 1.2: Eight", "" },
     { "  About eight.", "" },
     { "line 8", "line 8" },
   })
@@ -509,9 +509,9 @@ T["two steps on one line: the current one's note between its title and the other
   wait_span("new", {
     { "line 6", "line 6" },
     { HEADING, "" },
-    { "▶ step 1.1: First", "" },
+    { h.glyph(0xEB70) .. " step 1.1: First", "" },
     { "  Note one.", "" },
-    { "▶ step 1.2: Second", "" },
+    { h.glyph(0xEB70) .. " step 1.2: Second", "" },
     { "line 7", "line 7" },
   })
   e.type(child, "]s")
@@ -521,8 +521,8 @@ T["two steps on one line: the current one's note between its title and the other
   wait_span("new", {
     { "line 6", "line 6" },
     { HEADING, "" },
-    { "▶ step 1.1: First", "" },
-    { "▶ step 1.2: Second", "" },
+    { h.glyph(0xEB70) .. " step 1.1: First", "" },
+    { h.glyph(0xEB70) .. " step 1.2: Second", "" },
     { "  Note two.", "" },
     { "line 7", "line 7" },
   })
@@ -542,14 +542,14 @@ T["a step on the old side: its note in the old window; the windows in line below
   wait_span("old", {
     { "line 2", "line 2" },
     { HEADING, "" },
-    { "▶ step 1.1: Old three", "" },
+    { h.glyph(0xEB70) .. " step 1.1: Old three", "" },
     { "  It was.", "" },
     { "  Still is.", "" },
     { "line 3", "line 3" },
     { "line 4", "line 4" },
     { "line 5", "line 5" },
     { "line 6", "line 6" },
-    { "", "▶ step 1.2: New seven" },
+    { "", h.glyph(0xEB70) .. " step 1.2: New seven" },
     { "line 7", "line 7" },
     { "line 8", "line 8" },
   })
@@ -561,12 +561,12 @@ T["a step on the old side: its note in the old window; the windows in line below
   wait_span("new", {
     { "line 2", "line 2" },
     { "", HEADING },
-    { "", "▶ step 1.1: Old three" },
+    { "", h.glyph(0xEB70) .. " step 1.1: Old three" },
     { "line 3", "line 3" },
     { "line 4", "line 4" },
     { "line 5", "line 5" },
     { "line 6", "line 6" },
-    { "▶ step 1.2: New seven", "" },
+    { h.glyph(0xEB70) .. " step 1.2: New seven", "" },
     { "  It is.", "" },
     { "  And more.", "" },
     { "line 7", "line 7" },
@@ -596,7 +596,7 @@ T["a context step's note starts with the context line; the attention and reason 
   })
   wait_span("new", {
     { HEADING .. " [focus: concurrency]", "" },
-    { "▶ step 1.1: Own [focus: public API]", "" },
+    { h.glyph(0xEB70) .. " step 1.1: Own [focus: public API]", "" },
     { "  Mine.", "" },
     { "line 4", "line 4" },
   })
@@ -608,12 +608,12 @@ T["a context step's note starts with the context line; the attention and reason 
   })
   wait_span("new", {
     { HEADING .. " [focus: concurrency]", "" },
-    { "▶ step 1.1: Own", "" },
+    { h.glyph(0xEB70) .. " step 1.1: Own", "" },
     { "line 4", "line 4" },
     { "line 5", "line 5" },
     { "line 6", "line 6" },
     { "line 7", "line 7" },
-    { "▶ step 1.2: Group's [focus: concurrency]", "" },
+    { h.glyph(0xEB70) .. " step 1.2: Group's [focus: concurrency]", "" },
     { "  Theirs.", "" },
     { "line 8", "line 8" },
   })
@@ -633,7 +633,7 @@ T["a context step's note starts with the context line; the attention and reason 
   eq(child.lua_get("require('duet.review.ui').current().shown"), "ctx.lua")
   eq(span("new", "c1", "c2"), {
     { "c1", vim.NIL },
-    { "▶ step 1.3: Helper [focus: concurrency]", vim.NIL },
+    { h.glyph(0xEB70) .. " step 1.3: Helper [focus: concurrency]", vim.NIL },
     { "  Not in the diff, shown for context.", vim.NIL },
     { "  Called here.", vim.NIL },
     { "c2", vim.NIL },
@@ -677,7 +677,10 @@ T["the overview and a text step: their text in the panel, no note in the diff"] 
     "Really.",
   })
   eq({ note_lines("new"), note_lines("old") }, { {}, {} })
-  wait_span("new", { { "line 4", "line 4" }, { HEADING, "" }, { "▶ step 1.1: Five", "" }, { "line 5", "line 5" } })
+  wait_span(
+    "new",
+    { { "line 4", "line 4" }, { HEADING, "" }, { h.glyph(0xEB70) .. " step 1.1: Five", "" }, { "line 5", "line 5" } }
+  )
   -- Back at the overview.
   e.type(child, "[s", "[s")
   h.wait(function()
@@ -728,7 +731,7 @@ T["a line added above the step in the file's own buffer: its title and note abov
   wait_span("new", {
     { "line 4", "line 4" },
     { HEADING, "" },
-    { "▶ step 1.1: Five", "" },
+    { h.glyph(0xEB70) .. " step 1.1: Five", "" },
     { "  About five.", "" },
     { "  More.", "" },
     { "line 5", "line 5" },
@@ -793,8 +796,8 @@ T["a step on line 1: its note above it, the windows' first lines in line, both s
   -- The new side's step: its group's name line, its title and note above LINE 1, the old
   -- window's line 1 in line (its own step's title and three blank rows above it).
   local on_new = {
-    new = { HEADING, "▶ step 1.1: New one", "  Top.", "  More.", "LINE 1", "line 2" },
-    old = { "", "", "", "▶ step 1.2: Old one", "line 1", "line 2" },
+    new = { HEADING, h.glyph(0xEB70) .. " step 1.1: New one", "  Top.", "  More.", "LINE 1", "line 2" },
+    old = { "", "", "", h.glyph(0xEB70) .. " step 1.2: Old one", "line 1", "line 2" },
   }
   e.type(child, "]s")
   wait_marks({
@@ -813,8 +816,8 @@ T["a step on line 1: its note above it, the windows' first lines in line, both s
   -- The old side's step: its four rows in the old window, the new one's name line, title and two
   -- blank rows.
   local on_old = {
-    new = { "", "", HEADING, "▶ step 1.1: New one", "LINE 1", "line 2" },
-    old = { "▶ step 1.2: Old one", "  Was.", "  Gone.", "  Long ago.", "line 1", "line 2" },
+    new = { "", "", HEADING, h.glyph(0xEB70) .. " step 1.1: New one", "LINE 1", "line 2" },
+    old = { h.glyph(0xEB70) .. " step 1.2: Old one", "  Was.", "  Gone.", "  Long ago.", "line 1", "line 2" },
   }
   e.type(child, ",]s")
   wait_marks({ { 1, { title("1.2: Old one", CURRENT), note("Was."), note("Gone."), note("Long ago.") } } }, "old")
@@ -838,10 +841,10 @@ T["a step on line 1: its note above it, the windows' first lines in line, both s
   wait_top(vim.deepcopy(on_new), true)
   -- Scrolled down a row and up again: the windows together.
   e.type(child, "<C-e>")
-  wait_top(
-    { new = vim.list_slice(on_new.new, 2, 6), old = { "", "", "▶ step 1.2: Old one", "line 1", "line 2" } },
-    true
-  )
+  wait_top({
+    new = vim.list_slice(on_new.new, 2, 6),
+    old = { "", "", h.glyph(0xEB70) .. " step 1.2: Old one", "line 1", "line 2" },
+  }, true)
   e.type(child, "<C-y>")
   wait_top(vim.deepcopy(on_new), true)
   no_errors()
@@ -872,8 +875,8 @@ T["a step on line 1: the mouse wheel over the other window scrolls it, and the w
   -- Three rows above line 1 (#545: a turn of the wheel over the other window was undone, as it
   -- left that window where diff mode puts it). The focus is in the new window.
   local three = {
-    new = { HEADING, "▶ step 1.1: Three rows", "  Top.", "LINE 1", "line 2" },
-    old = { "", "", "▶ step 1.2: Four rows", "line 1", "line 2" },
+    new = { HEADING, h.glyph(0xEB70) .. " step 1.1: Three rows", "  Top.", "LINE 1", "line 2" },
+    old = { "", "", h.glyph(0xEB70) .. " step 1.2: Four rows", "line 1", "line 2" },
   }
   e.type(child, "]s")
   wait_top(vim.deepcopy(three), true)
@@ -888,21 +891,30 @@ T["a step on line 1: the mouse wheel over the other window scrolls it, and the w
   wait_top(vim.deepcopy(three), true)
   -- Four rows: a turn leaves one. The focus is in the old window.
   local four = {
-    new = { "", "", HEADING, "▶ step 1.1: Three rows", "LINE 1", "line 2" },
-    old = { "▶ step 1.2: Four rows", "  One.", "  Two.", "  Three.", "line 1", "line 2" },
+    new = { "", "", HEADING, h.glyph(0xEB70) .. " step 1.1: Three rows", "LINE 1", "line 2" },
+    old = { h.glyph(0xEB70) .. " step 1.2: Four rows", "  One.", "  Two.", "  Three.", "line 1", "line 2" },
   }
   e.type(child, "]s")
   wait_top(vim.deepcopy(four), true)
   wheel("new", "Down")
-  wait_top({ new = { "▶ step 1.1: Three rows", "LINE 1", "line 2" }, old = { "  Three.", "line 1", "line 2" } })
+  wait_top({
+    new = { h.glyph(0xEB70) .. " step 1.1: Three rows", "LINE 1", "line 2" },
+    old = { "  Three.", "line 1", "line 2" },
+  })
   wheel("new", "Up")
   wait_top(vim.deepcopy(four), true)
   wheel("old", "Down")
-  wait_top({ new = { "▶ step 1.1: Three rows", "LINE 1", "line 2" }, old = { "  Three.", "line 1", "line 2" } })
+  wait_top({
+    new = { h.glyph(0xEB70) .. " step 1.1: Three rows", "LINE 1", "line 2" },
+    old = { "  Three.", "line 1", "line 2" },
+  })
   -- A move of the cursor (diff mode syncs the other window) keeps them there.
   e.type(child, "j")
   h.settle(100)
-  wait_top({ new = { "▶ step 1.1: Three rows", "LINE 1", "line 2" }, old = { "  Three.", "line 1", "line 2" } })
+  wait_top({
+    new = { h.glyph(0xEB70) .. " step 1.1: Three rows", "LINE 1", "line 2" },
+    old = { "  Three.", "line 1", "line 2" },
+  })
   no_errors()
   approve()
 end
@@ -944,10 +956,10 @@ T["lines added at the top: a note on the first unchanged line and inside them, t
   local on_three = {
     new = {
       "added 1",
-      "▶ step 1.2: Two",
+      h.glyph(0xEB70) .. " step 1.2: Two",
       "added 2",
       HEADING,
-      "▶ step 1.1: Three",
+      h.glyph(0xEB70) .. " step 1.1: Three",
       "  Top.",
       "  More.",
       "line 1",
@@ -981,12 +993,12 @@ T["lines added at the top: a note on the first unchanged line and inside them, t
   local on_two = {
     new = {
       "added 1",
-      "▶ step 1.2: Two",
+      h.glyph(0xEB70) .. " step 1.2: Two",
       "  In.",
       "  Side.",
       "added 2",
       HEADING,
-      "▶ step 1.1: Three",
+      h.glyph(0xEB70) .. " step 1.1: Three",
       "line 1",
       "line 2",
     },
@@ -1020,7 +1032,7 @@ T["lines deleted at the top: an old step's note inside them, the windows in line
   )
   local on_gone = {
     new = { "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
-    old = { "gone 1", HEADING, "▶ step 1.1: Gone", "  Was.", "  Gone.", "gone 2", "line 1", "line 2" },
+    old = { "gone 1", HEADING, h.glyph(0xEB70) .. " step 1.1: Gone", "  Was.", "  Gone.", "gone 2", "line 1", "line 2" },
   }
   e.type(child, "]s")
   wait_marks({ { 2, { heading(), title("1.1: Gone", CURRENT), note("Was."), note("Gone.") } } }, "old")
@@ -1042,7 +1054,7 @@ T["lines deleted at the top: an old step's note inside them, the windows in line
   wait_marks({ { 5, { title("1.2: Five", CURRENT), note("About five.") } } })
   wait_top({
     new = { "", "", FILLER, FILLER, "line 1" },
-    old = { "gone 1", HEADING, "▶ step 1.1: Gone", "gone 2", "line 1" },
+    old = { "gone 1", HEADING, h.glyph(0xEB70) .. " step 1.1: Gone", "gone 2", "line 1" },
   })
   e.type(child, "[s")
   wait_top(vim.deepcopy(on_gone))
@@ -1101,7 +1113,7 @@ T["a long attention and reason: under the title, wrapped; a short one on the tit
   eq(#pieces >= 1, true)
   eq(table.concat(pieces, " "), "[focus: " .. reason .. "]")
   -- On the screen: none cut, each facing a blank row of the old window, line 4 in line below.
-  local want = { { HEADING, "" }, { "▶ step 1.1: Long reason", "" } }
+  local want = { { HEADING, "" }, { h.glyph(0xEB70) .. " step 1.1: Long reason", "" } }
   for _, piece in ipairs(pieces) do
     want[#want + 1] = { "  " .. piece, "" }
   end

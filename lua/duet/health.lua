@@ -75,6 +75,12 @@ local function check_core()
 
   vim.health.info("version: " .. require("duet.version").get())
 
+  -- Neovim cannot see which font the terminal draws with, so this is said, not checked.
+  vim.health.info(
+    "duet's icons (signs, statusline, terminal title) need a Nerd Font (v3) in your terminal: "
+      .. "see :help duet-requirements to use plain characters instead"
+  )
+
   local launch = require("duet.launch")
   local bridge = launch.bridge_path()
   if bridge then

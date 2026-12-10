@@ -142,7 +142,7 @@ local function current()
   ]])
   for _, line in ipairs(lines) do
     if vim.startswith(line, ">") then
-      return (line:gsub("^>[ ✓]*", ""))
+      return (line:gsub("^>[ " .. h.glyph(0xEAB2) .. "]*", ""))
     end
   end
 end
@@ -291,7 +291,7 @@ end
 ---@param hl string
 ---@return table[]
 local function title(text, hl)
-  return { { "▶ step " .. text, hl } }
+  return { { h.glyph(0xEB70) .. " step " .. text, hl } }
 end
 
 ---A summary line of marks().
@@ -354,7 +354,10 @@ local function wait_long()
     for _, line in ipairs(lines) do
       want[#want + 1] = { "  " .. line, "" }
     end
-    vim.list_extend(want, { { "▶ step 2.1: Eight", "" }, { "  About eight.", "" }, { "line 8", "line 8" } })
+    vim.list_extend(
+      want,
+      { { h.glyph(0xEB70) .. " step 2.1: Eight", "" }, { "  About eight.", "" }, { "line 8", "line 8" } }
+    )
     local got = span("new", EDGES, "line 8")
     return vim.deep_equal(got, want), what .. vim.inspect(got)
   end
@@ -397,10 +400,10 @@ T["two groups: group 2's name line above its first step's title while another st
   wait_span("new", {
     { "line 7", "line 7" },
     { EDGES, "" },
-    { "▶ step 2.1: Eight", "" },
+    { h.glyph(0xEB70) .. " step 2.1: Eight", "" },
     { "line 8", "line 8" },
     { "line 9", "line 9" },
-    { "▶ step 2.2: Ten", "" },
+    { h.glyph(0xEB70) .. " step 2.2: Ten", "" },
     { "line 10", "line 10" },
   })
   eq(summary_lines("new"), {})
@@ -444,7 +447,7 @@ T["group 2's first step current: its summary under the name line, wrapped, again
   wait_span("new", {
     { "line 7", "line 7" },
     { EDGES, "" },
-    { "▶ step 2.1: Eight", "" },
+    { h.glyph(0xEB70) .. " step 2.1: Eight", "" },
     { "line 8", "line 8" },
   })
   no_errors()
@@ -459,14 +462,17 @@ T["a group's attention and reason: on its name line"] = function()
     { 4, { heading(CORE), title("1.1: Four", CURRENT), note("About four.") } },
     { 8, { heading(EDGES, { " [focus: edge cases]", FOCUS }), title("2.1: Eight", STEP) } },
   })
-  wait_span("new", { { EDGES .. " [focus: edge cases]", "" }, { "▶ step 2.1: Eight", "" }, { "line 8", "line 8" } })
+  wait_span(
+    "new",
+    { { EDGES .. " [focus: edge cases]", "" }, { h.glyph(0xEB70) .. " step 2.1: Eight", "" }, { "line 8", "line 8" } }
+  )
   -- Current: the summary under the name line, the attention still on it.
   e.type(child, "]s")
   wait_current("2.1 Eight")
   wait_span("new", {
     { EDGES .. " [focus: edge cases]", "" },
     { "  The edges.", "" },
-    { "▶ step 2.1: Eight [focus: edge cases]", "" },
+    { h.glyph(0xEB70) .. " step 2.1: Eight [focus: edge cases]", "" },
     { "  About eight.", "" },
     { "line 8", "line 8" },
   })
@@ -499,7 +505,7 @@ T["a group whose first step is text: the heading above its first step on a file,
     { "line 7", "line 7" },
     { EDGES, "" },
     { "  The edges.", "" },
-    { "▶ step 2.2: Eight", "" },
+    { h.glyph(0xEB70) .. " step 2.2: Eight", "" },
     { "  About eight.", "" },
     { "line 8", "line 8" },
   })
@@ -533,11 +539,11 @@ T["a first step on the old side: the heading in the old window, the windows in l
     { EDGES, "" },
     { "  Old part.", "" },
     { "  Two lines.", "" },
-    { "▶ step 2.1: Old three", "" },
+    { h.glyph(0xEB70) .. " step 2.1: Old three", "" },
     { "  It was.", "" },
     { "line 3", "line 3" },
     { "", CORE },
-    { "", "▶ step 1.1: Four" },
+    { "", h.glyph(0xEB70) .. " step 1.1: Four" },
     { "line 4", "line 4" },
   })
   eq(summary_lines("new"), {})
@@ -548,10 +554,10 @@ T["a first step on the old side: the heading in the old window, the windows in l
   wait_span("old", {
     { "line 2", "line 2" },
     { EDGES, "" },
-    { "▶ step 2.1: Old three", "" },
+    { h.glyph(0xEB70) .. " step 2.1: Old three", "" },
     { "line 3", "line 3" },
     { "", CORE },
-    { "", "▶ step 1.1: Four" },
+    { "", h.glyph(0xEB70) .. " step 1.1: Four" },
     { "", "  About four." },
     { "line 4", "line 4" },
   })
@@ -601,7 +607,7 @@ T["the group duet adds for uncovered changes: its name line above its first step
   wait_span("new", {
     { "line 11", "line 11" },
     { uncovered, "" },
-    { "▶ step 2.1: nums.lua:12", "" },
+    { h.glyph(0xEB70) .. " step 2.1: nums.lua:12", "" },
     { "LINE 12", "line 12" },
   })
   -- Its step current (]g): the name line stays, no summary (the group has none).
@@ -614,7 +620,7 @@ T["the group duet adds for uncovered changes: its name line above its first step
   wait_span("new", {
     { "line 11", "line 11" },
     { uncovered, "" },
-    { "▶ step 2.1: nums.lua:12", "" },
+    { h.glyph(0xEB70) .. " step 2.1: nums.lua:12", "" },
     { "LINE 12", "line 12" },
   })
   eq(summary_lines("new"), {})
@@ -653,10 +659,10 @@ T["a group's first step on the line of another group's step: after that step's t
   })
   wait_span("new", {
     { "line 7", "line 7" },
-    { "▶ step 1.2: Eight", "" },
+    { h.glyph(0xEB70) .. " step 1.2: Eight", "" },
     { "  About eight.", "" },
     { EDGES, "" },
-    { "▶ step 2.1: Also eight", "" },
+    { h.glyph(0xEB70) .. " step 2.1: Also eight", "" },
     { "line 8", "line 8" },
     { "line 9", "line 9" },
   })
@@ -678,10 +684,10 @@ T["a group's first step on the line of another group's step: after that step's t
   })
   wait_span("new", {
     { "line 7", "line 7" },
-    { "▶ step 1.2: Eight", "" },
+    { h.glyph(0xEB70) .. " step 1.2: Eight", "" },
     { EDGES, "" },
     { "  The edges.", "" },
-    { "▶ step 2.1: Also eight", "" },
+    { h.glyph(0xEB70) .. " step 2.1: Also eight", "" },
     { "  Again.", "" },
     { "line 8", "line 8" },
     { "line 9", "line 9" },

@@ -210,7 +210,11 @@ T["three steps the agent gives on one line: their markers in step order, one cur
     { title = "Second", body = "2.", file = "nums.lua", line = 7 },
     { title = "Third", body = "3.", file = "nums.lua", line = 7 },
   }))
-  local texts = { "▶ step 1.1: First", "▶ step 1.2: Second", "▶ step 1.3: Third" }
+  local texts = {
+    h.glyph(0xEB70) .. " step 1.1: First",
+    h.glyph(0xEB70) .. " step 1.2: Second",
+    h.glyph(0xEB70) .. " step 1.3: Third",
+  }
   -- At the overview: in step order, each facing a blank row of the old window; none current.
   wait_above("line 7", { HEADING, texts[1], texts[2], texts[3] })
   wait_marks({ { 7, STEP, { { HEADING, GROUP }, { texts[1], STEP }, { texts[2], STEP }, { texts[3], STEP } } } })
@@ -259,18 +263,22 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
   }))
   e.type(child, "]s", "]s")
   wait_marks({
-    { 4, STEP, { { HEADING, GROUP }, { "▶ step 1.1: First", STEP } } },
-    { 6, CURRENT, { { "▶ step 1.2: Second", CURRENT }, { "  2.", NOTE } } },
-    { 8, STEP, { { "▶ step 1.3: Third", STEP } } },
-    { 9, STEP, { { "▶ step 1.4: Fourth", STEP } } },
+    { 4, STEP, { { HEADING, GROUP }, { h.glyph(0xEB70) .. " step 1.1: First", STEP } } },
+    { 6, CURRENT, { { h.glyph(0xEB70) .. " step 1.2: Second", CURRENT }, { "  2.", NOTE } } },
+    { 8, STEP, { { h.glyph(0xEB70) .. " step 1.3: Third", STEP } } },
+    { 9, STEP, { { h.glyph(0xEB70) .. " step 1.4: Fourth", STEP } } },
   })
   -- From step 1.2's line to the end of the file: 1.2 to 1.4 go to the last line, line 5.
   e.type(child, "6G", "dG")
   eq(#e.buffer_lines(child, "nums.lua"), 5)
   -- At once, with no step key: one marker on that line.
-  local texts = { "▶ step 1.2: Second", "▶ step 1.3: Third", "▶ step 1.4: Fourth" }
+  local texts = {
+    h.glyph(0xEB70) .. " step 1.2: Second",
+    h.glyph(0xEB70) .. " step 1.3: Third",
+    h.glyph(0xEB70) .. " step 1.4: Fourth",
+  }
   wait_marks({
-    { 4, STEP, { { HEADING, GROUP }, { "▶ step 1.1: First", STEP } } },
+    { 4, STEP, { { HEADING, GROUP }, { h.glyph(0xEB70) .. " step 1.1: First", STEP } } },
     { 5, CURRENT, { { texts[1], CURRENT }, { "  2.", NOTE }, { texts[2], STEP }, { texts[3], STEP } } },
   })
   wait_above("line 5", { texts[1], "2.", texts[2], texts[3] })
@@ -278,13 +286,13 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
   e.type(child, "[s")
   e.type(child, "]s")
   wait_marks({
-    { 4, STEP, { { HEADING, GROUP }, { "▶ step 1.1: First", STEP } } },
+    { 4, STEP, { { HEADING, GROUP }, { h.glyph(0xEB70) .. " step 1.1: First", STEP } } },
     { 5, CURRENT, { { texts[1], CURRENT }, { "  2.", NOTE }, { texts[2], STEP }, { texts[3], STEP } } },
   })
   wait_above("line 5", { texts[1], "2.", texts[2], texts[3] })
   e.type(child, "]s")
   wait_marks({
-    { 4, STEP, { { HEADING, GROUP }, { "▶ step 1.1: First", STEP } } },
+    { 4, STEP, { { HEADING, GROUP }, { h.glyph(0xEB70) .. " step 1.1: First", STEP } } },
     { 5, CURRENT, { { texts[1], STEP }, { texts[2], CURRENT }, { "  3.", NOTE }, { texts[3], STEP } } },
   })
   wait_above("line 5", { texts[1], texts[2], "3.", texts[3] })
@@ -292,7 +300,7 @@ T["steps moved onto one line by dG: their markers in step order"] = function()
   e.type(child, "u")
   eq(#e.buffer_lines(child, "nums.lua"), 10)
   wait_marks({
-    { 4, STEP, { { HEADING, GROUP }, { "▶ step 1.1: First", STEP } } },
+    { 4, STEP, { { HEADING, GROUP }, { h.glyph(0xEB70) .. " step 1.1: First", STEP } } },
     { 6, STEP, { { texts[1], STEP } } },
     { 8, CURRENT, { { texts[2], CURRENT }, { "  3.", NOTE } } },
     { 9, STEP, { { texts[3], STEP } } },
@@ -307,7 +315,7 @@ T["two steps on one line with a range: in step order, the range on the current o
     { title = "Range", body = "7 to 8.", file = "nums.lua", line = 7, end_line = 8 },
     { title = "Point", body = "7.", file = "nums.lua", line = 7 },
   }))
-  local texts = { "▶ step 1.1: Range", "▶ step 1.2: Point" }
+  local texts = { h.glyph(0xEB70) .. " step 1.1: Range", h.glyph(0xEB70) .. " step 1.2: Point" }
   e.type(child, "]s")
   wait_marks({
     { 7, CURRENT, { { HEADING, GROUP }, { texts[1], CURRENT }, { "  7 to 8.", NOTE }, { texts[2], STEP } } },
@@ -341,7 +349,11 @@ T["three steps above the first line: in step order, the window scrolled up to al
     { title = "Third", body = "3.", file = "nums.lua", line = 1 },
   }))
   e.type(child, "]s")
-  local texts = { "▶ step 1.1: First", "▶ step 1.2: Second", "▶ step 1.3: Third" }
+  local texts = {
+    h.glyph(0xEB70) .. " step 1.1: First",
+    h.glyph(0xEB70) .. " step 1.2: Second",
+    h.glyph(0xEB70) .. " step 1.3: Third",
+  }
   -- The group's name line above them, and the current step's note under its title.
   local function top()
     return vim.list_slice(rows().new, 1, 6)
