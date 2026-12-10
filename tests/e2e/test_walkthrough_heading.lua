@@ -577,6 +577,119 @@ T["the panel shows no group summary for a step on code"] = function()
   approve()
 end
 
+T["the group duet adds for uncovered changes: its name line above its first step's title"] = function()
+  -- Line 1's change covered, line 12's not: duet adds the group "Not covered by the walkthrough".
+  walkthrough({
+    title = "Nums",
+    overview = "Upper-cased lines 1 and 12.",
+    groups = { { title = "Core", steps = { { title = "One", body = "About one.", file = "nums.lua", line = 1 } } } },
+  })
+  local uncovered = "Group 2/2: Not covered by the walkthrough"
+  -- The panel hidden: the name line fits the wider window.
+  e.cmd(child, "wincmd l")
+  e.type(child, "f")
+  h.wait(function()
+    return child.lua_get("require('duet.review.ui').current():panel_window()") == vim.NIL
+  end, e.TIMEOUT)
+  -- Another step current: the name line above the uncovered step's title.
+  e.type(child, "]g")
+  wait_current("1.1 One")
+  wait_marks({
+    { 1, { heading("Group 1/2: Core"), title("1.1: One", CURRENT), note("About one.") } },
+    { 12, { heading(uncovered), title("2.1: nums.lua:12", STEP) } },
+  })
+  wait_span("new", {
+    { "line 11", "line 11" },
+    { uncovered, "" },
+    { "▶ step 2.1: nums.lua:12", "" },
+    { "LINE 12", "line 12" },
+  })
+  -- Its step current (]g): the name line stays, no summary (the group has none).
+  e.type(child, "]g")
+  wait_current("2.1 nums.lua:12")
+  wait_marks({
+    { 1, { heading("Group 1/2: Core"), title("1.1: One", STEP) } },
+    { 12, { heading(uncovered), title("2.1: nums.lua:12", CURRENT) } },
+  })
+  wait_span("new", {
+    { "line 11", "line 11" },
+    { uncovered, "" },
+    { "▶ step 2.1: nums.lua:12", "" },
+    { "LINE 12", "line 12" },
+  })
+  eq(summary_lines("new"), {})
+  no_errors()
+  approve()
+end
+
+T["a group's first step on the line of another group's step: after that step's title, in line"] = function()
+  walkthrough({
+    title = "Nums",
+    overview = "Upper-cased lines 1 and 12.",
+    groups = {
+      {
+        title = "Core",
+        steps = {
+          { title = "Four", body = "About four.", file = "nums.lua", line = 4 },
+          { title = "Eight", body = "About eight.", file = "nums.lua", line = 8 },
+        },
+      },
+      {
+        title = "Edges",
+        summary = "The edges.",
+        steps = { { title = "Also eight", body = "Again.", file = "nums.lua", line = 8 }, REST },
+      },
+    },
+  })
+  -- Group 1's step on line 8 current: its title and note, then group 2's name line and title.
+  e.type(child, "]s", "]s")
+  wait_current("1.2 Eight")
+  wait_marks({
+    { 4, { heading(CORE), title("1.1: Four", STEP) } },
+    {
+      8,
+      { title("1.2: Eight", CURRENT), note("About eight."), heading(EDGES), title("2.1: Also eight", STEP) },
+    },
+  })
+  wait_span("new", {
+    { "line 7", "line 7" },
+    { "▶ step 1.2: Eight", "" },
+    { "  About eight.", "" },
+    { EDGES, "" },
+    { "▶ step 2.1: Also eight", "" },
+    { "line 8", "line 8" },
+    { "line 9", "line 9" },
+  })
+  -- Group 2's step current: its summary between the name line and its title.
+  e.type(child, "]s")
+  wait_current("2.1 Also eight")
+  wait_marks({
+    { 4, { heading(CORE), title("1.1: Four", STEP) } },
+    {
+      8,
+      {
+        title("1.2: Eight", STEP),
+        heading(EDGES),
+        summary("The edges."),
+        title("2.1: Also eight", CURRENT),
+        note("Again."),
+      },
+    },
+  })
+  wait_span("new", {
+    { "line 7", "line 7" },
+    { "▶ step 1.2: Eight", "" },
+    { EDGES, "" },
+    { "  The edges.", "" },
+    { "▶ step 2.1: Also eight", "" },
+    { "  Again.", "" },
+    { "line 8", "line 8" },
+    { "line 9", "line 9" },
+  })
+  no_errors()
+  approve()
+end
+
 T["DuetWalkthroughSummary: Comment by default; a user's definition wins, before and after :colorscheme"] = function()
   -- The user's own, set again after each :colorscheme (which clears it), as a config does.
   child.lua([[

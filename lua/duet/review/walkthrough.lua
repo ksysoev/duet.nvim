@@ -752,7 +752,7 @@ function M.open(walk, opts)
 
   ---Draw the markers again when the text width of a diff window is no longer the one they were
   ---drawn for: the current step's note is wrapped to it (and the pad follows its rows). Nothing
-  ---to do where nothing is wrapped (the overview, a text step, a step with a title only).
+  ---to do where nothing is wrapped (no note, summary, attention or reason drawn: titles and name lines only).
   local function rewrap()
     if not (wrapped and session and not session.closed and shown_path) then
       return
