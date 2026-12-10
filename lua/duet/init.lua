@@ -10,7 +10,13 @@ local M = {}
 ---@return boolean|nil ok
 ---@return string|nil err validation error, also shown to the user
 function M.setup(opts)
-  return require("duet.config").setup(opts)
+  local ok, err = require("duet.config").setup(opts)
+  -- The terminal title (|duet-title|): loaded only when it is on, or was on (to put the
+  -- user's title back).
+  if ok and (require("duet.config").get().title.enabled or package.loaded["duet.title"]) then
+    require("duet.title").setup()
+  end
+  return ok, err
 end
 
 ---Toggle the agent terminal for the current project. See |duet.toggle()|.

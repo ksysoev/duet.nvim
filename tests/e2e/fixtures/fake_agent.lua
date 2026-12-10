@@ -89,6 +89,10 @@
 -- Either way the prompt's reply is `  ⎿  Interrupted · What should Claude do instead?`, the
 -- box is back without the spinner and the hint, and the event `interrupted` comes once that is
 -- drawn (after the event `escape dropped` of the Esc).
+-- It sets its terminal title (OSC 0, with a frame) as Claude Code 2.1.337 does: `✳ Claude Code`
+-- once the box shows; with FAKE_AGENT_TITLE=<task>, a prompt sets `◐ <task>` while the agent
+-- works on it (FAKE_AGENT_WORK) and `✳ <task>` otherwise, and an interrupt `✳ <task>` (Claude
+-- Code's spinner turns, `◐ ◓ ◑ ◒`, are not imitated).
 --
 -- Two knobs make it slower than Claude Code 2.1.332 is: they are NOT what it does (it takes
 -- a paste in at once and queues an Enter that comes right after, and takes a slash command
@@ -104,6 +108,7 @@
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
 --   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above; in
 --                                     the Codex-like mode too)
+--   FAKE_AGENT_TITLE=<task>           the task in the terminal title a prompt sets (see above)
 --   FAKE_AGENT_TEACH=<text>           show the teach-auto-mode dialog above the box after the
 --                                     prompt <text>
 --   FAKE_AGENT_ASK_ON_PASTE=<text>    ask a permission question when a paste that contains
@@ -168,6 +173,7 @@ local NAMES = {
   "DIALOG",
   "ASK",
   "WORK",
+  "TITLE",
   "TEACH",
   "ASK_ON_PASTE",
   "STATUS_LINE",
@@ -667,6 +673,11 @@ if claude then
   local taking_command = false -- a slash command is being taken in
   local paste_timer = assert(uv.new_timer())
   local command_timer = assert(uv.new_timer())
+  -- The terminal title (OSC 0), as Claude Code 2.1.337 sets it: `✳ Claude Code` once the box
+  -- shows; with FAKE_AGENT_TITLE, a spinner and that task while it works, `✳` and the task
+  -- after. Written with the next frame when it changed.
+  local title = nil ---@type string|nil
+  local title_written = nil ---@type string|nil
 
   ---Note an event of the screen being drawn: it is written once the screen is (see draw),
   ---so a test that waits on it finds the screen drawn.
@@ -687,7 +698,12 @@ if claude then
       for i, row in ipairs(frame) do
         rows[i] = "\27[2K" .. row
       end
-      write_all("\27[H" .. table.concat(rows, "\r\n") .. "\27[J")
+      local osc = ""
+      if title and title ~= title_written then
+        title_written = title
+        osc = "\27]0;" .. title .. "\7"
+      end
+      write_all(osc .. "\27[H" .. table.concat(rows, "\r\n") .. "\27[J")
       -- What the frame shows, for a test to check it was drawn: the slash-command menu and
       -- where its selected row is, above or below the box's prompt line; a paste summary.
       local menu_at, prompt_at
@@ -717,6 +733,7 @@ if claude then
   local function show_box()
     if not box_shown then
       box_shown = true
+      title = title or "✳ Claude Code"
       announce("ready")
     end
   end
@@ -769,9 +786,14 @@ if claude then
     menu_seen, summary_seen = false, false
     save_prompt(text)
     announce("submit")
+    local task = env.FAKE_AGENT_TITLE ~= "" and env.FAKE_AGENT_TITLE or nil
+    if task then
+      title = "✳ " .. task
+    end
     if act_on(text) then
       return
     elseif env.FAKE_AGENT_WORK and text == env.FAKE_AGENT_WORK then
+      title = task and "◐ " .. task or title
       state.working = #state.transcript
       announce("working")
     elseif env.FAKE_AGENT_ASK and text == env.FAKE_AGENT_ASK then
@@ -908,6 +930,9 @@ if claude then
       return false
     end
     state.working = nil
+    if env.FAKE_AGENT_TITLE and env.FAKE_AGENT_TITLE ~= "" then
+      title = "✳ " .. env.FAKE_AGENT_TITLE
+    end
     local interrupted = state.interrupted or {}
     interrupted[prompt] = true
     state.interrupted = interrupted

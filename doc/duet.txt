@@ -432,6 +432,19 @@ Defaults: >lua
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
       history = { enabled = true, keep_days = 30 },
       status = { screen_check_ms = 2000 },
+      title = {
+        enabled = false,
+        width = 30,
+        icons = {
+          needs_you = "",
+          done = "",
+          exited = "",
+          busy = "",
+          idle = "󰒲",
+          running = "󰚩",
+          starting = "",
+        },
+      },
     }
 <
 Tables merge deeply with the defaults. Lists (such as a command line) replace
@@ -1031,6 +1044,38 @@ status ~
         works (Claude Code, Codex): two reads in a row that show no work
         end the status (an <Esc>). Read each time such a check starts: a
         check that runs keeps its interval.
+
+                                                           *duet-config-title*
+title ~
+    `table`
+    The terminal title: the agent status and task (|duet-title|).
+                                                   *duet-config-title-enabled*
+    enabled ~
+        `boolean` (default: `false`)
+        Show the status and task of the most urgent session in Neovim's
+        terminal title ('title', 'titlestring') while a session is left.
+        `false`: duet never sets 'title' or 'titlestring'. A later
+        |duet.setup()| that turns it off puts your title back at once.
+                                                     *duet-config-title-width*
+    width ~
+        `integer` (default: `30`)
+        The title's width at most, in display cells: the icon, a space and
+        the task, cut with `…`. Read at each update of the title.
+                                                     *duet-config-title-icons*
+    icons ~
+        `table`
+        The icon of each status, before the task: a string ("": none).
+        The defaults are Nerd Font glyphs (|duet-title|). Read at each
+        update of the title.
+                                           *duet-config-title-icons-needs_you*
+                                                *duet-config-title-icons-done*
+                                              *duet-config-title-icons-exited*
+                                                *duet-config-title-icons-busy*
+                                                *duet-config-title-icons-idle*
+                                             *duet-config-title-icons-running*
+                                            *duet-config-title-icons-starting*
+        needs_you, done, exited, busy, idle, running, starting ~
+            `string` (default: the status's Nerd Font glyph, |duet-title|)
 
 ==============================================================================
 5. COMMANDS                                               *duet-commands* *:Duet*
@@ -3044,6 +3089,64 @@ stops it. A {fn} that throws is logged. The events:
                                                           *User_DuetStatus*
 Each change also runs the autocommand `User DuetStatus`, whose `data` is the
 same table, and redraws the statuslines.
+
+Terminal title                                                    *duet-title*
+
+With |duet-config-title-enabled|, Neovim's terminal title shows the status of
+this Neovim's agents and the task one works on, which a terminal such as
+Ghostty, kitty or WezTerm shows as the title of its tab: >
+     Fix login bug           needs you
+     Add CSV export          done
+     Refactor the broker…    busy, cut at |duet-config-title-width|
+    󰒲 claude · myproj         idle, the agent sets no title of its own
+<
+duet sets 'title' and 'titlestring' while a session is left: one that runs,
+or one that has exited with its terminal still open. Once none is left, it
+puts back the 'title' and 'titlestring' you had before; a value you set
+meanwhile is the one it puts back. With the option off (the default), duet
+never touches them.
+
+The title shows one session, the most urgent of all: `needs you`, then
+`done`, `exited`, `busy`, `idle`, `running` and `starting`
+(|duet-status|). Of sessions with the same status, it shows the one whose
+status changed last. Its task is the title the agent sets on its own terminal
+(|b:term_title|): Claude Code sets a spinner and a short summary of the task,
+such as `◐ Fix login bug`. duet drops the leading characters that are not
+letters or digits when white space follows them (the spinner). When the agent
+sets no title (Codex), or nothing is left, the task reads
+`<agent> · <project folder>`. The title follows each change of the status at
+once, and a change of the agent's title within a second (duet reads it every
+second while it holds the title: no event tells of it).
+
+The icons, by status (|duet-config-title-icons|), are Nerd Font glyphs:
+  `needs_you`    `nf-fa-hand`             U+F256
+  `done`         `nf-fa-check_circle`     U+F058
+  `exited`       `nf-fa-times_circle`     U+F057
+  `busy`         `nf-fa-hourglass_half`   U+F252
+  `idle`       󰒲  `nf-md-sleep`            U+F04B2
+  `running`    󰚩  `nf-md-robot`            U+F06A9
+  `starting`     `nf-fa-rocket`           U+F135
+They need a Nerd Font in your terminal (|duet-requirements|). Ghostty's
+native macOS tab bar (`macos-titlebar-style = native` or `tabs`) draws the
+title in the system font, where a glyph may show as an empty box; emoji show
+there: >lua
+    require("duet").setup({
+      title = {
+        enabled = true,
+        icons = {
+          needs_you = "✋",
+          done = "✅",
+          busy = "⏳",
+          idle = "💤",
+          exited = "❌",
+          running = "🤖",
+          starting = "🚀",
+        },
+      },
+    })
+<
+An emoji takes two cells of |duet-config-title-width|. Inside tmux, the
+title reaches the terminal only with tmux's `set-titles` option on.
 
 ==============================================================================
 12. SENDING TEXT                                                   *duet-send*

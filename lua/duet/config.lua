@@ -21,6 +21,7 @@ local M = {}
 ---@field plan table plan review options
 ---@field history table review history options
 ---@field status table agent status options
+---@field title table the terminal title: the agent status and task
 
 ---@type duet.Config
 M.defaults = {
@@ -106,6 +107,22 @@ M.defaults = {
     -- In ms: how often the screen is read while the status is busy or needs you.
     screen_check_ms = 2000,
   },
+  -- Off by default: duet then never sets 'title' or 'titlestring'.
+  title = {
+    enabled = false,
+    -- In display cells: the icon, a space and the task.
+    width = 30,
+    -- Nerd Font glyphs, by status (see |duet-title|).
+    icons = {
+      needs_you = "", -- U+F256 nf-fa-hand
+      done = "", -- U+F058 nf-fa-check_circle
+      exited = "", -- U+F057 nf-fa-times_circle
+      busy = "", -- U+F252 nf-fa-hourglass_half
+      idle = "󰒲", -- U+F04B2 nf-md-sleep
+      running = "󰚩", -- U+F06A9 nf-md-robot
+      starting = "", -- U+F135 nf-fa-rocket
+    },
+  },
 }
 
 ---@alias duet.config.Validator string|string[]|fun(v: any): boolean, string?
@@ -155,6 +172,11 @@ local function validate_sign(v)
   end
   local width = vim.fn.strdisplaywidth(v)
   return width >= 1 and width <= 2
+end
+
+-- An icon of the terminal title: a string without control characters ("": none).
+local function validate_icon(v)
+  return type(v) == "string" and not v:find("[%c]")
 end
 
 local function one_of(values)
@@ -323,6 +345,22 @@ M.schema = {
     end,
     desc = "positive integer (ms)",
   },
+  title = { type = "table" },
+  ["title.enabled"] = { type = "boolean" },
+  ["title.width"] = {
+    type = function(v)
+      return validate_count(v) and v > 0
+    end,
+    desc = "positive integer (display cells)",
+  },
+  ["title.icons"] = { type = "table" },
+  ["title.icons.needs_you"] = { type = validate_icon, desc = "string without control characters" },
+  ["title.icons.done"] = { type = validate_icon, desc = "string without control characters" },
+  ["title.icons.exited"] = { type = validate_icon, desc = "string without control characters" },
+  ["title.icons.busy"] = { type = validate_icon, desc = "string without control characters" },
+  ["title.icons.idle"] = { type = validate_icon, desc = "string without control characters" },
+  ["title.icons.running"] = { type = validate_icon, desc = "string without control characters" },
+  ["title.icons.starting"] = { type = validate_icon, desc = "string without control characters" },
 }
 
 ---@type duet.Config|nil

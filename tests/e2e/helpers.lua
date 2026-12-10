@@ -1181,6 +1181,36 @@ function E.start_hook(child, name, input, opts)
   return hook
 end
 
+---Run the hook of `event` that `:Duet` gave Claude Code (the Claude-like fake) in its settings
+---file (`--settings`), as Claude runs it: its command with `sh -c`, in the agent's environment
+---(the editor's socket and the current session, or `session`), Claude's input with `fields` on
+---stdin. Waits until it has exited and returns its exit code, stdout and stderr.
+---@param child table
+---@param event string e.g. "UserPromptSubmit"
+---@param fields? table over the payload's session_id, transcript_path, cwd and hook_event_name
+---@param session? string the session id (`DUET_SESSION`)
+---@return { code: integer, stdout: string, stderr: string }
+function E.claude_hook(child, event, fields, session)
+  local info = E.wait_for_info(child)
+  local at = vim.fn.index(info.args, "--settings")
+  assert(at >= 0, "no --settings")
+  local hooks = vim.json.decode(table.concat(vim.fn.readfile(info.args[at + 2]), "\n")).hooks
+  local entry = assert(assert(hooks[event], "no hook of " .. event)[1], "no entry of " .. event)
+  assert(entry.hooks[1].async == true, "the hook of " .. event .. " is not async")
+  local payload = vim.tbl_extend("force", {
+    session_id = "abc123",
+    transcript_path = "/tmp/transcript.jsonl",
+    cwd = child.project,
+    hook_event_name = event,
+  }, fields or {})
+  local hook = E.start_hook(child, nil, vim.json.encode(payload), {
+    command = { "sh", "-c", entry.hooks[1].command },
+    env = { NVIM = info.env.NVIM, DUET_SESSION = session or info.env.DUET_SESSION },
+  })
+  local code = hook:wait_exit()
+  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+end
+
 ---Run the `notify` program duet gave Codex (the `-c notify=[…]` in the Codex-like fake's
 ---arguments, see `E.agent_info`) as Codex runs it at the end of a turn: `payload` as JSON in
 ---the last argument, stdin closed, with the agent's `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`.

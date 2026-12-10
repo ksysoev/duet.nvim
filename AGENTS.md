@@ -332,6 +332,13 @@ lua/duet/
                            --   and release: changed, an exit ends a turn); text() for a statusline; check_ready (a
                            --   status that disagrees with a send's screen read: logged, debug); the screen
                            --   check (#479: busy or needs you that the screen no longer shows → idle)
+  title.lua                -- terminal title (#535, title.enabled): 'title' and 'titlestring' as `<icon> <task>` of
+                           --   the most urgent session (pick: needs you > done > exited > busy > idle > running >
+                           --   starting, then the last status change), the task its b:term_title without the
+                           --   spinner (strip; is_default: `term://…`, Neovim's own) else `<agent> · <folder>`, cut
+                           --   with `…` (text, pure); the user's values put back once no session is left (an
+                           --   OptionSet meanwhile kept); status `changed`, TermOpen and a 1 s util.poll while it
+                           --   holds them; duet.setup() loads it only while the option is on, or was on
   plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
                            --   adapter's read_plan → a document review on duet.review.waiting → deny with the
                            --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
