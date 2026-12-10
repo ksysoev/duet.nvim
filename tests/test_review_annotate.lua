@@ -610,6 +610,47 @@ T["render"]["the panel counts the annotations as they change"] = function()
   )
 end
 
+T["render"]["each render keeps one WinResized, and a resize renders once (#548)"] = function()
+  open(RANGE, "mod.lua")
+  annotate("new", 2, { "a" }, "on mod")
+  -- Renders: files shown, an input opened and closed, files shown again.
+  child.lua("_G.show('hunk.lua')")
+  child.lua("_G.show('mod.lua')")
+  child.lua("_G.at('new', 2)")
+  child.type_keys("e")
+  child.type_keys("q")
+  child.lua("_G.wait(function() return _G.input() == vim.NIL end)")
+  child.lua("_G.show('hunk.lua')")
+  child.lua("_G.show('mod.lua')")
+  local function resized()
+    return child.lua([[
+      local n = 0
+      for _, au in ipairs(vim.api.nvim_get_autocmds({ group = _G.v.annotator.group })) do
+        n = n + (au.event == "WinResized" and 1 or 0)
+      end
+      return n
+    ]])
+  end
+  eq(resized(), 1)
+  -- Each resize of a diff window renders once, and leaves one WinResized.
+  child.lua([[
+    _G.renders = 0
+    local a = _G.v.annotator
+    a.render = function(self)
+      _G.renders = _G.renders + 1
+      return getmetatable(self).__index.render(self)
+    end
+  ]])
+  for i = 1, 3 do
+    child.lua(
+      "vim.api.nvim_win_set_width(_G.v.renderer:windows().new, vim.api.nvim_win_get_width(_G.v.renderer:windows().new) - 2)"
+    )
+    eq(child.lua("return _G.wait(function() return _G.renders >= " .. i .. " end)"), true)
+    h.settle(50)
+    eq({ child.lua("return _G.renders"), resized() }, { i, 1 })
+  end
+end
+
 T["render"]["mentions_hunk() is revdiff's whole word, in any case"] = function()
   local mentions = require("duet.review.annotate").mentions_hunk
   local got = {}
