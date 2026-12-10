@@ -73,6 +73,20 @@ T["parse"]["titles of several lines are one line: the panel shows one row each"]
   eq({ entries[2].label, entries[3].label }, { "1. Core changes [focus]", "1.1 The new name" })
 end
 
+-- Issue #547: the protocol asks for short notes in plain prose, but that is guidance only.
+T["parse"]["a long markdown body, a long summary and a vague title are accepted as given"] = function()
+  local body = "# Heading\n\n```\na --> b\n```\n\n" .. string.rep("A sentence that goes on. ", 40)
+  local input = args({ title = "Fix", body = body })
+  input.groups[1].summary = string.rep("A summary line.\n", 6)
+  input.overview = string.rep("An overview line.\n", 30)
+  local walk = assert(model.parse(input))
+  local step = model.steps(walk)[1]
+  eq(
+    { step.title, step.body, walk.groups[1].summary, walk.overview },
+    { "Fix", body, input.groups[1].summary, input.overview }
+  )
+end
+
 T["parse"]["side old is the old side; JSON null is as missing"] = function()
   local walk = assert(model.parse(args({ side = "old", end_line = vim.NIL })))
   local step = model.steps(walk)[1]
