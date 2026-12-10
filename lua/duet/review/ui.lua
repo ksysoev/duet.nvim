@@ -27,9 +27,9 @@ local K = require("duet.review.keys")
 ---deleted file alone in its old window (no `new` in windows()), every line on the old side.
 ---@class duet.Renderer
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
----@field location_at? fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines; without it the view moves the cursor there for cursor_location() and back
+---@field location_at fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines
 ---@field cursor_location fun(self): { side: duet.Side, line: integer }|nil location_at() of the current window's cursor
----@field hunk_end? fun(self, side: duet.Side, line: integer): integer|nil the last line of the change `line` of `side` is in (the "hunk" keyword); without it the view walks location_at() rows
+---@field hunk_end? fun(self, side: duet.Side, line: integer): integer|nil the last line of the change `line` of `side` is in (the "hunk" keyword); without it the word sets no range
 ---@field across? fun(self, win: integer, gap: integer): { win: integer, gap: integer }|nil the gap of the other window in line with gap `gap` of `win` (gap g: below line g, 0: above the first), where virtual lines drawn in `gap` are padded with blank ones (duet.review.pad); nil for none; without it nothing is padded
 ---@field goto fun(self, side: duet.Side, line: integer): boolean|nil, string|nil a keyword: call it as `r["goto"](r, …)`
 ---@field windows fun(self): { old?: integer, new?: integer } no `old` for a renderer of one window (a document), or while a context or an added file is shown alone; no `new` while a deleted file is
@@ -950,31 +950,11 @@ end
 ---@private
 ---@return duet.review.AnnotateTarget
 function View:annotate_target()
-  ---Where row `row` of `win` is: the renderer's location_at(), else (a renderer without it)
-  ---its cursor_location() with the cursor moved there and back.
-  ---@param win integer
-  ---@param row integer
-  ---@return { side: duet.Side, line: integer }|nil
-  local function location_at(win, row)
-    local renderer = self.renderer
-    if renderer.location_at then
-      return renderer:location_at(win, row)
-    end
-    return vim.api.nvim_win_call(win, function()
-      local saved = vim.fn.winsaveview()
-      local ok, loc = pcall(function()
-        vim.api.nvim_win_set_cursor(win, { row, 0 })
-        return renderer:cursor_location()
-      end)
-      vim.fn.winrestview(saved)
-      return ok and loc or nil
-    end)
-  end
   local function location(row)
     if not row then
       return self.renderer:cursor_location()
     end
-    return location_at(vim.api.nvim_get_current_win(), row)
+    return self.renderer:location_at(vim.api.nvim_get_current_win(), row)
   end
   return {
     file = function()
@@ -1000,19 +980,7 @@ function View:annotate_target()
       if self.renderer.hunk_end then
         return self.renderer:hunk_end(side, line)
       end
-      local win = self.renderer:windows()[side == "-" and "old" or "new"]
-      if not win or not vim.api.nvim_win_is_valid(win) then
-        return nil
-      end
-      local last
-      for row = line, vim.api.nvim_buf_line_count(vim.api.nvim_win_get_buf(win)) do
-        local loc = location_at(win, row)
-        if not loc or loc.side ~= side then
-          break
-        end
-        last = loc.line
-      end
-      return last
+      return nil
     end,
     hidden = function(a)
       return self:hidden_reason(a)
