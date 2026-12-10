@@ -2980,11 +2980,16 @@ set by an administrator) replaces duet's as well, so Codex's status never
 reports `done`; |duet-health| warns about one. Other agents show only
 `starting`, `running` and `exited`.
 
-A `done` turns `idle` once the terminal is shown in the current tab: at
-once when it is shown as the turn ends. Until then it stays `done`, even
-through an `idle` report. A `done` while the terminal is not shown in the
-current tab notifies you once ("claude: done"), and so does each question
-(`needs you`, "claude: needs your input").
+A `done` turns `idle` once you have seen it: once the terminal is shown in
+the current tab and Neovim has focus, at once when both hold as the turn
+ends. Until then it stays `done`, even through an `idle` report. Neovim has
+no focus from a |FocusLost| until a |FocusGained|, which your terminal
+reports when you switch to another of its tabs or to another app; Neovim
+starts focused, so with a terminal that does not report focus, a `done`
+shown in the current tab is `idle` at once. A `done` you have not seen
+notifies you once ("claude: done"), and so does each question while the
+terminal is not shown in the current tab (`needs you`, "claude: needs your
+input").
 
 duet tells when the agent is ready for a send by its screen (|duet-send|),
 not by its status. A status that disagrees with the screen at a send is

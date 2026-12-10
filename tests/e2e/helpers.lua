@@ -1083,6 +1083,10 @@ E.BRIDGE = vim.fn.fnamemodify("bridge/mcp.lua", ":p")
 ---@type duet.e2e.Bridge[]
 local bridges = {}
 
+-- The TUI of `E.focus` attached to each child, until the case ends.
+---@type table<table, { job: integer }>
+local focus_uis = {}
+
 ---@class duet.e2e.BridgeOpts
 ---@field address? string the editor's socket, `NVIM` (default the child's `v:servername`)
 ---@field session? string `DUET_SESSION` (default "test-session")
@@ -1208,12 +1212,64 @@ function E.codex_notify(child, payload, name)
   return hook:wait_exit()
 end
 
----Kill every bridge still running (`E.new_set` does after each case).
+---Kill every bridge still running (`E.new_set` does after each case), and the terminal UIs of
+---`E.focus`.
 function E.stop_bridges()
   for _, bridge in ipairs(bridges) do
     bridge:kill()
   end
   bridges = {}
+  for _, ui in pairs(focus_uis) do
+    pcall(vim.fn.jobstop, ui.job)
+  end
+  focus_uis = {}
+end
+
+---Tell the child that its terminal gained (`gained`) or lost focus, as a user's terminal does: a
+---TUI (`nvim --server <child> --remote-ui`, in a pty of the child's size) attached to the child on
+---the first call is sent the terminal's focus report, `CSI I` or `CSI O`, and calls
+---nvim_ui_set_focus(), which runs FocusGained or FocusLost. Waits until the child has run it.
+---`E.new_set` stops the TUI after the case.
+---@param child table
+---@param gained boolean
+function E.focus(child, gained)
+  local event = gained and "FocusGained" or "FocusLost"
+  local ui = focus_uis[child]
+  if not ui then
+    local size = child.lua([[
+      _G.e2e_focus = { FocusGained = 0, FocusLost = 0 }
+      vim.api.nvim_create_autocmd({ "FocusGained", "FocusLost" }, {
+        callback = function(args)
+          _G.e2e_focus[args.event] = _G.e2e_focus[args.event] + 1
+        end,
+      })
+      return { vim.o.columns, vim.o.lines, vim.v.servername }
+    ]])
+    local env = vim.fn.environ()
+    env.TERM = "xterm-256color"
+    local job = vim.fn.jobstart({ vim.v.progpath, "--clean", "--server", size[3], "--remote-ui" }, {
+      pty = true,
+      width = size[1],
+      height = size[2],
+      env = env,
+      clear_env = true,
+    })
+    assert(job > 0, "focus: cannot start the TUI")
+    ui = { job = job }
+    focus_uis[child] = ui
+    if not h.wait(function()
+      return #child.api.nvim_list_uis() > 0
+    end, E.TIMEOUT) then
+      error("focus: the TUI did not attach", 2)
+    end
+  end
+  local before = child.lua_get("_G.e2e_focus." .. event)
+  vim.fn.chansend(ui.job, gained and "\27[I" or "\27[O")
+  if not h.wait(function()
+    return child.lua_get("_G.e2e_focus." .. event) > before
+  end, E.TIMEOUT) then
+    error(("focus: the child ran no %s"):format(event), 2)
+  end
 end
 
 ---Write `msg` to the bridge's stdin as one line of JSON.

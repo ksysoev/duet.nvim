@@ -322,8 +322,9 @@ lua/duet/
                            --   skill(): pure), for the MCP prompt review-pr, :Duet review-pr (cmd: MCP agents only;
                            --   complete) and the agent's skill review-pr
   status.lua               -- agent status (#446): each session's status (lifecycle, else the agent's last report
-                           --   through the hook `status`, read by the adapter's read_status), a done seen in the
-                           --   current tab turned idle, a notification for a done or needs you not shown, turns
+                           --   through the hook `status`, read by the adapter's read_status), a done seen (shown in
+                           --   the current tab while Neovim has focus: FocusLost, FocusGained) turned idle, a
+                           --   notification for a done not seen or a needs you not shown, turns
                            --   (a busy or a send starts one, a done or idle ends it; a send makes an agent that
                            --   reports done but not busy busy), the conversation id of a payload
                            --   (session.conversation_id), on(changed|turn_started|
@@ -515,7 +516,10 @@ unknown or ended session and always returns `{ exit_code = 0 }`; it sets `sessio
 { at? })` (the hook gives `req.started`) drops a report whose `at` is before the last applied one's (async hooks, each
 its own process, may arrive out of order), and keeps the state per
 session (a weak table, never on the session), starts a turn on busy and ends it on done or idle, makes a done idle
-when the terminal is shown in the current tab (and on a later BufWinEnter, TabEnter or WinEnter), keeps an unseen done
+when the terminal is shown in the current tab while Neovim has focus (#534: one flag per editor, false from a FocusLost
+until a FocusGained, true at start, so a terminal that reports no focus is focused; tracked once `duet.status` has
+loaded, which `duet.terminal` does when a session starts), and on a later BufWinEnter, TabEnter, WinEnter or
+FocusGained when both hold; a done not seen notifies, a needs you only while not shown; keeps an unseen done
 through an idle report, and on a change (from the status the last `changed` gave) runs
 the `changed` listeners (`status.on(event, fn)`: `changed`, `turn_started`, `turn_ended`; data `{ session_id, agent,
 root, status, source? }`) and `User DuetStatus`, and notifies a done (once) or each needs you not shown. A send calls
@@ -1229,7 +1233,10 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
     `e.start_hook(child, name?, input?, opts?)` runs the hook bridge (`nvim -l bridge/hook.lua <name>`) the same way,
     with `input` written to its stdin, which it then closes. `e.codex_notify(child, payload, name?)` runs the
     `-c notify=[…]` the Codex-like fake got, as Codex does (the payload's JSON as the last argument, the agent's
-    `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`), and gives its exit code.
+    `NVIM`, `DUET_SESSION` and `DUET_LUA_DIR`), and gives its exit code. `e.focus(child, gained)` reports the
+    child's focus as a terminal does: a TUI (`nvim --server <child> --remote-ui`, in a pty of the child's size)
+    attached on the first call is sent `CSI I` or `CSI O`, and the call waits for the child's FocusGained or
+    FocusLost (`nvim_input()` of `<FocusLost>` runs none); `e.new_set` stops the TUI after the case.
   - The child's `jobstart()` returns once the job has run exec: a hangup before that (a stop right after a start) would
     kill the child (`Caught deadly signal 'SIGHUP'`). duet's own stops are safe from it (see `terminal/exec.lua`),
     but a test's other jobs and wipes are not. `opts.exec_wait = false` (to `e.new_set`) leaves `jobstart()` alone,

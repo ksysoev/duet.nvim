@@ -4,9 +4,12 @@
 --- adapter's `read_status` reads: it took a prompt (busy), ended its turn (done), asks the user
 --- something (needs you) or waits for a prompt (idle). Before its first report, and for an agent
 --- without the capability, the status is the session's lifecycle: starting, running or exited.
---- A done the user has seen (the terminal shown in the current tab) turns idle. A done or needs you
---- while the terminal is not shown in the current tab notifies (a done once, each needs you). Each change runs the listeners
---- of "changed" (M.on()) and the autocmd `User DuetStatus`, and so does a change of the lifecycle
+--- A done the user has seen (the terminal shown in the current tab while Neovim has focus) turns
+--- idle. A done not seen so notifies once; a needs you while the terminal is not shown in the
+--- current tab notifies, each one. Focus is one flag per editor, from FocusLost and FocusGained
+--- (tracked once this module has loaded: duet.terminal loads it when a session starts); Neovim
+--- starts focused, so a terminal that reports no focus counts as focused. Each change runs the
+--- listeners of "changed" (M.on()) and the autocmd `User DuetStatus`, and so does a change of the lifecycle
 --- (duet.terminal calls M.lifecycle() on the first ready read, the exit and the release); a turn's
 --- start and end run those of "turn_started" and "turn_ended" (a send through duet starts a turn
 --- too; an exit ends one). Each hook runs in a process of its own, so two reports close together
@@ -71,6 +74,10 @@ local listeners = { changed = {}, turn_started = {}, turn_ended = {} }
 
 ---@type integer|nil
 local augroup
+
+-- Neovim has focus: false from a FocusLost until a FocusGained. One flag per editor (a terminal
+-- reports no focus per tab or window); true until a FocusLost, as Neovim starts focused.
+local focused = true
 
 -- The statusline's icon, before the text.
 M.ICON = "󰚩 "
@@ -335,9 +342,12 @@ local function sync_check(session, soon)
   state.check = poll
 end
 
----Turn each running session whose agent's last report is a done shown in the current tab idle:
----the user has seen it.
+---Turn each running session whose agent's last report is a done shown in the current tab idle,
+---while Neovim has focus: the user has seen it.
 local function check_seen()
+  if not focused then
+    return
+  end
   local seen = {}
   for session, state in pairs(states) do
     if state.reported == "done" and session:is_running() and session:is_visible() then
@@ -365,11 +375,11 @@ local function ensure_autocmds()
 end
 
 ---Take a status event of the session's agent: its turn starts on a busy and ends on a done or an
----idle; a done shown in the current tab is idle at once (seen), and an idle keeps a done not seen
----yet. On a change (from the status the last "changed" gave), the listeners of
----"changed" run. A done while the terminal is not shown in the current tab notifies, and so
----does each needs you. An event the agent does not report (its `capabilities.status`) is ignored,
----and so is a report whose `opts.at` is before the last applied one's: a hook that started
+---idle; a done shown in the current tab while Neovim has focus is idle at once (seen), and an idle
+---keeps a done not seen yet. On a change (from the status the last "changed" gave), the listeners
+---of "changed" run. A done not seen notifies (once), and so does each needs you while the
+---terminal is not shown in the current tab. An event the agent does not report (its
+---`capabilities.status`) is ignored, and so is a report whose `opts.at` is before the last applied one's: a hook that started
 ---earlier but arrived later (each runs in a process of its own).
 ---@param session duet.Session
 ---@param event duet.StatusEvent
@@ -413,11 +423,12 @@ function M.report(session, event, opts)
     state.turn = turn == "turn_started"
   end
   local visible = session:is_visible()
+  local seen = visible and focused
   if event == "idle" and state.reported == "done" then
-    -- The user has not seen the done yet (shown, it would be idle): it stays until they do.
+    -- The user has not seen the done yet (seen, it would be idle): it stays until they do.
     event = "done"
   end
-  state.reported = (event == "done" and visible) and "idle" or event
+  state.reported = (event == "done" and seen) and "idle" or event
   log.debug("status: session %s: %s (%s)", session.id, state.reported, event)
   if event == "busy" or event == "needs_you" then
     reset_quiet(state)
@@ -431,9 +442,11 @@ function M.report(session, event, opts)
   end
   local is_changed = changed(session)
   local now = M.get(session)
-  -- A done notifies once; each needs you is a new question.
+  -- A done not seen notifies once (focus lost, it is not seen though shown); each needs you not
+  -- shown is a new question.
   local notice = NOTICES[now]
-  if notice and not visible and (is_changed or now == "needs_you") then
+  local unseen = (now == "done" and not seen) or (now == "needs_you" and not visible)
+  if notice and unseen and (is_changed or now == "needs_you") then
     require("duet.util").notify(notice:format(session.agent.name))
   end
 end
@@ -647,6 +660,21 @@ vim.api.nvim_create_autocmd("DirChanged", {
   desc = "duet: the status's project root, looked up again",
   callback = function()
     root_cache = nil
+  end,
+})
+vim.api.nvim_create_autocmd("FocusLost", {
+  group = load_group,
+  desc = "duet: a done is not seen while Neovim has no focus",
+  callback = function()
+    focused = false
+  end,
+})
+vim.api.nvim_create_autocmd("FocusGained", {
+  group = load_group,
+  desc = "duet: a done the user sees is idle",
+  callback = function()
+    focused = true
+    vim.schedule(check_seen)
   end,
 })
 

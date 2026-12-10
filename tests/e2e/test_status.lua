@@ -149,6 +149,49 @@ claude["busy, done (notified once while hidden), idle once shown; needs you on a
   eq(notes(), { "[duet] claude: done", "[duet] claude: needs your input" })
 end
 
+-- #534: a done is seen once the terminal is shown in the current tab and Neovim has focus. The
+-- focus reports come from a terminal UI attached to the child (e.focus).
+claude["a done shown while Neovim has no focus stays done and notifies; a FocusGained makes it idle"] = function()
+  e.open_claude(child)
+  hold_status()
+  -- The first ready read's change (running) comes on a later turn: let it pass first.
+  wait_status("running")
+  child.lua([[
+    _G.user_status = {}
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "DuetStatus",
+      callback = function(args)
+        table.insert(_G.user_status, args.data.status)
+      end,
+    })
+  ]])
+  eq(run_hook("UserPromptSubmit", { prompt = "hi" }), OK)
+  wait_status("busy")
+  e.focus(child, false)
+  eq(run_hook("Stop", { stop_hook_active = false }), OK)
+  wait_status("done")
+  eq(notes(), { "[duet] claude: done" })
+  eq(e.session(child).visible, true)
+  e.focus(child, true)
+  wait_status("idle")
+  eq(child.lua_get("_G.user_status"), { "busy", "done", "idle" })
+  eq(notes(), { "[duet] claude: done" })
+
+  -- Not shown in the current tab: a FocusGained leaves the done.
+  e.focus(child, false)
+  eq(run_hook("UserPromptSubmit", { prompt = "again" }), OK)
+  wait_status("busy")
+  eq(run_hook("Stop", { stop_hook_active = false }), OK)
+  wait_status("done")
+  e.cmd(child, "Duet close")
+  e.focus(child, true)
+  h.settle(200)
+  eq(status({ icons = false }), "done")
+  e.cmd(child, "Duet open")
+  wait_status("idle")
+  eq(notes(), { "[duet] claude: done", "[duet] claude: done" })
+end
+
 -- Criterion 2, 7
 claude["status() is empty without a session, the lifecycle before a report; :Duet info shows it"] = function()
   eq(status(), "")
