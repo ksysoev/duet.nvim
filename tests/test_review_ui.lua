@@ -415,6 +415,61 @@ T["close"]["a view has no q of its own: an owner gives it"] = function()
   eq(got, { panel = false, old = false, help_q = false, close_line = false, this_help = true })
 end
 
+-- The help of a view without keys of an owner's, as it was written by hand before the review's
+-- keys had one table (duet.review.keys, #567).
+local HELP = {
+  "duet review keys:",
+  "  <Tab> <S-Tab>  next / previous file",
+  "  ]c [c          next / previous change",
+  "  <CR>           open the file under the cursor (file panel)",
+  "  click          open the entry clicked; the focus stays (file panel)",
+  "  double-click   open the entry clicked, as <CR> does (file panel)",
+  "  f              show or hide the file panel",
+  "  r              mark the file reviewed (or not); once reviewed, go to the next one",
+  "  F              list only the files not reviewed",
+  "  R              reload the changes",
+  "  a              annotate the line (Visual mode: the lines selected)",
+  "  A              annotate the file",
+  "  e  d           edit / delete the annotation under the cursor",
+  "  ]a [a          next / previous annotation",
+  "  @              list the annotations",
+  "  ?              this help",
+  "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @",
+  "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
+}
+
+T["close"]["the help lists the review's keys, the panel's only with a panel"] = function()
+  child.lua("_G.range = ...", { RANGE })
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local out = {}
+    for _, panel in ipairs({ true, false }) do
+      local src = assert(source.wait(function(cb)
+        source.resolve(_G.range, cb)
+      end))
+      local v = assert(_G.open_view(src, { spec = _G.range, keys = {}, panel = panel }))
+      out[#out + 1] = v:help()
+      v:close()
+    end
+    return out
+  ]])
+  local panel_lines = {
+    [HELP[4]] = true,
+    [HELP[5]] = true,
+    [HELP[6]] = true,
+    [HELP[7]] = true,
+    [HELP[8]] = true,
+    [HELP[9]] = true,
+  }
+  eq(got[1], HELP)
+  eq(
+    got[2],
+    vim.tbl_filter(function(line)
+      return not panel_lines[line]
+    end, HELP)
+  )
+end
+
 T["close"]["q closes the tab, wipes the review's buffers and keeps the file's own buffer"] = function()
   child.lua("_G.open({})")
   child.type_keys("q")

@@ -1,7 +1,7 @@
 -- The review's keys against the walkthrough-key check (issue #565): every key duet maps on the
 -- buffers of a walkthrough's review (the panel, a scratch diff buffer and the file's own buffer)
--- is one `config.check_walkthrough_keys` refuses as a walkthrough key, so the check's list of the
--- review's keys cannot fall behind what the review maps. In a child Neovim, the walkthrough
+-- is one `config.check_walkthrough_keys` refuses as a walkthrough key, and one the table of the
+-- review's keys has (duet.review.keys, #567), so neither can fall behind what the review maps. In a child Neovim, the walkthrough
 -- submitted through the broker from a session of a fake agent (`cat`).
 
 local MiniTest = require("mini.test")
@@ -103,7 +103,34 @@ T["every key a walkthrough's review maps is refused as a walkthrough key"] = fun
       end
     end
     table.sort(missed)
+    -- A key mapped that the table of the review's keys does not have (duet.review.keys, #567):
+    -- its lhs, after <LocalLeader> for the file's own buffer, and the panel's mouse keys.
+    local K = require("duet.review.keys")
+    local table_keys = {}
+    for _, key in ipairs(K.list) do
+      table_keys[vim.keycode(key.lhs)] = true
+      if key.own == "leader" then
+        table_keys[vim.keycode("<LocalLeader>" .. key.lhs)] = true
+      end
+    end
+    table_keys[vim.keycode(K.mouse.click)] = true
+    for _, multi in ipairs(K.mouse.multi) do
+      for _, lhs in ipairs({ multi.press, multi.drag, multi.release }) do
+        table_keys[vim.keycode(lhs)] = true
+      end
+    end
+    for _, lhs in ipairs(diff_mode_keys) do
+      table_keys[vim.keycode(lhs)] = true
+    end
+    local untabled = {}
+    for _, key in ipairs(keys) do
+      if not table_keys[vim.keycode(key.lhs)] then
+        untabled[#untabled + 1] = ("%s (%s)"):format(key.lhs, key.where)
+      end
+    end
+    table.sort(untabled)
     return {
+      untabled = untabled,
       own = vim.bo[bufs.own].buftype == "" and not vim.startswith(vim.api.nvim_buf_get_name(bufs.own), "duet://"),
       scratch = vim.bo[bufs.scratch].buftype,
       seen = vim.tbl_map(function(lhs)
@@ -117,6 +144,7 @@ T["every key a walkthrough's review maps is refused as a walkthrough key"] = fun
   -- The three kinds of buffer, and keys of each found.
   eq({ got.own, got.scratch, got.seen }, { true, "nofile", { true, true, true, true, true, true } })
   eq(got.missed, {})
+  eq(got.untabled, {})
 end
 
 return T

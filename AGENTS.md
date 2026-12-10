@@ -225,6 +225,10 @@ lua/duet/
                            --   reviewed marks, reload; open_store() and the owner's access to the annotations
                            --   (annotations, clear, restore); the triggers of on_relined (edits of a shown
                            --   buffer, 'diffopt', 'fillchars'), after the annotator's pad
+  review/keys.lua          -- the review's keys: one table (data only, no requires) read by the view, the review
+                           --   session, the walkthrough and config (the walkthrough-key check): each key's
+                           --   lhs, on the file's own buffer as typed or after <LocalLeader>, the owner keys
+                           --   (q, Q, O, r), the panel's only, the panel's mouse keys, the walkthrough's key names
   review/panel.lua         -- the review's file panel (REVIEWED: the reviewed mark, also the walkthrough outline's):
                            --   its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file

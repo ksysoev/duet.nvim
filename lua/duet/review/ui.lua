@@ -14,6 +14,9 @@
 
 local M = {}
 
+-- The review's keys: their lhs, and where they are mapped.
+local K = require("duet.review.keys")
+
 ---A renderer shows one file of the review at a time, its old and new versions, and says
 ---where a line of its windows is in it. Annotations do not depend on which renderer is in
 ---use: duet.review.render.native (diff mode) and, for a document,
@@ -127,7 +130,6 @@ local relined_groups = 0
 ---@field lhs string
 ---@field desc string
 ---@field run fun(view: duet.review.View)
----@field plain? boolean an annotation key without <LocalLeader> on the file's own buffer
 ---@field extra? string the lhs of a key of the view's owner it runs (REAL_EXTRA)
 
 ---@param fn fun(a: duet.review.Annotator)
@@ -138,13 +140,13 @@ local function annotating(fn)
   end
 end
 
--- The annotation keys (duet.review.annotate). On the file's own buffer, those not `plain`
--- follow <LocalLeader>: there the plain keys edit the file.
+-- The annotation keys (duet.review.annotate). On the file's own buffer, those not mapped as
+-- typed there (duet.review.keys: `own`) follow <LocalLeader>: there the plain keys edit the file.
 ---@type duet.review.Key[]
 local ANNOTATE_KEYS = {
   {
     mode = "n",
-    lhs = "a",
+    lhs = K.lhs.annotate,
     desc = "annotate the line",
     run = annotating(function(a)
       a:add_line()
@@ -152,7 +154,7 @@ local ANNOTATE_KEYS = {
   },
   {
     mode = "x",
-    lhs = "a",
+    lhs = K.lhs.annotate,
     desc = "annotate the lines selected",
     run = annotating(function(a)
       a:add_visual()
@@ -160,7 +162,7 @@ local ANNOTATE_KEYS = {
   },
   {
     mode = "n",
-    lhs = "A",
+    lhs = K.lhs.annotate_file,
     desc = "annotate the file",
     run = annotating(function(a)
       a:add_file()
@@ -168,7 +170,7 @@ local ANNOTATE_KEYS = {
   },
   {
     mode = "n",
-    lhs = "e",
+    lhs = K.lhs.edit,
     desc = "edit the annotation",
     run = annotating(function(a)
       a:edit()
@@ -176,7 +178,7 @@ local ANNOTATE_KEYS = {
   },
   {
     mode = "n",
-    lhs = "d",
+    lhs = K.lhs.delete,
     desc = "delete the annotation",
     run = annotating(function(a)
       a:delete()
@@ -184,7 +186,7 @@ local ANNOTATE_KEYS = {
   },
   {
     mode = "n",
-    lhs = "@",
+    lhs = K.lhs.list,
     desc = "list the annotations",
     run = annotating(function(a)
       a:list()
@@ -192,8 +194,7 @@ local ANNOTATE_KEYS = {
   },
   {
     mode = "n",
-    lhs = "]a",
-    plain = true,
+    lhs = K.lhs.next_annotation,
     desc = "next annotation",
     run = annotating(function(a)
       a:next(1)
@@ -201,8 +202,7 @@ local ANNOTATE_KEYS = {
   },
   {
     mode = "n",
-    lhs = "[a",
-    plain = true,
+    lhs = K.lhs.prev_annotation,
     desc = "previous annotation",
     run = annotating(function(a)
       a:next(-1)
@@ -210,12 +210,25 @@ local ANNOTATE_KEYS = {
   },
 }
 
+-- How the file's own buffer gets each key of the review (duet.review.keys), by lhs.
+local OWN = {} ---@type table<string, "typed"|"leader"|nil>
+for _, key in ipairs(K.list) do
+  OWN[key.lhs] = key.own
+end
+
+---Key `lhs` of the review as the file's own buffer gets it: as typed, or after <LocalLeader>.
+---@param lhs string
+---@return string
+local function own_lhs(lhs)
+  return OWN[lhs] == "typed" and lhs or ("<LocalLeader>" .. lhs)
+end
+
 -- The keys a review maps on the file's own buffer it shows on the new side.
 ---@type duet.review.Key[]
 local REAL_KEYS = {
   {
     mode = "n",
-    lhs = "<Tab>",
+    lhs = own_lhs(K.lhs.next_file),
     desc = "next file",
     run = function(view)
       view:step(1)
@@ -223,7 +236,7 @@ local REAL_KEYS = {
   },
   {
     mode = "n",
-    lhs = "<S-Tab>",
+    lhs = own_lhs(K.lhs.prev_file),
     desc = "previous file",
     run = function(view)
       view:step(-1)
@@ -233,17 +246,22 @@ local REAL_KEYS = {
 for _, key in ipairs(ANNOTATE_KEYS) do
   REAL_KEYS[#REAL_KEYS + 1] = {
     mode = key.mode,
-    lhs = key.plain and key.lhs or ("<LocalLeader>" .. key.lhs),
+    lhs = own_lhs(key.lhs),
     desc = key.desc,
     run = key.run,
   }
 end
 
 -- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
--- after <LocalLeader>: there they run the view's key of that lhs; a view without one leaves
--- them to what they were (see the overlay below). `r` is a walkthrough's (mark the step
--- reviewed): a review of files has no `r` there.
-local REAL_EXTRA = { "q", "Q", "O", "r" }
+-- after <LocalLeader> (duet.review.keys: `owner`): there they run the view's key of that lhs; a
+-- view without one leaves them to what they were (see the overlay below). `r` is a walkthrough's
+-- (mark the step reviewed): a review of files has no `r` there.
+local REAL_EXTRA = {} ---@type string[]
+for _, key in ipairs(K.list) do
+  if key.owner then
+    REAL_EXTRA[#REAL_EXTRA + 1] = key.lhs
+  end
+end
 for _, lhs in ipairs(REAL_EXTRA) do
   REAL_KEYS[#REAL_KEYS + 1] = {
     mode = "n",
@@ -271,7 +289,7 @@ local function plain_extra()
   local keys = require("duet.config").walkthrough_keys()
   local out = {}
   -- A group key may be left out (nil): see duet.config.
-  for _, name in ipairs({ "next_step", "prev_step", "next_group", "prev_group", "mark_group" }) do
+  for _, name in ipairs(K.walkthrough) do
     if keys[name] then
       out[#out + 1] = keys[name]
     end
@@ -328,26 +346,71 @@ local overlay = require("duet.review.overlay").Overlay.new({
 })
 
 -- The help's lines of the panel's keys, left out without a panel.
-local PANEL_HELP = { "  <CR> ", "  click ", "  double-click ", "  f ", "  r ", "  F " }
+local PANEL_HELP = {} ---@type table<string, true>
+
+---A line of the help: two blanks, the keys `keys` in a column of 15 cells, then `text`; with
+---`panel`, a line of the panel's keys (PANEL_HELP).
+---@param keys string
+---@param text string
+---@param panel? boolean
+---@return string
+local function help_line(keys, text, panel)
+  local line = ("  %-15s%s"):format(keys, text)
+  if panel then
+    PANEL_HELP[line] = true
+  end
+  return line
+end
+
+---The lhs of the review's keys named `names` (duet.review.keys), joined by `sep` (default " ").
+---@param names string[]
+---@param sep? string
+---@return string
+local function lhs_of(names, sep)
+  return table.concat(
+    vim.tbl_map(function(name)
+      return K.lhs[name]
+    end, names),
+    sep or " "
+  )
+end
+
+---The keys of the file's own buffer, as the help lists them: those mapped as typed, then those
+---after <LocalLeader> but the owner's (duet.review.keys).
+---@return string
+local function own_buffer_help()
+  local typed, leader = {}, {}
+  for _, key in ipairs(K.list) do
+    if key.own == "typed" then
+      typed[#typed + 1] = key.lhs
+    elseif key.own == "leader" and not key.owner then
+      leader[#leader + 1] = key.lhs
+    end
+  end
+  return ("on the file's own buffer: %s, and <LocalLeader> before %s"):format(
+    table.concat(typed, " "),
+    table.concat(leader, " ")
+  )
+end
 
 local HELP = {
   "duet review keys:",
-  "  <Tab> <S-Tab>  next / previous file",
-  "  ]c [c          next / previous change",
-  "  <CR>           open the file under the cursor (file panel)",
-  "  click          open the entry clicked; the focus stays (file panel)",
-  "  double-click   open the entry clicked, as <CR> does (file panel)",
-  "  f              show or hide the file panel",
-  "  r              mark the file reviewed (or not); once reviewed, go to the next one",
-  "  F              list only the files not reviewed",
-  "  R              reload the changes",
-  "  a              annotate the line (Visual mode: the lines selected)",
-  "  A              annotate the file",
-  "  e  d           edit / delete the annotation under the cursor",
-  "  ]a [a          next / previous annotation",
-  "  @              list the annotations",
-  "  ?              this help",
-  "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @",
+  help_line(lhs_of({ "next_file", "prev_file" }), "next / previous file"),
+  help_line("]c [c", "next / previous change"),
+  help_line(K.lhs.open, "open the file under the cursor (file panel)", true),
+  help_line("click", "open the entry clicked; the focus stays (file panel)", true),
+  help_line("double-click", ("open the entry clicked, as %s does (file panel)"):format(K.lhs.open), true),
+  help_line(K.lhs.panel, "show or hide the file panel", true),
+  help_line(K.lhs.mark, "mark the file reviewed (or not); once reviewed, go to the next one", true),
+  help_line(K.lhs.filter, "list only the files not reviewed", true),
+  help_line(K.lhs.reload, "reload the changes"),
+  help_line(K.lhs.annotate, "annotate the line (Visual mode: the lines selected)"),
+  help_line(K.lhs.annotate_file, "annotate the file"),
+  help_line(lhs_of({ "edit", "delete" }, "  "), "edit / delete the annotation under the cursor"),
+  help_line(lhs_of({ "next_annotation", "prev_annotation" }), "next / previous annotation"),
+  help_line(K.lhs.list, "list the annotations"),
+  help_line(K.lhs.help, "this help"),
+  own_buffer_help(),
   "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
 }
 
@@ -1901,44 +1964,44 @@ function View:map_keys(buf, panel)
   local function map(lhs, fn, desc)
     vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, desc = "duet: " .. desc })
   end
-  map("<Tab>", function()
+  map(K.lhs.next_file, function()
     self:step(1)
   end, "next file of the review")
-  map("<S-Tab>", function()
+  map(K.lhs.prev_file, function()
     self:step(-1)
   end, "previous file of the review")
   if panel then
-    map("<CR>", function()
+    map(K.lhs.open, function()
       self:open_under_cursor()
     end, "open the file under the cursor")
-    map("<LeftRelease>", function()
+    map(K.mouse.click, function()
       self:click()
     end, "open the entry clicked")
     -- A double click opens with the focus moved, and no count selects text (Visual mode).
-    for count = 2, 4 do
-      map(("<%d-LeftMouse>"):format(count), function()
+    for _, multi in ipairs(K.mouse.multi) do
+      map(multi.press, function()
         self:multi_click()
       end, "open the entry double-clicked")
-      map(("<%d-LeftDrag>"):format(count), "<Nop>", "the rest of a double click")
-      map(("<%d-LeftRelease>"):format(count), "<Nop>", "the rest of a double click")
+      map(multi.drag, "<Nop>", "the rest of a double click")
+      map(multi.release, "<Nop>", "the rest of a double click")
     end
   end
   -- Without a panel, there is nothing to show, mark or filter.
   if self.has_panel then
-    map("f", function()
+    map(K.lhs.panel, function()
       self:toggle_panel()
     end, "show or hide the file panel")
-    map("r", function()
+    map(K.lhs.mark, function()
       self:toggle_reviewed()
     end, "mark the file reviewed")
-    map("F", function()
+    map(K.lhs.filter, function()
       self:toggle_filter()
     end, "list only the files not reviewed")
   end
-  map("R", function()
+  map(K.lhs.reload, function()
     self:reload()
   end, "reload the review")
-  map("?", function()
+  map(K.lhs.help, function()
     require("duet.util").notify(table.concat(self:help(), "\n"))
   end, "review keys")
   for _, key in ipairs(ANNOTATE_KEYS) do
@@ -1977,20 +2040,12 @@ function View:help()
     local lhs = vim.startswith(line, "  ") and vim.trim(line:sub(3, 17)) or ""
     return lhs ~= "" and not lhs:find(" ", 1, true) and owned[lhs] == true
   end
-  local function panel_line(line)
-    for _, prefix in ipairs(PANEL_HELP) do
-      if vim.startswith(line, prefix) then
-        return true
-      end
-    end
-    return false
-  end
   -- Without a panel, its keys are not mapped.
   local help = self.has_panel and HELP or vim.tbl_filter(function(line)
-    return not panel_line(line)
+    return not PANEL_HELP[line]
   end, HELP)
   for _, line in ipairs(help) do
-    if line:match("^  %? ") then
+    if vim.startswith(line, "  " .. K.lhs.help .. " ") then
       if not replaced(line) then
         lines[#lines + 1] = line
       end

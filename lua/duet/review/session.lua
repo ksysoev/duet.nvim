@@ -141,6 +141,7 @@ function ReviewSession.new(opts)
   -- Opened here, so the store is the session's to decide about before the view opens; when it
   -- cannot be read, the view opens without one and its annotation keys say why.
   local store, store_err = ui.open_store(opts.source)
+  local lhs = require("duet.review.keys").lhs
   local view, err = ui.open(opts.source, {
     store = store,
     store_error = store_err,
@@ -153,21 +154,21 @@ function ReviewSession.new(opts)
     guard_ms = opts.guard_ms,
     keys = vim.list_extend({
       {
-        lhs = "q",
+        lhs = lhs.submit,
         desc = "submit the annotations and close the review",
         run = function()
           self:submit()
         end,
       },
       {
-        lhs = "Q",
+        lhs = lhs.discard,
         desc = "discard the annotations and close the review",
         run = function()
           self:discard()
         end,
       },
       {
-        lhs = "O",
+        lhs = lhs.flush,
         desc = "submit the annotations now and keep reviewing",
         run = function()
           self:flush()
