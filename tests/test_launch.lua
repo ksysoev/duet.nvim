@@ -420,7 +420,7 @@ for _, case in ipairs(short_write_cases) do
   T["write()"]["fails on a short write and " .. case.name] = function()
     local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
     if case.existed then
-      vim.fn.mkdir(run_dir, "p", tonumber("700", 8))
+      assert(vim.uv.fs_mkdir(run_dir, tonumber("700", 8)))
     end
     local ok, err
     with_short_write(SHORT, function()
