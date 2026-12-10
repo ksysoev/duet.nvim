@@ -180,6 +180,44 @@ T["open_file"]["errors"]["%s"] = function(_, args, want)
   eq(poll, { state = "error", result = want:format(child.lua_get("_G.project")) })
 end
 
+-- An absolute path, so not in the table above: its expected string has no project root.
+T["open_file"]["refuses a path that is not a regular file"] = MiniTest.new_set({
+  parametrize = { { "a FIFO" }, { "a character device" } },
+})
+
+T["open_file"]["refuses a path that is not a regular file"]["%s"] = function(kind)
+  edit_then_open()
+  local path = "/dev/null"
+  if kind == "a FIFO" then
+    -- No writer ever opens it: an `:edit` of it would block the editor for good.
+    path = vim.fs.normalize(vim.fn.tempname() .. ".fifo")
+    eq(vim.fn.system({ "mkfifo", path }), "")
+    MiniTest.finally(function()
+      vim.fn.delete(path)
+    end)
+  end
+  local got = child.lua_get(
+    [[(function(path)
+      local bufs = #vim.api.nvim_list_bufs()
+      local t0 = vim.uv.hrtime()
+      local poll = _G.call("open_file", { path = path })
+      return {
+        poll = poll,
+        bufs = #vim.api.nvim_list_bufs() - bufs,
+        quick = (vim.uv.hrtime() - t0) / 1e6 < 2000,
+        loaded = vim.fn.bufnr(path) ~= -1,
+      }
+    end)(...)]],
+    { path }
+  )
+  eq(got, {
+    poll = { state = "error", result = ("open_file: %s is not a regular file"):format(path) },
+    bufs = 0,
+    quick = true,
+    loaded = false,
+  })
+end
+
 T["request_review"] = MiniTest.new_set()
 
 T["request_review"]["errors"] = MiniTest.new_set({

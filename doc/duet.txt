@@ -2259,7 +2259,8 @@ The tools ~
                replaces it. Returns e.g. "opened src/main.lua:10-20" (the
                lines as clamped), with "(outside the project)" and the
                absolute path for a file outside it. Errors: "no such
-               file", a directory, bad arguments.
+               file", a directory, another file that is not a regular
+               one (a FIFO, a device), bad arguments.
 
                                                    *duet-tools-get_context*
   `get_context` Read what you are looking at: one section per name in
