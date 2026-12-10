@@ -733,11 +733,11 @@ on_buffer, on_release }` (the window to take over; callbacks for each buffer sho
 for a real buffer that leaves); a factory may lay out its own windows from `win`. `open(file, old, new, ctx)`
 (`ctx`: `old_label`, `new_label`, `real_path?`), `location_at(win, row) -> {side, line}` (from
 `review/diff.lua`'s hunks, context in new-file numbering; no cursor move; nil for a window not its own and on a side
-with no lines; optional: without it the view moves the cursor there for `cursor_location()` and back),
+with no lines),
 `cursor_location()` (location_at of the current window's cursor), optional `alone_side(file)` (`"+"`/`"-"`: the
 side a file it shows alone is on, whose other side's annotations the view's `hidden()` reports; native's:
 `alone()` with the option read now), optional `hunk_end(side, line)`
-(`diff.hunk_end` over its hunks; without it the view walks `location_at` rows), optional `across(win, gap) ->
+(`diff.hunk_end` over its hunks; without it the "hunk" keyword sets no range), optional `across(win, gap) ->
 {win, gap}` (the other window's gap in line with gap `gap` of `win`, gap g below line g: `diff.across` over its hunks;
 nil above the first line, where diff mode's 'topfill' sync would hide a pad; without it nothing is padded),
 `goto(side, line)` (a Lua keyword:
