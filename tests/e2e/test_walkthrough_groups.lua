@@ -180,7 +180,7 @@ end
 local function position()
   for _, line in ipairs(panel()) do
     if vim.startswith(line, ">") then
-      local label = line:gsub("^>[ ✓]*", "")
+      local label = line:gsub("^>[ " .. h.glyph(0xEAB2) .. "]*", "")
       return label:match("^%S+")
     end
   end
@@ -332,9 +332,9 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   wait_where("2.1")
   wait_outline({
     "   Overview",
-    " ✓ 1. Core [focus]",
-    " ✓   1.1 The change",
-    " ✓   1.2 Why",
+    " " .. h.glyph(0xEAB2) .. " 1. Core [focus]",
+    " " .. h.glyph(0xEAB2) .. "   1.1 The change",
+    " " .. h.glyph(0xEAB2) .. "   1.2 Why",
     "   2. Around [skim]",
     ">    2.1 A new file",
     "   3. Old side",
@@ -367,13 +367,13 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   e.type(child, "gR")
   wait_outline({
     "   Overview",
-    " ✓ 1. Core [focus]",
-    " ✓   1.1 The change",
-    " ✓   1.2 Why",
-    " ✓ 2. Around [skim]",
-    " ✓   2.1 A new file",
-    " ✓ 3. Old side",
-    ">✓   3.1 The old a1",
+    " " .. h.glyph(0xEAB2) .. " 1. Core [focus]",
+    " " .. h.glyph(0xEAB2) .. "   1.1 The change",
+    " " .. h.glyph(0xEAB2) .. "   1.2 Why",
+    " " .. h.glyph(0xEAB2) .. " 2. Around [skim]",
+    " " .. h.glyph(0xEAB2) .. "   2.1 A new file",
+    " " .. h.glyph(0xEAB2) .. " 3. Old side",
+    ">" .. h.glyph(0xEAB2) .. "   3.1 The old a1",
   })
   eq({ position(), where() }, { "3.1", { "alpha.lua", "old", 1 } })
   -- Pressed again on a group whose steps are all reviewed: unmarked, and it stays.
@@ -386,10 +386,10 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
     "   1. Core [focus]",
     ">    1.1 The change",
     "     1.2 Why",
-    " ✓ 2. Around [skim]",
-    " ✓   2.1 A new file",
-    " ✓ 3. Old side",
-    " ✓   3.1 The old a1",
+    " " .. h.glyph(0xEAB2) .. " 2. Around [skim]",
+    " " .. h.glyph(0xEAB2) .. "   2.1 A new file",
+    " " .. h.glyph(0xEAB2) .. " 3. Old side",
+    " " .. h.glyph(0xEAB2) .. "   3.1 The old a1",
   })
   eq(position(), "1.1")
   -- A group partly reviewed (r on its first step): gR marks all of it; the groups after it are
@@ -399,23 +399,23 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   wait_outline({
     "   Overview",
     "   1. Core [focus]",
-    " ✓   1.1 The change",
+    " " .. h.glyph(0xEAB2) .. "   1.1 The change",
     ">    1.2 Why",
-    " ✓ 2. Around [skim]",
-    " ✓   2.1 A new file",
-    " ✓ 3. Old side",
-    " ✓   3.1 The old a1",
+    " " .. h.glyph(0xEAB2) .. " 2. Around [skim]",
+    " " .. h.glyph(0xEAB2) .. "   2.1 A new file",
+    " " .. h.glyph(0xEAB2) .. " 3. Old side",
+    " " .. h.glyph(0xEAB2) .. "   3.1 The old a1",
   })
   e.type(child, "gR")
   wait_outline({
     "   Overview",
-    " ✓ 1. Core [focus]",
-    " ✓   1.1 The change",
-    ">✓   1.2 Why",
-    " ✓ 2. Around [skim]",
-    " ✓   2.1 A new file",
-    " ✓ 3. Old side",
-    " ✓   3.1 The old a1",
+    " " .. h.glyph(0xEAB2) .. " 1. Core [focus]",
+    " " .. h.glyph(0xEAB2) .. "   1.1 The change",
+    ">" .. h.glyph(0xEAB2) .. "   1.2 Why",
+    " " .. h.glyph(0xEAB2) .. " 2. Around [skim]",
+    " " .. h.glyph(0xEAB2) .. "   2.1 A new file",
+    " " .. h.glyph(0xEAB2) .. " 3. Old side",
+    " " .. h.glyph(0xEAB2) .. "   3.1 The old a1",
   })
   eq(position(), "1.2")
   -- On the panel: the group under its cursor (here a step of group 3), not the current one;
@@ -424,11 +424,11 @@ main["gR marks a group's steps reviewed and goes to the next group not reviewed;
   e.type(child, "gR")
   wait_outline({
     "   Overview",
-    " ✓ 1. Core [focus]",
-    " ✓   1.1 The change",
-    ">✓   1.2 Why",
-    " ✓ 2. Around [skim]",
-    " ✓   2.1 A new file",
+    " " .. h.glyph(0xEAB2) .. " 1. Core [focus]",
+    " " .. h.glyph(0xEAB2) .. "   1.1 The change",
+    ">" .. h.glyph(0xEAB2) .. "   1.2 Why",
+    " " .. h.glyph(0xEAB2) .. " 2. Around [skim]",
+    " " .. h.glyph(0xEAB2) .. "   2.1 A new file",
     "   3. Old side",
     "     3.1 The old a1",
   })
@@ -729,7 +729,7 @@ keys["the group key options change the keys"] = function()
   e.type(child, "gm")
   wait_at("mid.lua", "new", 1)
   wait_where("2.1")
-  eq(outline()[2], " ✓ 1. Core [focus]")
+  eq(outline()[2], " " .. h.glyph(0xEAB2) .. " 1. Core [focus]")
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end

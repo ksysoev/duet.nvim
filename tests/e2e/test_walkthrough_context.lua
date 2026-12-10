@@ -173,7 +173,7 @@ end
 local function position()
   for _, line in ipairs(panel()) do
     if vim.startswith(line, ">") then
-      local label = line:gsub("^>[ ✓]*", "")
+      local label = line:gsub("^>[ " .. h.glyph(0xEAB2) .. "]*", "")
       return label:match("^%S+")
     end
   end
@@ -413,7 +413,7 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   eq(winbars(), { new = "base.lua · context" })
   -- No description in the panel: the step's note in the diff says it is context (#545).
   eq({ position(), vim.list_slice(panel(), 1, 2) }, { "1.2", NO_DESCRIPTION })
-  wait_markers("new", { { 2, "▶", vim.NIL, "▶ step 1.2: The caller", CURRENT } })
+  wait_markers("new", { { 2, h.glyph(0xEB70), vim.NIL, h.glyph(0xEB70) .. " step 1.2: The caller", CURRENT } })
   eq(
     child.lua([[
       local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
@@ -570,7 +570,7 @@ main["a context step first: the walkthrough opens on its file, alone in its pane
   eq(diff_cursor("new"), { 2, false })
   -- The overview is current: no range highlighted, the step's marker drawn.
   eq(highlighted("new"), nil)
-  wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The caller", STEP } })
+  wait_markers("new", { { 2, h.glyph(0xEB70), "Group 1/2: Core", h.glyph(0xEB70) .. " step 1.1: The caller", STEP } })
   -- The next step, on the diff: both windows.
   e.type(child, "]s", "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })

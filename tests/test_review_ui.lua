@@ -268,7 +268,7 @@ T["reviewed"]["r marks the file reviewed and goes to the next one; again unmarks
   child.lua("_G.open(...)", { RANGE })
   child.type_keys("r")
   eq(child.lua("return _G.shown('del.txt')"), "del.txt")
-  eq(child.lua("return _G.panel_lines()[3]"), " ✓ A +1 -0 add.txt")
+  eq(child.lua("return _G.panel_lines()[3]"), " " .. h.glyph(0xEAB2) .. " A +1 -0 add.txt")
   eq(child.lua("return _G.v.reviewed"), { ["add.txt"] = true })
   -- In the panel, r acts on the file under the cursor.
   child.lua("vim.api.nvim_win_set_cursor(0, { 3, 0 })")
@@ -324,7 +324,7 @@ T["reload"]["R lists the changes again, keeps the reviewed marks and the current
     "uncommitted changes",
     "? help",
     "   A +1 -0 a_new.txt",
-    ">✓ M +2 -1 work.lua",
+    ">" .. h.glyph(0xEAB2) .. " M +2 -1 work.lua",
   })
 end
 

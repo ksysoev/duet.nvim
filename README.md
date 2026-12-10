@@ -54,6 +54,10 @@ walks you through a first session, from install to a review sent to the agent.
 - `git`, for reviews
 - An agent CLI: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`, the default) or
   [Codex CLI](https://github.com/openai/codex) (`codex`)
+- A [Nerd Font](https://www.nerdfonts.com) (v3) as your terminal's font, for duet's icons (the review and walkthrough
+  signs, the statusline, the terminal title). Without one, set plain characters: `review.annotation_sign`,
+  `review.questions.sign`, `review.walkthrough.sign` and `title.icons` take your own, and
+  `require("duet").status({ icons = false })` leaves the statusline's icon out (`:help duet-requirements`)
 
 ## Install
 

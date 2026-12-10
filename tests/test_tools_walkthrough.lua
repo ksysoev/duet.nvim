@@ -116,7 +116,7 @@ local PRELUDE = [[
   _G.current = function()
     for _, line in ipairs(_G.panel()) do
       if vim.startswith(line, ">") then
-        return (line:gsub("^>[ ✓]*", ""))
+        return (line:gsub("^>[ \u{EAB2}]*", ""))
       end
     end
   end
@@ -1238,7 +1238,7 @@ T["<LocalLeader>r on the file's own buffer marks the current step reviewed"] = f
     true
   )
   local panel = child.lua_get("_G.panel()")
-  eq(panel[#panel - 3], " ✓   1.1 The change")
+  eq(panel[#panel - 3], " " .. h.glyph(0xEAB2) .. "   1.1 The change")
 end
 
 T["r on a step under the panel's cursor leaves the cursor there"] = function()
@@ -1250,7 +1250,7 @@ T["r on a step under the panel's cursor leaves the cursor there"] = function()
   ]])
   child.type_keys("r")
   local got = child.lua_get("{ _G.panel(), vim.api.nvim_win_get_cursor(0)[1] }")
-  eq({ got[1][#got[1]], got[2] }, { " ✓   2.1 Old a1", #got[1] })
+  eq({ got[1][#got[1]], got[2] }, { " " .. h.glyph(0xEAB2) .. "   2.1 Old a1", #got[1] })
   -- The current entry is still the overview.
   eq(got[1][#got[1] - 5], ">  Overview")
 end
@@ -1273,7 +1273,7 @@ T["r on the overview's or a group's row in the panel marks nothing"] = function(
   ]])
   child.type_keys("r")
   local panel = child.lua_get("_G.panel()")
-  eq(vim.tbl_contains(panel, " ✓   1.1 The change"), false)
+  eq(vim.tbl_contains(panel, " " .. h.glyph(0xEAB2) .. "   1.1 The change"), false)
   eq(child.lua_get("_G.current()"), "1.1 The change")
   local notes = child.lua_get("_G.notes")
   eq(notes[#notes].msg, "[duet] walkthrough: no step here to mark reviewed")

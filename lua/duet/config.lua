@@ -68,14 +68,14 @@ M.defaults = {
   review = {
     worktree_buffer = true,
     collapse_empty_side = true,
-    annotation_sign = "»",
+    annotation_sign = "", -- U+EA6B nf-cod-comment
     header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
     key_guard_ms = 1000,
     -- Annotations that ask instead of instruct (revdiff's rule).
     questions = {
       contains = { "??" },
       starts_with = { "explain", "remind", "describe", "what is", "what are", "how does", "how do", "clarify" },
-      sign = "?",
+      sign = "", -- U+EB32 nf-cod-question
       instructions = "Some annotations below are questions, not change requests. First answer every question: call "
         .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
         .. "(file:line, or the file). Then apply the change requests.",
@@ -89,7 +89,7 @@ M.defaults = {
       next_group = "]g",
       prev_group = "[g",
       mark_group = "gR",
-      sign = "▶",
+      sign = "", -- U+EB70 nf-cod-triangle_right
     },
   },
   plan = {

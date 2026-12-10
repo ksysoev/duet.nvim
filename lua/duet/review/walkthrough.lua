@@ -18,7 +18,7 @@
 --- The range is marked while the view shows the current step's file (another file shown by
 --- any key, it goes; back on that file, it comes back), in the review's window only. Each step
 --- on the file shown has a marker at its first
---- line, in the diff window of its side: a sign and a virtual line above, `▶ step 1.2: <title>`
+--- line, in the diff window of its side: a sign and a virtual line above, `<sign> step 1.2: <title>`
 --- (|duet-config-review-walkthrough-sign|; DuetWalkthroughStep, the current step's
 --- DuetWalkthroughStepCurrent), in an extmark namespace of the walkthrough's own, so the markers
 --- are never annotations. The current step's marker is its title, with its attention and reason

@@ -10,7 +10,7 @@ local HEADER =
 local QUESTIONS = {
   contains = { "??" },
   starts_with = { "explain", "remind", "describe", "what is", "what are", "how does", "how do", "clarify" },
-  sign = "?",
+  sign = h.glyph(0xEB32),
   instructions = "Some annotations below are questions, not change requests. First answer every question: call "
     .. "`show` once with a markdown document, one section per question, each headed by the place it refers to "
     .. "(file:line, or the file). Then apply the change requests.",
@@ -67,7 +67,7 @@ local merge_cases = {
         a = { b = 1 },
         worktree_buffer = true,
         collapse_empty_side = true,
-        annotation_sign = "»",
+        annotation_sign = h.glyph(0xEA6B),
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
@@ -77,7 +77,7 @@ local merge_cases = {
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
-          sign = "▶",
+          sign = h.glyph(0xEB70),
         },
       })
       eq(c.agent, "claude")
@@ -153,7 +153,7 @@ local merge_cases = {
         b = 2,
         worktree_buffer = true,
         collapse_empty_side = true,
-        annotation_sign = "»",
+        annotation_sign = h.glyph(0xEA6B),
         header = HEADER,
         key_guard_ms = 1000,
         questions = QUESTIONS,
@@ -163,7 +163,7 @@ local merge_cases = {
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
-          sign = "▶",
+          sign = h.glyph(0xEB70),
         },
       })
     end,
@@ -407,7 +407,7 @@ end
 T["the walkthrough's keys: a valid custom set"] = function()
   local walkthrough = { next_step = "gn", prev_step = "gp", next_group = "gj", prev_group = "gk", mark_group = "gm" }
   eq(config().setup({ review = { walkthrough = walkthrough } }), true)
-  eq(config().get().review.walkthrough, vim.tbl_extend("force", walkthrough, { sign = "▶" }))
+  eq(config().get().review.walkthrough, vim.tbl_extend("force", walkthrough, { sign = h.glyph(0xEB70) }))
 end
 
 -- A config written before the group keys sets a step key to a group key's default: that default
@@ -450,7 +450,7 @@ T["the walkthrough's keys: a group key's default yields to a step key set"] = Mi
 T["the walkthrough's keys: a group key's default yields to a step key set"]["%s"] = function(_, user, expected)
   eq(config().setup({ review = { walkthrough = user } }), true)
   eq(capture.messages, {})
-  eq(config().get().review.walkthrough, vim.tbl_extend("force", expected, { sign = "▶" }))
+  eq(config().get().review.walkthrough, vim.tbl_extend("force", expected, { sign = h.glyph(0xEB70) }))
 end
 
 T["the walkthrough's keys: a group key set never yields"] = function()
@@ -541,7 +541,7 @@ T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after,
   eq(config().setup({ review = { walkthrough = user } }), true)
   set_leaders(after)
   local got, why = config().walkthrough_keys()
-  eq(got, vim.tbl_extend("force", keys, { sign = "▶" }))
+  eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70) }))
   eq(why, problems)
   -- The config itself is not changed.
   eq(
@@ -552,7 +552,7 @@ T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after,
       next_group = "]g",
       prev_group = "[g",
       mark_group = "gR",
-      sign = "▶",
+      sign = h.glyph(0xEB70),
     }, user)
   )
   eq(capture.messages, {})
@@ -622,7 +622,7 @@ T["the walkthrough's keys at map time: a group key's default yields with the lea
   eq(config().setup({ review = { walkthrough = user } }), true)
   set_leaders(after)
   local got, why = config().walkthrough_keys()
-  eq(got, vim.tbl_extend("force", keys, { sign = "▶" }))
+  eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70) }))
   eq(why, problems or {})
   eq(capture.messages, {})
   -- The leaders back as they were at setup(): the keys setup() kept.

@@ -416,7 +416,7 @@ T["r marks a file reviewed and goes on; F lists the others; <Tab> skips the revi
   wait_shown("add.txt")
   e.type(child, "r")
   eq(wait_shown("del.txt").reviewed, { ["add.txt"] = true })
-  eq(wait_panel()[3], " ✓ A +1 -0 add.txt")
+  eq(wait_panel()[3], " " .. h.glyph(0xEAB2) .. " A +1 -0 add.txt")
   e.type(child, "F")
   eq(panel(), {
     "HEAD~1..HEAD (1 commit)",
@@ -444,7 +444,7 @@ T["R reloads the changes, keeping the reviewed marks"] = function()
     "uncommitted changes",
     "? help",
     "   A +1 -0 a_new.txt",
-    ">✓ M +2 -1 work.lua",
+    ">" .. h.glyph(0xEAB2) .. " M +2 -1 work.lua",
   })
 end
 

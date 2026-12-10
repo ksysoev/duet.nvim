@@ -128,14 +128,14 @@ local function rows()
 end
 
 ---The markers on the screen, each with the row the other window shows in line with it:
----`{ "▶ step 1.1: Old beta", "" }`, … (a blank row: its pad), in step order.
+---`{ "<sign> step 1.1: Old beta", "" }`, … (a blank row: its pad), in step order.
 ---@return table[]
 local function facing()
   local now = rows()
   local out = {}
   for which, other in pairs({ old = "new", new = "old" }) do
     for r, text in ipairs(now[which]) do
-      if vim.startswith(text, "▶ step") then
+      if vim.startswith(text, h.glyph(0xEB70) .. " step") then
         out[#out + 1] = { text, now[other][r] }
       end
     end
@@ -147,7 +147,7 @@ local function facing()
 end
 
 -- Both markers, each in line with a blank row of the other window.
-local IN_LINE = { { "▶ step 1.1: Old beta", "" }, { "▶ step 1.2: New delta", "" } }
+local IN_LINE = { { h.glyph(0xEB70) .. " step 1.1: Old beta", "" }, { h.glyph(0xEB70) .. " step 1.2: New delta", "" } }
 
 ---Wait until each marker faces a blank row; fail with the screen.
 local function wait_in_line()
@@ -266,7 +266,7 @@ T["an edit inside a hunk: each marker's blank row stays in line with it, on both
   e.type(child, "6G", "o", "print(2)", "<Esc>")
   wait_in_line()
   wait_below("old", 7, { "", "", "local delta = 4" })
-  wait_below("new", 7, { "▶ step 1.2: New delta", "Upper-case.", "local DELTA = 4" })
+  wait_below("new", 7, { h.glyph(0xEB70) .. " step 1.2: New delta", "Upper-case.", "local DELTA = 4" })
   eq(range(), { 8, 8 })
   -- And typed away again (Normal mode).
   e.type(child, "7Gdd")
@@ -284,7 +284,7 @@ T["an edit inside a hunk: the marker's blank row goes after a note there"] = fun
   e.type(child, "<C-w>b", "<C-w>h", "7G", "a", "on print", "<C-s>")
   e.type(child, "<C-w>l", "6G", "o", "print(2)", "<Esc>")
   wait_in_line()
-  wait_below("old", 7, { "» on print", "", "local delta = 4" })
+  wait_below("old", 7, { h.glyph(0xEA6B) .. " on print", "", "local delta = 4" })
   e.type(child, ",q")
   eq(answer(1), { "## names.lua:7 (-)\non print\n", false })
 end
@@ -317,10 +317,10 @@ T["a note on a removed line facing filler, a marker above the line after it: eac
   -- Old: gamma, the marker's blank row, print(1), the note, the layer's blank row facing the
   -- filler line; new: GAMMA, the marker, a drawn filler line facing print(1), a blank row
   -- facing the note, the filler line.
-  wait_below("old", 6, { "", "print(1)", "» on print", "", "local delta = 4" })
+  wait_below("old", 6, { "", "print(1)", h.glyph(0xEA6B) .. " on print", "", "local delta = 4" })
   local new = below("new", 6, 5)
   eq({ new[1], new[2]:match("^%-+$") ~= nil, new[3], new[4]:match("^%-+$") ~= nil, new[5] }, {
-    "▶ step 1.2: New delta",
+    h.glyph(0xEB70) .. " step 1.2: New delta",
     true,
     "",
     true,

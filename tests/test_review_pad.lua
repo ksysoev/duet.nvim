@@ -182,7 +182,7 @@ local function in_line(pairs)
   end
 end
 
----Fail unless each screen row of the note `text` (its lines, the first after "» ") in the
+---Fail unless each screen row of the note `text` (its lines, the first after "<sign> ") in the
 ---`"old"` or `"new"` window faces a blank row of the other window (#506): not a filler line, a
 ---line or another text, so a note out of line inside a block is caught, not only the lines.
 ---@param window "old"|"new"
@@ -201,7 +201,7 @@ local function faces_blank(window, text)
   )
   local here, there = shown[1], shown[2]
   local lines = vim.split(text, "\n")
-  lines[1] = "» " .. lines[1]
+  lines[1] = h.glyph(0xEA6B) .. " " .. lines[1]
   for i = 1, #here - #lines + 1 do
     if vim.deep_equal(vim.list_slice(here, i, i + #lines - 1), lines) then
       for k = 0, #lines - 1 do
@@ -239,7 +239,7 @@ T["pads"]["the sides stay in line below an annotation of either side, each place
   eq(child.lua("return _G.layer('old')"), { { 5, 2 } })
   eq(child.lua("return _G.layer('new')"), { { 6, 1 } })
   eq(child.lua("return _G.below('old', 5, 3)"), { "-", "", "-" })
-  eq(child.lua("return _G.below('new', 5, 3)"), { "f", "» f", "" })
+  eq(child.lua("return _G.below('new', 5, 3)"), { "f", h.glyph(0xEA6B) .. " f", "" })
   faces_blank("new", "f")
   in_line(BELOW)
 end
@@ -294,8 +294,8 @@ T["pads"]["paired notes of 1 and 3 lines: the shorter note under its line, then 
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ side = '+', start_line = 2, text = 'one\\ntwo\\nthree' })")
   child.lua("_G.add({ side = '-', start_line = 2, text = 'four' })")
-  eq(child.lua("return _G.below('old', 2, 3)"), { "» four", "", "" })
-  eq(child.lua("return _G.below('new', 2, 3)"), { "» one", "two", "three" })
+  eq(child.lua("return _G.below('old', 2, 3)"), { h.glyph(0xEA6B) .. " four", "", "" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { h.glyph(0xEA6B) .. " one", "two", "three" })
   in_line(BELOW)
   -- The note edited.
   child.lua([[
@@ -303,12 +303,12 @@ T["pads"]["paired notes of 1 and 3 lines: the shorter note under its line, then 
     assert(_G.v.store:update(a.id, { text = "five" }))
     _G.v.annotator:render()
   ]])
-  eq(child.lua("return _G.below('old', 2, 3)"), { "» five", "", "" })
+  eq(child.lua("return _G.below('old', 2, 3)"), { h.glyph(0xEA6B) .. " five", "", "" })
   in_line(BELOW)
   -- Drawn again after another file was shown.
   child.lua("_G.open(...)", { RANGE, "other.lua" })
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
-  eq(child.lua("return _G.below('old', 2, 3)"), { "» five", "", "" })
+  eq(child.lua("return _G.below('old', 2, 3)"), { h.glyph(0xEA6B) .. " five", "", "" })
   in_line(BELOW)
 end
 
@@ -320,8 +320,8 @@ T["pads"]["an empty annotated line, and the last line: the note under its line, 
   child.lua("_G.add({ side = '-', start_line = 4, text = 'one\\ntwo' })")
   child.lua("_G.add({ side = '+', start_line = 4, text = 'five' })")
   eq(child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.win('new')), 1, 2, false)"), { "" })
-  eq(child.lua("return _G.below('new', 2, 3)"), { "» four", "", "" })
-  eq(child.lua("return _G.below('new', 4, 2)"), { "» five", "" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { h.glyph(0xEA6B) .. " four", "", "" })
+  eq(child.lua("return _G.below('new', 4, 2)"), { h.glyph(0xEA6B) .. " five", "" })
   eq({ between("old", 2), between("new", 2) }, { 3, 3 })
   in_line({ { 3, 3 }, { 4, 4 } })
   -- An empty last line.
@@ -329,13 +329,13 @@ T["pads"]["an empty annotated line, and the last line: the note under its line, 
   child.lua("_G.add({ side = '-', start_line = 2, text = 'one\\ntwo\\nthree' })")
   child.lua("_G.add({ side = '+', start_line = 2, text = 'four' })")
   eq(child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.win('new')), 1, 2, false)"), { "" })
-  eq(child.lua("return _G.below('new', 2, 3)"), { "» four", "", "" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { h.glyph(0xEA6B) .. " four", "", "" })
 end
 
 T["pads"]["a note before added lines: the pad above the filler lines, in line with the note"] = function()
   child.lua("_G.open(...)", { RANGE, "wide.lua" })
   child.lua("_G.add({ side = '+', start_line = 2, text = 'on b2' })")
-  eq(child.lua("return _G.below('new', 2, 3)"), { "» on b2", "x", "y" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { h.glyph(0xEA6B) .. " on b2", "x", "y" })
   -- The blank line faces the note; the filler lines (diff mode's) face x and y.
   eq(child.lua("return _G.below('old', 2, 3)"), { "", "-", "-" })
   in_line({ { 3, 5 } })
@@ -365,8 +365,8 @@ T["pads"]["a line past the other side's count in a change: the filler layer's, i
   child.lua("_G.add({ side = '+', start_line = 4, text = 'on y\\nmore' })")
   eq(child.lua("return _G.pads('new')"), { { 2, 1 } })
   eq(child.lua("return _G.pads('old')"), {})
-  eq(child.lua("return _G.below('old', 2, 7)"), { "» on b", "-", "-", "", "", "-", "-" })
-  eq(child.lua("return _G.below('new', 2, 7)"), { "", "x", "y", "» on y", "more", "", "" })
+  eq(child.lua("return _G.below('old', 2, 7)"), { h.glyph(0xEA6B) .. " on b", "-", "-", "", "", "-", "-" })
+  eq(child.lua("return _G.below('new', 2, 7)"), { "", "x", "y", h.glyph(0xEA6B) .. " on y", "more", "", "" })
   faces_blank("old", "on b")
   faces_blank("new", "on y\nmore")
   -- Old c and new c.
@@ -462,26 +462,26 @@ T["owners"]["a marker facing a note: the note under its line, then the marker's 
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
   mark_new_c()
-  eq(child.lua("return _G.below('old', 2, 3)"), { "» on b", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 3)"), { h.glyph(0xEA6B) .. " on b", "", "c" })
   eq(child.lua("return _G.below('new', 2, 3)"), { "", "marker", "c" })
   in_line(BELOW)
   -- The note edited, then made two lines tall: the blank row stays after it.
   edit_old_b("on bb")
-  eq(child.lua("return _G.below('old', 2, 3)"), { "» on bb", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 3)"), { h.glyph(0xEA6B) .. " on bb", "", "c" })
   in_line(BELOW)
   edit_old_b("one\ntwo")
-  eq(child.lua("return _G.below('old', 2, 4)"), { "» one", "two", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 4)"), { h.glyph(0xEA6B) .. " one", "two", "", "c" })
   eq(child.lua("return _G.below('new', 2, 4)"), { "", "", "marker", "c" })
   in_line(BELOW)
   -- Drawn again (as the walkthrough does on each step): the same.
   mark_new_c()
-  eq(child.lua("return _G.below('old', 2, 4)"), { "» one", "two", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 4)"), { h.glyph(0xEA6B) .. " one", "two", "", "c" })
   in_line(BELOW)
   -- After another file was shown, and the marker drawn again.
   child.lua("_G.open(...)", { RANGE, "other.lua" })
   child.lua("_G.open(...)", { RANGE, "mod.lua" })
   mark_new_c()
-  eq(child.lua("return _G.below('old', 2, 4)"), { "» one", "two", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 4)"), { h.glyph(0xEA6B) .. " one", "two", "", "c" })
   in_line(BELOW)
 end
 
@@ -492,7 +492,7 @@ T["owners"]["a note added or deleted under the marker's blank row: the row stays
   in_line(BELOW)
   -- A note added there afterwards: above the marker's blank row.
   child.lua("_G.add({ side = '-', start_line = 2, text = 'on b' })")
-  eq(child.lua("return _G.below('old', 2, 3)"), { "» on b", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 3)"), { h.glyph(0xEA6B) .. " on b", "", "c" })
   eq(child.lua("return _G.below('new', 2, 3)"), { "", "marker", "c" })
   in_line(BELOW)
   -- The note deleted: the blank row stays, in a mark of its own.
@@ -512,17 +512,17 @@ T["owners"]["paired notes and a marker: both pads' rows after the note; clearing
   child.lua("_G.add({ side = '-', start_line = 2, text = 'four' })")
   mark_new_c()
   -- Old b: its note, the annotator's two blank rows and the marker's one.
-  eq(child.lua("return _G.below('old', 2, 5)"), { "» four", "", "", "", "c" })
-  eq(child.lua("return _G.below('new', 2, 5)"), { "» one", "two", "three", "marker", "c" })
+  eq(child.lua("return _G.below('old', 2, 5)"), { h.glyph(0xEA6B) .. " four", "", "", "", "c" })
+  eq(child.lua("return _G.below('new', 2, 5)"), { h.glyph(0xEA6B) .. " one", "two", "three", "marker", "c" })
   in_line(BELOW)
   -- The annotator draws again (its pad replaces only its own rows).
   child.lua("_G.v.annotator:render()")
-  eq(child.lua("return _G.below('old', 2, 5)"), { "» four", "", "", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 5)"), { h.glyph(0xEA6B) .. " four", "", "", "", "c" })
   in_line(BELOW)
   -- The marker cleared: the annotator's rows stay in the note.
   unmark()
-  eq(child.lua("return _G.below('old', 2, 4)"), { "» four", "", "", "c" })
-  eq(child.lua("return _G.below('new', 2, 4)"), { "» one", "two", "three", "c" })
+  eq(child.lua("return _G.below('old', 2, 4)"), { h.glyph(0xEA6B) .. " four", "", "", "c" })
+  eq(child.lua("return _G.below('new', 2, 4)"), { h.glyph(0xEA6B) .. " one", "two", "three", "c" })
   in_line(BELOW)
 end
 
@@ -544,7 +544,7 @@ T["owners"]["edits of the file's own buffer: the marker's blank row moves with i
     _G.marker_pad:draw(ns, { old, _G.win("new") })
   ]])
   child.lua("_G.add({ side = '+', start_line = 2, text = 'on Y' })")
-  eq(child.lua("return _G.below('new', 2, 3)"), { "» on Y", "", "z" })
+  eq(child.lua("return _G.below('new', 2, 3)"), { h.glyph(0xEA6B) .. " on Y", "", "z" })
   -- Two lines on top: Y is line 4, and the notes are drawn again.
   child.lua([[
     vim.api.nvim_set_current_win(_G.win('new'))
@@ -552,7 +552,7 @@ T["owners"]["edits of the file's own buffer: the marker's blank row moves with i
     vim.cmd('doautocmd TextChanged')
     _G.v.annotator:render()
   ]])
-  eq(child.lua("return _G.below('new', 4, 3)"), { "» on Y", "", "z" })
+  eq(child.lua("return _G.below('new', 4, 3)"), { h.glyph(0xEA6B) .. " on Y", "", "z" })
   -- None left at its old row (below n2, line 2 now).
   eq(child.lua("return _G.below('new', 2, 2)"), { "x", "Y" })
   -- Y deleted (its note hidden until undo): the blank row still shows; undo brings the note
@@ -568,7 +568,7 @@ T["owners"]["edits of the file's own buffer: the marker's blank row moves with i
     vim.cmd('undo')
     vim.cmd('doautocmd TextChanged')
   ]])
-  eq(child.lua("return _G.below('new', 4, 3)"), { "» on Y", "", "z" })
+  eq(child.lua("return _G.below('new', 4, 3)"), { h.glyph(0xEA6B) .. " on Y", "", "z" })
   -- The note deleted: the blank row stays below Y.
   child.lua([[
     _G.v.store:delete(_G.v.store:list()[1].id)
@@ -593,19 +593,19 @@ local REMOVED = {
   {
     name = "a note on the first line",
     notes = { { 3, "n1" } },
-    old = { "r1", "» n1", "r2", "", "c" },
+    old = { "r1", h.glyph(0xEA6B) .. " n1", "r2", "", "c" },
     new = { "-", "", "-", "-", "c" },
   },
   {
     name = "a note on the last line",
     notes = { { 4, "n2" } },
-    old = { "r1", "r2", "» n2", "", "", "c" },
+    old = { "r1", "r2", h.glyph(0xEA6B) .. " n2", "", "", "c" },
     new = { "-", "-", "", "-", "-", "c" },
   },
   {
     name = "notes on both lines, one of two lines",
     notes = { { 3, "n1" }, { 4, "n2\\nmore" } },
-    old = { "r1", "» n1", "r2", "» n2", "more", "", "", "c" },
+    old = { "r1", h.glyph(0xEA6B) .. " n1", "r2", h.glyph(0xEA6B) .. " n2", "more", "", "", "c" },
     new = { "-", "", "-", "", "", "-", "-", "c" },
   },
 }
@@ -631,7 +631,10 @@ T["blocks"]["added lines, the filler in the old window: notes on both"] = functi
   child.lua("_G.add({ side = '+', start_line = 6, text = 'on x1\\nmore' })")
   child.lua("_G.add({ side = '+', start_line = 7, text = 'on x2' })")
   -- Below e (old 7, new 5), up to f.
-  eq(child.lua("return _G.below('new', 5, 8)"), { "x1", "» on x1", "more", "x2", "» on x2", "", "", "f" })
+  eq(
+    child.lua("return _G.below('new', 5, 8)"),
+    { "x1", h.glyph(0xEA6B) .. " on x1", "more", "x2", h.glyph(0xEA6B) .. " on x2", "", "", "f" }
+  )
   eq(child.lua("return _G.below('old', 7, 8)"), { "-", "", "", "-", "", "-", "-", "f" })
   eq(child.lua("return _G.pads('old')"), {})
   faces_blank("new", "on x1\nmore")
@@ -643,7 +646,7 @@ T["blocks"]["at the end of a file: the note on the last added line"] = function(
   child.lua("_G.open(...)", { RANGE, "end.lua" })
   child.lua("_G.add({ side = '+', start_line = 4, text = 'on x2' })")
   -- Below b (line 2 of both).
-  eq(child.lua("return _G.below('new', 2, 5)"), { "x1", "x2", "» on x2", "", "" })
+  eq(child.lua("return _G.below('new', 2, 5)"), { "x1", "x2", h.glyph(0xEA6B) .. " on x2", "", "" })
   eq(child.lua("return _G.below('old', 2, 5)"), { "-", "-", "", "-", "-" })
   faces_blank("new", "on x2")
   in_line({ { 1, 1 }, { 2, 2 } })
@@ -660,7 +663,7 @@ T["blocks"]["at the top of a file: nothing drawn above the first line"] = functi
   eq(child.lua("return _G.pads('old')"), {})
   -- The note on a, paired with new a, is padded as any.
   eq(child.lua("return _G.pads('new')"), { { 1, 1 } })
-  eq(child.lua("return _G.below('old', 0, 4)"), { "r1", "» on r1", "r2", "a" })
+  eq(child.lua("return _G.below('old', 0, 4)"), { "r1", h.glyph(0xEA6B) .. " on r1", "r2", "a" })
 end
 
 ---In the child: a marker above line `line` of the new window, and its pad with the view's fit
@@ -699,7 +702,7 @@ T["blocks"]["the issue's case: a note on a removed line and a marker above the l
   child.lua("_G.add({ side = '-', start_line = 3, text = 'on r1' })")
   mark_block_c()
   -- The marker faces its blank row, right below b; the note faces the layer's blank row.
-  eq(child.lua("return _G.below('old', 2, 6)"), { "", "r1", "» on r1", "r2", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 6)"), { "", "r1", h.glyph(0xEA6B) .. " on r1", "r2", "", "c" })
   eq(child.lua("return _G.below('new', 2, 6)"), { "marker", "-", "", "-", "-", "c" })
   faces_blank("old", "on r1")
   in_line(BLOCK_LINES)
@@ -707,7 +710,7 @@ T["blocks"]["the issue's case: a note on a removed line and a marker above the l
   child.lua("_G.v.annotator:render()")
   eq(child.lua("return _G.below('new', 2, 6)"), { "marker", "-", "", "-", "-", "c" })
   mark_block_c()
-  eq(child.lua("return _G.below('old', 2, 6)"), { "", "r1", "» on r1", "r2", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 6)"), { "", "r1", h.glyph(0xEA6B) .. " on r1", "r2", "", "c" })
   eq(child.lua("return _G.below('new', 2, 6)"), { "marker", "-", "", "-", "-", "c" })
   in_line(BLOCK_LINES)
   -- The marker made again after the layer's mark (nothing drawn again): the layer's lines still
@@ -725,7 +728,7 @@ T["blocks"]["the issue's case: a note on a removed line and a marker above the l
     local ns = vim.api.nvim_create_namespace("test.marker")
     vim.api.nvim_buf_clear_namespace(vim.api.nvim_win_get_buf(_G.win("new")), ns, 0, -1)
   ]])
-  eq(child.lua("return _G.below('old', 2, 5)"), { "r1", "» on r1", "r2", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 5)"), { "r1", h.glyph(0xEA6B) .. " on r1", "r2", "", "c" })
   eq(child.lua("return _G.below('new', 2, 5)"), { "-", "", "-", "-", "c" })
   faces_blank("old", "on r1")
   in_line(BLOCK_LINES)
@@ -759,7 +762,7 @@ T["blocks"]["a marker inside the block: its lines face blank rows too"] = functi
     end)
     _G.marker_pad:draw(ns, { old, _G.win("new") })
   ]])
-  eq(child.lua("return _G.below('old', 2, 6)"), { "r1", "» on r1", "marker", "r2", "", "c" })
+  eq(child.lua("return _G.below('old', 2, 6)"), { "r1", h.glyph(0xEA6B) .. " on r1", "marker", "r2", "", "c" })
   eq(child.lua("return _G.below('new', 2, 6)"), { "-", "", "", "-", "-", "c" })
   faces_blank("old", "on r1")
   in_line(BLOCK_LINES)
@@ -787,7 +790,7 @@ T["blocks"]["a note on the last added line and a marker above the line after: th
   -- Old: a drawn filler line facing each of x1 and x2, a blank row facing the note, then one
   -- for the marker, which stays right above f and faces diff mode's last filler line; new: the
   -- layer's blank rows below the note face the old side's blank row and first filler line.
-  eq(child.lua("return _G.below('new', 5, 7)"), { "x1", "x2", "» on x2", "", "", "marker", "f" })
+  eq(child.lua("return _G.below('new', 5, 7)"), { "x1", "x2", h.glyph(0xEA6B) .. " on x2", "", "", "marker", "f" })
   eq(child.lua("return _G.below('old', 7, 7)"), { "-", "-", "", "", "-", "-", "f" })
   faces_blank("new", "on x2")
   eq(child.lua("return _G.pads('old')"), {})
@@ -801,7 +804,7 @@ T["blocks"]["a note on the first added line and a marker above the line after: e
   -- Old: a drawn filler line facing x1, a blank row facing the note, a drawn filler line facing
   -- x2 (one for each line of the block, as the marker's blank row comes after them), then the
   -- marker's blank row and diff mode's filler lines, the last of which the marker faces.
-  eq(child.lua("return _G.below('new', 5, 7)"), { "x1", "» on x1", "x2", "", "", "marker", "f" })
+  eq(child.lua("return _G.below('new', 5, 7)"), { "x1", h.glyph(0xEA6B) .. " on x1", "x2", "", "", "marker", "f" })
   eq(child.lua("return _G.below('old', 7, 7)"), { "-", "", "-", "", "-", "-", "f" })
   faces_blank("new", "on x1")
   eq(child.lua("return _G.pads('old')"), {})
@@ -924,7 +927,7 @@ T["follow"]["a resize that wraps the shorter note again: the note under its line
   end)
   local pad = child.lua("return _G.pads('old')")[1][2]
   local shown = child.lua("return _G.below('old', 2, 6)")
-  eq(shown[1]:find("^» word") ~= nil, true)
+  eq(shown[1]:find("^" .. h.glyph(0xEA6B) .. " word") ~= nil, true)
   for i = 2, 6 - pad do
     eq(shown[i]:find("^word") ~= nil, true)
   end
@@ -955,7 +958,7 @@ T["follow"]["edits of the file's own buffer: the pads move with the lines the si
   ]])
   eq(child.lua("return _G.pads('new')"), {})
   eq(child.lua("return _G.below('new', 3, 3)"), { "-", "", "-" })
-  eq(child.lua("return _G.below('old', 1, 3)"), { "y", "» on y", "" })
+  eq(child.lua("return _G.below('old', 1, 3)"), { "y", h.glyph(0xEA6B) .. " on y", "" })
   in_line({ { 3, 4 } })
   -- Undone: paired again, padded below Y, no drawn filler line left.
   child.lua([[

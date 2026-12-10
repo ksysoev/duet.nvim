@@ -369,7 +369,7 @@ T["files"] = MiniTest.new_set()
 T["files"]["a reviewed file's row: status, +N and -M over the reviewed highlight"] = function()
   child.lua("_G.open()")
   child.lua("_G.v.reviewed['a.lua'] = true; _G.v:render()")
-  eq(child.lua("return _G.panel_lines()[3]"), ">✓ M +1 -1 a.lua")
+  eq(child.lua("return _G.panel_lines()[3]"), ">" .. h.glyph(0xEAB2) .. " M +1 -1 a.lua")
   eq(
     child.lua([[
     local buf = vim.api.nvim_win_get_buf(_G.v:panel_window())

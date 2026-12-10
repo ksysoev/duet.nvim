@@ -2,12 +2,16 @@
 --- (filetype `duet_review_files`) in a window left of the diff. Its first line is the source's
 --- label, then the view's description, if any, wrapped to the panel's width, then the help key,
 --- then the rows of an outline (duet.review.Outline): entries with a label, marks and an indent,
---- each of which targets a file and optionally a line of it. The file list (status, `+N -M`, a ✓
---- once reviewed and the number of annotations) is one outline, built by the view; an owner may
+--- each of which targets a file and optionally a line of it. The file list (status, `+N -M`, the
+--- reviewed mark (M.REVIEWED) once reviewed and the number of annotations) is one outline, built by the view; an owner may
 --- give its own. The panel draws what its view's `model()` gives and reads nothing else of the
 --- view.
 
 local M = {}
+
+---The mark of something marked reviewed: a file in the file list, a walkthrough's step and a group
+---whose steps all are (nf-cod-check, a Nerd Font glyph: |duet-requirements|).
+M.REVIEWED = "" -- U+EAB2
 
 -- The panel's width: a quarter of the editor, at most PANEL_WIDTH and at least PANEL_MIN.
 local PANEL_WIDTH = 40
@@ -19,7 +23,7 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---One row of an outline: `>` on the current entry, the marks, the indent, then the label.
 ---@class duet.review.OutlineEntry
 ---@field label string the row's text after the marks and the indent
----@field marks? string a column before the label (e.g. "✓"), padded to the widest marks of the
+---@field marks? string a column before the label (e.g. M.REVIEWED), padded to the widest marks of the
 ---outline (display width); nil or "" is blank
 ---@field indent? integer levels, two spaces each, between the marks and the label
 ---@field highlights? { [1]: integer, [2]: integer, [3]: string }[] byte ranges of the label

@@ -252,12 +252,12 @@ set["reasons in the panel's marks, on a step's title in the diff and in a text s
   })
   -- The panel is focused at the overview; ]s steps through the tour.
   e.type(child, "]s")
-  wait_title("▶ step 1.1: The change [focus: public API]")
+  wait_title(h.glyph(0xEB70) .. " step 1.1: The change [focus: public API]")
   -- A text step: in the panel's description.
   e.type(child, "]s")
   wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus: concurrency]" })
   e.type(child, "]s")
-  wait_title("▶ step 2.1: A new file [skim: generated]")
+  wait_title(h.glyph(0xEB70) .. " step 2.1: A new file [skim: generated]")
   -- The step's file takes the focus once it is read: back to the panel only after that, else
   -- `q` lands in mid.lua's own buffer, where it starts recording a macro (#514).
   wait_focused("mid.lua", 1)
@@ -278,11 +278,11 @@ set["without reasons: the marks and the description as before"] = function()
     "    2.1 A new file [skim]",
   })
   e.type(child, "]s")
-  wait_title("▶ step 1.1: The change [focus]")
+  wait_title(h.glyph(0xEB70) .. " step 1.1: The change [focus]")
   e.type(child, "]s")
   wait_description({ "Group 1/2 · Step 2/2", "Core › Why [focus]" })
   e.type(child, "]s")
-  wait_title("▶ step 2.1: A new file [skim]")
+  wait_title(h.glyph(0xEB70) .. " step 2.1: A new file [skim]")
   wait_focused("mid.lua", 1)
   e.cmd(child, "wincmd t")
   e.type(child, "q")
