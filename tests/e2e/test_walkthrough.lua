@@ -583,8 +583,9 @@ end
 
 -- Step markers (issue #340) ------------------------------------------------------------------
 
----The step markers in the buffer of the current review's `which` window: `{ line, sign, virtual
----line, highlight }` each, in line order.
+---The step markers in the buffer of the current review's `which` window: `{ line, sign, heading,
+---title, highlight }` each, in line order: `heading` is the group's name line above the first
+---step's title (vim.NIL: none), `title` the first virtual line that starts with the sign.
 ---@param which "old"|"new"
 ---@return table[]
 local function markers(which)
@@ -601,8 +602,17 @@ local function markers(which)
       if vim.startswith(name, "duet.walkthrough.steps.") then
         for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
           local d = mark[4]
-          local virt = d.virt_lines and d.virt_lines[1] and d.virt_lines[1][1] or {}
-          out[#out + 1] = { mark[2] + 1, vim.trim(d.sign_text or ""), virt[1] or vim.NIL, d.sign_hl_group or vim.NIL }
+          local sign = vim.trim(d.sign_text or "")
+          local heading, title = vim.NIL, vim.NIL
+          for i, line in ipairs(d.virt_lines or {}) do
+            local text = line[1] and line[1][1] or ""
+            if i == 1 and vim.startswith(text, "Group ") then
+              heading = text
+            elseif title == vim.NIL and vim.startswith(text, sign .. " ") then
+              title = text
+            end
+          end
+          out[#out + 1] = { mark[2] + 1, sign, heading, title, d.sign_hl_group or vim.NIL }
           assert(d.virt_lines_above, "a marker's line is above its first line")
         end
       end
@@ -652,11 +662,11 @@ main["each step on the file shown has its marker on its side; the current one mo
   call(1)
   wait_review()
   -- The review opens on the first step's file, at the overview: the step's marker, not current.
-  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", STEP } })
+  wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The change", STEP } })
   eq(markers("old"), {})
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
-  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+  wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The change", CURRENT } })
   eq(markers("old"), {})
   -- The marker's line is matched by a blank one on the old side: z4 is on one row in both
   -- windows (#367).
@@ -670,18 +680,18 @@ main["each step on the file shown has its marker on its side; the current one mo
   )
   -- A text step: no step's marker is current.
   e.type(child, "]s")
-  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", STEP } })
+  wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The change", STEP } })
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
-  wait_markers("new", { { 1, "▶", "▶ step 2.1: A new file", CURRENT } })
+  wait_markers("new", { { 1, "▶", "Group 2/2: Around", "▶ step 2.1: A new file", CURRENT } })
   e.type(child, "]s")
   wait_step("alpha.lua", "old", 1, { 1, 1 })
-  wait_markers("old", { { 1, "▶", "▶ step 2.2: The old a1", CURRENT } })
+  wait_markers("old", { { 1, "▶", vim.NIL, "▶ step 2.2: The old a1", CURRENT } })
   -- Its line is above the first one: the window is scrolled up to it.
   eq(child.lua_get([[vim.fn.winsaveview().topfill >= 1]]), true)
   e.type(child, "[s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
-  wait_markers("new", { { 1, "▶", "▶ step 2.1: A new file", CURRENT } })
+  wait_markers("new", { { 1, "▶", "Group 2/2: Around", "▶ step 2.1: A new file", CURRENT } })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -692,13 +702,13 @@ main["annotations on a marked line work as before and are handed over without th
   wait_review()
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
-  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+  wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The change", CURRENT } })
   e.type(child, ",a", "first", "<C-s>")
   e.type(child, ",e", "A", " and second", "<C-s>")
   -- ]a / [a go to the annotation only: one annotation, so both stay on it.
   e.type(child, "gg", "]a")
   eq(where(), { "zeta.lua", "new", 2 })
-  wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+  wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The change", CURRENT } })
   e.type(child, ",q")
   eq(answer(1), { "## zeta.lua:2 (+)\nfirst and second\n", false })
 end
@@ -710,7 +720,7 @@ main["q, Q and :tabclose leave no walkthrough marks in any buffer"] = function()
     wait_review()
     e.type(child, "]s")
     wait_step("zeta.lua", "new", 2, { 2, 3 })
-    wait_markers("new", { { 2, "▶", "▶ step 1.1: The change", CURRENT } })
+    wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The change", CURRENT } })
     if finish == "tabclose" then
       e.cmd(child, "tabclose")
     else
@@ -794,20 +804,20 @@ main["a step's marker facing a note: the note under its line, the marker's blank
   wait_review()
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 4, { 4, 4 })
-  -- The current step's marker: its title and its note (`z4.`), each facing a blank row.
-  wait_facing({ "", "", "z4" }, { "▶ step 1.1: After", "z4.", "z4" })
+  -- The current step's marker: its group's name line, its title and its note (`z4.`), each facing a blank row.
+  wait_facing({ "", "", "", "z4" }, { "Group 1/2: Core", "▶ step 1.1: After", "z4.", "z4" })
   -- A note on old z3, added under the marker's blank rows.
   e.type(child, "<C-w>h", "3G", "a", "on z3", "<C-s>")
-  wait_facing({ "» on z3", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
+  wait_facing({ "» on z3", "", "", "", "z4" }, { "", "Group 1/2: Core", "▶ step 1.1: After", "z4.", "z4" })
   -- Edited.
   e.type(child, "e", "A", " too", "<C-s>")
-  wait_facing({ "» on z3 too", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
+  wait_facing({ "» on z3 too", "", "", "", "z4" }, { "", "Group 1/2: Core", "▶ step 1.1: After", "z4.", "z4" })
   -- To another step and back.
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
   e.type(child, "[s")
   wait_step("zeta.lua", "new", 4, { 4, 4 })
-  wait_facing({ "» on z3 too", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
+  wait_facing({ "» on z3 too", "", "", "", "z4" }, { "", "Group 1/2: Core", "▶ step 1.1: After", "z4.", "z4" })
   -- Another file shown, then zeta.lua again.
   for _, step in ipairs({ { "<S-Tab>", "mid.lua" }, { "<Tab>", "zeta.lua" } }) do
     e.type(child, step[1])
@@ -819,10 +829,10 @@ main["a step's marker facing a note: the note under its line, the marker's blank
       true
     )
   end
-  wait_facing({ "» on z3 too", "", "", "z4" }, { "", "▶ step 1.1: After", "z4.", "z4" })
+  wait_facing({ "» on z3 too", "", "", "", "z4" }, { "", "Group 1/2: Core", "▶ step 1.1: After", "z4.", "z4" })
   -- Deleted: the blank rows stay.
   e.type(child, "<C-w>h", "3G", "d")
-  wait_facing({ "", "", "z4" }, { "▶ step 1.1: After", "z4.", "z4" })
+  wait_facing({ "", "", "", "z4" }, { "Group 1/2: Core", "▶ step 1.1: After", "z4.", "z4" })
   e.type(child, "<C-w>l", ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -887,7 +897,7 @@ main["the walkthrough opens at the overview on the first step's file, at its lin
     true
   )
   eq(where()[2], "panel")
-  wait_markers("new", { { 1, "▶", "▶ step 1.2: A new file", STEP } })
+  wait_markers("new", { { 1, "▶", "Group 1/2: Only", "▶ step 1.2: A new file", STEP } })
   eq(diff_cursor("new"), { 1, true })
   e.type(child, "q")
   eq(answer(2), { APPROVED, false })
@@ -1339,7 +1349,7 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   eq(winbars(), { new = "base.lua · context" })
   -- No description in the panel: the step's note in the diff says it is context (#545).
   eq({ position(), vim.list_slice(panel(), 1, 2) }, { "1.2", NO_DESCRIPTION })
-  wait_markers("new", { { 2, "▶", "▶ step 1.2: The caller", CURRENT } })
+  wait_markers("new", { { 2, "▶", vim.NIL, "▶ step 1.2: The caller", CURRENT } })
   eq(
     child.lua([[
       local buf = vim.api.nvim_win_get_buf(require("duet.review.ui").current():windows().new)
@@ -1496,7 +1506,7 @@ main["a context step first: the walkthrough opens on its file, alone in its pane
   eq(diff_cursor("new"), { 2, false })
   -- The overview is current: no range highlighted, the step's marker drawn.
   eq(highlighted("new"), nil)
-  wait_markers("new", { { 2, "▶", "▶ step 1.1: The caller", STEP } })
+  wait_markers("new", { { 2, "▶", "Group 1/2: Core", "▶ step 1.1: The caller", STEP } })
   -- The next step, on the diff: both windows.
   e.type(child, "]s", "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
@@ -1529,7 +1539,7 @@ sign["review.walkthrough.sign sets the markers' sign"] = function()
   wait_review()
   e.type(child, "]s")
   wait_step("zeta.lua", "new", 2, { 2, 3 })
-  wait_markers("new", { { 2, "→", "→ step 1.1: The change", CURRENT } })
+  wait_markers("new", { { 2, "→", "Group 1/2: Core", "→ step 1.1: The change", CURRENT } })
   e.type(child, ",q")
   eq(answer(1), { APPROVED, false })
 end
@@ -1564,11 +1574,11 @@ local function one_pane_steps()
   ]]
   e.type(child, "]s")
   wait_step("mid.lua", "new", 1, { 1, 2 })
-  wait_markers("new", { { 1, "▶", "▶ step 1.1: Added", CURRENT } })
+  wait_markers("new", { { 1, "▶", "Group 1/2: Files", "▶ step 1.1: Added", CURRENT } })
   eq(child.lua(missing), { old = true, new = false })
   e.type(child, "]s")
   wait_step("alpha.lua", "old", 2, { 2, 3 })
-  wait_markers("old", { { 2, "▶", "▶ step 1.2: Deleted", CURRENT } })
+  wait_markers("old", { { 2, "▶", vim.NIL, "▶ step 1.2: Deleted", CURRENT } })
   eq(child.lua(missing), { old = false, new = true })
   e.type(child, "[s")
   wait_step("mid.lua", "new", 1, { 1, 2 })

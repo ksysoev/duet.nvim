@@ -15,6 +15,11 @@ local APPROVED = "No annotations. The user approved the changes."
 local STEP = "DuetWalkthroughStep"
 local CURRENT = "DuetWalkthroughStepCurrent"
 local NOTE = "DuetWalkthroughNote"
+-- The group's name line above the title of its first step on code, and its summary under it
+-- while that step is current (#546).
+local GROUP = "DuetWalkthroughGroup"
+local SUMMARY = "DuetWalkthroughSummary"
+local HEADING = "Group 1/1: Core"
 
 -- nums.lua as committed, and in the worktree: its first and last lines upper-cased, so every
 -- line between them is context of a change (none folded).
@@ -286,6 +291,20 @@ local function title(text, hl, suffix)
   return { { "▶ step " .. text, hl }, suffix }
 end
 
+---The group's name line of marks(): one chunk, or two with the group's attention `suffix`.
+---@param suffix? table the attention's chunk
+---@return table[]
+local function heading(suffix)
+  return { { HEADING, GROUP }, suffix }
+end
+
+---A summary line of marks().
+---@param text string
+---@return table[]
+local function summary(text)
+  return { { "  " .. text, SUMMARY } }
+end
+
 ---A note line of marks().
 ---@param text string
 ---@return table[]
@@ -378,16 +397,17 @@ end
 T["a step with a body: its lines between its title and its first line, the description empty"] = function()
   walkthrough(walk({ { title = "Five", body = "First line.\n\nSecond line.", file = "nums.lua", line = 5 } }))
   -- At the overview: the step's title only; the overview in the panel.
-  wait_marks({ { 5, { title("1.1: Five", STEP) } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   eq(vim.list_slice(panel_head(), 1, 4), { "uncommitted changes", "Nums", "", "Upper-cased line 1." })
   e.type(child, "]s")
   wait_marks({
-    { 5, { title("1.1: Five", CURRENT), note("First line."), note(""), note("Second line.") } },
+    { 5, { heading(), title("1.1: Five", CURRENT), note("First line."), note(""), note("Second line.") } },
   })
   -- On the screen, in the new window (the step's side), each row facing a blank row of the old
   -- one, down to the step's first line.
   wait_span("new", {
     { "line 4", "line 4" },
+    { HEADING, "" },
     { "▶ step 1.1: Five", "" },
     { "  First line.", "" },
     { "", "" },
@@ -434,10 +454,11 @@ T["two steps on a file: the current one's note only; after ]s the other's"] = fu
   }))
   e.type(child, "]s")
   wait_marks({
-    { 4, { title("1.1: Four", CURRENT), note("About four.") } },
+    { 4, { heading(), title("1.1: Four", CURRENT), note("About four.") } },
     { 8, { title("1.2: Eight", STEP) } },
   })
   wait_span("new", {
+    { HEADING, "" },
     { "▶ step 1.1: Four", "" },
     { "  About four.", "" },
     { "line 4", "line 4" },
@@ -449,10 +470,11 @@ T["two steps on a file: the current one's note only; after ]s the other's"] = fu
   })
   e.type(child, "]s")
   wait_marks({
-    { 4, { title("1.1: Four", STEP) } },
+    { 4, { heading(), title("1.1: Four", STEP) } },
     { 8, { title("1.2: Eight", CURRENT), note("About eight.") } },
   })
   wait_span("new", {
+    { HEADING, "" },
     { "▶ step 1.1: Four", "" },
     { "line 4", "line 4" },
     { "line 5", "line 5" },
@@ -466,11 +488,11 @@ T["two steps on a file: the current one's note only; after ]s the other's"] = fu
   -- Back, and to the step on no line: no note in the diff.
   e.type(child, "[s")
   wait_marks({
-    { 4, { title("1.1: Four", CURRENT), note("About four.") } },
+    { 4, { heading(), title("1.1: Four", CURRENT), note("About four.") } },
     { 8, { title("1.2: Eight", STEP) } },
   })
   e.type(child, "]s", "]s")
-  wait_marks({ { 4, { title("1.1: Four", STEP) } }, { 8, { title("1.2: Eight", STEP) } } })
+  wait_marks({ { 4, { heading(), title("1.1: Four", STEP) } }, { 8, { title("1.2: Eight", STEP) } } })
   no_errors()
   approve()
 end
@@ -482,10 +504,11 @@ T["two steps on one line: the current one's note between its title and the other
   }))
   e.type(child, "]s")
   wait_marks({
-    { 7, { title("1.1: First", CURRENT), note("Note one."), title("1.2: Second", STEP) } },
+    { 7, { heading(), title("1.1: First", CURRENT), note("Note one."), title("1.2: Second", STEP) } },
   })
   wait_span("new", {
     { "line 6", "line 6" },
+    { HEADING, "" },
     { "▶ step 1.1: First", "" },
     { "  Note one.", "" },
     { "▶ step 1.2: Second", "" },
@@ -493,10 +516,11 @@ T["two steps on one line: the current one's note between its title and the other
   })
   e.type(child, "]s")
   wait_marks({
-    { 7, { title("1.1: First", STEP), title("1.2: Second", CURRENT), note("Note two.") } },
+    { 7, { heading(), title("1.1: First", STEP), title("1.2: Second", CURRENT), note("Note two.") } },
   })
   wait_span("new", {
     { "line 6", "line 6" },
+    { HEADING, "" },
     { "▶ step 1.1: First", "" },
     { "▶ step 1.2: Second", "" },
     { "  Note two.", "" },
@@ -513,10 +537,11 @@ T["a step on the old side: its note in the old window; the windows in line below
   }))
   -- The old side's step: its note in the old window, the new one padded by its three rows.
   e.type(child, "]s")
-  wait_marks({ { 3, { title("1.1: Old three", CURRENT), note("It was."), note("Still is.") } } }, "old")
+  wait_marks({ { 3, { heading(), title("1.1: Old three", CURRENT), note("It was."), note("Still is.") } } }, "old")
   wait_marks({ { 7, { title("1.2: New seven", STEP) } } }, "new")
   wait_span("old", {
     { "line 2", "line 2" },
+    { HEADING, "" },
     { "▶ step 1.1: Old three", "" },
     { "  It was.", "" },
     { "  Still is.", "" },
@@ -531,10 +556,11 @@ T["a step on the old side: its note in the old window; the windows in line below
   eq(note_lines("new"), {})
   -- The new side's step: its note in the new window, the old one padded by its three rows.
   e.type(child, "]s")
-  wait_marks({ { 3, { title("1.1: Old three", STEP) } } }, "old")
+  wait_marks({ { 3, { heading(), title("1.1: Old three", STEP) } } }, "old")
   wait_marks({ { 7, { title("1.2: New seven", CURRENT), note("It is."), note("And more.") } } }, "new")
   wait_span("new", {
     { "line 2", "line 2" },
+    { "", HEADING },
     { "", "▶ step 1.1: Old three" },
     { "line 3", "line 3" },
     { "line 4", "line 4" },
@@ -554,6 +580,8 @@ end
 
 T["a context step's note starts with the context line; the attention and reason on the current title"] = function()
   local focus = "DuetWalkthroughFocus"
+  -- The group's attention and reason, on its name line above its first step.
+  local concurrency = { " [focus: concurrency]", focus }
   walkthrough(walk({
     { title = "Own", body = "Mine.", file = "nums.lua", line = 4, attention = "focus", reason = "public API" },
     { title = "Group's", body = "Theirs.", file = "nums.lua", line = 8 },
@@ -563,17 +591,23 @@ T["a context step's note starts with the context line; the attention and reason 
   -- The step's own attention and reason, on its title line while it is the current step.
   e.type(child, "]s")
   wait_marks({
-    { 4, { title("1.1: Own", CURRENT, { " [focus: public API]", focus }), note("Mine.") } },
+    { 4, { heading(concurrency), title("1.1: Own", CURRENT, { " [focus: public API]", focus }), note("Mine.") } },
     { 8, { title("1.2: Group's", STEP) } },
   })
-  wait_span("new", { { "▶ step 1.1: Own [focus: public API]", "" }, { "  Mine.", "" }, { "line 4", "line 4" } })
+  wait_span("new", {
+    { HEADING .. " [focus: concurrency]", "" },
+    { "▶ step 1.1: Own [focus: public API]", "" },
+    { "  Mine.", "" },
+    { "line 4", "line 4" },
+  })
   -- Its group's, for a step with none of its own.
   e.type(child, "]s")
   wait_marks({
-    { 4, { title("1.1: Own", STEP) } },
+    { 4, { heading(concurrency), title("1.1: Own", STEP) } },
     { 8, { title("1.2: Group's", CURRENT, { " [focus: concurrency]", focus }), note("Theirs.") } },
   })
   wait_span("new", {
+    { HEADING .. " [focus: concurrency]", "" },
     { "▶ step 1.1: Own", "" },
     { "line 4", "line 4" },
     { "line 5", "line 5" },
@@ -625,14 +659,14 @@ T["the overview and a text step: their text in the panel, no note in the diff"] 
   }, { summary = "The core." }))
   -- The overview.
   eq(vim.list_slice(panel_head(), 1, 4), { "uncommitted changes", "Nums", "", "Upper-cased line 1." })
-  wait_marks({ { 5, { title("1.1: Five", STEP) } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   eq({ note_lines("new"), note_lines("old") }, { {}, {} })
-  -- The step on code, then the text step: the diff stays, the note goes.
+  -- The step on code, then the text step: the diff stays, the note and the group's summary go.
   e.type(child, "]s")
-  wait_marks({ { 5, { title("1.1: Five", CURRENT), note("About five.") } } })
+  wait_marks({ { 5, { heading(), summary("The core."), title("1.1: Five", CURRENT), note("About five.") } } })
   eq(panel_head(), NO_DESCRIPTION)
   e.type(child, "]s")
-  wait_marks({ { 5, { title("1.1: Five", STEP) } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   eq(vim.list_slice(panel_head(), 1, 7), {
     "uncommitted changes",
     "Group 1/1 · Step 2/3",
@@ -643,14 +677,14 @@ T["the overview and a text step: their text in the panel, no note in the diff"] 
     "Really.",
   })
   eq({ note_lines("new"), note_lines("old") }, { {}, {} })
-  wait_span("new", { { "line 4", "line 4" }, { "▶ step 1.1: Five", "" }, { "line 5", "line 5" } })
+  wait_span("new", { { "line 4", "line 4" }, { HEADING, "" }, { "▶ step 1.1: Five", "" }, { "line 5", "line 5" } })
   -- Back at the overview.
   e.type(child, "[s", "[s")
   h.wait(function()
     return current() == "Overview"
   end, e.TIMEOUT)
   eq(vim.list_slice(panel_head(), 1, 4), { "uncommitted changes", "Nums", "", "Upper-cased line 1." })
-  wait_marks({ { 5, { title("1.1: Five", STEP) } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", STEP) } } })
   no_errors()
   approve()
 end
@@ -686,13 +720,14 @@ end
 T["a line added above the step in the file's own buffer: its title and note above its moved first line"] = function()
   walkthrough(walk({ { title = "Five", body = "About five.\nMore.", file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
-  wait_marks({ { 5, { title("1.1: Five", CURRENT), note("About five."), note("More.") } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five."), note("More.") } } })
   e.type(child, "3G", "Oadded<Esc>")
   eq(e.buffer_lines(child, "nums.lua")[3], "added")
-  wait_marks({ { 6, { title("1.1: Five", CURRENT), note("About five."), note("More.") } } })
+  wait_marks({ { 6, { heading(), title("1.1: Five", CURRENT), note("About five."), note("More.") } } })
   -- The added line faces a filler line; the note's rows a blank row each, the lines below in line.
   wait_span("new", {
     { "line 4", "line 4" },
+    { HEADING, "" },
     { "▶ step 1.1: Five", "" },
     { "  About five.", "" },
     { "  More.", "" },
@@ -701,7 +736,7 @@ T["a line added above the step in the file's own buffer: its title and note abov
   })
   -- Away and back: still above its moved line.
   e.type(child, "[s", "]s")
-  wait_marks({ { 6, { title("1.1: Five", CURRENT), note("About five."), note("More.") } } })
+  wait_marks({ { 6, { heading(), title("1.1: Five", CURRENT), note("About five."), note("More.") } } })
   no_errors()
   approve()
 end
@@ -755,29 +790,30 @@ T["a step on line 1: its note above it, the windows' first lines in line, both s
     { title = "Old one", body = "Was.\nGone.\nLong ago.", file = "nums.lua", side = "old", line = 1 },
     { title = "Eight", body = "About eight.", file = "nums.lua", line = 8 },
   }))
-  -- The new side's step: its title and note above LINE 1, the old window's line 1 in line (its
-  -- own step's title and two blank rows above it).
+  -- The new side's step: its group's name line, its title and note above LINE 1, the old
+  -- window's line 1 in line (its own step's title and three blank rows above it).
   local on_new = {
-    new = { "▶ step 1.1: New one", "  Top.", "  More.", "LINE 1", "line 2" },
-    old = { "", "", "▶ step 1.2: Old one", "line 1", "line 2" },
+    new = { HEADING, "▶ step 1.1: New one", "  Top.", "  More.", "LINE 1", "line 2" },
+    old = { "", "", "", "▶ step 1.2: Old one", "line 1", "line 2" },
   }
   e.type(child, "]s")
   wait_marks({
-    { 1, { title("1.1: New one", CURRENT), note("Top."), note("More.") } },
+    { 1, { heading(), title("1.1: New one", CURRENT), note("Top."), note("More.") } },
     { 8, { title("1.3: Eight", STEP) } },
   })
   wait_top(vim.deepcopy(on_new), true)
-  eq(vim.list_slice(rows().new, 1, 5), on_new.new)
-  eq(vim.list_slice(rows().old, 4, 5), { "line 1", "line 2" })
+  eq(vim.list_slice(rows().new, 1, 6), on_new.new)
+  eq(vim.list_slice(rows().old, 5, 6), { "line 1", "line 2" })
   -- The cursor moved in each window: diff mode syncs the other one, and they stay in line.
   e.type(child, "j")
   wait_top(vim.deepcopy(on_new), true)
   child.lua("vim.api.nvim_set_current_win(require('duet.review.ui').current():windows().old)")
   e.type(child, "j")
   wait_top(vim.deepcopy(on_new), true)
-  -- The old side's step: its four rows in the old window, the new one's title and three blank rows.
+  -- The old side's step: its four rows in the old window, the new one's name line, title and two
+  -- blank rows.
   local on_old = {
-    new = { "", "", "", "▶ step 1.1: New one", "LINE 1", "line 2" },
+    new = { "", "", HEADING, "▶ step 1.1: New one", "LINE 1", "line 2" },
     old = { "▶ step 1.2: Old one", "  Was.", "  Gone.", "  Long ago.", "line 1", "line 2" },
   }
   e.type(child, ",]s")
@@ -787,19 +823,25 @@ T["a step on line 1: its note above it, the windows' first lines in line, both s
   eq(vim.list_slice(rows().new, 5, 6), { "LINE 1", "line 2" })
   -- Away to a step below, and back to each: in line again.
   e.type(child, "]s")
-  wait_marks({ { 1, { title("1.1: New one", STEP) } }, { 8, { title("1.3: Eight", CURRENT), note("About eight.") } } })
+  wait_marks({
+    { 1, { heading(), title("1.1: New one", STEP) } },
+    { 8, { title("1.3: Eight", CURRENT), note("About eight.") } },
+  })
   e.type(child, "[s")
   wait_marks({ { 1, { title("1.2: Old one", CURRENT), note("Was."), note("Gone."), note("Long ago.") } } }, "old")
   wait_top(vim.deepcopy(on_old), true)
   e.type(child, "[s")
   wait_marks({
-    { 1, { title("1.1: New one", CURRENT), note("Top."), note("More.") } },
+    { 1, { heading(), title("1.1: New one", CURRENT), note("Top."), note("More.") } },
     { 8, { title("1.3: Eight", STEP) } },
   })
   wait_top(vim.deepcopy(on_new), true)
   -- Scrolled down a row and up again: the windows together.
   e.type(child, "<C-e>")
-  wait_top({ new = vim.list_slice(on_new.new, 2, 5), old = { "", "▶ step 1.2: Old one", "line 1", "line 2" } }, true)
+  wait_top(
+    { new = vim.list_slice(on_new.new, 2, 6), old = { "", "", "▶ step 1.2: Old one", "line 1", "line 2" } },
+    true
+  )
   e.type(child, "<C-y>")
   wait_top(vim.deepcopy(on_new), true)
   no_errors()
@@ -824,13 +866,13 @@ T["a step on line 1: the mouse wheel over the other window scrolls it, and the w
   -- Neovim's default: three rows a turn.
   e.cmd(child, "set mousescroll=ver:3,hor:6")
   walkthrough(walk({
-    { title = "Three rows", body = "Top.\nMore.", file = "nums.lua", line = 1 },
+    { title = "Three rows", body = "Top.", file = "nums.lua", line = 1 },
     { title = "Four rows", body = "One.\nTwo.\nThree.", file = "nums.lua", side = "old", line = 1 },
   }))
   -- Three rows above line 1 (#545: a turn of the wheel over the other window was undone, as it
   -- left that window where diff mode puts it). The focus is in the new window.
   local three = {
-    new = { "▶ step 1.1: Three rows", "  Top.", "  More.", "LINE 1", "line 2" },
+    new = { HEADING, "▶ step 1.1: Three rows", "  Top.", "LINE 1", "line 2" },
     old = { "", "", "▶ step 1.2: Four rows", "line 1", "line 2" },
   }
   e.type(child, "]s")
@@ -846,7 +888,7 @@ T["a step on line 1: the mouse wheel over the other window scrolls it, and the w
   wait_top(vim.deepcopy(three), true)
   -- Four rows: a turn leaves one. The focus is in the old window.
   local four = {
-    new = { "", "", "", "▶ step 1.1: Three rows", "LINE 1", "line 2" },
+    new = { "", "", HEADING, "▶ step 1.1: Three rows", "LINE 1", "line 2" },
     old = { "▶ step 1.2: Four rows", "  One.", "  Two.", "  Three.", "line 1", "line 2" },
   }
   e.type(child, "]s")
@@ -900,13 +942,23 @@ T["lines added at the top: a note on the first unchanged line and inside them, t
   -- above it, above its first line, where the pad draws nothing. As many blank rows there as the
   -- markers have (the other step's title too).
   local on_three = {
-    new = { "added 1", "▶ step 1.2: Two", "added 2", "▶ step 1.1: Three", "  Top.", "  More.", "line 1", "line 2" },
-    old = { "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
+    new = {
+      "added 1",
+      "▶ step 1.2: Two",
+      "added 2",
+      HEADING,
+      "▶ step 1.1: Three",
+      "  Top.",
+      "  More.",
+      "line 1",
+      "line 2",
+    },
+    old = { "", "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
   }
   e.type(child, "]s")
   wait_marks({
     { 2, { title("1.2: Two", STEP) } },
-    { 3, { title("1.1: Three", CURRENT), note("Top."), note("More.") } },
+    { 3, { heading(), title("1.1: Three", CURRENT), note("Top."), note("More.") } },
   })
   wait_top(vim.deepcopy(on_three))
   -- The cursor moved (diff mode syncs the other window): still.
@@ -915,25 +967,35 @@ T["lines added at the top: a note on the first unchanged line and inside them, t
   wait_top(vim.deepcopy(on_three))
   e.type(child, "k")
   -- Scrolled down row by row, past the added lines and the note, and up again: in line.
-  for _ = 1, 4 do
+  for _ = 1, 5 do
     e.type(child, "<C-e>")
     wait_in_line("line 1", "line 1")
   end
   eq(rows().new[1], "  Top.")
-  for _ = 1, 4 do
+  for _ = 1, 5 do
     e.type(child, "<C-y>")
     wait_in_line("line 1", "line 1")
   end
   wait_top(vim.deepcopy(on_three))
   -- The step inside the added lines.
   local on_two = {
-    new = { "added 1", "▶ step 1.2: Two", "  In.", "  Side.", "added 2", "▶ step 1.1: Three", "line 1", "line 2" },
-    old = { "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
+    new = {
+      "added 1",
+      "▶ step 1.2: Two",
+      "  In.",
+      "  Side.",
+      "added 2",
+      HEADING,
+      "▶ step 1.1: Three",
+      "line 1",
+      "line 2",
+    },
+    old = { "", "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
   }
   e.type(child, "]s")
   wait_marks({
     { 2, { title("1.2: Two", CURRENT), note("In."), note("Side.") } },
-    { 3, { title("1.1: Three", STEP) } },
+    { 3, { heading(), title("1.1: Three", STEP) } },
   })
   wait_top(vim.deepcopy(on_two))
   e.type(child, "<C-e>")
@@ -957,11 +1019,11 @@ T["lines deleted at the top: an old step's note inside them, the windows in line
     vim.list_extend({ "gone 1", "gone 2" }, vim.deepcopy(OLD))
   )
   local on_gone = {
-    new = { "", "", "", FILLER, FILLER, "line 1", "line 2" },
-    old = { "gone 1", "▶ step 1.1: Gone", "  Was.", "  Gone.", "gone 2", "line 1", "line 2" },
+    new = { "", "", "", "", FILLER, FILLER, "line 1", "line 2" },
+    old = { "gone 1", HEADING, "▶ step 1.1: Gone", "  Was.", "  Gone.", "gone 2", "line 1", "line 2" },
   }
   e.type(child, "]s")
-  wait_marks({ { 2, { title("1.1: Gone", CURRENT), note("Was."), note("Gone.") } } }, "old")
+  wait_marks({ { 2, { heading(), title("1.1: Gone", CURRENT), note("Was."), note("Gone.") } } }, "old")
   wait_top(vim.deepcopy(on_gone))
   e.type(child, "j")
   h.settle(100)
@@ -975,12 +1037,12 @@ T["lines deleted at the top: an old step's note inside them, the windows in line
     wait_in_line("line 1", "line 1")
   end
   wait_top(vim.deepcopy(on_gone))
-  -- Away to a step below: the old step's title only, a blank row for it; and back.
+  -- Away to a step below: the old step's name line and title only, a blank row for each; and back.
   e.type(child, "]s")
   wait_marks({ { 5, { title("1.2: Five", CURRENT), note("About five.") } } })
   wait_top({
-    new = { "", FILLER, FILLER, "line 1" },
-    old = { "gone 1", "▶ step 1.1: Gone", "gone 2", "line 1" },
+    new = { "", "", FILLER, FILLER, "line 1" },
+    old = { "gone 1", HEADING, "▶ step 1.1: Gone", "gone 2", "line 1" },
   })
   e.type(child, "[s")
   wait_top(vim.deepcopy(on_gone))
@@ -995,7 +1057,7 @@ T["lines joined at the top in Insert mode: no error from a scroll, the markers a
     { "a", "b" }
   )
   e.type(child, "]s")
-  wait_marks({ { 4, { title("1.1: Four", CURRENT), note("About a.") } } })
+  wait_marks({ { 4, { heading(), title("1.1: Four", CURRENT), note("About a.") } } })
   wait_in_line("a", "a")
   -- The file has fewer lines than the new window's first line in line with the old one's had
   -- (line 4), until Insert mode ends: each scroll meanwhile leaves the windows as they are.
@@ -1005,7 +1067,7 @@ T["lines joined at the top in Insert mode: no error from a scroll, the markers a
   eq(e.mode(child), "i")
   no_errors()
   e.type(child, "<Esc>")
-  wait_marks({ { 2, { title("1.1: Four", CURRENT), note("About a.") } } })
+  wait_marks({ { 2, { heading(), title("1.1: Four", CURRENT), note("About a.") } } })
   wait_in_line("a", "a")
   no_errors()
   approve()
@@ -1020,16 +1082,18 @@ T["a long attention and reason: under the title, wrapped; a short one on the tit
   }))
   e.type(child, "]s")
   h.wait(function()
-    return #marks() == 2 and #marks()[1][2] > 2
+    return #marks() == 2 and #marks()[1][2] > 3
   end, e.TIMEOUT)
   local width = text_width("new")
   local virt = marks()[1][2]
-  -- The title alone on its line; the attention and reason under it, in its highlight, each line
-  -- inside the text area with the note's indent, every word there; then the note.
-  eq(virt[1], title("1.1: Long reason", CURRENT))
+  -- The group's name line, then the title alone on its line; the attention and reason under it,
+  -- in its highlight, each line inside the text area with the note's indent, every word there;
+  -- then the note.
+  eq(virt[1], heading())
+  eq(virt[2], title("1.1: Long reason", CURRENT))
   eq(virt[#virt], note("Mine."))
   local pieces = {}
-  for i = 2, #virt - 1 do
+  for i = 3, #virt - 1 do
     eq({ #virt[i], virt[i][1][2], virt[i][1][1]:sub(1, 2) }, { 1, focus, "  " })
     eq(vim.fn.strdisplaywidth(virt[i][1][1]) <= width, true)
     pieces[#pieces + 1] = virt[i][1][1]:sub(3)
@@ -1037,7 +1101,7 @@ T["a long attention and reason: under the title, wrapped; a short one on the tit
   eq(#pieces >= 1, true)
   eq(table.concat(pieces, " "), "[focus: " .. reason .. "]")
   -- On the screen: none cut, each facing a blank row of the old window, line 4 in line below.
-  local want = { { "▶ step 1.1: Long reason", "" } }
+  local want = { { HEADING, "" }, { "▶ step 1.1: Long reason", "" } }
   for _, piece in ipairs(pieces) do
     want[#want + 1] = { "  " .. piece, "" }
   end
@@ -1046,7 +1110,7 @@ T["a long attention and reason: under the title, wrapped; a short one on the tit
   -- A short one: on its title's line.
   e.type(child, "]s")
   wait_marks({
-    { 4, { title("1.1: Long reason", STEP) } },
+    { 4, { heading(), title("1.1: Long reason", STEP) } },
     { 8, { title("1.2: Short", CURRENT, { " [focus: public API]", focus }), note("Theirs.") } },
   })
   no_errors()
@@ -1097,7 +1161,7 @@ T["DuetWalkthroughNote: Comment by default; a user's definition wins, before and
   walkthrough(walk({ { title = "Five", body = "About five.", file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
   -- The note is drawn with the group.
-  wait_marks({ { 5, { title("1.1: Five", CURRENT), note("About five.") } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five.") } } })
   local function group()
     return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetWalkthroughNote' })")
   end
@@ -1105,7 +1169,7 @@ T["DuetWalkthroughNote: Comment by default; a user's definition wins, before and
   eq(group(), mine)
   e.cmd(child, "colorscheme habamax")
   eq(group(), mine)
-  wait_marks({ { 5, { title("1.1: Five", CURRENT), note("About five.") } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five.") } } })
   no_errors()
   approve()
 end
@@ -1113,7 +1177,7 @@ end
 T["DuetWalkthroughNote links to Comment by default, again after :colorscheme"] = function()
   walkthrough(walk({ { title = "Five", body = "About five.", file = "nums.lua", line = 5 } }))
   e.type(child, "]s")
-  wait_marks({ { 5, { title("1.1: Five", CURRENT), note("About five.") } } })
+  wait_marks({ { 5, { heading(), title("1.1: Five", CURRENT), note("About five.") } } })
   local function link()
     return child.lua_get("vim.api.nvim_get_hl(0, { name = 'DuetWalkthroughNote' }).link")
   end

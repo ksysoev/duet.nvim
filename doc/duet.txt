@@ -2455,7 +2455,20 @@ The tools ~
                empty body, or one of white space only, adds no line. The note
                is shown with the panel hidden too, and moving to
                another step takes it away: the other steps keep their
-               title line only. Steps
+               title line only.
+               Above the title of a group's first step on code (a
+               `file` and a `line`; a group's text steps and steps on a
+               whole file have no marker, so its first step that has
+               one), the group's heading: its name line,
+               `Group 2/4: <title>` (|hl-DuetWalkthroughGroup|) with the group's
+               attention and reason after it (under it, wrapped, when
+               the line has no room for them), whichever step is
+               current, and, while that step is the current one, the
+               group's `summary` under it, plain text, indented and
+               wrapped as the note is (|hl-DuetWalkthroughSummary|). A
+               group with no step on code has no heading in the diff;
+               the group "Not covered by the walkthrough" has one like
+               any other. Steps
                on one line share its sign (the current step's while it
                is one of them), their virtual lines in step order, the
                current step's note right after its own title. The
@@ -4080,8 +4093,9 @@ DuetWalkthroughRangeNr  The line numbers of every line of the current
                     and again after each |:colorscheme| that clears the
                     highlights (`:hi clear`, as colorschemes do).
                                                       *hl-DuetWalkthroughGroup*
-DuetWalkthroughGroup  A walkthrough's overview and group rows in the panel.
-                    Linked to |hl-Title|.
+DuetWalkthroughGroup  A walkthrough's overview and group rows in the panel,
+                    and a group's name line in the diff. Linked to
+                    |hl-Title|.
                                                       *hl-DuetWalkthroughFocus*
 DuetWalkthroughFocus  `[focus]` (or `[focus: <reason>]`) after a group or
                     step to read with care.
@@ -4103,6 +4117,10 @@ DuetWalkthroughStepCurrent  The marker of the current step. Linked to
 DuetWalkthroughNote   The note of a walkthrough's current step in the diff:
                     its body, under its marker's title
                     (|duet-tools-walkthrough|). Linked to `Comment`.
+                                                    *hl-DuetWalkthroughSummary*
+DuetWalkthroughSummary  A group's summary in the diff, under its name line
+                    while the group's first step on code is the current
+                    one (|duet-tools-walkthrough|). Linked to `Comment`.
 
 Annotations ~
                                                       *duet-annotation-format*
