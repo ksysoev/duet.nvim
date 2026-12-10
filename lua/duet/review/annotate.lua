@@ -941,10 +941,12 @@ function Annotator:clear()
     end
   end
   self.marks = {}
+  -- All but the input's own (buffer-local) ones. A global autocmd has no `buffer`: it goes too,
+  -- input open or not, or each render would add a WinResized that renders again (#548).
   local input = self.input and self.input.buf
   for _, au in ipairs(vim.api.nvim_get_autocmds({ group = self.group })) do
     ---@diagnostic disable-next-line: undefined-field -- Neovim 0.11 has only `buffer` (0.12 adds `buf`)
-    if au.buffer ~= input then
+    if not (input and au.buflocal and au.buffer == input) then
       pcall(vim.api.nvim_del_autocmd, au.id)
     end
   end
