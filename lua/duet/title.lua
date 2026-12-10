@@ -55,13 +55,27 @@ function M.pick(entries)
   return best
 end
 
----Whether a character is a letter or a digit: Vim's word class (2), or a class of its own
----(CJK, kana, hangul: 0x3000 and up). Punctuation, symbols, emoji and braille are not.
+---Whether a character is a letter or a digit: an ASCII one (not by 'iskeyword', which
+---charclass() reads below 256), else Vim's word class (2) or a class of its own (CJK, kana,
+---hangul: 0x3000 and up). Punctuation, symbols, emoji and braille are not.
 ---@param char string one character
 ---@return boolean
 local function is_word(char)
+  if #char == 1 then
+    return char:match("%w") ~= nil
+  end
   local class = vim.fn.charclass(char)
   return class == 2 or class >= 0x3000
+end
+
+---Whether a character is white space: ASCII, or Unicode's (a no-break space: class 0).
+---@param char string one character
+---@return boolean
+local function is_space(char)
+  if #char == 1 then
+    return char:match("%s") ~= nil
+  end
+  return vim.fn.charclass(char) == 0
 end
 
 ---A terminal title as a task: control characters and runs of white space made one space, and
@@ -70,7 +84,16 @@ end
 ---@param title string
 ---@return string
 function M.strip(title)
-  local chars = vim.fn.split(vim.trim((title:gsub("%c", " "):gsub("%s+", " "))), "\\zs")
+  local chars = {}
+  for _, char in ipairs(vim.fn.split((title:gsub("%c", " ")), "\\zs")) do
+    local space = is_space(char)
+    if not (space and (#chars == 0 or chars[#chars] == " ")) then
+      chars[#chars + 1] = space and " " or char
+    end
+  end
+  if chars[#chars] == " " then
+    chars[#chars] = nil
+  end
   local start = 1
   while true do
     local i = start
@@ -205,7 +228,12 @@ local function start_poll()
     return
   end
   poll = require("duet.util").poll(nil, function()
-    M.update()
+    -- A failed update is logged, and the poll goes on: it alone puts the title back after a
+    -- release that changes no status.
+    local ok, err = pcall(M.update)
+    if not ok then
+      require("duet.log").error("title: update failed: %s", err)
+    end
     return held == nil
   end, function() end, { later = true, interval_ms = INTERVAL_MS, name = "title" })
 end

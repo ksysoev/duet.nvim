@@ -85,6 +85,7 @@ local strip_cases = {
   { name = "a CJK word stays", title = "修复 登录", want = "修复 登录" },
   { name = "white space around", title = "  ◐   Task  ", want = "Task" },
   { name = "control characters", title = "◐ a\tb\nc", want = "a b c" },
+  { name = "a no-break space after the spinner", title = "✳\194\160Fix\194\160 bug", want = "Fix bug" },
   { name = "symbols only", title = "✳", want = "" },
   { name = "symbols and space only", title = "◐ ✳ ", want = "" },
   { name = "empty", title = "", want = "" },
@@ -94,6 +95,17 @@ for _, case in ipairs(strip_cases) do
   T["strip()"][case.name] = function()
     eq(require("duet.title").strip(case.title), case.want)
   end
+end
+
+T["strip()"]["letters do not depend on the current buffer's 'iskeyword'"] = function()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].iskeyword = "48-57"
+  local got
+  vim.api.nvim_buf_call(buf, function()
+    got = require("duet.title").strip("◐ Fix login bug")
+  end)
+  vim.api.nvim_buf_delete(buf, { force = true })
+  eq(got, "Fix login bug")
 end
 
 -- task() -------------------------------------------------------------------------------------
