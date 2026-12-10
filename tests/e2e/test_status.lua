@@ -177,9 +177,9 @@ claude["a done shown while Neovim has no focus stays done and notifies; a FocusG
 
   -- Not shown in the current tab: a FocusGained leaves the done.
   e.focus(child, false)
-  run_hook("UserPromptSubmit", { prompt = "again" })
+  eq(run_hook("UserPromptSubmit", { prompt = "again" }), OK)
   wait_status("busy")
-  run_hook("Stop", { stop_hook_active = false })
+  eq(run_hook("Stop", { stop_hook_active = false }), OK)
   wait_status("done")
   e.cmd(child, "Duet close")
   e.focus(child, true)

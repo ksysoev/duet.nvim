@@ -323,7 +323,8 @@ lua/duet/
                            --   complete) and the agent's skill review-pr
   status.lua               -- agent status (#446): each session's status (lifecycle, else the agent's last report
                            --   through the hook `status`, read by the adapter's read_status), a done seen (shown in
-                           --   the current tab while Neovim has focus: FocusLost, FocusGained) turned idle, a notification for a done or needs you not shown, turns
+                           --   the current tab while Neovim has focus: FocusLost, FocusGained) turned idle, a
+                           --   notification for a done not seen or a needs you not shown, turns
                            --   (a busy or a send starts one, a done or idle ends it; a send makes an agent that
                            --   reports done but not busy busy), the conversation id of a payload
                            --   (session.conversation_id), on(changed|turn_started|
