@@ -280,7 +280,10 @@ lua/duet/
                            --   WinResized, a turn later, and an OptionSet of 'number', 'relativenumber',
                            --   'numberwidth', 'foldcolumn', 'signcolumn' or 'statuscolumn' (that one again once
                            --   drawn: its width), only while there is something to
-                           --   wrap, #545), before the next step's title; in a
+                           --   wrap, #545), before the next step's title; above the title of a group's first
+                           --   step on code, its heading (model.heading(): `Group i/n: <title>` with the
+                           --   group's attention and reason, DuetWalkthroughGroup, always; the summary under it,
+                           --   wrapped as the note, DuetWalkthroughSummary, while that step is current, #546); in a
                            --   namespace of each walkthrough's
                            --   own, drawn on each `shown` and step; cleared on `ended`), padded
                            --   in the other window with a Pad of its own (review/pad.lua), after a note there
@@ -308,7 +311,9 @@ lua/duet/
                            --   group_steps, description (the overview's; a step's with no line, a text step or
                            --   one on a whole file; "" for a step on code), note (a step on code's, while
                            --   current: its attention and reason, the context line and the body's lines, not
-                           --   wrapped, the blank ones at its end dropped; nil for the others) (pure)
+                           --   wrapped, the blank ones at its end dropped; nil for the others), heading (a
+                           --   group's above its first step on code: name, attention and reason, the summary's
+                           --   lines while that step is current; nil for the others) (pure)
   review/walkthrough/prompt.lua -- the walkthrough protocol, one text (text, prompt(what): pure), for the MCP prompt
                            --   walkthrough and :Duet walkthrough (cmd: MCP agents only; complete), and the agent's
                            --   skill walkthrough (skill(): pure)

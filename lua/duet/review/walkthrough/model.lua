@@ -755,4 +755,48 @@ function M.note(walk, pos)
   return { suffix = suffix, suffix_hl = hl, lines = lines }
 end
 
+---The heading of a group in the diff, above the title of its first step on code.
+---@class duet.walkthrough.Heading
+---@field name string the group's position and title: `Group <i>/<n>: <title>`
+---@field suffix string the group's attention and reason (` [focus: <reason>]`); "": none
+---@field suffix_hl? string the attention's highlight group
+---@field summary string[] the group's summary, not wrapped, while the step is the current one: may be empty
+
+---The heading drawn above step `k`'s title: the step's group's, when `k` is the group's first
+---step on code (a file and a line; text steps and steps on a whole file have no marker), else
+---nil. The summary's lines (its line breaks kept, without the blank lines at its end) only while
+---`k` is the current step (`pos`).
+---@param walk duet.walkthrough.Walkthrough
+---@param k integer the step's position in steps()
+---@param pos integer 0: the overview; k: the k-th step of steps()
+---@return duet.walkthrough.Heading|nil
+function M.heading(walk, k, pos)
+  local all = M.steps(walk)
+  local step = all[k]
+  if not (step and step.file and step.line) then
+    return nil
+  end
+  local first = M.group_steps(walk, step.group)
+  for j = first, k - 1 do
+    if all[j].file and all[j].line then
+      return nil
+    end
+  end
+  local group = walk.groups[step.group]
+  local suffix, hl = attention_suffix(group.attention, group.reason)
+  local summary = {} ---@type string[]
+  if k == pos and group.summary then
+    summary = vim.split(group.summary, "\n", { plain = true })
+    while #summary > 0 and not summary[#summary]:find("%S") do
+      summary[#summary] = nil
+    end
+  end
+  return {
+    name = ("Group %d/%d: %s"):format(step.group, #walk.groups, group.title),
+    suffix = suffix,
+    suffix_hl = hl,
+    summary = summary,
+  }
+end
+
 return M

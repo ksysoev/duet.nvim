@@ -27,7 +27,11 @@
 --- (DuetWalkthroughNote): `Not in the diff, shown for context.` for a context step and its body,
 --- line breaks kept, indented and wrapped at spaces to the width of the window's text area, and
 --- again when that width changes (WinResized, the number, fold, sign and status columns'
---- options); the other steps keep their title line.
+--- options); the other steps keep their title line. Above the title of a group's first step on
+--- code (a file and a line), whichever step is current, the group's name line, `Group 2/4:
+--- <title>` with the group's attention and reason (DuetWalkthroughGroup), and under it, while
+--- that step is the current one, the group's summary, wrapped as the note is
+--- (DuetWalkthroughSummary).
 --- Blank lines in the other window keep the sides in line with them
 --- (duet.review.pad), drawn again when the sides may pair other lines (the session's `relined`:
 --- an edit of the file's own buffer, another 'diffopt'). Above the first line, and among the
@@ -105,6 +109,7 @@ local function define_highlights()
     DuetWalkthroughStep = "Comment",
     DuetWalkthroughStepCurrent = "Title",
     DuetWalkthroughNote = "Comment",
+    DuetWalkthroughSummary = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -176,8 +181,9 @@ function M.open(walk, opts)
   -- The text width of each diff window when the markers were last drawn, by window: the current
   -- step's note is wrapped to it.
   local widths = {} ---@type table<integer, integer>
-  -- Whether the markers last drawn have something to wrap: the current step's note, or its
-  -- attention and reason (on the title's line or under it, by the width).
+  -- Whether the markers last drawn have something to wrap: the current step's note, a group's
+  -- summary, or an attention and reason (on the title's or a group's name line, or under it, by
+  -- the width).
   local wrapped = false
   -- The blank lines above the first line of the other diff window, in line with the markers at
   -- the top of one, where the pad draws none (above its first line, and among the lines the other
@@ -590,12 +596,15 @@ function M.open(walk, opts)
   ---@field virt table[]   -- the virtual lines of its steps, in step order (the current step's: its title, its note)
   ---@field steps integer[] -- its steps' positions
   ---@field current boolean -- the current step is one of them
+  ---@field wraps boolean   -- a line of it depends on its window's text width: wrapped, or a suffix that may not fit
 
   ---The lines of the diff windows with step markers, where the steps on the file shown are now
   ---(at[k]; a step past the end of the buffer at its last line), in the order of their first step.
   ---The current step's title has its attention and reason after it, in a chunk of its own, and
   ---its note's lines follow it, wrapped to its window's text width: before the title of the next
-  ---step on that line.
+  ---step on that line. Above the title of a group's first step on code, the group's heading
+  ---(model.heading()): its name line, with the group's attention and reason, and, while that step
+  ---is the current one, its summary, wrapped as the note is.
   ---@param view duet.review.View
   ---@return duet.walkthrough.MarkerLine[]
   local function marker_lines(view)
@@ -612,29 +621,56 @@ function M.open(walk, opts)
         local row = math.min(line, vim.api.nvim_buf_line_count(buf)) - 1
         local key = buf .. ":" .. row
         if not line_of[key] then
-          lines[#lines + 1] = { buf = buf, win = win, row = row, virt = {}, steps = {}, current = false }
+          lines[#lines + 1] = { buf = buf, win = win, row = row, virt = {}, steps = {}, current = false, wraps = false }
           line_of[key] = #lines
         end
         local entry = lines[line_of[key]]
         local hl = k == pos and "DuetWalkthroughStepCurrent" or "DuetWalkthroughStep"
-        local title = { { ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title), hl } }
-        entry.virt[#entry.virt + 1] = title
-        if k == pos and note then
-          local wrap = require("duet.buf").wrap
-          local width = math.max(NOTE_MIN_WIDTH, text_width(win) - #NOTE_INDENT)
-          if note.suffix ~= "" and vim.fn.strdisplaywidth(title[1][1] .. note.suffix) <= text_width(win) then
-            title[2] = { note.suffix, note.suffix_hl or hl }
-          elseif note.suffix ~= "" then
-            -- Cut at the window's edge on the title's line: under it, wrapped as the note is.
-            for _, piece in ipairs(wrap(vim.trim(note.suffix), width)) do
-              entry.virt[#entry.virt + 1] = { { NOTE_INDENT .. piece, note.suffix_hl or hl } }
+        local wrap = require("duet.buf").wrap
+        local width = math.max(NOTE_MIN_WIDTH, text_width(win) - #NOTE_INDENT)
+        ---Add `text` (a first chunk) to the entry and `suffix` after it, in `suffix_hl` (else
+        ---`line_hl`): on its line when it fits the window's text, else under it, wrapped as a
+        ---note is.
+        ---@param text string
+        ---@param line_hl string
+        ---@param suffix string
+        ---@param suffix_hl? string
+        local function add_line(text, line_hl, suffix, suffix_hl)
+          local chunks = { { text, line_hl } }
+          entry.virt[#entry.virt + 1] = chunks
+          entry.wraps = entry.wraps or suffix ~= ""
+          if suffix ~= "" and vim.fn.strdisplaywidth(text .. suffix) <= text_width(win) then
+            chunks[2] = { suffix, suffix_hl or line_hl }
+          elseif suffix ~= "" then
+            -- Cut at the window's edge on its line: under it, wrapped as the note is.
+            for _, piece in ipairs(wrap(vim.trim(suffix), width)) do
+              entry.virt[#entry.virt + 1] = { { NOTE_INDENT .. piece, suffix_hl or line_hl } }
             end
           end
+        end
+        -- The group's heading, above the title of its first step on code: its name, and its
+        -- summary while that step is the current one.
+        local heading = model.heading(walk, k, pos)
+        if heading then
+          add_line(heading.name, "DuetWalkthroughGroup", heading.suffix, heading.suffix_hl)
+          if #heading.summary > 0 then
+            entry.wraps = true
+            for _, piece in ipairs(wrap(table.concat(heading.summary, "\n"), width)) do
+              entry.virt[#entry.virt + 1] = { { NOTE_INDENT .. piece, "DuetWalkthroughSummary" } }
+            end
+          end
+        end
+        local title = ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title)
+        if k == pos and note then
+          add_line(title, hl, note.suffix, note.suffix_hl)
           if #note.lines > 0 then
+            entry.wraps = true
             for _, piece in ipairs(wrap(table.concat(note.lines, "\n"), width)) do
               entry.virt[#entry.virt + 1] = { { NOTE_INDENT .. piece, "DuetWalkthroughNote" } }
             end
           end
+        else
+          entry.virt[#entry.virt + 1] = { { title, hl } }
         end
         entry.steps[#entry.steps + 1] = k
         entry.current = entry.current or k == pos
@@ -653,8 +689,6 @@ function M.open(walk, opts)
     if not (session and not session.closed and shown_path) then
       return
     end
-    local note = model.note(walk, pos)
-    wrapped = note ~= nil and (note.suffix ~= "" or #note.lines > 0)
     define_highlights()
     for _, win in pairs(session.view:windows()) do
       if vim.api.nvim_win_is_valid(win) then
@@ -674,6 +708,7 @@ function M.open(walk, opts)
         priority = MARKER_PRIORITY,
       })
       marked[entry.buf] = true
+      wrapped = wrapped or entry.wraps
       for _, k in ipairs(entry.steps) do
         track(k, entry.buf)
       end
@@ -717,7 +752,7 @@ function M.open(walk, opts)
 
   ---Draw the markers again when the text width of a diff window is no longer the one they were
   ---drawn for: the current step's note is wrapped to it (and the pad follows its rows). Nothing
-  ---to do where nothing is wrapped (the overview, a text step, a step with a title only).
+  ---to do where nothing is wrapped (no note, summary, attention or reason drawn: titles and name lines only).
   local function rewrap()
     if not (wrapped and session and not session.closed and shown_path) then
       return
