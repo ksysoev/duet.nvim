@@ -1133,7 +1133,7 @@ function Walkthrough:keys(owner_keys, keys)
         end,
       },
       {
-        lhs = "r",
+        lhs = require("duet.review.keys").lhs.mark,
         desc = "mark the step reviewed (or not); once reviewed, go to the next one",
         run = function()
           self:toggle()

@@ -500,57 +500,35 @@ local function replace_same_keys(keys, user)
   end
 end
 
--- The review's own keys (duet.review.ui, the review session's q, Q, O and the walkthrough's r, and
--- diff mode's ]c and [c), those of the file's own buffer that follow <LocalLeader> (the review's
--- q, Q, O and r, and the annotation keys), and the panel's mouse keys (a click, and the double to
--- quadruple click with its drag and release): a walkthrough's key (WALKTHROUGH_KEYS) may not be one
--- of them, the start of one or start with one (overlap()), on any of the review's buffers.
--- tests/test_review_ui_keys.lua checks that every key a walkthrough's review maps is here.
-local REVIEW_KEYS = {
-  "q",
-  "Q",
-  "O",
-  "r",
-  "<Tab>",
-  "<S-Tab>",
-  "]a",
-  "[a",
-  "a",
-  "A",
-  "e",
-  "d",
-  "@",
-  "R",
-  "f",
-  "F",
-  "?",
-  "<CR>",
-  "]c",
-  "[c",
-  "<LocalLeader>q",
-  "<LocalLeader>Q",
-  "<LocalLeader>O",
-  "<LocalLeader>r",
-  "<LocalLeader>a",
-  "<LocalLeader>A",
-  "<LocalLeader>e",
-  "<LocalLeader>d",
-  "<LocalLeader>@",
-  "<LeftRelease>",
-  "<2-LeftMouse>",
-  "<2-LeftDrag>",
-  "<2-LeftRelease>",
-  "<3-LeftMouse>",
-  "<3-LeftDrag>",
-  "<3-LeftRelease>",
-  "<4-LeftMouse>",
-  "<4-LeftDrag>",
-  "<4-LeftRelease>",
-}
+-- The review's own keys (duet.review.keys: the view's, the review session's q, Q, O and the
+-- walkthrough's r, then diff mode's ]c and [c), those of the file's own buffer that follow
+-- <LocalLeader> (the review's q, Q, O and r, and the annotation keys), and the panel's mouse keys
+-- (a click, and the double to quadruple click with its drag and release), in that order: a
+-- walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, the start of one or start with one
+-- (overlap()), on any of the review's buffers. tests/test_review_ui_keys.lua checks that every key
+-- a walkthrough's review maps is in duet.review.keys, and refused here.
+local REVIEW_KEYS = {}
+do
+  local keys = require("duet.review.keys")
+  for _, key in ipairs(keys.list) do
+    REVIEW_KEYS[#REVIEW_KEYS + 1] = key.lhs
+  end
+  -- Diff mode's own keys, which the review relies on and maps on none of its buffers.
+  vim.list_extend(REVIEW_KEYS, { "]c", "[c" })
+  for _, key in ipairs(keys.list) do
+    if key.own == "leader" then
+      REVIEW_KEYS[#REVIEW_KEYS + 1] = "<LocalLeader>" .. key.lhs
+    end
+  end
+  REVIEW_KEYS[#REVIEW_KEYS + 1] = keys.mouse.click
+  for _, multi in ipairs(keys.mouse.multi) do
+    vim.list_extend(REVIEW_KEYS, { multi.press, multi.drag, multi.release })
+  end
+end
 
 -- The walkthrough's keys (|duet-config-review-walkthrough|), which must all differ, none the start
 -- of another.
-local WALKTHROUGH_KEYS = { "next_step", "prev_step", "next_group", "prev_group", "mark_group" }
+local WALKTHROUGH_KEYS = require("duet.review.keys").walkthrough
 
 ---How keys `a` and `b` overlap, as typed (vim.keycode()): "same", "prefix" (`a` is the start of
 ---`b`) or "extends" (`b` is the start of `a`); nil when they do not. The review maps its keys with
@@ -573,7 +551,7 @@ end
 
 -- The walkthrough's group keys, added after its step keys: a default of these yields to a step key
 -- the user set that overlaps it (overlap(): a config written before them keeps working).
-local GROUP_KEYS = { "next_group", "prev_group", "mark_group" }
+local GROUP_KEYS = require("duet.review.keys").walkthrough_groups
 
 ---Leave out of the merged walkthrough keys `keys` each group key the user did not set whose
 ---default overlaps (overlap()) a step key the user set: that action has no key.
@@ -585,7 +563,7 @@ local function yield_group_defaults(keys, user)
   end
   for _, group in ipairs(GROUP_KEYS) do
     if user[group] == nil then
-      for _, step in ipairs({ "next_step", "prev_step" }) do
+      for _, step in ipairs(require("duet.review.keys").walkthrough_steps) do
         if user[step] ~= nil and overlap(user[step], keys[group]) then
           keys[group] = nil
           break
