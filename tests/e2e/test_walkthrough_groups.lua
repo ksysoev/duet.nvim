@@ -593,6 +593,32 @@ main["a double click on the overview and a triple click on a step end as <CR> do
   eq(answer(1), { APPROVED, false })
 end
 
+-- Issue #565: a walkthrough key that is the panel's click is a key of the review, refused at
+-- setup() as any other (the previous keys kept); the click still selects an entry.
+main["a walkthrough key on the panel's click is refused; the click still selects an entry"] = function()
+  local err = "review.walkthrough.next_step: <LeftRelease> is a key of the review"
+  local got = child.lua([[
+    local opts = vim.deepcopy(require("duet.config").user_opts())
+    opts.review.walkthrough = { next_step = "<LeftRelease>" }
+    local ok, err = require("duet").setup(opts)
+    return { ok or vim.NIL, err or vim.NIL }
+  ]])
+  eq(got, { vim.NIL, err })
+  local notes = e.notes(child)
+  eq({ notes[#notes].msg, notes[#notes].level }, { "[duet] invalid config: " .. err, vim.log.levels.ERROR })
+  eq(child.lua_get("require('duet.config').get().review.walkthrough.next_step"), "]s")
+  connect()
+  call(1)
+  wait_review()
+  e.click_panel(child, "2.1 A new file")
+  wait_where("2.1")
+  wait_shown("mid.lua", "new", 1)
+  eq({ current_entry(), where()[2] }, { "2.1 A new file", "panel" })
+  eq(child.lua_get("vim.fn.maparg('<LeftRelease>', 'n', false, true).desc"), "duet: open the entry clicked")
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+end
+
 -- Criterion 5: a drag is a selection (Visual mode), not a click.
 main["a drag from one entry to another selects nothing"] = function()
   connect()
