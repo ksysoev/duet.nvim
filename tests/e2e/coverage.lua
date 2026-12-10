@@ -191,6 +191,39 @@ return {
     ["status.screen_check_ms"] = {
       case = "tests/e2e/test_status.lua: status.screen_check_ms: the screen is read at that interval while busy",
     },
+    title = { reason = "a table of the title.* options, each listed here" },
+    ["title.enabled"] = {
+      case = "tests/e2e/test_title.lua: busy, needs you and done show their icon and the agent's task",
+    },
+    ["title.width"] = {
+      case = "tests/e2e/test_title.lua: a custom icon; the task cut with … to title.width, the icon's two cells counted",
+    },
+    ["title.icons"] = {
+      case = "tests/e2e/test_title.lua: a custom icon; the task cut with … to title.width, the icon's two cells counted",
+    },
+    ["title.icons.needs_you"] = {
+      case = "tests/e2e/test_title.lua: busy, needs you and done show their icon and the agent's task",
+    },
+    ["title.icons.done"] = {
+      case = "tests/e2e/test_title.lua: busy, needs you and done show their icon and the agent's task",
+    },
+    ["title.icons.busy"] = {
+      case = "tests/e2e/test_title.lua: busy, needs you and done show their icon and the agent's task",
+    },
+    ["title.icons.idle"] = {
+      case = "tests/e2e/test_title.lua: a done shown while Neovim has no focus shows done; idle once it has focus again",
+    },
+    ["title.icons.running"] = {
+      case = "tests/e2e/test_title.lua: an agent that sets no title: the agent and the project folder",
+    },
+    ["title.icons.exited"] = {
+      case = "tests/test_title.lua: the agent's title with each status's icon; the user's options put back",
+      note = "lower level because the e2e fakes exit only through a command the title cases do not need; a fake agent that exits is in-process",
+    },
+    ["title.icons.starting"] = {
+      case = "tests/test_title.lua: a session the agent has not made ready yet shows the starting icon",
+      note = "lower level because the e2e fakes are ready at once; a fake whose screen is not ready is in-process",
+    },
   },
 
   -- require("duet.config").defaults.terminal.keys

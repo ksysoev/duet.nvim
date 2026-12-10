@@ -92,21 +92,7 @@ end
 ---@param session? string
 ---@return table
 local function run_hook(event, fields, session)
-  local entry = settings_entry(event)
-  eq(entry.hooks[1].async, true)
-  local env = e.wait_for_info(child).env
-  local payload = vim.tbl_extend("force", {
-    session_id = "abc123",
-    transcript_path = "/tmp/transcript.jsonl",
-    cwd = child.project,
-    hook_event_name = event,
-  }, fields or {})
-  local hook = e.start_hook(child, nil, vim.json.encode(payload), {
-    command = { "sh", "-c", entry.hooks[1].command },
-    env = { NVIM = env.NVIM, DUET_SESSION = session or env.DUET_SESSION },
-  })
-  local code = hook:wait_exit()
-  return { code = code, stdout = hook.stdout, stderr = hook.stderr }
+  return e.claude_hook(child, event, fields, session)
 end
 
 local OK = { code = 0, stdout = "", stderr = "" }
