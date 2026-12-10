@@ -403,6 +403,12 @@ local function spawn(self, plan, win)
   self.job = job
   self.exec_guard:start(job)
   watch_first_ready(self)
+  -- duet.status tracks the editor's focus once it has loaded: from the first start on, so a
+  -- focus lost while the agent starts counts (#534).
+  local loaded, err = pcall(require, "duet.status")
+  if not loaded then
+    require("duet.log").error("session %s: status: %s", self.id, err)
+  end
   return true
 end
 

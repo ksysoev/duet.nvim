@@ -302,6 +302,78 @@ T["report()"]["a done turns idle once the terminal is shown"] = function()
   eq(child.lua_get("_G.events[#_G.events]"), { "changed", "idle" })
 end
 
+-- Issue #534: a done is seen once the terminal is shown in the current tab and Neovim has focus.
+-- With no focus events, a done shown is idle at once: "done while shown: idle at once" above.
+T["report()"]["focus"] = MiniTest.new_set()
+
+T["report()"]["focus"]["a done shown while unfocused stays done and notifies; a FocusGained makes it idle"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    _G.user = {}
+    vim.api.nvim_create_autocmd("User", {
+      pattern = "DuetStatus",
+      callback = function(args)
+        table.insert(_G.user, args.data.status)
+      end,
+    })
+    _G.step("busy", false)
+    vim.api.nvim_exec_autocmds("FocusLost", {})
+    local out = { done = _G.step("done", false), text = require("duet").status() }
+    -- A window entered meanwhile does not make it seen.
+    vim.cmd("wincmd p")
+    vim.cmd("wincmd p")
+    _G.flush()
+    out.entered = st.get(_G.s)
+    _G.events = {}
+    vim.api.nvim_exec_autocmds("FocusGained", {})
+    _G.wait(function() return st.get(_G.s) == "idle" end)
+    out.gained = st.get(_G.s)
+    out.events = _G.events
+    out.user = _G.user
+    out.notes = vim.tbl_map(function(note) return note.msg end, _G.notes)
+    return out
+  ]])
+  eq(got, {
+    done = "done",
+    text = "󰚩 done",
+    entered = "done",
+    gained = "idle",
+    events = { { "changed", "idle" } },
+    user = { "busy", "done", "idle" },
+    notes = { "[duet] fake: done" },
+  })
+end
+
+T["report()"]["focus"]["a FocusGained while the terminal is not shown leaves a done"] = function()
+  start()
+  local got = child.lua([[
+    local st = require("duet.status")
+    _G.step("busy", true)
+    vim.api.nvim_exec_autocmds("FocusLost", {})
+    _G.step("done", true)
+    _G.events = {}
+    vim.api.nvim_exec_autocmds("FocusGained", {})
+    _G.flush()
+    local out = { st.get(_G.s), #_G.events, #_G.notes }
+    -- Shown later, with focus: seen.
+    _G.s:show()
+    _G.wait(function() return st.get(_G.s) == "idle" end)
+    out[#out + 1] = st.get(_G.s)
+    return out
+  ]])
+  eq(got, { "done", 0, 1, "idle" })
+end
+
+T["report()"]["focus"]["a needs you shown while unfocused does not notify"] = function()
+  start()
+  local got = child.lua([[
+    vim.api.nvim_exec_autocmds("FocusLost", {})
+    return { _G.step("busy", false), _G.step("needs_you", false), #_G.notes }
+  ]])
+  eq(got, { "busy", "needs_you", 0 })
+end
+
 -- Issue #477: each hook runs in a process of its own, so a report can arrive after a later one.
 T["report()"]["a report from a hook started before the last applied one is dropped"] = function()
   start()
