@@ -154,6 +154,8 @@ end
 claude["a done shown while Neovim has no focus stays done and notifies; a FocusGained makes it idle"] = function()
   e.open_claude(child)
   hold_status()
+  -- The first ready read's change (running) comes on a later turn: let it pass first.
+  wait_status("running")
   child.lua([[
     _G.user_status = {}
     vim.api.nvim_create_autocmd("User", {
