@@ -367,7 +367,7 @@ function Walkthrough:mark(k, scroll)
   shown.ids[#shown.ids + 1] = vim.api.nvim_buf_set_extmark(buf, self.range_ns, first - 1, 0, extent)
   require("duet.review.walkthrough.markers").scope(self.range_ns, { win })
   if scroll then
-    self.markers:reveal(win, first)
+    self.markers:reveal(win, first, session.view:windows())
   end
 end
 

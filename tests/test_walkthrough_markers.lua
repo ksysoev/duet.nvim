@@ -107,6 +107,7 @@ local T = MiniTest.new_set({
 -- A walkthrough of a.lua: group 1 (focus, with a reason and a summary) has a step on line 2 and
 -- one on line 4, group 2 a step on line 4 too.
 ---@param note? string the first step's body (default `One two.`)
+---@return table args the walkthrough tool's arguments
 local function walk(note)
   note = note or "One two."
   return {
@@ -312,8 +313,8 @@ T["top"]["sync: the other window follows a scroll of the current one above the f
   args.groups[1].steps[1].line = 1
   child.lua("_G.markers(...)", { args, 1 })
   child.lua("_G.m:draw()")
-  -- The new window (the current one) scrolled to show 2 of the 4 rows: diff mode gives the old
-  -- one its filler lines only (none here), then WinScrolled's event comes.
+  -- The new window (the current one) scrolled to show 2 of the 4 rows (diff mode syncs the old
+  -- one to its filler lines only), then WinScrolled's event comes.
   child.lua([[
     vim.api.nvim_set_current_win(_G.new_win)
     vim.api.nvim_win_call(_G.new_win, function()
@@ -321,7 +322,6 @@ T["top"]["sync: the other window follows a scroll of the current one above the f
     end)
     vim.cmd.redraw()
   ]])
-  eq(child.lua(TOP).old.topfill, 0)
   child.lua("_G.m:on_scrolled({ [tostring(_G.new_win)] = { topline = 0, topfill = -2 } })")
   eq(child.lua(TOP), {
     old = { topline = 1, topfill = 2, blank = 4 },

@@ -286,15 +286,17 @@ end
 
 ---Scroll up to the markers above the first line, as a move to a step whose range starts at
 ---line `first` of `win` does when that line is at the top (the anchor line, else the first):
----`win`, and the other window to its blank lines in line with the markers there (draw_top()).
+---`win`, and the other window of `wins` (the diff's) to its blank lines in line with the markers
+---there (draw_top()).
 ---@param win integer
 ---@param first integer
-function Markers:reveal(win, first)
+---@param wins duet.walkthrough.Windows
+function Markers:reveal(win, first, wins)
   local top = self.top
   if first > (top and top[win] or 1) then
     return
   end
-  for _, other in pairs(self.target.windows() or {}) do
+  for _, other in pairs(wins) do
     if top and other ~= win and vim.api.nvim_win_is_valid(other) then
       self:show_above_first(other, true)
     end
