@@ -390,6 +390,53 @@ T["write()"]["removes the run dir when a file cannot be written"] = function()
   eq(exists(run_dir), false)
 end
 
+-- Runs `fn` with vim.uv.fs_write writing (and returning) one byte fewer than asked for `short`'s
+-- content, as a full filesystem may; a full filesystem cannot be set up in a test.
+local function with_short_write(short, fn)
+  local fs_write = vim.uv.fs_write
+  -- selene: allow(incorrect_standard_library_use)
+  vim.uv.fs_write = function(fd, data, ...)
+    if data == short then
+      return fs_write(fd, data:sub(1, #data - 1), ...)
+    end
+    return fs_write(fd, data, ...)
+  end
+  local ok, err = pcall(fn)
+  -- selene: allow(incorrect_standard_library_use)
+  vim.uv.fs_write = fs_write
+  if not ok then
+    error(err, 0)
+  end
+end
+
+local SHORT = "a long enough content"
+
+local short_write_cases = {
+  { name = "removes a run dir it created", existed = false },
+  { name = "keeps a run dir that existed", existed = true },
+}
+
+for _, case in ipairs(short_write_cases) do
+  T["write()"]["fails on a short write and " .. case.name] = function()
+    local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+    if case.existed then
+      assert(vim.uv.fs_mkdir(run_dir, tonumber("700", 8)))
+    end
+    local ok, err
+    with_short_write(SHORT, function()
+      ok, err = launch().write(run_dir, {
+        { path = run_dir .. "/a.json", content = "a" },
+        { path = run_dir .. "/sub/b.json", content = SHORT },
+      })
+    end)
+    eq({ ok, err }, {
+      nil,
+      ("launch: cannot write %s/sub/b.json: short write (%d of %d bytes)"):format(run_dir, #SHORT - 1, #SHORT),
+    })
+    eq(exists(run_dir), case.existed)
+  end
+end
+
 T["write()"]["reports a run dir it cannot create"] = function()
   local parent = h.tmp_dir()
   vim.uv.fs_chmod(parent, tonumber("500", 8))
@@ -516,6 +563,22 @@ for _, case in ipairs(prepare_errors) do
     eq(err:match(case.err) ~= nil, true)
     eq(exists(spec.run_dir), false)
   end
+end
+
+T["prepare()"]["fails with no run dir left for a short write"] = function()
+  local spec = spec_in_tmp()
+  local launch_fn = function(_, s)
+    return { argv = { "fake" }, files = { { path = s.run_dir .. "/a.json", content = SHORT } } }
+  end
+  local plan, err
+  with_short_write(SHORT, function()
+    plan, err = launch().prepare(agent(nil, launch_fn), spec)
+  end)
+  eq({ plan, err }, {
+    nil,
+    ("launch: cannot write %s/a.json: short write (%d of %d bytes)"):format(spec.run_dir, #SHORT - 1, #SHORT),
+  })
+  eq(exists(spec.run_dir), false)
 end
 
 T["prepare()"]["fails with no run dir left when the RPC server cannot start"] = function()
