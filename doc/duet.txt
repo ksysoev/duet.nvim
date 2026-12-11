@@ -2742,7 +2742,8 @@ The tools ~
                info string is `mermaid` (|duet-diagrams|), is shown in
                the panel's description (the header's without a panel)
                as one line in its place, `[diagram: <its first line>] gm`
-               (|hl-DuetDiagramHint|). While that position is current, a
+               (|hl-DuetDiagramHint|), after the fence's indent or list
+               bullet: a diagram in a list item stays in the item. While that position is current, a
                float over the diff (the region of the review's diff
                windows, not the panel; wider with the panel hidden) shows
                its diagrams rendered by |duet-diagrams|' renderer, in the

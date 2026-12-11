@@ -390,6 +390,31 @@ main["a text step's two diagrams in one float; a step on code closes it, back op
   close()
 end
 
+-- #588: a fence in a list item --------------------------------------------------------------
+
+main["a diagram in a list item: its placeholder under the item, the item and the list go on"] = function()
+  local overview = table.concat({
+    "1. **Flow**:",
+    "   ```mermaid",
+    "   graph TD",
+    "   ```",
+    "   which shows the call path",
+    "2. Next",
+  }, "\n")
+  call("walkthrough", walk(overview))
+  wait_float({ "R| graph TD" }, "Diagram")
+  wait_panel({
+    "Nums",
+    "",
+    "1. Flow:",
+    "   [diagram: graph TD] gm",
+    "   which shows the call path",
+    "2. Next",
+  })
+  eq(panel().hints, { 4 })
+  close()
+end
+
 -- Criterion 3 --------------------------------------------------------------------------------
 
 main["gm from the diff moves into the float, zl scrolls a wide diagram, q goes back"] = function()

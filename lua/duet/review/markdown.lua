@@ -449,22 +449,26 @@ end
 ---markers hidden, its spans in their DuetMarkdown* group (run[2]; nil: the base). A list item's
 ---bullet is shown as written and its rows after the first are indented under its text; a line's
 ---own indent is kept on each of its rows; a fenced block is not parsed, its lines as written (cut
----into rows when wider than `width`). nil and why when
----the markdown_inline parser or its query cannot be used.
+---into rows when wider than `width`). A line of `hl_lines` (its index in `lines`) is not parsed:
+---its text in that group, its indent and a list item's bullet as on any other line, wrapped the
+---same way (a walkthrough's diagram placeholder in a list item). nil and why when the
+---markdown_inline parser or its query cannot be used.
 ---@param lines string[]
 ---@param width integer
+---@param hl_lines? table<integer, string>
 ---@return duet.markdown.Row[]|nil rows
 ---@return string|nil err
-function M.render(lines, width)
+function M.render(lines, width, hl_lines)
   local out = {} ---@type duet.markdown.Row[]
   local fence_char, fence_len ---@type string|nil, integer|nil
-  for _, line in ipairs(lines) do
+  for i, line in ipairs(lines) do
+    local hl = hl_lines and hl_lines[i]
     if fence_char and fence_len then
       if M.fence_closes(line, fence_char, fence_len) then
         fence_char, fence_len = nil, nil
       end
       add_verbatim(line, width, out)
-    elseif M.fence_open(line) then
+    elseif not hl and M.fence_open(line) then
       fence_char, fence_len = M.fence_open(line)
       add_verbatim(line, width, out)
     elseif not line:find("%S") then
@@ -484,7 +488,13 @@ function M.render(lines, width)
           bullet = nil
         end
       end
-      local runs, err = inline(line:sub(#indent + (bullet and #bullet or 0) + 1))
+      local text = line:sub(#indent + (bullet and #bullet or 0) + 1)
+      local runs, err ---@type duet.markdown.Run[]|nil, string|nil
+      if hl then
+        runs = { { text, hl } }
+      else
+        runs, err = inline(text)
+      end
       if not runs then
         return nil, err
       end
@@ -495,18 +505,24 @@ function M.render(lines, width)
 end
 
 ---The lines of a text to render(), as written (their indent is the markdown's: a list's
----nesting, a fenced block), its blank lines at the start and the end left out.
+---nesting, a fenced block), its blank lines at the start and the end left out; and how many
+---were left out at the start.
 ---@param text string
----@return string[]
+---@return string[] lines
+---@return integer dropped
 function M.lines_of(text)
   local lines = vim.split(text, "\n", { plain = true })
-  while lines[1] and not lines[1]:find("%S") do
-    table.remove(lines, 1)
+  local dropped = 0
+  while lines[dropped + 1] and not lines[dropped + 1]:find("%S") do
+    dropped = dropped + 1
+  end
+  if dropped > 0 then
+    lines = vim.list_slice(lines, dropped + 1)
   end
   while lines[#lines] and not lines[#lines]:find("%S") do
     lines[#lines] = nil
   end
-  return lines
+  return lines, dropped
 end
 
 ---A span of a buffer line: its row (0-based, of the lines to_lines() gives), its byte columns
@@ -517,8 +533,10 @@ end
 ---@class duet.markdown.Part
 ---@field text string
 ---@field markdown boolean
----@field hl? string drawn as written, each of its lines in this group (a span of depth 1), e.g. a
----walkthrough's diagram placeholder
+---@field hl? string drawn as written, each of its lines in this group (a span of depth 1)
+---@field hl_lines? table<integer, string> lines of its text (1-based) drawn in a group and not
+---parsed, in place (a list item's bullet and indent kept: render()), e.g. a walkthrough's diagram
+---placeholders
 ---@field diagrams? boolean its ```mermaid fences are a walkthrough's diagrams (the overview, a
 ---text step's body): the walkthrough shows a placeholder line for each
 
@@ -554,9 +572,10 @@ local failed = false
 ---plain text.
 ---@param lines string[]
 ---@param width integer
+---@param hl_lines? table<integer, string>
 ---@return duet.markdown.Row[]|nil
-function M.render_logged(lines, width)
-  local rows, err = M.render(lines, width)
+function M.render_logged(lines, width, hl_lines)
+  local rows, err = M.render(lines, width, hl_lines)
   if not rows and not failed then
     failed = true
     require("duet.log").warn("markdown: drawn as plain text: %s", err)
@@ -579,9 +598,10 @@ end
 
 ---The buffer lines of `parts`, one after the other, and the spans of their markdown: a part with
 ---`markdown` rendered on its own (render_logged(): its blank lines at the start and the end left
----out, a fence that it leaves open closed at its end), wrapped to `width`; a part without, or
----one whose rendering failed, line by line through `plain` (a line's rows); a part with `hl`, line
----by line through `plain`, each row in that group.
+---out, a fence that it leaves open closed at its end), wrapped to `width`, its `hl_lines` in their
+---group; a part without, or one whose rendering failed, line by line through `plain` (a line's
+---rows), the rows of its `hl_lines` in their group; a part with `hl`, line by line through
+---`plain`, each row in that group.
 ---@param parts duet.markdown.Part[]
 ---@param width integer
 ---@param plain fun(line: string): string[]
@@ -590,7 +610,18 @@ end
 function M.draw_parts(parts, width, plain)
   local lines, spans = {}, {} ---@type string[], duet.markdown.Span[]
   for _, part in ipairs(parts) do
-    local rows = part.markdown and not part.hl and M.render_logged(M.lines_of(part.text), width)
+    local rows ---@type duet.markdown.Row[]|nil
+    if part.markdown and not part.hl then
+      local texts, dropped = M.lines_of(part.text)
+      local hl_lines ---@type table<integer, string>|nil
+      if part.hl_lines then
+        hl_lines = {}
+        for i, group in pairs(part.hl_lines) do
+          hl_lines[i - dropped] = group
+        end
+      end
+      rows = M.render_logged(texts, width, hl_lines)
+    end
     if rows then
       local texts, part_spans = M.to_lines(rows)
       for _, span in ipairs(part_spans) do
@@ -599,11 +630,12 @@ function M.draw_parts(parts, width, plain)
       end
       vim.list_extend(lines, texts)
     else
-      for _, line in ipairs(vim.split(part.text, "\n", { plain = true })) do
+      for i, line in ipairs(vim.split(part.text, "\n", { plain = true })) do
+        local hl = part.hl or part.hl_lines and part.hl_lines[i]
         for _, row in ipairs(plain(line)) do
           lines[#lines + 1] = row
-          if part.hl then
-            spans[#spans + 1] = { #lines - 1, 0, #row, part.hl, 1 }
+          if hl then
+            spans[#spans + 1] = { #lines - 1, 0, #row, hl, 1 }
           end
         end
       end

@@ -31,14 +31,10 @@ T["placeholders()"] = MiniTest.new_set({
       {},
     },
     {
-      "one fence between two lines",
+      "one fence between two lines: one part, the placeholder in its place",
       { { text = "Flow:\n" .. fence({ "  graph LR", "A-->B" }) .. "\nDone.", markdown = true, diagrams = true } },
       "gm",
-      {
-        { text = "Flow:", markdown = true },
-        { text = "[diagram: graph LR] gm", markdown = false, hl = HINT },
-        { text = "Done.", markdown = true },
-      },
+      { { text = "Flow:\n[diagram: graph LR] gm\nDone.", markdown = true, hl_lines = { [2] = HINT } } },
       { "  graph LR\nA-->B" },
     },
     {
@@ -52,13 +48,11 @@ T["placeholders()"] = MiniTest.new_set({
       },
       "gm",
       {
-        { text = "One:", markdown = true },
-        { text = "", markdown = false },
-        { text = "[diagram: graph LR] gm", markdown = false, hl = HINT },
-        { text = "", markdown = false },
-        { text = "Two:", markdown = true },
-        { text = "[diagram: graph TD] gm", markdown = false, hl = HINT },
-        { text = "", markdown = false },
+        {
+          text = "One:\n\n[diagram: graph LR] gm\n\nTwo:\n[diagram: graph TD] gm\n",
+          markdown = true,
+          hl_lines = { [3] = HINT, [6] = HINT },
+        },
       },
       { "graph LR", "\ngraph TD" },
     },
@@ -66,18 +60,34 @@ T["placeholders()"] = MiniTest.new_set({
       "a blank source, and no key",
       { { text = fence({ "  " }), markdown = false, diagrams = true } },
       false,
-      { { text = "[diagram]", markdown = false, hl = HINT } },
+      { { text = "[diagram]", markdown = false, hl_lines = { HINT } } },
       { "  " },
     },
     {
       "a fence opened on a list item's line keeps its bullet",
       { { text = "1. First\n2. ```mermaid\n   graph LR\n   ```", markdown = true, diagrams = true } },
       "gm",
-      {
-        { text = "1. First", markdown = true },
-        { text = "2. [diagram: graph LR] gm", markdown = false, hl = HINT },
-      },
+      { { text = "1. First\n2. [diagram: graph LR] gm", markdown = true, hl_lines = { [2] = HINT } } },
       { "graph LR" },
+    },
+    {
+      "a fence indented under a list item keeps its indent, the item goes on after it (#588)",
+      {
+        {
+          text = "1. Flow:\n   ```mermaid\n   graph TD\n   ```\n   which shows the call path\n2. Next",
+          markdown = true,
+          diagrams = true,
+        },
+      },
+      "gm",
+      {
+        {
+          text = "1. Flow:\n   [diagram: graph TD] gm\n   which shows the call path\n2. Next",
+          markdown = true,
+          hl_lines = { [2] = HINT },
+        },
+      },
+      { "graph TD" },
     },
     {
       "another fence stays as written",
@@ -205,6 +215,66 @@ T["draw_parts(): a part with hl, each of its rows in that group"] = function()
   )
   eq(lines, { "a", "[diagram: x", "y z] gm" })
   eq(spans, { { 0, 0, 1, "DuetMarkdownStrong", 1 }, { 1, 0, 11, HINT, 1 }, { 2, 0, 7, HINT, 1 } })
+end
+
+T["draw_parts(): hl_lines in their group, in place in the part's block (#588)"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "markdown: the placeholder under its item, wrapped under it, the item and list go on",
+      true,
+      {
+        "  ",
+        "1. **Flow**:",
+        "   [diagram: graph TD long] gm",
+        "   which *shows* it",
+        "2. ```mermaid",
+        "2. Next",
+      },
+      { [3] = HINT, [5] = HINT },
+      {
+        "1. Flow:",
+        "   [diagram: graph",
+        "   TD long] gm",
+        "   which shows it",
+        "2. ```mermaid",
+        "2. Next",
+      },
+      {
+        { 0, 3, 7, "DuetMarkdownStrong", 1 },
+        { 1, 3, 18, HINT, 1 },
+        { 2, 3, 14, HINT, 1 },
+        { 3, 9, 14, "DuetMarkdownItalic", 1 },
+        { 4, 3, 13, HINT, 1 },
+      },
+    },
+    {
+      "markdown off: each line through `plain`, the rows of hl_lines in their group",
+      false,
+      { "1. Flow:", "   [diagram: x] gm", "2. Next" },
+      { [2] = HINT },
+      { "1. Flow:", "   [diagram: x] gm", "2. Next" },
+      { { 1, 0, 18, HINT, 1 } },
+    },
+  },
+})
+
+T["draw_parts(): hl_lines in their group, in place in the part's block (#588)"]["%s"] = function(
+  _,
+  markdown,
+  text,
+  hl_lines,
+  want_lines,
+  want_spans
+)
+  local lines, spans = require("duet.review.markdown").draw_parts(
+    { { text = table.concat(text, "\n"), markdown = markdown, hl_lines = hl_lines } },
+    20,
+    function(line)
+      return { line }
+    end
+  )
+  eq(lines, want_lines)
+  eq(spans, want_spans)
 end
 
 -- A walkthrough without a panel: its header --------------------------------------------------
