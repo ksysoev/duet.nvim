@@ -78,6 +78,7 @@ local merge_cases = {
           prev_group = "[g",
           mark_group = "gR",
           sign = h.glyph(0xEB70),
+          markdown = true,
         },
       })
       eq(c.agent, "claude")
@@ -164,6 +165,7 @@ local merge_cases = {
           prev_group = "[g",
           mark_group = "gR",
           sign = h.glyph(0xEB70),
+          markdown = true,
         },
       })
     end,
@@ -407,7 +409,10 @@ end
 T["the walkthrough's keys: a valid custom set"] = function()
   local walkthrough = { next_step = "gn", prev_step = "gp", next_group = "gj", prev_group = "gk", mark_group = "gm" }
   eq(config().setup({ review = { walkthrough = walkthrough } }), true)
-  eq(config().get().review.walkthrough, vim.tbl_extend("force", walkthrough, { sign = h.glyph(0xEB70) }))
+  eq(
+    config().get().review.walkthrough,
+    vim.tbl_extend("force", walkthrough, { sign = h.glyph(0xEB70), markdown = true })
+  )
 end
 
 -- A config written before the group keys sets a step key to a group key's default: that default
@@ -450,7 +455,7 @@ T["the walkthrough's keys: a group key's default yields to a step key set"] = Mi
 T["the walkthrough's keys: a group key's default yields to a step key set"]["%s"] = function(_, user, expected)
   eq(config().setup({ review = { walkthrough = user } }), true)
   eq(capture.messages, {})
-  eq(config().get().review.walkthrough, vim.tbl_extend("force", expected, { sign = h.glyph(0xEB70) }))
+  eq(config().get().review.walkthrough, vim.tbl_extend("force", expected, { sign = h.glyph(0xEB70), markdown = true }))
 end
 
 T["the walkthrough's keys: a group key set never yields"] = function()
@@ -541,7 +546,7 @@ T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after,
   eq(config().setup({ review = { walkthrough = user } }), true)
   set_leaders(after)
   local got, why = config().walkthrough_keys()
-  eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70) }))
+  eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70), markdown = true }))
   eq(why, problems)
   -- The config itself is not changed.
   eq(
@@ -553,6 +558,7 @@ T["the walkthrough's keys at map time"]["%s"] = function(_, before, user, after,
       prev_group = "[g",
       mark_group = "gR",
       sign = h.glyph(0xEB70),
+      markdown = true,
     }, user)
   )
   eq(capture.messages, {})
@@ -622,7 +628,7 @@ T["the walkthrough's keys at map time: a group key's default yields with the lea
   eq(config().setup({ review = { walkthrough = user } }), true)
   set_leaders(after)
   local got, why = config().walkthrough_keys()
-  eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70) }))
+  eq(got, vim.tbl_extend("force", keys, { sign = h.glyph(0xEB70), markdown = true }))
   eq(why, problems or {})
   eq(capture.messages, {})
   -- The leaders back as they were at setup(): the keys setup() kept.
@@ -640,6 +646,17 @@ T["the walkthrough's keys at map time: the keys of the last setup() that worked"
   vim.g.mapleader = "]"
   eq(config().walkthrough_keys().next_group, nil)
   vim.g.mapleader = nil
+end
+
+T["review.walkthrough.markdown: a boolean, not a key"] = function()
+  eq(config().setup({ review = { walkthrough = { markdown = false } } }), true)
+  eq(config().get().review.walkthrough.markdown, false)
+  local keys, problems = config().walkthrough_keys()
+  eq(keys.markdown, false)
+  eq(problems, {})
+  eq(capture.messages, {})
+  eq(config().setup({ review = { walkthrough = { markdown = "yes" } } }), nil)
+  eq(capture.messages[1].msg:find("review.walkthrough.markdown", 1, true) ~= nil, true)
 end
 
 T["a plan timeout of more than 2^31 - 1 ms is valid: it is in seconds, for the agent"] = function()

@@ -3,9 +3,12 @@
 --- in the diff window of its side: a sign and a virtual line above, `<sign> step 1.2: <title>`
 --- (the current step's: its attention and reason after its title, then its note, wrapped to its
 --- window's text width), the steps on one line in one mark; above the title of a group's first
---- step on code, the group's heading. The other window gets blank lines in line with them, through
---- a Pad of the walkthrough's own (duet.review.pad), and, above the first lines, where the pad
---- draws none, blank lines of its own and a scroll sync that keeps both windows in line there.
+--- step on code, the group's heading. The note and a group's summary have their inline markdown
+--- drawn (duet.review.markdown, review.walkthrough.markdown): its markers hidden, each span's
+--- DuetMarkdown* group over the note's or the summary's. The other window gets blank lines in
+--- line with them, through a Pad of the walkthrough's own (duet.review.pad), and, above the first
+--- lines, where the pad draws none, blank lines of its own and a scroll sync that keeps both
+--- windows in line there.
 --- The markers are drawn again when a window's text width changes, through the owner's `redraw`.
 ---
 --- The markers reach the review only through their target (duet.walkthrough.MarkersTarget): the
@@ -138,18 +141,63 @@ local function add_line(entry, win, width, text, line_hl, suffix, suffix_hl)
   end
 end
 
----Add `lines` to `entry`, joined, wrapped to `width` and indented as a note is, in `hl`.
+-- A failure of the markdown rendering was logged: once only, as every draw would fail alike.
+local markdown_failed = false
+
+---The rows of `lines` with their inline markdown drawn (duet.review.markdown), wrapped to
+---`width`; nil when the option is off, or the rendering failed (logged, the first time only).
+---@param lines string[]
+---@param width integer
+---@return duet.markdown.Row[]|nil
+local function markdown_rows(lines, width)
+  if not require("duet.config").get().review.walkthrough.markdown then
+    return nil
+  end
+  local rows, err = require("duet.review.markdown").render(lines, width)
+  if not rows and not markdown_failed then
+    markdown_failed = true
+    require("duet.log").warn("walkthrough: markdown drawn as plain text: %s", err)
+  end
+  return rows
+end
+
+---Add `lines` to `entry`, wrapped to `width` and indented as a note is, in `hl`; with
+---`markdown`, their inline markdown drawn (the option on), each span's group over `hl`.
 ---@param entry duet.walkthrough.MarkerLine
 ---@param lines string[]
 ---@param width integer
 ---@param hl string
-local function add_wrapped(entry, lines, width, hl)
+---@param markdown? boolean
+local function add_wrapped(entry, lines, width, hl, markdown)
   if #lines == 0 then
     return
   end
   entry.wraps = true
-  for _, piece in ipairs(require("duet.buf").wrap(table.concat(lines, "\n"), width)) do
-    entry.virt[#entry.virt + 1] = { { NOTE_INDENT .. piece, hl } }
+  local rows = markdown and markdown_rows(lines, width)
+  if not rows then
+    for _, piece in ipairs(require("duet.buf").wrap(table.concat(lines, "\n"), width)) do
+      entry.virt[#entry.virt + 1] = { { NOTE_INDENT .. piece, hl } }
+    end
+    return
+  end
+  for _, row in ipairs(rows) do
+    local chunks = {} ---@type table[]
+    if row[1][2] then
+      chunks[1] = { NOTE_INDENT, hl }
+    end
+    for i, run in ipairs(row) do
+      local text = (i == 1 and not run[2]) and NOTE_INDENT .. run[1] or run[1]
+      -- The span's groups over the base: { base, group }, or { base, outer, …, inner } nested.
+      local groups = run[2]
+      local chunk_hl = hl ---@type string|string[]
+      if type(groups) == "table" then
+        chunk_hl = vim.list_extend({ hl }, groups)
+      elseif groups then
+        chunk_hl = { hl, groups }
+      end
+      chunks[#chunks + 1] = { text, chunk_hl }
+    end
+    entry.virt[#entry.virt + 1] = chunks
   end
 end
 
@@ -541,12 +589,18 @@ function Markers:marker_lines(wins)
       local heading = model.heading(self.walk, k, pos)
       if heading then
         add_line(entry, win, width, heading.name, "DuetWalkthroughGroup", heading.suffix, heading.suffix_hl)
-        add_wrapped(entry, heading.summary, width, "DuetWalkthroughSummary")
+        add_wrapped(entry, heading.summary, width, "DuetWalkthroughSummary", true)
       end
       local title = ("%s step %d.%d: %s"):format(sign, step.group, step.index, step.title)
       if k == pos and note then
         add_line(entry, win, width, title, hl, note.suffix, note.suffix_hl)
-        add_wrapped(entry, note.lines, width, "DuetWalkthroughNote")
+        -- A context step's note starts with the context line: duet's own text, not parsed.
+        local body = note.lines
+        if step.context and body[1] == model.CONTEXT_NOTE then
+          add_wrapped(entry, { body[1] }, width, "DuetWalkthroughNote")
+          body = vim.list_slice(body, 2)
+        end
+        add_wrapped(entry, body, width, "DuetWalkthroughNote", true)
       else
         entry.virt[#entry.virt + 1] = { { title, hl } }
       end

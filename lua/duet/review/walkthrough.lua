@@ -94,6 +94,8 @@ local function define_highlights()
   -- would make hard to read; a user may set one (it combines with the diff's).
   vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { default = true })
   vim.api.nvim_set_hl(0, "DuetWalkthroughRangeNr", range_nr())
+  -- The spans of the notes' and summaries' inline markdown.
+  require("duet.review.markdown").define_highlights()
 end
 
 -- The ColorScheme autocmd that defines the highlights again: `:colorscheme` clears them (`:hi
@@ -574,7 +576,7 @@ end
 ---the group keys of `keys` (config.walkthrough_keys()); a group key left out (its default yields
 ---to a step key the user set, or it clashes with the leaders of now) is not mapped.
 ---@param owner_keys duet.review.ExtraKey[]|nil
----@param keys table<string, string|nil>
+---@param keys duet.config.Walkthrough
 ---@return duet.review.ExtraKey[]
 function Walkthrough:keys(owner_keys, keys)
   return vim.list_extend(

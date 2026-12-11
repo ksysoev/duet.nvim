@@ -446,6 +446,7 @@ Defaults: >lua
           prev_group = "[g",
           mark_group = "gR",
           sign = "",
+          markdown = true,
         },
       },
       plan = { enabled = true, approve = "prompt", timeout = 3600 },
@@ -941,7 +942,8 @@ review ~
     walkthrough ~
         `table`
         A walkthrough's (|duet-tools-walkthrough|) step and group keys and
-        the sign of its step markers. The keys work in Normal
+        the sign of its step markers, and the markdown of its notes. The
+        keys work in Normal
         mode on its panel and diff buffers, and as typed (no
         <LocalLeader>) on the file's own buffer it shows; there, outside a
         walkthrough, they are what they were (e.g. `]s`, the next misspelled
@@ -1011,6 +1013,26 @@ review ~
             see |duet-tools-walkthrough|). The default is a Nerd Font glyph
             (|duet-requirements|): without one, set a plain character,
             e.g. `"▶"`.
+                                     *duet-config-review-walkthrough-markdown*
+        markdown ~
+            `boolean` (default: `true`)
+            Draw the inline markdown of the current step's note and a
+            group's summary in the diff (see |duet-tools-walkthrough|):
+            bold, italic, `code`, strikethrough and a link's label in
+            their |hl-DuetMarkdownStrong| … groups, the markers and a
+            link's URL hidden, a list item's rows indented under its
+            text. The text is read as CommonMark reads it: `__init__` is
+            bold `init` and `a*b*c` an italic `b`, so an identifier with
+            such characters keeps them in backticks (a code span). A
+            backslash before a marker (`\*`) shows it as is, and the
+            entities `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&nbsp;`, `&ensp;`
+            and `&emsp;` as their character (others as written). Each line
+            is parsed on its own, so a span must open and close on one
+            line. A code span is wrapped as other text: runs of spaces in
+            it show as one. Of the blocks, only list items and fenced
+            blocks are known: an indented code block (4 spaces or more) is
+            read as text: put code in a fenced block. `false`: the text as
+            written. Read each time the markers are drawn.
 
                                                             *duet-config-plan*
 plan ~
@@ -2534,8 +2556,22 @@ The tools ~
                in the window) and, under the title, its note
                (|hl-DuetWalkthroughNote|): the line "Not in the diff,
                shown for context." for a context step, then the step's
-               `body` as plain text, its line breaks kept (not the blank
-               lines at its end), indented and
+               `body`, its line breaks kept (not the blank lines at its
+               end), with its inline markdown drawn
+               (|duet-config-review-walkthrough-markdown|): `**bold**`,
+               `*italic*`, code in backticks, `~~strikethrough~~` and a link's
+               label (`[label](url)`, the URL not shown) in their
+               |hl-DuetMarkdownStrong|, |hl-DuetMarkdownItalic|,
+               |hl-DuetMarkdownCode|, |hl-DuetMarkdownStrike| and
+               |hl-DuetMarkdownLink| over the note's group, the markers
+               hidden; a list item (`- `, `* `, `+ `, `1. `) keeps its
+               bullet and its rows after the first start under its text;
+               a fenced block (three backticks or `~~~`) is not parsed:
+               its lines, fences included, as written, wrapped as other
+               text is (runs of spaces as one). Neovim's `markdown_inline` parser does
+               the parsing: without it the body is shown as written (and
+               the log says so, once). Headings, quotes and tables are
+               shown as written. The body is indented and
                wrapped at spaces to the width of the window's text area,
                20 columns at least, so a narrower text area cuts it
                (again when that width changes: a resize, the panel
@@ -2554,8 +2590,9 @@ The tools ~
                attention and reason after it (under it, wrapped, when
                the line has no room for them), whichever step is
                current, and, while that step is the current one, the
-               group's `summary` under it, plain text, indented and
-               wrapped as the note is (|hl-DuetWalkthroughSummary|). A
+               group's `summary` under it, its inline markdown drawn,
+               indented and wrapped as the note's body is
+               (|hl-DuetWalkthroughSummary|). A
                group with no step on code has no heading in the diff;
                the group "Not covered by the walkthrough" has one like
                any other. Steps
@@ -4290,6 +4327,24 @@ DuetWalkthroughNote   The note of a walkthrough's current step in the diff:
 DuetWalkthroughSummary  A group's summary in the diff, under its name line
                     while the group's first step on code is the current
                     one (|duet-tools-walkthrough|). Linked to `Comment`.
+
+The inline markdown of a walkthrough's note and summary
+(|duet-config-review-walkthrough-markdown|): each span's group is drawn over
+the note's or the summary's, so a group that sets only some attributes (e.g.
+`bold`) keeps the others of the note's.
+                                                       *hl-DuetMarkdownStrong*
+DuetMarkdownStrong    `**bold**` text. Linked to `@markup.strong`.
+                                                       *hl-DuetMarkdownItalic*
+DuetMarkdownItalic    `*italic*` (or `_italic_`) text. Linked to
+                    `@markup.italic`.
+                                                         *hl-DuetMarkdownCode*
+DuetMarkdownCode      Code in backticks. Linked to `@markup.raw`.
+                                                         *hl-DuetMarkdownLink*
+DuetMarkdownLink      A link's label, `[label](url)` (the URL not shown).
+                    Linked to `@markup.link.label`.
+                                                       *hl-DuetMarkdownStrike*
+DuetMarkdownStrike    `~~strikethrough~~` text. Linked to
+                    `@markup.strikethrough`.
 
 Annotations ~
                                                       *duet-annotation-format*

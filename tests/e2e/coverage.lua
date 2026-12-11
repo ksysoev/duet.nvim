@@ -160,6 +160,9 @@ return {
     ["review.walkthrough.sign"] = {
       case = "tests/e2e/test_walkthrough.lua: review.walkthrough.sign sets the markers' sign",
     },
+    ["review.walkthrough.markdown"] = {
+      case = "tests/e2e/test_walkthrough_markdown.lua: review.walkthrough.markdown = false: the note as written, in DuetWalkthroughNote only",
+    },
     ["review.walkthrough.prev_step"] = {
       case = "tests/e2e/test_walkthrough.lua: the step key options change the keys",
     },

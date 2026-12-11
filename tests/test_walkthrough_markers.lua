@@ -16,7 +16,8 @@ local child = h.new_child()
 -- wide as the window); `_G.markers(args, pos)` makes the markers of the walkthrough `args` (the
 -- tool's arguments) on the file `a.lua`, at position `pos`, through a target of the test's
 -- (`_G.redraws` counts its redraw() calls); `_G.virt(lines)` gives the virtual lines of marker
--- lines as `{ row, { "<text>|<hl>", … } }`, the chunks of a line joined by `+`.
+-- lines as `{ row, { "<text>|<hl>", … } }`, the chunks of a line joined by `+` (a chunk's
+-- highlight groups joined by `,`).
 local PRELUDE = [[
   require("duet").setup({ review = { walkthrough = { sign = ">" } } })
   _G.open = function(old, new, width)
@@ -82,7 +83,8 @@ local PRELUDE = [[
         vim.tbl_map(function(line)
           return table.concat(
             vim.tbl_map(function(chunk)
-              return chunk[1] .. "|" .. chunk[2]
+              local hl = type(chunk[2]) == "table" and table.concat(chunk[2], ",") or chunk[2]
+              return chunk[1] .. "|" .. hl
             end, line),
             "+"
           )
@@ -228,6 +230,57 @@ T["marker_lines"] = MiniTest.new_set({
           3,
           {
             "> step 1.2: Second|DuetWalkthroughStepCurrent+ [focus: the rename]|DuetWalkthroughFocus",
+            "Group 2/2: Rest|DuetWalkthroughGroup",
+            "> step 2.1: Third|DuetWalkthroughStep",
+          },
+        },
+      },
+    },
+    {
+      "a note with markdown: each span's group over the note's, the markers hidden",
+      1,
+      60,
+      "Calls `parse()` and **checks**.",
+      {
+        {
+          1,
+          {
+            "Group 1/2: Core|DuetWalkthroughGroup+ [focus: the rename]|DuetWalkthroughFocus",
+            "  Renames b.|DuetWalkthroughSummary",
+            "> step 1.1: First|DuetWalkthroughStepCurrent+ [focus: the rename]|DuetWalkthroughFocus",
+            "  Calls |DuetWalkthroughNote+parse()|DuetWalkthroughNote,DuetMarkdownCode+ and |DuetWalkthroughNote"
+              .. "+checks|DuetWalkthroughNote,DuetMarkdownStrong+.|DuetWalkthroughNote",
+          },
+        },
+        {
+          3,
+          {
+            "> step 1.2: Second|DuetWalkthroughStep",
+            "Group 2/2: Rest|DuetWalkthroughGroup",
+            "> step 2.1: Third|DuetWalkthroughStep",
+          },
+        },
+      },
+    },
+    {
+      "a note that starts with a span: the indent a chunk of its own",
+      1,
+      60,
+      "**Bold** start.",
+      {
+        {
+          1,
+          {
+            "Group 1/2: Core|DuetWalkthroughGroup+ [focus: the rename]|DuetWalkthroughFocus",
+            "  Renames b.|DuetWalkthroughSummary",
+            "> step 1.1: First|DuetWalkthroughStepCurrent+ [focus: the rename]|DuetWalkthroughFocus",
+            "  |DuetWalkthroughNote+Bold|DuetWalkthroughNote,DuetMarkdownStrong+ start.|DuetWalkthroughNote",
+          },
+        },
+        {
+          3,
+          {
+            "> step 1.2: Second|DuetWalkthroughStep",
             "Group 2/2: Rest|DuetWalkthroughGroup",
             "> step 2.1: Third|DuetWalkthroughStep",
           },
