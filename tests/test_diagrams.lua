@@ -324,7 +324,7 @@ end
 T["render()"]["a timeout: nil and why, the process gone"] = function()
   script("mmdflux", [[echo $$ > "$DIR/pid"; exec sleep 30]])
   -- Long enough for the script to write its pid: macOS checks a new script before its first run.
-  local timeout_ms = h.timeout(2000)
+  local timeout_ms = h.timeout(4000)
   setup({ diagrams = { timeout_ms = timeout_ms } })
   child.lua("_G.render('graph TD')")
   local pid = assert(tonumber(vim.trim(wait_file("pid"))))
@@ -344,7 +344,7 @@ end
 T["render()"]["a timeout while a child of the renderer keeps its output open: the reason at the timeout"] = function()
   -- The shell waits for its child, which holds stdout: the pipes stay open after the kill.
   script("mmdflux", [[sleep 60 & echo $! > "$DIR/child"; wait]])
-  local timeout_ms = h.timeout(2000)
+  local timeout_ms = h.timeout(4000)
   setup({ diagrams = { timeout_ms = timeout_ms } })
   local started = vim.uv.hrtime()
   child.lua("_G.render('graph TD')")
@@ -355,7 +355,7 @@ T["render()"]["a timeout while a child of the renderer keeps its output open: th
   eq(result, { err = ("diagrams: mmdflux timed out after %d ms"):format(timeout_ms) })
   -- About the timeout, far from the child's 60 s.
   eq({ elapsed_ms < timeout_ms + h.timeout(3000), elapsed_ms >= timeout_ms }, { true, true })
-  -- The key is free again: the next render runs the renderer anew, and times out again.
+  -- The key is free again: the next render runs the renderer anew (killing its child ends it: an exit, not a timeout).
   os.remove(vim.fs.joinpath(bin, "child"))
   child.lua("_G.render('graph TD')")
   vim.uv.kill(assert(tonumber(vim.trim(wait_file("child")))), 9)
@@ -413,9 +413,12 @@ T["render()"]["two renders of one source while it runs: one run, both callbacks"
       require("duet.diagrams").render("graph TD", function(lines) _G.got[i] = lines end)
     end
   ]])
-  h.wait(function()
-    return calls() == 1
-  end)
+  eq(
+    h.wait(function()
+      return calls() == 1
+    end),
+    true
+  )
   h.run({ "sh", "-c", 'echo go > "$1"', "sh", vim.fs.joinpath(bin, "gate") })
   h.wait(function()
     return child.lua_get("#_G.got") == 2
@@ -429,9 +432,12 @@ T["render()"]["never blocks: the editor answers while the renderer runs"] = func
   script("mmdflux", [[echo x >> "$DIR/calls"; read x < "$DIR/gate"; echo done]])
   setup({ diagrams = { timeout_ms = h.timeout(20000) } })
   child.lua("_G.render('graph TD')")
-  h.wait(function()
-    return calls() == 1
-  end)
+  eq(
+    h.wait(function()
+      return calls() == 1
+    end),
+    true
+  )
   -- The renderer runs, waiting for the gate: the editor answers, and no callback has come.
   eq(child.lua_get("1 + 1"), 2)
   child.lua("vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'typed' })")

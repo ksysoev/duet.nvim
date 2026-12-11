@@ -9,7 +9,7 @@ local M = {}
 
 ---A ```mermaid fenced block of a text.
 ---@class duet.diagrams.Fence
----@field source string the lines between its fences, the opening fence's indent of spaces dropped, joined with "\n"
+---@field source string the lines between its fences, the opening fence's indent of white space dropped, joined with "\n"
 ---@field first integer the line of its opening fence: 1-based, of `text` as given to fences() (split on "\n", nothing trimmed)
 ---@field last integer the line of its closing fence, counted as `first`
 
@@ -32,8 +32,8 @@ function M.fences(text)
         end
         open = nil
       elseif open.mermaid then
-        -- CommonMark: up to the opening fence's indent of spaces dropped from each line.
-        local spaces = #line:match("^ *")
+        -- CommonMark: up to the opening fence's indent of white space dropped from each line.
+        local spaces = #line:match("^%s*")
         open.lines[#open.lines + 1] = line:sub(math.min(spaces, open.indent) + 1)
       end
     else
@@ -253,7 +253,8 @@ function M.render(source, cb)
     return
   end
   -- Not vim.system's own timeout: it sends SIGTERM, which a renderer may ignore, and calls back
-  -- only once the output pipes close, which a child of the renderer may keep open.
+  -- only once the output pipes close, which a child of the renderer may keep open. After the
+  -- kill such a child keeps the vim.system object and its pipes until it exits; its exit is ignored.
   deadline = require("duet.util").poll(timeout_ms, function()
     return ended
   end, function(_, timed_out)

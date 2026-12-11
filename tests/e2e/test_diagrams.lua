@@ -258,7 +258,7 @@ set["diagrams.timeout_ms: a renderer that takes longer is stopped, nil and why, 
   use_bin()
   script("mmdflux", [[echo $$ > "$DIR/pid"; exec sleep 30]])
   -- Long enough for the script to start: macOS checks a new script before its first run.
-  local timeout_ms = h.timeout(2000)
+  local timeout_ms = h.timeout(4000)
   e.setup(child, { diagrams = { timeout_ms = timeout_ms } })
   start("graph TD")
   local pid = assert(tonumber(vim.trim(wait_file("pid"))))
@@ -295,9 +295,12 @@ set["a render never blocks: the editor answers while the renderer runs"] = funct
   script("mmdflux", [[echo x >> "$DIR/calls"; read x < "$DIR/gate"; echo done]])
   e.setup(child, { diagrams = { timeout_ms = LONG } })
   start("graph TD")
-  h.wait(function()
-    return calls() == 1
-  end)
+  eq(
+    h.wait(function()
+      return calls() == 1
+    end),
+    true
+  )
   -- The renderer waits for the gate: the editor takes a command, and no callback has come.
   e.cmd(child, "enew | call setline(1, 'typed')")
   eq(child.api.nvim_buf_get_lines(0, 0, -1, false), { "typed" })

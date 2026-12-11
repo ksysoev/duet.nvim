@@ -4768,11 +4768,11 @@ is tried again the next time.
 
 The parts of duet that show markdown use it where they say so. Without a
 renderer, when rendering is off, or when a render fails (an exit code other
-than 0, no output, or longer than |duet-config-diagrams-timeout_ms|), the
-diagram is shown as its Mermaid source. A failure is never a notification:
-it is logged (|duet-log|): rendering off and no renderer on your PATH at
-level `info`, a command that failed (or that is not executable, or did not
-start) at level `warn`.
+than 0, killed by a signal, no output, or longer than
+|duet-config-diagrams-timeout_ms|), the diagram is shown as its Mermaid
+source. A failure is never a notification: it is logged (|duet-log|):
+rendering off and no renderer on your PATH at level `info`, a command that
+failed (or that is not executable, or did not start) at level `warn`.
 
 The renderers ~
 duet uses the command of |duet-config-diagrams-cmd|, else the first of
