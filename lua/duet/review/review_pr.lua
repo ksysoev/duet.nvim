@@ -62,8 +62,10 @@ local TEXT = table.concat({
     .. "sparingly. `code` for identifiers (a function, a field, an option; naming one is not quoting "
     .. "code), **bold** for the one thing the reader must check, a few words rather than a sentence (a "
     .. "note with several bold phrases has none), a short list only for parallel points; no headings "
-    .. "or tables, each span on one line; a diagram only in the overview or a text-only step, inside a "
-    .. "fenced block.",
+    .. "or tables, each span on one line. A diagram only when the control or data flow changes, only in "
+    .. "the overview or a text-only step: a small ```mermaid fenced block (about a dozen nodes or "
+    .. "participants at most, short labels), preferably a `flowchart` with a direction (e.g. "
+    .. "`flowchart LR`) or a `sequenceDiagram`; one diagram per text is the norm.",
   '   - Each kept concern, about 5 at most, is a step at its range with `attention` "focus", a short '
     .. "`reason`, and a note of 1 to 3 sentences that gives, instead, what to check, the evidence and how "
     .. "sure you are; word an uncertain concern as a question. Concerns come first in their group.",

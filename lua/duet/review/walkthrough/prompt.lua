@@ -53,9 +53,11 @@ local TEXT = table.concat({
     .. "explains, with a note that says what connects them; only where it explains a change. A context "
     .. "step (a step on a file outside the diff) shows that file read-only at the reviewed version, new "
     .. 'side only (no `side` "old"), and covers no change.',
-  "7. Diagrams: a markdown diagram only when the control or data flow changes, and only in the overview "
-    .. "or in a text-only step (no `file`), which the panel shows, inside a fenced block (```); never in "
-    .. "a note on code.",
+  "7. Diagrams: draw one only when the control or data flow changes, and only in the overview or in a "
+    .. "text-only step (no `file`); never in a note on code. A diagram is a ```mermaid fenced block, "
+    .. "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`, the kinds "
+    .. "every renderer draws. Keep it small (about a dozen nodes or participants at most, short labels), "
+    .. "since it is drawn as text in a float; one diagram per text is the norm.",
   "8. Call `walkthrough` on the diff you present, since every step is checked against it: no `base` "
     .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
     .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '

@@ -228,9 +228,11 @@ M.tools = {
       .. "first, then what to check, only when there is something to say; never a restatement of the "
       .. "diff. Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it "
       .. "sparingly, `code` for identifiers, **bold** for the one thing to check (a few words), a short "
-      .. "list only for parallel points, no headings or tables, each span on one line, and a diagram "
-      .. "only in the overview or a text-only step, inside a fenced block. A step may also point at "
-      .. "unchanged "
+      .. "list only for parallel points, no headings or tables, each span on one line. A diagram is a "
+      .. "```mermaid fenced block, preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a "
+      .. "`sequenceDiagram`, small (about a dozen nodes or participants at most, short labels: it is "
+      .. "drawn as text in a float), one per text, and only when the control or data flow changes, in "
+      .. "the overview or a text-only step. A step may also point at unchanged "
       .. "lines, or at a file the changes leave unchanged (a context step: e.g. the caller or the "
       .. "interface a change relies on), right before the change it explains: a context step is shown "
       .. "read-only at the reviewed version, new side only, and covers no change. Mark what deserves care with "
@@ -261,7 +263,8 @@ M.tools = {
           description = "The big picture, shown first, in the panel, in a few lines (may be empty): what the "
             .. "changes are for and why, the route the tour takes, where the risk is, what is mechanical, and "
             .. "what you verified and how. Markdown is drawn, its markers hidden: sparingly, as in `body`. A "
-            .. "markdown diagram, inside a fenced block, only when the control or data flow changes.",
+            .. "diagram only when the control or data flow changes: a small ```mermaid fenced block, a "
+            .. "`flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text.",
         },
         groups = {
           type = "array",
@@ -310,9 +313,9 @@ M.tools = {
                         .. "for identifiers (a function, a field, an option), **bold** for the one thing the "
                         .. "reader must check, a few words (a note with several bold phrases has none), a "
                         .. "short list only when the note has parallel points, no headings or tables, each "
-                        .. "span on one line. A "
-                        .. "markdown diagram only in a text-only step, inside a fenced block, when the "
-                        .. "control or data flow changes.",
+                        .. "span on one line. A diagram only in a text-only step, when the control or "
+                        .. "data flow changes: a small ```mermaid fenced block, a `flowchart` (e.g. "
+                        .. "`flowchart LR`) or a `sequenceDiagram`, one per text; never in a note on code.",
                     },
                     attention = {
                       type = "string",

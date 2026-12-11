@@ -105,7 +105,17 @@ T["text() holds every rule of the protocol"] = MiniTest.new_set({
     { "bold for what to check", "**bold** for the one thing the reader must check" },
     { "one bold", "a note with several bold phrases has none" },
     { "short lists", "a short list only for parallel points" },
-    { "diagrams fenced", "a diagram only in the overview or a text-only step, inside a fenced block" },
+    -- Diagrams as the walkthrough protocol has them (#580): Mermaid, small, only when the flow changes.
+    {
+      "diagrams when the flow changes",
+      "A diagram only when the control or data flow changes, only in the overview or a text-only step",
+    },
+    { "diagrams as mermaid fences", "a small ```mermaid fenced block (about a dozen nodes or participants at most" },
+    {
+      "flowchart or sequence",
+      "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`",
+    },
+    { "one diagram per text", "one diagram per text is the norm" },
     {
       "a concern's note",
       "a note of 1 to 3 sentences that gives, instead, what to check, the evidence and how sure you are",
@@ -128,6 +138,24 @@ T["text() no longer forbids markdown in a note"] = function()
   for _, needle in ipairs({ "No markdown", "no markdown", "plain prose" }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
   end
+end
+
+T["its diagram rule agrees with the walkthrough protocol's"] = function()
+  -- #580: one rule in both texts, not a second one.
+  local texts = child.lua_get([[{
+    require("duet.review.review_pr").text(),
+    require("duet.review.walkthrough.prompt").text(),
+  }]])
+  for _, needle in ipairs({
+    "only when the control or data flow changes",
+    "```mermaid fenced block",
+    "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`",
+    "about a dozen nodes or participants at most, short labels",
+    "one diagram per text is the norm",
+  }) do
+    eq({ needle, texts[1]:find(needle, 1, true) ~= nil, texts[2]:find(needle, 1, true) ~= nil }, { needle, true, true })
+  end
+  eq(texts[1]:find("markdown diagram", 1, true), nil)
 end
 
 T["the MCP prompt and :Duet review-pr send the one protocol text"] = function()
