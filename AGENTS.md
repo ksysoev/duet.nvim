@@ -237,7 +237,8 @@ lua/duet/
                            --   #576: review/markdown.lua, spans over DuetReviewDescription)
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab; the
                            --   state line and the description, which the owner sets with view:set_description()
-                           --   (its markdown drawn as the panel's, wrapped to the window's width)
+                           --   (its markdown drawn as the panel's, wrapped to the window's width; drawn
+                           --   again, its height fitted, on a WinResized that changed its width, #582)
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
                            --   holders, the buffer's own mappings saved and put back
   review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
