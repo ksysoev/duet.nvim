@@ -334,6 +334,20 @@ local function fence_of(line)
   return nil
 end
 
+---The fence `line` opens a fenced block with, also after a list item's bullet (`- ```lua`):
+---its character and length, or nil.
+---@param line string
+---@return string|nil char
+---@return integer|nil length
+local function opener(line)
+  local item = line:match("^%s*[-*+]%s+(.*)$") or line:match("^%s*%d+%.%s+(.*)$")
+  local char, length = fence_of(line)
+  if not char and item then
+    char, length = fence_of(item)
+  end
+  return char, length
+end
+
 ---Whether `line` closes a block opened by `length` times `char`.
 ---@param line string
 ---@param char string
@@ -364,8 +378,8 @@ function M.render(lines, width)
       for _, piece in ipairs(require("duet.buf").wrap(line, width)) do
         out[#out + 1] = { { piece } }
       end
-    elseif fence_of(line) then
-      fence_char, fence_len = fence_of(line)
+    elseif opener(line) then
+      fence_char, fence_len = opener(line)
       for _, piece in ipairs(require("duet.buf").wrap(line, width)) do
         out[#out + 1] = { { piece } }
       end

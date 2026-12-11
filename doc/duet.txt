@@ -1024,12 +1024,15 @@ review ~
             text. The text is read as CommonMark reads it: `__init__` is
             bold `init` and `a*b*c` an italic `b`, so an identifier with
             such characters keeps them in backticks (a code span). A
-            backslash before a marker (`\*`) shows it as is, and an entity
-            (`&lt;`) as its character. Of the blocks, only list items and
-            fenced blocks are known: an indented code block (4 spaces or
-            more) is read as text: put code in a fenced block. `false`: the
-            text as written. Read
-            each time the markers are drawn.
+            backslash before a marker (`\*`) shows it as is, and the
+            entities `&lt;`, `&gt;`, `&amp;`, `&quot;`, `&nbsp;`, `&ensp;`
+            and `&emsp;` as their character (others as written). Each line
+            is parsed on its own, so a span must open and close on one
+            line. A code span is wrapped as other text: runs of spaces in
+            it show as one. Of the blocks, only list items and fenced
+            blocks are known: an indented code block (4 spaces or more) is
+            read as text: put code in a fenced block. `false`: the text as
+            written. Read each time the markers are drawn.
 
                                                             *duet-config-plan*
 plan ~

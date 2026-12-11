@@ -182,6 +182,12 @@ T["render()"] = MiniTest.new_set({
       { "Before +b|DuetMarkdownStrong", "```lua", "local x = **y**", "```", "After +i|DuetMarkdownItalic" },
     },
     {
+      "a fence opened on a list item's line: the block not parsed",
+      { "- ```lua", "  local x = **y**", "  ```", "**b**" },
+      40,
+      { "- ```lua", "  local x = **y**", "  ```", "b|DuetMarkdownStrong" },
+    },
+    {
       "an unclosed fence: as written to the end",
       { "~~~", "**a**", "- b" },
       40,
@@ -206,7 +212,9 @@ T["render()"]["draws a line's inline markdown"] = function(_, lines, width, want
   eq(rows(lines, width), want)
 end
 
-T["render()"]["text without markdown: the rows of duet.buf.wrap()"] = function()
+T["render() of whole texts"] = MiniTest.new_set()
+
+T["render() of whole texts"]["text without markdown: the rows of duet.buf.wrap()"] = function()
   local wrap = require("duet.buf").wrap
   local cases = {
     "one two three four five six seven",
@@ -227,9 +235,7 @@ T["render()"]["text without markdown: the rows of duet.buf.wrap()"] = function()
   end
 end
 
-T["render() of long or odd text"] = MiniTest.new_set()
-
-T["render() of long or odd text"]["a long token: cut in one pass, fast, rows as wide as the width"] = function()
+T["render() of whole texts"]["a long token: cut in one pass, fast, rows as wide as the width"] = function()
   local token = ("abcdefghij"):rep(500)
   local start = vim.uv.hrtime()
   local got = texts({ "x **" .. token .. "** y" }, 37)
@@ -243,11 +249,11 @@ T["render() of long or odd text"]["a long token: cut in one pass, fast, rows as 
   eq({ "fast", ms < h.timeout(500) }, { "fast", true })
 end
 
-T["render() of long or odd text"]["a stray continuation byte after a space: a word of its own"] = function()
+T["render() of whole texts"]["a stray continuation byte after a space: a word of its own"] = function()
   eq(texts({ "a \128 b" }, 3), { "a", "\128", "b" })
 end
 
-T["render()"]["no row wider than the width"] = function()
+T["render() of whole texts"]["no row wider than the width"] = function()
   local lines = {
     "Calls `parse()` and **checks the length of every line** before *it* goes on.",
     "- an item with **a bold span that runs long** and ~~struck text~~",

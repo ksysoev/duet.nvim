@@ -70,10 +70,10 @@ T["every key a walkthrough's review maps is refused as a walkthrough key"] = fun
     -- The walkthrough's own keys are the keys being configured: each is mapped, and is not
     -- refused as itself. The check compares them with each other on its own.
     local walkthrough = {}
-    local keys = config.walkthrough_keys()
+    local configured = config.walkthrough_keys()
     for _, name in ipairs(require("duet.review.keys").walkthrough) do
-      if keys[name] then
-        walkthrough[vim.keycode(keys[name])] = true
+      if configured[name] then
+        walkthrough[vim.keycode(configured[name])] = true
       end
     end
     local keys, seen = {}, {}
