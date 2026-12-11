@@ -583,9 +583,12 @@ T["description"]["without a panel, the header wraps its markdown again when its 
   eq({ #wide.lines, wide.height }, { 3, 4 })
   -- A window across the tab's left side narrows the header: the item's rows wrapped to it.
   child.lua([[vim.cmd("topleft 40vsplit")]])
-  h.wait(function()
-    return child.lua("return _G.renders") > 0
-  end)
+  eq(
+    h.wait(function()
+      return child.lua("return _G.renders") > 0
+    end),
+    true
+  )
   h.settle(200)
   -- One render for one narrowing: the height it sets (a WinResized again) does not render again.
   eq(child.lua("return _G.renders"), 1)
@@ -611,9 +614,14 @@ T["description"]["without a panel, the header wraps its markdown again when its 
   eq(child.lua("return { _G.renders, _G.header().height }"), { 1, 9 })
   -- The window goes: the header widens, its rows and height back to the first ones.
   child.lua([[vim.cmd("close")]])
-  h.wait(function()
-    return child.lua("return _G.renders") == 2
-  end)
+  eq(
+    h.wait(function()
+      return child.lua("return _G.renders") > 1
+    end),
+    true
+  )
+  h.settle(200)
+  eq(child.lua("return _G.renders"), 2)
   local back = child.lua("return _G.header()")
   eq({ back.lines, back.width, back.height }, { wide.lines, 80, 4 })
 end
