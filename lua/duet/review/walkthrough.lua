@@ -44,6 +44,10 @@
 --- or Insert mode): its marker, its range and the line a step key goes to move with its lines
 --- (an extmark of its own tracks them while its file is shown); one whose lines are deleted goes
 --- to the nearest line. The file read again from disk (|:checktime|) keeps each step's line number.
+--- The overview's and a text step's ```mermaid fences are its diagrams
+--- (duet.review.walkthrough.diagram): a placeholder line `[diagram: <first line>] gm` in the
+--- description in place of each (DuetDiagramHint), and, while that position is current, a float
+--- over the diff that shows them rendered; the diagram key (`gm`) moves into it, back, or hides it.
 --- Annotations are the review's, handed over as any review's are (the session's `q`, `Q`, `O`).
 
 local M = {}
@@ -86,6 +90,9 @@ local function define_highlights()
     DuetWalkthroughStepCurrent = "Title",
     DuetWalkthroughNote = "Comment",
     DuetWalkthroughSummary = "Comment",
+    -- The diagrams' placeholder in the description, and a failed render's reason in their float.
+    DuetDiagramHint = "Special",
+    DuetDiagramError = "Comment",
   }) do
     vim.api.nvim_set_hl(0, group, { link = link, default = true })
   end
@@ -142,6 +149,8 @@ end
 ---@field shown_path string|nil the file the view shows (nil before the first)
 ---@field group integer|nil the augroup of its autocmds, once its session opened
 ---@field wheel_ns integer|nil the namespace of its vim.on_key() handler, once its session opened
+---@field walk_keys duet.config.Walkthrough|nil its keys (config.walkthrough_keys()), once it started: the diagram placeholder's key
+---@field diagram duet.walkthrough.Diagram|nil the float of its diagrams (duet.review.walkthrough.diagram), once its session opened
 local Walkthrough = {}
 Walkthrough.__index = Walkthrough
 M.Walkthrough = Walkthrough
@@ -380,15 +389,40 @@ function Walkthrough:mark(k, scroll)
   end
 end
 
----How the view draws the description at position `p`: its markdown while the option is on (read
----now, as the markers do), in parts, so only the agent's text is markdown (not the titles).
+---The description at position `p` as the view draws it: in parts, its markdown while the option
+---is on (read now, as the markers do), so only the agent's text is markdown (not the titles), a
+---placeholder line in place of each ```mermaid fence of the overview and a text step's body
+---(duet.review.walkthrough.diagram); and those fences' sources, the float's diagrams.
 ---@param p integer
----@return { markdown: boolean, parts?: duet.markdown.Part[] }
-function Walkthrough:description_opts(p)
-  if not markdown_on() then
-    return { markdown = false }
+---@return string text the parts' texts joined by line breaks
+---@return { markdown: boolean, parts: duet.markdown.Part[] } opts
+---@return string[] sources
+function Walkthrough:description_of(p)
+  local parts = require("duet.review.walkthrough.model").description_parts(self.walk, p)
+  local key = self.walk_keys and self.walk_keys.diagram or nil
+  local sources
+  parts, sources = require("duet.review.walkthrough.diagram").placeholders(parts, key)
+  local markdown = markdown_on()
+  local texts = {} ---@type string[]
+  for i, part in ipairs(parts) do
+    if not markdown and part.markdown then
+      parts[i] = vim.tbl_extend("force", part, { markdown = false })
+    end
+    texts[i] = part.text
   end
-  return { markdown = true, parts = require("duet.review.walkthrough.model").description_parts(self.walk, p) }
+  return table.concat(texts, "\n"), { markdown = markdown, parts = parts }, sources
+end
+
+---Describe position `p` in the view (description_of()) and show its diagrams.
+---@param p integer
+function Walkthrough:describe(p)
+  local session = self.session
+  ---@cast session -?
+  local text, opts, sources = self:description_of(p)
+  session.view:set_description(text, opts)
+  if self.diagram then
+    self.diagram:set(p, sources)
+  end
 end
 
 ---Go to position `p`: make its entry current, describe it and, for a step on a file, show the
@@ -404,8 +438,8 @@ function Walkthrough:go(p, how)
   self.pos = p
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
-  -- Its markdown drawn while the option is on (read now, as the markers do).
-  view:set_description(model.description(self.walk, p), self:description_opts(p))
+  -- Its markdown drawn while the option is on (read now, as the markers do); its diagrams.
+  self:describe(p)
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
   local step = self.steps[p]
@@ -645,6 +679,15 @@ function Walkthrough:keys(owner_keys, keys)
           self:toggle_group()
         end,
       },
+      {
+        lhs = keys.diagram,
+        desc = "the walkthrough's diagrams: show them, move into them, or (in them) hide them",
+        run = function()
+          if self.diagram then
+            self.diagram:key()
+          end
+        end,
+      },
     })
   )
 end
@@ -747,6 +790,9 @@ end
 
 ---The session has ended: nothing watched, nothing drawn.
 function Walkthrough:on_ended()
+  if self.diagram then
+    self.diagram:close()
+  end
   vim.on_key(nil, self.wheel_ns)
   pcall(vim.api.nvim_del_augroup_by_id, self.group)
   self:clear_range()
@@ -759,21 +805,32 @@ end
 ---@return duet.review.ReviewSession|nil session
 ---@return string|nil err
 function Walkthrough:start(opts)
-  local model = require("duet.review.walkthrough.model")
   -- The keys checked again with the leaders of now: one that clashes is left out (a warning once
   -- the walkthrough opens).
   local keys, left_out = require("duet.config").walkthrough_keys()
+  self.walk_keys = keys
   local session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = self:outline(1),
-    description = model.description(self.walk, 0),
+    description = (self:description_of(0)),
     keys = self:keys(opts.keys, keys),
   }))
   self.session = session
   if not session then
     return nil, err
   end
-  -- The overview's markdown drawn, its title as written.
-  session.view:set_description(model.description(self.walk, 0), self:description_opts(0))
+  self.diagram = require("duet.review.walkthrough.diagram").Diagram.new(self.nth, {
+    windows = function()
+      return not session.closed and session.view:windows() or nil
+    end,
+    tab = function()
+      return not session.closed and session.view.tab or nil
+    end,
+    key = function()
+      return keys.diagram
+    end,
+  })
+  -- The overview's markdown drawn, its title as written; its diagrams.
+  self:describe(0)
   if #left_out > 0 then
     require("duet.util").notify(
       ("walkthrough: %s left out, with no key here:\n%s"):format(
@@ -785,6 +842,8 @@ function Walkthrough:start(opts)
   end
   session:on("shown", function(event)
     self:on_shown(event.path)
+    -- The diff's windows may have changed (a file shown alone).
+    self.diagram:place()
   end)
   session:on("relined", function(event)
     self:on_relined(event)

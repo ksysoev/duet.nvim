@@ -90,6 +90,8 @@ M.defaults = {
       next_group = "]g",
       prev_group = "[g",
       mark_group = "gR",
+      -- Show, focus or hide the float of the overview's and a text step's Mermaid diagrams.
+      diagram = "gm",
       sign = "", -- U+EB70 nf-cod-triangle_right
       -- Draw the inline markdown of the current step's note and a group's summary in the diff
       -- (bold, italic, code, strikethrough, a link's label), the markers hidden.
@@ -332,6 +334,7 @@ M.schema = {
   ["review.walkthrough.next_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.prev_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.mark_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
+  ["review.walkthrough.diagram"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.walkthrough.markdown"] = { type = "boolean" },
   plan = { type = "table" },
@@ -576,6 +579,21 @@ end
 -- the user set that overlaps it (overlap(): a config written before them keeps working).
 local GROUP_KEYS = require("duet.review.keys").walkthrough_groups
 
+-- The walkthrough keys whose default yields, each with the keys it yields to when the user set
+-- them: a group key's to the step keys, the diagram key's to the step and group keys (added after
+-- them: a config written before it keeps working).
+---@type table<string, string[]>
+local YIELDS_TO = {}
+do
+  local names = require("duet.review.keys")
+  for _, group in ipairs(GROUP_KEYS) do
+    YIELDS_TO[group] = names.walkthrough_steps
+  end
+  for _, diagram in ipairs(names.walkthrough_diagram) do
+    YIELDS_TO[diagram] = vim.list_extend(vim.list_extend({}, names.walkthrough_steps), GROUP_KEYS)
+  end
+end
+
 ---review.walkthrough: the walkthrough's keys (nil: left out, no key), its markers' sign and
 ---whether its notes draw markdown.
 ---@class duet.config.Walkthrough
@@ -584,22 +602,24 @@ local GROUP_KEYS = require("duet.review.keys").walkthrough_groups
 ---@field next_group? string
 ---@field prev_group? string
 ---@field mark_group? string
+---@field diagram? string
 ---@field sign? string
 ---@field markdown? boolean
 
----Leave out of the merged walkthrough keys `keys` each group key the user did not set whose
----default overlaps (overlap()) a step key the user set: that action has no key.
+---Leave out of the merged walkthrough keys `keys` each key with a default that yields (YIELDS_TO)
+---the user did not set whose default overlaps (overlap()) a key it yields to the user set: that
+---action has no key.
 ---@param keys duet.config.Walkthrough merged review.walkthrough (its keys, sign and markdown), changed in place
 ---@param user table|nil the user's review.walkthrough
 local function yield_group_defaults(keys, user)
   if type(user) ~= "table" then
     return
   end
-  for _, group in ipairs(GROUP_KEYS) do
-    if user[group] == nil then
-      for _, step in ipairs(require("duet.review.keys").walkthrough_steps) do
-        if user[step] ~= nil and overlap(user[step], keys[group]) then
-          keys[group] = nil
+  for _, name in ipairs(WALKTHROUGH_KEYS) do
+    if YIELDS_TO[name] and user[name] == nil and keys[name] then
+      for _, other in ipairs(YIELDS_TO[name]) do
+        if user[other] ~= nil and overlap(user[other], keys[name]) then
+          keys[name] = nil
           break
         end
       end
@@ -652,7 +672,7 @@ end
 ---same key twice, or a key that is the start of another of them (overlap()), which the review's
 ---`nowait` mappings would make unreachable; a key left out (nil) is not compared. nil when they
 ---can.
----@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string }
+---@param keys { next_step: string, prev_step: string, next_group?: string, prev_group?: string, mark_group?: string, diagram?: string }
 ---@return string|nil err
 function M.check_walkthrough_keys(keys)
   for _, name in ipairs(WALKTHROUGH_KEYS) do
@@ -689,19 +709,20 @@ end
 
 local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }
 
----Whether group key `name`'s default yields at map time: the user did not set it, and a step key
----the user set, kept so far (`kept`), overlaps it (overlap()) as typed now.
+---Whether key `name`'s default yields at map time (a group key, the diagram key: YIELDS_TO): the
+---user did not set it, and a key it yields to that the user set, kept so far (`kept`), overlaps
+---it (overlap()) as typed now.
 ---@param name string
 ---@param keys duet.config.Walkthrough
 ---@param user table the user's review.walkthrough
 ---@param kept string[] the keys kept so far, in WALKTHROUGH_KEYS order
 ---@return boolean
 local function yields(name, keys, user, kept)
-  if not vim.tbl_contains(GROUP_KEYS, name) or user[name] ~= nil then
+  if not YIELDS_TO[name] or user[name] ~= nil then
     return false
   end
-  for _, step in ipairs(kept) do
-    if not vim.tbl_contains(GROUP_KEYS, step) and user[step] ~= nil and overlap(keys[step], keys[name]) then
+  for _, other in ipairs(kept) do
+    if vim.tbl_contains(YIELDS_TO[name], other) and user[other] ~= nil and overlap(keys[other], keys[name]) then
       return true
     end
   end
@@ -711,8 +732,9 @@ end
 ---The walkthrough's keys (review.walkthrough) as a walkthrough maps them now: setup()'s yield
 ---(yield_group_defaults()) and check (check_walkthrough_keys()) again, with <Leader> and
 ---<LocalLeader> as they are now, since a leader set after setup() can make a key clash, or end
----an overlap. A group key the user did not set is its default again, left out silently (no
----problem) while a step key the user set, and kept, overlaps it now (yields()). A key that
+---an overlap. A group key (or the diagram key) the user did not set is its default again, left
+---out silently (no problem) while a key it yields to (YIELDS_TO) that the user set, and kept,
+---overlaps it now (yields()). A key that
 ---clashes is left out (nil: its action has no key), with why: it is one of the review's own keys
 ---(REVIEW_KEYS) or a walkthrough key before it in WALKTHROUGH_KEYS (the later one is left out),
 ---the start of one, or starts with one (overlap()).
@@ -722,9 +744,9 @@ function M.walkthrough_keys()
   local keys = vim.deepcopy(M.get().review.walkthrough)
   local user = user_walkthrough or {}
   -- A default setup() left out is decided again here.
-  for _, group in ipairs(GROUP_KEYS) do
-    if user[group] == nil then
-      keys[group] = M.defaults.review.walkthrough[group]
+  for name in pairs(YIELDS_TO) do
+    if user[name] == nil then
+      keys[name] = M.defaults.review.walkthrough[name]
     end
   end
   local problems = {} ---@type string[]

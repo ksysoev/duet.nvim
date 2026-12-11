@@ -692,7 +692,9 @@ end
 ---description()'s text in parts, joined by line breaks: the agent's text (the overview, a group's
 ---summary, a step's body) with `markdown`, drawn as markdown (each part apart, as the notes and
 ---summaries in the diff are), and duet's lines around it (the titles, the position, the context
----note and the blank lines between) without: shown as written. {} for a step on code.
+---note and the blank lines between) without: shown as written. {} for a step on code. The
+---overview and a text step's body (no file) have `diagrams`: their ```mermaid fences are the
+---walkthrough's diagrams (duet.review.walkthrough.diagram).
 ---@param walk duet.walkthrough.Walkthrough
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return duet.markdown.Part[]
@@ -705,7 +707,7 @@ function M.description_parts(walk, pos)
     local parts = { { text = head, markdown = false } }
     if walk.overview ~= "" then
       parts[#parts + 1] = { text = "", markdown = false }
-      parts[#parts + 1] = { text = walk.overview, markdown = true }
+      parts[#parts + 1] = { text = walk.overview, markdown = true, diagrams = true }
     end
     return parts
   end
@@ -738,7 +740,8 @@ function M.description_parts(walk, pos)
   end
   if step.body ~= "" then
     parts[#parts + 1] = { text = "", markdown = false }
-    parts[#parts + 1] = { text = step.body, markdown = true }
+    -- A text step's body carries diagrams; a step on a whole file's shows its fences as written.
+    parts[#parts + 1] = { text = step.body, markdown = true, diagrams = step.file == nil or nil }
   end
   return parts
 end

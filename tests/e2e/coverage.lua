@@ -175,6 +175,9 @@ return {
     ["review.walkthrough.mark_group"] = {
       case = "tests/e2e/test_walkthrough_groups.lua: the group key options change the keys",
     },
+    ["review.walkthrough.diagram"] = {
+      case = "tests/e2e/test_walkthrough_diagrams.lua: review.walkthrough.diagram: the user's key in the placeholder, moves into the float and back",
+    },
     plan = { reason = "a table of the plan.* options, each listed here" },
     ["plan.enabled"] = {
       case = "tests/e2e/test_plan.lua: :Duet gives Claude the plan hook: hook.lua plan_review, plan.timeout; none with plan.enabled = false",

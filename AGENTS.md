@@ -229,6 +229,7 @@ lua/duet/
                            --   session, the walkthrough and config (the walkthrough-key check): each key's
                            --   lhs, on the file's own buffer as typed or after <LocalLeader>, the owner keys
                            --   (q, Q, O, r), the panel's only, the panel's mouse keys, the walkthrough's key names
+                           --   (step, group and diagram keys)
   review/panel.lua         -- the review's file panel (REVIEWED: the reviewed mark, also the walkthrough outline's):
                            --   its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
@@ -287,7 +288,19 @@ lua/duet/
                            --   `typed`: an extmark of its own tracks them while its file is shown, set for the
                            --   steps the markers drew; markers, range and step keys read them), not the file
                            --   read again from disk (FileChangedShellPost: its tracks put back, its line number
-                           --   kept)
+                           --   kept); the description in parts with a placeholder per ```mermaid fence of the
+                           --   overview and a text step's body, those fences given to its diagram float
+                           --   (review/walkthrough/diagram.lua; the diagram key `gm`), closed on `ended`
+  review/walkthrough/diagram.lua -- a walkthrough's Mermaid diagrams (#579): placeholders (a description's parts, each
+                           --   fence of a part with `diagrams` a line `[diagram: <first line>] gm` in
+                           --   DuetDiagramHint, and the sources), content (rendered lines, `rendering…`, a failure's
+                           --   reason in DuetDiagramError and its source, a rule between two), title and geometry
+                           --   (pure); Diagram: a float (`duet://diagram`, not entered, `relative = "editor"`) over
+                           --   the review tab's diff windows, sized to its content, the renders of the position
+                           --   current (duet.diagrams; a result of another position dropped), laid out again on
+                           --   VimResized, WinResized, TabEnter and the session's `shown`; only in the review's
+                           --   tab; the key: focus it, back (also `q` in it), hide it until the key shows it again;
+                           --   no review window, no code window
   review/walkthrough/markers.lua -- a walkthrough's step markers (Markers.new), reaching the review only through
                            --   the target it is given (the view's windows, across, fit and layer, the steps'
                            --   lines read only, the position and the file shown, the owner's redraw): a sign and
@@ -327,6 +340,7 @@ lua/duet/
                            --   lines as written (spaces kept, tab stops of 4), cut into rows only when wider; nil and
                            --   why without the parser) (pure); to_lines (rows → buffer lines and spans, pure);
                            --   lines_of (a description's lines), render_logged (a failure logged once); define_highlights (the DuetMarkdown* groups);
+                           --   draw_parts (a description's parts: markdown or as written, a part's `hl` its group);
                            --   fence_open (a line that opens a fenced block: char, length, info string, indent) and
                            --   fence_closes, which render() and duet.diagrams share (pure)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check

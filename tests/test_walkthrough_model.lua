@@ -354,7 +354,7 @@ T["uncovered"]["description_parts(): the agent's text as markdown, duet's lines 
   eq(parts, {
     { text = "Rename b", markdown = false },
     { text = "", markdown = false },
-    { text = "Renamed b to B.", markdown = true },
+    { text = "Renamed b to B.", markdown = true, diagrams = true },
   })
   for pos = 0, #model.steps(walk) do
     local texts = vim.tbl_map(function(part)
@@ -362,6 +362,33 @@ T["uncovered"]["description_parts(): the agent's text as markdown, duet's lines 
     end, model.description_parts(walk, pos))
     eq({ pos, table.concat(texts, "\n") }, { pos, model.description(walk, pos) })
   end
+end
+
+T["uncovered"]["description_parts(): diagrams in the overview and a text step's body only"] = function()
+  local walk = assert(model.parse({
+    title = "T",
+    overview = "O",
+    groups = {
+      {
+        title = "G",
+        summary = "S",
+        steps = {
+          { title = "Text", body = "B1" },
+          { title = "Whole", body = "B2", file = "a.lua" },
+        },
+      },
+    },
+  }))
+  local function flagged(pos)
+    local out = {}
+    for _, part in ipairs(model.description_parts(walk, pos)) do
+      if part.diagrams then
+        out[#out + 1] = part.text
+      end
+    end
+    return out
+  end
+  eq({ flagged(0), flagged(1), flagged(2) }, { { "O" }, { "B1" }, {} })
 end
 
 T["uncovered"]["the group: last, in the outline and the steps, the count in the overview's header"] = function()

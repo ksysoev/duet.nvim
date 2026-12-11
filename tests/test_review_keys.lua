@@ -32,8 +32,8 @@ T["table"]["each key has a name and an lhs of its own"] = function()
   end
 end
 
-T["table"]["the walkthrough's key names: the step keys, then the group keys"] = function()
-  eq(keys.walkthrough, { "next_step", "prev_step", "next_group", "prev_group", "mark_group" })
+T["table"]["the walkthrough's key names: the step keys, the group keys, then the diagram key"] = function()
+  eq(keys.walkthrough, { "next_step", "prev_step", "next_group", "prev_group", "mark_group", "diagram" })
 end
 
 T["setup()"] = MiniTest.new_set({
