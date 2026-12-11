@@ -788,7 +788,9 @@ M.register_system_prompt(
     .. "allows. Each step has a note in `body` (1 to 3 sentences of prose: what the chunk does and "
     .. "why, never a restatement of the diff; markdown, which duet draws, sparingly: `code` for "
     .. "identifiers, **bold** for the one thing to check) and points at a range of a file of the diff (`file`, "
-    .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. Where unchanged code '
+    .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. A Mermaid diagram (a '
+    .. "small ```mermaid fenced block, a `flowchart` or a `sequenceDiagram`) goes only in the overview "
+    .. "or a text-only step, and only when the control or data flow changes. Where unchanged code "
     .. "explains a change (a caller, an interface), add a step on those lines, or a context step on a "
     .. "file the changes leave unchanged (read-only, new side only), right before that change. Mark "
     .. 'what needs care with `attention` "focus" and what is routine with "skim". The user steps '

@@ -78,12 +78,20 @@ claude_set["tools/list: the walkthrough tool says where its overview, summary, t
   -- Markdown is drawn, so the agent may use it, sparingly (#577).
   has(tool.description, "Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it sparingly")
   has(tool.description, "`code` for identifiers, **bold** for the one thing to check")
-  has(tool.description, "a diagram only in the overview or a text-only step, inside a fenced block")
+  -- A diagram is a Mermaid fence, which duet renders (#580).
+  has(tool.description, "A diagram is a ```mermaid fenced block")
+  has(tool.description, "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`")
+  has(tool.description, "small (about a dozen nodes or participants at most, short labels")
+  has(tool.description, "one per text, and only when the control or data flow changes")
   has(tool.description, "right before the change it explains")
   has(props.overview.description, "shown first, in the panel, in a few lines")
   has(props.overview.description, "what you verified and how")
   has(props.overview.description, "Markdown is drawn, its markers hidden: sparingly, as in `body`")
-  has(props.overview.description, "inside a fenced block")
+  has(
+    props.overview.description,
+    "A diagram only when the control or data flow changes: a small ```mermaid fenced block"
+  )
+  has(props.overview.description, "a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`, one per text")
   has(group.summary.description, "Shown above the group's first step, in a line or two")
   has(group.summary.description, "the rule its steps are ordered by")
   has(group.summary.description, "Markdown is drawn, its markers hidden: sparingly, as in a step's `body`")
@@ -92,7 +100,12 @@ claude_set["tools/list: the walkthrough tool says where its overview, summary, t
   has(step.body.description, "shown under the step's title in the diff")
   has(step.body.description, "1 to 3 sentences")
   has(step.body.description, "no restating of the diff")
-  has(step.body.description, "A markdown diagram only in a text-only step, inside a fenced block")
+  has(step.body.description, "A diagram only in a text-only step, when the control or data flow changes")
+  has(
+    step.body.description,
+    "a small ```mermaid fenced block, a `flowchart` (e.g. `flowchart LR`) or a `sequenceDiagram`"
+  )
+  has(step.body.description, "never in a note on code")
   has(step.body.description, "Markdown is drawn, its markers hidden: use it sparingly")
   has(step.body.description, "`code` for identifiers (a function, a field, an option)")
   has(step.body.description, "**bold** for the one thing the reader must check")
@@ -108,7 +121,8 @@ claude_set["tools/list: the walkthrough tool says where its overview, summary, t
     group.summary.description,
     step.body.description,
   }) do
-    for _, needle in ipairs({ "plain prose", "no markdown", "No markdown" }) do
+    -- ... and so is "a markdown diagram" (#580: a Mermaid fence instead).
+    for _, needle in ipairs({ "plain prose", "no markdown", "No markdown", "markdown diagram" }) do
       eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
     end
   end
@@ -149,6 +163,16 @@ claude_set["the system prompt tells the agent to offer a walkthrough, never to o
   eq(
     prompt:find(
       "markdown, which duet draws, sparingly: `code` for identifiers, **bold** for the one thing to check",
+      1,
+      true
+    ) ~= nil,
+    true
+  )
+  -- Diagrams as Mermaid fences, in a line (#580).
+  eq(
+    prompt:find(
+      "A Mermaid diagram (a small ```mermaid fenced block, a `flowchart` or a `sequenceDiagram`) goes only "
+        .. "in the overview or a text-only step, and only when the control or data flow changes.",
       1,
       true
     ) ~= nil,

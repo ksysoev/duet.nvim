@@ -440,6 +440,47 @@ local function nvim_tags()
   return tags
 end
 
+---The text of the entry whose tag line holds `*tag*`, up to the next line of a tag alone, its
+---whitespace collapsed.
+---@param lines string[]
+---@param tag string
+---@return string
+local function entry(lines, tag)
+  local out = {}
+  for _, line in ipairs(lines) do
+    if #out > 0 and line:match("^%s+%*duet%-[%w%-]+%*%s*$") then
+      break
+    end
+    if #out > 0 or line:find("*" .. tag .. "*", 1, true) then
+      out[#out + 1] = line
+    end
+  end
+  return (table.concat(out, " "):gsub("%s+", " "))
+end
+
+-- #580: the entries of the walkthrough tool and of the walkthrough and review-pr protocols give
+-- the diagram guidance (Mermaid, flowchart or sequence, small, when the flow changes) and link to
+-- the diagrams chapter.
+T["the walkthrough tool and protocols describe the diagram guidance"] = MiniTest.new_set({
+  parametrize = { { "duet-tools-walkthrough" }, { "duet-prompts-walkthrough" }, { "duet-prompts-review-pr" } },
+})
+
+T["the walkthrough tool and protocols describe the diagram guidance"]["%s"] = function(tag)
+  local text = entry(vim.fn.readfile("doc/duet.txt"), tag)
+  for _, needle in ipairs({
+    "|duet-diagrams|",
+    "`flowchart`",
+    "`sequenceDiagram`",
+    "small",
+    "only when the control or data flow changes",
+    "in the overview or a text-only step",
+  }) do
+    eq({ tag, needle, text:find(needle, 1, true) ~= nil }, { tag, needle, true })
+  end
+  eq({ tag, text:lower():find("mermaid", 1, true) ~= nil }, { tag, true })
+  eq({ tag, text:find("inside a fenced block", 1, true) }, { tag, nil })
+end
+
 T["getting started shows only commands, mappings and tags that exist"] = function()
   local lines = vim.fn.readfile("doc/duet.txt")
   local text = chapter(lines, "duet-getting-started")

@@ -74,9 +74,13 @@ T["text() holds every rule of the protocol"] = function()
     "only where it explains a change",
     "a step on a file outside the diff",
     "new side only",
-    "a markdown diagram only when the control or data flow changes",
-    "in a text-only step (no `file`)",
-    "inside a fenced block",
+    -- Diagrams as Mermaid fences, which duet renders (#580).
+    "draw one only when the control or data flow changes",
+    "only in the overview or in a text-only step (no `file`)",
+    "A diagram is a ```mermaid fenced block",
+    "preferably a `flowchart` with a direction (e.g. `flowchart LR`) or a `sequenceDiagram`",
+    "Keep it small (about a dozen nodes or participants at most, short labels)",
+    "one diagram per text is the norm",
     "never in a note on code",
     "Call `walkthrough` on the diff you present",
     '`base` "HEAD~1" for the last commit',
@@ -90,7 +94,7 @@ end
 T["text() no longer asks for long notes or diagrams in them"] = function()
   local text = child.lua_get([[require("duet.review.walkthrough.prompt").text()]])
   -- The old rules: long bodies, tests first, a diagram in any body; and no markdown in a note
-  -- (#547), which duet now draws (#577).
+  -- (#547), which duet now draws (#577); a diagram as any markdown fence (#580: a Mermaid one).
   for _, needle in ipairs({
     "2 to 5 sentences",
     "Tests come first",
@@ -98,6 +102,8 @@ T["text() no longer asks for long notes or diagrams in them"] = function()
     "No markdown",
     "no markdown",
     "plain prose",
+    "markdown diagram",
+    "inside a fenced block (```)",
   }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
   end
