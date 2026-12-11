@@ -90,6 +90,9 @@ M.defaults = {
       prev_group = "[g",
       mark_group = "gR",
       sign = "", -- U+EB70 nf-cod-triangle_right
+      -- Draw the inline markdown of the current step's note and a group's summary in the diff
+      -- (bold, italic, code, strikethrough, a link's label), the markers hidden.
+      markdown = true,
     },
   },
   plan = {
@@ -325,6 +328,7 @@ M.schema = {
   ["review.walkthrough.prev_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.mark_group"] = { type = validate_key, desc = "a key: a non-empty string without blanks" },
   ["review.walkthrough.sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
+  ["review.walkthrough.markdown"] = { type = "boolean" },
   plan = { type = "table" },
   ["plan.enabled"] = { type = "boolean" },
   ["plan.approve"] = { type = one_of({ "prompt", "allow" }), desc = '"prompt" or "allow"' },

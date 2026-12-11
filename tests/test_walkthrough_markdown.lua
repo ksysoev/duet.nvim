@@ -1,0 +1,226 @@
+-- Unit tests of duet.review.markdown (issue #575), in process: the rows render() gives a
+-- walkthrough's note or a group's summary, with Neovim's markdown_inline parser. Each row is
+-- written `<text>|<group>` per run, the runs joined by `+` (a run in the base group: no `|`).
+-- How the markers draw them is in tests/test_walkthrough_markers.lua, the walkthrough as a user
+-- sees it in tests/e2e/test_walkthrough_markdown.lua.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set({ hooks = { pre_case = h.reset_modules } })
+
+---The rows of `lines` at `width`, written as text.
+---@param lines string[]
+---@param width integer
+---@return string[]
+local function rows(lines, width)
+  local out = assert(require("duet.review.markdown").render(lines, width))
+  return vim.tbl_map(function(row)
+    return table.concat(
+      vim.tbl_map(function(run)
+        return run[2] and (run[1] .. "|" .. run[2]) or run[1]
+      end, row),
+      "+"
+    )
+  end, out)
+end
+
+---The text shown of each row of `lines` at `width`.
+---@param lines string[]
+---@param width integer
+---@return string[]
+local function texts(lines, width)
+  return vim.tbl_map(function(row)
+    return table.concat(vim.tbl_map(function(run)
+      return run[1]
+    end, row))
+  end, assert(require("duet.review.markdown").render(lines, width)))
+end
+
+T["render()"] = MiniTest.new_set({
+  parametrize = {
+    { "an empty body: no rows", {}, 40, {} },
+    { "an empty line, and one of white space", { "", "   " }, 40, { "", "" } },
+    {
+      "code and bold, the markers hidden",
+      { "Calls `parse()` and **checks the length**." },
+      80,
+      { "Calls +parse()|DuetMarkdownCode+ and +checks the length|DuetMarkdownStrong+." },
+    },
+    {
+      "italic with * and _, strikethrough, a link's label without its URL",
+      { "An *it* _u_ ~~old~~ [the docs](https://example.com/x) end" },
+      80,
+      {
+        "An +it|DuetMarkdownItalic+ +u|DuetMarkdownItalic+ +old|DuetMarkdownStrike+ "
+          .. "+the docs|DuetMarkdownLink+ end",
+      },
+    },
+    { "nested bold and italic: the innermost", { "***both***" }, 40, { "both|DuetMarkdownStrong" } },
+    {
+      "a backtick span with a * in it: code, the * shown",
+      { "Run `a * b` here" },
+      40,
+      { "Run +a * b|DuetMarkdownCode+ here" },
+    },
+    { "an unclosed marker: as written", { "**not closed" }, 40, { "**not closed" } },
+    { "an unclosed backtick: as written", { "a `b c" }, 40, { "a `b c" } },
+    {
+      "multi-byte characters in a span",
+      { "**héllo wörld** and `日本語`" },
+      40,
+      { "héllo wörld|DuetMarkdownStrong+ and +日本語|DuetMarkdownCode" },
+    },
+    {
+      "bold inside a list item, the bullet as written",
+      { "- one **two** three", "* four", "+ five", "1. six **x**" },
+      40,
+      {
+        "- one +two|DuetMarkdownStrong+ three",
+        "* four",
+        "+ five",
+        "1. six +x|DuetMarkdownStrong",
+      },
+    },
+    {
+      "a long list item: its rows after the first under its text",
+      { "- alpha beta gamma delta epsilon zeta", "  - nested item that wraps too" },
+      16,
+      {
+        "- alpha beta",
+        "  gamma delta",
+        "  epsilon zeta",
+        "  - nested item",
+        "    that wraps",
+        "    too",
+      },
+    },
+    {
+      "a numbered item's hanging indent: the number's width",
+      { "10. alpha beta gamma delta" },
+      14,
+      { "10. alpha beta", "    gamma", "    delta" },
+    },
+    {
+      "a bold span across the width: split, both pieces bold",
+      { "one **two three four** five" },
+      12,
+      { "one +two|DuetMarkdownStrong", "three four|DuetMarkdownStrong", "five" },
+    },
+    {
+      "a bold span across the width, a space in it on the row",
+      { "one **two three four** five" },
+      14,
+      { "one +two three|DuetMarkdownStrong", "four|DuetMarkdownStrong+ five" },
+    },
+    {
+      "a fenced block as written, fences included",
+      { "Before **b**", "```lua", "local x = **y**", "```", "After *i*" },
+      40,
+      { "Before +b|DuetMarkdownStrong", "```lua", "local x = **y**", "```", "After +i|DuetMarkdownItalic" },
+    },
+    {
+      "an unclosed fence: as written to the end",
+      { "~~~", "**a**", "- b" },
+      40,
+      { "~~~", "**a**", "- b" },
+    },
+    {
+      "a line's indent kept on each of its rows",
+      { "  indented *it* and more words" },
+      14,
+      { "  indented +it|DuetMarkdownItalic", "  and more", "  words" },
+    },
+    {
+      "a word wider than the width: cut by characters, its group kept",
+      { "**abcdefghij** x" },
+      4,
+      { "abcd|DuetMarkdownStrong", "efgh|DuetMarkdownStrong", "ij|DuetMarkdownStrong+ x" },
+    },
+  },
+})
+
+T["render()"]["draws a line's inline markdown"] = function(_, lines, width, want)
+  eq(rows(lines, width), want)
+end
+
+T["render()"]["text without markdown: the rows of duet.buf.wrap()"] = function()
+  local wrap = require("duet.buf").wrap
+  local cases = {
+    "one two three four five six seven",
+    "  indented line with a few words in it",
+    "abcdefghijklmnop qr",
+    "ééé ü 日本語 テキスト",
+    "a\ttab and  two  spaces",
+    "",
+    "   ",
+  }
+  for _, line in ipairs(cases) do
+    for _, width in ipairs({ 1, 4, 9, 20, 80 }) do
+      eq({ line, width, texts({ line }, width) }, { line, width, wrap(line, width) })
+      eq(#vim.tbl_filter(function(row)
+        return #row ~= 1 or row[1][2] ~= nil
+      end, assert(require("duet.review.markdown").render({ line }, width))), 0)
+    end
+  end
+end
+
+T["render()"]["no row wider than the width"] = function()
+  local lines = {
+    "Calls `parse()` and **checks the length of every line** before *it* goes on.",
+    "- an item with **a bold span that runs long** and ~~struck text~~",
+    "  1. a [link label here](https://example.com) in a nested item",
+    "**héllo wörld** 日本語のテキスト `code span`",
+  }
+  for _, width in ipairs({ 8, 12, 17, 23, 30, 41 }) do
+    for _, text in ipairs(texts(lines, width)) do
+      eq({ width, text, vim.fn.strdisplaywidth(text) <= width }, { width, text, true })
+    end
+  end
+end
+
+T["render() without the parser"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "language.add() gives nil and why",
+      function()
+        return nil, "no parser for 'markdown_inline' language"
+      end,
+      "markdown: no markdown_inline parser: no parser for 'markdown_inline' language",
+    },
+    {
+      "language.add() throws",
+      function()
+        error("boom", 0)
+      end,
+      "markdown: no markdown_inline parser: boom",
+    },
+  },
+})
+
+T["render() without the parser"]["nil and why"] = function(_, stub, want)
+  local add = vim.treesitter.language.add
+  -- selene: allow(incorrect_standard_library_use)
+  vim.treesitter.language.add = stub
+  local ok, out, err = pcall(require("duet.review.markdown").render, { "**a**" }, 20)
+  -- selene: allow(incorrect_standard_library_use)
+  vim.treesitter.language.add = add
+  eq({ ok, out, err }, { true, nil, want })
+end
+
+T["define_highlights()"] = MiniTest.new_set()
+
+T["define_highlights()"]["links each group by default; a user's definition wins"] = function()
+  local md = require("duet.review.markdown")
+  vim.api.nvim_set_hl(0, "DuetMarkdownStrong", { fg = "#ff0000" })
+  md.define_highlights()
+  eq(vim.api.nvim_get_hl(0, { name = "DuetMarkdownStrong" }).fg, 0xff0000)
+  for group, link in pairs(md.GROUPS) do
+    if group ~= "DuetMarkdownStrong" then
+      eq({ group, vim.api.nvim_get_hl(0, { name = group }).link }, { group, link })
+    end
+  end
+end
+
+return T

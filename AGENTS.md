@@ -291,7 +291,10 @@ lua/duet/
                            --   one mark, their lines in step order, #518; the current step's: its attention and
                            --   reason after its title (under it, wrapped as the note, when wider than the
                            --   window's text), then its note, model.note()'s lines indented and wrapped
-                           --   to its window's text width, 20 columns at least (DuetWalkthroughNote; again on
+                           --   to its window's text width, 20 columns at least, the body's (not the context
+                           --   line's) and the summary's inline markdown drawn (review/markdown.lua, while
+                           --   review.walkthrough.markdown is on; it failing: plain, logged once, #575)
+                           --   (DuetWalkthroughNote; again on
                            --   WinResized, a turn later, and an OptionSet of 'number', 'relativenumber',
                            --   'numberwidth', 'foldcolumn', 'signcolumn' or 'statuscolumn' (that one again once
                            --   drawn: its width), only while there is something to
@@ -313,6 +316,11 @@ lua/duet/
                            --   only that pad drawn again on `relined` (an edit, a 'diffopt',
                            --   a 'fillchars'), the markers too once their marks no longer match the steps'
                            --   lines (stale(): an edit put steps on one line, or apart)
+  review/markdown.lua      -- inline markdown of a short text drawn as virtual lines (render: rows of runs, each with
+                           --   its DuetMarkdown* group or none, wrapped as buf.wrap on the text shown; Neovim's
+                           --   markdown_inline parser and its highlights query decide spans and hidden markers; a
+                           --   list item's bullet as written, a hanging indent; a fenced block as written; nil and
+                           --   why without the parser) (pure); define_highlights (the DuetMarkdown* groups)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and

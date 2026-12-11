@@ -94,6 +94,8 @@ local function define_highlights()
   -- would make hard to read; a user may set one (it combines with the diff's).
   vim.api.nvim_set_hl(0, "DuetWalkthroughRangeLine", { default = true })
   vim.api.nvim_set_hl(0, "DuetWalkthroughRangeNr", range_nr())
+  -- The spans of the notes' and summaries' inline markdown.
+  require("duet.review.markdown").define_highlights()
 end
 
 -- The ColorScheme autocmd that defines the highlights again: `:colorscheme` clears them (`:hi
