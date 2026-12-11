@@ -373,30 +373,55 @@ local function closes(line, char, length)
   return fence ~= nil and #fence >= length
 end
 
+-- The tab stops of a fenced block's lines: every TABSTOP columns.
+local TABSTOP = 4
+
+---`text` with each tab as the spaces up to the next tab stop (TABSTOP), from its display column.
+---@param text string
+---@return string
+local function expand_tabs(text)
+  if not text:find("\t", 1, true) then
+    return text
+  end
+  local parts, col = {}, 0
+  for piece, tab in text:gmatch("([^\t]*)(\t?)") do
+    parts[#parts + 1] = piece
+    col = col + vim.fn.strdisplaywidth(piece)
+    if tab ~= "" then
+      local n = TABSTOP - col % TABSTOP
+      parts[#parts + 1] = (" "):rep(n)
+      col = col + n
+    end
+  end
+  return table.concat(parts)
+end
+
 ---Add a line of a fenced block to `out` as written, its white space kept (a diagram keeps its
----layout), tabs as spaces; one wider than `width` wrapped as duet.buf.wrap() does.
+---layout), tabs expanded to stops of TABSTOP columns, trailing blanks dropped; one wider than
+---`width` cut into rows of `width` cells, its white space kept too.
 ---@param line string
 ---@param width integer
 ---@param out duet.markdown.Row[]
 local function add_verbatim(line, width, out)
-  local text = line:gsub("%s+$", "")
-  if text:find("\t", 1, true) then
-    text = text:gsub("\t", "    ")
+  local text = expand_tabs((line:gsub("%s+$", "")))
+  while vim.fn.strdisplaywidth(text) > width do
+    -- The most characters that fit, at least one (a character wider than the width).
+    local n = vim.fn.strchars(text)
+    local take = n
+    while take > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(text, 0, take)) > width do
+      take = take - 1
+    end
+    out[#out + 1] = { { vim.fn.strcharpart(text, 0, take) } }
+    text = vim.fn.strcharpart(text, take)
   end
-  if vim.fn.strdisplaywidth(text) <= width then
-    out[#out + 1] = { { text } }
-    return
-  end
-  for _, piece in ipairs(require("duet.buf").wrap(text, width)) do
-    out[#out + 1] = { { piece } }
-  end
+  out[#out + 1] = { { text } }
 end
 
 ---The rows of `lines` wrapped to `width` cells, the inline markdown of each line drawn: its
 ---markers hidden, its spans in their DuetMarkdown* group (run[2]; nil: the base). A list item's
 ---bullet is shown as written and its rows after the first are indented under its text; a line's
----own indent is kept on each of its rows; a fenced block is not parsed, its lines as written (wrapped
----when wider than `width`). nil and why when
+---own indent is kept on each of its rows; a fenced block is not parsed, its lines as written (cut
+---into rows when wider than `width`). nil and why when
 ---the markdown_inline parser or its query cannot be used.
 ---@param lines string[]
 ---@param width integer
@@ -439,6 +464,21 @@ function M.render(lines, width)
     end
   end
   return out
+end
+
+---The lines of a text to render(), as written (their indent is the markdown's: a list's
+---nesting, a fenced block), its blank lines at the start and the end left out.
+---@param text string
+---@return string[]
+function M.lines_of(text)
+  local lines = vim.split(text, "\n", { plain = true })
+  while lines[1] and not lines[1]:find("%S") do
+    table.remove(lines, 1)
+  end
+  while lines[#lines] and not lines[#lines]:find("%S") do
+    lines[#lines] = nil
+  end
+  return lines
 end
 
 ---A span of a buffer line: its row (0-based, of the lines to_lines() gives), its byte columns

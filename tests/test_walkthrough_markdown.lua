@@ -194,16 +194,16 @@ T["render()"] = MiniTest.new_set({
       { "```", "+-----+    +-----+", "| a   |--->|  b  |", "   **x**   `y`", "```" },
     },
     {
-      "a fenced line: its tabs as four spaces, its trailing blanks dropped",
-      { "~~~", "\tx\ty  ", "~~~" },
+      "a fenced line: its tabs to stops of four columns, its trailing blanks dropped",
+      { "~~~", "\tx\ty  ", "ab\tc", "abcde\tf", "~~~" },
       40,
-      { "~~~", "    x    y", "~~~" },
+      { "~~~", "    x   y", "ab  c", "abcde   f", "~~~" },
     },
     {
-      "a fenced line wider than the width: wrapped as duet.buf.wrap() does",
+      "a fenced line wider than the width: cut into rows of the width, its spaces kept",
       { "```", "aaa   bbb   ccc dd", "\tx\ty", "```" },
       8,
-      { "```", "aaa bbb", "ccc dd", "    x y", "```" },
+      { "```", "aaa   bb", "b   ccc ", "dd", "    x   ", "y", "```" },
     },
     {
       "an unclosed fence: as written to the end",

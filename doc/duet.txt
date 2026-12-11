@@ -2511,9 +2511,9 @@ The tools ~
                after the first under its text, wrapped to the panel's
                width (in the header across the top without a panel, to
                its width); a fenced block keeps its layout: each line as
-               written, its leading and inner spaces kept (a tab as 4
-               spaces), so an ASCII diagram stays drawn, only a line
-               wider than the panel wrapped. Another review's
+               written, its leading and inner spaces kept (tab stops
+               every 4 columns), so an ASCII diagram stays drawn, only a
+               line wider than the panel cut into rows. Another review's
                description (|duet-tools-request_review|) is shown as
                written. The review opens at the
                overview on the first step's file (of the first step
@@ -2584,8 +2584,8 @@ The tools ~
                bullet and its rows after the first start under its text;
                a fenced block (three backticks or `~~~`) is not parsed:
                its lines, fences included, as written, their spaces kept
-               (a tab as 4 spaces), and a line wider than the window
-               wrapped as other text is (runs of spaces as one). Neovim's `markdown_inline` parser does
+               (tab stops every 4 columns), and a line wider than the
+               window cut into rows of its width. Neovim's `markdown_inline` parser does
                the parsing: without it the body is shown as written (and
                the log says so, once). Headings, quotes and tables are
                shown as written. The body is indented and

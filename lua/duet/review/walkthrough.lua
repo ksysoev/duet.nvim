@@ -102,7 +102,7 @@ end
 ---summaries in the diff, and the description in the panel or header.
 ---@return boolean
 local function markdown_on()
-  return require("duet.config").get().review.walkthrough.markdown ~= false
+  return require("duet.config").get().review.walkthrough.markdown == true
 end
 
 -- The ColorScheme autocmd that defines the highlights again: `:colorscheme` clears them (`:hi

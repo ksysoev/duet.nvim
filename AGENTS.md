@@ -234,7 +234,7 @@ lua/duet/
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
                            --   and an optional side and line); the file list is one, built by the view; the
                            --   description's markdown drawn while the model's `markdown` is on (a walkthrough's,
-                           --   #576: review/markdown.lua, spans over DuetReviewDescription; description_lines)
+                           --   #576: review/markdown.lua, spans over DuetReviewDescription)
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab; the
                            --   state line and the description, which the owner sets with view:set_description()
                            --   (its markdown drawn as the panel's, wrapped to the window's width)
@@ -323,9 +323,9 @@ lua/duet/
                            --   its DuetMarkdown* group or none, wrapped as buf.wrap on the text shown; Neovim's
                            --   markdown_inline parser and its highlights query decide spans and hidden markers; a
                            --   list item's bullet as written, a hanging indent; a fenced block not parsed, its
-                           --   lines as written (spaces kept, tabs as 4), wrapped only when wider; nil and
+                           --   lines as written (spaces kept, tab stops of 4), cut into rows only when wider; nil and
                            --   why without the parser) (pure); to_lines (rows → buffer lines and spans, pure);
-                           --   render_logged (a failure logged once); define_highlights (the DuetMarkdown* groups)
+                           --   lines_of (a description's lines), render_logged (a failure logged once); define_highlights (the DuetMarkdown* groups)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and

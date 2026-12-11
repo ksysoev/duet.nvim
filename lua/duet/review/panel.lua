@@ -181,21 +181,6 @@ function Panel:fit()
   end
 end
 
----The lines of a description whose markdown is drawn, as written: their indent is the
----markdown's (a list's nesting, a fenced block). Leading white space of the first line kept.
----@param text string
----@return string[]
-function M.description_lines(text)
-  local lines = vim.split(text, "\n", { plain = true })
-  while lines[1] and not lines[1]:find("%S") do
-    table.remove(lines, 1)
-  end
-  while lines[#lines] and not lines[#lines]:find("%S") do
-    lines[#lines] = nil
-  end
-  return lines
-end
-
 ---Draw the panel from the view's model. With `follow`, its cursor goes to the current entry;
 ---without, a cursor on an entry stays on that entry (by its index in the outline).
 ---@param follow? boolean
@@ -212,7 +197,7 @@ function Panel:render(follow)
     -- The panel does not wrap: the description is wrapped to its width, again on a resize.
     local width = self:width()
     local markdown = require("duet.review.markdown")
-    local rows = model.markdown and markdown.render_logged(M.description_lines(model.description), width)
+    local rows = model.markdown and markdown.render_logged(markdown.lines_of(model.description), width)
     if rows then
       -- Its markdown drawn: each line's indent kept (a list's nesting, a fenced block), each span
       -- over the description's group.

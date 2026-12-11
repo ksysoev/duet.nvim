@@ -51,8 +51,7 @@ local function lines_of(model, width)
   local description = vim.trim(model.description or "")
   if description ~= "" then
     local markdown = require("duet.review.markdown")
-    local rows = model.markdown
-      and markdown.render_logged(require("duet.review.panel").description_lines(model.description), width)
+    local rows = model.markdown and markdown.render_logged(markdown.lines_of(model.description), width)
     if rows then
       local texts
       texts, spans = markdown.to_lines(rows)

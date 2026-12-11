@@ -147,7 +147,7 @@ end
 ---@param width integer
 ---@return duet.markdown.Row[]|nil
 local function markdown_rows(lines, width)
-  if not require("duet.config").get().review.walkthrough.markdown then
+  if require("duet.config").get().review.walkthrough.markdown ~= true then
     return nil
   end
   return require("duet.review.markdown").render_logged(lines, width)
