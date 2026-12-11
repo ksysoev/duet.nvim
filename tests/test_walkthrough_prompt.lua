@@ -49,7 +49,19 @@ T["text() holds every rule of the protocol"] = function()
     "1 to 3 sentences",
     "First what this chunk does and why it is needed",
     "stays one sentence",
-    "No markdown in a note on code, and no code quoted",
+    "No code quoted from the lines it points at",
+    -- Markdown, sparingly (#577).
+    "1 to 3 sentences of prose",
+    "is drawn, its markers hidden: use it sparingly",
+    "`code` for identifiers (a function, a field, an option)",
+    "**bold** for the one thing the reader must check",
+    "a short list only when a note has parallel points",
+    "rarely needed",
+    "a note with several bold phrases has none",
+    "naming an identifier is not quoting",
+    "a few words rather than a sentence",
+    "Headings and tables are shown as written",
+    "keep each span on one line",
     "in the panel for a step without `line`",
     "group related changes together above all",
     "Do not restate the diff line by line",
@@ -64,6 +76,7 @@ T["text() holds every rule of the protocol"] = function()
     "new side only",
     "a markdown diagram only when the control or data flow changes",
     "in a text-only step (no `file`)",
+    "inside a fenced block",
     "never in a note on code",
     "Call `walkthrough` on the diff you present",
     '`base` "HEAD~1" for the last commit',
@@ -76,9 +89,16 @@ end
 
 T["text() no longer asks for long notes or diagrams in them"] = function()
   local text = child.lua_get([[require("duet.review.walkthrough.prompt").text()]])
-  -- The old rules: long bodies, tests first, a diagram in any body; and markdown is never
-  -- allowed in a note on code without its scope.
-  for _, needle in ipairs({ "2 to 5 sentences", "Tests come first", "in a body only when", "No markdown," }) do
+  -- The old rules: long bodies, tests first, a diagram in any body; and no markdown in a note
+  -- (#547), which duet now draws (#577).
+  for _, needle in ipairs({
+    "2 to 5 sentences",
+    "Tests come first",
+    "in a body only when",
+    "No markdown",
+    "no markdown",
+    "plain prose",
+  }) do
     eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
   end
 end

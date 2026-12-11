@@ -2447,9 +2447,9 @@ The tools ~
                  `steps` (at least one), each with a `title` (one line,
                  in the panel and above the step's first line: what the
                  chunk does, a statement that stands alone), a `body`
-                 (the note, may be empty: 1 to 3 sentences of plain
-                 prose, under the title in the diff, in the panel for a
-                 step without `line`), optional `attention` and
+                 (the note, may be empty: 1 to 3 sentences of prose,
+                 under the title in the diff, in the panel for a step
+                 without `line`), optional `attention` and
                  `reason`, and
                  on a range of a file of the diff: `file` (relative to
                  the project root, or absolute), `side` (`"new"`, the
@@ -2478,7 +2478,16 @@ The tools ~
                The lengths and the form of the texts are guidance in the
                tool's description and in the walkthrough protocol
                (|duet-prompts-walkthrough|): duet checks neither, and
-               shows a longer note whole.
+               shows a longer note whole. The overview, a `summary` and a
+               `body` are markdown, which duet draws with its markers
+               hidden (|duet-config-review-walkthrough-markdown|), and the
+               descriptions ask the agent to use it sparingly: `code` for
+               identifiers, bold for the one thing to check, a few words
+               (a note with several bold phrases has none), a short list
+               only for parallel points, no headings or tables, each span
+               on one line, a diagram only in the overview or a text-only
+               step, inside a fenced block. duet neither requires, checks
+               nor strips it.
                duet checks the tour before anything opens: the arguments
                first (a missing title, an empty group, a bad `attention`
                or `reason`, `end_line` before `line`, a `purpose` other
@@ -2741,18 +2750,24 @@ the session's agent when it started.
                changes together, what a part depends on before it, the
                core or riskiest group as early as that allows, tests next
                to their code; small steps, each with a title that stands
-               alone and a note of 1 to 3 sentences of plain prose (what
-               the chunk does and why first, then what to check or its
-               link to another step only when there is something to say;
-               no markdown, no code quoted, no restating of the diff,
-               nothing the diff does not hold, an inferred reason said
-               to be one, nothing called tested without what was run);
-               a step on unchanged lines, or a context step, right
-               before a change that only makes sense through that code,
-               saying what connects them; a diagram only when the flow
-               changes, in the overview or a text-only step, never in a
-               note on code; then answer the questions among the
-               annotations with `show` and apply the rest. Its argument
+               alone and a note of 1 to 3 sentences of prose (what the
+               chunk does and why first, then what to check or its link
+               to another step only when there is something to say; no
+               code quoted, no restating of the diff, nothing the diff
+               does not hold, an inferred reason said to be one, nothing
+               called tested without what was run); a step on unchanged
+               lines, or a context step, right before a change that only
+               makes sense through that code, saying what connects them;
+               markdown, which duet draws, used sparingly in the
+               overview, summaries and notes (`code` for identifiers,
+               bold for the one thing the reader must check, a few words,
+               never several bold phrases in a note, a short list only
+               for parallel points, no headings or tables, each span on
+               one line; italic, strikethrough and links rarely); a
+               diagram only when the flow changes, in the overview or a
+               text-only step, inside a fenced block, never in a note on
+               code; then answer the questions among the annotations
+               with `show` and apply the rest. Its argument
                `what` (optional) is what to present, e.g. "the last
                commit"; the prompt ends with "Present: <what>" ("the
                uncommitted changes" without it). |:Duet-walkthrough| sends the
@@ -2778,8 +2793,9 @@ the session's agent when it started.
                "review" on the range: an overview with the tally "N
                concerns checked, M kept", groups ordered by risk, steps
                written as the walkthrough protocol's (a title that
-               stands alone, a note of 1 to 3 sentences of plain prose,
-               steps on unchanged code where a change needs it), each
+               stands alone, a note of 1 to 3 sentences of prose,
+               markdown used sparingly as that protocol says, steps on
+               unchanged code where a change needs it), each
                kept concern a "focus" step whose note gives what to
                check, the evidence and how sure (an uncertain one as a
                question), and a last
@@ -2803,7 +2819,9 @@ selection", for longer content to read, when you ask it to request your
 review or to have a document reviewed, or to walk you through its changes.
 With duet's built-in system prompt (|duet-config-system_prompt|), the
 agent also ends its reply after a change to two or more files with a
-line that offers a walkthrough; it never opens one unasked. It also
+line that offers a walkthrough; it never opens one unasked. It knows that
+a walkthrough's notes may carry markdown, sparingly: `code` for
+identifiers, bold for the one thing to check. It also
 knows that `review-pr` reviews someone else's pull request: it never
 edits its code, and posts a review only once you approve its draft.
 More tools come with upcoming features. Add your own with

@@ -9,7 +9,8 @@ local M = {}
 -- The protocol, one source for every entry point (the MCP prompt, :Duet walkthrough and the
 -- agent's skill). Based on the research in the Walkthrough milestone: order and
 -- grouping of the changes matter to the reader. The notes (#547): short, what and why first,
--- nothing the diff does not hold, and unchanged code where it explains a change.
+-- nothing the diff does not hold, and unchanged code where it explains a change. Markdown
+-- (#577): duet draws it, so sparingly, for the one thing that matters.
 local TEXT = table.concat({
   "Walk me through the changes with the `walkthrough` tool of the `duet` MCP server: an ordered, grouped "
     .. "tour of them that I step through in my editor and annotate. Build it this way:",
@@ -33,10 +34,16 @@ local TEXT = table.concat({
   '   - `title`: a specific statement of what the chunk does that stands alone, never "Fix", "Part 2" '
     .. "or a file name.",
   "   - `body`, the note shown under the title in the diff (in the panel for a step without `line`): "
-    .. "plain prose, 1 to 3 sentences. First what this chunk does and why it is needed; then, only when "
+    .. "1 to 3 sentences of prose. First what this chunk does and why it is needed; then, only when "
     .. "there is something to say, what to check (an assumption it makes, a risk, an edge case) or its "
     .. 'link to another step ("the caller is step 2.3"). A step with nothing more to add stays one '
-    .. "sentence. No markdown in a note on code, and no code quoted from the lines it points at.",
+    .. "sentence. No code quoted from the lines it points at (naming an identifier is not quoting).",
+  "   - Markdown in the overview, a `summary` and a `body` is drawn, its markers hidden: use it "
+    .. "sparingly. `code` for identifiers (a function, a field, an option), **bold** for the one thing "
+    .. "the reader must check, a few words rather than a sentence, and a short list only when a note "
+    .. "has parallel points; italic, strikethrough and links work but are rarely needed. Emphasis is "
+    .. "for the one thing that matters: a note with several bold phrases has none. Headings and tables "
+    .. "are shown as written, so leave them out, and keep each span on one line.",
   "   - Do not restate the diff line by line, claim anything the diff does not contain, or praise the "
     .. "change. Give the reason you know from the task, an issue or the code; when you only infer it, "
     .. "say so. Never call something tested or safe without saying what you ran.",
@@ -47,7 +54,8 @@ local TEXT = table.concat({
     .. "step (a step on a file outside the diff) shows that file read-only at the reviewed version, new "
     .. 'side only (no `side` "old"), and covers no change.',
   "7. Diagrams: a markdown diagram only when the control or data flow changes, and only in the overview "
-    .. "or in a text-only step (no `file`), which the panel shows; never in a note on code.",
+    .. "or in a text-only step (no `file`), which the panel shows, inside a fenced block (```); never in "
+    .. "a note on code.",
   "8. Call `walkthrough` on the diff you present, since every step is checked against it: no `base` "
     .. 'for the uncommitted changes, `staged` for the staged ones, `base` "HEAD~1" for the last commit, '
     .. '`base` "default" for this branch (against the default one), or another ref. When it returns my '

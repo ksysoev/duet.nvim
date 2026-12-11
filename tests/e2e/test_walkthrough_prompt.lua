@@ -52,7 +52,7 @@ claude_set["the prompt walkthrough and its argument; prompts/get gives the proto
 end
 
 -- Issue #547: the tool's own text says where each part is shown and how long it should be.
-claude_set["tools/list: the walkthrough tool says where its overview, summary, title and body show"] = function()
+claude_set["tools/list: the walkthrough tool says where its overview, summary, title and body show, and how to use markdown"] = function()
   e.open_claude(child)
   local bridge = e.start_bridge(child, { session = e.session(child).id })
   bridge:initialize()
@@ -73,19 +73,45 @@ claude_set["tools/list: the walkthrough tool says where its overview, summary, t
   has(tool.description, "an `overview` (shown in the panel")
   has(
     tool.description,
-    "a note shown under the step's title in the diff (in the panel for a step without `line`): plain prose, 1 to 3 sentences"
+    "a note shown under the step's title in the diff (in the panel for a step without `line`): 1 to 3 sentences of prose"
   )
+  -- Markdown is drawn, so the agent may use it, sparingly (#577).
+  has(tool.description, "Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it sparingly")
+  has(tool.description, "`code` for identifiers, **bold** for the one thing to check")
+  has(tool.description, "a diagram only in the overview or a text-only step, inside a fenced block")
   has(tool.description, "right before the change it explains")
   has(props.overview.description, "shown first, in the panel, in a few lines")
   has(props.overview.description, "what you verified and how")
+  has(props.overview.description, "Markdown is drawn, its markers hidden: sparingly, as in `body`")
+  has(props.overview.description, "inside a fenced block")
   has(group.summary.description, "Shown above the group's first step, in a line or two")
   has(group.summary.description, "the rule its steps are ordered by")
+  has(group.summary.description, "Markdown is drawn, its markers hidden: sparingly, as in a step's `body`")
   has(step.title.description, "One line, shown in the panel and above the step's first line")
   has(step.title.description, "stands alone")
   has(step.body.description, "shown under the step's title in the diff")
   has(step.body.description, "1 to 3 sentences")
   has(step.body.description, "no restating of the diff")
-  has(step.body.description, "A markdown diagram only in a text-only step")
+  has(step.body.description, "A markdown diagram only in a text-only step, inside a fenced block")
+  has(step.body.description, "Markdown is drawn, its markers hidden: use it sparingly")
+  has(step.body.description, "`code` for identifiers (a function, a field, an option)")
+  has(step.body.description, "**bold** for the one thing the reader must check")
+  has(step.body.description, "a note with several bold phrases has none")
+  has(step.body.description, "naming an identifier is not quoting")
+  has(step.body.description, "no headings or tables, each span on one line")
+  has(tool.description, "**bold** for the one thing to check (a few words)")
+  has(step.body.description, "a short list only when the note has parallel points")
+  -- The guidance of #547 that forbade it is gone.
+  for _, text in ipairs({
+    tool.description,
+    props.overview.description,
+    group.summary.description,
+    step.body.description,
+  }) do
+    for _, needle in ipairs({ "plain prose", "no markdown", "No markdown" }) do
+      eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
+    end
+  end
   -- Guidance only: the body's schema sets no length (#547: no validation added).
   eq(
     { step.body.maxLength, step.body.type, tool.inputSchema.required },
@@ -114,6 +140,15 @@ claude_set["the system prompt tells the agent to offer a walkthrough, never to o
   eq(
     prompt:find(
       [[When you have finished a change to two or more files, end your reply with one line that offers a walkthrough, such as "Want a walkthrough of these changes?"; never call `walkthrough` unasked.]],
+      1,
+      true
+    ) ~= nil,
+    true
+  )
+  -- The notes may carry markdown, sparingly (#577).
+  eq(
+    prompt:find(
+      "markdown, which duet draws, sparingly: `code` for identifiers, **bold** for the one thing to check",
       1,
       true
     ) ~= nil,

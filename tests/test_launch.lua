@@ -719,7 +719,12 @@ T["options()"]["the walkthrough part asks for the tour and the notes the protoco
   end
   local all = { part = true, protocol = true, tool = true }
   eq(where("related changes together"), all)
-  eq(where("plain prose, 1 to 3 sentences"), all)
+  eq(where("1 to 3 sentences of prose"), all)
+  -- Markdown, sparingly (#577), and no longer forbidden.
+  eq(where("`code` for identifiers"), all)
+  eq(where("**bold** for the one thing"), all)
+  eq(where("plain prose"), { part = false, protocol = false, tool = false })
+  eq(where("no markdown"), { part = false, protocol = false, tool = false })
   eq(where("what a part depends on before"), all)
   eq(where("core or riskiest group as early as"), { part = true, protocol = true, tool = false })
   eq(where("a context step on a file the changes leave unchanged"), { part = true, protocol = true, tool = false })
