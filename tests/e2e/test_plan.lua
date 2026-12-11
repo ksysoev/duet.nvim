@@ -206,6 +206,49 @@ T["plan hook: a clean q gives no decision (Claude asks); Q and :tabclose too"] =
   eq(e.prompts(child), {})
 end
 
+-- #582: the plan's review is a document review with a description (plan.HEADER), shown in the
+-- header with 'wrap'.
+T["plan hook: the header fits the description again when a :topleft vsplit narrows it, and once it closes"] = function()
+  e.open_claude(child)
+  local hook = run_hook()
+  wait_review()
+  ---The header's width, height and the rows its text takes.
+  local function header()
+    return child.lua([[
+      local win = require("duet.review.ui").current():header_window()
+      return {
+        width = vim.api.nvim_win_get_width(win),
+        height = vim.api.nvim_win_get_height(win),
+        rows = vim.api.nvim_win_text_height(win, {}).all,
+      }
+    ]])
+  end
+  local wide = header()
+  eq(wide, { width = 120, height = 2, rows = 2 })
+  -- Another window takes the tab's left side: the description wraps onto more rows, all shown.
+  e.cmd(child, "topleft 95vsplit")
+  local narrow
+  if
+    not h.wait(function()
+      narrow = header()
+      return narrow.width < 120 and narrow.height == narrow.rows
+    end, e.TIMEOUT)
+  then
+    error("the header does not show its whole text: " .. vim.inspect(narrow))
+  end
+  eq(narrow.width, 24)
+  eq(narrow.height > 2, true)
+  -- That window closes: the header shrinks back.
+  e.cmd(child, "close")
+  if not h.wait(function()
+    return vim.deep_equal(header(), wide)
+  end, e.TIMEOUT) then
+    error("the header did not shrink back: " .. vim.inspect(header()))
+  end
+  e.type(child, "q")
+  eq(outcome(hook), NONE)
+end
+
 T["plan hook: plan.approve = 'allow' makes a clean q allow"] = function()
   reconfigure({ plan = { approve = "allow" } })
   e.open_claude(child)

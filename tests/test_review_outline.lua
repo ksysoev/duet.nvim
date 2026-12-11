@@ -560,4 +560,70 @@ T["description"]["without a panel, the header draws a markdown description as th
   })
 end
 
+-- #582: the header draws its description again when its window's width changes, and only then.
+T["description"]["without a panel, the header wraps its markdown again when its window narrows or widens"] = function()
+  child.lua(DRAWN)
+  local item = "- " .. vim.trim(("word "):rep(20))
+  child.lua("_G.open({ panel = false, description = ..., description_markdown = true })", { "See **b**.\n" .. item })
+  child.lua([[
+    _G.renders = 0
+    local Header = require("duet.review.header").Header
+    local render = Header.render
+    Header.render = function(self)
+      _G.renders = _G.renders + 1
+      return render(self)
+    end
+    _G.header = function()
+      local win = _G.v:header_window()
+      local got = _G.drawn(vim.api.nvim_win_get_buf(win), "duet.review.header")
+      return { lines = got.lines, width = vim.api.nvim_win_get_width(win), height = vim.api.nvim_win_get_height(win) }
+    end
+  ]])
+  local wide = child.lua("return _G.header()")
+  eq({ #wide.lines, wide.height }, { 3, 4 })
+  -- A window across the tab's left side narrows the header: the item's rows wrapped to it.
+  child.lua([[vim.cmd("topleft 40vsplit")]])
+  eq(
+    h.wait(function()
+      return child.lua("return _G.renders") > 0
+    end),
+    true
+  )
+  h.settle(200)
+  -- One render for one narrowing: the height it sets (a WinResized again) does not render again.
+  eq(child.lua("return _G.renders"), 1)
+  local narrow = child.lua("return _G.header()")
+  eq(narrow.width, 39)
+  eq(#narrow.lines > 3, true)
+  eq(narrow.lines[1], "See b.")
+  eq(vim.startswith(narrow.lines[2], "- word"), true)
+  eq(#narrow.lines[2] <= 39, true)
+  local joined = narrow.lines[2]
+  for i = 3, #narrow.lines do
+    eq(#narrow.lines[i] <= 39, true)
+    -- The hanging indent: under the item's text.
+    eq(narrow.lines[i]:match("^  word") ~= nil, true)
+    joined = joined .. narrow.lines[i]:sub(2)
+  end
+  eq(joined, item)
+  -- Its height fitted: the label's row and the description's.
+  eq(narrow.height, 1 + #narrow.lines)
+  -- A WinResized that changes the header's height only does not draw it again.
+  child.lua("vim.api.nvim_win_set_height(_G.v:header_window(), 9)")
+  h.settle(200)
+  eq(child.lua("return { _G.renders, _G.header().height }"), { 1, 9 })
+  -- The window goes: the header widens, its rows and height back to the first ones.
+  child.lua([[vim.cmd("close")]])
+  eq(
+    h.wait(function()
+      return child.lua("return _G.renders") > 1
+    end),
+    true
+  )
+  h.settle(200)
+  eq(child.lua("return _G.renders"), 2)
+  local back = child.lua("return _G.header()")
+  eq({ back.lines, back.width, back.height }, { wide.lines, 80, 4 })
+end
+
 return T

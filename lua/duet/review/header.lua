@@ -4,7 +4,8 @@
 --- the list in the panel's words (`loading files…`, `no changes`, `error: …`), then the
 --- view's description, which the view's owner may change at any time (View:set_description()):
 --- the header draws it again and fits its height (a walkthrough's with its markdown drawn,
---- wrapped to the window's width). A window of its own, not a 'winbar': the diff
+--- wrapped to the window's width), and again each time its window's width changes (WinResized,
+--- #582: a `:topleft vsplit` or a manual resize narrows it). A window of its own, not a 'winbar': the diff
 --- windows' winbars name the file shown (duet.review.render.native). It draws what its view's
 --- `model()` gives (duet.review.PanelModel).
 
@@ -22,6 +23,8 @@ local ns = vim.api.nvim_create_namespace("duet.review.header")
 ---@field private opts duet.review.HeaderOpts
 ---@field private buf integer
 ---@field private win? integer
+---@field private width? integer the width the last render wrapped to
+---@field private group? integer the autocommands of its window
 local Header = {}
 Header.__index = Header
 M.Header = Header
@@ -117,7 +120,32 @@ function Header:show()
   wo.list = false
   wo.wrap = true
   wo.linebreak = true
+  self:watch_width()
   self:render()
+end
+
+---Draw the header again once its window's width changes: wrapped to the new width, its height
+---fitted. Only a change of the width counts, so the height render() sets, which fires
+---WinResized again, does not render again (no loop, as #548's).
+---@private
+function Header:watch_width()
+  if self.group then
+    return
+  end
+  self.group = vim.api.nvim_create_augroup("duet.review.header." .. self.buf, { clear = true })
+  vim.api.nvim_create_autocmd("WinResized", {
+    group = self.group,
+    desc = "duet: wrap the review header again for its window's new width",
+    callback = function()
+      local win = self:window()
+      if not win or not vim.tbl_contains(vim.v.event.windows or {}, win) then
+        return
+      end
+      if vim.api.nvim_win_get_width(win) ~= self.width then
+        self:render()
+      end
+    end,
+  })
 end
 
 ---The windows of `tab` that are not floating.
@@ -141,6 +169,7 @@ function Header:render()
   -- A markdown description is wrapped by duet (a list item's rows under its text): to the
   -- window's width, else the editor's.
   local width = win and vim.api.nvim_win_get_width(win) or vim.o.columns
+  self.width = width
   local lines, label_len, spans = lines_of(self.opts.model(), width)
   require("duet.buf").set_lines(buf, lines)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
@@ -174,6 +203,10 @@ end
 
 ---Wipe the header's buffer, which closes its window (the view lets go).
 function Header:delete()
+  if self.group then
+    pcall(vim.api.nvim_del_augroup_by_id, self.group)
+    self.group = nil
+  end
   if vim.api.nvim_buf_is_valid(self.buf) then
     pcall(vim.api.nvim_buf_delete, self.buf, { force = true })
   end
