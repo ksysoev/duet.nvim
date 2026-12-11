@@ -1,0 +1,488 @@
+-- Tests of duet.review.walkthrough.diagram (issue #579): its pure helpers in process (the
+-- description's placeholders, the float's content, title and geometry), draw_parts() with a
+-- part's own group, and a walkthrough without a panel (its header) in a child Neovim: no user
+-- entry point opens one, so the walkthrough's module opens it. The walkthrough as a user sees it
+-- is in tests/e2e/test_walkthrough_diagrams.lua.
+
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local diagram = require("duet.review.walkthrough.diagram")
+
+local T = MiniTest.new_set()
+
+---A ```mermaid fence of `lines`, as text.
+---@param lines string[]
+---@return string
+local function fence(lines)
+  return "```mermaid\n" .. table.concat(lines, "\n") .. "\n```"
+end
+
+local HINT = "DuetDiagramHint"
+
+T["placeholders()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a part without diagrams is given as it is",
+      { { text = "Title", markdown = false }, { text = "S\n" .. fence({ "graph LR" }), markdown = true } },
+      "gm",
+      { { text = "Title", markdown = false }, { text = "S\n" .. fence({ "graph LR" }), markdown = true } },
+      {},
+    },
+    {
+      "one fence between two lines",
+      { { text = "Flow:\n" .. fence({ "  graph LR", "A-->B" }) .. "\nDone.", markdown = true, diagrams = true } },
+      "gm",
+      {
+        { text = "Flow:", markdown = true },
+        { text = "[diagram: graph LR] gm", markdown = false, hl = HINT },
+        { text = "Done.", markdown = true },
+      },
+      { "  graph LR\nA-->B" },
+    },
+    {
+      "two fences, the blank lines next to them kept",
+      {
+        {
+          text = "One:\n\n" .. fence({ "graph LR" }) .. "\n\nTwo:\n" .. fence({ "", "graph TD" }) .. "\n",
+          markdown = true,
+          diagrams = true,
+        },
+      },
+      "gm",
+      {
+        { text = "One:", markdown = true },
+        { text = "", markdown = false },
+        { text = "[diagram: graph LR] gm", markdown = false, hl = HINT },
+        { text = "", markdown = false },
+        { text = "Two:", markdown = true },
+        { text = "[diagram: graph TD] gm", markdown = false, hl = HINT },
+        { text = "", markdown = false },
+      },
+      { "graph LR", "\ngraph TD" },
+    },
+    {
+      "a blank source, and no key",
+      { { text = fence({ "  " }), markdown = false, diagrams = true } },
+      false,
+      { { text = "[diagram]", markdown = false, hl = HINT } },
+      { "  " },
+    },
+    {
+      "a fence opened on a list item's line keeps its bullet",
+      { { text = "1. First\n2. ```mermaid\n   graph LR\n   ```", markdown = true, diagrams = true } },
+      "gm",
+      {
+        { text = "1. First", markdown = true },
+        { text = "2. [diagram: graph LR] gm", markdown = false, hl = HINT },
+      },
+      { "graph LR" },
+    },
+    {
+      "another fence stays as written",
+      { { text = "```lua\nx()\n```", markdown = true, diagrams = true } },
+      "gm",
+      { { text = "```lua\nx()\n```", markdown = true, diagrams = true } },
+      {},
+    },
+  },
+})
+
+-- `key` false: no key (a nil would end the case's arguments).
+T["placeholders()"]["%s"] = function(_, parts, key, want_parts, want_sources)
+  local got, sources = diagram.placeholders(parts, key or nil)
+  eq(got, want_parts)
+  eq(sources, want_sources)
+end
+
+T["content()"] = MiniTest.new_set({
+  parametrize = {
+    { "pending", { "graph LR" }, {}, { "rendering…" }, {} },
+    { "rendered", { "graph LR" }, { { lines = { "+--+", "|A |" } } }, { "+--+", "|A |" }, {} },
+    {
+      "failed: the reason, then the source",
+      { "graph LR\nA-->B" },
+      { { err = "diagrams: no" } },
+      { "diagrams: no", "graph LR", "A-->B" },
+      { { 0, "DuetDiagramError" } },
+    },
+    {
+      "two: a rule as wide as the widest line between them",
+      { "a", "b" },
+      { { lines = { "abc" } }, nil },
+      { "abc", ("─"):rep(10), "rendering…" },
+      { { 1, "FloatBorder" } },
+    },
+  },
+})
+
+T["content()"]["%s"] = function(_, sources, results, want_lines, want_hls)
+  local lines, hls = diagram.content(sources, results)
+  eq(lines, want_lines)
+  eq(hls, want_hls)
+end
+
+T["title()"] = function()
+  eq({ diagram.title(1), diagram.title(2), diagram.title(3) }, { "Diagram", "Diagrams (2)", "Diagrams (3)" })
+end
+
+T["geometry()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "sized to the lines, at the area's top-left",
+      { row = 2, col = 31, width = 89, height = 30 },
+      { "abcdefghijklmnopqrst", "x" },
+      "Diagram",
+      { row = 2, col = 31, width = 20, height = 2 },
+    },
+    {
+      "as wide as the title",
+      { row = 0, col = 0, width = 89, height = 30 },
+      { "ab" },
+      "Diagrams (2)",
+      { row = 0, col = 0, width = 14, height = 1 },
+    },
+    {
+      "clamped to the area, its border inside",
+      { row = 1, col = 10, width = 40, height = 6 },
+      { ("x"):rep(100), "2", "3", "4", "5", "6", "7" },
+      "Diagram",
+      { row = 1, col = 10, width = 38, height = 4 },
+    },
+    {
+      "at least one cell",
+      { row = 0, col = 0, width = 2, height = 2 },
+      {},
+      "Diagram",
+      { row = 0, col = 0, width = 1, height = 1 },
+    },
+  },
+})
+
+T["geometry()"]["%s"] = function(_, area, lines, title, want)
+  local got = diagram.geometry(area, lines, title, true)
+  eq({ row = got.row, col = got.col, width = got.width, height = got.height }, want)
+  eq({ got.relative, got.title }, { "editor", " " .. title .. " " })
+end
+
+T["geometry() without a border: no title, the whole area"] = function()
+  local area = { row = 1, col = 10, width = 40, height = 6 }
+  local got = diagram.geometry(area, { ("x"):rep(100), "2", "3", "4", "5", "6", "7" }, "Diagram", false)
+  eq(got, { relative = "editor", row = 1, col = 10, width = 40, height = 6 })
+  -- Sized to the lines only: the title is not shown.
+  eq(diagram.geometry(area, { "ab" }, "Diagrams (2)", false).width, 2)
+end
+
+T["border()"] = function()
+  eq({ diagram.border(nil) }, { true, "rounded" })
+  eq({ diagram.border("") }, { true, "rounded" })
+  eq({ diagram.border("single") }, { true, nil })
+  eq({ diagram.border("none") }, { false, nil })
+end
+
+T["with_markdown(): off, every part as written"] = function()
+  local md = require("duet.review.markdown")
+  local parts = { { text = "**a**", markdown = true }, { text = "t", markdown = false, hl = HINT } }
+  eq(md.with_markdown(parts, true), parts)
+  eq(md.with_markdown(parts, false), {
+    { text = "**a**", markdown = false },
+    { text = "t", markdown = false, hl = HINT },
+  })
+  eq(parts[1].markdown, true)
+end
+
+T["draw_parts(): a part with hl, each of its rows in that group"] = function()
+  local lines, spans = require("duet.review.markdown").draw_parts(
+    {
+      { text = "**a**", markdown = true },
+      { text = "[diagram: x y z] gm", markdown = false, hl = HINT },
+    },
+    30,
+    function(line)
+      return require("duet.buf").wrap(line, 12)
+    end
+  )
+  eq(lines, { "a", "[diagram: x", "y z] gm" })
+  eq(spans, { { 0, 0, 1, "DuetMarkdownStrong", 1 }, { 1, 0, 11, HINT, 1 }, { 2, 0, 7, HINT, 1 } })
+end
+
+-- A walkthrough without a panel: its header --------------------------------------------------
+
+local child = h.new_child()
+
+T["without a panel"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+    end,
+    post_case = function()
+      child.stop()
+    end,
+  },
+})
+
+T["without a panel"]["the header shows the placeholder, the float the diagram the same way"] = function()
+  local root = h.git_repo({
+    { files = { ["a.lua"] = { "one", "two" } }, message = "initial" },
+    { files = { ["a.lua"] = { "ONE", "two" } } },
+  })
+  local bin = h.tmp_dir()
+  h.write_file(bin, "render", "#!/bin/sh\nsed 's/^/R| /'\n")
+  vim.uv.fs_chmod(vim.fs.joinpath(bin, "render"), tonumber("755", 8))
+  child.lua(
+    [[
+    local root, cmd = ...
+    require("duet").setup({ diagrams = { cmd = { cmd } } })
+    vim.fn.chdir(root)
+    require("duet.review.source").resolve({ cwd = root }, function(source, err)
+      assert(source, err)
+      local walk = assert(require("duet.review.walkthrough.model").parse({
+        title = "T",
+        overview = "Flow:\n```mermaid\ngraph LR\n```",
+        groups = { { title = "G", steps = { { title = "All", body = "x", file = "a.lua" } } } },
+      }))
+      _G.session = assert(require("duet.review.walkthrough").open(walk, {
+        source = source,
+        panel = false,
+        on_submit = function()
+          return true
+        end,
+      }))
+    end)
+  ]],
+    { root, vim.fs.joinpath(bin, "render") }
+  )
+  eq(
+    h.wait(function()
+      return child.lua([[
+        local s = _G.session
+        if not (s and s.view:header_window()) then
+          return false
+        end
+        for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+          local buf = vim.api.nvim_win_get_buf(win)
+          if vim.api.nvim_buf_get_name(buf):find("duet://diagram", 1, true) then
+            return vim.deep_equal(vim.api.nvim_buf_get_lines(buf, 0, -1, false), { "R| graph LR" })
+          end
+        end
+        return false
+      ]])
+    end),
+    true
+  )
+  local header = child.lua([[
+    local buf = vim.api.nvim_win_get_buf(_G.session.view:header_window())
+    local ns = vim.api.nvim_get_namespaces()["duet.review.header"]
+    local hints = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+      if m[4].hl_group == "DuetDiagramHint" then
+        hints[#hints + 1] = m[2]
+      end
+    end
+    return { lines = vim.api.nvim_buf_get_lines(buf, 1, -1, false), hints = hints }
+  ]])
+  eq(header, { lines = { "T", "", "Flow:", "[diagram: graph LR] gm" }, hints = { 4 } })
+  -- The float over the diff, below the header; the focus not in it.
+  local float = child.lua([[
+    local header = _G.session.view:header_window()
+    for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(win)):find("duet://diagram", 1, true) then
+        return {
+          top = vim.api.nvim_win_get_position(win)[1],
+          below = vim.api.nvim_win_get_height(header),
+          current = vim.api.nvim_get_current_win() == win,
+        }
+      end
+    end
+  ]])
+  eq({ float.top >= float.below, float.current }, { true, false })
+end
+
+-- A Diagram over two windows of the child's tab that stand for the diff's: `_G.d`, its renders
+-- caught in `_G.renders` (their callbacks), `_G.wins` the windows its target gives.
+local DIAGRAM = [[
+  vim.cmd("vsplit")
+  local wins = vim.api.nvim_tabpage_list_wins(0)
+  _G.wins = { old = wins[1], new = wins[2] }
+  _G.renders = {}
+  require("duet.diagrams").render = function(_, cb)
+    _G.renders[#_G.renders + 1] = cb
+  end
+  _G.d = require("duet.review.walkthrough.diagram").Diagram.new(990, {
+    windows = function()
+      return _G.wins
+    end,
+    tab = function()
+      return vim.api.nvim_get_current_tabpage()
+    end,
+    key = function()
+      return "gm"
+    end,
+  })
+  _G.float_lines = function()
+    local win = _G.d:window()
+    return win and vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false) or vim.NIL
+  end
+]]
+
+T["a diagram float"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua(DIAGRAM)
+    end,
+    post_case = function()
+      child.stop()
+    end,
+  },
+})
+
+T["a diagram float"]["back() with no new window goes to the old one"] = function()
+  child.lua([[
+    _G.d:set(0, { "graph LR" })
+    _G.wins = { old = _G.wins.old }
+    vim.api.nvim_set_current_win(_G.d:window())
+    _G.d:back()
+  ]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.old"), true)
+end
+
+T["a diagram float"]["a result that comes while the command-line window is open is drawn once it closes"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" })]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  -- Closed by duet: the result opens it again. A window opened from the command-line window
+  -- fails there with E11 (Neovim 0.11; 0.12 lets a float open): made to fail on every version.
+  child.lua([[
+    _G.d:close_window()
+    local open = vim.api.nvim_open_win
+    vim.api.nvim_open_win = function(...)
+      if vim.fn.getcmdwintype() ~= "" then
+        error("E11: Invalid in command-line window", 0)
+      end
+      return open(...)
+    end
+  ]])
+  child.lua([[_G.renders[1]({ "R| graph LR" })]])
+  -- No window opens from the command-line window (E11), and no error.
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.type_keys(":q<CR>")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(child.lua("return _G.float_lines()"), { "R| graph LR" })
+    end),
+    true
+  )
+end
+
+T["a diagram float"]["closed by the user, it stays closed until the key or another position"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" })]])
+  -- :q in the float: its own window closed.
+  child.lua([[vim.api.nvim_set_current_win(_G.d:window()); vim.cmd("quit")]])
+  child.lua([[_G.d:place(); vim.api.nvim_exec_autocmds("VimResized", {}); _G.renders[1]({ "R" })]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.lua([[_G.d:key()]])
+  eq(child.lua("return _G.float_lines()"), { "R" })
+  child.lua([[vim.api.nvim_set_current_win(_G.d:window()); vim.cmd("close"); _G.d:set(1, { "graph TD" })]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+end
+
+T["a diagram float"]["shown again with the key: a failed diagram rendered again, a rendered one not"] = function()
+  child.lua([[
+    _G.d:set(0, { "a", "b" })
+    _G.renders[1](nil, "diagrams: no renderer")
+    _G.renders[2]({ "B" })
+    vim.api.nvim_set_current_win(_G.d:window())
+    _G.d:key()
+  ]])
+  eq(child.lua("return { #_G.renders, _G.float_lines() }"), { 2, vim.NIL })
+  child.lua("_G.d:key()")
+  -- Only the failed one runs again: pending meanwhile, the rendered one kept.
+  eq(child.lua("return #_G.renders"), 3)
+  eq(child.lua("return _G.float_lines()"), { "rendering…", ("─"):rep(10), "B" })
+  child.lua([[_G.renders[3]({ "A" })]])
+  eq(child.lua("return _G.float_lines()"), { "A", "─", "B" })
+end
+
+T["a diagram float"]["left by another way than q or the key: q goes to a diff window, not where the key came from"] = function()
+  child.lua([[
+    _G.d:set(0, { "a" })
+    vim.api.nvim_set_current_win(_G.wins.old)
+    _G.d:key()
+    -- Out with <C-w>p, then back in with the mouse or a window command.
+    vim.api.nvim_set_current_win(_G.wins.new)
+    vim.api.nvim_set_current_win(_G.d:window())
+    _G.d:back()
+  ]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.new"), true)
+  -- Into it with the key from the old window: back there.
+  child.lua([[
+    vim.api.nvim_set_current_win(_G.wins.old)
+    _G.d:key()
+    _G.d:back()
+  ]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.old"), true)
+end
+
+T["a diagram float"]["closed from another window (:only, a plugin): placed again on the next resize"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" })]])
+  child.lua([[vim.api.nvim_win_close(_G.d:window(), false)]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.lua([[vim.api.nvim_exec_autocmds("VimResized", {})]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+end
+
+T["a diagram float"]["a window that cannot open: logged, no error, opened on the next place"] = function()
+  child.lua([[
+    _G.d:close_window()
+    _G.open = vim.api.nvim_open_win
+    vim.api.nvim_open_win = function()
+      error("E5555: no", 0)
+    end
+    _G.d:set(0, { "graph LR" })
+  ]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.lua([[vim.api.nvim_open_win = _G.open; _G.d:place()]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+end
+
+T["a diagram float"]["a resize in the command-line window: placed once it closes"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" }); _G.d:close_window()]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  child.lua([[vim.api.nvim_exec_autocmds("VimResized", {})]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.type_keys(":q<CR>")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(child.lua("return _G.float_lines()"), { "rendering…" })
+    end),
+    true
+  )
+end
+
+T["a diagram float"]["with 'winborder' none: no border, no title, laid out again"] = function()
+  if child.fn.exists("+winborder") == 0 then
+    MiniTest.skip("no 'winborder' in this Neovim")
+  end
+  child.o.winborder = "none"
+  child.lua([[_G.d:set(0, { "graph LR" }); _G.renders[1]({ ("x"):rep(300) })]])
+  local function config()
+    return child.lua([[
+      local c = vim.api.nvim_win_get_config(_G.d:window())
+      return { width = c.width, title = c.title or vim.NIL }
+    ]])
+  end
+  eq(config(), { width = child.o.columns, title = vim.NIL })
+  child.o.columns = 60
+  eq(
+    h.wait(function()
+      return config().width == 60
+    end),
+    true
+  )
+end
+
+return T

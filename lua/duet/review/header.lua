@@ -37,7 +37,8 @@ local function one_line(s)
 end
 
 ---The header's lines: the label, the help key and the state, then the description; with
----`model.markdown`, the description's markdown drawn, wrapped to `width`.
+---`model.markdown`, the description's markdown drawn, wrapped to `width`; with `model.parts`, in
+---parts (a part's `hl` its group).
 ---@param model duet.review.PanelModel
 ---@param width integer
 ---@return string[] lines
@@ -53,10 +54,11 @@ local function lines_of(model, width)
   local spans = {} ---@type duet.markdown.Span[]
   local description = vim.trim(model.description or "")
   if description ~= "" then
-    if model.markdown then
+    if model.markdown or model.parts then
       local texts
       texts, spans = require("duet.review.markdown").draw_parts(
-        model.parts or { { text = model.description, markdown = true } },
+        model.parts and require("duet.review.markdown").with_markdown(model.parts, model.markdown == true)
+          or { { text = model.description, markdown = true } },
         width,
         function(line)
           return { line }

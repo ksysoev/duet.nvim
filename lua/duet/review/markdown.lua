@@ -517,6 +517,10 @@ end
 ---@class duet.markdown.Part
 ---@field text string
 ---@field markdown boolean
+---@field hl? string drawn as written, each of its lines in this group (a span of depth 1), e.g. a
+---walkthrough's diagram placeholder
+---@field diagrams? boolean its ```mermaid fences are a walkthrough's diagrams (the overview, a
+---text step's body): the walkthrough shows a placeholder line for each
 
 ---The text of `rows` as buffer lines, and their spans for extmarks: each run's groups, the
 ---outermost first.
@@ -560,10 +564,24 @@ function M.render_logged(lines, width)
   return rows
 end
 
+---`parts` as drawn with their markdown `on` or not: off, a copy of each with `markdown` false.
+---@param parts duet.markdown.Part[]
+---@param on boolean
+---@return duet.markdown.Part[]
+function M.with_markdown(parts, on)
+  if on then
+    return parts
+  end
+  return vim.tbl_map(function(part)
+    return vim.tbl_extend("force", part, { markdown = false })
+  end, parts)
+end
+
 ---The buffer lines of `parts`, one after the other, and the spans of their markdown: a part with
 ---`markdown` rendered on its own (render_logged(): its blank lines at the start and the end left
 ---out, a fence that it leaves open closed at its end), wrapped to `width`; a part without, or
----one whose rendering failed, line by line through `plain` (a line's rows).
+---one whose rendering failed, line by line through `plain` (a line's rows); a part with `hl`, line
+---by line through `plain`, each row in that group.
 ---@param parts duet.markdown.Part[]
 ---@param width integer
 ---@param plain fun(line: string): string[]
@@ -572,7 +590,7 @@ end
 function M.draw_parts(parts, width, plain)
   local lines, spans = {}, {} ---@type string[], duet.markdown.Span[]
   for _, part in ipairs(parts) do
-    local rows = part.markdown and M.render_logged(M.lines_of(part.text), width)
+    local rows = part.markdown and not part.hl and M.render_logged(M.lines_of(part.text), width)
     if rows then
       local texts, part_spans = M.to_lines(rows)
       for _, span in ipairs(part_spans) do
@@ -582,7 +600,12 @@ function M.draw_parts(parts, width, plain)
       vim.list_extend(lines, texts)
     else
       for _, line in ipairs(vim.split(part.text, "\n", { plain = true })) do
-        vim.list_extend(lines, plain(line))
+        for _, row in ipairs(plain(line)) do
+          lines[#lines + 1] = row
+          if part.hl then
+            spans[#spans + 1] = { #lines - 1, 0, #row, part.hl, 1 }
+          end
+        end
       end
     end
   end

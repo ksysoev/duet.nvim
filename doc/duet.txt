@@ -446,6 +446,7 @@ Defaults: >lua
           next_group = "]g",
           prev_group = "[g",
           mark_group = "gR",
+          diagram = "gm",
           sign = "",
           markdown = true,
         },
@@ -951,7 +952,7 @@ review ~
         walkthrough, they are what they were (e.g. `]s`, the next misspelled
         word). Read when a walkthrough opens: a later |duet.setup()| does
         not reach an open one's keys, and the file's own buffer gets the
-        keys read when a review first shows it. The five keys must all
+        keys read when a review first shows it. The six keys must all
         differ, and none may be a key of the review's own (`q`, `Q`, `O`, `r`,
         `<Tab>`, `<S-Tab>`, `]a`, `[a`, `a`, `A`, `e`, `d`, `@`, `R`, `f`,
         `F`, `?`, `<CR>`, `]c`, `[c`, the panel's mouse keys `<LeftRelease>`,
@@ -981,7 +982,9 @@ review ~
         time a walkthrough maps its keys, with the leaders of that moment:
         with `next_step = "<Leader>g"`, the default `]g` of `next_group` is
         left out while |mapleader| is `]`, and is mapped again by the next
-        walkthrough once |mapleader| is another key.
+        walkthrough once |mapleader| is another key. The `diagram` key's
+        default yields the same way to a step or group key you set (e.g.
+        `mark_group = "gm"`).
                                     *duet-config-review-walkthrough-next_step*
         next_step ~
             `string` (default: `"]s"`)
@@ -1007,6 +1010,17 @@ review ~
             not (see |duet-tools-walkthrough|). On the file's own buffer it
             replaces Neovim's `gR` (Virtual Replace mode) while a
             walkthrough shows it.
+                                      *duet-config-review-walkthrough-diagram*
+        diagram ~
+            `string` (default: `"gm"`)
+            Show, move into or hide the float of the walkthrough's
+            diagrams (|duet-walkthrough-diagrams|): with the float shown,
+            move the focus into it; in it, hide it and go back to the
+            window you came from; hidden, show it again. Where the
+            current position has no diagram, a message says so. Its key
+            is in the placeholder line of each diagram. On the file's own
+            buffer it replaces Neovim's `gm` (to the middle of the screen
+            line) while a walkthrough shows it.
                                     *duet-config-review-walkthrough-sign*
         sign ~
             `string` (default: `""`, `nf-cod-triangle_right`, U+EB70)
@@ -2711,6 +2725,38 @@ The tools ~
                  step not reviewed (none: stay), so a skim group is
                  skipped on purpose. On another group, the panel's cursor
                  stays there.
+               - `gm` (|duet-config-review-walkthrough-diagram|; on the
+                 file's own buffer as typed): the float of the diagrams
+                 (below): move into it, back out of it (hiding it), or
+                 show it again.
+                                                *duet-walkthrough-diagrams*
+               Diagrams: a Mermaid diagram in the overview or in a text
+               step's body (a step without `file`), a fenced block whose
+               info string is `mermaid` (|duet-diagrams|), is shown in
+               the panel's description (the header's without a panel)
+               as one line in its place, `[diagram: <its first line>] gm`
+               (|hl-DuetDiagramHint|). While that position is current, a
+               float over the diff (the region of the review's diff
+               windows, not the panel; wider with the panel hidden) shows
+               its diagrams rendered by |duet-diagrams|' renderer, in the
+               order written, a rule between two, its title `Diagram` or
+               `Diagrams (N)`. It opens without the focus, sized to its
+               content up to that region, with a border and `nowrap`
+               (`zl`, `zL` and the like scroll a wider diagram). While a
+               render runs it shows `rendering…`; a diagram that could not
+               be rendered (no renderer, |duet-config-diagrams-cmd| set to
+               `false`, a failure) shows why on one line
+               (|hl-DuetDiagramError|), then its source as written, with
+               no notification. The float closes when a step without a
+               diagram becomes current and with the review; it shows only
+               in the review's tab, and is laid out again when the
+               editor or the review's windows are resized. `gm` with the
+               float shown moves the focus into it; in it, `q` goes back
+               to the window you came from, and `gm` does too and hides
+               the float for the rest of the walkthrough, until `gm`
+               shows it again. Where the current position has no diagram,
+               `gm` says so. A step on a whole file shows its fences as
+               written, as a description of another review does.
                The call waits and answers as `request_review`'s does
                (one review per agent session across `request_review`,
                `review_document` and `walkthrough`; a cancel or
@@ -4412,6 +4458,14 @@ DuetMarkdownLink      A link's label, `[label](url)` (the URL not shown).
 DuetMarkdownStrike    `~~strikethrough~~` text. Linked to
                     `@markup.strikethrough`.
 
+A walkthrough's diagrams (|duet-walkthrough-diagrams|):
+                                                          *hl-DuetDiagramHint*
+DuetDiagramHint       The placeholder line of a diagram in the description,
+                    `[diagram: <first line>] gm`. Linked to `Special`.
+                                                         *hl-DuetDiagramError*
+DuetDiagramError      In the diagrams' float, why a diagram could not be
+                    rendered, above its source. Linked to `Comment`.
+
 Annotations ~
                                                       *duet-annotation-format*
 The format, in short (revdiff's, byte for byte): each annotation is a header
@@ -4766,7 +4820,8 @@ sequences. A diagram rendered once is kept for the editor's lifetime: the
 same source with the same command is not rendered again; one that failed
 is tried again the next time.
 
-The parts of duet that show markdown use it where they say so. Without a
+The parts of duet that show markdown use it where they say so: a
+walkthrough's diagrams (|duet-walkthrough-diagrams|). Without a
 renderer, when rendering is off, or when a render fails (an exit code other
 than 0, killed by a signal, no output, or longer than
 |duet-config-diagrams-timeout_ms|), the diagram is shown as its Mermaid

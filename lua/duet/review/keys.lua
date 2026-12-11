@@ -70,11 +70,15 @@ M.walkthrough_steps = { "next_step", "prev_step" }
 ---The walkthrough's group keys, added after its step keys.
 M.walkthrough_groups = { "next_group", "prev_group", "mark_group" }
 
----The walkthrough's keys by their config names: the step keys, then the group keys, in the order
----they are checked (a clash leaves the later one out).
+---The walkthrough's diagram key (show, focus or hide the float of its diagrams), added after its
+---group keys.
+M.walkthrough_diagram = { "diagram" }
+
+---The walkthrough's keys by their config names: the step keys, the group keys, then the diagram
+---key, in the order they are checked (a clash leaves the later one out).
 ---@type string[]
 M.walkthrough = {}
-for _, names in ipairs({ M.walkthrough_steps, M.walkthrough_groups }) do
+for _, names in ipairs({ M.walkthrough_steps, M.walkthrough_groups, M.walkthrough_diagram }) do
   for _, name in ipairs(names) do
     M.walkthrough[#M.walkthrough + 1] = name
   end

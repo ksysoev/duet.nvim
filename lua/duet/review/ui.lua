@@ -280,7 +280,7 @@ for _, lhs in ipairs(REAL_EXTRA) do
 end
 
 ---The keys of a view's owner that the file's own buffer gets as typed (no <LocalLeader>): the
----walkthrough's step and group keys (|duet-config-review-walkthrough|), as they are now. Like REAL_EXTRA,
+---walkthrough's step, group and diagram keys (|duet-config-review-walkthrough|), as they are now. Like REAL_EXTRA,
 ---each runs the view's key of that lhs, and a view without one leaves it to what it was (e.g.
 ---`]s`, the next misspelled word).
 ---@return string[]
@@ -681,9 +681,10 @@ end
 ---its width, or in the header without a panel, which fits its height to it again. With
 ---`opts.markdown`, its markdown is drawn (duet.review.markdown: markers hidden, spans in their
 ---DuetMarkdown* group, a list item's rows under its text, a fenced block as written); without
----`opts`, it is drawn as the last description was. `opts.parts` (with `markdown`): `text` in
----parts (joined by line breaks), only those with `markdown` drawn as markdown (e.g. a
----walkthrough's titles as written); nil: all of it.
+---`opts`, it is drawn as the last description was. `opts.parts`: `text` in parts (joined by
+---line breaks), only those with `markdown` drawn as markdown, and only with `opts.markdown` (e.g.
+---a walkthrough's titles as written), a part with `hl` as written in that group (a walkthrough's
+---diagram placeholder); nil: all of it.
 ---@param text? string
 ---@param opts? { markdown?: boolean, parts?: duet.markdown.Part[] }
 function View:set_description(text, opts)
