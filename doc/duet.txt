@@ -1035,8 +1035,11 @@ review ~
             blocks are known: an indented code block (4 spaces or more) is
             read as text: put code in a fenced block, whose lines are
             shown as written, spaces kept (a line wider than the window
-            wrapped). `false`: the text as written. Read each time the
-            markers or the description are drawn.
+            cut into rows of its width). In the description, the titles
+            are shown as written: only the agent's text (the overview, a
+            group's summary, a step's body) is markdown. `false`: the
+            text as written. Read each time the markers are drawn, and
+            the description when a step is shown.
 
                                                             *duet-config-plan*
 plan ~

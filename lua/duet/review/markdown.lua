@@ -404,17 +404,26 @@ end
 ---@param out duet.markdown.Row[]
 local function add_verbatim(line, width, out)
   local text = expand_tabs((line:gsub("%s+$", "")))
-  while vim.fn.strdisplaywidth(text) > width do
-    -- The most characters that fit, at least one (a character wider than the width).
-    local n = vim.fn.strchars(text)
-    local take = n
-    while take > 1 and vim.fn.strdisplaywidth(vim.fn.strcharpart(text, 0, take)) > width do
-      take = take - 1
-    end
-    out[#out + 1] = { { vim.fn.strcharpart(text, 0, take) } }
-    text = vim.fn.strcharpart(text, take)
+  if vim.fn.strdisplaywidth(text) <= width then
+    out[#out + 1] = { { text } }
+    return
   end
-  out[#out + 1] = { { text } }
+  -- One pass over its characters: each row as many as fit, at least one (a character wider than
+  -- the width).
+  local row, row_width, i = {}, 0, 1
+  while i <= #text do
+    local n = sequence_at(text, i)
+    local char = text:sub(i, i + n - 1)
+    local w = vim.fn.strdisplaywidth(char)
+    if #row > 0 and row_width + w > width then
+      out[#out + 1] = { { table.concat(row) } }
+      row, row_width = {}, 0
+    end
+    row[#row + 1] = char
+    row_width = row_width + w
+    i = i + n
+  end
+  out[#out + 1] = { { table.concat(row) } }
 end
 
 ---The rows of `lines` wrapped to `width` cells, the inline markdown of each line drawn: its
@@ -485,6 +494,11 @@ end
 ---(start, end), its group and its depth (1; 2 in a span nested in another, …: drawn over it).
 ---@alias duet.markdown.Span { [1]: integer, [2]: integer, [3]: integer, [4]: string, [5]: integer }
 
+---A part of a text drawn in a buffer (draw_parts()): its markdown drawn, or as written.
+---@class duet.markdown.Part
+---@field text string
+---@field markdown boolean
+
 ---The text of `rows` as buffer lines, and their spans for extmarks: each run's groups, the
 ---outermost first.
 ---@param rows duet.markdown.Row[]
@@ -522,9 +536,38 @@ function M.render_logged(lines, width)
   local rows, err = M.render(lines, width)
   if not rows and not failed then
     failed = true
-    require("duet.log").warn("walkthrough: markdown drawn as plain text: %s", err)
+    require("duet.log").warn("markdown: drawn as plain text: %s", err)
   end
   return rows
+end
+
+---The buffer lines of `parts`, one after the other, and the spans of their markdown: a part with
+---`markdown` rendered on its own (render_logged(): its blank lines at the start and the end left
+---out, a fence that it leaves open closed at its end), wrapped to `width`; a part without, or
+---one whose rendering failed, line by line through `plain` (a line's rows).
+---@param parts duet.markdown.Part[]
+---@param width integer
+---@param plain fun(line: string): string[]
+---@return string[] lines
+---@return duet.markdown.Span[] spans rows of `lines`
+function M.draw_parts(parts, width, plain)
+  local lines, spans = {}, {} ---@type string[], duet.markdown.Span[]
+  for _, part in ipairs(parts) do
+    local rows = part.markdown and M.render_logged(M.lines_of(part.text), width)
+    if rows then
+      local texts, part_spans = M.to_lines(rows)
+      for _, span in ipairs(part_spans) do
+        span[1] = span[1] + #lines
+        spans[#spans + 1] = span
+      end
+      vim.list_extend(lines, texts)
+    else
+      for _, line in ipairs(vim.split(part.text, "\n", { plain = true })) do
+        vim.list_extend(lines, plain(line))
+      end
+    end
+  end
+  return lines, spans
 end
 
 return M

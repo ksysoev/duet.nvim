@@ -572,6 +572,7 @@ end
 ---could not
 ---@field private description? string
 ---@field private description_markdown? boolean
+---@field private description_parts? duet.markdown.Part[]
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
 ---@field private loading? integer the generation of the listing of the files (load()) in flight
 ---@field private reading? { gen: integer, index: integer, files: duet.review.File[], source: duet.review.SourceLike, waiters: (fun(ok: boolean)|false)[] }
@@ -644,6 +645,7 @@ function View:model()
     label = self.label or "loading…",
     description = self.description,
     markdown = self.description_markdown,
+    parts = self.description_parts,
     filter = self.filter,
     state = state,
     outline = outline,
@@ -679,11 +681,14 @@ end
 ---its width, or in the header without a panel, which fits its height to it again. With
 ---`opts.markdown`, its markdown is drawn (duet.review.markdown: markers hidden, spans in their
 ---DuetMarkdown* group, a list item's rows under its text, a fenced block as written); without
----`opts`, it is drawn as the last description was.
+---`opts`, it is drawn as the last description was. `opts.parts` (with `markdown`): `text` in
+---parts (joined by line breaks), only those with `markdown` drawn as markdown (e.g. a
+---walkthrough's titles as written); nil: all of it.
 ---@param text? string
----@param opts? { markdown?: boolean }
+---@param opts? { markdown?: boolean, parts?: duet.markdown.Part[] }
 function View:set_description(text, opts)
   self.description = text
+  self.description_parts = opts and opts.parts or nil
   if opts then
     self.description_markdown = opts.markdown == true
   end

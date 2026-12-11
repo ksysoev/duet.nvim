@@ -380,6 +380,17 @@ function Walkthrough:mark(k, scroll)
   end
 end
 
+---How the view draws the description at position `p`: its markdown while the option is on (read
+---now, as the markers do), in parts, so only the agent's text is markdown (not the titles).
+---@param p integer
+---@return { markdown: boolean, parts?: duet.markdown.Part[] }
+function Walkthrough:description_opts(p)
+  if not markdown_on() then
+    return { markdown = false }
+  end
+  return { markdown = true, parts = require("duet.review.walkthrough.model").description_parts(self.walk, p) }
+end
+
 ---Go to position `p`: make its entry current, describe it and, for a step on a file, show the
 ---file at its range (with `how.focus = false`, the focus stays where it is).
 ---@param p integer
@@ -394,7 +405,7 @@ function Walkthrough:go(p, how)
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
   -- Its markdown drawn while the option is on (read now, as the markers do).
-  view:set_description(model.description(self.walk, p), { markdown = markdown_on() })
+  view:set_description(model.description(self.walk, p), self:description_opts(p))
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
   local step = self.steps[p]
@@ -755,13 +766,14 @@ function Walkthrough:start(opts)
   local session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = self:outline(1),
     description = model.description(self.walk, 0),
-    description_markdown = markdown_on(),
     keys = self:keys(opts.keys, keys),
   }))
   self.session = session
   if not session then
     return nil, err
   end
+  -- The overview's markdown drawn, its title as written.
+  session.view:set_description(model.description(self.walk, 0), self:description_opts(0))
   if #left_out > 0 then
     require("duet.util").notify(
       ("walkthrough: %s left out, with no key here:\n%s"):format(

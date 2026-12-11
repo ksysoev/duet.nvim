@@ -249,6 +249,26 @@ on["a text step's list: drawn when it is current (]s, <CR>), a long item's rows 
   close(APPROVED)
 end
 
+on["the titles as written, the summary and the body each parsed apart"] = function()
+  -- A title with markers, and a summary that leaves a fence open: the body is drawn still.
+  local why = { title = "Handle *.lua and *.vim", body = "**bold** here" }
+  local w = walk("Plain.", { why, FIVE })
+  w.groups[1].summary = "Check:\n```"
+  call("walkthrough", w)
+  wait_panel({ "Nums", "", "Plain." }, {})
+  e.type(child, "]s")
+  wait_panel({
+    "Group 1/1 · Step 1/3",
+    "Core › Handle *.lua and *.vim",
+    "Check:",
+    "```",
+    "",
+    "bold here",
+  }, { { 7, 0, 4, "DuetMarkdownStrong" } })
+  no_errors()
+  close(APPROVED)
+end
+
 -- Criterion 3 --------------------------------------------------------------------------------
 
 on["a fenced ASCII diagram: its lines as written, leading and inner spaces kept, nothing highlighted"] = function()

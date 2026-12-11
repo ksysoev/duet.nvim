@@ -281,6 +281,31 @@ T["render() of whole texts"]["a long token: cut in one pass, fast, rows as wide 
   eq({ "linear", ratio < 30, ratio }, { "linear", true, ratio })
 end
 
+T["render() of whole texts"]["a long fenced line: cut in one pass, fast, its spaces kept"] = function()
+  local line = ("ab  cd    "):rep(500)
+  local got = texts({ "```", line, "```" }, 37)
+  eq(table.concat(vim.list_slice(got, 2, #got - 1), ""), (line:gsub("%s+$", "")))
+  for i = 2, #got - 2 do
+    eq({ i, #got[i] }, { i, 37 })
+  end
+  -- In one pass: a line 8 times longer takes about 8 times as long (a cut that measures each
+  -- candidate length: 64 times and more). A ratio, the best of 3 runs each, as above.
+  ---@param n integer
+  ---@return number
+  local function best(n)
+    local lines = { "```", ("ab  cd    "):rep(n), "```" }
+    local least = math.huge
+    for _ = 1, 3 do
+      local start = vim.uv.hrtime()
+      texts(lines, 37)
+      least = math.min(least, vim.uv.hrtime() - start)
+    end
+    return least
+  end
+  local ratio = best(1600) / best(200)
+  eq({ "linear", ratio < 30, ratio }, { "linear", true, ratio })
+end
+
 T["render() of whole texts"]["a stray continuation byte after a space: a word of its own"] = function()
   eq(texts({ "a \128 b" }, 3), { "a", "\128", "b" })
 end
@@ -340,6 +365,26 @@ T["to_lines()"]["of render()'s rows: the text shown, each span over the text it 
   eq(spans, { { 0, 6, 13, "DuetMarkdownCode", 1 }, { 1, 0, 9, "DuetMarkdownStrong", 1 } })
 end
 
+T["draw_parts()"] = MiniTest.new_set()
+
+T["draw_parts()"]["each part apart: plain ones through `plain`, a fence one leaves open closed at its end"] = function()
+  local md = require("duet.review.markdown")
+  local lines, spans = md.draw_parts(
+    {
+      { text = "Title *.lua and *.vim", markdown = false },
+      { text = "\nCheck:\n```\n", markdown = true },
+      { text = "", markdown = false },
+      { text = "**bold** here", markdown = true },
+    },
+    30,
+    function(line)
+      return { "<" .. line .. ">" }
+    end
+  )
+  eq(lines, { "<Title *.lua and *.vim>", "Check:", "```", "<>", "bold here" })
+  eq(spans, { { 4, 0, 4, "DuetMarkdownStrong", 1 } })
+end
+
 T["render_logged()"] = MiniTest.new_set()
 
 T["render_logged()"]["render()'s rows; a failure gives nil, logged the first time only"] = function()
@@ -370,7 +415,7 @@ T["render_logged()"]["render()'s rows; a failure gives nil, logged the first tim
   eq({ first, second, warned }, {
     nil,
     nil,
-    { "walkthrough: markdown drawn as plain text: markdown: no markdown_inline parser: none" },
+    { "markdown: drawn as plain text: markdown: no markdown_inline parser: none" },
   })
 end
 

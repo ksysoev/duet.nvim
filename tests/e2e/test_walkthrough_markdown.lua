@@ -400,7 +400,7 @@ on["without the markdown_inline parser: the note as written, logged once, no not
       file:close()
     end
     local n = 0
-    for _ in text:gmatch("walkthrough: markdown drawn as plain text: markdown: no markdown_inline parser") do
+    for _ in text:gmatch("markdown: drawn as plain text: markdown: no markdown_inline parser") do
       n = n + 1
     end
     return n

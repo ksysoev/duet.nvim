@@ -50,11 +50,15 @@ local function lines_of(model, width)
   local spans = {} ---@type duet.markdown.Span[]
   local description = vim.trim(model.description or "")
   if description ~= "" then
-    local markdown = require("duet.review.markdown")
-    local rows = model.markdown and markdown.render_logged(markdown.lines_of(model.description), width)
-    if rows then
+    if model.markdown then
       local texts
-      texts, spans = markdown.to_lines(rows)
+      texts, spans = require("duet.review.markdown").draw_parts(
+        model.parts or { { text = model.description, markdown = true } },
+        width,
+        function(line)
+          return { line }
+        end
+      )
       for _, span in ipairs(spans) do
         span[1] = span[1] + 1
       end
