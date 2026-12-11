@@ -237,16 +237,30 @@ end
 
 T["render() of whole texts"]["a long token: cut in one pass, fast, rows as wide as the width"] = function()
   local token = ("abcdefghij"):rep(500)
-  local start = vim.uv.hrtime()
   local got = texts({ "x **" .. token .. "** y" }, 37)
-  local ms = (vim.uv.hrtime() - start) / 1e6
   eq((table.concat(got, ""):gsub(" ", "")), "x" .. token .. "y")
   eq(got[1], "x")
   for i = 2, #got - 1 do
     eq({ i, #got[i] }, { i, 37 })
   end
   eq(#got[#got] <= 37, true)
-  eq({ "fast", ms < h.timeout(500) }, { "fast", true })
+  -- In one pass: a token 8 times longer takes about 8 times as long (a cut that measures each
+  -- candidate length: 64 times and more). A ratio, not a time, so a slow runner or the line
+  -- coverage hook (DUET_COVERAGE) does not fail it; the best of 3 runs each, against noise.
+  ---@param n integer
+  ---@return number
+  local function best(n)
+    local line = { "x **" .. ("abcdefghij"):rep(n) .. "** y" }
+    local least = math.huge
+    for _ = 1, 3 do
+      local start = vim.uv.hrtime()
+      texts(line, 37)
+      least = math.min(least, vim.uv.hrtime() - start)
+    end
+    return least
+  end
+  local ratio = best(1600) / best(200)
+  eq({ "linear", ratio < 30, ratio }, { "linear", true, ratio })
 end
 
 T["render() of whole texts"]["a stray continuation byte after a space: a word of its own"] = function()
