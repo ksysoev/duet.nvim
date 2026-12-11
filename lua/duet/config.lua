@@ -557,9 +557,20 @@ end
 -- the user set that overlaps it (overlap(): a config written before them keeps working).
 local GROUP_KEYS = require("duet.review.keys").walkthrough_groups
 
+---review.walkthrough: the walkthrough's keys (nil: left out, no key), its markers' sign and
+---whether its notes draw markdown.
+---@class duet.config.Walkthrough
+---@field next_step? string
+---@field prev_step? string
+---@field next_group? string
+---@field prev_group? string
+---@field mark_group? string
+---@field sign? string
+---@field markdown? boolean
+
 ---Leave out of the merged walkthrough keys `keys` each group key the user did not set whose
 ---default overlaps (overlap()) a step key the user set: that action has no key.
----@param keys table<string, string|nil> merged review.walkthrough, changed in place
+---@param keys duet.config.Walkthrough merged review.walkthrough (its keys, sign and markdown), changed in place
 ---@param user table|nil the user's review.walkthrough
 local function yield_group_defaults(keys, user)
   if type(user) ~= "table" then
@@ -662,7 +673,7 @@ local HOW = { same = "is", prefix = "is the start of", extends = "starts with" }
 ---Whether group key `name`'s default yields at map time: the user did not set it, and a step key
 ---the user set, kept so far (`kept`), overlaps it (overlap()) as typed now.
 ---@param name string
----@param keys table<string, string|nil>
+---@param keys duet.config.Walkthrough
 ---@param user table the user's review.walkthrough
 ---@param kept string[] the keys kept so far, in WALKTHROUGH_KEYS order
 ---@return boolean
@@ -686,7 +697,7 @@ end
 ---clashes is left out (nil: its action has no key), with why: it is one of the review's own keys
 ---(REVIEW_KEYS) or a walkthrough key before it in WALKTHROUGH_KEYS (the later one is left out),
 ---the start of one, or starts with one (overlap()).
----@return table<string, string|nil> keys a copy of review.walkthrough, the keys left out nil
+---@return duet.config.Walkthrough keys a copy of review.walkthrough (its keys, sign and markdown), the keys left out nil
 ---@return string[] problems one line per key that clashes: the key, what it clashes with, the leaders
 function M.walkthrough_keys()
   local keys = vim.deepcopy(M.get().review.walkthrough)

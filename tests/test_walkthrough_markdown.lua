@@ -64,6 +64,30 @@ T["render()"] = MiniTest.new_set({
       40,
       { "Run +a * b|DuetMarkdownCode+ here" },
     },
+    {
+      "reference, shortcut and collapsed links and brackets: as written",
+      { "see items[i], [1], [text][ref], [coll][]", "- [ ] todo" },
+      80,
+      { "see items[i], [1], [text][ref], [coll][]", "- [ ] todo" },
+    },
+    {
+      "an inline link with a title and an image: their label alone",
+      { 'a [b](u "title") c ![alt](i.png) d' },
+      80,
+      { "a +b|DuetMarkdownLink+ c +alt|DuetMarkdownLink+ d" },
+    },
+    {
+      "a line that starts with a code span of three backticks: not a fence",
+      { "```code``` here **b**", "after" },
+      40,
+      { "code|DuetMarkdownCode+ here +b|DuetMarkdownStrong", "after" },
+    },
+    {
+      "backslash escapes without the backslash, entities as their character",
+      { "a \\* b \\_c\\_ &lt;tag&gt; &amp; d" },
+      80,
+      { "a * b _c_ <tag> & d" },
+    },
     { "an unclosed marker: as written", { "**not closed" }, 40, { "**not closed" } },
     { "an unclosed backtick: as written", { "a `b c" }, 40, { "a `b c" } },
     {

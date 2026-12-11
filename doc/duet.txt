@@ -1021,8 +1021,12 @@ review ~
             bold, italic, `code`, strikethrough and a link's label in
             their |hl-DuetMarkdownStrong| … groups, the markers and a
             link's URL hidden, a list item's rows indented under its
-            text. `false`: the text as written. Read each time the markers
-            are drawn.
+            text. The text is read as CommonMark reads it: `__init__` is
+            bold `init` and `a*b*c` an italic `b`, so an identifier with
+            such characters keeps them in backticks (a code span). A
+            backslash before a marker (`\*`) shows it as is, and an entity
+            (`&lt;`) as its character. `false`: the text as written. Read
+            each time the markers are drawn.
 
                                                             *duet-config-plan*
 plan ~

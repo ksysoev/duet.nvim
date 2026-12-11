@@ -33,6 +33,10 @@ local CAPTURES = {
   ["markup.strikethrough"] = "DuetMarkdownStrike",
 }
 
+-- The links drawn as their label alone, and the nodes of a label there.
+local LINKS = { inline_link = true, image = true }
+local LABELS = { link_text = true, image_description = true }
+
 ---Define the DuetMarkdown* groups, as defaults: a user's definition wins.
 function M.define_highlights()
   for group, link in pairs(M.GROUPS) do
@@ -103,18 +107,56 @@ local function inline(text)
     if not (tree and query) then
       error("no tree or no highlights query", 0)
     end
-    local hidden, group, size = {}, {}, {} ---@type table<integer, true>, table<integer, string>, table<integer, integer>
+    -- By byte: hidden, shown as another text (an entity's character), in a span's group.
+    local hidden, shown, group, size = {}, {}, {}, {} ---@type table<integer, true>, table<integer, string>, table<integer, string>, table<integer, integer>
+    ---@param from integer
+    ---@param to integer
+    local function hide(from, to)
+      for i = from + 1, to do
+        hidden[i] = true
+      end
+    end
     for id, node, metadata in query:iter_captures(tree:root(), text) do
       local _, from, _, to = node:range()
+      local capture = query.captures[id]
       local conceal = metadata.conceal
       if conceal == nil and metadata[id] then
         conceal = metadata[id].conceal
       end
-      local name = CAPTURES[query.captures[id]]
-      for i = from + 1, to do
-        if conceal == "" then
-          hidden[i] = true
+      local parent = node:parent()
+      local link = parent and LINKS[parent:type()] and parent or nil
+      local name = CAPTURES[capture] ---@type string|nil
+      if capture == "markup.link" then
+        -- A link's brackets and URL: hidden for an inline link or image only, below; a
+        -- reference or shortcut link (`[1]`, `items[i]`, `- [ ] x`) is shown as written.
+        conceal = nil
+      elseif capture == "markup.link.label" then
+        if link and LABELS[node:type()] then
+          -- The label shown, the rest of the link hidden (its URL, its title).
+          local _, link_from, _, link_to = link:range()
+          hide(link_from, from)
+          hide(to, link_to)
+        else
+          name = nil
         end
+      end
+      if node:type() == "backslash_escape" then
+        -- `\*`: the character, without its backslash (Neovim's query does not hide it).
+        hide(from, from + 1)
+      end
+      if conceal ~= nil then
+        -- The capture's range with its #offset! (a backslash escape: the backslash alone).
+        local range = vim.treesitter.get_range(node, text, metadata[id])
+        from, to = range[3], range[6]
+      end
+      if conceal == "" then
+        hide(from, to)
+      elseif type(conceal) == "string" then
+        -- An entity (`&lt;`): its character in place of its text.
+        hide(from + 1, to)
+        shown[from + 1] = conceal
+      end
+      for i = from + 1, to do
         if name and (not size[i] or to - from <= size[i]) then
           group[i], size[i] = name, to - from
         end
@@ -123,11 +165,12 @@ local function inline(text)
     local runs = {} ---@type duet.markdown.Run[]
     for i = 1, #text do
       if not hidden[i] then
+        local piece = shown[i] or text:sub(i, i)
         local last = runs[#runs]
         if last and last[2] == group[i] then
-          last[1] = last[1] .. text:sub(i, i)
+          last[1] = last[1] .. piece
         else
-          runs[#runs + 1] = { text:sub(i, i), group[i] }
+          runs[#runs + 1] = { piece, group[i] }
         end
       end
     end
@@ -218,7 +261,12 @@ end
 ---@return string|nil char
 ---@return integer|nil length
 local function fence_of(line)
-  local fence = line:match("^%s*(```+)") or line:match("^%s*(~~~+)")
+  local fence, info = line:match("^%s*(```+)(.*)$")
+  -- A backtick in the info string: not a fence (CommonMark), e.g. ```code``` a code span.
+  if fence and info:find("`", 1, true) then
+    return nil
+  end
+  fence = fence or line:match("^%s*(~~~+)")
   if fence then
     return fence:sub(1, 1), #fence
   end
