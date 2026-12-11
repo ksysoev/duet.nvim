@@ -58,6 +58,7 @@ local M = {}
 ---takes the annotations (`text` is their revdiff format, "" for none); returns true, or nil and
 ---an error: then the view and the annotations are kept
 ---@field description? string shown in the view's panel, under the label (see duet.review.ViewOpts)
+---@field description_markdown? boolean the description's markdown drawn (see duet.review.ViewOpts)
 ---@field panel? boolean false: the view has no file panel (see duet.review.ViewOpts.panel)
 ---@field outline? duet.review.Outline listed in the panel in place of the files (see
 ---duet.review.ViewOpts.outline; View:set_outline() changes it)
@@ -148,6 +149,7 @@ function ReviewSession.new(opts)
     spec = opts.spec,
     renderer = opts.renderer,
     description = opts.description,
+    description_markdown = opts.description_markdown,
     panel = opts.panel,
     outline = opts.outline,
     exclusive = opts.exclusive,

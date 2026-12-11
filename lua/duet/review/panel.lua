@@ -1,6 +1,7 @@
 ---@brief The file panel of a review view (duet.review.ui): a buffer `duet://review/files`
 --- (filetype `duet_review_files`) in a window left of the diff. Its first line is the source's
---- label, then the view's description, if any, wrapped to the panel's width, then the help key,
+--- label, then the view's description, if any, wrapped to the panel's width (its markdown drawn
+--- when the model says so: a walkthrough's), then the help key,
 --- then the rows of an outline (duet.review.Outline): entries with a label, marks and an indent,
 --- each of which targets a file and optionally a line of it. The file list (status, `+N -M`, the
 --- reviewed mark (M.REVIEWED) once reviewed and the number of annotations) is one outline, built by the view; an owner may
@@ -47,6 +48,8 @@ local ns = vim.api.nvim_create_namespace("duet.review")
 ---@class duet.review.PanelModel
 ---@field label string the source's label, or "loading…"
 ---@field description? string
+---@field markdown? boolean draw the description's markdown (duet.review.markdown): its markers
+---hidden, its spans in their DuetMarkdown* group over DuetReviewDescription; plain when it fails
 ---@field filter boolean list only the files not reviewed
 ---@field state? string the state of the file list (`error: …`, `loading files…`, `no changes`),
 ---nil once there are files
@@ -178,6 +181,21 @@ function Panel:fit()
   end
 end
 
+---The lines of a description whose markdown is drawn, as written: their indent is the
+---markdown's (a list's nesting, a fenced block). Leading white space of the first line kept.
+---@param text string
+---@return string[]
+function M.description_lines(text)
+  local lines = vim.split(text, "\n", { plain = true })
+  while lines[1] and not lines[1]:find("%S") do
+    table.remove(lines, 1)
+  end
+  while lines[#lines] and not lines[#lines]:find("%S") do
+    lines[#lines] = nil
+  end
+  return lines
+end
+
 ---Draw the panel from the view's model. With `follow`, its cursor goes to the current entry;
 ---without, a cursor on an entry stays on that entry (by its index in the outline).
 ---@param follow? boolean
@@ -193,10 +211,26 @@ function Panel:render(follow)
   if description ~= "" then
     -- The panel does not wrap: the description is wrapped to its width, again on a resize.
     local width = self:width()
-    for _, line in ipairs(vim.split(description, "\n", { plain = true })) do
-      for _, row in ipairs(require("duet.buf").wrap(vim.trim(line), width)) do
-        lines[#lines + 1] = row
+    local markdown = require("duet.review.markdown")
+    local rows = model.markdown and markdown.render_logged(M.description_lines(model.description), width)
+    if rows then
+      -- Its markdown drawn: each line's indent kept (a list's nesting, a fenced block), each span
+      -- over the description's group.
+      local texts, spans = markdown.to_lines(rows)
+      local first = #lines
+      for _, text in ipairs(texts) do
+        lines[#lines + 1] = text
         marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
+      end
+      for _, span in ipairs(spans) do
+        marks[#marks + 1] = { first + span[1], span[2], span[3], span[4], 119 + span[5] }
+      end
+    else
+      for _, line in ipairs(vim.split(description, "\n", { plain = true })) do
+        for _, row in ipairs(require("duet.buf").wrap(vim.trim(line), width)) do
+          lines[#lines + 1] = row
+          marks[#marks + 1] = { #lines - 1, 0, -1, "DuetReviewDescription" }
+        end
       end
     end
   end

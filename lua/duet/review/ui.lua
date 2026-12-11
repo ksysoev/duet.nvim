@@ -76,6 +76,8 @@ local K = require("duet.review.keys")
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field description? string shown in the panel under the label, one row per line (see
 ---View:set_description())
+---@field description_markdown? boolean the description's markdown drawn (a walkthrough's; see
+---View:set_description())
 ---@field outline? duet.review.Outline listed in the panel in place of the files (see
 ---View:set_outline()); ignored without a panel
 ---@field panel? boolean false: no file panel; the label and the description are shown in a
@@ -569,6 +571,7 @@ end
 ---@field private described? string the source's label, nil until it has described itself or when it
 ---could not
 ---@field private description? string
+---@field private description_markdown? boolean
 ---@field private outline? duet.review.Outline the owner's, listed in place of the files
 ---@field private loading? integer the generation of the listing of the files (load()) in flight
 ---@field private reading? { gen: integer, index: integer, files: duet.review.File[], source: duet.review.SourceLike, waiters: (fun(ok: boolean)|false)[] }
@@ -640,6 +643,7 @@ function View:model()
   return {
     label = self.label or "loading…",
     description = self.description,
+    markdown = self.description_markdown,
     filter = self.filter,
     state = state,
     outline = outline,
@@ -672,10 +676,17 @@ function View:set_current(index)
 end
 
 ---Show `text` as the view's description (nil: none): in the panel under the label, wrapped to
----its width, or in the header without a panel, which fits its height to it again.
+---its width, or in the header without a panel, which fits its height to it again. With
+---`opts.markdown`, its markdown is drawn (duet.review.markdown: markers hidden, spans in their
+---DuetMarkdown* group, a list item's rows under its text, a fenced block as written); without
+---`opts`, it is drawn as the last description was.
 ---@param text? string
-function View:set_description(text)
+---@param opts? { markdown?: boolean }
+function View:set_description(text, opts)
   self.description = text
+  if opts then
+    self.description_markdown = opts.markdown == true
+  end
   self:render()
 end
 
@@ -2302,6 +2313,7 @@ function M.open(source, opts)
     source = source,
     spec = opts.spec,
     description = opts.description,
+    description_markdown = opts.description_markdown,
     outline = opts.panel ~= false and opts.outline and vim.tbl_extend("force", {}, opts.outline) or nil,
     reviewed = {},
     filter = false,

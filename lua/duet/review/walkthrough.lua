@@ -98,6 +98,13 @@ local function define_highlights()
   require("duet.review.markdown").define_highlights()
 end
 
+---Whether a walkthrough's text draws its markdown (review.walkthrough.markdown): the notes and
+---summaries in the diff, and the description in the panel or header.
+---@return boolean
+local function markdown_on()
+  return require("duet.config").get().review.walkthrough.markdown ~= false
+end
+
 -- The ColorScheme autocmd that defines the highlights again: `:colorscheme` clears them (`:hi
 -- clear`), and a step shown stays drawn with them.
 local hl_autocmd
@@ -386,7 +393,8 @@ function Walkthrough:go(p, how)
   self.pos = p
   local view = session.view
   view:set_current(model.entry_of(self.kinds, p))
-  view:set_description(model.description(self.walk, p))
+  -- Its markdown drawn while the option is on (read now, as the markers do).
+  view:set_description(model.description(self.walk, p), { markdown = markdown_on() })
   -- The current step's marker, if its file is shown; else once it is ("shown").
   self:draw_markers()
   local step = self.steps[p]
@@ -747,6 +755,7 @@ function Walkthrough:start(opts)
   local session, err = require("duet.review.session").ReviewSession.new(vim.tbl_extend("force", opts, {
     outline = self:outline(1),
     description = model.description(self.walk, 0),
+    description_markdown = markdown_on(),
     keys = self:keys(opts.keys, keys),
   }))
   self.session = session

@@ -3,7 +3,8 @@
 --- `duet_review_header`). Its first line is the source's label, the help key and the state of
 --- the list in the panel's words (`loading files…`, `no changes`, `error: …`), then the
 --- view's description, which the view's owner may change at any time (View:set_description()):
---- the header draws it again and fits its height. A window of its own, not a 'winbar': the diff
+--- the header draws it again and fits its height (a walkthrough's with its markdown drawn,
+--- wrapped to the window's width). A window of its own, not a 'winbar': the diff
 --- windows' winbars name the file shown (duet.review.render.native). It draws what its view's
 --- `model()` gives (duet.review.PanelModel).
 
@@ -32,22 +33,38 @@ local function one_line(s)
   return (s:gsub("%s*\n%s*", " "))
 end
 
----The header's lines: the label, the help key and the state, then the description.
+---The header's lines: the label, the help key and the state, then the description; with
+---`model.markdown`, the description's markdown drawn, wrapped to `width`.
 ---@param model duet.review.PanelModel
+---@param width integer
 ---@return string[] lines
 ---@return integer label_len the label's length in bytes, on the first line
-local function lines_of(model)
+---@return duet.markdown.Span[] spans the description's markdown spans, rows of `lines`
+local function lines_of(model, width)
   local label = one_line(model.label)
   local first = label .. "  ? help"
   if model.state then
     first = first .. "  " .. one_line(model.state)
   end
   local lines = { first }
+  local spans = {} ---@type duet.markdown.Span[]
   local description = vim.trim(model.description or "")
   if description ~= "" then
-    vim.list_extend(lines, vim.split(description, "\n", { plain = true }))
+    local markdown = require("duet.review.markdown")
+    local rows = model.markdown
+      and markdown.render_logged(require("duet.review.panel").description_lines(model.description), width)
+    if rows then
+      local texts
+      texts, spans = markdown.to_lines(rows)
+      for _, span in ipairs(spans) do
+        span[1] = span[1] + 1
+      end
+      vim.list_extend(lines, texts)
+    else
+      vim.list_extend(lines, vim.split(description, "\n", { plain = true }))
+    end
   end
-  return lines, #label
+  return lines, #label, spans
 end
 
 ---A header with its buffer; its window opens with show().
@@ -117,14 +134,32 @@ function Header:render()
   if not vim.api.nvim_buf_is_valid(buf) then
     return
   end
-  local lines, label_len = lines_of(self.opts.model())
+  local win = self:window()
+  -- A markdown description is wrapped by duet (a list item's rows under its text): to the
+  -- window's width, else the editor's.
+  local width = win and vim.api.nvim_win_get_width(win) or vim.o.columns
+  local lines, label_len, spans = lines_of(self.opts.model(), width)
   require("duet.buf").set_lines(buf, lines)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, { end_col = label_len, hl_group = "DuetReviewHeader" })
   if #lines > 1 then
-    vim.api.nvim_buf_set_extmark(buf, ns, 1, 0, { end_row = #lines, end_col = 0, hl_group = "DuetReviewDescription" })
+    vim.api.nvim_buf_set_extmark(
+      buf,
+      ns,
+      1,
+      0,
+      { end_row = #lines, end_col = 0, hl_group = "DuetReviewDescription", priority = 110 }
+    )
   end
-  local win = self:window()
+  for _, span in ipairs(spans) do
+    vim.api.nvim_buf_set_extmark(
+      buf,
+      ns,
+      span[1],
+      span[2],
+      { end_col = span[3], hl_group = span[4], priority = 119 + span[5] }
+    )
+  end
   -- Alone in its tab (the review's other windows closed; floats do not count), its height is the
   -- editor's: setting it would grow 'cmdheight' instead.
   if win and #non_floats(vim.api.nvim_win_get_tabpage(win)) > 1 then

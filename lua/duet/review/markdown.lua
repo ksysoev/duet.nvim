@@ -4,8 +4,9 @@
 --- markers are those of Neovim's own `markdown_inline` parser and its `highlights` query (bold,
 --- italic, code, strikethrough, a link's label; a link's URL hidden). Parsed one line at a time:
 --- a list item (`- `, `* `, `+ `, `1. `) keeps its bullet as written, and its rows after the first
---- start under its text; a fenced block (``` or ~~~) is not parsed, fences included. Text
---- with no markdown wraps as duet.buf.wrap() does. Pure: no window or buffer.
+--- start under its text; a fenced block (``` or ~~~) is not parsed, fences included, its lines
+--- shown as written. Text with no markdown wraps as duet.buf.wrap() does. Pure (render_logged()
+--- logs): no window or buffer.
 
 local M = {}
 
@@ -372,10 +373,30 @@ local function closes(line, char, length)
   return fence ~= nil and #fence >= length
 end
 
+---Add a line of a fenced block to `out` as written, its white space kept (a diagram keeps its
+---layout), tabs as spaces; one wider than `width` wrapped as duet.buf.wrap() does.
+---@param line string
+---@param width integer
+---@param out duet.markdown.Row[]
+local function add_verbatim(line, width, out)
+  local text = line:gsub("%s+$", "")
+  if text:find("\t", 1, true) then
+    text = text:gsub("\t", "    ")
+  end
+  if vim.fn.strdisplaywidth(text) <= width then
+    out[#out + 1] = { { text } }
+    return
+  end
+  for _, piece in ipairs(require("duet.buf").wrap(text, width)) do
+    out[#out + 1] = { { piece } }
+  end
+end
+
 ---The rows of `lines` wrapped to `width` cells, the inline markdown of each line drawn: its
 ---markers hidden, its spans in their DuetMarkdown* group (run[2]; nil: the base). A list item's
 ---bullet is shown as written and its rows after the first are indented under its text; a line's
----own indent is kept on each of its rows; a fenced block is not parsed, wrapped as text. nil and why when
+---own indent is kept on each of its rows; a fenced block is not parsed, its lines as written (wrapped
+---when wider than `width`). nil and why when
 ---the markdown_inline parser or its query cannot be used.
 ---@param lines string[]
 ---@param width integer
@@ -389,14 +410,10 @@ function M.render(lines, width)
       if closes(line, fence_char, fence_len) then
         fence_char, fence_len = nil, nil
       end
-      for _, piece in ipairs(require("duet.buf").wrap(line, width)) do
-        out[#out + 1] = { { piece } }
-      end
+      add_verbatim(line, width, out)
     elseif opener(line) then
       fence_char, fence_len = opener(line)
-      for _, piece in ipairs(require("duet.buf").wrap(line, width)) do
-        out[#out + 1] = { { piece } }
-      end
+      add_verbatim(line, width, out)
     elseif not line:find("%S") then
       out[#out + 1] = { { "" } }
     else
@@ -422,6 +439,52 @@ function M.render(lines, width)
     end
   end
   return out
+end
+
+---A span of a buffer line: its row (0-based, of the lines to_lines() gives), its byte columns
+---(start, end), its group and its depth (1; 2 in a span nested in another, …: drawn over it).
+---@alias duet.markdown.Span { [1]: integer, [2]: integer, [3]: integer, [4]: string, [5]: integer }
+
+---The text of `rows` as buffer lines, and their spans for extmarks: each run's groups, the
+---outermost first.
+---@param rows duet.markdown.Row[]
+---@return string[] lines
+---@return duet.markdown.Span[] spans
+function M.to_lines(rows)
+  local lines, spans = {}, {} ---@type string[], duet.markdown.Span[]
+  for i, row in ipairs(rows) do
+    local parts, col = {}, 0
+    for _, run in ipairs(row) do
+      local groups = run[2]
+      if type(groups) == "string" then
+        groups = { groups }
+      end
+      for depth, group in ipairs(#run[1] > 0 and groups or {}) do
+        spans[#spans + 1] = { i - 1, col, col + #run[1], group, depth }
+      end
+      parts[#parts + 1] = run[1]
+      col = col + #run[1]
+    end
+    lines[i] = table.concat(parts)
+  end
+  return lines, spans
+end
+
+-- A failure of render_logged() was logged: once only, as every rendering would fail alike.
+local failed = false
+
+---render(), its failure logged the first time only: nil then, and the caller draws the lines as
+---plain text.
+---@param lines string[]
+---@param width integer
+---@return duet.markdown.Row[]|nil
+function M.render_logged(lines, width)
+  local rows, err = M.render(lines, width)
+  if not rows and not failed then
+    failed = true
+    require("duet.log").warn("walkthrough: markdown drawn as plain text: %s", err)
+  end
+  return rows
 end
 
 return M
