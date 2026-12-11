@@ -295,8 +295,9 @@ lua/duet/
                            --   overview and a text step's body, those fences given to its diagram float
                            --   (review/walkthrough/diagram.lua; the diagram key `gm`), closed on `ended`
   review/walkthrough/diagram.lua -- a walkthrough's Mermaid diagrams (#579): placeholders (a description's parts, each
-                           --   fence of a part with `diagrams` a line `[diagram: <first line>] gm` in
-                           --   DuetDiagramHint, and the sources), content (rendered lines, `rendering…`, a failure's
+                           --   fence of a part with `diagrams` a line `[diagram: <first line>] gm` in its place in
+                           --   that part, its indent or bullet kept, its `hl_lines` DuetDiagramHint (#588), and the
+                           --   sources), content (rendered lines, `rendering…`, a failure's
                            --   reason in DuetDiagramError and its source, a rule between two), title and geometry
                            --   (pure); Diagram: a float (`duet://diagram`, not entered, `relative = "editor"`) over
                            --   the review tab's diff windows, sized to its content, the renders of the position
@@ -343,7 +344,8 @@ lua/duet/
                            --   lines as written (spaces kept, tab stops of 4), cut into rows only when wider; nil and
                            --   why without the parser) (pure); to_lines (rows → buffer lines and spans, pure);
                            --   lines_of (a description's lines), render_logged (a failure logged once); define_highlights (the DuetMarkdown* groups);
-                           --   draw_parts (a description's parts: markdown or as written, a part's `hl` its group);
+                           --   draw_parts (a description's parts: markdown or as written, a part's `hl` its group,
+                           --   its `hl_lines` drawn in their group in place, not parsed: render()'s hl_lines);
                            --   fence_open (a line that opens a fenced block: char, length, info string, indent) and
                            --   fence_closes, which render() and duet.diagrams share (pure)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check

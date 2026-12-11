@@ -21,76 +21,41 @@ local ns = vim.api.nvim_create_namespace("duet.walkthrough.diagram")
 
 ---The parts of a description with a placeholder line in place of each ```mermaid fence of the
 ---parts that carry diagrams (`diagrams`): `[diagram: <the source's first non-blank line,
----trimmed>] <key>` (`[diagram]` for a blank source; no key when `key` is nil), as written, in
----DuetDiagramHint. The text around a fence stays a part of its own (its markdown as before), the
----blank lines next to the fence parts of their own, so they are drawn. The other parts are
----given as they are. Also the fences' sources, in order.
+---trimmed>] <key>` (`[diagram]` for a blank source; no key when `key` is nil), after what comes
+---before the fence on its line (its indent, a list item's bullet), drawn in DuetDiagramHint and
+---not parsed (the part's `hl_lines`). The placeholder stays in its part, so the text around it
+---keeps its block (a list item the fence is indented under, the rest of the list). The other parts
+---are given as they are. Also the fences' sources, in order.
 ---@param parts duet.markdown.Part[]
 ---@param key string|nil the diagram key (review.walkthrough.diagram), nil: left out
 ---@return duet.markdown.Part[] parts
 ---@return string[] sources
 function M.placeholders(parts, key)
   local diagrams = require("duet.diagrams")
+  local markdown = require("duet.review.markdown")
   local out, sources = {}, {} ---@type duet.markdown.Part[], string[]
-  local function blank()
-    out[#out + 1] = { text = "", markdown = false }
-  end
-  ---Lines `first`..`last` of `lines` as parts of `part`: the blank lines at an end next to a
-  ---fence (`lead`, `trail`) as blank parts of their own.
-  ---@param part duet.markdown.Part
-  ---@param lines string[]
-  ---@param first integer
-  ---@param last integer
-  ---@param lead boolean
-  ---@param trail boolean
-  local function segment(part, lines, first, last, lead, trail)
-    local a, b = first, last
-    if lead then
-      while a <= b and not lines[a]:find("%S") do
-        a = a + 1
-      end
-    end
-    if trail then
-      while b >= a and not lines[b]:find("%S") do
-        b = b - 1
-      end
-    end
-    for _ = first, a - 1 do
-      blank()
-    end
-    if a <= b then
-      out[#out + 1] = { text = table.concat(lines, "\n", a, b), markdown = part.markdown }
-    end
-    for _ = b + 1, last do
-      blank()
-    end
-  end
   for _, part in ipairs(parts) do
     local fences = part.diagrams and diagrams.fences(part.text) or {}
     if #fences == 0 then
       out[#out + 1] = part
     else
       local lines = vim.split(part.text, "\n", { plain = true })
+      local kept, hl_lines = {}, {} ---@type string[], table<integer, string>
       local from = 1
-      for i, fence in ipairs(fences) do
-        segment(part, lines, from, fence.first - 1, i > 1, true)
+      for _, fence in ipairs(fences) do
+        vim.list_extend(kept, lines, from, fence.first - 1)
         local first = fence.source:match("[^\n]*%S[^\n]*")
         local label = first and ("[diagram: %s]"):format(vim.trim(first)) or "[diagram]"
-        -- A fence opened on a list item's line keeps the item's bullet (`2. `) before it.
-        local _, _, _, indent = require("duet.review.markdown").fence_open(lines[fence.first])
-        local prefix = lines[fence.first]:sub(1, indent or 0)
-        if not prefix:find("%S") then
-          prefix = ""
-        end
-        out[#out + 1] = {
-          text = prefix .. (key and ("%s %s"):format(label, key) or label),
-          markdown = false,
-          hl = "DuetDiagramHint",
-        }
+        local _, _, _, indent = markdown.fence_open(lines[fence.first])
+        kept[#kept + 1] = lines[fence.first]:sub(1, indent or 0) .. (key and ("%s %s"):format(label, key) or label)
+        hl_lines[#kept] = "DuetDiagramHint"
         sources[#sources + 1] = fence.source
         from = fence.last + 1
       end
-      segment(part, lines, from, #lines, true, false)
+      vim.list_extend(kept, lines, from, #lines)
+      local placed = vim.tbl_extend("force", part, { text = table.concat(kept, "\n"), hl_lines = hl_lines })
+      placed.diagrams = nil
+      out[#out + 1] = placed
     end
   end
   return out, sources
