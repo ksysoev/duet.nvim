@@ -379,13 +379,51 @@ end
 
 T["a diagram float"]["closed by the user, it stays closed until the key or another position"] = function()
   child.lua([[_G.d:set(0, { "graph LR" })]])
-  child.lua([[vim.api.nvim_win_close(_G.d:window(), false)]])
+  -- :q in the float: its own window closed.
+  child.lua([[vim.api.nvim_set_current_win(_G.d:window()); vim.cmd("quit")]])
   child.lua([[_G.d:place(); vim.api.nvim_exec_autocmds("VimResized", {}); _G.renders[1]({ "R" })]])
   eq(child.lua("return _G.float_lines()"), vim.NIL)
   child.lua([[_G.d:key()]])
   eq(child.lua("return _G.float_lines()"), { "R" })
-  child.lua([[vim.api.nvim_win_close(_G.d:window(), false); _G.d:set(1, { "graph TD" })]])
+  child.lua([[vim.api.nvim_set_current_win(_G.d:window()); vim.cmd("close"); _G.d:set(1, { "graph TD" })]])
   eq(child.lua("return _G.float_lines()"), { "rendering…" })
+end
+
+T["a diagram float"]["closed from another window (:only, a plugin): placed again on the next resize"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" })]])
+  child.lua([[vim.api.nvim_win_close(_G.d:window(), false)]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.lua([[vim.api.nvim_exec_autocmds("VimResized", {})]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+end
+
+T["a diagram float"]["a window that cannot open: logged, no error, opened on the next place"] = function()
+  child.lua([[
+    _G.d:close_window()
+    _G.open = vim.api.nvim_open_win
+    vim.api.nvim_open_win = function()
+      error("E5555: no", 0)
+    end
+    _G.d:set(0, { "graph LR" })
+  ]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.lua([[vim.api.nvim_open_win = _G.open; _G.d:place()]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+end
+
+T["a diagram float"]["a resize in the command-line window: placed once it closes"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" }); _G.d:close_window()]])
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  child.lua([[vim.api.nvim_exec_autocmds("VimResized", {})]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.type_keys(":q<CR>")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(child.lua("return _G.float_lines()"), { "rendering…" })
+    end),
+    true
+  )
 end
 
 T["a diagram float"]["with 'winborder' none: no border, no title, laid out again"] = function()

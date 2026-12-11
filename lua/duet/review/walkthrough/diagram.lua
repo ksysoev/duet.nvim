@@ -225,6 +225,7 @@ end
 ---@field dismissed? boolean its window closed by the user (`:q`, <C-w>c): not opened again until the key or another position
 ---@field bordered? boolean the float, as opened, has a border (and a title)
 ---@field retrying? boolean a refresh that failed (the command-line window open) waits for it to close
+---@field placing? boolean a place() asked for in the command-line window waits for it to close
 local Diagram = {}
 Diagram.__index = Diagram
 M.Diagram = Diagram
@@ -262,8 +263,9 @@ end
 function Diagram:close_window()
   local win = self:window()
   self.win = nil
-  if win then
-    pcall(vim.api.nvim_win_close, win, true)
+  -- Not closed (E11 in the command-line window): still its window.
+  if win and not pcall(vim.api.nvim_win_close, win, true) and vim.api.nvim_win_is_valid(win) then
+    self.win = win
   end
 end
 
@@ -337,6 +339,21 @@ function Diagram:place()
   if self.ended then
     return
   end
+  -- No window opens, moves or closes from the command-line window (E11): once it is closed.
+  if vim.fn.getcmdwintype() ~= "" then
+    if not self.placing and self.group then
+      self.placing = true
+      require("duet.terminal.windows").when_cmdwin_closed(
+        self.group,
+        "duet: place the walkthrough's diagrams",
+        function()
+          self.placing = false
+          self:place()
+        end
+      )
+    end
+    return
+  end
   if #self.sources == 0 or self.hidden then
     self:close_window()
     return
@@ -370,7 +387,12 @@ function Diagram:place()
   config.focusable = true
   config.style = "minimal"
   config.noautocmd = true
-  win = vim.api.nvim_open_win(buf, false, config)
+  local ok, opened = pcall(vim.api.nvim_open_win, buf, false, config)
+  if not ok then
+    require("duet.log").warn("walkthrough: the diagrams' float not opened: %s", opened)
+    return
+  end
+  win = opened
   self.win = win
   -- A new window takes the current one's options: a diff window's would join the diff.
   local wo = vim.wo[win][0]
@@ -512,10 +534,11 @@ function Diagram:watch()
     group = group,
     desc = "duet: the walkthrough's diagrams closed",
     callback = function(args)
-      -- duet forgets its window before it closes it: this is a close of the user's.
+      -- duet forgets its window before it closes it: this is a close of another's. The user's
+      -- own (`:q`, <C-w>c in it) dismisses it; another (`:only`, a plugin) does not.
       if self.win and tonumber(args.match) == self.win then
+        self.dismissed = vim.api.nvim_get_current_win() == self.win
         self.win = nil
-        self.dismissed = true
       end
     end,
   })

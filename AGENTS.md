@@ -66,7 +66,8 @@ lua/duet/
   init.lua                 -- setup(), public API (send, review, …)
   config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough with the leaders
                            --   of now: a group default the user did not set left out, silently, while a step key
-                           --   the user set overlaps it; a key that clashes left out, with why)
+                           --   the user set overlaps it, and the diagram default while a step or group key the
+                           --   user set does (YIELDS_TO); a key that clashes left out, with why)
   commands.lua             -- :Duet <sub> dispatcher and completion registry
   health.lua               -- :checkhealth duet, with a check registry
   util.lua  log.lua        -- notify, one line of a caught error, shorten (a reason in a message), paths, git
@@ -235,10 +236,12 @@ lua/duet/
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
                            --   and an optional side and line); the file list is one, built by the view; the
                            --   description's markdown drawn while the model's `markdown` is on (a walkthrough's,
-                           --   #576: review/markdown.lua, spans over DuetReviewDescription)
+                           --   #576: review/markdown.lua, spans over DuetReviewDescription); in the model's
+                           --   `parts` also while it is off (each as written, a part's `hl` its group: a
+                           --   walkthrough's diagram placeholder, #579)
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab; the
                            --   state line and the description, which the owner sets with view:set_description()
-                           --   (its markdown drawn as the panel's, wrapped to the window's width; drawn
+                           --   (its markdown and parts drawn as the panel's, wrapped to the window's width; drawn
                            --   again, its height fitted, on a WinResized that changed its width, #582)
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
                            --   holders, the buffer's own mappings saved and put back
