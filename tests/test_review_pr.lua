@@ -99,7 +99,9 @@ T["text() holds every rule of the protocol"] = MiniTest.new_set({
     { "no code quoted", "No code quoted from its lines" },
     -- Markdown, sparingly, as the walkthrough protocol has it (#577).
     { "markdown drawn, sparingly", "is drawn, its markers hidden: use it sparingly" },
-    { "code for identifiers", "`code` for identifiers (a function, a field, an option)" },
+    { "code for identifiers", "`code` for identifiers (a function, a field, an option; naming one is not quoting" },
+    { "bold a few words", "a few words rather than a sentence" },
+    { "no headings or tables", "no headings or tables, each span on one line" },
     { "bold for what to check", "**bold** for the one thing the reader must check" },
     { "one bold", "a note with several bold phrases has none" },
     { "short lists", "a short list only for parallel points" },

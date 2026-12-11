@@ -37,12 +37,13 @@ local TEXT = table.concat({
     .. "1 to 3 sentences of prose. First what this chunk does and why it is needed; then, only when "
     .. "there is something to say, what to check (an assumption it makes, a risk, an edge case) or its "
     .. 'link to another step ("the caller is step 2.3"). A step with nothing more to add stays one '
-    .. "sentence. No code quoted from the lines it points at.",
+    .. "sentence. No code quoted from the lines it points at (naming an identifier is not quoting).",
   "   - Markdown in the overview, a `summary` and a `body` is drawn, its markers hidden: use it "
     .. "sparingly. `code` for identifiers (a function, a field, an option), **bold** for the one thing "
-    .. "the reader must check, and a short list only when a note has parallel points; italic, "
-    .. "strikethrough and links work but are rarely needed. Emphasis is for the one thing that matters: "
-    .. "a note with several bold phrases has none.",
+    .. "the reader must check, a few words rather than a sentence, and a short list only when a note "
+    .. "has parallel points; italic, strikethrough and links work but are rarely needed. Emphasis is "
+    .. "for the one thing that matters: a note with several bold phrases has none. Headings and tables "
+    .. "are shown as written, so leave them out, and keep each span on one line.",
   "   - Do not restate the diff line by line, claim anything the diff does not contain, or praise the "
     .. "change. Give the reason you know from the task, an issue or the code; when you only infer it, "
     .. "say so. Never call something tested or safe without saying what you ran.",

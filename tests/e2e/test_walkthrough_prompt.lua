@@ -97,6 +97,9 @@ claude_set["tools/list: the walkthrough tool says where its overview, summary, t
   has(step.body.description, "`code` for identifiers (a function, a field, an option)")
   has(step.body.description, "**bold** for the one thing the reader must check")
   has(step.body.description, "a note with several bold phrases has none")
+  has(step.body.description, "naming an identifier is not quoting")
+  has(step.body.description, "no headings or tables, each span on one line")
+  has(tool.description, "**bold** for the one thing to check (a few words)")
   has(step.body.description, "a short list only when the note has parallel points")
   -- The guidance of #547 that forbade it is gone.
   for _, text in ipairs({
