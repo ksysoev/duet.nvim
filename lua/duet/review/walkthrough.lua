@@ -788,9 +788,6 @@ end
 
 ---The session has ended: nothing watched, nothing drawn.
 function Walkthrough:on_ended()
-  if self.diagram then
-    self.diagram:close()
-  end
   vim.on_key(nil, self.wheel_ns)
   pcall(vim.api.nvim_del_augroup_by_id, self.group)
   self:clear_range()
@@ -827,6 +824,10 @@ function Walkthrough:start(opts)
       return keys.diagram
     end,
   })
+  -- Its float, buffer and autocmds go with the session, however the steps below go.
+  session:on("ended", function()
+    self.diagram:close()
+  end)
   -- The overview's markdown drawn, its title as written; its diagrams.
   self:describe(0)
   if #left_out > 0 then

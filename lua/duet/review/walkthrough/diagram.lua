@@ -498,7 +498,13 @@ function Diagram:key()
   if self.hidden or not win then
     self.hidden = false
     self.dismissed = false
-    self:refresh()
+    -- A diagram that failed is rendered again (a renderer installed meanwhile).
+    for i, result in pairs(self.results) do
+      if result.err then
+        self.results[i], self.started[i] = nil, nil
+      end
+    end
+    self:set(self.pos, self.sources)
     return
   end
   self.from = vim.api.nvim_get_current_win()
@@ -527,6 +533,16 @@ function Diagram:watch()
           self:place()
           return
         end
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinLeave", {
+    group = group,
+    desc = "duet: the walkthrough's diagrams left",
+    callback = function()
+      -- Left by another way than q or the key (which go back first): no window to go back to.
+      if self.win and vim.api.nvim_get_current_win() == self.win then
+        self.from = nil
       end
     end,
   })

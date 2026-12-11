@@ -389,6 +389,43 @@ T["a diagram float"]["closed by the user, it stays closed until the key or anoth
   eq(child.lua("return _G.float_lines()"), { "rendering…" })
 end
 
+T["a diagram float"]["shown again with the key: a failed diagram rendered again, a rendered one not"] = function()
+  child.lua([[
+    _G.d:set(0, { "a", "b" })
+    _G.renders[1](nil, "diagrams: no renderer")
+    _G.renders[2]({ "B" })
+    vim.api.nvim_set_current_win(_G.d:window())
+    _G.d:key()
+  ]])
+  eq(child.lua("return { #_G.renders, _G.float_lines() }"), { 2, vim.NIL })
+  child.lua("_G.d:key()")
+  -- Only the failed one runs again: pending meanwhile, the rendered one kept.
+  eq(child.lua("return #_G.renders"), 3)
+  eq(child.lua("return _G.float_lines()"), { "rendering…", ("─"):rep(10), "B" })
+  child.lua([[_G.renders[3]({ "A" })]])
+  eq(child.lua("return _G.float_lines()"), { "A", "─", "B" })
+end
+
+T["a diagram float"]["left by another way than q or the key: q goes to a diff window, not where the key came from"] = function()
+  child.lua([[
+    _G.d:set(0, { "a" })
+    vim.api.nvim_set_current_win(_G.wins.old)
+    _G.d:key()
+    -- Out with <C-w>p, then back in with the mouse or a window command.
+    vim.api.nvim_set_current_win(_G.wins.new)
+    vim.api.nvim_set_current_win(_G.d:window())
+    _G.d:back()
+  ]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.new"), true)
+  -- Into it with the key from the old window: back there.
+  child.lua([[
+    vim.api.nvim_set_current_win(_G.wins.old)
+    _G.d:key()
+    _G.d:back()
+  ]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.old"), true)
+end
+
 T["a diagram float"]["closed from another window (:only, a plugin): placed again on the next resize"] = function()
   child.lua([[_G.d:set(0, { "graph LR" })]])
   child.lua([[vim.api.nvim_win_close(_G.d:window(), false)]])
