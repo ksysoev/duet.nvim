@@ -557,7 +557,7 @@ T["the script builds the real manual"] = function()
   end
   local pages = vim.fn.glob(out .. "/*.html", false, true)
   eq(#pages, numbered + 1)
-  eq(numbered, 18)
+  eq(numbered, 19)
   for _, file in ipairs({ "index.html", "style.css", "search.js", "search-index.js" }) do
     eq({ file, vim.fn.filereadable(out .. "/" .. file) }, { file, 1 })
   end

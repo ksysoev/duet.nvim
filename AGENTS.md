@@ -326,7 +326,9 @@ lua/duet/
                            --   list item's bullet as written, a hanging indent; a fenced block not parsed, its
                            --   lines as written (spaces kept, tab stops of 4), cut into rows only when wider; nil and
                            --   why without the parser) (pure); to_lines (rows → buffer lines and spans, pure);
-                           --   lines_of (a description's lines), render_logged (a failure logged once); define_highlights (the DuetMarkdown* groups)
+                           --   lines_of (a description's lines), render_logged (a failure logged once); define_highlights (the DuetMarkdown* groups);
+                           --   fence_open (a line that opens a fenced block: char, length, info string, indent) and
+                           --   fence_closes, which render() and duet.diagrams share (pure)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
@@ -357,6 +359,13 @@ lua/duet/
                            --   and release: changed, an exit ends a turn); text() for a statusline; check_ready (a
                            --   status that disagrees with a send's screen read: logged, debug); the screen
                            --   check (#479: busy or needs you that the screen no longer shows → idle)
+  diagrams.lua             -- Mermaid diagrams as text (#578): fences (the closed ```mermaid blocks of a text: source
+                           --   with the fence's indent dropped, first and last line; markdown.lua's fence functions)
+                           --   (pure); resolve (diagrams.cmd, read at each render, else the first of mmdflux and
+                           --   mermaid-ascii on PATH); render (async vim.system: the source on stdin, NO_COLOR=1,
+                           --   diagrams.timeout_ms; its stdout as lines without escape sequences, UTF-8 repaired;
+                           --   cached by command and source, failures not; nil and why, logged, never notified;
+                           --   the callback always on a later turn); health (the `diagrams` section, runs nothing)
   title.lua                -- terminal title (#535, title.enabled): 'title' and 'titlestring' as `<icon> <task>` of
                            --   the most urgent session (pick: needs you > done > exited > busy > idle > running >
                            --   starting, then the last status change), the task its b:term_title without the
