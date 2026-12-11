@@ -785,8 +785,9 @@ M.register_system_prompt(
   "When the user asks you to explain, present or walk them through your changes, call `walkthrough`: a "
     .. "`title`, an `overview` (the big picture) and `groups` of `steps` in reading order: related "
     .. "changes together, what a part depends on before it, the core or riskiest group as early as that "
-    .. "allows. Each step has a note in `body` (plain prose, 1 to 3 sentences: what the chunk does and "
-    .. "why, never a restatement of the diff) and points at a range of a file of the diff (`file`, "
+    .. "allows. Each step has a note in `body` (1 to 3 sentences of prose: what the chunk does and "
+    .. "why, never a restatement of the diff; markdown, which duet draws, sparingly: `code` for "
+    .. "identifiers, **bold** for the one thing to check) and points at a range of a file of the diff (`file`, "
     .. '`line`, `end_line`; `side` "old" for removed lines), or is text only. Where unchanged code '
     .. "explains a change (a caller, an interface), add a step on those lines, or a context step on a "
     .. "file the changes leave unchanged (read-only, new side only), right before that change. Mark "

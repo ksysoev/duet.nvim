@@ -54,10 +54,14 @@ local TEXT = table.concat({
     .. "group is for and the rule its steps are ordered by.",
   '   - Each step has a `title` that states what the chunk does and stands alone (never "Fix" or a '
     .. "file name) and a note (`body`, shown under the title in the diff; in the panel for a step "
-    .. "without `line`): plain prose, 1 to 3 sentences, what the chunk does and why first, then, only "
+    .. "without `line`): 1 to 3 sentences of prose, what the chunk does and why first, then, only "
     .. "when there is something to say, what to check or its link to another step; a step with nothing "
-    .. "more to add stays one sentence. No markdown in a note on code, no code quoted from its lines, no "
+    .. "more to add stays one sentence. No code quoted from its lines, no "
     .. "restating of the diff, nothing the diff does not contain; when you only infer a reason, say so.",
+  "   - Markdown in the overview, a `summary` and a `body` is drawn, its markers hidden: use it "
+    .. "sparingly. `code` for identifiers (a function, a field, an option), **bold** for the one thing the reader must "
+    .. "check (a note with several bold phrases has none), a short list only for parallel points; a "
+    .. "diagram only in the overview or a text-only step, inside a fenced block.",
   '   - Each kept concern, about 5 at most, is a step at its range with `attention` "focus", a short '
     .. "`reason`, and a note of 1 to 3 sentences that gives, instead, what to check, the evidence and how "
     .. "sure you are; word an uncertain concern as a question. Concerns come first in their group.",

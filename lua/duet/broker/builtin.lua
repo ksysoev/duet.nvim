@@ -224,9 +224,12 @@ M.tools = {
       .. "part depends on before it. A step points at a range of a file of the diff (`file`, `line`, "
       .. '`end_line`; `side` "old" for removed lines, old-file numbering), or is text only (no `file`). '
       .. "Every step explains itself in `body`, a note shown under the step's title in the diff (in the "
-      .. "panel for a step without `line`): plain prose, 1 to 3 sentences, what the chunk does and why "
+      .. "panel for a step without `line`): 1 to 3 sentences of prose, what the chunk does and why "
       .. "first, then what to check, only when there is something to say; never a restatement of the "
-      .. "diff. A step may also point at unchanged "
+      .. "diff. Markdown in `overview`, `summary` and `body` is drawn, its markers hidden: use it "
+      .. "sparingly, `code` for identifiers, **bold** for the one thing to check, a short list only for "
+      .. "parallel points, and a diagram only in the overview or a text-only step, inside a fenced "
+      .. "block. A step may also point at unchanged "
       .. "lines, or at a file the changes leave unchanged (a context step: e.g. the caller or the "
       .. "interface a change relies on), right before the change it explains: a context step is shown "
       .. "read-only at the reviewed version, new side only, and covers no change. Mark what deserves care with "
@@ -256,7 +259,8 @@ M.tools = {
           type = "string",
           description = "The big picture, shown first, in the panel, in a few lines (may be empty): what the "
             .. "changes are for and why, the route the tour takes, where the risk is, what is mechanical, and "
-            .. "what you verified and how. A markdown diagram only when the control or data flow changes.",
+            .. "what you verified and how. Markdown is drawn, its markers hidden: sparingly, as in `body`. A "
+            .. "markdown diagram, inside a fenced block, only when the control or data flow changes.",
         },
         groups = {
           type = "array",
@@ -269,7 +273,8 @@ M.tools = {
               summary = {
                 type = "string",
                 description = "Shown above the group's first step, in a line or two: what the group is for "
-                  .. 'and the rule its steps are ordered by (e.g. "the type, then its two callers, then the test").',
+                  .. 'and the rule its steps are ordered by (e.g. "the type, then its two callers, then the test"). '
+                  .. "Markdown is drawn, its markers hidden: sparingly, as in a step's `body`.",
               },
               attention = {
                 type = "string",
@@ -297,10 +302,14 @@ M.tools = {
                     body = {
                       type = "string",
                       description = "The note, shown under the step's title in the diff (in the panel for a "
-                        .. "step without `line`): plain prose, 1 to 3 sentences, what the chunk does and why "
-                        .. "first, then what to check, only when there is something to say; no markdown, no "
-                        .. "code quoted from its lines, no restating of the diff (may be empty). A markdown "
-                        .. "diagram only in a text-only step, when the control or data flow changes.",
+                        .. "step without `line`): 1 to 3 sentences of prose, what the chunk does and why "
+                        .. "first, then what to check, only when there is something to say; no code quoted "
+                        .. "from its lines, no restating of the diff (may be empty). Markdown is drawn, its "
+                        .. "markers hidden: use it sparingly, `code` for identifiers (a function, a field, an "
+                        .. "option), **bold** for the one thing the reader must check (a note with several "
+                        .. "bold phrases has none), a short list only when the note has parallel points. A "
+                        .. "markdown diagram only in a text-only step, inside a fenced block, when the "
+                        .. "control or data flow changes.",
                     },
                     attention = {
                       type = "string",

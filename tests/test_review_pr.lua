@@ -92,11 +92,18 @@ T["text() holds every rule of the protocol"] = MiniTest.new_set({
     { "a group's summary and its order", "what the group is for and the rule its steps are ordered by" },
     { "a title that stands alone", "a `title` that states what the chunk does and stands alone" },
     { "the note under the title", "a note (`body`, shown under the title in the diff; in the panel for a step" },
-    { "short notes", "plain prose, 1 to 3 sentences" },
+    { "short notes", "1 to 3 sentences of prose" },
     { "why first", "what the chunk does and why first" },
     { "no restating", "no restating of the diff, nothing the diff does not contain" },
     { "an inferred reason", "when you only infer a reason, say so" },
-    { "markdown scoped", "No markdown in a note on code" },
+    { "no code quoted", "No code quoted from its lines" },
+    -- Markdown, sparingly, as the walkthrough protocol has it (#577).
+    { "markdown drawn, sparingly", "is drawn, its markers hidden: use it sparingly" },
+    { "code for identifiers", "`code` for identifiers (a function, a field, an option)" },
+    { "bold for what to check", "**bold** for the one thing the reader must check" },
+    { "one bold", "a note with several bold phrases has none" },
+    { "short lists", "a short list only for parallel points" },
+    { "diagrams fenced", "a diagram only in the overview or a text-only step, inside a fenced block" },
     {
       "a concern's note",
       "a note of 1 to 3 sentences that gives, instead, what to check, the evidence and how sure you are",
@@ -111,6 +118,14 @@ T["text() holds every rule of the protocol"] = MiniTest.new_set({
 T["text() holds every rule of the protocol"]["names"] = function(_, needle)
   local text = child.lua_get([[require("duet.review.review_pr").text()]])
   eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, true })
+end
+
+T["text() no longer forbids markdown in a note"] = function()
+  -- #547 said "no markdown"; duet now draws it (#577).
+  local text = child.lua_get([[require("duet.review.review_pr").text()]])
+  for _, needle in ipairs({ "No markdown", "no markdown", "plain prose" }) do
+    eq({ needle, text:find(needle, 1, true) ~= nil }, { needle, false })
+  end
 end
 
 T["the MCP prompt and :Duet review-pr send the one protocol text"] = function()
