@@ -332,43 +332,62 @@ local function wrap(chars, first, rest, width, out)
   end
 end
 
----A fence that opens a fenced block: its character and length, or nil.
+---The fence at the start of `line` (after its spaces): its character, its length, its info
+---string (trimmed) and its column (the spaces before it), or nil.
 ---@param line string
 ---@return string|nil char
 ---@return integer|nil length
-local function fence_of(line)
-  local fence, info = line:match("^%s*(```+)(.*)$")
+---@return string|nil info
+---@return integer|nil indent
+local function fence_at(line)
+  local lead, fence, info = line:match("^(%s*)(```+)(.*)$")
   -- A backtick in the info string: not a fence (CommonMark), e.g. ```code``` a code span.
   if fence and info:find("`", 1, true) then
     return nil
   end
-  fence = fence or line:match("^%s*(~~~+)")
+  if not fence then
+    lead, fence, info = line:match("^(%s*)(~~~+)(.*)$")
+  end
   if fence then
-    return fence:sub(1, 1), #fence
+    return fence:sub(1, 1), #fence, vim.trim(info), #lead
   end
   return nil
 end
 
----The fence `line` opens a fenced block with, also after a list item's bullet (`- ```lua`):
----its character and length, or nil.
+---The fence `line` opens a fenced block with, also after a list item's bullet (`- ```lua`): its
+---character, its length, its info string (trimmed: ```` ```mermaid ```` gives "mermaid") and its
+---indent (the bytes before the fence, a list item's bullet included: the leading spaces a line of
+---the block may drop), or nil.
 ---@param line string
 ---@return string|nil char
 ---@return integer|nil length
-local function opener(line)
-  local item = line:match("^%s*[-*+]%s+(.*)$") or line:match("^%s*%d+%.%s+(.*)$")
-  local char, length = fence_of(line)
-  if not char and item then
-    char, length = fence_of(item)
+---@return string|nil info
+---@return integer|nil indent
+function M.fence_open(line)
+  local char, length, info, indent = fence_at(line)
+  if char then
+    return char, length, info, indent
   end
-  return char, length
+  local bullet, item = line:match("^(%s*[-*+]%s+)(.*)$")
+  if not bullet then
+    bullet, item = line:match("^(%s*%d+%.%s+)(.*)$")
+  end
+  if item then
+    char, length, info, indent = fence_at(item)
+    if char then
+      return char, length, info, #bullet + indent
+    end
+  end
+  return nil
 end
 
----Whether `line` closes a block opened by `length` times `char`.
+---Whether `line` closes a block opened by `length` times `char` (M.fence_open()'s first two
+---values): the same character, at least as many, nothing else but white space.
 ---@param line string
 ---@param char string
 ---@param length integer
 ---@return boolean
-local function closes(line, char, length)
+function M.fence_closes(line, char, length)
   local fence = line:match("^%s*(" .. vim.pesc(char) .. "+)%s*$")
   return fence ~= nil and #fence >= length
 end
@@ -441,12 +460,12 @@ function M.render(lines, width)
   local fence_char, fence_len ---@type string|nil, integer|nil
   for _, line in ipairs(lines) do
     if fence_char and fence_len then
-      if closes(line, fence_char, fence_len) then
+      if M.fence_closes(line, fence_char, fence_len) then
         fence_char, fence_len = nil, nil
       end
       add_verbatim(line, width, out)
-    elseif opener(line) then
-      fence_char, fence_len = opener(line)
+    elseif M.fence_open(line) then
+      fence_char, fence_len = M.fence_open(line)
       add_verbatim(line, width, out)
     elseif not line:find("%S") then
       out[#out + 1] = { { "" } }

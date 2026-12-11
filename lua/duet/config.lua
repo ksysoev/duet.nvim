@@ -22,6 +22,7 @@ local M = {}
 ---@field history table review history options
 ---@field status table agent status options
 ---@field title table the terminal title: the agent status and task
+---@field diagrams table Mermaid diagrams rendered to text by an external CLI
 
 ---@type duet.Config
 M.defaults = {
@@ -125,6 +126,10 @@ M.defaults = {
       running = "󰚩", -- U+F06A9 nf-md-robot
       starting = "", -- U+F135 nf-fa-rocket
     },
+  },
+  -- diagrams.cmd has no default: unset, the first of mmdflux and mermaid-ascii on PATH.
+  diagrams = {
+    timeout_ms = 5000,
   },
 }
 
@@ -365,6 +370,20 @@ M.schema = {
   ["title.icons.idle"] = { type = validate_icon, desc = "string without control characters" },
   ["title.icons.running"] = { type = validate_icon, desc = "string without control characters" },
   ["title.icons.starting"] = { type = validate_icon, desc = "string without control characters" },
+  diagrams = { type = "table" },
+  ["diagrams.cmd"] = {
+    type = function(v)
+      return v == false or validate_cmd(v)
+    end,
+    optional = true,
+    desc = "non-empty list of strings, or false",
+  },
+  ["diagrams.timeout_ms"] = {
+    type = function(v)
+      return validate_count(v) and v > 0
+    end,
+    desc = "positive integer (ms)",
+  },
 }
 
 ---@type duet.Config|nil

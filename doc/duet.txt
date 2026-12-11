@@ -20,7 +20,8 @@ CONTENTS                                                       *duet-contents*
   15. Reloading changed files ................................ |duet-watch|
   16. MCP broker ............................................. |duet-broker|
   17. Review ................................................. |duet-review|
-  18. Troubleshooting ..................................... |duet-troubleshooting|
+  18. Diagrams ............................................. |duet-diagrams|
+  19. Troubleshooting ..................................... |duet-troubleshooting|
 
 ==============================================================================
 1. INTRODUCTION                                     *duet* *duet-introduction*
@@ -465,6 +466,7 @@ Defaults: >lua
           starting = "",
         },
       },
+      diagrams = { timeout_ms = 5000 },
     }
 <
 Tables merge deeply with the defaults. Lists (such as a command line) replace
@@ -1133,6 +1135,26 @@ title ~
         needs_you, done, exited, busy, idle, running, starting ~
             `string` (default: the status's Nerd Font glyph, |duet-title|)
 
+                                                        *duet-config-diagrams*
+diagrams ~
+    `table`
+    Mermaid diagrams rendered to text by an external program
+    (|duet-diagrams|).
+                                                    *duet-config-diagrams-cmd*
+    cmd ~
+        `string[]|false` (default: unset)
+        The command that renders a diagram: it gets the Mermaid source on
+        its stdin and prints the diagram as text, e.g.
+        `{ "mermaid-ascii", "--ascii" }`. Unset: the first of `mmdflux`
+        and `mermaid-ascii` on your PATH. `false`: no diagram is rendered,
+        each is shown as its Mermaid source. Read at each render.
+                                             *duet-config-diagrams-timeout_ms*
+    timeout_ms ~
+        `integer` (default: `5000`)
+        How long a render may take, in ms: past it the command is killed
+        (SIGKILL) and the diagram is shown as its Mermaid source. Read at
+        each render.
+
 ==============================================================================
 5. COMMANDS                                               *duet-commands* *:Duet*
 
@@ -1597,6 +1619,11 @@ Run `:checkhealth duet` to check:
   session runs how many directories are watched, with a warning for each
   directory that could not be watched, its error, and on Linux advice for
   the inotify limit.
+- diagrams (|duet-diagrams|): the program that renders them, and where it
+  is (`mmdflux` or `mermaid-ascii` found on your PATH, or the command of
+  |duet-config-diagrams-cmd|); info when rendering is off (`cmd = false`);
+  a warning, with how to install one, when neither is on your PATH, or
+  when the configured command is not executable. It runs no renderer.
 
 ==============================================================================
 8. LOG FILE                                                         *duet-log*
@@ -4726,7 +4753,43 @@ require("duet.review.session").statusline()
 <
 
 ==============================================================================
-18. TROUBLESHOOTING                                     *duet-troubleshooting*
+18. DIAGRAMS                                                   *duet-diagrams*
+
+A Mermaid diagram in a markdown text, a fenced block (three or more
+backticks or tildes) whose info string starts with the word `mermaid` (any
+case; also a block in a list item), can be drawn as text by an external
+program. duet finds the blocks that are closed, and gives the source of
+one (the lines between its fences) to the program on its stdin, with
+`NO_COLOR=1` in its environment.
+It shows what the program prints, without colors or other escape
+sequences. A diagram rendered once is kept for the editor's lifetime: the
+same source with the same command is not rendered again; one that failed
+is tried again the next time.
+
+The parts of duet that show markdown use it where they say so. Without a
+renderer, when rendering is off, or when a render fails (an exit code other
+than 0, killed by a signal, no output, or longer than
+|duet-config-diagrams-timeout_ms|), the diagram is shown as its Mermaid
+source. A failure is never a notification: it is logged (|duet-log|):
+rendering off and no renderer on your PATH at level `info`, a command that
+failed (or that is not executable, or did not start) at level `warn`.
+
+The renderers ~
+duet uses the command of |duet-config-diagrams-cmd|, else the first of
+these on your PATH. Each draws some kinds of diagram only:
+
+- mmdflux (https://github.com/kevinswiber/mmdflux): flowchart, sequence,
+  class and state diagrams. Install it with `cargo install mmdflux` or
+  `brew install kevinswiber/mmdflux/mmdflux`.
+- mermaid-ascii (https://github.com/AlexanderGrooff/mermaid-ascii):
+  flowchart (graph), sequence and ER diagrams. Install it with
+  `go install github.com/AlexanderGrooff/mermaid-ascii@latest`, or a
+  binary of its GitHub releases.
+
+`:checkhealth duet` (|duet-health|) says which one duet found.
+
+==============================================================================
+19. TROUBLESHOOTING                                     *duet-troubleshooting*
 
 First steps ~
 - Run `:checkhealth duet` (|duet-health|): the Neovim version, `git`, your

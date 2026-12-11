@@ -108,5 +108,8 @@ end)
 M.register("watch", function()
   require("duet.watch").health()
 end)
+M.register("diagrams", function()
+  require("duet.diagrams").health()
+end)
 
 return M
