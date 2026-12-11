@@ -564,6 +564,19 @@ function M.render_logged(lines, width)
   return rows
 end
 
+---`parts` as drawn with their markdown `on` or not: off, a copy of each with `markdown` false.
+---@param parts duet.markdown.Part[]
+---@param on boolean
+---@return duet.markdown.Part[]
+function M.with_markdown(parts, on)
+  if on then
+    return parts
+  end
+  return vim.tbl_map(function(part)
+    return vim.tbl_extend("force", part, { markdown = false })
+  end, parts)
+end
+
 ---The buffer lines of `parts`, one after the other, and the spans of their markdown: a part with
 ---`markdown` rendered on its own (render_logged(): its blank lines at the start and the end left
 ---out, a fence that it leaves open closed at its end), wrapped to `width`; a part without, or

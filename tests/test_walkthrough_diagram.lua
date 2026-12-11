@@ -70,6 +70,16 @@ T["placeholders()"] = MiniTest.new_set({
       { "  " },
     },
     {
+      "a fence opened on a list item's line keeps its bullet",
+      { { text = "1. First\n2. ```mermaid\n   graph LR\n   ```", markdown = true, diagrams = true } },
+      "gm",
+      {
+        { text = "1. First", markdown = true },
+        { text = "2. [diagram: graph LR] gm", markdown = false, hl = HINT },
+      },
+      { "graph LR" },
+    },
+    {
       "another fence stays as written",
       { { text = "```lua\nx()\n```", markdown = true, diagrams = true } },
       "gm",
@@ -151,9 +161,35 @@ T["geometry()"] = MiniTest.new_set({
 })
 
 T["geometry()"]["%s"] = function(_, area, lines, title, want)
-  local got = diagram.geometry(area, lines, title)
+  local got = diagram.geometry(area, lines, title, true)
   eq({ row = got.row, col = got.col, width = got.width, height = got.height }, want)
   eq({ got.relative, got.title }, { "editor", " " .. title .. " " })
+end
+
+T["geometry() without a border: no title, the whole area"] = function()
+  local area = { row = 1, col = 10, width = 40, height = 6 }
+  local got = diagram.geometry(area, { ("x"):rep(100), "2", "3", "4", "5", "6", "7" }, "Diagram", false)
+  eq(got, { relative = "editor", row = 1, col = 10, width = 40, height = 6 })
+  -- Sized to the lines only: the title is not shown.
+  eq(diagram.geometry(area, { "ab" }, "Diagrams (2)", false).width, 2)
+end
+
+T["border()"] = function()
+  eq({ diagram.border(nil) }, { true, "rounded" })
+  eq({ diagram.border("") }, { true, "rounded" })
+  eq({ diagram.border("single") }, { true, nil })
+  eq({ diagram.border("none") }, { false, nil })
+end
+
+T["with_markdown(): off, every part as written"] = function()
+  local md = require("duet.review.markdown")
+  local parts = { { text = "**a**", markdown = true }, { text = "t", markdown = false, hl = HINT } }
+  eq(md.with_markdown(parts, true), parts)
+  eq(md.with_markdown(parts, false), {
+    { text = "**a**", markdown = false },
+    { text = "t", markdown = false, hl = HINT },
+  })
+  eq(parts[1].markdown, true)
 end
 
 T["draw_parts(): a part with hl, each of its rows in that group"] = function()
@@ -261,6 +297,117 @@ T["without a panel"]["the header shows the placeholder, the float the diagram th
     end
   ]])
   eq({ float.top >= float.below, float.current }, { true, false })
+end
+
+-- A Diagram over two windows of the child's tab that stand for the diff's: `_G.d`, its renders
+-- caught in `_G.renders` (their callbacks), `_G.wins` the windows its target gives.
+local DIAGRAM = [[
+  vim.cmd("vsplit")
+  local wins = vim.api.nvim_tabpage_list_wins(0)
+  _G.wins = { old = wins[1], new = wins[2] }
+  _G.renders = {}
+  require("duet.diagrams").render = function(_, cb)
+    _G.renders[#_G.renders + 1] = cb
+  end
+  _G.d = require("duet.review.walkthrough.diagram").Diagram.new(990, {
+    windows = function()
+      return _G.wins
+    end,
+    tab = function()
+      return vim.api.nvim_get_current_tabpage()
+    end,
+    key = function()
+      return "gm"
+    end,
+  })
+  _G.float_lines = function()
+    local win = _G.d:window()
+    return win and vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(win), 0, -1, false) or vim.NIL
+  end
+]]
+
+T["a diagram float"] = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      child.setup()
+      child.lua(DIAGRAM)
+    end,
+    post_case = function()
+      child.stop()
+    end,
+  },
+})
+
+T["a diagram float"]["back() with no new window goes to the old one"] = function()
+  child.lua([[
+    _G.d:set(0, { "graph LR" })
+    _G.wins = { old = _G.wins.old }
+    vim.api.nvim_set_current_win(_G.d:window())
+    _G.d:back()
+  ]])
+  eq(child.lua("return vim.api.nvim_get_current_win() == _G.wins.old"), true)
+end
+
+T["a diagram float"]["a result that comes while the command-line window is open is drawn once it closes"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" })]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+  child.type_keys("q:")
+  eq(child.fn.getcmdwintype(), ":")
+  -- Closed by duet: the result opens it again. A window opened from the command-line window
+  -- fails there with E11 (Neovim 0.11; 0.12 lets a float open): made to fail on every version.
+  child.lua([[
+    _G.d:close_window()
+    local open = vim.api.nvim_open_win
+    vim.api.nvim_open_win = function(...)
+      if vim.fn.getcmdwintype() ~= "" then
+        error("E11: Invalid in command-line window", 0)
+      end
+      return open(...)
+    end
+  ]])
+  child.lua([[_G.renders[1]({ "R| graph LR" })]])
+  -- No window opens from the command-line window (E11), and no error.
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.type_keys(":q<CR>")
+  eq(
+    h.wait(function()
+      return vim.deep_equal(child.lua("return _G.float_lines()"), { "R| graph LR" })
+    end),
+    true
+  )
+end
+
+T["a diagram float"]["closed by the user, it stays closed until the key or another position"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" })]])
+  child.lua([[vim.api.nvim_win_close(_G.d:window(), false)]])
+  child.lua([[_G.d:place(); vim.api.nvim_exec_autocmds("VimResized", {}); _G.renders[1]({ "R" })]])
+  eq(child.lua("return _G.float_lines()"), vim.NIL)
+  child.lua([[_G.d:key()]])
+  eq(child.lua("return _G.float_lines()"), { "R" })
+  child.lua([[vim.api.nvim_win_close(_G.d:window(), false); _G.d:set(1, { "graph TD" })]])
+  eq(child.lua("return _G.float_lines()"), { "rendering…" })
+end
+
+T["a diagram float"]["with 'winborder' none: no border, no title, laid out again"] = function()
+  if child.fn.exists("+winborder") == 0 then
+    MiniTest.skip("no 'winborder' in this Neovim")
+  end
+  child.o.winborder = "none"
+  child.lua([[_G.d:set(0, { "graph LR" }); _G.renders[1]({ ("x"):rep(300) })]])
+  local function config()
+    return child.lua([[
+      local c = vim.api.nvim_win_get_config(_G.d:window())
+      return { width = c.width, title = c.title or vim.NIL }
+    ]])
+  end
+  eq(config(), { width = child.o.columns, title = vim.NIL })
+  child.o.columns = 60
+  eq(
+    h.wait(function()
+      return config().width == 60
+    end),
+    true
+  )
 end
 
 return T

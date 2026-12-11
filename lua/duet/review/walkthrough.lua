@@ -402,15 +402,12 @@ function Walkthrough:description_of(p)
   local key = self.walk_keys and self.walk_keys.diagram or nil
   local sources
   parts, sources = require("duet.review.walkthrough.diagram").placeholders(parts, key)
-  local markdown = markdown_on()
   local texts = {} ---@type string[]
   for i, part in ipairs(parts) do
-    if not markdown and part.markdown then
-      parts[i] = vim.tbl_extend("force", part, { markdown = false })
-    end
     texts[i] = part.text
   end
-  return table.concat(texts, "\n"), { markdown = markdown, parts = parts }, sources
+  -- The view draws a part's markdown only while `markdown` is on.
+  return table.concat(texts, "\n"), { markdown = markdown_on(), parts = parts }, sources
 end
 
 ---Describe position `p` in the view (description_of()) and show its diagrams.
@@ -625,9 +622,10 @@ function Walkthrough:toggle_group()
   self:go_unreviewed_after(target)
 end
 
----The walkthrough's keys on its review, after the owner's `owner_keys`: the step keys, `r` and
----the group keys of `keys` (config.walkthrough_keys()); a group key left out (its default yields
----to a step key the user set, or it clashes with the leaders of now) is not mapped.
+---The walkthrough's keys on its review, after the owner's `owner_keys`: the step keys, `r`, the
+---group keys and the diagram key of `keys` (config.walkthrough_keys()); a key left out (a group
+---or the diagram key's default yields to a key the user set, or it clashes with the leaders of
+---now) is not mapped.
 ---@param owner_keys duet.review.ExtraKey[]|nil
 ---@param keys duet.config.Walkthrough
 ---@return duet.review.ExtraKey[]

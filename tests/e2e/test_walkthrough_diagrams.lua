@@ -177,6 +177,13 @@ local PRELUDE = [[
         errors[#errors + 1] = m[2] + 1
       end
     end
+    -- The border's cells: none without one (a border of empty strings).
+    local edge = 0
+    for _, part in ipairs(type(config.border) == "table" and config.border or {}) do
+      if (type(part) == "table" and part[1] or part) ~= "" then
+        edge = 2
+      end
+    end
     local area = vim.NIL
     local view = require("duet.review.ui").current(vim.api.nvim_win_get_tabpage(win))
     if view then
@@ -198,8 +205,9 @@ local PRELUDE = [[
       title = vim.trim(title),
       top = pos[1],
       left = pos[2],
-      bottom = pos[1] + config.height + 2,
-      right = pos[2] + config.width + 2,
+      bottom = pos[1] + config.height + edge,
+      right = pos[2] + config.width + edge,
+      bordered = edge > 0,
       current = vim.api.nvim_get_current_win() == win,
       errors = errors,
       leftcol = vim.api.nvim_win_call(win, function()
@@ -580,6 +588,60 @@ main["closes with :tabclose"] = function()
   answer()
   wait_no_float()
   eq(child.lua("return _G.diagram_buffers()"), 0)
+end
+
+-- Review round 1 ------------------------------------------------------------------------------
+
+main[":q in the float closes it until gm or another position: a resize does not reopen it"] = function()
+  local more = { title = "More", body = fence({ "graph TB", "X-->Y" }) }
+  call("walkthrough", walk(OVERVIEW, { more, FIVE }))
+  wait_float(OVERVIEW_FLOAT)
+  local old = focus_diff("old")
+  e.type(child, "gm")
+  eq(diagram().current, true)
+  e.cmd(child, "quit")
+  wait_no_float()
+  -- A resize, entering the review's tab again: still closed.
+  child.o.columns = 110
+  e.cmd(child, "tabfirst")
+  e.cmd(child, "tablast")
+  h.settle(200)
+  eq(diagram(), nil)
+  -- gm opens it again, the focus staying in the diff.
+  child.lua("vim.api.nvim_set_current_win(...)", { old })
+  e.type(child, "gm")
+  wait_float(OVERVIEW_FLOAT)
+  eq(current_win(), old)
+  -- Closed again (<C-w>c from the float), another position with a diagram opens it.
+  e.type(child, "gm")
+  e.type(child, "<C-w>c")
+  wait_no_float()
+  e.type(child, "]s")
+  wait_float({ "R| graph TB", "R| X-->Y" })
+  close()
+end
+
+main["'winborder' none: no border nor title, laid out again on a resize"] = function()
+  if child.fn.exists("+winborder") == 0 then
+    MiniTest.skip("no 'winborder' in this Neovim")
+  end
+  child.o.winborder = "none"
+  local wide = "graph LR; " .. ("A"):rep(200)
+  call("walkthrough", walk(fence({ wide })))
+  local float = wait_float({ "R| " .. wide })
+  eq({ float.bordered, float.title, float.right, float.left }, { false, "", float.area.right, float.area.left })
+  child.o.columns = 90
+  eq(
+    h.wait(function()
+      local got = diagram()
+      return got ~= nil
+        and got.area.right < float.area.right
+        and got.left == got.area.left
+        and got.right == got.area.right
+    end, e.TIMEOUT),
+    true
+  )
+  close()
 end
 
 -- Criterion 11: the key's check is in tests/test_config.lua --------------------------------------

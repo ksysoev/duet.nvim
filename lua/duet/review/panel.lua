@@ -207,7 +207,8 @@ function Panel:render(follow)
       -- Its markdown drawn: each line's indent kept (a list's nesting, a fenced block), each span
       -- over the description's group. In parts, also without markdown: a part's own group.
       texts, spans = require("duet.review.markdown").draw_parts(
-        model.parts or { { text = model.description, markdown = true } },
+        model.parts and require("duet.review.markdown").with_markdown(model.parts, model.markdown == true)
+          or { { text = model.description, markdown = true } },
         width,
         plain
       )

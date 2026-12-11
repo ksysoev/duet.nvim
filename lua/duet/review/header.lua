@@ -57,7 +57,8 @@ local function lines_of(model, width)
     if model.markdown or model.parts then
       local texts
       texts, spans = require("duet.review.markdown").draw_parts(
-        model.parts or { { text = model.description, markdown = true } },
+        model.parts and require("duet.review.markdown").with_markdown(model.parts, model.markdown == true)
+          or { { text = model.description, markdown = true } },
         width,
         function(line)
           return { line }

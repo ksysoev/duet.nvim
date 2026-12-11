@@ -76,8 +76,14 @@ function M.placeholders(parts, key)
         segment(part, lines, from, fence.first - 1, i > 1, true)
         local first = fence.source:match("[^\n]*%S[^\n]*")
         local label = first and ("[diagram: %s]"):format(vim.trim(first)) or "[diagram]"
+        -- A fence opened on a list item's line keeps the item's bullet (`2. `) before it.
+        local _, _, _, indent = require("duet.review.markdown").fence_open(lines[fence.first])
+        local prefix = lines[fence.first]:sub(1, indent or 0)
+        if not prefix:find("%S") then
+          prefix = ""
+        end
         out[#out + 1] = {
-          text = key and ("%s %s"):format(label, key) or label,
+          text = prefix .. (key and ("%s %s"):format(label, key) or label),
           markdown = false,
           hl = "DuetDiagramHint",
         }
@@ -155,27 +161,40 @@ end
 ---@field height integer
 
 ---The float's window config over `area` for `lines`: at its top-left, sized to the lines (and the
----title) up to the area with the border (one cell each side), at least 1 by 1.
+---title) up to the area with the border (one cell each side), at least 1 by 1; without a border
+---(`bordered` false) no title, and the whole area.
 ---@param area duet.walkthrough.Area
 ---@param lines string[]
 ---@param title string
+---@param bordered boolean
 ---@return vim.api.keyset.win_config
-function M.geometry(area, lines, title)
-  local width = vim.fn.strdisplaywidth(title) + 2
+function M.geometry(area, lines, title, bordered)
+  -- Without a border there is no title (Neovim refuses one) and no border cell to leave.
+  local edge = bordered and 2 or 0
+  local width = bordered and vim.fn.strdisplaywidth(title) + 2 or 1
   for _, line in ipairs(lines) do
     width = math.max(width, vim.fn.strdisplaywidth(line))
   end
-  width = math.max(1, math.min(width, area.width - 2))
-  local height = math.max(1, math.min(#lines, area.height - 2))
-  return {
-    relative = "editor",
-    row = area.row,
-    col = area.col,
-    width = width,
-    height = height,
-    title = (" %s "):format(title),
-    title_pos = "left",
-  }
+  width = math.max(1, math.min(width, area.width - edge))
+  local height = math.max(1, math.min(#lines, area.height - edge))
+  local config = { relative = "editor", row = area.row, col = area.col, width = width, height = height } ---@type vim.api.keyset.win_config
+  if bordered then
+    config.title = (" %s "):format(title)
+    config.title_pos = "left"
+  end
+  return config
+end
+
+---Whether the float has a border, and the border to open it with: 'winborder' when the user set
+---one (nil: Neovim's), else a rounded one; none with 'winborder' "none".
+---@param winborder string|nil the 'winborder' option
+---@return boolean bordered
+---@return string|nil border
+function M.border(winborder)
+  if winborder == nil or winborder == "" then
+    return true, "rounded"
+  end
+  return winborder ~= "none", nil
 end
 
 ---The diff's windows of a review.
@@ -203,6 +222,9 @@ end
 ---@field from integer|nil the window the focus came from into the float
 ---@field group integer|nil its augroup
 ---@field ended boolean the walkthrough ended: nothing more is shown
+---@field dismissed? boolean its window closed by the user (`:q`, <C-w>c): not opened again until the key or another position
+---@field bordered? boolean the float, as opened, has a border (and a title)
+---@field retrying? boolean a refresh that failed (the command-line window open) waits for it to close
 local Diagram = {}
 Diagram.__index = Diagram
 M.Diagram = Diagram
@@ -320,7 +342,8 @@ function Diagram:place()
     return
   end
   local tab = self.target.tab()
-  if not tab or tab ~= vim.api.nvim_get_current_tabpage() then
+  -- Closed by the user (`:q`, <C-w>c): not opened again until the key or another position.
+  if self.dismissed or not tab or tab ~= vim.api.nvim_get_current_tabpage() then
     return
   end
   local area = self:area()
@@ -329,19 +352,21 @@ function Diagram:place()
     return
   end
   local buf = self:buffer()
-  local config = M.geometry(area, vim.api.nvim_buf_get_lines(buf, 0, -1, false), M.title(#self.sources))
+  local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local win = self:window()
   if win then
-    pcall(vim.api.nvim_win_set_config, win, config)
+    -- Laid out with the border it was opened with.
+    local ok, err =
+      pcall(vim.api.nvim_win_set_config, win, M.geometry(area, lines, M.title(#self.sources), self.bordered ~= false))
+    if not ok then
+      require("duet.log").warn("walkthrough: the diagrams' float not laid out again: %s", err)
+    end
     return
   end
-  -- Neovim's 'winborder' when the user set one, else a rounded border.
-  local border = vim.o.winborder
-  if border == nil or border == "" then
-    config.border = "rounded"
-  elseif border == "none" then
-    config.title, config.title_pos = nil, nil
-  end
+  local bordered, border = M.border(vim.o.winborder)
+  self.bordered = bordered
+  local config = M.geometry(area, lines, M.title(#self.sources), bordered)
+  config.border = border
   config.focusable = true
   config.style = "minimal"
   config.noautocmd = true
@@ -369,6 +394,7 @@ function Diagram:set(pos, sources)
   end
   if pos ~= self.pos then
     self.results, self.started = {}, {}
+    self.dismissed = false
   end
   self.pos = pos
   self.sources = sources
@@ -385,11 +411,33 @@ function Diagram:set(pos, sources)
           return
         end
         results[i] = { lines = lines, err = err }
-        self:refresh()
+        self:refresh_later()
       end)
     end
   end
   self:refresh()
+end
+
+---refresh() for a render's result, which may come while the command-line window is open, where
+---no buffer but its own can change (E11): then again once it is closed. Another failure is
+---logged.
+function Diagram:refresh_later()
+  local ok, err = pcall(self.refresh, self)
+  if ok or self.ended then
+    return
+  end
+  if vim.fn.getcmdwintype() == "" or not self.group then
+    require("duet.log").warn("walkthrough: the diagrams' float not drawn: %s", err)
+    return
+  end
+  if self.retrying then
+    return
+  end
+  self.retrying = true
+  require("duet.terminal.windows").when_cmdwin_closed(self.group, "duet: draw the walkthrough's diagrams", function()
+    self.retrying = false
+    self:refresh_later()
+  end)
 end
 
 ---Back to the window the focus came from into the float, else a diff window.
@@ -401,7 +449,9 @@ function Diagram:back()
     return
   end
   local wins = self.target.windows() or {}
-  for _, win in ipairs({ wins.new, wins.old }) do
+  -- Not ipairs(): the new window may be missing (a deleted file shown alone in the old one).
+  for _, side in ipairs({ "new", "old" }) do
+    local win = wins[side]
     if win and vim.api.nvim_win_is_valid(win) then
       vim.api.nvim_set_current_win(win)
       return
@@ -410,7 +460,7 @@ function Diagram:back()
 end
 
 ---The diagram key: no diagram here, a message; in the float, hide it and go back; hidden, show
----it; shown, focus it; else (closed by a window command) open it.
+---it; shown, focus it; else (closed by the user: `:q`, <C-w>c) open it.
 function Diagram:key()
   if self.ended or #self.sources == 0 then
     require("duet.util").notify("walkthrough: no diagram here")
@@ -425,6 +475,7 @@ function Diagram:key()
   end
   if self.hidden or not win then
     self.hidden = false
+    self.dismissed = false
     self:refresh()
     return
   end
@@ -461,8 +512,10 @@ function Diagram:watch()
     group = group,
     desc = "duet: the walkthrough's diagrams closed",
     callback = function(args)
+      -- duet forgets its window before it closes it: this is a close of the user's.
       if self.win and tonumber(args.match) == self.win then
         self.win = nil
+        self.dismissed = true
       end
     end,
   })
