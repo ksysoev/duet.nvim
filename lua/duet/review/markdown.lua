@@ -113,13 +113,20 @@ end
 ---@return duet.markdown.Row
 local function runs_of(chars)
   local row = {} ---@type duet.markdown.Row
+  -- Each run's characters, joined once (a string grown a character at a time: quadratic).
+  local pieces, keys = {}, {} ---@type string[][], string[]
   for _, c in ipairs(chars) do
-    local last = row[#row]
-    if last and key_of(last[2]) == key_of(c[2]) then
-      last[1] = last[1] .. c[1]
+    local key = key_of(c[2])
+    if #row > 0 and keys[#row] == key then
+      local list = pieces[#row]
+      list[#list + 1] = c[1]
     else
-      row[#row + 1] = { c[1], c[2] }
+      row[#row + 1] = { "", c[2] }
+      pieces[#row], keys[#row] = { c[1] }, key
     end
+  end
+  for k, run in ipairs(row) do
+    run[1] = table.concat(pieces[k])
   end
   if #row == 0 then
     row[1] = { "" }
@@ -206,7 +213,9 @@ local function inline(text)
       end
       return a.n < b.n
     end)
-    local runs = {} ---@type duet.markdown.Run[]
+    -- Each run's pieces, joined once at the end: a string grown a byte at a time is copied each
+    -- time, quadratic in a long run.
+    local runs, pieces, keys = {}, {}, {} ---@type duet.markdown.Run[], string[][], string[]
     for i = 1, #text do
       if not hidden[i] then
         local groups = {} ---@type string[]
@@ -217,13 +226,18 @@ local function inline(text)
         end
         local group = #groups > 1 and groups or groups[1] ---@type duet.markdown.Groups
         local piece = shown[i] or text:sub(i, i)
-        local last = runs[#runs]
-        if last and key_of(last[2]) == key_of(group) then
-          last[1] = last[1] .. piece
+        local key = key_of(group)
+        if #runs > 0 and keys[#runs] == key then
+          local list = pieces[#runs]
+          list[#list + 1] = piece
         else
-          runs[#runs + 1] = { piece, group }
+          runs[#runs + 1] = { "", group }
+          pieces[#runs], keys[#runs] = { piece }, key
         end
       end
+    end
+    for k, run in ipairs(runs) do
+      run[1] = table.concat(pieces[k])
     end
     return runs
   end)
