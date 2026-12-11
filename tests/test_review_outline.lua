@@ -3,7 +3,7 @@
 -- entries in place of the files, `<CR>` on one shows its file at its line, set_current() and
 -- set_outline() change them, selecting an entry whose file is not shown reads it once (#521),
 -- and set_description() draws a new description in the panel or,
--- without one, in the header.
+-- without one, in the header, its markdown drawn when asked (a walkthrough's, #576).
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -460,6 +460,104 @@ T["description"]["without a panel,set_description draws it in the header, and an
   )
   -- The header fits its height to its lines: the label's and the description's two.
   eq(child.lua([[return vim.api.nvim_win_get_height(_G.v:header_window())]]), 3)
+end
+
+-- In the child: `_G.drawn(buf, ns_name)` gives the lines of `buf` after the first and the marks
+-- of namespace `ns_name` on them, `{ row, col, end_row, end_col, group, priority }` (0-based).
+local DRAWN = [[
+  _G.drawn = function(buf, ns_name)
+    local ns = vim.api.nvim_get_namespaces()[ns_name]
+    local marks = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_extmarks(buf, ns, { 1, 0 }, -1, { details = true })) do
+      local d = m[4]
+      marks[#marks + 1] = { m[2], m[3], d.end_row, d.end_col, d.hl_group, d.priority }
+    end
+    table.sort(marks, function(a, b)
+      if a[1] ~= b[1] then
+        return a[1] < b[1]
+      end
+      return a[6] < b[6]
+    end)
+    return { lines = vim.api.nvim_buf_get_lines(buf, 1, -1, false), marks = marks }
+  end
+]]
+
+-- A walkthrough's description (#576): bold, code and a list item wider than the panel's 20
+-- columns (the editor's 80 / 4, at least 20).
+local MD = "See **b** and `c`.\n- one two three four five six"
+
+-- Its lines, each in DuetReviewDescription, the spans above it, from row `r` of the buffer.
+---@param r integer
+---@return table[]
+local function md_marks(r)
+  local base = function(row)
+    return { row, 0, row + 1, 0, "DuetReviewDescription", 110 }
+  end
+  return {
+    base(r),
+    { r, 4, r, 5, "DuetMarkdownStrong", 120 },
+    { r, 10, r, 11, "DuetMarkdownCode", 120 },
+    base(r + 1),
+    base(r + 2),
+  }
+end
+
+T["description"]["with description_markdown, the panel draws its markdown; set_description keeps the mode"] = function()
+  child.lua(DRAWN)
+  child.lua("_G.open({ description = ..., description_markdown = true })", { MD })
+  local function panel()
+    return child.lua([[
+      local got = _G.drawn(vim.api.nvim_win_get_buf(_G.v:panel_window()), "duet.review")
+      return { lines = vim.list_slice(got.lines, 1, 3), marks = vim.tbl_filter(function(m) return m[1] <= 3 end, got.marks) }
+    ]])
+  end
+  local want = {
+    lines = { "See b and c.", "- one two three four", "  five six" },
+    marks = md_marks(1),
+  }
+  eq(child.lua("return vim.api.nvim_win_get_width(_G.v:panel_window())"), 20)
+  eq(panel(), want)
+  -- A new description without opts: drawn as the last one was.
+  child.lua("_G.v:set_description(...)", { MD })
+  eq(panel(), want)
+  -- markdown = false: as written, each line in DuetReviewDescription only.
+  child.lua("_G.v:set_description(..., { markdown = false })", { "See **b**." })
+  eq(child.lua("return _G.panel_lines()[2]"), "See **b**.")
+  eq(
+    child.lua([[return _G.drawn(vim.api.nvim_win_get_buf(_G.v:panel_window()), "duet.review").marks[1] ]]),
+    { 1, 0, 2, 0, "DuetReviewDescription", 110 }
+  )
+end
+
+-- No user entry point opens a walkthrough without a panel (its review always has one), so the
+-- header's drawing of a walkthrough's description is tested here, at the view.
+T["description"]["without a panel, the header draws a markdown description as the panel does"] = function()
+  child.lua(DRAWN)
+  -- A list item wider than the header's window (the editor's 80 columns).
+  local item = "- " .. vim.trim(("word "):rep(20))
+  child.lua(
+    "_G.open({ panel = false, description = ..., description_markdown = true })",
+    { "See **b** and `c`.\n" .. item }
+  )
+  local got = child.lua([[return _G.drawn(vim.api.nvim_win_get_buf(_G.v:header_window()), "duet.review.header")]])
+  eq(#got.lines, 3)
+  eq(got.lines[1], "See b and c.")
+  eq({ vim.startswith(got.lines[2], "- word word"), got.lines[3]:match("^  word") ~= nil }, { true, true })
+  eq((got.lines[2] .. got.lines[3]:sub(2)), item)
+  eq(#got.lines[2] <= 80, true)
+  -- One DuetReviewDescription mark over the description's rows (the header's own), the spans above it.
+  eq(got.marks, {
+    { 1, 0, 4, 0, "DuetReviewDescription", 110 },
+    { 1, 4, 1, 5, "DuetMarkdownStrong", 120 },
+    { 1, 10, 1, 11, "DuetMarkdownCode", 120 },
+  })
+  eq(child.lua([[return vim.api.nvim_win_get_height(_G.v:header_window())]]), 4)
+  -- set_description(…, { markdown = false }): as written.
+  child.lua("_G.v:set_description(..., { markdown = false })", { "See **b**." })
+  eq(child.lua([[return _G.drawn(vim.api.nvim_win_get_buf(_G.v:header_window()), "duet.review.header")]]), {
+    lines = { "See **b**." },
+    marks = { { 1, 0, 2, 0, "DuetReviewDescription", 110 } },
+  })
 end
 
 return T

@@ -683,42 +683,64 @@ end
 ---@param pos integer 0: the overview; k: the k-th step of steps()
 ---@return string
 function M.description(walk, pos)
+  local texts = vim.tbl_map(function(part)
+    return part.text
+  end, M.description_parts(walk, pos))
+  return table.concat(texts, "\n")
+end
+
+---description()'s text in parts, joined by line breaks: the agent's text (the overview, a group's
+---summary, a step's body) with `markdown`, drawn as markdown (each part apart, as the notes and
+---summaries in the diff are), and duet's lines around it (the titles, the position, the context
+---note and the blank lines between) without: shown as written. {} for a step on code.
+---@param walk duet.walkthrough.Walkthrough
+---@param pos integer 0: the overview; k: the k-th step of steps()
+---@return duet.markdown.Part[]
+function M.description_parts(walk, pos)
   if pos == 0 then
     local head = walk.title
     if walk.uncovered then
       head = ("%s\n%d change%s not covered"):format(head, walk.uncovered, walk.uncovered == 1 and "" or "s")
     end
-    if walk.overview == "" then
-      return head
+    local parts = { { text = head, markdown = false } }
+    if walk.overview ~= "" then
+      parts[#parts + 1] = { text = "", markdown = false }
+      parts[#parts + 1] = { text = walk.overview, markdown = true }
     end
-    return head .. "\n\n" .. walk.overview
+    return parts
   end
   local step = assert(M.steps(walk)[pos], "walkthrough: no such step")
   if step.file and step.line then
-    return ""
+    return {}
   end
   local group = walk.groups[step.group]
   local suffix = current_suffix(step, group)
-  local text = ("Group %d/%d · Step %d/%d%s\n%s › %s%s"):format(
-    step.group,
-    #walk.groups,
-    step.index,
-    #group.steps,
-    step.context and " · context" or "",
-    group.title,
-    step.title,
-    suffix
-  )
+  local parts = {
+    {
+      text = ("Group %d/%d · Step %d/%d%s\n%s › %s%s"):format(
+        step.group,
+        #walk.groups,
+        step.index,
+        #group.steps,
+        step.context and " · context" or "",
+        group.title,
+        step.title,
+        suffix
+      ),
+      markdown = false,
+    },
+  }
   if group.summary then
-    text = text .. "\n" .. group.summary
+    parts[#parts + 1] = { text = group.summary, markdown = true }
   end
   if step.context then
-    text = text .. "\n" .. M.CONTEXT_NOTE
+    parts[#parts + 1] = { text = M.CONTEXT_NOTE, markdown = false }
   end
   if step.body ~= "" then
-    text = text .. "\n\n" .. step.body
+    parts[#parts + 1] = { text = "", markdown = false }
+    parts[#parts + 1] = { text = step.body, markdown = true }
   end
-  return text
+  return parts
 end
 
 ---The note of a step on code while it is the current one, drawn in the diff under its title.

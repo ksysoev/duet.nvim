@@ -4,8 +4,9 @@
 --- markers are those of Neovim's own `markdown_inline` parser and its `highlights` query (bold,
 --- italic, code, strikethrough, a link's label; a link's URL hidden). Parsed one line at a time:
 --- a list item (`- `, `* `, `+ `, `1. `) keeps its bullet as written, and its rows after the first
---- start under its text; a fenced block (``` or ~~~) is not parsed, fences included. Text
---- with no markdown wraps as duet.buf.wrap() does. Pure: no window or buffer.
+--- start under its text; a fenced block (``` or ~~~) is not parsed, fences included, its lines
+--- shown as written. Text with no markdown wraps as duet.buf.wrap() does. Pure (render_logged()
+--- logs): no window or buffer.
 
 local M = {}
 
@@ -372,10 +373,64 @@ local function closes(line, char, length)
   return fence ~= nil and #fence >= length
 end
 
+-- The tab stops of a fenced block's lines: every TABSTOP columns.
+local TABSTOP = 4
+
+---`text` with each tab as the spaces up to the next tab stop (TABSTOP), from its display column.
+---@param text string
+---@return string
+local function expand_tabs(text)
+  if not text:find("\t", 1, true) then
+    return text
+  end
+  local parts, col = {}, 0
+  for piece, tab in text:gmatch("([^\t]*)(\t?)") do
+    parts[#parts + 1] = piece
+    col = col + vim.fn.strdisplaywidth(piece)
+    if tab ~= "" then
+      local n = TABSTOP - col % TABSTOP
+      parts[#parts + 1] = (" "):rep(n)
+      col = col + n
+    end
+  end
+  return table.concat(parts)
+end
+
+---Add a line of a fenced block to `out` as written, its white space kept (a diagram keeps its
+---layout), tabs expanded to stops of TABSTOP columns, trailing blanks dropped; one wider than
+---`width` cut into rows of `width` cells, its white space kept too.
+---@param line string
+---@param width integer
+---@param out duet.markdown.Row[]
+local function add_verbatim(line, width, out)
+  local text = expand_tabs((line:gsub("%s+$", "")))
+  if vim.fn.strdisplaywidth(text) <= width then
+    out[#out + 1] = { { text } }
+    return
+  end
+  -- One pass over its characters: each row as many as fit, at least one (a character wider than
+  -- the width).
+  local row, row_width, i = {}, 0, 1
+  while i <= #text do
+    local n = sequence_at(text, i)
+    local char = text:sub(i, i + n - 1)
+    local w = vim.fn.strdisplaywidth(char)
+    if #row > 0 and row_width + w > width then
+      out[#out + 1] = { { table.concat(row) } }
+      row, row_width = {}, 0
+    end
+    row[#row + 1] = char
+    row_width = row_width + w
+    i = i + n
+  end
+  out[#out + 1] = { { table.concat(row) } }
+end
+
 ---The rows of `lines` wrapped to `width` cells, the inline markdown of each line drawn: its
 ---markers hidden, its spans in their DuetMarkdown* group (run[2]; nil: the base). A list item's
 ---bullet is shown as written and its rows after the first are indented under its text; a line's
----own indent is kept on each of its rows; a fenced block is not parsed, wrapped as text. nil and why when
+---own indent is kept on each of its rows; a fenced block is not parsed, its lines as written (cut
+---into rows when wider than `width`). nil and why when
 ---the markdown_inline parser or its query cannot be used.
 ---@param lines string[]
 ---@param width integer
@@ -389,14 +444,10 @@ function M.render(lines, width)
       if closes(line, fence_char, fence_len) then
         fence_char, fence_len = nil, nil
       end
-      for _, piece in ipairs(require("duet.buf").wrap(line, width)) do
-        out[#out + 1] = { { piece } }
-      end
+      add_verbatim(line, width, out)
     elseif opener(line) then
       fence_char, fence_len = opener(line)
-      for _, piece in ipairs(require("duet.buf").wrap(line, width)) do
-        out[#out + 1] = { { piece } }
-      end
+      add_verbatim(line, width, out)
     elseif not line:find("%S") then
       out[#out + 1] = { { "" } }
     else
@@ -422,6 +473,101 @@ function M.render(lines, width)
     end
   end
   return out
+end
+
+---The lines of a text to render(), as written (their indent is the markdown's: a list's
+---nesting, a fenced block), its blank lines at the start and the end left out.
+---@param text string
+---@return string[]
+function M.lines_of(text)
+  local lines = vim.split(text, "\n", { plain = true })
+  while lines[1] and not lines[1]:find("%S") do
+    table.remove(lines, 1)
+  end
+  while lines[#lines] and not lines[#lines]:find("%S") do
+    lines[#lines] = nil
+  end
+  return lines
+end
+
+---A span of a buffer line: its row (0-based, of the lines to_lines() gives), its byte columns
+---(start, end), its group and its depth (1; 2 in a span nested in another, …: drawn over it).
+---@alias duet.markdown.Span { [1]: integer, [2]: integer, [3]: integer, [4]: string, [5]: integer }
+
+---A part of a text drawn in a buffer (draw_parts()): its markdown drawn, or as written.
+---@class duet.markdown.Part
+---@field text string
+---@field markdown boolean
+
+---The text of `rows` as buffer lines, and their spans for extmarks: each run's groups, the
+---outermost first.
+---@param rows duet.markdown.Row[]
+---@return string[] lines
+---@return duet.markdown.Span[] spans
+function M.to_lines(rows)
+  local lines, spans = {}, {} ---@type string[], duet.markdown.Span[]
+  for i, row in ipairs(rows) do
+    local parts, col = {}, 0
+    for _, run in ipairs(row) do
+      local groups = run[2]
+      if type(groups) == "string" then
+        groups = { groups }
+      end
+      for depth, group in ipairs(#run[1] > 0 and groups or {}) do
+        spans[#spans + 1] = { i - 1, col, col + #run[1], group, depth }
+      end
+      parts[#parts + 1] = run[1]
+      col = col + #run[1]
+    end
+    lines[i] = table.concat(parts)
+  end
+  return lines, spans
+end
+
+-- A failure of render_logged() was logged: once only, as every rendering would fail alike.
+local failed = false
+
+---render(), its failure logged the first time only: nil then, and the caller draws the lines as
+---plain text.
+---@param lines string[]
+---@param width integer
+---@return duet.markdown.Row[]|nil
+function M.render_logged(lines, width)
+  local rows, err = M.render(lines, width)
+  if not rows and not failed then
+    failed = true
+    require("duet.log").warn("markdown: drawn as plain text: %s", err)
+  end
+  return rows
+end
+
+---The buffer lines of `parts`, one after the other, and the spans of their markdown: a part with
+---`markdown` rendered on its own (render_logged(): its blank lines at the start and the end left
+---out, a fence that it leaves open closed at its end), wrapped to `width`; a part without, or
+---one whose rendering failed, line by line through `plain` (a line's rows).
+---@param parts duet.markdown.Part[]
+---@param width integer
+---@param plain fun(line: string): string[]
+---@return string[] lines
+---@return duet.markdown.Span[] spans rows of `lines`
+function M.draw_parts(parts, width, plain)
+  local lines, spans = {}, {} ---@type string[], duet.markdown.Span[]
+  for _, part in ipairs(parts) do
+    local rows = part.markdown and M.render_logged(M.lines_of(part.text), width)
+    if rows then
+      local texts, part_spans = M.to_lines(rows)
+      for _, span in ipairs(part_spans) do
+        span[1] = span[1] + #lines
+        spans[#spans + 1] = span
+      end
+      vim.list_extend(lines, texts)
+    else
+      for _, line in ipairs(vim.split(part.text, "\n", { plain = true })) do
+        vim.list_extend(lines, plain(line))
+      end
+    end
+  end
+  return lines, spans
 end
 
 return M

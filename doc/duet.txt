@@ -1017,7 +1017,9 @@ review ~
         markdown ~
             `boolean` (default: `true`)
             Draw the inline markdown of the current step's note and a
-            group's summary in the diff (see |duet-tools-walkthrough|):
+            group's summary in the diff, and of the walkthrough's
+            description in the panel (or the header without one: the
+            overview, a text step's) (see |duet-tools-walkthrough|):
             bold, italic, `code`, strikethrough and a link's label in
             their |hl-DuetMarkdownStrong| … groups, the markers and a
             link's URL hidden, a list item's rows indented under its
@@ -1031,8 +1033,13 @@ review ~
             line. A code span is wrapped as other text: runs of spaces in
             it show as one. Of the blocks, only list items and fenced
             blocks are known: an indented code block (4 spaces or more) is
-            read as text: put code in a fenced block. `false`: the text as
-            written. Read each time the markers are drawn.
+            read as text: put code in a fenced block, whose lines are
+            shown as written, spaces kept (a line wider than the window
+            cut into rows of its width). In the description, the titles
+            are shown as written: only the agent's text (the overview, a
+            group's summary, a step's body) is markdown. `false`: the
+            text as written. Read each time the markers are drawn, and
+            the description when a step is shown.
 
                                                             *duet-config-plan*
 plan ~
@@ -2337,7 +2344,8 @@ The tools ~
                - `files`: only these paths.
                - `description`: what the agent changed and why, shown in
                  the file panel under the label, wrapped to the panel's
-                 width (|hl-DuetReviewDescription|).
+                 width (|hl-DuetReviewDescription|), as written (its
+                 markdown is not drawn).
                The call waits until you end the review
                (|duet-review-session|):
                - `q` returns the annotations in revdiff's format (without
@@ -2499,7 +2507,18 @@ The tools ~
                and the step's body. For a step on code (a `file` and a
                `line`) the description is empty: its note is in the
                diff, under its marker (below), and the panel's current
-               row says where the tour is. The review opens at the
+               row says where the tour is. The description's inline
+               markdown is drawn as a note's is (below; the same syntax,
+               |duet-config-review-walkthrough-markdown|), each span's
+               group over |hl-DuetReviewDescription|, a list item's rows
+               after the first under its text, wrapped to the panel's
+               width (in the header across the top without a panel, to
+               its width); a fenced block keeps its layout: each line as
+               written, its leading and inner spaces kept (tab stops
+               every 4 columns), so an ASCII diagram stays drawn, only a
+               line wider than the panel cut into rows. Another review's
+               description (|duet-tools-request_review|) is shown as
+               written. The review opens at the
                overview on the first step's file (of the first step
                that names one, a context step's too), the cursor on its
                `line`, the panel focused, so the tour starts where the
@@ -2567,8 +2586,9 @@ The tools ~
                hidden; a list item (`- `, `* `, `+ `, `1. `) keeps its
                bullet and its rows after the first start under its text;
                a fenced block (three backticks or `~~~`) is not parsed:
-               its lines, fences included, as written, wrapped as other
-               text is (runs of spaces as one). Neovim's `markdown_inline` parser does
+               its lines, fences included, as written, their spaces kept
+               (tab stops every 4 columns), and a line wider than the
+               window cut into rows of its width. Neovim's `markdown_inline` parser does
                the parsing: without it the body is shown as written (and
                the log says so, once). Headings, quotes and tables are
                shown as written. The body is indented and
@@ -4328,10 +4348,11 @@ DuetWalkthroughSummary  A group's summary in the diff, under its name line
                     while the group's first step on code is the current
                     one (|duet-tools-walkthrough|). Linked to `Comment`.
 
-The inline markdown of a walkthrough's note and summary
-(|duet-config-review-walkthrough-markdown|): each span's group is drawn over
-the note's or the summary's, so a group that sets only some attributes (e.g.
-`bold`) keeps the others of the note's.
+The inline markdown of a walkthrough's note and summary, and of its
+description in the panel (|duet-config-review-walkthrough-markdown|): each
+span's group is drawn over the note's, the summary's or
+|hl-DuetReviewDescription|, so a group that sets only some attributes (e.g.
+`bold`) keeps the others of the text's.
                                                        *hl-DuetMarkdownStrong*
 DuetMarkdownStrong    `**bold**` text. Linked to `@markup.strong`.
                                                        *hl-DuetMarkdownItalic*

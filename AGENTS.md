@@ -232,9 +232,12 @@ lua/duet/
   review/panel.lua         -- the review's file panel (REVIEWED: the reviewed mark, also the walkthrough outline's):
                            --   its buffer, window and lines, drawn from the view's model:
                            --   the state line, then an outline (entries with a label, marks, an indent, a file
-                           --   and an optional side and line); the file list is one, built by the view
+                           --   and an optional side and line); the file list is one, built by the view; the
+                           --   description's markdown drawn while the model's `markdown` is on (a walkthrough's,
+                           --   #576: review/markdown.lua, spans over DuetReviewDescription)
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab; the
                            --   state line and the description, which the owner sets with view:set_description()
+                           --   (its markdown drawn as the panel's, wrapped to the window's width)
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
                            --   holders, the buffer's own mappings saved and put back
   review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
@@ -319,8 +322,10 @@ lua/duet/
   review/markdown.lua      -- inline markdown of a short text drawn as virtual lines (render: rows of runs, each with
                            --   its DuetMarkdown* group or none, wrapped as buf.wrap on the text shown; Neovim's
                            --   markdown_inline parser and its highlights query decide spans and hidden markers; a
-                           --   list item's bullet as written, a hanging indent; a fenced block not parsed, wrapped as text; nil and
-                           --   why without the parser) (pure); define_highlights (the DuetMarkdown* groups)
+                           --   list item's bullet as written, a hanging indent; a fenced block not parsed, its
+                           --   lines as written (spaces kept, tab stops of 4), cut into rows only when wider; nil and
+                           --   why without the parser) (pure); to_lines (rows → buffer lines and spans, pure);
+                           --   lines_of (a description's lines), render_logged (a failure logged once); define_highlights (the DuetMarkdown* groups)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo
                            --   or in .git, old side), uncovered (the hunks and files no step covers) and
@@ -834,7 +839,8 @@ and then calls `on_select(index, { focus = true })` at once; an entry without a 
 text, not after a drag: `view:click()`) does the same with `{ focus = false }`: the cursor moves in the diff's window
 and the focus stays in the panel, and an owner's `on_select` shows its file with `view:show(…, { focus = false })`.
 `view:entry_under_cursor()` is the owner's entry under the panel's cursor (the panel focused).
-`view:set_description(text?)` changes the description at any time, in the panel or the header.
+`view:set_description(text?, { markdown? })` changes the description at any time, in the panel or the header (`markdown`:
+its markdown drawn, as the `description_markdown` option of `ui.open` and `ReviewSession.new`; without opts, as before).
 `view:show(path, side?, line?, done?, opts?)` shows a listed file with the cursor on a line (`done(ok)`; with
 `opts.focus = false` the cursor moves in that side's window and the focus stays, as when a walkthrough opens on its
 first step's file; at once only when no other file is being read; before the files are listed, once they are, the

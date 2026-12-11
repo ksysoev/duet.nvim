@@ -188,6 +188,24 @@ T["render()"] = MiniTest.new_set({
       { "- ```lua", "  local x = **y**", "  ```", "b|DuetMarkdownStrong" },
     },
     {
+      "a fenced diagram: each line as written, its inner and leading spaces kept (#576)",
+      { "```", "+-----+    +-----+", "| a   |--->|  b  |", "   **x**   `y`", "```" },
+      40,
+      { "```", "+-----+    +-----+", "| a   |--->|  b  |", "   **x**   `y`", "```" },
+    },
+    {
+      "a fenced line: its tabs to stops of four columns, its trailing blanks dropped",
+      { "~~~", "\tx\ty  ", "ab\tc", "abcde\tf", "~~~" },
+      40,
+      { "~~~", "    x   y", "ab  c", "abcde   f", "~~~" },
+    },
+    {
+      "a fenced line wider than the width: cut into rows of the width, its spaces kept",
+      { "```", "aaa   bbb   ccc dd", "\tx\ty", "```" },
+      8,
+      { "```", "aaa   bb", "b   ccc ", "dd", "    x   ", "y", "```" },
+    },
+    {
       "an unclosed fence: as written to the end",
       { "~~~", "**a**", "- b" },
       40,
@@ -263,6 +281,31 @@ T["render() of whole texts"]["a long token: cut in one pass, fast, rows as wide 
   eq({ "linear", ratio < 30, ratio }, { "linear", true, ratio })
 end
 
+T["render() of whole texts"]["a long fenced line: cut in one pass, fast, its spaces kept"] = function()
+  local line = ("ab  cd    "):rep(500)
+  local got = texts({ "```", line, "```" }, 37)
+  eq(table.concat(vim.list_slice(got, 2, #got - 1), ""), (line:gsub("%s+$", "")))
+  for i = 2, #got - 2 do
+    eq({ i, #got[i] }, { i, 37 })
+  end
+  -- In one pass: a line 8 times longer takes about 8 times as long (a cut that measures each
+  -- candidate length: 64 times and more). A ratio, the best of 3 runs each, as above.
+  ---@param n integer
+  ---@return number
+  local function best(n)
+    local lines = { "```", ("ab  cd    "):rep(n), "```" }
+    local least = math.huge
+    for _ = 1, 3 do
+      local start = vim.uv.hrtime()
+      texts(lines, 37)
+      least = math.min(least, vim.uv.hrtime() - start)
+    end
+    return least
+  end
+  local ratio = best(1600) / best(200)
+  eq({ "linear", ratio < 30, ratio }, { "linear", true, ratio })
+end
+
 T["render() of whole texts"]["a stray continuation byte after a space: a word of its own"] = function()
   eq(texts({ "a \128 b" }, 3), { "a", "\128", "b" })
 end
@@ -279,6 +322,101 @@ T["render() of whole texts"]["no row wider than the width"] = function()
       eq({ width, text, vim.fn.strdisplaywidth(text) <= width }, { width, text, true })
     end
   end
+end
+
+T["to_lines()"] = MiniTest.new_set({
+  parametrize = {
+    { "no rows: no lines, no spans", {}, {}, {} },
+    { "plain runs: their text joined, no spans", { { { "ab" }, { "c" } }, { { "" } } }, { "abc", "" }, {} },
+    {
+      "a run in a group: a span of depth 1 at its byte columns",
+      { { { "é " }, { "bold", "DuetMarkdownStrong" }, { "." } } },
+      { "é bold." },
+      { { 0, 3, 7, "DuetMarkdownStrong", 1 } },
+    },
+    {
+      "nested groups: one span each, the outermost first, deeper ones above it",
+      { { { "x " }, { "y", { "DuetMarkdownLink", "DuetMarkdownStrong" } } }, { { "z", { "DuetMarkdownCode" } } } },
+      { "x y", "z" },
+      {
+        { 0, 2, 3, "DuetMarkdownLink", 1 },
+        { 0, 2, 3, "DuetMarkdownStrong", 2 },
+        { 1, 0, 1, "DuetMarkdownCode", 1 },
+      },
+    },
+    {
+      "an empty run in a group: no span",
+      { { { "", "DuetMarkdownCode" }, { "a" }, { "", { "DuetMarkdownLink", "DuetMarkdownStrong" } } } },
+      { "a" },
+      {},
+    },
+  },
+})
+
+T["to_lines()"]["gives the rows' text as lines and their spans"] = function(_, rows_in, want_lines, want_spans)
+  local lines, spans = require("duet.review.markdown").to_lines(rows_in)
+  eq({ lines, spans }, { want_lines, want_spans })
+end
+
+T["to_lines()"]["of render()'s rows: the text shown, each span over the text it highlights"] = function()
+  local md = require("duet.review.markdown")
+  local lines, spans = md.to_lines(assert(md.render({ "Calls `parse()` and **checks it**." }, 20)))
+  eq(lines, { "Calls parse() and", "checks it." })
+  eq(spans, { { 0, 6, 13, "DuetMarkdownCode", 1 }, { 1, 0, 9, "DuetMarkdownStrong", 1 } })
+end
+
+T["draw_parts()"] = MiniTest.new_set()
+
+T["draw_parts()"]["each part apart: plain ones through `plain`, a fence one leaves open closed at its end"] = function()
+  local md = require("duet.review.markdown")
+  local lines, spans = md.draw_parts(
+    {
+      { text = "Title *.lua and *.vim", markdown = false },
+      { text = "\nCheck:\n```\n", markdown = true },
+      { text = "", markdown = false },
+      { text = "**bold** here", markdown = true },
+    },
+    30,
+    function(line)
+      return { "<" .. line .. ">" }
+    end
+  )
+  eq(lines, { "<Title *.lua and *.vim>", "Check:", "```", "<>", "bold here" })
+  eq(spans, { { 4, 0, 4, "DuetMarkdownStrong", 1 } })
+end
+
+T["render_logged()"] = MiniTest.new_set()
+
+T["render_logged()"]["render()'s rows; a failure gives nil, logged the first time only"] = function()
+  local md = require("duet.review.markdown")
+  eq(md.render_logged({ "**a**" }, 20), md.render({ "**a**" }, 20))
+  local log = require("duet.log")
+  local warned = {}
+  ---@param fmt string
+  ---@param ... any
+  local function record(fmt, ...)
+    warned[#warned + 1] = fmt:format(...)
+  end
+  ---@return nil
+  ---@return string
+  local function none()
+    return nil, "none"
+  end
+  local warn = log.warn
+  log.warn = record
+  local add = vim.treesitter.language.add
+  -- selene: allow(incorrect_standard_library_use)
+  vim.treesitter.language.add = none
+  local first = md.render_logged({ "**a**" }, 20)
+  local second = md.render_logged({ "**b**" }, 20)
+  -- selene: allow(incorrect_standard_library_use)
+  vim.treesitter.language.add = add
+  log.warn = warn
+  eq({ first, second, warned }, {
+    nil,
+    nil,
+    { "markdown: drawn as plain text: markdown: no markdown_inline parser: none" },
+  })
 end
 
 T["render() without the parser"] = MiniTest.new_set({

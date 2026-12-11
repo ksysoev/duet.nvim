@@ -347,6 +347,23 @@ T["uncovered"]["%s"] = function(_, patch, files, want)
   end
 end
 
+T["uncovered"]["description_parts(): the agent's text as markdown, duet's lines not; joined, description()"] = function()
+  local walk = assert(model.parse(args()))
+  model.add_uncovered(walk, {})
+  local parts = model.description_parts(walk, 0)
+  eq(parts, {
+    { text = "Rename b", markdown = false },
+    { text = "", markdown = false },
+    { text = "Renamed b to B.", markdown = true },
+  })
+  for pos = 0, #model.steps(walk) do
+    local texts = vim.tbl_map(function(part)
+      return part.text
+    end, model.description_parts(walk, pos))
+    eq({ pos, table.concat(texts, "\n") }, { pos, model.description(walk, pos) })
+  end
+end
+
 T["uncovered"]["the group: last, in the outline and the steps, the count in the overview's header"] = function()
   local walk = assert(model.parse(args()))
   model.add_uncovered(walk, {})

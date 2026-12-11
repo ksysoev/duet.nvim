@@ -141,24 +141,16 @@ local function add_line(entry, win, width, text, line_hl, suffix, suffix_hl)
   end
 end
 
--- A failure of the markdown rendering was logged: once only, as every draw would fail alike.
-local markdown_failed = false
-
 ---The rows of `lines` with their inline markdown drawn (duet.review.markdown), wrapped to
 ---`width`; nil when the option is off, or the rendering failed (logged, the first time only).
 ---@param lines string[]
 ---@param width integer
 ---@return duet.markdown.Row[]|nil
 local function markdown_rows(lines, width)
-  if not require("duet.config").get().review.walkthrough.markdown then
+  if require("duet.config").get().review.walkthrough.markdown ~= true then
     return nil
   end
-  local rows, err = require("duet.review.markdown").render(lines, width)
-  if not rows and not markdown_failed then
-    markdown_failed = true
-    require("duet.log").warn("walkthrough: markdown drawn as plain text: %s", err)
-  end
-  return rows
+  return require("duet.review.markdown").render_logged(lines, width)
 end
 
 ---Add `lines` to `entry`, wrapped to `width` and indented as a note is, in `hl`; with
