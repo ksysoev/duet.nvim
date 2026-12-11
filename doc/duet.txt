@@ -2850,8 +2850,9 @@ the session's agent when it started.
                `flowchart` with a direction or a `sequenceDiagram`, small
                (about a dozen nodes or participants at most), one per
                text, drawn as text in a float (|duet-diagrams|,
-               |duet-walkthrough-diagrams|); then answer the questions among the annotations
-               with `show` and apply the rest. Its argument
+               |duet-walkthrough-diagrams|); then answer the questions
+               among the annotations with `show` and apply the rest. Its
+               argument
                `what` (optional) is what to present, e.g. "the last
                commit"; the prompt ends with "Present: <what>" ("the
                uncommitted changes" without it). |:Duet-walkthrough| sends the
@@ -2878,12 +2879,12 @@ the session's agent when it started.
                concerns checked, M kept", groups ordered by risk, steps
                written as the walkthrough protocol's (a title that
                stands alone, a note of 1 to 3 sentences of prose,
-               markdown used sparingly as that protocol says, a diagram
-               as that protocol asks for one: a small Mermaid
-               `flowchart` or `sequenceDiagram`, only when the control or
-               data flow changes, in the overview or a text-only step
-               (|duet-diagrams|), steps on
-               unchanged code where a change needs it), each
+               markdown used sparingly as that protocol says, steps on
+               unchanged code where a change needs it, and a diagram as
+               that protocol asks for one: a small Mermaid `flowchart` or
+               `sequenceDiagram`, only when the control or data flow
+               changes, in the overview or a text-only step
+               (|duet-diagrams|)), each
                kept concern a "focus" step whose note gives what to
                check, the evidence and how sure (an uncertain one as a
                question), and a last
