@@ -10,8 +10,8 @@ local M = {}
 ---A ```mermaid fenced block of a text.
 ---@class duet.diagrams.Fence
 ---@field source string the lines between its fences, the opening fence's indent of spaces dropped, joined with "\n"
----@field first integer the line of its opening fence (1-based)
----@field last integer the line of its closing fence (1-based)
+---@field first integer the line of its opening fence: 1-based, of `text` as given to fences() (split on "\n", nothing trimmed)
+---@field last integer the line of its closing fence, counted as `first`
 
 -- The CLIs looked for on PATH when diagrams.cmd is unset, in this order.
 M.RENDERERS = { "mmdflux", "mermaid-ascii" }
@@ -48,13 +48,15 @@ function M.fences(text)
 end
 
 ---The command a render runs, from `diagrams.cmd` (read now): a copy of it, or the first of
----M.RENDERERS on PATH; nil and why when rendering is off or no renderer can run.
+---M.RENDERERS on PATH; nil and why when rendering is off or no renderer can run, and whether
+---that is expected (off, or none installed: a render logs it at info, the others at warn).
 ---@return string[]|nil argv
 ---@return string|nil err
+---@return boolean|nil expected
 function M.resolve()
   local cmd = require("duet.config").get().diagrams.cmd
   if cmd == false then
-    return nil, "diagrams: rendering is off (diagrams.cmd = false)"
+    return nil, "diagrams: rendering is off (diagrams.cmd = false)", true
   end
   if cmd == nil then
     for _, name in ipairs(M.RENDERERS) do
@@ -65,10 +67,11 @@ function M.resolve()
     return nil,
       ("diagrams: no renderer: neither %s is on PATH (see :checkhealth duet)"):format(
         table.concat(M.RENDERERS, " nor ")
-      )
+      ),
+      true
   end
   if vim.fn.executable(cmd[1]) ~= 1 then
-    return nil, ("diagrams: %s (diagrams.cmd) is not executable"):format(cmd[1])
+    return nil, ("diagrams: %s (diagrams.cmd) is not executable"):format(cmd[1]), false
   end
   local argv = vim.deepcopy(cmd) ---@type string[]
   return argv
@@ -91,13 +94,16 @@ local function key(argv, source)
   return table.concat(argv, "\0") .. "\0\0" .. source
 end
 
----`text` without terminal escape sequences: CSI (colors), OSC (titles, links) and the others.
+---`text` without terminal escape sequences: OSC (titles, links; each up to its own BEL or ST),
+---CSI (colors), a character set's designation (`ESC ( B`), and any other ESC with the character
+---after it, never a line end.
 ---@param text string
 ---@return string
 local function strip_escapes(text)
-  text = text:gsub("\27%].-\7", ""):gsub("\27%].-\27\\", "")
+  text = text:gsub("\27%][^\7\27]*\7", ""):gsub("\27%][^\7\27]*\27\\", "")
   text = text:gsub("\27%[[0-?]*[ -/]*[@-~]", "")
-  text = text:gsub("\27.?", "")
+  text = text:gsub("\27[()]%w", "")
+  text = text:gsub("\27[^\n]?", "")
   return text
 end
 
@@ -117,11 +123,11 @@ local function lines_of(stdout)
   return lines
 end
 
----The first non-blank line of `text`, trimmed, or nil.
+---The first non-blank line of `text`, without escape sequences, trimmed, or nil.
 ---@param text string|nil
 ---@return string|nil
 local function first_line(text)
-  for line in (text or ""):gmatch("[^\n]+") do
+  for line in strip_escapes(text or ""):gmatch("[^\n]+") do
     if line:find("%S") then
       return require("duet.util").shorten(require("duet.utf8").repair(vim.trim(line)), 200)
     end
@@ -132,14 +138,10 @@ end
 ---What a finished render gives: its lines, or nil and why.
 ---@param argv string[]
 ---@param result vim.SystemCompleted
----@param timeout_ms integer
 ---@return string[]|nil lines
 ---@return string|nil err
-local function outcome(argv, result, timeout_ms)
+local function outcome(argv, result)
   local name = argv[1]
-  if result.code == 124 then
-    return nil, ("diagrams: %s timed out after %d ms"):format(name, timeout_ms)
-  end
   if result.signal and result.signal ~= 0 then
     return nil, ("diagrams: %s was killed by signal %d"):format(name, result.signal)
   end
@@ -154,8 +156,19 @@ local function outcome(argv, result, timeout_ms)
   return lines
 end
 
+---Call a render's callback; an error in it is logged.
+---@param cb fun(lines: string[]|nil, err: string|nil)
+---@param lines string[]|nil
+---@param err string|nil
+local function call(cb, lines, err)
+  local ok, cb_err = pcall(cb, lines, err)
+  if not ok then
+    require("duet.log").error("diagrams: a render's callback failed: %s", cb_err)
+  end
+end
+
 ---Give `lines` or `err` to each callback waiting for `k`, on this turn (the caller's is a later
----one); a failure logged.
+---one); a failure logged at warn.
 ---@param k string
 ---@param lines string[]|nil
 ---@param err string|nil
@@ -165,29 +178,32 @@ local function settle(k, lines, err)
   if lines then
     cache[k] = lines
   else
-    require("duet.log").info("%s", err)
+    require("duet.log").warn("%s", err)
   end
   for _, cb in ipairs(callbacks) do
-    local ok, cb_err = pcall(cb, lines and vim.deepcopy(lines), err)
-    if not ok then
-      require("duet.log").error("diagrams: a render's callback failed: %s", cb_err)
-    end
+    call(cb, lines and vim.deepcopy(lines), err)
   end
 end
 
 ---Render a Mermaid diagram's source to text lines with the renderer (M.resolve()): `cb(lines)`,
 ---or `cb(nil, why)` (one line, `diagrams: …`, logged, never notified), always on a later turn of
----the main loop. The renderer gets `source` on stdin and NO_COLOR=1, and `diagrams.timeout_ms` to
----finish. A source rendered before by the same command gives its lines again without running it;
----a failure is not kept, so the next render runs the command again.
+---the main loop. The renderer gets `source` on stdin and NO_COLOR=1; one still running after
+---`diagrams.timeout_ms` is killed (SIGKILL) and the render fails then, whatever its children do.
+---A source rendered before by the same command gives its lines again without running it; a
+---failure is not kept, so the next render runs the command again.
 ---@param source string
 ---@param cb fun(lines: string[]|nil, err: string|nil)
 function M.render(source, cb)
-  local argv, err = M.resolve()
+  local argv, err, expected = M.resolve()
   if not argv then
     vim.schedule(function()
-      require("duet.log").info("%s", err)
-      cb(nil, err)
+      local log = require("duet.log")
+      if expected then
+        log.info("%s", err)
+      else
+        log.warn("%s", err)
+      end
+      call(cb, nil, err)
     end)
     return
   end
@@ -195,7 +211,7 @@ function M.render(source, cb)
   local hit = cache[k]
   if hit then
     vim.schedule(function()
-      cb(vim.deepcopy(hit))
+      call(cb, vim.deepcopy(hit))
     end)
     return
   end
@@ -205,22 +221,47 @@ function M.render(source, cb)
   end
   running[k] = { cb }
   local timeout_ms = require("duet.config").get().diagrams.timeout_ms
-  local ok, started = pcall(vim.system, argv, {
+  -- This run's end: its outcome or its timeout, whichever comes first; the other is ignored.
+  local ended = false
+  local deadline ---@type duet.Poll|nil
+  ---@param lines string[]|nil
+  ---@param why string|nil
+  local function finish(lines, why)
+    if ended then
+      return
+    end
+    ended = true
+    if deadline then
+      deadline:cancel()
+    end
+    settle(k, lines, why)
+  end
+  local ok, process = pcall(vim.system, argv, {
     stdin = source,
     text = true,
-    timeout = timeout_ms,
     env = { NO_COLOR = "1" },
   }, function(result)
     vim.schedule(function()
-      settle(k, outcome(argv, result, timeout_ms))
+      finish(outcome(argv, result))
     end)
   end)
   if not ok then
-    local why = ("diagrams: %s"):format(require("duet.util").error_message(started))
+    local why = ("diagrams: %s"):format(require("duet.util").error_message(process))
     vim.schedule(function()
-      settle(k, nil, why)
+      finish(nil, why)
     end)
+    return
   end
+  -- Not vim.system's own timeout: it sends SIGTERM, which a renderer may ignore, and calls back
+  -- only once the output pipes close, which a child of the renderer may keep open.
+  deadline = require("duet.util").poll(timeout_ms, function()
+    return ended
+  end, function(_, timed_out)
+    if timed_out and not ended then
+      pcall(process.kill, process, 9)
+      finish(nil, ("diagrams: %s timed out after %d ms"):format(argv[1], timeout_ms))
+    end
+  end, { later = true, name = "diagrams" })
 end
 
 ---The `diagrams` section of :checkhealth duet: the renderer a render would run. Runs none.

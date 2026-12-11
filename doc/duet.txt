@@ -1151,8 +1151,8 @@ diagrams ~
                                              *duet-config-diagrams-timeout_ms*
     timeout_ms ~
         `integer` (default: `5000`)
-        How long a render may take, in ms: past it the command is stopped
-        (SIGTERM) and the diagram is shown as its Mermaid source. Read at
+        How long a render may take, in ms: past it the command is killed
+        (SIGKILL) and the diagram is shown as its Mermaid source. Read at
         each render.
 
 ==============================================================================
@@ -4770,7 +4770,9 @@ The parts of duet that show markdown use it where they say so. Without a
 renderer, when rendering is off, or when a render fails (an exit code other
 than 0, no output, or longer than |duet-config-diagrams-timeout_ms|), the
 diagram is shown as its Mermaid source. A failure is never a notification:
-it is logged (|duet-log|, at level `info`).
+it is logged (|duet-log|): rendering off and no renderer on your PATH at
+level `info`, a command that failed (or that is not executable, or did not
+start) at level `warn`.
 
 The renderers ~
 duet uses the command of |duet-config-diagrams-cmd|, else the first of

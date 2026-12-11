@@ -360,11 +360,13 @@ lua/duet/
                            --   status that disagrees with a send's screen read: logged, debug); the screen
                            --   check (#479: busy or needs you that the screen no longer shows → idle)
   diagrams.lua             -- Mermaid diagrams as text (#578): fences (the closed ```mermaid blocks of a text: source
-                           --   with the fence's indent dropped, first and last line; markdown.lua's fence functions)
-                           --   (pure); resolve (diagrams.cmd, read at each render, else the first of mmdflux and
-                           --   mermaid-ascii on PATH); render (async vim.system: the source on stdin, NO_COLOR=1,
-                           --   diagrams.timeout_ms; its stdout as lines without escape sequences, UTF-8 repaired;
-                           --   cached by command and source, failures not; nil and why, logged, never notified;
+                           --   with the fence's indent dropped, first and last line of the text as given;
+                           --   markdown.lua's fence functions) (pure); resolve (diagrams.cmd, read at each render,
+                           --   else the first of mmdflux and mermaid-ascii on PATH); render (async vim.system: the
+                           --   source on stdin, NO_COLOR=1; at diagrams.timeout_ms (a util.poll, not vim.system's
+                           --   timeout) SIGKILL and a failure, the run's later exit ignored; its stdout as lines
+                           --   without escape sequences, UTF-8 repaired; cached by command and source, failures
+                           --   not; nil and why, logged (off and none found at info, the rest at warn), never notified;
                            --   the callback always on a later turn); health (the `diagrams` section, runs nothing)
   title.lua                -- terminal title (#535, title.enabled): 'title' and 'titlestring' as `<icon> <task>` of
                            --   the most urgent session (pick: needs you > done > exited > busy > idle > running >

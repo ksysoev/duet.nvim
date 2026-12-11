@@ -163,17 +163,18 @@ local function calls()
   return select(2, text:gsub("\n", ""))
 end
 
----Set duet up in the child with `opts`, log level info.
+---Set duet up in the child with `opts`, log level info and, unless `opts` sets one, a
+---diagrams.timeout_ms no renderer of a case reaches (scaled).
 ---@param opts? table
 local function setup(opts)
-  child.lua("require('duet.config').setup(...)", { vim.tbl_extend("force", { log_level = "info" }, opts or {}) })
+  opts = vim.tbl_extend("force", { log_level = "info" }, opts or {})
+  opts.diagrams = vim.tbl_extend("keep", opts.diagrams or {}, { timeout_ms = h.timeout(20000) })
+  child.lua("require('duet.config').setup(...)", { opts })
 end
 
----Render `source` in the child and wait for the callback.
----@param source string
+---Wait for the callback of the render the child runs, and give its result.
 ---@return { lines: string[]|nil, err: string|nil }
-local function render(source)
-  child.lua("_G.render(...)", { source })
+local function result_of()
   h.wait(function()
     return child.lua_get("_G.result ~= nil")
   end, 10000)
@@ -183,6 +184,26 @@ local function render(source)
     lines = result.lines ~= vim.NIL and result.lines or nil,
     err = result.err ~= vim.NIL and result.err or nil,
   }
+end
+
+---Render `source` in the child and wait for the callback.
+---@param source string
+---@return { lines: string[]|nil, err: string|nil }
+local function render(source)
+  child.lua("_G.render(...)", { source })
+  return result_of()
+end
+
+---Wait until the bin dir has the file `name` (a script wrote it); fail naming it if not.
+---@param name string
+---@return string text
+local function wait_file(name)
+  if not h.wait(function()
+    return read(name) ~= nil
+  end, 10000) then
+    error(("the renderer did not write %s: it did not start"):format(name), 2)
+  end
+  return assert(read(name))
 end
 
 ---The child's duet.log.
@@ -231,7 +252,24 @@ T["render()"]["the output: escape sequences, carriage returns and blank lines at
   eq(render("graph TD"), { lines = { "A ─ B", "C \239\191\189" } })
 end
 
--- Each failure: nil and why, no notification, a log line.
+T["render()"]["the output: a charset designation, an ESC before a line end, each OSC to its own end"] = function()
+  -- `ESC ( B` gone whole; a lone ESC before "\n" keeps the line end; an OSC ended by ST, then
+  -- one ended by BEL: the text between them stays.
+  script("mmdflux", [[printf 'a\033(Bb\033\nc\n\033]8;;u\033\\d\033]0;t\007e\n']])
+  setup()
+  eq(render("graph TD"), { lines = { "ab", "c", "de" } })
+end
+
+---Whether the child's log has `reason` at `level` ("INFO", "WARN").
+---@param level string
+---@param reason string
+---@return boolean
+local function logged(level, reason)
+  return log():find(level .. "%s+%[[^%]]*%] " .. vim.pesc(reason)) ~= nil
+end
+
+-- Each failure: nil and why, no notification, a log line (off and none found at info, a command
+-- that fails at warn).
 T["render()"]["fails"] = MiniTest.new_set({
   parametrize = {
     {
@@ -239,36 +277,48 @@ T["render()"]["fails"] = MiniTest.new_set({
       {},
       false,
       "diagrams: no renderer: neither mmdflux nor mermaid-ascii is on PATH (see :checkhealth duet)",
+      "INFO",
     },
-    { "cmd = false", { cmd = false }, "echo never", "diagrams: rendering is off (diagrams.cmd = false)" },
+    { "cmd = false", { cmd = false }, "echo never", "diagrams: rendering is off (diagrams.cmd = false)", "INFO" },
     {
       "cmd not executable",
       { cmd = { "duet-no-such-renderer" } },
       false,
       "diagrams: duet-no-such-renderer (diagrams.cmd) is not executable",
+      "WARN",
     },
     {
       "a non-zero exit: stderr's first line",
       {},
       [[printf '\n  Parse error on line 2  \nmore\n' >&2; exit 3]],
       "diagrams: mmdflux exited with code 3: Parse error on line 2",
+      "WARN",
     },
-    { "a non-zero exit without stderr", {}, "exit 1", "diagrams: mmdflux exited with code 1" },
-    { "empty output", {}, [[printf '\n  \n']], "diagrams: mmdflux printed nothing" },
+    {
+      "a non-zero exit: stderr's first line without escape sequences",
+      {},
+      [[printf '\033[31merror\033[0m: bad\n' >&2; exit 2]],
+      "diagrams: mmdflux exited with code 2: error: bad",
+      "WARN",
+    },
+    { "a non-zero exit without stderr", {}, "exit 1", "diagrams: mmdflux exited with code 1", "WARN" },
+    { "exit code 124 is an exit, not a timeout", {}, "exit 124", "diagrams: mmdflux exited with code 124", "WARN" },
+    { "empty output", {}, [[printf '\n  \n']], "diagrams: mmdflux printed nothing", "WARN" },
   },
 })
 
 ---@param diagrams table the diagrams options
 ---@param body string|false the script mmdflux runs; false: none
 ---@param want string the reason
-T["render()"]["fails"]["%s"] = function(_, diagrams, body, want)
+---@param level string the log level of its line
+T["render()"]["fails"]["%s"] = function(_, diagrams, body, want, level)
   if body then
     script("mmdflux", body)
   end
   setup({ diagrams = diagrams })
   eq(render("graph TD"), { err = want })
   eq(child.lua_get("_G.notes"), {})
-  eq(log():find(want, 1, true) ~= nil, true)
+  eq(logged(level, want), true)
 end
 
 T["render()"]["a timeout: nil and why, the process gone"] = function()
@@ -276,18 +326,40 @@ T["render()"]["a timeout: nil and why, the process gone"] = function()
   -- Long enough for the script to write its pid: macOS checks a new script before its first run.
   local timeout_ms = h.timeout(2000)
   setup({ diagrams = { timeout_ms = timeout_ms } })
-  local result = render("graph TD")
+  child.lua("_G.render('graph TD')")
+  local pid = assert(tonumber(vim.trim(wait_file("pid"))))
+  local result = result_of()
   eq(result, { err = ("diagrams: mmdflux timed out after %d ms"):format(timeout_ms) })
   eq(child.lua_get("_G.notes"), {})
-  eq(log():find(result.err, 1, true) ~= nil, true)
-  local pid = assert(tonumber(vim.trim(assert(read("pid")))))
-  -- The process got SIGTERM: gone, once the system reaped it.
+  eq(logged("WARN", assert(result.err, "no reason")), true)
+  -- The process got SIGKILL: gone, once the system reaped it.
   eq(
     h.wait(function()
       return vim.uv.kill(pid, 0) ~= 0
     end),
     true
   )
+end
+
+T["render()"]["a timeout while a child of the renderer keeps its output open: the reason at the timeout"] = function()
+  -- The shell waits for its child, which holds stdout: the pipes stay open after the kill.
+  script("mmdflux", [[sleep 60 & echo $! > "$DIR/child"; wait]])
+  local timeout_ms = h.timeout(2000)
+  setup({ diagrams = { timeout_ms = timeout_ms } })
+  local started = vim.uv.hrtime()
+  child.lua("_G.render('graph TD')")
+  local pid = assert(tonumber(vim.trim(wait_file("child"))))
+  local result = result_of()
+  local elapsed_ms = (vim.uv.hrtime() - started) / 1e6
+  vim.uv.kill(pid, 9)
+  eq(result, { err = ("diagrams: mmdflux timed out after %d ms"):format(timeout_ms) })
+  -- About the timeout, far from the child's 60 s.
+  eq({ elapsed_ms < timeout_ms + h.timeout(3000), elapsed_ms >= timeout_ms }, { true, true })
+  -- The key is free again: the next render runs the renderer anew, and times out again.
+  os.remove(vim.fs.joinpath(bin, "child"))
+  child.lua("_G.render('graph TD')")
+  vim.uv.kill(assert(tonumber(vim.trim(wait_file("child")))), 9)
+  eq(result_of().err ~= nil, true)
 end
 
 T["render()"]["the same source and command again: the lines again, the command not run"] = function()
