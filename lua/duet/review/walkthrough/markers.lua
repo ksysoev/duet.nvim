@@ -187,7 +187,15 @@ local function add_wrapped(entry, lines, width, hl, markdown)
     end
     for i, run in ipairs(row) do
       local text = (i == 1 and not run[2]) and NOTE_INDENT .. run[1] or run[1]
-      chunks[#chunks + 1] = { text, run[2] and { hl, run[2] } or hl }
+      -- The span's groups over the base: { base, group }, or { base, outer, …, inner } nested.
+      local groups = run[2]
+      local chunk_hl = hl ---@type string|string[]
+      if type(groups) == "table" then
+        chunk_hl = vim.list_extend({ hl }, groups)
+      elseif groups then
+        chunk_hl = { hl, groups }
+      end
+      chunks[#chunks + 1] = { text, chunk_hl }
     end
     entry.virt[#entry.virt + 1] = chunks
   end

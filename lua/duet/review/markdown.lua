@@ -4,13 +4,15 @@
 --- markers are those of Neovim's own `markdown_inline` parser and its `highlights` query (bold,
 --- italic, code, strikethrough, a link's label; a link's URL hidden). Parsed one line at a time:
 --- a list item (`- `, `* `, `+ `, `1. `) keeps its bullet as written, and its rows after the first
---- start under its text; a fenced block (``` or ~~~) is drawn as written, fences included. Text
+--- start under its text; a fenced block (``` or ~~~) is not parsed, fences included. Text
 --- with no markdown wraps as duet.buf.wrap() does. Pure: no window or buffer.
 
 local M = {}
 
----A run of text: its text, and its DuetMarkdown* group (nil: the base highlight).
----@alias duet.markdown.Run { [1]: string, [2]: string|nil }
+---A run of text: its text, and its DuetMarkdown* group (nil: the base highlight), or the groups
+---of the spans it is in where spans nest, the outermost first (`***both***`: italic, strong).
+---@alias duet.markdown.Groups string|string[]|nil
+---@alias duet.markdown.Run { [1]: string, [2]: duet.markdown.Groups }
 
 ---A row: its runs, at least one.
 ---@alias duet.markdown.Row duet.markdown.Run[]
@@ -44,31 +46,66 @@ function M.define_highlights()
   end
 end
 
----A character of the text shown: its bytes and its group.
----@alias duet.markdown.Char { [1]: string, [2]: string|nil }
+---A character of the text shown: its bytes, its groups and its display width.
+---@alias duet.markdown.Char { [1]: string, [2]: duet.markdown.Groups, [3]: integer }
 
----The characters of `runs`, each with its run's group.
+---The length of the UTF-8 sequence at byte `i` of `s`: 1 for a byte that starts none (invalid
+---UTF-8: a character of its own).
+---@param s string
+---@param i integer
+---@return integer
+local function sequence_at(s, i)
+  local b = s:byte(i)
+  local n = b < 0x80 and 1
+    or b >= 0xC2 and b <= 0xDF and 2
+    or b >= 0xE0 and b <= 0xEF and 3
+    or b >= 0xF0 and b <= 0xF4 and 4
+    or 1
+  for j = i + 1, i + n - 1 do
+    local c = s:byte(j)
+    if not c or c < 0x80 or c > 0xBF then
+      return 1
+    end
+  end
+  return n
+end
+
+---The characters of `runs`, each with its run's groups.
 ---@param runs duet.markdown.Run[]
 ---@return duet.markdown.Char[]
 local function chars_of(runs)
   local out = {} ---@type duet.markdown.Char[]
   for _, run in ipairs(runs) do
-    for ch in run[1]:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-      out[#out + 1] = { ch, run[2] }
+    local text, i = run[1], 1
+    while i <= #text do
+      local n = sequence_at(text, i)
+      local ch = text:sub(i, i + n - 1)
+      out[#out + 1] = { ch, run[2], vim.fn.strdisplaywidth(ch) }
+      i = i + n
     end
   end
   return out
 end
 
----The text of `chars`.
+---The display width of `chars`.
 ---@param chars duet.markdown.Char[]
----@return string
-local function text_of(chars)
-  local parts = {} ---@type string[]
-  for i, c in ipairs(chars) do
-    parts[i] = c[1]
+---@return integer
+local function width_of(chars)
+  local w = 0
+  for _, c in ipairs(chars) do
+    w = w + c[3]
   end
-  return table.concat(parts)
+  return w
+end
+
+---A key of groups, to compare them.
+---@param groups duet.markdown.Groups
+---@return string
+local function key_of(groups)
+  if type(groups) == "table" then
+    return table.concat(groups, ",")
+  end
+  return groups or ""
 end
 
 ---`chars` as runs, the neighbours of one group merged; one empty run for none.
@@ -78,7 +115,7 @@ local function runs_of(chars)
   local row = {} ---@type duet.markdown.Row
   for _, c in ipairs(chars) do
     local last = row[#row]
-    if last and last[2] == c[2] then
+    if last and key_of(last[2]) == key_of(c[2]) then
       last[1] = last[1] .. c[1]
     else
       row[#row + 1] = { c[1], c[2] }
@@ -91,7 +128,7 @@ local function runs_of(chars)
 end
 
 ---The runs of `text` (one line) as shown: the markers the query conceals left out, each span in
----its group (the innermost where spans nest).
+---its group (where spans nest, every enclosing span's, the outermost first).
 ---@param text string
 ---@return duet.markdown.Run[]|nil runs
 ---@return string|nil err
@@ -107,8 +144,9 @@ local function inline(text)
     if not (tree and query) then
       error("no tree or no highlights query", 0)
     end
-    -- By byte: hidden, shown as another text (an entity's character), in a span's group.
-    local hidden, shown, group, size = {}, {}, {}, {} ---@type table<integer, true>, table<integer, string>, table<integer, string>, table<integer, integer>
+    -- By byte: hidden, shown as another text (an entity's character); the spans.
+    local hidden, shown = {}, {} ---@type table<integer, true>, table<integer, string>
+    local spans = {} ---@type { from: integer, to: integer, name: string, n: integer }[]
     ---@param from integer
     ---@param to integer
     local function hide(from, to)
@@ -152,25 +190,38 @@ local function inline(text)
       if conceal == "" then
         hide(from, to)
       elseif type(conceal) == "string" then
-        -- An entity (`&lt;`): its character in place of its text.
+        -- An entity (`&lt;`): its character in place of its text; `&nbsp;` a no-break space
+        -- (U+00A0), which the wrap does not break at.
         hide(from + 1, to)
-        shown[from + 1] = conceal
+        shown[from + 1] = text:sub(from + 1, to) == "&nbsp;" and "\194\160" or conceal
       end
-      for i = from + 1, to do
-        if name and (not size[i] or to - from <= size[i]) then
-          group[i], size[i] = name, to - from
-        end
+      if name then
+        spans[#spans + 1] = { from = from, to = to, name = name, n = #spans }
       end
     end
+    -- The outermost first: the longest, then the first captured.
+    table.sort(spans, function(a, b)
+      if a.to - a.from ~= b.to - b.from then
+        return a.to - a.from > b.to - b.from
+      end
+      return a.n < b.n
+    end)
     local runs = {} ---@type duet.markdown.Run[]
     for i = 1, #text do
       if not hidden[i] then
+        local groups = {} ---@type string[]
+        for _, span in ipairs(spans) do
+          if i > span.from and i <= span.to and groups[#groups] ~= span.name then
+            groups[#groups + 1] = span.name
+          end
+        end
+        local group = #groups > 1 and groups or groups[1] ---@type duet.markdown.Groups
         local piece = shown[i] or text:sub(i, i)
         local last = runs[#runs]
-        if last and last[2] == group[i] then
+        if last and key_of(last[2]) == key_of(group) then
           last[1] = last[1] .. piece
         else
-          runs[#runs + 1] = { piece, group[i] }
+          runs[#runs + 1] = { piece, group }
         end
       end
     end
@@ -192,8 +243,8 @@ end
 ---@param width integer
 ---@param out duet.markdown.Row[]
 local function wrap(chars, first, rest, width, out)
-  local words = {} ---@type { chars: duet.markdown.Char[], gap: string|nil }[]
-  local gap ---@type string|nil
+  local words = {} ---@type { chars: duet.markdown.Char[], gap: duet.markdown.Groups }[]
+  local gap ---@type duet.markdown.Groups
   local in_gap = true
   for _, c in ipairs(chars) do
     if c[1]:find("^%s$") then
@@ -210,32 +261,42 @@ local function wrap(chars, first, rest, width, out)
     end
   end
   local rows = {} ---@type duet.markdown.Char[][]
-  local cur = {} ---@type duet.markdown.Char[]
+  local cur, cur_width = {}, 0 ---@type duet.markdown.Char[], integer
+  local room_first = math.max(width - vim.fn.strdisplaywidth(first), 1)
+  local room_rest = math.max(width - vim.fn.strdisplaywidth(rest), 1)
   local function room()
-    return math.max(width - vim.fn.strdisplaywidth(#rows == 0 and first or rest), 1)
+    return #rows == 0 and room_first or room_rest
   end
   for _, word in ipairs(words) do
-    local w = word.chars
-    while vim.fn.strdisplaywidth(text_of(w)) > room() do
+    local w, w_width = word.chars, width_of(word.chars)
+    if w_width > room() then
       if #cur > 0 then
         rows[#rows + 1] = cur
-        cur = {}
+        cur, cur_width = {}, 0
       end
-      local take = #w
-      while take > 1 and vim.fn.strdisplaywidth(text_of(vim.list_slice(w, 1, take))) > room() do
-        take = take - 1
+      -- Cut by characters, in one pass: pieces as wide as the room (a character at least),
+      -- each a row but the last, which goes on as the word.
+      local piece, piece_width = {}, 0 ---@type duet.markdown.Char[], integer
+      for _, c in ipairs(w) do
+        if #piece > 0 and piece_width + c[3] > room() then
+          rows[#rows + 1] = piece
+          piece, piece_width = {}, 0
+        end
+        piece[#piece + 1] = c
+        piece_width = piece_width + c[3]
       end
-      rows[#rows + 1] = vim.list_slice(w, 1, take)
-      w = vim.list_slice(w, take + 1)
+      w = piece
+      w_width = width_of(w)
     end
     if #cur == 0 then
-      cur = w
-    elseif vim.fn.strdisplaywidth(text_of(cur) .. " " .. text_of(w)) <= room() then
-      cur[#cur + 1] = { " ", word.gap }
+      cur, cur_width = w, w_width
+    elseif cur_width + 1 + w_width <= room() then
+      cur[#cur + 1] = { " ", word.gap, 1 }
       vim.list_extend(cur, w)
+      cur_width = cur_width + 1 + w_width
     else
       rows[#rows + 1] = cur
-      cur = w
+      cur, cur_width = w, w_width
     end
   end
   -- Empty after a cut (a character wider than the room) when the line has rows already.
@@ -286,7 +347,7 @@ end
 ---The rows of `lines` wrapped to `width` cells, the inline markdown of each line drawn: its
 ---markers hidden, its spans in their DuetMarkdown* group (run[2]; nil: the base). A list item's
 ---bullet is shown as written and its rows after the first are indented under its text; a line's
----own indent is kept on each of its rows; a fenced block is wrapped as written. nil and why when
+---own indent is kept on each of its rows; a fenced block is not parsed, wrapped as text. nil and why when
 ---the markdown_inline parser or its query cannot be used.
 ---@param lines string[]
 ---@param width integer
@@ -318,7 +379,9 @@ function M.render(lines, width)
       if bullet then
         local hang = (" "):rep(vim.fn.strdisplaywidth(indent .. bullet))
         if width - #hang >= 1 then
-          first, rest = lead .. bullet, hang
+          -- The bullet's white space (a tab) as spaces of its display width.
+          local marker = bullet:match("^%S+")
+          first, rest = lead .. marker .. (" "):rep(#hang - #lead - #marker), hang
         else
           bullet = nil
         end

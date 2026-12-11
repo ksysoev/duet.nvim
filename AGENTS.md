@@ -319,7 +319,7 @@ lua/duet/
   review/markdown.lua      -- inline markdown of a short text drawn as virtual lines (render: rows of runs, each with
                            --   its DuetMarkdown* group or none, wrapped as buf.wrap on the text shown; Neovim's
                            --   markdown_inline parser and its highlights query decide spans and hidden markers; a
-                           --   list item's bullet as written, a hanging indent; a fenced block as written; nil and
+                           --   list item's bullet as written, a hanging indent; a fenced block not parsed, wrapped as text; nil and
                            --   why without the parser) (pure); define_highlights (the DuetMarkdown* groups)
   review/walkthrough/model.lua -- a walkthrough's model: parse (shape, every problem named by its step), check
                            --   (against the diff's line counts; context steps: missing (and why), outside the repo

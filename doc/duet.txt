@@ -1025,7 +1025,10 @@ review ~
             bold `init` and `a*b*c` an italic `b`, so an identifier with
             such characters keeps them in backticks (a code span). A
             backslash before a marker (`\*`) shows it as is, and an entity
-            (`&lt;`) as its character. `false`: the text as written. Read
+            (`&lt;`) as its character. Of the blocks, only list items and
+            fenced blocks are known: an indented code block (4 spaces or
+            more) is read as text: put code in a fenced block. `false`: the
+            text as written. Read
             each time the markers are drawn.
 
                                                             *duet-config-plan*
@@ -2560,8 +2563,9 @@ The tools ~
                |hl-DuetMarkdownLink| over the note's group, the markers
                hidden; a list item (`- `, `* `, `+ `, `1. `) keeps its
                bullet and its rows after the first start under its text;
-               a fenced block (three backticks or `~~~`) is shown as written,
-               fences included. Neovim's `markdown_inline` parser does
+               a fenced block (three backticks or `~~~`) is not parsed:
+               its lines, fences included, as written, wrapped as other
+               text is (runs of spaces as one). Neovim's `markdown_inline` parser does
                the parsing: without it the body is shown as written (and
                the log says so, once). Headings, quotes and tables are
                shown as written. The body is indented and

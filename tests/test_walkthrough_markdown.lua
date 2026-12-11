@@ -1,6 +1,7 @@
 -- Unit tests of duet.review.markdown (issue #575), in process: the rows render() gives a
 -- walkthrough's note or a group's summary, with Neovim's markdown_inline parser. Each row is
--- written `<text>|<group>` per run, the runs joined by `+` (a run in the base group: no `|`).
+-- written `<text>|<group>` per run (nested spans: `<text>|<outer>,<inner>`), the runs joined by
+-- `+` (a run in the base group: no `|`).
 -- How the markers draw them is in tests/test_walkthrough_markers.lua, the walkthrough as a user
 -- sees it in tests/e2e/test_walkthrough_markdown.lua.
 
@@ -19,7 +20,8 @@ local function rows(lines, width)
   return vim.tbl_map(function(row)
     return table.concat(
       vim.tbl_map(function(run)
-        return run[2] and (run[1] .. "|" .. run[2]) or run[1]
+        local groups = type(run[2]) == "table" and table.concat(run[2], ",") or run[2]
+        return groups and (run[1] .. "|" .. groups) or run[1]
       end, row),
       "+"
     )
@@ -57,7 +59,42 @@ T["render()"] = MiniTest.new_set({
           .. "+the docs|DuetMarkdownLink+ end",
       },
     },
-    { "nested bold and italic: the innermost", { "***both***" }, 40, { "both|DuetMarkdownStrong" } },
+    {
+      "nested bold and italic: both groups, the outer first",
+      { "***both***" },
+      40,
+      { "both|DuetMarkdownItalic,DuetMarkdownStrong" },
+    },
+    {
+      "code in bold: bold, then code over it",
+      { "**see `x` now**" },
+      40,
+      { "see |DuetMarkdownStrong+x|DuetMarkdownStrong,DuetMarkdownCode+ now|DuetMarkdownStrong" },
+    },
+    {
+      "bold in a link's label: the link, then bold",
+      { "[a **b**](u) c" },
+      40,
+      { "a |DuetMarkdownLink+b|DuetMarkdownLink,DuetMarkdownStrong+ c" },
+    },
+    {
+      "&nbsp;: a no-break space, not a place to wrap at",
+      { "aaaa&nbsp;bbbb cc" },
+      10,
+      { "aaaa\194\160bbbb", "cc" },
+    },
+    {
+      "a tab after a bullet: spaces of its width",
+      { "-\talpha beta gamma" },
+      14,
+      { "-       alpha", "        beta", "        gamma" },
+    },
+    {
+      "invalid UTF-8: each stray byte a character of its own",
+      { "a \128b \255 c" },
+      40,
+      { "a \128b \255 c" },
+    },
     {
       "a backtick span with a * in it: code, the * shown",
       { "Run `a * b` here" },
@@ -188,6 +225,26 @@ T["render()"]["text without markdown: the rows of duet.buf.wrap()"] = function()
       end, assert(require("duet.review.markdown").render({ line }, width))), 0)
     end
   end
+end
+
+T["render() of long or odd text"] = MiniTest.new_set()
+
+T["render() of long or odd text"]["a long token: cut in one pass, fast, rows as wide as the width"] = function()
+  local token = ("abcdefghij"):rep(500)
+  local start = vim.uv.hrtime()
+  local got = texts({ "x **" .. token .. "** y" }, 37)
+  local ms = (vim.uv.hrtime() - start) / 1e6
+  eq((table.concat(got, ""):gsub(" ", "")), "x" .. token .. "y")
+  eq(got[1], "x")
+  for i = 2, #got - 1 do
+    eq({ i, #got[i] }, { i, 37 })
+  end
+  eq(#got[#got] <= 37, true)
+  eq({ "fast", ms < h.timeout(500) }, { "fast", true })
+end
+
+T["render() of long or odd text"]["a stray continuation byte after a space: a word of its own"] = function()
+  eq(texts({ "a \128 b" }, 3), { "a", "\128", "b" })
 end
 
 T["render()"]["no row wider than the width"] = function()
