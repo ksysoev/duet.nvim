@@ -88,11 +88,20 @@ export DUET_DEMO_CLAUDE="$claude"
 export DUET_DEMO_CLAUDE_HOME="$state/claude-home"
 mock_dir="$state/mock"
 
+# What the take's environment leaves out: the credentials, and what would make Claude Code skip the
+# mock (another provider, a proxy) or ask other models than the fixture's.
+TAKE_UNSET="ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL
+ANTHROPIC_SMALL_FAST_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL
+CLAUDE_CODE_SUBAGENT_MODEL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY HTTP_PROXY
+HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy"
+
 mock_pid=""
 vhs_pid=""
 stop() {
   if [ -n "$vhs_pid" ]; then
-    kill "$vhs_pid" 2>/dev/null || true
+    # vhs runs in a process group of its own (set -m): its ttyd, browser, shell, nvim and Claude
+    # go with it.
+    kill -TERM -- "-$vhs_pid" 2>/dev/null || kill "$vhs_pid" 2>/dev/null || true
     wait "$vhs_pid" 2>/dev/null || true
   fi
   if [ -n "$mock_pid" ]; then
@@ -151,8 +160,10 @@ take() {
   seed_home
   sh demo/project.sh "$clip"
 
-  DEMO_CLIP=$clip DEMO_CLAUDE_VERSION=$claude_version DEMO_COMMIT=$(sh demo/project.sh commit "$clip") \
-    DEMO_DUET=$(git rev-parse HEAD) nvim --clean -l demo/mock.lua "$mode" "$fixture" "$mock_dir" &
+  commit=$(sh demo/project.sh commit "$clip")
+  duet=$(git rev-parse HEAD)
+  DEMO_CLIP=$clip DEMO_CLAUDE_VERSION=$claude_version DEMO_COMMIT=$commit DEMO_DUET=$duet \
+    nvim --clean -l demo/mock.lua "$mode" "$fixture" "$mock_dir" &
   mock_pid=$!
   i=0
   while [ ! -s "$mock_dir/port" ]; do
@@ -164,11 +175,18 @@ take() {
   done
   export DUET_DEMO_BASE_URL="http://127.0.0.1:$(cat "$mock_dir/port")"
 
-  # The take, without your credentials (only the mock has them, for a recording). A failed replay
-  # ends it at once: the mock's error names the clip and the request.
-  env -u ANTHROPIC_API_KEY -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_BASE_URL \
-    vhs "demo/$clip.tape" &
+  # The take, without your credentials (only the mock has them, for a recording) and without the
+  # settings of yours that would send Claude Code elsewhere or change the models it asks for
+  # (TAKE_UNSET). A failed replay ends it at once: the mock's error names the clip and the request.
+  unset_args=""
+  for name in $TAKE_UNSET; do
+    unset_args="$unset_args -u $name"
+  done
+  set -m
+  # shellcheck disable=SC2086 # the -u options are words
+  env $unset_args vhs "demo/$clip.tape" &
   vhs_pid=$!
+  set +m
   while kill -0 "$vhs_pid" 2>/dev/null; do
     if [ -s "$mock_dir/error" ]; then
       stop
@@ -183,6 +201,7 @@ take() {
   [ "$status" -eq 0 ] || die "$clip: vhs failed (exit $status); the mock's log: $mock_dir/requests.log"
   stop
   if [ "$mode" = record ]; then
+    echo "demo: $clip: $(grep -c '"file":' "$fixture/fixture.json") replies recorded"
     echo "demo: $clip recorded into demo/fixtures/$clip/: watch demo/out/$clip.gif, and commit the fixture" \
       "when the take reads well"
   elif grep -q 'replies not used' "$mock_dir/requests.log"; then

@@ -43,7 +43,9 @@ review)
   git config commit.gpgsign false
   git checkout --quiet -B main "$REVIEW_BASE"
   # The change Claude "has made": the tape asks Claude to have it reviewed.
-  git diff "$REVIEW_BASE" "$REVIEW_CHANGE" | git apply
+  git diff "$REVIEW_BASE" "$REVIEW_CHANGE" >.git/demo-change.patch
+  git apply .git/demo-change.patch
+  rm .git/demo-change.patch
   # Only main's history: the clone's other refs go, and so do objects nothing reaches.
   git for-each-ref --format='%(refname)' | grep -v '^refs/heads/main$' | while read -r ref; do
     git update-ref -d "$ref"

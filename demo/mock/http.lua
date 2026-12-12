@@ -84,6 +84,9 @@ local function chunked(buf, from)
     if #buf < data_start + size + 1 then
       return nil
     end
+    if buf:sub(data_start + size, data_start + size + 1) ~= "\r\n" then
+      return false, "a chunk does not end with CRLF"
+    end
     parts[#parts + 1] = buf:sub(data_start, data_start + size - 1)
     at = data_start + size + 2
   end

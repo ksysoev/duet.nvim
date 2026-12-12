@@ -7,9 +7,11 @@
 -- replay answers each POST /v1/messages with the fixture's next reply (demo/mock/fixture.lua),
 -- streamed as it was recorded. A request it has no reply for fails the take: the mock answers it
 -- with an API error, writes the reason to <state dir>/error, and render.sh stops the take.
--- record sends each request on to the real API with the maintainer's credentials (curl: the
--- mock's own environment's ANTHROPIC_API_KEY, else CLAUDE_CODE_OAUTH_TOKEN), passes the reply
--- through and saves it into the fixture directory (fixture.json rewritten after each reply).
+-- record sends each model request on to the real API with the maintainer's credentials (curl: the
+-- mock's own environment's ANTHROPIC_API_KEY, else CLAUDE_CODE_OAUTH_TOKEN, in a 0600 file of the
+-- state dir while it runs), passes the reply through and saves it into the fixture directory
+-- (fixture.json rewritten after each reply); an error reply fails the recording. Other requests
+-- get a 404 in both modes.
 --
 -- It listens on 127.0.0.1 at a free port, written to <state dir>/port once it listens, and logs
 -- each request to <state dir>/requests.log. It runs until <state dir>/stop exists or the process
@@ -141,9 +143,35 @@ local DROP = {
   ["x-api-key"] = true,
 }
 
----curl's arguments for one request, the maintainer's credential swapped in; nil and why without
+---The credential header for the real API, in a file only this user can read (curl reads it with
+---`-H @file`: not on its argv, where `ps` shows it), and the beta flag it needs; nil and why without
 ---one.
-local function curl_args(req, header_file)
+---@param path string
+---@return string|nil beta
+---@return string|nil err
+local function write_credential(path)
+  local key, token = vim.env.ANTHROPIC_API_KEY, vim.env.CLAUDE_CODE_OAUTH_TOKEN
+  local header, beta
+  if key and key ~= "" then
+    header = "x-api-key: " .. key
+  elseif token and token ~= "" then
+    header, beta = "authorization: Bearer " .. token, "oauth-2025-04-20"
+  else
+    return nil, "record needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) in its environment"
+  end
+  local fd = assert(uv.fs_open(path, "w", tonumber("600", 8)))
+  uv.fs_write(fd, header .. "\n")
+  uv.fs_close(fd)
+  return beta or ""
+end
+
+---curl's arguments for one request: Claude Code's headers, the credential from `credential_file`.
+---@param req demo.http.Request
+---@param header_file string where curl writes the response's head
+---@param credential_file string
+---@param oauth_beta string the beta flag the credential needs, or ""
+---@return string[]
+local function curl_args(req, header_file, credential_file, oauth_beta)
   local args = { "curl", "-sS", "--http1.1", "-X", req.method, "-D", header_file, "-o", "-" }
   local beta
   for name, value in pairs(req.headers) do
@@ -153,14 +181,9 @@ local function curl_args(req, header_file)
       vim.list_extend(args, { "-H", name .. ": " .. value })
     end
   end
-  local key, token = vim.env.ANTHROPIC_API_KEY, vim.env.CLAUDE_CODE_OAUTH_TOKEN
-  if key and key ~= "" then
-    vim.list_extend(args, { "-H", "x-api-key: " .. key })
-  elseif token and token ~= "" then
-    vim.list_extend(args, { "-H", "authorization: Bearer " .. token })
-    beta = beta and (beta .. ",oauth-2025-04-20") or "oauth-2025-04-20"
-  else
-    return nil, "record needs ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) in its environment"
+  vim.list_extend(args, { "-H", "@" .. credential_file })
+  if oauth_beta ~= "" then
+    beta = beta and (beta .. "," .. oauth_beta) or oauth_beta
   end
   if beta then
     vim.list_extend(args, { "-H", "anthropic-beta: " .. beta })
@@ -193,17 +216,39 @@ local function read_head(path)
   return status, content_type
 end
 
+local credential_file = state_dir .. "/credential"
+local oauth_beta ---@type string?
 local header_seq = 0
-local function answer_record(client, req, is_messages)
-  header_seq = header_seq + 1
-  local header_file = ("%s/head-%d"):format(state_dir, header_seq)
-  local args, err = curl_args(req, header_file)
-  if not args then
+
+---Send a model request on to the real API and record its reply. The reply's slot is taken when
+---the request comes, so the fixture keeps the requests' order even when two of them are in
+---flight. An error reply (or none) fails the recording: a take with one would replay it.
+local function answer_record(client, req)
+  local sig, sig_err = fixtures.signature(req.body)
+  local err
+  if sig and not oauth_beta then
+    oauth_beta, err = write_credential(credential_file)
+  end
+  err = err or sig_err
+  if err then
     fail(("%s: %s"):format(clip, err))
-    client:write(json_response(400, fixtures.error_body(err)))
+    client:write(json_response(400, fixtures.error_body("demo mock: " .. err)))
     return
   end
-  local sig = is_messages and fixtures.signature(req.body) or nil
+  ---@cast sig demo.Signature
+  local n = #recorded.replies + 1
+  local reply = {
+    file = ("%03d.sse"):format(n),
+    model = sig.model,
+    tools = sig.tools,
+    messages = sig.messages,
+    status = 0,
+    content_type = "",
+  }
+  recorded.replies[n] = reply
+  header_seq = header_seq + 1
+  local header_file = ("%s/head-%d"):format(state_dir, header_seq)
+  local args = curl_args(req, header_file, credential_file, oauth_beta --[[@as string]])
   vim.system(args, { stdin = req.body ~= "" and req.body or nil }, function(res)
     vim.schedule(function()
       local status, content_type = read_head(header_file)
@@ -213,20 +258,21 @@ local function answer_record(client, req, is_messages)
         status, content_type = 502, "application/json"
         body = fixtures.error_body("demo mock: curl failed: " .. (res.stderr or ""))
       end
-      log("%s %s -> %d (%d bytes)", req.method, req.target, status, #body)
-      if sig and res.code == 0 then
-        local n = #recorded.replies + 1
-        local file = ("%03d.sse"):format(n)
-        write_file(fixture_dir .. "/" .. file, body)
-        recorded.replies[n] = {
-          file = file,
-          model = sig.model,
-          tools = sig.tools,
-          messages = sig.messages,
-          status = status,
-          content_type = content_type,
-        }
-        write_file(fixture_dir .. "/fixture.json", fixtures.encode(recorded))
+      log("%s %s -> %d (%d bytes), reply %d", req.method, req.target, status, #body, n)
+      if status < 200 or status > 299 then
+        fail(("%s: request %d: the API answered %d: %s"):format(clip, n, status, body:sub(1, 300)))
+      else
+        reply.status, reply.content_type = status, content_type
+        write_file(fixture_dir .. "/" .. reply.file, body)
+        -- Only the replies that came, in order: a slot still in flight ends the list.
+        local done = vim.deepcopy(recorded)
+        for i, r in ipairs(done.replies) do
+          if r.status == 0 then
+            done.replies = vim.list_slice(done.replies, 1, i - 1)
+            break
+          end
+        end
+        write_file(fixture_dir .. "/fixture.json", fixtures.encode(done))
       end
       if not client:is_closing() then
         client:write(http.response(status, { ["content-type"] = content_type }, body))
@@ -240,12 +286,15 @@ end
 local function handle(client, req)
   local is_messages = req.method == "POST" and req.path == "/v1/messages"
   log("%s %s (%d bytes)", req.method, req.target, #req.body)
-  if mode == "record" then
-    answer_record(client, req, is_messages)
-  elseif is_messages then
-    answer_replay(client, req)
+  if is_messages then
+    if mode == "record" then
+      answer_record(client, req)
+    else
+      answer_replay(client, req)
+    end
   else
-    -- Anything else Claude Code asks (token counts, …): an error that uses up no reply.
+    -- Anything else Claude Code asks (token counts, …), in both modes alike: an error that uses
+    -- up no reply. Never sent on to the API: no account detail reaches a take.
     client:write(json_response(404, fixtures.error_body("demo mock: not recorded: " .. req.path)))
   end
 end
@@ -295,6 +344,7 @@ if replay then
     log("replies not used: %s", table.concat(left, ", "))
   end
 end
+os.remove(credential_file)
 log("stopped")
 log_file:close()
 vim.cmd.quit()

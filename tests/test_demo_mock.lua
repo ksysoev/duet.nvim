@@ -132,6 +132,11 @@ T["http parser"]["fails on what is not HTTP, and stays failed"] = function()
     { name = "header", data = "GET / HTTP/1.1\r\nno colon\r\n\r\n", err = "bad header line" },
     { name = "length", data = "GET / HTTP/1.1\r\nContent-Length: x\r\n\r\n", err = "bad content-length" },
     { name = "chunk", data = "GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", err = "bad chunk size" },
+    {
+      name = "chunk end",
+      data = "GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nabXY0\r\n\r\n",
+      err = "does not end with CRLF",
+    },
   }
   for _, case in ipairs(cases) do
     local parser = http.parser()
@@ -344,16 +349,18 @@ end
 
 T["server"] = MiniTest.new_set()
 
----Start the mock in replay mode on a fixture; gives its state dir, port and process.
+---Start the mock on a fixture; gives its state dir, port and process.
 ---@param dir string the fixture
+---@param mode? "replay"|"record" default replay
+---@param env? table<string,string> more environment
 ---@return string state
 ---@return integer port
 ---@return vim.SystemObj proc
-local function start_mock(dir)
+local function start_mock(dir, mode, env)
   local state = h.tmp_dir()
   local proc = vim.system(
-    { vim.v.progpath, "--clean", "-l", "demo/mock.lua", "replay", dir, state },
-    { env = { DEMO_CLIP = "review", DEMO_STREAM_MS = "1" } }
+    { vim.v.progpath, "--clean", "-l", "demo/mock.lua", mode or "replay", dir, state },
+    { env = vim.tbl_extend("force", { DEMO_CLIP = "review", DEMO_STREAM_MS = "1" }, env or {}) }
   )
   h.wait(function()
     return vim.uv.fs_stat(state .. "/port") ~= nil and vim.fn.readfile(state .. "/port")[1] ~= nil
@@ -424,6 +431,60 @@ T["server"]["replays the fixture and fails on a request beyond it"] = function()
   h.write_file(state, "stop", "")
   local res = proc:wait(h.timeout(5000))
   eq(res.code, 0)
+end
+
+T["server"]["records through the API in the requests' order, the credential kept off argv and disk"] = function()
+  -- The "API" is a replay mock of a recorded fixture: record writes the same fixture again.
+  local tools = { "Read" }
+  local fx = fixture({ reply(1, "sonnet", tools, 1), reply(2, "haiku", {}, 1), reply(3, "sonnet", tools, 3) })
+  local api_state, api_port, api = start_mock(write_fixture(fx))
+  local out = h.tmp_dir() .. "/review"
+  local state, port, proc = start_mock(out, "record", {
+    DEMO_UPSTREAM = ("http://127.0.0.1:%d"):format(api_port),
+    DEMO_CLAUDE_VERSION = "2.1.346",
+    DEMO_COMMIT = "abc",
+    ANTHROPIC_API_KEY = "sk-test-secret",
+  })
+
+  for _, r in ipairs(fx.replies) do
+    local got = exchange(port, post(request(r.model, r.tools, r.messages)))
+    eq(got:match("^HTTP/1.1 (%d+)"), "200")
+    eq(got:sub(-#r.body), r.body)
+  end
+  -- Not a model request: never sent on.
+  eq(exchange(port, "GET /api/oauth/profile HTTP/1.1\r\n\r\n"):match("^HTTP/1.1 (%d+)"), "404")
+
+  local recorded = assert(fixtures.load(out))
+  for i, r in ipairs(recorded.replies) do
+    eq({ r.file, r.model, r.tools, r.messages, r.body }, {
+      fx.replies[i].file,
+      fx.replies[i].model,
+      fx.replies[i].tools,
+      fx.replies[i].messages,
+      fx.replies[i].body,
+    })
+  end
+  eq({ recorded.clip, recorded.claude_version, recorded.commit }, { "review", "2.1.346", "abc" })
+  eq(vim.uv.fs_stat(state .. "/error"), nil)
+
+  -- A request the API cannot answer (beyond its fixture: a 400) fails the recording.
+  local bad = exchange(port, post(request("sonnet", tools, 5)))
+  eq(bad:match("^HTTP/1.1 (%d+)"), "400")
+  eq(vim.fn.readfile(state .. "/error")[1]:find("review: request 4: the API answered 400", 1, true), 1)
+  eq(#assert(fixtures.load(out)).replies, 3)
+
+  h.write_file(state, "stop", "")
+  eq(proc:wait(h.timeout(5000)).code, 0)
+  -- The credential file is gone, and no file of the fixture or the state holds the key.
+  eq(vim.uv.fs_stat(state .. "/credential"), nil)
+  for _, dir in ipairs({ out, state }) do
+    for _, name in ipairs(vim.fn.readdir(dir)) do
+      local text = table.concat(vim.fn.readfile(dir .. "/" .. name, "b"), "\n")
+      eq({ name, text:find("sk-test-secret", 1, true) }, { name, nil })
+    end
+  end
+  h.write_file(api_state, "stop", "")
+  eq(api:wait(h.timeout(5000)).code, 0)
 end
 
 T["server"]["fails at start on a fixture with a reply missing"] = function()
