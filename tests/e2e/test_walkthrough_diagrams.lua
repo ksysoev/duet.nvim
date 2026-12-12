@@ -269,6 +269,26 @@ local function inside(float)
   )
 end
 
+---The text of the child's screen cell at `row`, `col` (0-based).
+---@param row integer
+---@param col integer
+---@return string
+local function cell(row, col)
+  return child.get_screenshot().text[row + 1][col + 1]
+end
+
+---Wait until the child's screen cell at `row`, `col` (0-based) shows `text`; fail with the screen.
+---@param row integer
+---@param col integer
+---@param text string
+local function wait_cell(row, col, text)
+  if not h.wait(function()
+    return cell(row, col) == text
+  end, e.TIMEOUT) then
+    error(("cell %d,%d is not %q:\n%s"):format(row, col, text, tostring(child.get_screenshot())), 2)
+  end
+end
+
 ---The panel's description lines (between the label and the help line) and the rows of the
 ---panel's DuetDiagramHint marks (1-based, of the description).
 ---@return { lines: string[], hints: integer[] }
@@ -420,20 +440,44 @@ end
 main["gm from the diff moves into the float, zl scrolls a wide diagram, q goes back"] = function()
   local wide = "graph LR; " .. ("A"):rep(200)
   call("walkthrough", walk(fence({ wide })))
-  local float = wait_float({ "R| " .. wide })
-  -- Clamped to the diff area.
-  inside(float)
+  -- Wider than the editor: over the panel up to the editor's left edge, its right edge the diff
+  -- area's; still cut, the title says it scrolls.
+  local float = wait_float({ "R| " .. wide }, "Diagram · gm, zl/zh scroll")
+  eq({ float.left, float.right, float.top, float.bottom }, { 0, float.area.right, float.area.top, float.top + 3 })
+  eq(float.left < float.area.left, true)
+  -- The cut row: → in the float's last text column, nothing at its first.
+  wait_cell(float.top + 1, float.right - 2, "→")
+  eq(cell(float.top + 1, float.left + 1), "R")
   local old = focus_diff("old")
   e.type(child, "gm")
   eq(diagram().current, true)
   e.type(child, "zl")
   eq(diagram().leftcol, 1)
+  -- Scrolled: ← in its first text column, → still in its last.
+  wait_cell(float.top + 1, float.left + 1, "←")
+  eq(cell(float.top + 1, float.right - 2), "→")
   e.type(child, "zL")
   eq(diagram().leftcol > 1, true)
   e.type(child, "q")
   eq(current_win(), old)
   -- The float stays.
   eq(diagram().lines, { "R| " .. wide })
+  close()
+end
+
+-- #602: a diagram wider than the diff area ------------------------------------------------------
+
+main["a diagram wider than the diff area: widened over the panel as far as it needs, not cut"] = function()
+  local line = "R| " .. ("B"):rep(100)
+  call("walkthrough", walk(fence({ ("B"):rep(100) })))
+  local float = wait_float({ line }, "Diagram")
+  -- Its right edge the diff area's, its left over the panel, as wide as the line.
+  eq(float.right, float.area.right)
+  eq(float.left < float.area.left, true)
+  eq(float.right - float.left, #line + 2)
+  -- Not cut: no marker, the line's last cell shown.
+  wait_cell(float.top + 1, float.right - 2, "B")
+  eq(cell(float.top + 1, float.left + 1), "R")
   close()
 end
 
@@ -574,9 +618,10 @@ main["closes with q; hides in another tab and comes back; fits the diff area aft
   e.cmd(child, "tablast")
   float = wait_float({ "R| " .. wide, "R| B" })
   eq(float.tab, review_tab)
-  -- As wide as the diff area, at its top-left.
-  eq({ float.left, float.top, float.right }, { float.area.left, float.area.top, float.area.right })
-  -- A smaller editor: laid out again at the diff area's top-left, as wide as it.
+  -- Wider than the editor (#602): at the diff area's top, from the editor's left edge (over the
+  -- panel) to the diff area's right edge.
+  eq({ float.left, float.top, float.right }, { 0, float.area.top, float.area.right })
+  -- A smaller editor: laid out again the same way.
   child.o.columns = 90
   child.o.lines = 30
   eq(
@@ -584,13 +629,13 @@ main["closes with q; hides in another tab and comes back; fits the diff area aft
       local got = diagram()
       return got ~= nil
         and got.area.right < float.area.right
-        and got.left == got.area.left
+        and got.left == 0
         and got.top == got.area.top
         and got.right == got.area.right
+        and got.bottom <= got.area.bottom
     end, e.TIMEOUT),
     true
   )
-  inside(assert(diagram()))
   close()
   wait_no_float()
   eq(child.lua("return _G.diagram_buffers()"), 0)
@@ -654,15 +699,14 @@ main["'winborder' none: no border nor title, laid out again on a resize"] = func
   local wide = "graph LR; " .. ("A"):rep(200)
   call("walkthrough", walk(fence({ wide })))
   local float = wait_float({ "R| " .. wide })
-  eq({ float.bordered, float.title, float.right, float.left }, { false, "", float.area.right, float.area.left })
+  -- Over the panel, wider than the editor: from its left edge; no title, the cut row marked.
+  eq({ float.bordered, float.title, float.right, float.left }, { false, "", float.area.right, 0 })
+  wait_cell(float.top, float.right - 1, "→")
   child.o.columns = 90
   eq(
     h.wait(function()
       local got = diagram()
-      return got ~= nil
-        and got.area.right < float.area.right
-        and got.left == got.area.left
-        and got.right == got.area.right
+      return got ~= nil and got.area.right < float.area.right and got.left == 0 and got.right == got.area.right
     end, e.TIMEOUT),
     true
   )
