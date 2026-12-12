@@ -263,6 +263,10 @@ local function answer_record(client, req)
         fail(("%s: request %d: the API answered %d: %s"):format(clip, n, status, body:sub(1, 300)))
       else
         reply.status, reply.content_type = status, content_type
+        -- The credential never reaches the fixture (nor the take), even if a reply quoted it.
+        local scrubbed =
+          fixtures.scrub(body, { vim.env.ANTHROPIC_API_KEY or "", vim.env.CLAUDE_CODE_OAUTH_TOKEN or "" })
+        body = scrubbed
         write_file(fixture_dir .. "/" .. reply.file, body)
         -- Only the replies that came, in order: a slot still in flight ends the list.
         local done = vim.deepcopy(recorded)

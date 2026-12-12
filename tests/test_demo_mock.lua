@@ -340,6 +340,31 @@ T["sse events"] = function()
   end
 end
 
+T["scrub"] = function()
+  local cases = {
+    { name = "none", text = "plain", secrets = { "sk-secret-1" }, want = "plain", count = 0 },
+    {
+      name = "each occurrence of each",
+      text = "a sk-secret-1 b sk-secret-1 c tok-secret-2",
+      secrets = { "sk-secret-1", "tok-secret-2" },
+      want = "a <redacted> b <redacted> c <redacted>",
+      count = 3,
+    },
+    {
+      name = "magic characters",
+      text = "x%a.b(c)%a.b(c)",
+      secrets = { "%a.b(c)%" },
+      want = "x<redacted>a.b(c)",
+      count = 1,
+    },
+    { name = "short or empty secrets left alone", text = "abc", secrets = { "", "abc" }, want = "abc", count = 0 },
+  }
+  for _, case in ipairs(cases) do
+    local got, count = fixtures.scrub(case.text, case.secrets)
+    check(case.name, { got, count }, { case.want, case.count })
+  end
+end
+
 T["error body"] = function()
   eq(
     vim.json.decode(fixtures.error_body("no reply")),
@@ -437,6 +462,11 @@ T["server"]["records through the API in the requests' order, the credential kept
   -- The "API" is a replay mock of a recorded fixture: record writes the same fixture again.
   local tools = { "Read" }
   local fx = fixture({ reply(1, "sonnet", tools, 1), reply(2, "haiku", {}, 1), reply(3, "sonnet", tools, 3) })
+  -- A reply that quotes the credential: the take and the fixture get it redacted.
+  fx.replies[2].body = 'event: content_block_delta\ndata: {"text":"key sk-test-secret"}\n\n'
+  local function scrubbed(body)
+    return (fixtures.scrub(body, { "sk-test-secret" }))
+  end
   local api_state, api_port, api = start_mock(write_fixture(fx))
   local out = h.tmp_dir() .. "/review"
   local state, port, proc = start_mock(out, "record", {
@@ -449,7 +479,7 @@ T["server"]["records through the API in the requests' order, the credential kept
   for _, r in ipairs(fx.replies) do
     local got = exchange(port, post(request(r.model, r.tools, r.messages)))
     eq(got:match("^HTTP/1.1 (%d+)"), "200")
-    eq(got:sub(-#r.body), r.body)
+    eq(got:sub(-#scrubbed(r.body)), scrubbed(r.body))
   end
   -- Not a model request: never sent on.
   eq(exchange(port, "GET /api/oauth/profile HTTP/1.1\r\n\r\n"):match("^HTTP/1.1 (%d+)"), "404")
@@ -461,7 +491,7 @@ T["server"]["records through the API in the requests' order, the credential kept
       fx.replies[i].model,
       fx.replies[i].tools,
       fx.replies[i].messages,
-      fx.replies[i].body,
+      scrubbed(fx.replies[i].body),
     })
   end
   eq({ recorded.clip, recorded.claude_version, recorded.commit }, { "review", "2.1.346", "abc" })

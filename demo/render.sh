@@ -201,6 +201,15 @@ take() {
   [ "$status" -eq 0 ] || die "$clip: vhs failed (exit $status); the mock's log: $mock_dir/requests.log"
   stop
   if [ "$mode" = record ]; then
+    # The mock scrubs the credential from what it saves; check that nothing of it is left, so the
+    # fixture is safe to commit.
+    for secret in "${ANTHROPIC_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}"; do
+      [ -n "$secret" ] || continue
+      if grep -rqF -- "$secret" "$fixture" "$mock_dir"; then
+        rm -rf "$fixture"
+        die "$clip: the recording held your credential: the fixture is removed, record again"
+      fi
+    done
     echo "demo: $clip: $(grep -c '"file":' "$fixture/fixture.json") replies recorded"
     echo "demo: $clip recorded into demo/fixtures/$clip/: watch demo/out/$clip.gif, and commit the fixture" \
       "when the take reads well"

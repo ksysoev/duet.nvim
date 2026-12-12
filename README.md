@@ -202,7 +202,8 @@ calls (duet's MCP tools, edits, Bash) run as in a real session; only the model's
 - **Record**: `mise run demo:record review` runs the same take against the real API with your credentials:
   `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. The mock passes each request on with
   them (curl) and writes the replies, the Claude Code version and the scene's commit to `demo/fixtures/review/`; the
-  take's Claude Code never sees them. Watch `demo/out/review.gif`, record again until the take reads well, and commit
+  take's Claude Code never sees them, and the fixture never holds them: the mock replaces them with `<redacted>` in
+  what it saves, and the task refuses a recording that still has them. Watch `demo/out/review.gif`, record again until the take reads well, and commit
   the fixture.
 
 Both need `vhs` (`brew install vhs`), `npm` (to install the pinned Claude Code once) and the demo's font (`mise run

@@ -268,6 +268,24 @@ function M.events(body)
   return events
 end
 
+---`text` with every occurrence of each secret (a credential) replaced by "<redacted>", and how
+---many it replaced. Secrets shorter than 8 bytes are left alone: they would match ordinary text.
+---@param text string
+---@param secrets string[]
+---@return string
+---@return integer count
+function M.scrub(text, secrets)
+  local count = 0
+  for _, secret in ipairs(secrets) do
+    if #secret >= 8 then
+      local parts = vim.split(text, secret, { plain = true })
+      count = count + #parts - 1
+      text = table.concat(parts, "<redacted>")
+    end
+  end
+  return text, count
+end
+
 ---The body of an error the Messages API way, for a request replay cannot answer. Claude Code
 ---shows its message.
 ---@param message string
