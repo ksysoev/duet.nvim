@@ -83,7 +83,8 @@ lua/duet/
                            --   loads it too)
   version.lua              -- duet's version: parse (`rocks-*/duet.nvim/<ver>-<rev>` in a path → `<ver>`, pure), get
                            --   (the bridge dir's path resolved, else "dev"; the bridge loads it too)
-  agents/init.lua          -- adapter registry and user overrides
+  agents/init.lua          -- adapter registry and user overrides; mcp_json (spec.mcp as the `mcpServers` JSON
+                           --   most CLIs read, pure; the Claude adapter's mcp.json, the manual's adapter recipe)
   agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
                            --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
                            --   allow with tool_input as updatedInput); hook_events (plan_review:

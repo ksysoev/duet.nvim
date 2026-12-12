@@ -514,6 +514,42 @@ function M.read_conversation(agent, payload)
   return result
 end
 
+---The MCP config most agent CLIs read, for an adapter's `launch` to write in the run dir: one line
+---of JSON, `{"mcpServers":{"<name>":{"type":"stdio","command":…,"args":[…],"env":{…}}}}`, of
+---`spec.mcp` (duet's bridge). Pure. nil when the spec has no `mcp` (the adapter's capability is off,
+---or duet found no bridge). Its values are paths and environment values that must stay byte-exact,
+---so one that is not valid UTF-8 (which JSON text must be) throws (`error(msg, 0)`) rather than being
+---repaired: duet.launch reports it, as it does any error of `launch`.
+---@param spec duet.LaunchSpec
+---@return string|nil json
+function M.mcp_json(spec)
+  vim.validate("spec", spec, "table")
+  local mcp = spec.mcp
+  if not mcp then
+    return nil
+  end
+  local utf8 = require("duet.utf8")
+  local bad = utf8.find_invalid(mcp)
+  if bad then
+    error(
+      ("cannot write the MCP config: '%s' is not valid UTF-8, which a JSON file must be"):format(utf8.repair(bad)),
+      0
+    )
+  end
+  local env = mcp.env or {}
+  return vim.json.encode({
+    mcpServers = {
+      [mcp.name] = {
+        type = "stdio",
+        command = mcp.command[1],
+        args = vim.list_slice(mcp.command, 2),
+        -- An object even when empty: `[]` is not one.
+        env = next(env) == nil and vim.empty_dict() or env,
+      },
+    },
+  })
+end
+
 local FEATURES = {
   { key = "mcp", desc = "agent → editor tools (MCP)" },
   { key = "plan_hook", desc = "plan review" },

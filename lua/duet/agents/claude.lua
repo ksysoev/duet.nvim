@@ -134,16 +134,6 @@ local function shell_join(argv)
   return table.concat(vim.tbl_map(shell_quote, argv), " ")
 end
 
----A JSON object, even when empty (an empty Lua table encodes as `[]`).
----@param t table<string, string>|nil
----@return table
-local function object(t)
-  if t == nil or next(t) == nil then
-    return vim.empty_dict()
-  end
-  return t
-end
-
 ---The JSON text of the file `name`. Its strings are paths, commands and environment values that
 ---must stay byte-exact, so one that is not valid UTF-8 (which JSON text must be) is refused
 ---rather than repaired: it throws, and duet.launch reports the error.
@@ -208,19 +198,16 @@ local function skill_file(skill)
   }, "\n") .. (vim.endswith(skill.content, "\n") and "" or "\n")
 end
 
----@param mcp { name: string, command: string[], env: table<string, string> }
+---The session's mcp.json: the standard config (duet.agents.mcp_json()), its error worded as this
+---adapter's.
+---@param spec duet.LaunchSpec
 ---@return string
-local function mcp_config(mcp)
-  return json_file("mcp.json", {
-    mcpServers = {
-      [mcp.name] = {
-        type = "stdio",
-        command = mcp.command[1],
-        args = vim.list_slice(mcp.command, 2),
-        env = object(mcp.env),
-      },
-    },
-  })
+local function mcp_config(spec)
+  local ok, json = pcall(require("duet.agents").mcp_json, spec)
+  if not ok then
+    error("claude: " .. tostring(json), 0)
+  end
+  return json --[[@as string]]
 end
 
 ---The settings file with every hook of the spec: one entry each under `hooks.<event>`, in the
@@ -307,7 +294,7 @@ function M:launch(spec)
   end
 
   if spec.mcp then
-    vim.list_extend(argv, { "--mcp-config", add_file("mcp.json", mcp_config(spec.mcp)) })
+    vim.list_extend(argv, { "--mcp-config", add_file("mcp.json", mcp_config(spec)) })
   end
   -- Claude Code takes only the last `--settings`: the user's own file in `cmd` or `args` wins,
   -- and duet's hooks are off (health() says so).
