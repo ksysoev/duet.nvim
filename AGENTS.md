@@ -440,12 +440,13 @@ scripts/site/              -- the site generator's modules (pure) and assets, lo
   search.lua               -- the search index (sections, headings, tags) as search-index.js; find: search.js's
                            --   ranking in Lua, for the tests (keep the two alike)
   style.css  search.js     -- the stylesheet (light and dark) and the search box (no other JS)
-demo/                      -- the README's clips: VHS tapes (<clip>.tape), the editor's config (init.lua), the
-                           --   scenes (project.sh: duet.nvim before a PR, its change uncommitted; the plan clip's:
-                           --   before an issue, Claude Code's plansDirectory in it; the review-pr clip's: at a
-                           --   PR's base, a local origin with its head, the fake gh first on the PATH of Claude's
-                           --   commands through a SessionStart hook), the pins (deps.sh:
-                           --   plugins, font, Claude Code's version, mmdflux: the walkthrough's diagrams)
+demo/                      -- the README's clips (replay and record them: CONTRIBUTING.md): VHS tapes
+                           --   (<clip>.tape), the editor's config (init.lua), the scenes (project.sh: duet.nvim before
+                           --   a PR, its change uncommitted; the plan clip's: before an issue, Claude Code's
+                           --   plansDirectory in it; the review-pr clip's: at a PR's base, a local origin with its
+                           --   head, the fake gh first on the PATH of Claude's commands through a SessionStart hook),
+                           --   the pins (deps.sh: plugins, font, Claude Code's version, mmdflux: the walkthrough's
+                           --   diagrams)
   render.sh                -- mise run demo [<clip>] (replay; demo:ci: every clip with a fixture, vhs and ttyd
                            --   pinned, the Site workflow's) and demo:record <clip>: the pinned Claude
                            --   Code, a seeded Claude home, the mock, vhs; a failed take stops, naming the clip
@@ -1066,7 +1067,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   them in `.site/demo/<clip>.gif` before the Pages upload. `mise run site` does not render them. A clip that fails
   fails the run, naming the clip, and nothing is deployed, the manual's changes included: a change that
   breaks a replay (a new or renamed MCP tool changes the requests the mock matches) records the fixtures again
-  (`mise run demo:record <clip>`) in the same PR. The README and the landing page (`landing.GIFS`) show
+  (`mise run demo:record <clip>`; how to replay and record: `CONTRIBUTING.md`) in the same PR. The README (its
+  hero and the feature sections' collapsed clips) and the landing page (`landing.GIFS`) show
   `https://ksysoev.github.io/duet.nvim/demo/<clip>.gif` (`landing.DEMO_URL`), with the caption `landing.DEMO_CAPTION`;
   a clip with no fixture yet keeps its user-attachments URL, listed in `tests/test_site.lua`'s `WAITING_FOR_FIXTURE`,
   which leaves that list with its fixture. The workflow uses no cache: a PR's run could poison the one main uses.
