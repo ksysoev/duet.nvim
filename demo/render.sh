@@ -13,7 +13,10 @@
 #                                          CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`), and curl.
 #
 # The clips: review (the review loop: Claude asks for a review of its change, the user annotates
-# one line and hands it back, Claude fixes the line), drive and walkthrough.
+# one line and hands it back, Claude fixes the line) and walkthrough.
+# The Site workflow renders every clip that has a fixture (mise run demo:ci, with the tools pinned)
+# and publishes the GIFs with the site, at https://ksysoev.github.io/duet.nvim/demo/<clip>.gif. A take
+# that fails fails the workflow, naming the clip (on GitHub Actions also as an error annotation).
 # Needs vhs (brew install vhs: brings ttyd and ffmpeg), nvim, git, npm (once, to install Claude
 # Code) and the demo's font (mise run demo:font, once). Each take runs in a scratch project at
 # /tmp/duet-demo (demo/project.sh) with a Claude Code home of its own, seeded so no first-run
@@ -24,10 +27,12 @@ set -eu
 
 cd "$(dirname "$0")/.."
 repo=$(pwd)
-CLIPS="review drive walkthrough"
+CLIPS="review walkthrough"
 
 die() {
   echo "demo: $*" >&2
+  # On GitHub Actions, an error annotation too: the run's summary names the clip.
+  [ "${GITHUB_ACTIONS:-}" = true ] && echo "::error title=demo::$(echo "$*" | head -n 1)"
   exit 1
 }
 
@@ -166,6 +171,8 @@ take() {
   fi
 
   rm -rf "$state/duet" "$state/claude-plugins" "$mock_dir"
+  # A GIF of an earlier take never passes for this one's.
+  rm -f "demo/out/$clip.gif"
   mkdir -p "$mock_dir"
   seed_home
   sh demo/project.sh "$clip"
@@ -209,6 +216,7 @@ take() {
   vhs_pid=""
   [ -s "$mock_dir/error" ] && die "$(cat "$mock_dir/error")"
   [ "$status" -eq 0 ] || die "$clip: vhs failed (exit $status); the mock's log: $mock_dir/requests.log"
+  [ -s "demo/out/$clip.gif" ] || die "$clip: vhs wrote no demo/out/$clip.gif"
   stop
   if [ "$mode" = record ]; then
     [ -f "$target/fixture.json" ] || die "$clip: the take made no model request: nothing recorded"

@@ -1,28 +1,43 @@
 name: Site
 
 # The documentation site on GitHub Pages (https://ksysoev.github.io/duet.nvim/): the manual,
-# doc/duet.txt, one page per section, built by scripts/site.lua (`mise run site`, into .site/).
-# A PR that changes the manual or the generator builds the site, which fails on a link with no
-# target or a duplicate anchor; nothing is deployed. A push to main (and a manual run on main)
-# builds it and deploys it to Pages.
+# doc/duet.txt, one page per section, built by scripts/site.lua (`mise run site`, into .site/), and
+# the demo GIFs, rendered by the job Render (`mise run demo:ci`: each clip's recorded Claude Code
+# session replayed, demo/) into .site/demo/<clip>.gif. A PR that changes the manual, the generator,
+# duet itself or the demo builds the site, which fails on a link with no target or a duplicate
+# anchor, and renders the clips, uploaded as the artifact demo-gifs to look at; nothing is
+# deployed. A push to main (and a manual run on main) builds both and deploys them to Pages. A clip
+# that fails to render fails the run, naming the clip, and nothing is deployed: the site stays at
+# its last good version.
 
 on:
-  # The same paths for both: the manual, the generator and how it runs.
+  # The same paths for both: the manual, the generator, duet's code the clips show, the demo and
+  # how they run.
   pull_request:
     paths:
       - doc/duet.txt
       - scripts/site.lua
       - scripts/site/**
+      - lua/**
+      - bridge/**
+      - plugin/**
+      - demo/**
       - .github/workflows/site.yml
       - mise.toml
+      - mise.lock
   push:
     branches: [main]
     paths:
       - doc/duet.txt
       - scripts/site.lua
       - scripts/site/**
+      - lua/**
+      - bridge/**
+      - plugin/**
+      - demo/**
       - .github/workflows/site.yml
       - mise.toml
+      - mise.lock
   workflow_dispatch:
 
 permissions: {}
@@ -34,8 +49,42 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  render:
+    name: Render demo
+    runs-on: ubuntu-latest
+    # A take of a clip runs about a minute; the first steps install the tools, the font, the
+    # editor's plugins and Claude Code.
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Neovim the editor in the clips runs: the version CI's lint job pins.
+      - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1.6.1
+        with:
+          neovim: true
+          version: v0.12.6
+      - uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        with:
+          version: 2026.11.14
+          # No cache in a workflow that deploys: a PR's run could otherwise fill the cache main uses.
+          cache: false
+      # The font (its release's checksum checked), then every clip that has a fixture, with the
+      # pinned vhs, ttyd, ffmpeg (tools of the task) and Claude Code (demo/deps.sh, from npm).
+      - run: mise run demo:font
+      - run: mise run demo:ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-gifs
+          path: demo/out/*.gif
+          if-no-files-found: error
+
   build:
     name: Build
+    # The GIFs go into the site: no deploy without every clip.
+    needs: render
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -57,6 +106,11 @@ jobs:
           # No cache in a workflow that deploys: a PR's run could otherwise fill the cache main uses.
           cache: false
       - run: mise run site
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: demo-gifs
+          path: .site/demo
       - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

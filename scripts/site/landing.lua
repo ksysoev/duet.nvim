@@ -16,24 +16,25 @@ M.LICENSE = M.REPO .. "/blob/main/LICENSE"
 ---The README's tagline (a test checks the README still has it).
 M.TAGLINE = "Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor."
 
+---Where the Site workflow publishes the demo GIFs it renders (demo/render.sh): <clip>.gif.
+M.DEMO_URL = "https://ksysoev.github.io/duet.nvim/demo/"
+
+---The caption by the clips, on the landing page and in the README (a test checks the README has it).
+M.DEMO_CAPTION = "The clips are rendered on CI by replaying a recorded Claude Code session."
+
 ---@class site.Gif
----@field url string a GitHub user-attachments URL, the README's
+---@field url string the README's: DEMO_URL .. "<clip>.gif" for a clip CI renders
 ---@field alt string
 ---@field width integer the GIF's own size, so the page keeps its place while it loads
 ---@field height integer
 
----The demo clips, as the README embeds them (a test checks the README has each URL).
+---The demo clips, as the README embeds them (a test checks the README has each URL, and that each
+---is a clip CI renders, but for the ones still waiting for a fixture).
 ---@type table<string, site.Gif>
 M.GIFS = {
   review = {
-    url = "https://github.com/user-attachments/assets/c9ed14d9-d2ad-46b1-b33b-1ab6337e657a",
+    url = M.DEMO_URL .. "review.gif",
     alt = "duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it",
-    width = 1280,
-    height = 720,
-  },
-  drive = {
-    url = "https://github.com/user-attachments/assets/7676439b-f32a-4c11-b22b-a4a5b0559524",
-    alt = "duet: Claude opens the file at the lines it means and shows its explanation in a buffer",
     width = 1280,
     height = 720,
   },
@@ -202,14 +203,6 @@ function M.main(doc, resolve)
       "hero"
     ),
     feature(
-      M.GIFS.drive,
-      "The agent drives your editor",
-      "duet gives the agent an MCP server with tools for the editor: <code>open_file</code> shows a file at"
-        .. " the lines it means, <code>show</code> puts a document or file in a buffer, and"
-        .. " <code>get_context</code> reads what you are looking at.",
-      link("duet-tools")
-    ),
-    feature(
       M.GIFS.walkthrough,
       "Code walkthrough",
       "Ask the agent to walk you through its change, or run <code>:Duet walkthrough</code>: the review tab"
@@ -217,9 +210,15 @@ function M.main(doc, resolve)
         .. " <kbd>]s</kbd> and <kbd>[s</kbd>, annotate as you go, and <code>q</code> hands your notes back.",
       link(":Duet-walkthrough")
     ),
+    ('<p class="demo-caption">%s</p>'):format(esc(M.DEMO_CAPTION)),
     '<section class="more-features">',
     "<h2>And more</h2>",
     "<ul>",
+    (
+      "<li><strong>The agent drives your editor.</strong> duet gives the agent an MCP server with tools for the"
+      .. " editor: <code>open_file</code> shows a file at the lines it means, <code>show</code> puts a document or"
+      .. ' file in a buffer, and <code>get_context</code> reads what you are looking at. <a href="%s">Tools</a></li>'
+    ):format(link("duet-tools")),
     (
       "<li><strong>Send context.</strong> <code>:Duet send</code> and <code>:Duet ask</code>"
       .. " send the agent text with placeholders such as <code>{file}</code>, <code>{selection}</code> and"

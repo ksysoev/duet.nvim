@@ -9,7 +9,9 @@
 
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
-<img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://github.com/user-attachments/assets/c9ed14d9-d2ad-46b1-b33b-1ab6337e657a" />
+<img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://ksysoev.github.io/duet.nvim/demo/review.gif" />
+
+<sub>The clips are rendered on CI by replaying a recorded Claude Code session.</sub>
 
 > **Early development.** It works day to day, but expect breaking changes. See the
 > [architecture & roadmap](https://github.com/ksysoev/duet.nvim/issues/1).
@@ -22,8 +24,6 @@ context (files, selections, diagnostics, prompt templates). It lets the agent dr
 (open files, show documents, read editor context). And it adds a review loop: annotate diffs, documents and plans line
 by line, and hand the result back to the agent in the [revdiff](https://github.com/umputun/revdiff) annotation format.
 duet is agent-agnostic; Claude Code and Codex CLI are built in.
-
-<img width="1280" alt="duet: Claude opens the file at the lines it means and shows its explanation in a buffer" src="https://github.com/user-attachments/assets/7676439b-f32a-4c11-b22b-a4a5b0559524" />
 
 ## What it does
 
@@ -211,7 +211,14 @@ demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or `$X
 `~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; the
 review clip's scene is duet.nvim itself before PR #554, with that PR's change uncommitted). The demo's editor has Tokyo
 Night, nvim-web-devicons and lualine, which the task fetches into the demo's own Neovim data directory
-(`NVIM_APPNAME=duet-demo`); their commits and the font's release are pinned in `demo/deps.sh`. The clips are not
-committed: drag them into a PR or issue comment to upload them, and put the `user-attachments` links in this README.
+(`NVIM_APPNAME=duet-demo`); their commits and the font's release are pinned in `demo/deps.sh`.
+
+The clips are not committed. The `Site` workflow renders every clip that has a fixture (`mise run demo:ci`, on Linux:
+`mise run demo` with vhs, ttyd and ffmpeg pinned as tools of that task) and publishes them with the site, at
+`https://ksysoev.github.io/duet.nvim/demo/<clip>.gif`, which this README and the site's landing page show. It runs on
+each push to `main` that changes duet (`lua/`, `bridge/`, `plugin/`), the demo (`demo/`) or the site, so the clips
+follow the UI. A clip that fails to render fails the run, naming the clip, and nothing is deployed: the site keeps its
+last good version. A pull request that changes those paths gets the clips as the workflow artifact `demo-gifs`, and
+deploys nothing.
 
 See [AGENTS.md](AGENTS.md) for architecture and contribution guidelines.

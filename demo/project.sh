@@ -4,7 +4,6 @@
 #
 #   sh demo/project.sh review        -- duet.nvim itself at the parent of PR #554 (REVIEW_BASE), with
 #                                       the PR's change (REVIEW_CHANGE) applied, uncommitted
-#   sh demo/project.sh drive         -- cart.lua committed, a clean tree
 #   sh demo/project.sh walkthrough   -- cart.lua and checkout.lua committed, plus an uncommitted
 #                                       change across both to walk through
 #
@@ -18,7 +17,7 @@ REVIEW_CHANGE=3ef1ee21b12312d94efd3a86a78f28ce1af03f41
 REVIEW_URL=https://github.com/ksysoev/duet.nvim.git
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
-scene=${1:?usage: project.sh review|drive|walkthrough, or project.sh commit <scene>}
+scene=${1:?usage: project.sh review|walkthrough, or project.sh commit <scene>}
 if [ "$scene" = commit ]; then
   case "${2:-}" in
   review) echo "$REVIEW_BASE" ;;
@@ -64,32 +63,6 @@ git config user.email "demo@example.com"
 git config commit.gpgsign false
 
 case "$scene" in
-drive)
-  cat >cart.lua <<'EOF'
-local M = {}
-
----The price of one cart line.
-local function line_price(item)
-  return item.price * item.qty
-end
-
----The total of a cart, after any discount.
-function M.total(items, member)
-  local sum = 0
-  for _, item in ipairs(items) do
-    sum = sum + line_price(item)
-  end
-  if member then
-    sum = sum * 0.9
-  end
-  return sum
-end
-
-return M
-EOF
-  git add cart.lua
-  git commit --quiet -m "Add cart totals"
-  ;;
 walkthrough)
   cat >cart.lua <<'EOF'
 local M = {}
@@ -161,7 +134,7 @@ return M
 EOF
   ;;
 *)
-  echo "project.sh: unknown scene '$scene' (review, drive or walkthrough)" >&2
+  echo "project.sh: unknown scene '$scene' (review or walkthrough)" >&2
   exit 1
   ;;
 esac
