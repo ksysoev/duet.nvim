@@ -13,17 +13,22 @@ name: Release
 # locally (the action's test mode: no upload, no secret), since a published version cannot be replaced.
 # Re-running a release is safe: the action skips a version luarocks.org has, and Publish skips a
 # GitHub Release that exists.
+# The rockspec's description (summary, detailed text, license, homepage, issues_url, maintainer,
+# labels) is .github/extra.rockspec, passed to the action as its template. luarocks.org takes a
+# module's page from the first upload only, so a change to that text reaches the page by hand, in the
+# module's Edit form on luarocks.org, pasted from that file.
 
 on:
   push:
     tags: ["v*"]
   pull_request:
-    # This workflow and its script, then what the rock ships: lua/ (its modules), bridge/ and the
-    # Neovim runtime directories the action copies ({{ neovim.plugin.dirs }}, as its README lists
-    # them in v9.17.0), so a PR that adds one of those builds the rock too. Keep the list in step
-    # with copy_directories below.
+    # This workflow, its script and the rockspec's description (extra.rockspec), then what the rock
+    # ships: lua/ (its modules), bridge/ and the Neovim runtime directories the action copies
+    # ({{ neovim.plugin.dirs }}, as its README lists them in v9.17.0), so a PR that adds one of
+    # those builds the rock too. Keep the list in step with copy_directories below.
     paths:
       - .github/workflows/release.yml
+      - .github/extra.rockspec
       - scripts/release.sh
       - lua/**
       - bridge/**
@@ -109,7 +114,13 @@ jobs:
         with:
           name: duet.nvim
           version: ${{ needs.check.outputs.version }}
-          labels: neovim
+          # The template's description replaces the generated one as a whole, labels included; the
+          # labels input says the same.
+          template: .github/extra.rockspec
+          labels: |
+            neovim
+            ai
+            code-review
           copy_directories: |
             {{ neovim.plugin.dirs }}
             bridge
@@ -126,11 +137,16 @@ jobs:
         with:
           persist-credentials: false
       # On a pull_request the action builds the rock as version 0.0.0 and installs it locally; its
-      # upload steps are skipped. Keep the inputs those of the luarocks job.
+      # upload steps are skipped. Keep the inputs those of the luarocks job. The action prints the
+      # rockspec it generated (description included) in its "Generate rockspec" step.
       - uses: lumen-oss/luarocks-tag-release@e9f75711b58b8ac273f9ec64d41567f5962732de # v9.17.0
         with:
           name: duet.nvim
-          labels: neovim
+          template: .github/extra.rockspec
+          labels: |
+            neovim
+            ai
+            code-review
           copy_directories: |
             {{ neovim.plugin.dirs }}
             bridge
