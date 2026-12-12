@@ -17,6 +17,8 @@
 #   mise run demo [<clip>]  -- render the README's clips into demo/out/ by replaying their recorded
 #     Claude Code sessions (demo/fixtures/): no login, no model call. Needs vhs, npm (installs the
 #     pinned Claude Code) and the demo's font (`mise run demo:font` once)
+#   mise run demo:ci -- render every clip that has a fixture, with vhs and ttyd pinned (the
+#     Site workflow's render, which publishes the GIFs with the site; Linux only)
 #   mise run demo:record <clip>  -- record a clip's fixture with a real Claude (ANTHROPIC_API_KEY or
 #     CLAUDE_CODE_OAUTH_TOKEN) and render it
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
@@ -123,6 +125,18 @@ description = "Render the README's demo clips (demo/*.tape) into demo/out/, repl
 # The real Claude Code (pinned in demo/deps.sh) against the mock of the Messages API
 # (demo/mock.lua), which replays demo/fixtures/<clip>/: no login, no model call. `mise run demo
 # review` renders one clip; with none, every clip that has a fixture.
+run = "sh demo/render.sh"
+
+[tasks."demo:ci"]
+description = "Render every clip that has a fixture into demo/out/ with the pinned vhs and ttyd (the Site workflow)"
+# The Site workflow's render, on Linux: `mise run demo` with vhs and ttyd pinned, as tools of this
+# task only (`mise install` and the other tasks install none of them). ttyd's releases have no macOS
+# build: on macOS, use `mise run demo` with brew's vhs. It still needs nvim, ffmpeg (the workflow
+# installs Ubuntu 24.04's: mise's conda backend cannot install ffmpeg from the lockfile it writes),
+# npm (for the pinned Claude Code), the demo's font (`mise run demo:font`) and /private/tmp linked
+# to /tmp (the fixtures are recorded on macOS: render.sh says so when it is not); VHS's headless
+# browser is the Chrome or Chromium it finds.
+tools = { "aqua:charmbracelet/vhs" = "0.12.1", "aqua:tsl0922/ttyd" = "1.7.7" }
 run = "sh demo/render.sh"
 
 [tasks."demo:record"]

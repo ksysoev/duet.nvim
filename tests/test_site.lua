@@ -476,18 +476,24 @@ end
 
 T["landing page"] = function()
   local page = assert(landing_page(LANDING_BODY))
-  -- The tagline, the three clips, each with its alt text and size; all but the hero lazy-loaded.
+  -- The tagline, the two clips, each with its alt text and size; all but the hero lazy-loaded; the
+  -- caption, and the editor's tools among the other features.
   eq(page:find(html.escape(landing.TAGLINE), 1, true) ~= nil, true)
   local imgs = all(page, "<img [^>]*>")
-  eq(#imgs, 3)
-  for i, key in ipairs({ "review", "drive", "walkthrough" }) do
+  eq(#imgs, 2)
+  for i, key in ipairs({ "review", "walkthrough" }) do
     local gif = landing.GIFS[key]
     eq(imgs[i], landing.img(gif, i == 1))
-    for _, attr in ipairs({ 'src="https://github.com/user%-attachments/assets/', ' alt="[^"]+"', ' width="%d+"' }) do
+    for _, attr in ipairs({ 'src="https://', ' alt="[^"]+"', ' width="%d+"' }) do
       eq({ key, attr, imgs[i]:find(attr) ~= nil }, { key, attr, true })
     end
     eq(imgs[i]:find(' height="%d+"') ~= nil, true)
     eq(imgs[i]:find(i == 1 and ' fetchpriority="high"' or ' loading="lazy"', 1, true) ~= nil, true)
+  end
+  eq(page:find('<p class="demo-caption">' .. html.escape(landing.DEMO_CAPTION) .. "</p>", 1, true) ~= nil, true)
+  local more = assert(page:match('<section class="more%-features">(.-)</section>'))
+  for _, tool in ipairs({ "open_file", "show", "get_context" }) do
+    eq({ tool, more:find("<code>" .. tool .. "</code>", 1, true) ~= nil }, { tool, true })
   end
   -- The install snippets, as the manual has them.
   eq(
@@ -523,11 +529,42 @@ T["landing page: fails without"]["it"] = function(_, body, err)
   eq({ got, (got or ""):find(err, 1, true) ~= nil }, { got, true })
 end
 
-T["landing page: the README has its tagline and clips"] = function()
+-- The clips the landing page and the README show that CI does not render yet, as they have no
+-- fixture: they keep their user-attachments URL until they do (#595: the walkthrough).
+local WAITING_FOR_FIXTURE = { walkthrough = true }
+
+T["landing page: the README has its tagline, clips and caption"] = function()
   local readme = table.concat(vim.fn.readfile("README.md"), "\n")
   eq(readme:find("**" .. landing.TAGLINE .. "**", 1, true) ~= nil, true)
+  eq(readme:find(landing.DEMO_CAPTION, 1, true) ~= nil, true)
   for key, gif in pairs(landing.GIFS) do
     eq({ key, readme:find('alt="' .. gif.alt .. '" src="' .. gif.url .. '"', 1, true) ~= nil }, { key, true })
+  end
+  -- Every image the README shows is a landing page clip.
+  local urls = {}
+  for _, gif in pairs(landing.GIFS) do
+    urls[gif.url] = true
+  end
+  for _, src in ipairs(all(readme, '<img [^>]*src="([^"]+)"')) do
+    eq({ src, urls[src] == true }, { src, true })
+  end
+end
+
+T["landing page: each clip is one CI renders"] = function()
+  for key, gif in pairs(landing.GIFS) do
+    local fixture = vim.uv.fs_stat("demo/fixtures/" .. key .. "/fixture.json") ~= nil
+    if WAITING_FOR_FIXTURE[key] then
+      -- Not on Pages yet: CI renders it once it has a fixture, and then it leaves this list.
+      eq({ key, gif.url:find("^https://github%.com/user%-attachments/assets/") ~= nil }, { key, true })
+      eq({ key, fixture }, { key, false })
+    else
+      -- Served from Pages, where the Site workflow puts the GIF it renders from the clip's tape and
+      -- fixture (demo/render.sh: every clip that has one).
+      eq({ key, gif.url }, { key, landing.DEMO_URL .. key .. ".gif" })
+      eq({ key, fixture }, { key, true })
+      local tape = table.concat(vim.fn.readfile("demo/" .. key .. ".tape"), "\n")
+      eq({ key, tape:find("\nOutput demo/out/" .. key .. ".gif\n", 1, true) ~= nil }, { key, true })
+    end
   end
 end
 
