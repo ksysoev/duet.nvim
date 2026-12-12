@@ -38,11 +38,38 @@ T["check"] = MiniTest.new_set({
     { "api with a field", { "api", "repos/o/r/pulls/1/reviews", "-f", "event=COMMENT" }, "is a POST, a write" },
     { "api with -F joined", { "api", "repos/o/r/issues/1/comments", "-Fbody=x" }, "is a POST, a write" },
     { "api with --raw-field=", { "api", "repos/o/r/issues/1/comments", "--raw-field=body=x" }, "a write" },
-    { "api with --input", { "api", "repos/o/r/pulls/1/reviews", "--input", "-" }, "is a POST, a write" },
+    { "api with --input", { "api", "repos/o/r/pulls/1/reviews", "--input", "-" }, "sends a body read" },
     { "graphql mutation", { "api", "graphql", "-f", "query=mutation { x }" }, "GraphQL mutation" },
     { "pr view --web", { "pr", "view", "572", "--web" }, "opens a browser" },
+    { "combined -iXPOST", { "api", "-iXPOST", "repos/o/r/issues/1/comments" }, "combines short flags" },
+    { "combined -iX PUT", { "api", "-iX", "PUT", "repos/o/r/pulls/572/merge" }, "combines short flags" },
+    { "combined -ifbody=x", { "api", "-ifbody=x", "repos/o/r/issues/1/comments" }, "combines short flags" },
+    {
+      "graphql as a value, not the endpoint",
+      { "api", "-X", "DELETE", "repos/o/r/git/refs/heads/x", "--jq", "graphql" },
+      "is a DELETE, a write",
+    },
+    { "graphql query from a file", { "api", "graphql", "-F", "query=@q.graphql" }, "reads a field from a file" },
+    { "graphql --input", { "api", "graphql", "--input", "q.json" }, "sends a body read from a file" },
+    { "api -X GET with --input", { "api", "-X", "GET", "x", "--input", "-" }, "sends a body read" },
+    -- Reads with flags that take a value.
+    { "api --jq", { "api", "repos/o/r/pulls/572/files", "--jq", ".[].filename" }, nil },
+    { "api -H joined", { "api", "-HAccept:x", "repos/o/r/pulls/572" }, nil },
+    { "api --paginate", { "api", "--paginate", "repos/o/r/pulls/572/comments" }, nil },
   },
 })
+
+T["redact"] = function()
+  local cases = {
+    { "a commit author's", '"email":"someone.x+y@example.co.uk","login"', '"email":"<email>","login"' },
+    { "a noreply one", "1+a@users.noreply.github.com", "<email>" },
+    { "a handle", "by @someone in #12", "by @someone in #12" },
+    { "a ref", "HEAD@{1} main@{upstream}", "HEAD@{1} main@{upstream}" },
+  }
+  for _, c in ipairs(cases) do
+    eq({ c[1], calls.redact(c[2]) }, { c[1], c[3] })
+  end
+end
 
 T["check"]["case"] = function(name, args, want)
   local why = calls.check(args)
@@ -164,6 +191,19 @@ T["script: record, save, replay and check"] = function()
   got = run({ "run", dir, "pr", "view", "573" })
   eq(got.code, 1)
   eq(read(err):find("`gh pr view 573` was not recorded", 1, true) ~= nil, true)
+end
+
+T["script: check counts a call replayed once its arguments were"] = function()
+  -- Two identical commands side by side may both take the first recorded call.
+  local dir, err = fake()
+  local one = { args = { "pr", "view", "1" }, stdout = "x\n", stderr = "", code = 0 }
+  vim.fn.writefile(vim.split(calls.encode({ one, one }), "\n"), dir .. "/gh.json", "b")
+  vim.fn.writefile(
+    { vim.json.encode({ mode = "replay", calls = dir .. "/gh.json", error = err }) },
+    dir .. "/config.json"
+  )
+  vim.fn.writefile({ "1", "1" }, dir .. "/used")
+  eq(run({ "check", dir }).code, 0)
 end
 
 T["script: a write is refused in both modes"] = function()

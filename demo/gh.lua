@@ -89,6 +89,13 @@ if cmd == "save" then
   for _, name in ipairs(names) do
     local call = vim.json.decode(assert(read(dir .. "/record/" .. name)))
     list[#list + 1] = call
+    if call.code ~= 0 then
+      -- Saved as it came (the take saw it), but worth a look: gh not logged in, a PR not found.
+      -- selene: allow(incorrect_standard_library_use)
+      io.stderr:write(
+        ("demo gh: warning: `%s` exited %d: %s"):format(calls.describe(call.args), call.code, call.stderr)
+      )
+    end
   end
   local f = assert(io.open(out, "wb"))
   f:write(calls.encode(list))
@@ -101,9 +108,17 @@ end
 if cmd == "check" then
   local list = replayed_calls()
   local done = used()
+  -- A call counts as replayed when one with its arguments was: two identical commands run side by
+  -- side may both take the same recorded call.
+  local replayed = {}
+  for i in pairs(done) do
+    if list[i] then
+      replayed[vim.json.encode(list[i].args)] = true
+    end
+  end
   local left = {}
-  for i, call in ipairs(list) do
-    if not done[i] then
+  for _, call in ipairs(list) do
+    if not replayed[vim.json.encode(call.args)] then
       left[#left + 1] = calls.describe(call.args)
     end
   end
@@ -153,7 +168,13 @@ if config.mode == "record" then
   vim.list_extend(cmdline, args)
   -- convention-ok: sync-wait: a gh process run on its own, never in the editor
   local result = vim.system(cmdline, { env = env, text = false }):wait()
-  local call = { args = args, stdout = result.stdout or "", stderr = result.stderr or "", code = result.code }
+  -- No email address in what Claude sees and the fixture keeps.
+  local call = {
+    args = args,
+    stdout = calls.redact(result.stdout or ""),
+    stderr = calls.redact(result.stderr or ""),
+    code = result.code,
+  }
   vim.fn.mkdir(dir .. "/record", "p")
   local name = ("%s/record/%020d-%d.json"):format(dir, vim.uv.hrtime(), vim.uv.os_getpid())
   local f = assert(io.open(name, "wb"))

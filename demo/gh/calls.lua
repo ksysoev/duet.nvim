@@ -26,33 +26,89 @@ local READS = {
   run = { view = true, list = true },
 }
 
--- gh api's options that give the request a body: with one, gh sends a POST unless told otherwise.
-local BODY_FLAGS = { ["-f"] = true, ["-F"] = true, ["--field"] = true, ["--raw-field"] = true, ["--input"] = true }
+-- gh api's flags that take a value: the next word, the rest of the word after `=` (a long one) or
+-- after the flag (a short one: `-XPOST`).
+local API_VALUE_FLAGS = {
+  ["-X"] = true,
+  ["--method"] = true,
+  ["-f"] = true,
+  ["-F"] = true,
+  ["--field"] = true,
+  ["--raw-field"] = true,
+  ["-H"] = true,
+  ["--header"] = true,
+  ["--input"] = true,
+  ["-q"] = true,
+  ["--jq"] = true,
+  ["-t"] = true,
+  ["--template"] = true,
+  ["--hostname"] = true,
+  ["--cache"] = true,
+  ["-p"] = true,
+  ["--preview"] = true,
+}
 
----gh api's method: -X/--method's value (upper case), else POST when a body option is given, else GET.
+-- Its flags that add a field to the request: with one, gh sends a POST unless told otherwise.
+local FIELD_FLAGS = { ["-f"] = true, ["-F"] = true, ["--field"] = true, ["--raw-field"] = true }
+
+---Why the fake refuses a `gh api` command (args[1] is "api"), or nil for a read: a GET or HEAD, or a
+---GraphQL query. Short flags combined in one word (`-iXPOST`) and a body or field read from a
+---file or stdin (`--input`, `-F x=@file`) are refused: what they send is not in the arguments.
 ---@param args string[]
----@return string
-local function api_method(args)
-  local method
-  local body = false
-  for i, a in ipairs(args) do
-    if a == "-X" or a == "--method" then
-      method = args[i + 1]
-    elseif a:match("^%-%-method=") then
-      method = a:sub(#"--method=" + 1)
-    elseif a:match("^%-X.") then
-      method = a:sub(3)
-    else
-      local flag = a:match("^(%-%-?[%a-]+)=") or a
-      if BODY_FLAGS[flag] or BODY_FLAGS[a:sub(1, 2)] then
-        body = true
+---@param cmd string the command, for messages
+---@return string|nil why
+local function api_refusal(args, cmd)
+  local method, endpoint
+  local fields = {} ---@type string[]
+  local i = 2
+  while i <= #args do
+    local a = args[i]
+    local flag, value
+    if a:match("^%-%-.") then
+      flag, value = a:match("^(%-%-[^=]+)=(.*)$")
+      flag = flag or a
+    elseif a:match("^%-.") then
+      flag = a:sub(1, 2)
+      if #a > 2 then
+        if not API_VALUE_FLAGS[flag] then
+          return ("`%s` combines short flags in one word, which the demo does not read"):format(cmd)
+        end
+        value = a:sub(3)
       end
     end
+    if not flag then
+      endpoint = endpoint or a
+    else
+      if API_VALUE_FLAGS[flag] and value == nil then
+        value = args[i + 1] or ""
+        i = i + 1
+      end
+      if flag == "-X" or flag == "--method" then
+        method = (value or ""):upper()
+      elseif flag == "--input" then
+        return ("`%s` sends a body read from a file or stdin, a write"):format(cmd)
+      elseif FIELD_FLAGS[flag] then
+        if (value or ""):find("=@", 1, true) then
+          return ("`%s` reads a field from a file or stdin"):format(cmd)
+        end
+        fields[#fields + 1] = value or ""
+      end
+    end
+    i = i + 1
   end
-  if method then
-    return method:upper()
+  if endpoint == "graphql" then
+    for _, field in ipairs(fields) do
+      if field:find("mutation", 1, true) then
+        return ("`%s` is a GraphQL mutation, a write"):format(cmd)
+      end
+    end
+    return nil
   end
-  return body and "POST" or "GET"
+  method = method or (#fields > 0 and "POST" or "GET")
+  if method ~= "GET" and method ~= "HEAD" then
+    return ("`%s` is a %s, a write"):format(cmd, method)
+  end
+  return nil
 end
 
 ---Why the fake refuses a gh command, or nil for a read it lets through.
@@ -71,19 +127,7 @@ function M.check(args)
   end
   local group, sub = args[1], args[2]
   if group == "api" then
-    if vim.list_contains(args, "graphql") then
-      for _, a in ipairs(args) do
-        if a:find("mutation", 1, true) then
-          return ("`%s` is a GraphQL mutation, a write"):format(cmd)
-        end
-      end
-      return nil
-    end
-    local method = api_method(args)
-    if method ~= "GET" and method ~= "HEAD" then
-      return ("`%s` is a %s, a write"):format(cmd, method)
-    end
-    return nil
+    return api_refusal(args, cmd)
   end
   if READS[group] and READS[group][sub] then
     return nil
@@ -153,6 +197,14 @@ function M.encode(calls)
     return '{\n  "calls": []\n}\n'
   end
   return '{\n  "calls": [\n' .. table.concat(lines, "\n") .. "\n  ]\n}\n"
+end
+
+---gh's output without email addresses (e.g. a commit's author, in `gh pr view --json commits`):
+---each one is `<email>`. A recording saves, and shows Claude, only that.
+---@param text string
+---@return string
+function M.redact(text)
+  return (text:gsub("[%w._%%+-]+@[%w-]+%.[%w.-]*%a", "<email>"))
 end
 
 ---A call as a one-line description, for messages.
