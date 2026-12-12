@@ -579,6 +579,23 @@ main["a context step on a FIFO, a device or a directory fails at once, and the e
   eq(e.wait_for_exit(child), true)
 end
 
+-- git cannot hash a FIFO: the listing of the changes failed for every file (#622).
+main["a tracked file replaced by a FIFO: the walkthrough opens, the FIFO not covered"] = function()
+  local root = child.project
+  h.write_file(root, "pipe.txt", { "p" })
+  h.git(root, "add", "pipe.txt")
+  h.git(root, "commit", "-q", "-m", "pipe")
+  vim.fn.delete(root .. "/pipe.txt")
+  h.run({ "mkfifo", root .. "/pipe.txt" })
+  connect()
+  call(1)
+  wait_review()
+  local lines = panel()
+  eq(vim.list_slice(lines, #lines - 1), { "  3. Not covered by the walkthrough", "    3.1 pipe.txt" })
+  e.type(child, ",q")
+  eq(answer(1), { APPROVED, false })
+end
+
 main["a context step first: the walkthrough opens on its file, alone in its pane, at its line"] = function()
   commit_base()
   connect()

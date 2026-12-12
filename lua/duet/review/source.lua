@@ -239,9 +239,10 @@ local function all(tasks, cb)
   end
 end
 
----Of the untracked `paths` (relative to `root`), those git can read: a file the user cannot read
----(e.g. mode 000) makes git fail to hash it, and with it the whole diff, so it is left out. A
----symbolic link stays, read or not: git stores its target, not what it points to.
+---Of the worktree `paths` (relative to `root`), those git can hash: a regular file the user can
+---read, or a symbolic link, read or not (git stores its target, not what it points to). Anything
+---else, a file the user cannot read (e.g. mode 000), a FIFO, a socket or a device, makes git fail
+---to hash it, and with it the whole diff, so it is left out (#369, #622).
 ---@param root string
 ---@param paths string[]
 ---@return string[] readable in the order given
@@ -266,8 +267,10 @@ local function readable(root, paths)
       local ok = vim.uv.fs_lstat(full, function(_, stat)
         if stat and stat.type == "link" then
           done(true)
-        else
+        elseif stat and stat.type == "file" then
           check()
+        else
+          done(false)
         end
       end)
       if not ok then
@@ -784,6 +787,59 @@ local function untracked_index(root, paths)
   return tmp
 end
 
+---A git run that does not fail the others run with it: its stdout, or its error.
+---@class duet.review.GitRun
+---@field out? string
+---@field err? string
+
+---After a `--numstat` of the worktree failed while `--raw` listed `files`: a tracked file git
+---cannot hash there (a FIFO, a socket, a device, a file the user cannot read) fails `--numstat`,
+---which `--raw` lists without hashing it (#622). The `--numstat` of the other files, by name
+---(both sides of a rename), so the file left out keeps +0 -0; nil when no file is left out (the
+---failure was another one). git's error text is not read: it differs between versions and
+---locales.
+---@param root string
+---@param files duet.review.File[] as `--raw` lists them
+---@param numstat async fun(paths: string[]): duet.review.GitRun the diff of `paths`
+---@return duet.review.GitRun|nil
+---@async
+local function numstat_hashable(root, files, numstat)
+  local worktree = {}
+  for _, file in ipairs(files) do
+    -- A deleted file is not in the worktree, a submodule is a directory git does not hash.
+    if file.status ~= "D" and not file.submodule then
+      worktree[#worktree + 1] = file.path
+    end
+  end
+  local hashable = {}
+  for _, path in ipairs(readable(root, worktree)) do
+    hashable[path] = true
+  end
+  local left_out = {}
+  for _, path in ipairs(worktree) do
+    if not hashable[path] then
+      left_out[path] = true
+    end
+  end
+  if next(left_out) == nil then
+    return nil
+  end
+  local paths = {}
+  for _, file in ipairs(files) do
+    if not left_out[file.path] then
+      paths[#paths + 1] = file.path
+      if file.old_path then
+        paths[#paths + 1] = file.old_path
+      end
+    end
+  end
+  -- No path would be the whole diff again.
+  if #paths == 0 then
+    return { out = "" }
+  end
+  return numstat(paths)
+end
+
 ---The changed files, sorted by path; `cb(files)` or `cb(nil, err)`, on the main loop.
 ---@param cb fun(files: duet.review.File[]|nil, err: string|nil)
 function Source:files(cb)
@@ -816,26 +872,54 @@ function Source:files(cb)
     end
 
     local diff = { "diff", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-z" }
-    local function task(format)
+    ---A diff of `format`, of `paths` only when given; its done gets `{ out?, err? }`, never an
+    ---error, so one diff's failure does not end the other.
+    ---@param format string
+    ---@param paths? string[]
+    ---@return fun(done: fun(run: duet.review.GitRun))
+    local function task(format, paths)
       local args = vim.list_extend(vim.list_extend(vim.list_extend({}, diff), { format }), self:diff_revs())
       args[#args + 1] = "--"
+      vim.list_extend(args, paths or {})
       return function(done)
-        git(self.root, args, { index = index }, done)
+        git(self.root, args, { index = index }, function(out, err)
+          done({ out = out, err = err })
+        end)
       end
     end
-    local results, err = await(function(resume)
-      all({ task("--raw"), task("--numstat") }, resume)
-    end)
+    ---@param tasks fun(done: fun(run: duet.review.GitRun))[]
+    ---@return duet.review.GitRun[]
+    ---@async
+    local function run(tasks)
+      return await(function(resume)
+        all(tasks, resume)
+      end)
+    end
+    local results = run({ task("--raw"), task("--numstat") })
+    local raw, numstat = results[1], results[2]
+    if raw.out and not numstat.out and self.new.kind == "worktree" then
+      numstat = numstat_hashable(
+        self.root,
+        parse_raw(raw.out),
+        ---@async
+        function(paths)
+          return run({ task("--numstat", paths) })[1]
+        end
+      ) or numstat
+    end
     if index then
       fs("fs_unlink", index)
     end
-    if not results then
-      return nil, err
+    if not raw.out then
+      return nil, raw.err
+    end
+    if not numstat.out then
+      return nil, numstat.err
     end
 
-    local counts = parse_numstat(results[2])
+    local counts = parse_numstat(numstat.out)
     local files = {}
-    for _, file in ipairs(parse_raw(results[1])) do
+    for _, file in ipairs(parse_raw(raw.out)) do
       if wanted(self.filter, file.path) or (file.old_path and wanted(self.filter, file.old_path)) then
         local count = counts[file.path]
         if count then
@@ -1135,8 +1219,9 @@ function Source:labels()
 end
 
 ---The file's own path, to show its own buffer on the new side: when `review.worktree_buffer`
----is on, the new side is the worktree and the file is a regular one there (not a context file).
----Nil otherwise.
+---is on, the new side is the worktree and the file is a regular one there the user can read (not
+---a context file). Nil otherwise: a file the user cannot read fails its read, naming why, rather
+---than showing an empty buffer (#622).
 ---@param file duet.review.File
 ---@return string|nil
 function Source:real_path(file)
@@ -1148,7 +1233,7 @@ function Source:real_path(file)
   end
   local path = vim.fs.joinpath(self.root, file.path)
   local stat = vim.uv.fs_lstat(path)
-  return stat and stat.type == "file" and path or nil
+  return stat and stat.type == "file" and vim.uv.fs_access(path, "R") == true and path or nil
 end
 
 ---@param n integer

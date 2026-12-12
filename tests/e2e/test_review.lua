@@ -573,6 +573,71 @@ end
 
 -- :Duet review ---------------------------------------------------------------------
 
+-- Issue #622: a tracked file git cannot hash -----------------------------------------------
+
+T["a tracked file replaced by a FIFO, a socket or an unreadable file: listed, the others shown"] = function()
+  local root = child.project
+  h.write_file(root, "x.fifo", { "p" })
+  h.write_file(root, "y.sock", { "s" })
+  h.write_file(root, "z.txt", { "t" })
+  h.git(root, "add", "x.fifo", "y.sock", "z.txt")
+  h.git(root, "commit", "-q", "-m", "special")
+  vim.fn.delete(root .. "/x.fifo")
+  vim.fn.delete(root .. "/y.sock")
+  h.run({ "mkfifo", root .. "/x.fifo" })
+  -- Bound from the project: a socket's path is short.
+  local cwd = assert(vim.uv.cwd())
+  local pipe = assert(vim.uv.new_pipe(false))
+  assert(vim.uv.chdir(root))
+  local bound, bind_err = pipe:bind("y.sock")
+  vim.uv.chdir(cwd)
+  pipe:close()
+  assert(bound, bind_err)
+  h.write_file(root, "z.txt", { "t", "changed" })
+  assert(vim.uv.fs_chmod(root .. "/z.txt", 0))
+  if vim.uv.fs_access(root .. "/z.txt", "R") then
+    MiniTest.skip("a mode 000 file is still readable here (root?)")
+  end
+
+  e.cmd(child, "Duet review")
+  local r = wait_shown("work.lua")
+  eq(r.files, { "work.lua", "x.fifo", "y.sock", "z.txt" })
+  eq(
+    vim.tbl_map(function(w)
+      return { w.kind, w.diff }
+    end, r.windows),
+    { { "panel", false }, { "old", true }, { "new", true } }
+  )
+  eq(e.buffer_lines(child, "work.lua"), { "x", "Y", "z", "w" })
+  local lines = wait_panel()
+  for _, path in ipairs({ "x.fifo", "y.sock", "z.txt" }) do
+    local found = vim.tbl_filter(function(line)
+      return line:find(path, 1, true) ~= nil
+    end, lines)
+    eq({ path, #found, found[1] and found[1]:find("+0 -0", 1, true) ~= nil }, { path, 1, true })
+  end
+
+  -- Each fails at once, naming its path; work.lua stays shown.
+  local reasons = { ["x.fifo"] = "not a regular file", ["y.sock"] = "not a regular file", ["z.txt"] = "EACCES" }
+  for _, path in ipairs({ "x.fifo", "y.sock", "z.txt" }) do
+    local before = #e.notes(child)
+    e.click_panel(child, path)
+    h.wait(function()
+      return #e.notes(child) > before
+    end, e.TIMEOUT)
+    local notes = vim.list_slice(e.notes(child), before + 1)
+    eq({ path, #notes, notes[1].level }, { path, 1, vim.log.levels.ERROR })
+    local prefix = ("[duet] review: %s: source: read %s: "):format(path, path)
+    eq({ path, vim.startswith(notes[1].msg, prefix) }, { path, true })
+    eq({ path, notes[1].msg:find(reasons[path], #prefix, true) ~= nil }, { path, true })
+    eq(review().shown, "work.lua")
+  end
+
+  -- Nothing hangs: the editor quits.
+  child.api.nvim_input("<Esc>:qa!<CR>")
+  eq(e.wait_for_exit(child), true)
+end
+
 T[":Duet review errors"] = MiniTest.new_set({
   parametrize = {
     { "a bad ref", "Duet review nosuchref", "[duet] source: invalid ref 'nosuchref'" },
