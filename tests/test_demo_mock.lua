@@ -393,11 +393,12 @@ local function start_mock(dir, mode, env)
   return state, assert(tonumber(vim.fn.readfile(state .. "/port")[1])), proc
 end
 
----Send one request on a new connection and read the whole response (Content-Length).
+---Send one request on a new connection; gives a function that waits for the whole response
+---(Content-Length) and returns it.
 ---@param port integer
 ---@param raw string
----@return string response
-local function exchange(port, raw)
+---@return fun(): string
+local function send(port, raw)
   local tcp = assert(vim.uv.new_tcp())
   local got, done = "", false
   tcp:connect("127.0.0.1", port, function(err)
@@ -416,11 +417,21 @@ local function exchange(port, raw)
     end)
     tcp:write(raw)
   end)
-  h.wait(function()
-    return done
-  end, 10000)
-  tcp:close()
-  return got
+  return function()
+    h.wait(function()
+      return done
+    end, 10000)
+    tcp:close()
+    return got
+  end
+end
+
+---Send one request on a new connection and read the whole response.
+---@param port integer
+---@param raw string
+---@return string response
+local function exchange(port, raw)
+  return send(port, raw)()
 end
 
 ---A POST /v1/messages of `body`.
@@ -515,6 +526,101 @@ T["server"]["records through the API in the requests' order, the credential kept
   end
   h.write_file(api_state, "stop", "")
   eq(api:wait(h.timeout(5000)).code, 0)
+end
+
+T["server"]["records replies in the order their requests came, a slow one first"] = function()
+  local tools = { "Read" }
+  local fx = fixture({ reply(1, "sonnet", tools, 1), reply(2, "haiku", {}, 1) })
+  -- The first reply streams in many events, so it ends after the second.
+  fx.replies[1].body = string.rep("event: ping\ndata: {}\n\n", 12)
+  local api_state, api_port, api = start_mock(write_fixture(fx), "replay", { DEMO_STREAM_MS = "100" })
+  local out = h.tmp_dir() .. "/review"
+  local state, port, proc = start_mock(out, "record", {
+    DEMO_UPSTREAM = ("http://127.0.0.1:%d"):format(api_port),
+    ANTHROPIC_API_KEY = "sk-test-secret",
+  })
+
+  local first = send(port, post(request("sonnet", tools, 1)))
+  h.wait(function()
+    local log = table.concat(vim.fn.readfile(state .. "/requests.log"), "\n")
+    return log:find("POST", 1, true) ~= nil
+  end)
+  local second = exchange(port, post(request("haiku", {}, 1)))
+  eq(second:match("^HTTP/1.1 (%d+)"), "200")
+  -- The second is in, the first not yet: fixture.json lists none (its first slot is in flight).
+  local in_flight = vim.uv.fs_stat(out .. "/fixture.json") and vim.fn.readfile(out .. "/fixture.json") or {}
+  eq(table.concat(in_flight, "\n"):find('"file"', 1, true), nil)
+  eq(first():match("^HTTP/1.1 (%d+)"), "200")
+
+  local recorded = assert(fixtures.load(out))
+  eq({ recorded.replies[1].model, recorded.replies[2].model }, { "sonnet", "haiku" })
+  eq(recorded.replies[1].body, fx.replies[1].body)
+
+  h.write_file(state, "stop", "")
+  eq(proc:wait(h.timeout(5000)).code, 0)
+  h.write_file(api_state, "stop", "")
+  eq(api:wait(h.timeout(5000)).code, 0)
+end
+
+T["server"]["record: the OAuth token reaches curl in a file, with its beta flag; an error event fails"] = function()
+  -- A curl that records its arguments, writes a response head and prints $FAKE_BODY.
+  local bin = h.tmp_dir()
+  local args_file = bin .. "/args"
+  h.write_file(bin, "curl", {
+    "#!/bin/sh",
+    'for a in "$@"; do printf "%s\\n" "$a"; done >>"$FAKE_ARGS"',
+    "head=''",
+    'while [ $# -gt 0 ]; do [ "$1" = -D ] && head=$2; shift; done',
+    "printf 'HTTP/1.1 200 OK\\r\\ncontent-type: text/event-stream\\r\\n\\r\\n' >\"$head\"",
+    "cat >/dev/null",
+    'printf "%s" "$FAKE_BODY"',
+  })
+  vim.fn.setfperm(bin .. "/curl", "rwx------")
+  local out = h.tmp_dir() .. "/review"
+  local good = "event: message_stop\ndata: {}\n\n"
+  local state, port, proc = start_mock(out, "record", {
+    PATH = bin .. ":" .. vim.env.PATH,
+    FAKE_ARGS = args_file,
+    FAKE_BODY = good,
+    CLAUDE_CODE_OAUTH_TOKEN = "oat-test-secret",
+  })
+  local body = request("sonnet", {}, 1)
+  local raw = post(body):gsub("Host: x\r\n", "Host: x\r\nAuthorization: Bearer duet-demo\r\nAnthropic-Beta: b1\r\n")
+  eq(exchange(port, raw):sub(-#good), good)
+
+  local args = vim.fn.readfile(args_file)
+  local joined = table.concat(args, "\n")
+  eq(joined:find("oat-test-secret", 1, true), nil)
+  eq(joined:find("duet-demo", 1, true), nil)
+  eq(vim.tbl_contains(args, "@" .. state .. "/credential"), true)
+  eq(vim.tbl_contains(args, "anthropic-beta: b1,oauth-2025-04-20"), true)
+  eq(vim.fn.getfperm(state .. "/credential"), "rw-------")
+  eq(vim.fn.readfile(state .. "/credential"), { "authorization: Bearer oat-test-secret" })
+  h.write_file(state, "stop", "")
+  eq(proc:wait(h.timeout(5000)).code, 0)
+  eq(vim.uv.fs_stat(state .. "/credential"), nil)
+
+  -- A 200 whose stream ends in an error event (e.g. overloaded) is not a reply to keep.
+  local out2 = h.tmp_dir() .. "/review"
+  local state2, port2, proc2 = start_mock(out2, "record", {
+    PATH = bin .. ":" .. vim.env.PATH,
+    FAKE_ARGS = args_file,
+    FAKE_BODY = 'event: error\ndata: {"type":"overloaded_error"}\n\n',
+    ANTHROPIC_API_KEY = "sk-test-secret",
+  })
+  exchange(port2, post(body))
+  eq(vim.fn.readfile(state2 .. "/error")[1]:find("review: request 1: the API answered 200: event: error", 1, true), 1)
+  eq(vim.uv.fs_stat(out2 .. "/fixture.json"), nil)
+  h.write_file(state2, "stop", "")
+  eq(proc2:wait(h.timeout(5000)).code, 0)
+end
+
+T["stream error"] = function()
+  eq(
+    fixtures.stream_error('event: message_start\ndata: {}\n\nevent: error\ndata: {"x":1}\n\n'),
+    'event: error\ndata: {"x":1}'
+  )
+  eq(fixtures.stream_error("event: message_stop\ndata: {}\n\n"), nil)
 end
 
 T["server"]["fails at start on a fixture with a reply missing"] = function()

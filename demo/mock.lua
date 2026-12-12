@@ -258,15 +258,14 @@ local function answer_record(client, req)
         status, content_type = 502, "application/json"
         body = fixtures.error_body("demo mock: curl failed: " .. (res.stderr or ""))
       end
+      -- The credential never reaches the fixture, the logs or the take, even if a reply quoted it.
+      body = (fixtures.scrub(body, { vim.env.ANTHROPIC_API_KEY or "", vim.env.CLAUDE_CODE_OAUTH_TOKEN or "" }))
       log("%s %s -> %d (%d bytes), reply %d", req.method, req.target, status, #body, n)
-      if status < 200 or status > 299 then
-        fail(("%s: request %d: the API answered %d: %s"):format(clip, n, status, body:sub(1, 300)))
+      local stream_error = fixtures.stream_error(body)
+      if status < 200 or status > 299 or stream_error then
+        fail(("%s: request %d: the API answered %d: %s"):format(clip, n, status, (stream_error or body):sub(1, 300)))
       else
         reply.status, reply.content_type = status, content_type
-        -- The credential never reaches the fixture (nor the take), even if a reply quoted it.
-        local scrubbed =
-          fixtures.scrub(body, { vim.env.ANTHROPIC_API_KEY or "", vim.env.CLAUDE_CODE_OAUTH_TOKEN or "" })
-        body = scrubbed
         write_file(fixture_dir .. "/" .. reply.file, body)
         -- Only the replies that came, in order: a slot still in flight ends the list.
         local done = vim.deepcopy(recorded)

@@ -101,7 +101,11 @@ stop() {
   if [ -n "$vhs_pid" ]; then
     # vhs runs in a process group of its own (set -m): its ttyd, browser, shell, nvim and Claude
     # go with it.
-    kill -TERM -- "-$vhs_pid" 2>/dev/null || kill "$vhs_pid" 2>/dev/null || true
+    # Without a process group (a shell whose set -m needs a tty), its children one by one.
+    kill -TERM -"$vhs_pid" 2>/dev/null || {
+      pkill -TERM -P "$vhs_pid" 2>/dev/null || true
+      kill "$vhs_pid" 2>/dev/null || true
+    }
     wait "$vhs_pid" 2>/dev/null || true
   fi
   if [ -n "$mock_pid" ]; then
@@ -115,6 +119,8 @@ stop() {
     kill "$mock_pid" 2>/dev/null || true
     wait "$mock_pid" 2>/dev/null || true
   fi
+  # A mock that was killed (or got Ctrl-C) left its copy of your credential.
+  rm -f "$mock_dir/credential"
   vhs_pid=""
   mock_pid=""
 }
@@ -147,6 +153,10 @@ fixture_field() {
 take() {
   clip=$1
   fixture="$repo/demo/fixtures/$clip"
+  # A recording goes into the mock's directory first, and replaces the clip's fixture only once the
+  # take worked and the check below passed: a failed one leaves the committed fixture as it was.
+  target=$fixture
+  [ "$mode" = record ] && target="$mock_dir/fixture"
   if [ "$mode" = replay ]; then
     recorded=$(fixture_field "$clip" claude_version)
     if [ "$recorded" != "$claude_version" ]; then
@@ -163,7 +173,7 @@ take() {
   commit=$(sh demo/project.sh commit "$clip")
   duet=$(git rev-parse HEAD)
   DEMO_CLIP=$clip DEMO_CLAUDE_VERSION=$claude_version DEMO_COMMIT=$commit DEMO_DUET=$duet \
-    nvim --clean -l demo/mock.lua "$mode" "$fixture" "$mock_dir" &
+    nvim --clean -l demo/mock.lua "$mode" "$target" "$mock_dir" &
   mock_pid=$!
   i=0
   while [ ! -s "$mock_dir/port" ]; do
@@ -201,15 +211,24 @@ take() {
   [ "$status" -eq 0 ] || die "$clip: vhs failed (exit $status); the mock's log: $mock_dir/requests.log"
   stop
   if [ "$mode" = record ]; then
+    [ -f "$target/fixture.json" ] || die "$clip: the take made no model request: nothing recorded"
     # The mock scrubs the credential from what it saves; check that nothing of it is left, so the
-    # fixture is safe to commit.
+    # fixture is safe to commit. The credential goes to grep in a 0600 file, not on its argv.
+    pattern="$mock_dir/pattern"
+    (umask 077 && : >"$pattern")
     for secret in "${ANTHROPIC_API_KEY:-}" "${CLAUDE_CODE_OAUTH_TOKEN:-}"; do
-      [ -n "$secret" ] || continue
-      if grep -rqF -- "$secret" "$fixture" "$mock_dir"; then
-        rm -rf "$fixture"
-        die "$clip: the recording held your credential: the fixture is removed, record again"
-      fi
+      [ -n "$secret" ] && printf '%s\n' "$secret" >>"$pattern"
     done
+    found=0
+    grep -rqF -f "$pattern" "$target" && found=1
+    rm -f "$pattern"
+    if [ "$found" -eq 1 ]; then
+      rm -rf "$target"
+      die "$clip: the recording held your credential: it is removed, record again"
+    fi
+    rm -rf "$fixture"
+    mkdir -p "$(dirname "$fixture")"
+    mv "$target" "$fixture"
     echo "demo: $clip: $(grep -c '"file":' "$fixture/fixture.json") replies recorded"
     echo "demo: $clip recorded into demo/fixtures/$clip/: watch demo/out/$clip.gif, and commit the fixture" \
       "when the take reads well"

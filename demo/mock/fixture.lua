@@ -286,6 +286,19 @@ function M.scrub(text, secrets)
   return text, count
 end
 
+---The error event of an SSE stream (e.g. an overloaded_error in a 200 reply), or nil: such a reply
+---must not be recorded as a good one.
+---@param body string
+---@return string|nil event the event's text
+function M.stream_error(body)
+  for _, event in ipairs(M.events(body)) do
+    if event:match("^event: error\r?\n") then
+      return vim.trim(event)
+    end
+  end
+  return nil
+end
+
 ---The body of an error the Messages API way, for a request replay cannot answer. Claude Code
 ---shows its message.
 ---@param message string
