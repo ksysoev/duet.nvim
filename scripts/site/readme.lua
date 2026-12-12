@@ -229,8 +229,10 @@ function M.parse(text, opts)
         end
         return "<del>" .. content(node) .. "</del>"
       elseif kind == "latex_block" then
-        -- Text between two `$`: GitHub shows it as written.
-        return plain(s)
+        -- Text between two `$` (the parser's math): GitHub shows it as text, its markdown drawn.
+        local d = s:match("^%$+")
+        local lead, inner, trail = s:sub(#d + 1, -#d - 1):match("^(%s*)(.-)(%s*)$")
+        return d .. lead .. inline(inner, row(node)) .. trail .. d
       elseif kind == "code_span" then
         local _, code = s:match("^(`+)(.-)%1$")
         code = (code or s):gsub("\n[ \t]*", " ")

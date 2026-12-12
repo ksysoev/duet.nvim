@@ -498,6 +498,11 @@ T["README element"] = MiniTest.new_set({
     { "<sub>", "<sub>a</sub>", "<p><sub>a</sub></p>" },
     { "a strikethrough", "a ~~b~~ c", "<p>a <del>b</del> c</p>" },
     { "two dollar signs, as written", "$5 and $6", "<p>$5 and $6</p>" },
+    {
+      "markdown between two dollar signs",
+      "$5 and [a `b`](https://x.org/) $6",
+      '<p>$5 and <a href="https://x.org/">a <code>b</code></a> $6</p>',
+    },
     { "a link in angle brackets", "[a](<https://x.org/b c>)", '<p><a href="https://x.org/b c">a</a></p>' },
     {
       "a fenced code block in a list item",
