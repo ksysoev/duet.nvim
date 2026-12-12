@@ -435,9 +435,10 @@ local CONTEXT_TAG = " [context]"
 ---@param counts table<string, integer> annotations by path
 ---@param filter boolean
 ---@param index? integer the current file
+---@param icon_cache duet.review.IconCache the view's: each path's icon asked once (#612)
 ---@return duet.review.OutlineEntry[] entries
 ---@return integer|nil current the current file's entry
-local function file_outline(files, reviewed, counts, filter, index)
+local function file_outline(files, reviewed, counts, filter, index, icon_cache)
   local stats, width = {}, 0
   for i, file in ipairs(files) do
     if not file.context then
@@ -447,7 +448,7 @@ local function file_outline(files, reviewed, counts, filter, index)
   end
   -- The icon of each file's path (a rename: the new one), and the widest icon's cells.
   local icons, icon_width = {}, 0
-  local icon_of = require("duet.review.icons").lookup()
+  local icon_of = require("duet.review.icons").lookup(icon_cache)
   if icon_of then
     for i, file in ipairs(files) do
       local icon, hl = icon_of(file.path)
@@ -607,6 +608,7 @@ end
 ---@field private error? string
 ---@field private gone? table<string, true> files the store has annotations on that the new side
 ---does not have as a file the review can show (see load())
+---@field private icon_cache? duet.review.IconCache the panel's file icons, each path's asked once (#612)
 ---@field private hidden_count? integer how many annotations could not be shown at the last listing
 ---@field package has_panel boolean the view has a file panel (ViewOpts.panel)
 ---@field package panel? duet.review.Panel nil without one
@@ -663,7 +665,8 @@ function View:model()
         counts[a.file] = (counts[a.file] or 0) + 1
       end
     end
-    outline, current = file_outline(self.files, self.reviewed, counts, self.filter, self.index)
+    self.icon_cache = self.icon_cache or {}
+    outline, current = file_outline(self.files, self.reviewed, counts, self.filter, self.index, self.icon_cache)
   end
   return {
     label = self.label or "loading…",
@@ -1740,6 +1743,8 @@ function View:load()
   local gen = self.load_gen
   self.loading = gen
   local keep = self.files and self.index and self.files[self.index] and self.files[self.index].path
+  -- Listed again: the icons too (a provider set up again in place since, #612).
+  self.icon_cache = {}
   self.source:describe(function(description, err)
     if self.closed or gen ~= self.load_gen then
       return

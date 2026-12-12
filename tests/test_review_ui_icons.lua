@@ -150,6 +150,26 @@ T["icons"]["mini.icons: its icon before each path, in its group; a rename the ne
   })
 end
 
+T["icons"]["each path asked once across redraws; again for another provider and on reload"] = function()
+  child.lua("_G.stub_mini('Mini')")
+  eq(open(), rows(ICONS))
+  -- The panel drawn again (a file shown, the filter, a redraw): no provider call.
+  child.lua("_G.v:show('mod.lua')")
+  child.lua([[_G.wait(function() return _G.panel_lines()[5]:sub(1, 1) == ">" end)]])
+  child.lua("_G.v:render(); _G.v:render()")
+  eq(#child.lua("return _G.calls"), 5)
+  -- Another provider (mini.icons set up again: a new table): asked again, its icons drawn.
+  child.lua("_G.calls = {}; _G.stub_mini('Again'); _G.v:render()")
+  eq(#child.lua("return _G.calls"), 5)
+  eq(child.lua("return _G.panel_hl(5)")[4], { LUA, "AgainLua" })
+  child.lua("_G.v:render()")
+  eq(#child.lua("return _G.calls"), 5)
+  -- `R` lists the files again, and asks for their icons again.
+  child.lua("_G.calls = {}; _G.v:reload()")
+  child.lua([[_G.wait(function() return #_G.calls >= 5 end)]])
+  eq(#child.lua("return _G.calls"), 5)
+end
+
 T["icons"]["nvim-web-devicons: its icons and groups, the default icon for a type it does not know"] = function()
   child.lua("_G.stub_devicons('Dev')")
   eq(open(), rows({ add = DEFAULT, del = DEFAULT, mod = LUA, ren = DEFAULT, work = LUA }))

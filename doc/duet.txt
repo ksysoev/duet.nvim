@@ -879,7 +879,10 @@ review ~
         that order. duet depends on neither; with neither, the panel has no
         icons. `false`: no icons, even with one of them loaded.
         |duet-health| says which one the panel uses. Read each time the
-        panel is drawn, so a plugin loaded later is found then.
+        panel is drawn, so a plugin loaded later is found then. Each file's
+        icon is asked for once per review, and again from another plugin or
+        when the files are listed again (`R`): after a change to the
+        plugin's icons, `R` shows them.
                                           *duet-config-review-annotation_sign*
     annotation_sign ~
         `string` (default: `""`, `nf-cod-comment`, U+EA6B)
