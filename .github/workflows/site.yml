@@ -78,6 +78,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends ffmpeg
           ffmpeg -version | head -n 1
+      # The fixtures are recorded on macOS, where /tmp is /private/tmp: Claude's recorded tool
+      # calls name the scene as /private/tmp/duet-demo. The same here.
+      - run: |
+          sudo mkdir -p /private
+          sudo ln -sfn /tmp /private/tmp
       # The font (its release's checksum checked), then every clip that has a fixture, with the
       # pinned vhs and ttyd (tools of the task) and Claude Code (demo/deps.sh, from npm).
       - run: mise run demo:font
