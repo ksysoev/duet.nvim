@@ -128,6 +128,7 @@ local M = {}
 local builtin = {
   claude = "duet.agents.claude",
   codex = "duet.agents.codex",
+  opencode = "duet.agents.opencode",
 }
 
 ---@type table<string, duet.Agent>

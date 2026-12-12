@@ -17,7 +17,7 @@ A Neovim plugin for pairing with AI coding agents. It combines three things:
    prompt) or by the agent (a blocking tool call that returns the annotations). Plan review hooks into the agent's plan
    mode.
 
-**duet is agent-agnostic.** Claude Code and Codex CLI are the built-in adapters; others follow. Never let
+**duet is agent-agnostic.** Claude Code, Codex CLI and opencode are the built-in adapters; others follow. Never let
 agent-specific knowledge leak into core modules.
 
 ## Status
@@ -115,6 +115,11 @@ lua/duet/
   agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs, busy (the
                            --   footer's `esc to interrupt`, else the nearest first-column row above the composer:
                            --   the status row `(0s • esc to interrupt)`; nil: without the hint or cut with `…`) (pure)
+  agents/opencode.lua      -- opencode adapter: duet's MCP server and the system prompt's file (`instructions`) in
+                           --   `OPENCODE_CONFIG_CONTENT` (config_content, pure: the user's value from
+                           --   agents.opencode.env merged in; not a JSON object: an error), the prompt in the run
+                           --   dir; no read_screen, no hooks; its health: the version (parse_version: v1 and v2),
+                           --   the user's value (check_user_config), one only in the editor's env
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills and session.hooks (the
                            --   skills and duet hooks given at start), session.conversation_id (duet.status sets it)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line

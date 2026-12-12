@@ -1217,7 +1217,7 @@ T["commands"][":Duet! close {agent} stops that agent"] = function()
   eq(child.lua("local job = ...; return wait(function() return not running(job) end)", { one }), true)
   child.cmd("Duet close nope")
   eq(child.lua_get("_G.notes[#_G.notes].msg"), "[duet] terminal: no nope session for this project")
-  eq(child.fn.getcompletion("Duet close o", "cmdline"), { "one" })
+  eq(child.fn.getcompletion("Duet close o", "cmdline"), { "one", "opencode" })
 end
 
 T["commands"][":Duet restart"] = function()
