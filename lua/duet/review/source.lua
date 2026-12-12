@@ -904,11 +904,21 @@ local function read_worktree(path)
   if stat.type ~= "file" then
     return nil, "not a regular file"
   end
+  -- The path may have changed since the lstat: open without blocking (a FIFO's open waits for a
+  -- writer) and check what was opened.
+  local flags = vim.uv.constants.O_RDONLY + (vim.uv.constants.O_NONBLOCK or 0)
   local fd
-  fd, err = fs("fs_open", path, "r", 438)
+  fd, err = fs("fs_open", path, flags, 438)
   if not fd then
     return nil, err
   end
+  local opened
+  opened, err = fs("fs_fstat", fd)
+  if not opened or opened.type ~= "file" then
+    fs("fs_close", fd)
+    return nil, err or "not a regular file"
+  end
+  stat = opened
   -- A read may return less than asked: read until EOF (an empty chunk).
   local chunks, offset = {}, 0
   while true do
