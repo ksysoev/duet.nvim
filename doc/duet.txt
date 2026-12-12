@@ -2078,7 +2078,7 @@ named `duet`, which duet's replaces, and your `instructions` (a string or a
 list) come before duet's file. It must be a JSON object without comments:
 otherwise the session does not start, duet says why, and
 `:checkhealth duet` reports it as an error. Put a configuration with
-comments in a file, and give its path in `OPENCODE_CONFIG`. A
+comments in a file, and give its path in `OPENCODE_CONFIG`. An
 `OPENCODE_CONFIG_CONTENT` only in Neovim's environment is replaced in the
 sessions duet starts; `:checkhealth duet` warns about it.
 

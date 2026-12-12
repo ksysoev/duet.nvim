@@ -82,7 +82,9 @@ function M.check_user_config(user)
   if user == nil or vim.trim(user) == "" then
     return nil
   end
-  local ok, err = pcall(decode_user, user)
+  -- A spec that offers both, so every check of the merge runs.
+  local probe = { run_dir = "/", mcp = { name = "duet", command = { "nvim" } }, system_prompt = "." }
+  local ok, err = pcall(M.config_content, probe, user)
   if ok then
     return nil
   end

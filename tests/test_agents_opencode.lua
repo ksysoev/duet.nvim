@@ -374,6 +374,14 @@ T["health()"]["says a user config duet cannot merge is an error"] = function()
   eq(type(advice[2]), "table")
 end
 
+T["health()"]["says a user config whose mcp duet cannot merge is an error"] = function()
+  local reports = health_reports({ "echo 1.0.0" }, { OPENCODE_CONFIG_CONTENT = '{"mcp":[]}' })
+  eq(reports, {
+    "ok: opencode version: 1.0.0",
+    "error: opencode: agents.opencode.env.OPENCODE_CONFIG_CONTENT: `mcp` is not an object",
+  })
+end
+
 T["health()"]["says nothing of a user config duet can merge"] = function()
   eq(health_reports({ "echo 1.0.0" }, { OPENCODE_CONFIG_CONTENT = '{"model":"x"}' }, '{"a":1}'), {
     "ok: opencode version: 1.0.0",
