@@ -455,7 +455,8 @@ local HELP = {
 }
 
 T["close"]["the help lists the review's keys, the panel's only with a panel"] = function()
-  child.lua("_G.range = ...", { RANGE })
+  -- The worktree: the new side is the file's own buffer.
+  child.lua("_G.range = ...", { {} })
   local got = child.lua([[
     local source = require("duet.review.source")
     local out = {}
@@ -491,6 +492,46 @@ T["close"]["the help lists the review's keys, the panel's only with a panel"] = 
       return not panel_lines[line]
     end, no_panel)
   )
+end
+
+-- #624: a review that never shows a file's own buffer has no line of its keys.
+T["close"]["the help has no line of the file's own buffer when the review never shows it"] = MiniTest.new_set({
+  parametrize = {
+    { "commits", RANGE, true },
+    { "the worktree, worktree_buffer off", {}, false },
+  },
+})
+
+T["close"]["the help has no line of the file's own buffer when the review never shows it"]["%s"] = function(
+  _,
+  range,
+  worktree_buffer
+)
+  child.lua("require('duet').setup({ review = { worktree_buffer = ... } })", { worktree_buffer })
+  child.lua("_G.range = ...", { range })
+  local got = child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve(_G.range, cb)
+    end))
+    -- An owner key the file's own buffer would get after <LocalLeader>: no line of it either.
+    local keys = { { lhs = "Q", desc = "discard", run = function() end } }
+    local v = assert(_G.open_view(src, { spec = _G.range, keys = keys }))
+    local help = v:help()
+    v:close()
+    return { own = src:own_buffer(), help = help }
+  ]])
+  eq(got.own, false)
+  local want = {}
+  for _, line in ipairs(HELP) do
+    if line ~= HELP[17] then
+      want[#want + 1] = line
+    end
+    if line == HELP[16] then
+      want[#want + 1] = "  Q              discard"
+    end
+  end
+  eq(got.help, want)
 end
 
 T["close"]["q closes the tab, wipes the review's buffers and keeps the file's own buffer"] = function()

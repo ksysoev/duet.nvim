@@ -101,6 +101,12 @@ function DocumentSource:real_path()
   return nil
 end
 
+---A document review never shows a file's own buffer, so its help leaves out that buffer's keys.
+---@return boolean
+function DocumentSource:own_buffer()
+  return false
+end
+
 ---The review source of `doc` (checked with check() first).
 ---@param doc duet.review.Document
 ---@return duet.review.DocumentSource
