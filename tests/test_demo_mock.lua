@@ -215,6 +215,11 @@ T["fixture"]["parse refuses a broken fixture.json"] = function()
       err = "reply 1: messages is not a number",
     },
     {
+      name = "a plan file that is not a string",
+      text = with({ replies = { vim.tbl_extend("force", good, { plan_file = 3 }) } }),
+      err = "reply 1: plan_file is not a string",
+    },
+    {
       name = "a file outside the fixture",
       text = with({ replies = { good, vim.tbl_extend("force", good, { file = "../x.sse" }) } }),
       err = 'reply 2: file "../x.sse" is not a plain file name',
@@ -225,6 +230,17 @@ T["fixture"]["parse refuses a broken fixture.json"] = function()
     check(case.name, fx, nil)
     check(case.name .. ": " .. tostring(err), err and err:find(case.err, 1, true) ~= nil, true)
   end
+end
+
+T["fixture"]["a reply's plan file round-trips, on its line"] = function()
+  local fx = fixture({ reply(1, "m", {}, 1), reply(2, "m", { "Write" }, 3) })
+  fx.replies[2].plan_file = "/tmp/scene/plans/plan-quiet-otter.md"
+  local text = fixtures.encode(fx)
+  eq(#vim.split(vim.trim(text), "\n"), 9)
+  eq(text:find('"plan_file": "/tmp/scene/plans/plan-quiet-otter.md" }', 1, true) ~= nil, true)
+  local parsed = assert(fixtures.parse(text))
+  eq(parsed.replies[1].plan_file, nil)
+  eq(parsed.replies[2].plan_file, "/tmp/scene/plans/plan-quiet-otter.md")
 end
 
 T["fixture"]["load reads each reply's body"] = function()
@@ -621,6 +637,159 @@ T["stream error"] = function()
     'event: error\ndata: {"x":1}'
   )
   eq(fixtures.stream_error("event: message_stop\ndata: {}\n\n"), nil)
+end
+
+T["plan file"] = function()
+  local cases = {
+    {
+      name = "plan mode's reminder",
+      body = vim.json.encode({
+        messages = {
+          {
+            role = "user",
+            content = "No plan file exists yet. You should create your plan at "
+              .. "/private/tmp/duet-demo/plans/plan-velvet-thimble.md using the Write tool.",
+          },
+        },
+      }),
+      want = "/private/tmp/duet-demo/plans/plan-velvet-thimble.md",
+    },
+    {
+      name = "a tool call's input",
+      body = '{"input":{"file_path":"/home/u/.claude/plans/a-b-c.md"}}',
+      want = "/home/u/.claude/plans/a-b-c.md",
+    },
+    { name = "none", body = request("sonnet", { "Read" }, 3), want = nil },
+    { name = "not a plan", body = '{"x":"/repo/plans/notes.txt and /repo/plans/"}', want = nil },
+  }
+  for _, case in ipairs(cases) do
+    check(case.name, fixtures.plan_file(case.body), case.want)
+  end
+end
+
+---An SSE event of `kind` with `data` (JSON-encoded).
+---@param kind string
+---@param data table
+---@param eol? string default "\n"
+---@return string
+local function sse(kind, data, eol)
+  eol = eol or "\n"
+  return "event: " .. kind .. eol .. "data: " .. vim.json.encode(data) .. eol .. eol
+end
+
+---A delta event of content block `index`.
+---@param index integer
+---@param kind "text_delta"|"input_json_delta"
+---@param s string
+---@param eol? string
+---@return string
+local function delta(index, kind, s, eol)
+  local d = { type = kind }
+  d[kind == "text_delta" and "text" or "partial_json"] = s
+  return sse("content_block_delta", { type = "content_block_delta", index = index, delta = d }, eol)
+end
+
+---What a stream's content blocks stream, joined per block, and how many delta events it has.
+---@param body string
+---@return table<integer, string>
+---@return integer
+local function streamed(body)
+  local blocks, count = {}, 0
+  for _, event in ipairs(fixtures.events(body)) do
+    local json = event:match("^event: content_block_delta\r?\ndata: (.-)\r?\n\r?\n$")
+    if json then
+      count = count + 1
+      local data = vim.json.decode(json)
+      local i = data.index + 1
+      blocks[i] = (blocks[i] or "") .. (data.delta.text or data.delta.partial_json)
+    end
+  end
+  return blocks, count
+end
+
+T["retarget"] = function()
+  local from, to = "/s/plans/plan-a-b.md", "/s/plans/plan-cool-otter.md"
+  local start = sse("message_start", { type = "message_start" })
+  local stop = sse("message_stop", { type = "message_stop" })
+  local cases = {
+    {
+      name = "a tool call's input cut inside the path",
+      body = start
+        .. delta(0, "text_delta", "I'll write it.")
+        .. delta(1, "input_json_delta", '{"file_path": "/s/pla')
+        .. delta(1, "input_json_delta", 'ns/plan-a-b.md", "content": "# Plan"}')
+        .. stop,
+      blocks = { "I'll write it.", '{"file_path": "' .. to .. '", "content": "# Plan"}' },
+      deltas = 2,
+    },
+    {
+      name = "text cut inside the path, crlf",
+      body = start
+        .. delta(0, "text_delta", "Plan at /s/plans/plan-", "\r\n")
+        .. delta(0, "text_delta", "a-b.md.", "\r\n")
+        .. stop,
+      blocks = { "Plan at " .. to .. "." },
+      deltas = 1,
+    },
+    {
+      name = "whole in one event of another kind",
+      body = sse("content_block_start", { index = 0, content_block = { input = { file_path = from } } })
+        .. delta(0, "input_json_delta", "{}"),
+      blocks = { "{}" },
+      deltas = 1,
+      has = to,
+    },
+    { name = "a JSON body", body = vim.json.encode({ file_path = from }), blocks = {}, deltas = 0, has = to },
+  }
+  for _, case in ipairs(cases) do
+    local got = fixtures.retarget(case.body, from, to)
+    local blocks, deltas = streamed(got)
+    check(case.name, blocks, case.blocks)
+    check(case.name .. ": deltas", deltas, case.deltas)
+    check(case.name .. ": no recorded path", got:find("plan-a-b", 1, true), nil)
+    if case.has then
+      check(case.name .. ": the take's path", got:find(case.has, 1, true) ~= nil, true)
+    end
+    check(case.name .. ": crlf kept", got:find("\r\n", 1, true) ~= nil, case.body:find("\r\n", 1, true) ~= nil)
+  end
+
+  -- Without the path, or to the same path: byte for byte as it was.
+  local other = start
+    .. delta(0, "input_json_delta", '{"file_path": "/s/pl')
+    .. delta(0, "input_json_delta", 'an.md"}')
+    .. stop
+  eq(fixtures.retarget(other, from, to), other)
+  eq(fixtures.retarget(other, from, from), other)
+end
+
+T["server"]["replay names the take's plan file in a reply that names the recorded one"] = function()
+  local recorded, take = "/s/plans/plan-a-b.md", "/s/plans/plan-cool-otter.md"
+  local fx = fixture({ reply(1, "sonnet", { "Write" }, 1), reply(2, "sonnet", { "Write" }, 3) })
+  fx.replies[1].plan_file = recorded
+  fx.replies[1].body = delta(0, "input_json_delta", '{"file_path": "/s/plans/pl')
+    .. delta(0, "input_json_delta", 'an-a-b.md"}')
+  -- A reply recorded without a plan file is sent as it is.
+  fx.replies[2].body = delta(0, "text_delta", "see " .. recorded)
+  local dir = write_fixture(fx)
+  local state, port, proc = start_mock(dir)
+
+  ---@param messages integer
+  ---@return string
+  local function plan_request(messages)
+    local body = vim.json.decode(request("sonnet", { "Write" }, messages))
+    body.messages[1].content = "create your plan at " .. take .. " using the Write tool"
+    return vim.json.encode(body)
+  end
+  local first = exchange(port, post(plan_request(1)))
+  eq(first:match("^HTTP/1.1 (%d+)"), "200")
+  local body = first:sub(first:find("\r\n\r\n", 1, true) + 4)
+  eq(#body, tonumber(first:match("content%-length: (%d+)")))
+  eq(streamed(body), { '{"file_path": "' .. take .. '"}' })
+
+  local second = exchange(port, post(plan_request(3)))
+  eq(second:sub(-#fx.replies[2].body), fx.replies[2].body)
+  h.write_file(state, "stop", "")
+  eq(proc:wait(h.timeout(5000)).code, 0)
 end
 
 T["server"]["fails at start on a fixture with a reply missing"] = function()
