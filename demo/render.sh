@@ -5,8 +5,10 @@
 #   demo/out/walkthrough.gif   -- the agent's walkthrough of its change, a note handed back (about
 #                                 30 s)
 # The tapes record while Claude works, so a slow reply makes a longer clip: record it again.
-# Needs vhs (brew install vhs: brings ttyd and ffmpeg), nvim and a logged-in claude. Each take
-# runs a real Claude Code session in a scratch project at /tmp/duet-demo and makes model calls.
+# Needs vhs (brew install vhs: brings ttyd and ffmpeg), nvim, a logged-in claude and the demo's
+# font (mise run demo:font, once). Each take runs a real Claude Code session in a scratch project
+# at /tmp/duet-demo and makes model calls. The editor's plugins (Tokyo Night, nvim-web-devicons,
+# lualine) are fetched at their pinned commits (demo/deps.sh) into the demo's own data directory.
 #
 #   sh demo/render.sh                 -- every clip
 #   sh demo/render.sh hero            -- one of them (hero, drive, walkthrough)
@@ -26,6 +28,7 @@ if [ -n "$missing" ]; then
   echo "demo: (https://docs.anthropic.com/en/docs/claude-code), logged in (run 'claude' once)" >&2
   exit 1
 fi
+sh demo/deps.sh font-check
 
 scenes=${*:-hero drive walkthrough}
 for scene in $scenes; do
@@ -47,6 +50,15 @@ if [ -z "$state" ]; then
   exit 1
 fi
 export DUET_DEMO_INIT="$repo/demo/init.lua"
+
+# The plugins, in an opt directory of the demo's own 'packpath' (stdpath("data")/site), which
+# demo/init.lua loads with :packadd.
+data=$(nvim --clean --headless +'lua io.stdout:write(vim.fn.stdpath("data"))' +qa)
+if [ -z "$data" ]; then
+  echo "demo: could not read Neovim's data directory" >&2
+  exit 1
+fi
+sh demo/deps.sh plugins "$data/site/pack/duet-demo/opt"
 
 mkdir -p demo/out
 for scene in $scenes; do

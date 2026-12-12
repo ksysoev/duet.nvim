@@ -1,14 +1,40 @@
--- The demo's editor config: this checkout of duet with Claude Code, a stock dark colorscheme
--- and nothing of the user's own. demo/render.sh starts Neovim with it (`nvim -u demo/init.lua`).
+-- The demo's editor config: this checkout of duet with Claude Code, Tokyo Night, file icons and a
+-- lualine statusline, and nothing of the user's own. demo/render.sh starts Neovim with it (`nvim
+-- -u demo/init.lua`), once it has fetched the plugins at the commits demo/deps.sh pins into the
+-- demo's own 'packpath' (NVIM_APPNAME=duet-demo). duet itself depends on none of them.
 
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 vim.opt.rtp:prepend(root)
 
+for _, plugin in ipairs({ "tokyonight.nvim", "nvim-web-devicons", "lualine.nvim" }) do
+  local ok, err = pcall(vim.cmd.packadd, plugin)
+  if not ok then
+    error(("demo: %s is missing (run the demo with `mise run demo`): %s"):format(plugin, err), 0)
+  end
+end
+
 vim.o.termguicolors = true
-vim.cmd.colorscheme("habamax")
+require("tokyonight").setup({
+  style = "night",
+  -- duet's groups that link to Comment are too dim on Tokyo Night for the text they carry in a
+  -- clip: a walkthrough's notes and summaries, and the review's description.
+  on_highlights = function(hl, c)
+    for _, group in ipairs({ "DuetWalkthroughNote", "DuetWalkthroughSummary", "DuetReviewDescription" }) do
+      hl[group] = { fg = c.fg_dark }
+    end
+  end,
+})
+vim.cmd.colorscheme("tokyonight-night")
+require("nvim-web-devicons").setup()
+-- One statusline across the bottom: the file's icon with its filetype on the right.
+require("lualine").setup({
+  options = { theme = "tokyonight", globalstatus = true },
+  sections = { lualine_x = { "filetype" } },
+})
+-- A diff's filler lines as a light hatch, not a row of dashes.
+vim.opt.fillchars:append({ diff = "╱" })
 vim.o.number = true
 vim.o.signcolumn = "yes"
-vim.o.laststatus = 2
 vim.o.showtabline = 0
 vim.o.swapfile = false
 vim.o.shada = ""

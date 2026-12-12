@@ -189,9 +189,12 @@ the `nvim` on your `PATH`; set `DUET_NVIM_BIN` to test another binary. To try th
 `nvim --clean -u tests/minimal_init.lua`.
 
 The demo clips above are recorded from the [VHS](https://github.com/charmbracelet/vhs) tapes in `demo/`, with a real
-Claude Code session in a scratch project at `/tmp/duet-demo`. With `vhs` (`brew install vhs`) and a logged-in
-`claude`, `mise run demo` renders `demo/out/hero.gif`, `demo/out/drive.gif` and `demo/out/walkthrough.gif`
-(`mise run demo hero` renders one). Claude's answers vary, so watch each take and record it again until it reads
+Claude Code session in a scratch project at `/tmp/duet-demo`. With `vhs` (`brew install vhs`), a logged-in
+`claude` and the demo's font (`mise run demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or
+`~/.local/share/fonts` on Linux), `mise run demo` renders `demo/out/hero.gif`, `demo/out/drive.gif` and
+`demo/out/walkthrough.gif` (`mise run demo hero` renders one). The demo's editor has Tokyo Night, nvim-web-devicons
+and lualine, which the task fetches into the demo's own Neovim data directory (`NVIM_APPNAME=duet-demo`); their
+commits and the font's release are pinned in `demo/deps.sh`. Claude's answers vary, so watch each take and record it again until it reads
 well. The clips are not committed: drag them into a GitHub PR or issue comment to upload them, and put the
 `user-attachments` links in this README.
 

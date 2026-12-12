@@ -9,7 +9,9 @@ Set FontSize 15
 Set Width 1280
 Set Height 720
 Set Padding 12
-Set Theme "Builtin Dark"
+# The editor's colours (Tokyo Night, night: demo/init.lua) and the font demo/deps.sh pins.
+Set Theme "tokyonight"
+Set FontFamily "JetBrainsMono Nerd Font Mono"
 Set TypingSpeed 45ms
 Set CursorBlink false
 
