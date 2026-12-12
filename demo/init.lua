@@ -2,6 +2,9 @@
 -- lualine statusline, and nothing of the user's own. demo/render.sh starts Neovim with it (`nvim
 -- -u demo/init.lua`), once it has fetched the plugins at the commits demo/deps.sh pins into the
 -- demo's own 'packpath' (NVIM_APPNAME=duet-demo). duet itself depends on none of them.
+-- Claude Code is the pinned one ($DUET_DEMO_CLAUDE), with a home of its own
+-- ($DUET_DEMO_CLAUDE_HOME), talking to the demo's mock of the Messages API ($DUET_DEMO_BASE_URL),
+-- all three set by demo/render.sh.
 
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 vim.opt.rtp:prepend(root)
@@ -49,11 +52,20 @@ vim.o.hlsearch = false
 local plugins = vim.fn.stdpath("state") .. "/claude-plugins"
 vim.fn.mkdir(plugins, "p")
 
+for _, name in ipairs({ "DUET_DEMO_CLAUDE", "DUET_DEMO_CLAUDE_HOME", "DUET_DEMO_BASE_URL" }) do
+  if (vim.env[name] or "") == "" then
+    -- selene: allow(incorrect_standard_library_use)
+    io.stderr:write(("demo: $%s is not set (run the demo with `mise run demo`)\n"):format(name))
+    vim.cmd.cquit()
+  end
+end
+
 ---@type table the options set here; setup() merges them over the defaults
 local opts = {
   agent = "claude",
   agents = {
     claude = {
+      cmd = { vim.env.DUET_DEMO_CLAUDE },
       args = {
         -- No permission dialog in a take: edits are accepted, and duet's tools allowed.
         "--permission-mode",
@@ -69,6 +81,15 @@ local opts = {
         vim.env.DUET_DEMO_MODEL or "sonnet",
       },
       env = {
+        -- The mock, with a token of its own: a bearer token (unlike an API key) asks for no
+        -- confirmation. The mock answers any.
+        ANTHROPIC_BASE_URL = vim.env.DUET_DEMO_BASE_URL,
+        ANTHROPIC_AUTH_TOKEN = "duet-demo",
+        -- Its home: no login, and the first-run screens done (demo/render.sh seeds .claude.json).
+        CLAUDE_CONFIG_DIR = vim.env.DUET_DEMO_CLAUDE_HOME,
+        -- No request but the model's (telemetry, error reports, update checks): replay answers
+        -- only those.
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1",
         -- No "Update available" notice in a frame.
         DISABLE_AUTOUPDATER = "1",
         -- No "LSP plugin recommendation" dialog (it takes the keys typed for the prompt): an

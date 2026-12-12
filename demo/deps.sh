@@ -1,7 +1,7 @@
 #!/bin/sh
-# The demo's look, pinned here and nowhere else: the editor plugins (by commit) and the terminal
-# font (by release, its archive's checksum). Only the demo fetches them, never duet itself or its
-# tests.
+# The demo's dependencies, pinned here and nowhere else: the editor plugins (by commit), the terminal
+# font (by release, its archive's checksum) and Claude Code (by npm version). Only the demo fetches
+# them, never duet itself or its tests.
 #
 #   sh demo/deps.sh plugins <dir>   -- clone each plugin at its commit into <dir>/<name> (a 'packpath'
 #                                      opt directory: demo/render.sh gives the demo's own, and
@@ -10,6 +10,9 @@
 #                                      on macOS, $XDG_DATA_HOME/fonts (~/.local/share/fonts) on Linux
 #                                      (mise run demo:font)
 #   sh demo/deps.sh font-check      -- exit 1, naming what is missing, when the font is not installed
+#   sh demo/deps.sh claude <dir>    -- install Claude Code at its version into <dir> (npm), unless it
+#                                      is there; prints the path of its `claude`
+#   sh demo/deps.sh claude-version  -- print the pinned Claude Code version
 set -eu
 
 # --- The pins --------------------------------------------------------------------------------
@@ -27,6 +30,10 @@ FONT_SHA256=04d5e8f903693f9dd13e16f867e994834e681eb3c72c0d337a770dcda09010cf
 # variant, whose icons are one cell wide as a terminal draws them.
 FONT_FAMILY="JetBrainsMono Nerd Font Mono"
 FONT_FILES="JetBrainsMonoNerdFontMono-Regular.ttf JetBrainsMonoNerdFontMono-Bold.ttf JetBrainsMonoNerdFontMono-Italic.ttf JetBrainsMonoNerdFontMono-BoldItalic.ttf"
+# The Claude Code a take runs, never the one on the user's PATH. A fixture notes the version it was
+# recorded with: bump this with the fixtures recorded again (mise run demo:record <clip>) when
+# replay breaks.
+CLAUDE_VERSION=2.1.346
 # ---------------------------------------------------------------------------------------------
 
 die() {
@@ -122,9 +129,29 @@ font() {
   echo "demo: installed $FONT_FAMILY $FONT_VERSION into $dir"
 }
 
+# Claude Code from npm (@anthropic-ai/claude-code, which brings the binary of this platform) into
+# <dir>, kept while it is at the pinned version.
+claude() {
+  dir=${1:?usage: deps.sh claude <dir>}
+  bin="$dir/node_modules/.bin/claude"
+  if [ ! -x "$bin" ] || [ "$("$bin" --version 2>/dev/null | cut -d' ' -f1)" != "$CLAUDE_VERSION" ]; then
+    command -v npm >/dev/null 2>&1 || die "missing: npm (Node.js), to install Claude Code $CLAUDE_VERSION"
+    echo "demo: installing Claude Code $CLAUDE_VERSION" >&2
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    npm install --silent --no-audit --no-fund --prefix "$dir" "@anthropic-ai/claude-code@$CLAUDE_VERSION" >&2 ||
+      die "could not install @anthropic-ai/claude-code@$CLAUDE_VERSION"
+    [ "$("$bin" --version 2>/dev/null | cut -d' ' -f1)" = "$CLAUDE_VERSION" ] ||
+      die "$bin does not run as Claude Code $CLAUDE_VERSION"
+  fi
+  echo "$bin"
+}
+
 case "${1:-}" in
 plugins) plugins "${2:-}" ;;
 font) font ;;
 font-check) font_check ;;
-*) die "usage: deps.sh plugins <dir> | font | font-check" ;;
+claude) claude "${2:-}" ;;
+claude-version) echo "$CLAUDE_VERSION" ;;
+*) die "usage: deps.sh plugins <dir> | font | font-check | claude <dir> | claude-version" ;;
 esac

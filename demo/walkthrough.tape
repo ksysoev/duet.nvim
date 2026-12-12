@@ -23,12 +23,6 @@ Enter
 Wait+Screen@20s /discount/
 Type ":Duet"
 Enter
-# A new folder asks for trust first: Down and Enter take "Yes" there, and do nothing on an
-# empty prompt.
-Wait+Screen@60s /trust this folder|edits on/
-Sleep 1s
-Down
-Enter
 Wait+Screen@60s /edits on/
 Sleep 1s
 Type "Walk me through your change."

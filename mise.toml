@@ -14,8 +14,11 @@
 #     DUET_COVERAGE=1 on `mise run test` (or test:e2e) collects the stats alone, once
 #     `mise run deps:coverage` has installed luacov.
 #   mise run site    -- build the documentation site from doc/duet.txt into .site/ (scripts/site.lua)
-#   mise run demo    -- record the README's clips into demo/out/ (needs vhs, a logged-in claude and
-#     the demo's font: `mise run demo:font` once; the editor's plugins are fetched by the task)
+#   mise run demo [<clip>]  -- render the README's clips into demo/out/ by replaying their recorded
+#     Claude Code sessions (demo/fixtures/): no login, no model call. Needs vhs, npm (installs the
+#     pinned Claude Code) and the demo's font (`mise run demo:font` once)
+#   mise run demo:record <clip>  -- record a clip's fixture with a real Claude (ANTHROPIC_API_KEY or
+#     CLAUDE_CODE_OAUTH_TOKEN) and render it
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
 # (Don't use $NVIM for this: inside a Neovim terminal it holds the parent's socket path.)
 
@@ -116,10 +119,17 @@ description = "Build the documentation site (GitHub Pages) from doc/duet.txt int
 run = "${DUET_NVIM_BIN:-nvim} --clean -l scripts/site.lua .site"
 
 [tasks.demo]
-description = "Record the README's demo clips (demo/*.tape) into demo/out/: needs vhs and a logged-in claude"
-# Not run in CI: each take is a real Claude Code session with model calls. `mise run demo hero`
-# records one clip (hero, drive, walkthrough).
+description = "Render the README's demo clips (demo/*.tape) into demo/out/, replaying their recorded Claude Code sessions"
+# The real Claude Code (pinned in demo/deps.sh) against the mock of the Messages API
+# (demo/mock.lua), which replays demo/fixtures/<clip>/: no login, no model call. `mise run demo
+# review` renders one clip; with none, every clip that has a fixture.
 run = "sh demo/render.sh"
+
+[tasks."demo:record"]
+description = "Record a demo clip's fixture (demo/fixtures/<clip>/) with a real Claude, and render it"
+# Model calls with your credentials: ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (`claude
+# setup-token`). `mise run demo:record review`.
+run = "sh demo/render.sh --record"
 
 [tasks."demo:font"]
 description = "Install the demo's terminal font (JetBrainsMono Nerd Font, pinned in demo/deps.sh) for VHS"
