@@ -2088,6 +2088,9 @@ and `exited`. File references (|duet-context|) are plain paths,
 `path (line 10)` or `path (lines 10-20)`: an `@` in opencode's input opens
 its file search. duet does not read opencode's screen, so a send does not
 wait for its prompt or a dialog (what that means: |duet-agents-example|).
+Nor does it wait for opencode to start: a send that starts the session
+(`:Duet send` or `:Duet ask` with none open) reaches opencode before its
+input is up and is lost. Open opencode first (`:Duet`), then send.
 Set up opencode (its provider and sign-in) before you use it from duet.
 
 Writing an adapter                                       *duet-agents-adapter*
