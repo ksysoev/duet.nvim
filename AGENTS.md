@@ -439,7 +439,9 @@ scripts/site/              -- the site generator's modules (pure) and assets, lo
   style.css  search.js     -- the stylesheet (light and dark) and the search box (no other JS)
 demo/                      -- the README's clips: VHS tapes (<clip>.tape), the editor's config (init.lua), the
                            --   scenes (project.sh: duet.nvim before a PR, its change uncommitted; the plan clip's:
-                           --   before an issue, Claude Code's plansDirectory in it), the pins (deps.sh:
+                           --   before an issue, Claude Code's plansDirectory in it; the review-pr clip's: at a
+                           --   PR's base, a local origin with its head, the fake gh first on the PATH of Claude's
+                           --   commands through a SessionStart hook), the pins (deps.sh:
                            --   plugins, font, Claude Code's version, mmdflux: the walkthrough's diagrams)
   render.sh                -- mise run demo [<clip>] (replay; demo:ci: every clip with a fixture, vhs and ttyd
                            --   pinned, the Site workflow's) and demo:record <clip>: the pinned Claude
@@ -452,6 +454,10 @@ demo/                      -- the README's clips: VHS tapes (<clip>.tape), the e
                            --   and its errors; SSE events; a request's plan file and a reply retargeted to the
                            --   take's (plan mode names it at random; a block's cut deltas joined) (pure but for
                            --   reading files)
+  gh.lua                   -- the fake gh of a take (`nvim -l`): record runs the real gh for a read and saves
+                           --   its output (demo/fixtures/<clip>/gh.json), replay prints it again; anything else
+                           --   (a write) refused, failing the take; check: every recorded call replayed
+  gh/calls.lua             -- the reads it lets through (check), a call's lookup, gh.json parse/encode (pure)
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
                            --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
                            --   child set-up

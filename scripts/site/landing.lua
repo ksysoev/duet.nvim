@@ -53,6 +53,13 @@ M.GIFS = {
     width = 1280,
     height = 720,
   },
+  ["review-pr"] = {
+    url = M.DEMO_URL .. "review-pr.gif",
+    alt = "duet: :Duet review-pr has Claude walk the user through a pull request ordered by risk; a step is"
+      .. " annotated, and Claude drafts the PR review from the note for approval",
+    width = 1280,
+    height = 720,
+  },
 }
 
 ---The tags of the manual's Setup section whose next code block is an install snippet.
@@ -227,6 +234,14 @@ function M.main(doc, resolve)
         .. " revises the plan.",
       link("duet-plan")
     ),
+    feature(
+      M.GIFS["review-pr"],
+      "PR review",
+      "<code>:Duet review-pr PR 123</code> has the agent walk you through a pull request, anyone's, ordered by"
+        .. " risk: its concerns checked first, the low-risk files last with reasons. Your annotations become a"
+        .. " draft PR review, posted with <code>gh</code> only once you approve it.",
+      link(":Duet-review-pr")
+    ),
     ('<p class="demo-caption">%s</p>'):format(esc(M.DEMO_CAPTION)),
     '<section class="more-features">',
     "<h2>And more</h2>",
@@ -241,11 +256,6 @@ function M.main(doc, resolve)
       .. " send the agent text with placeholders such as <code>{file}</code>, <code>{selection}</code> and"
       .. ' <code>{diagnostics}</code>, filled in from the editor. <a href="%s">Sending</a></li>'
     ):format(link("duet-send")),
-    (
-      "<li><strong>PR review.</strong> <code>:Duet review-pr PR 123</code> has the agent walk you through a pull"
-      .. " request, anyone's, ordered by risk. Your annotations become a draft PR review, posted only once you"
-      .. ' approve it. <a href="%s">:Duet review-pr</a></li>'
-    ):format(link(":Duet-review-pr")),
     "</ul>",
     "</section>",
     '<section class="install" id="install">',

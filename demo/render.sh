@@ -10,14 +10,22 @@
 #                                          request on to the real API with your credentials and
 #                                          writes the replies to demo/fixtures/<clip>/; the take is
 #                                          rendered too. Needs ANTHROPIC_API_KEY, or
-#                                          CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`), and curl.
+#                                          CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`), and curl;
+#                                          for review-pr, gh logged in to GitHub too.
 #
 # The clips: walkthrough (Claude walks the user through its change: the tour's overview with a
 # Mermaid diagram in a float, its steps marked in the diff; the user adds a note on a step and hands
 # it back, Claude answers), review (the review loop: Claude asks for a review of its change, the
-# user annotates one line and hands it back, Claude fixes the line) and plan (plan review: Claude in
+# user annotates one line and hands it back, Claude fixes the line), plan (plan review: Claude in
 # plan mode calls ExitPlanMode, duet's plan hook opens the plan as a review, the user annotates a
-# line and `q` denies the plan with the note, Claude revises it).
+# line and `q` denies the plan with the note, Claude revises it) and review-pr (PR review:
+# `:Duet review-pr PR 572`, Claude reads the PR with gh and walks the user through it ordered by
+# risk; the user annotates a step and `q` hands it back, Claude opens its draft PR review, which
+# the clip never posts).
+# Claude's gh is the demo's fake (demo/gh.lua, in /tmp/duet-demo-gh): a recording runs the real gh
+# for each read Claude asks for and saves its output in demo/fixtures/<clip>/gh.json, which a replay
+# prints again, offline. Any other gh command (a write above all) is refused and fails the take,
+# and so does a replay that leaves a recorded call unused (Claude's commands ran another gh).
 # The Site workflow renders every clip that has a fixture (mise run demo:ci, with the tools pinned)
 # and publishes the GIFs with the site, at https://ksysoev.github.io/duet.nvim/demo/<clip>.gif. A take
 # that fails fails the workflow, naming the clip (on GitHub Actions also as an error annotation).
@@ -33,7 +41,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 repo=$(pwd)
-CLIPS="walkthrough review plan"
+CLIPS="walkthrough review plan review-pr"
 
 die() {
   echo "demo: $*" >&2
@@ -106,6 +114,13 @@ export DUET_DEMO_CLAUDE="$claude"
 export DUET_DEMO_CLAUDE_HOME="$state/claude-home"
 export DUET_DEMO_MMDFLUX="$mmdflux"
 mock_dir="$state/mock"
+# The fake gh's directory (demo/gh.lua): a neutral path, which the review-pr scene puts first on the
+# PATH of Claude's commands (demo/project.sh). A recording's gh is the one on your PATH.
+gh_dir=/tmp/duet-demo-gh
+real_gh=""
+if [ "$mode" = record ]; then
+  real_gh=$(command -v gh || true)
+fi
 
 # What the take's environment leaves out: the credentials, and what would make Claude Code skip the
 # mock (another provider, a proxy) or ask other models than the fixture's.
@@ -164,6 +179,23 @@ seed_home() {
 EOF
 }
 
+# The fake gh for a take of a clip (its fixture: $1): its `gh` script, and its config (demo/gh.lua's
+# header). Its errors go to the mock's error file, which stops the take as the mock's own do.
+setup_gh() {
+  rm -rf "$gh_dir"
+  mkdir -p "$gh_dir"
+  printf '#!/bin/sh\nexec %s --clean -l %s run %s "$@"\n' "'$(command -v nvim)'" "'$repo/demo/gh.lua'" \
+    "'$gh_dir'" >"$gh_dir/gh"
+  chmod +x "$gh_dir/gh"
+  if [ "$mode" = record ]; then
+    printf '{ "mode": "record", "gh": "%s", "repo": "ksysoev/duet.nvim", "error": "%s" }\n' "$real_gh" \
+      "$mock_dir/error" >"$gh_dir/config.json"
+  else
+    printf '{ "mode": "replay", "calls": "%s", "error": "%s" }\n' "$1/gh.json" "$mock_dir/error" \
+      >"$gh_dir/config.json"
+  fi
+}
+
 # The value of a string field of a fixture.json.
 fixture_field() {
   sed -n "s/^ *\"$2\": \"\\([^\"]*\\)\".*/\\1/p" "demo/fixtures/$1/fixture.json"
@@ -190,6 +222,14 @@ take() {
   mkdir -p "$mock_dir"
   seed_home
   sh demo/project.sh "$clip"
+  setup_gh "$fixture"
+  # The scene runs Claude's commands with the fake gh (demo/project.sh), which a recording needs gh
+  # for.
+  uses_gh=0
+  grep -qs "$gh_dir" /tmp/duet-demo/.claude/settings.json && uses_gh=1
+  if [ "$mode" = record ] && [ "$uses_gh" -eq 1 ] && [ -z "$real_gh" ]; then
+    die "$clip: record needs gh on your PATH, logged in to GitHub (gh auth login)"
+  fi
   # The fixtures are recorded on macOS, where /tmp is /private/tmp: Claude's recorded tool calls
   # name the scene /private/tmp/duet-demo. Elsewhere that path must be the scene too, or a replayed
   # edit fails and the take waits in vain.
@@ -240,6 +280,10 @@ take() {
   stop
   if [ "$mode" = record ]; then
     [ -f "$target/fixture.json" ] || die "$clip: the take made no model request: nothing recorded"
+    if [ "$uses_gh" -eq 1 ]; then
+      [ -d "$gh_dir/record" ] || die "$clip: Claude ran no gh through the fake (another gh on its PATH?): record again"
+      echo "demo: $clip: $(nvim --clean -l demo/gh.lua save "$gh_dir" "$target/gh.json") gh calls recorded"
+    fi
     # The mock scrubs the credential from what it saves; check that nothing of it is left, so the
     # fixture is safe to commit. The credential goes to grep in a 0600 file, not on its argv.
     pattern="$mock_dir/pattern"
@@ -260,6 +304,9 @@ take() {
     echo "demo: $clip: $(grep -c '"file":' "$fixture/fixture.json") replies recorded"
     echo "demo: $clip recorded into demo/fixtures/$clip/: watch demo/out/$clip.gif, and commit the fixture" \
       "when the take reads well"
+  elif [ -f "$fixture/gh.json" ] && ! err=$(nvim --clean -l demo/gh.lua check "$gh_dir" 2>&1); then
+    # Claude's commands ran another gh than the fake (one first on the PATH its shell set).
+    die "$clip: $err"
   elif grep -q 'replies not used' "$mock_dir/requests.log"; then
     echo "demo: warning: $clip: $(grep 'replies not used' "$mock_dir/requests.log" | sed 's/^[^ ]* //')" >&2
   fi

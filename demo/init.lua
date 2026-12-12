@@ -73,7 +73,9 @@ local opts = {
         "--permission-mode",
         (vim.env.DUET_DEMO_PERMISSION_MODE or "") ~= "" and vim.env.DUET_DEMO_PERMISSION_MODE or "acceptEdits",
         "--allowedTools",
-        "mcp__duet__open_file,mcp__duet__show,mcp__duet__request_review,mcp__duet__walkthrough,mcp__duet__get_context,Bash(git *)",
+        -- gh is the demo's fake (demo/gh.lua), which lets only reads through.
+        "mcp__duet__open_file,mcp__duet__show,mcp__duet__request_review,mcp__duet__review_document,"
+          .. "mcp__duet__walkthrough,mcp__duet__get_context,Bash(git *),Bash(gh *)",
         -- Nothing of the user's own Claude Code setup on screen: no user settings (status
         -- line, plugins, hooks) and no MCP servers but duet's.
         "--setting-sources",
@@ -117,5 +119,6 @@ require("duet").setup(opts)
 require("duet.launch").register_system_prompt(
   "demo",
   "Read and search files with your Read and Grep tools and change them with your Edit tool, never "
-    .. "with shell commands such as cat, grep or sed. Keep replies short."
+    .. "with shell commands such as cat, grep or sed. Do the work yourself: start no subagents. Keep replies "
+    .. "short."
 )
