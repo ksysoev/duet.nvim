@@ -50,6 +50,8 @@ walks you through a first session, from install to a review sent to the agent.
 
 <img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://ksysoev.github.io/duet.nvim/demo/review.gif" />
 
+<img width="1280" alt="duet: :Duet review-pr has Claude walk the user through a pull request ordered by risk; a step is annotated, and Claude drafts the PR review from the note for approval" src="https://ksysoev.github.io/duet.nvim/demo/review-pr.gif" />
+
 <img width="1280" alt="duet: Claude's plan opens as a review in Neovim, a line of it is annotated, and Claude revises the plan with the note" src="https://ksysoev.github.io/duet.nvim/demo/plan.gif" />
 
 ## Requirements
@@ -199,7 +201,9 @@ and talks to a local mock of the Messages API (`demo/mock.lua`, run with `nvim -
 answers each model request with the next reply recorded in `demo/fixtures/<clip>/`. Claude Code's own screens and tool
 calls (duet's MCP tools, the plan hook, edits, Bash) run as in a real session; only the model's replies are canned.
 In plan mode Claude Code names its plan file at random, so replay gives a reply that writes the recorded plan file
-the take's name instead.
+the take's name instead. The PR review clip's `gh` is a fake (`demo/gh.lua`): a recording runs your `gh` for each read
+Claude asks for and saves its output in `demo/fixtures/review-pr/gh.json`, which a replay prints again, with no `gh`
+login and no network. It refuses anything but a read (a review, a comment, any POST) in both modes, and the take fails.
 
 - **Replay**: `mise run demo` renders every clip that has a fixture into `demo/out/<clip>.gif` (`mise run demo
   review` renders one). It needs no login and makes no model call. A take that asks for a reply the fixture does not
@@ -217,7 +221,8 @@ mmdflux once, for the walkthrough) and the demo's font (`mise run
 demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or `$XDG_DATA_HOME/fonts`, by default
 `~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; each
 scene is duet.nvim itself before a PR, with that PR's change uncommitted: #502 for the walkthrough, #554 for the review
-clip; the plan clip's is duet.nvim before issue #453, which Claude plans). The demo's editor has Tokyo Night, nvim-web-devicons and lualine, which the task fetches into the demo's own
+clip; the plan clip's is duet.nvim before issue #453, which Claude plans; the PR review clip's is duet.nvim at the
+base of PR #572, which Claude reviews, its `origin` a local repository that serves the PR's head as GitHub would). The demo's editor has Tokyo Night, nvim-web-devicons and lualine, which the task fetches into the demo's own
 Neovim data directory (`NVIM_APPNAME=duet-demo`), and renders the walkthrough's Mermaid diagram with
 [mmdflux](https://github.com/kevinswiber/mmdflux), which the task downloads into `.tests/demo/` (macOS, and Linux on
 x86-64); their commits and the font's and mmdflux's releases are pinned in `demo/deps.sh`.
