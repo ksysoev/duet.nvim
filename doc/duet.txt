@@ -427,7 +427,6 @@ Defaults: >lua
       },
       review = {
         worktree_buffer = true,
-        collapse_empty_side = true,
         icons = true,
         annotation_sign = "",
         header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
@@ -858,18 +857,6 @@ review ~
         sides. A deleted, binary or submodule file, or a symlink, always
         gets a scratch buffer, and so does a file whose buffer cannot be
         loaded (see |duet-review|, "The diff").
-                                      *duet-config-review-collapse_empty_side*
-    collapse_empty_side ~
-        `boolean` (default: `true`)
-        Show an added file (status `A`) and a deleted file (status `D`) in
-        one window across the diff, without the empty side beside it: an
-        added file on the right, every line highlighted with
-        |hl-DuetReviewFileAdded|, a deleted file's old content on the left,
-        every line highlighted with |hl-DuetReviewFileDeleted|. Lines keep
-        their side and numbering: `+` lines of the new file, `-` lines of
-        the old one. The next file with two sides opens the second window
-        again. `false`: two windows, as for other files. Read each time a
-        file is shown, so a |duet.setup()| applies to the next file.
                                                     *duet-config-review-icons*
     icons ~
         `boolean` (default: `true`)
@@ -4322,9 +4309,9 @@ another window has none of the review's. It is always on. A document or
 plan review has none: its header names the text.
 
 An added or a deleted file has one side only: it is shown in one window
-across the diff (|duet-config-review-collapse_empty_side|), with no diff
-mode, every line with a background, |hl-DuetReviewFileAdded| for an added
-file (in the right window: its lines are `+` lines, in new-file numbering)
+across the diff, without the empty side beside it, with no diff mode, every
+line with a background, |hl-DuetReviewFileAdded| for an added file (in the
+right window: its lines are `+` lines, in new-file numbering)
 and |hl-DuetReviewFileDeleted| for a deleted one (in the left window: `-`
 lines, in old-file numbering). Annotations, `]a` and `[a`, and a
 walkthrough's step markers and ranges work in it as in two windows. An
@@ -4411,13 +4398,11 @@ DuetReviewReviewed  The row of a reviewed file. Linked to `Comment`.
 DuetReviewContext   `[context]` after a context file's path in the file
                     panel (|duet-review-unlisted|). Linked to `Comment`.
                                                        *hl-DuetReviewFileAdded*
-DuetReviewFileAdded  Every line of an added file shown in one window
-                    (|duet-config-review-collapse_empty_side|). Linked to
-                    |hl-DiffAdd|.
+DuetReviewFileAdded  Every line of an added file, shown in one window
+                    (|duet-review|, "The diff"). Linked to |hl-DiffAdd|.
                                                      *hl-DuetReviewFileDeleted*
-DuetReviewFileDeleted  Every line of a deleted file shown in one window
-                    (|duet-config-review-collapse_empty_side|). Linked to
-                    |hl-DiffDelete|.
+DuetReviewFileDeleted  Every line of a deleted file, shown in one window
+                    (|duet-review|, "The diff"). Linked to |hl-DiffDelete|.
                                                       *hl-DuetReviewWinbarName*
 DuetReviewWinbarName  The file name (the path's last segment) in a diff
                     window's winbar (|duet-review|). Linked to |hl-Title|.

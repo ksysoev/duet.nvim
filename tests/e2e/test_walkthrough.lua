@@ -1318,7 +1318,7 @@ end
 
 -- Issue #429 ---------------------------------------------------------------------------------
 
--- A step on an added file and one on a deleted file: each shown alone (review.collapse_empty_side).
+-- A step on an added file and one on a deleted file: each shown alone.
 local ONE_PANE_WALK = {
   title = "One pane",
   overview = "An added and a deleted file.",

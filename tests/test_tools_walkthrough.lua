@@ -506,7 +506,7 @@ T["a context step's range has the same marks; the next step takes them away"] = 
 end
 
 T["a file shown alone, added or deleted, has the same range marks"] = function()
-  -- review.collapse_empty_side (default on): new.lua, untracked, alone in the new window;
+  -- new.lua, untracked, alone in the new window;
   -- alpha.lua, deleted, alone in the old one.
   child.lua([[
     h.write_file(_G.project, "new.lua", { "n1", "n2", "n3" })

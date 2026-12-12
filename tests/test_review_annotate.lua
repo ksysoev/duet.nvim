@@ -11,9 +11,10 @@ local eq = MiniTest.expect.equality
 
 local child = h.new_child()
 
--- Commit 1: mod.lua (a b c d e g), hunk.lua (h1 … h6), work.lua (x y z).
+-- Commit 1: mod.lua (a b c d e g), hunk.lua (h1 … h6), work.lua (x y z), grown.txt (empty).
 -- Commit 2 (HEAD): mod.lua changes b to B and adds f after e; hunk.lua changes h2, h3 and h4;
--- add.txt comes. So `HEAD~1 HEAD` lists add.txt, hunk.lua, mod.lua.
+-- grown.txt gets a line, so its old side, in a window of its own, has no lines; add.txt comes.
+-- So `HEAD~1 HEAD` lists add.txt, grown.txt, hunk.lua, mod.lua.
 -- Worktree: work.lua changes y to Y and adds w, so `{}` lists work.lua.
 local function fixture()
   return h.git_repo({
@@ -22,6 +23,7 @@ local function fixture()
         ["mod.lua"] = "a\nb\nc\nd\ne\ng\n",
         ["hunk.lua"] = "h1\nh2\nh3\nh4\nh5\nh6\n",
         ["work.lua"] = "x\ny\nz\n",
+        ["grown.txt"] = "",
       },
       message = "initial",
     },
@@ -30,6 +32,7 @@ local function fixture()
         ["mod.lua"] = "a\nB\nc\nd\ne\nf\ng\n",
         ["hunk.lua"] = "h1\nH2\nH3\nH4\nh5\nh6\n",
         ["add.txt"] = "new\n",
+        ["grown.txt"] = "grown\n",
       },
       message = "change",
     },
@@ -46,8 +49,6 @@ local PRELUDE = [[
   vim.cmd.cd(root)
   _G.root = root
   _G.ui = require("duet.review.ui")
-  -- review.collapse_empty_side off (#429): the cases on add.txt are of the two-pane diff.
-  require("duet.config").get().review.collapse_empty_side = false
   local source = require("duet.review.source")
   _G.open = function(spec)
     local src = assert(source.wait(function(cb)
@@ -183,10 +184,10 @@ T["where"]["a selection of removed and context lines is refused"] = function()
 end
 
 T["where"]["a in the panel, or on a side with no lines, says there is no line"] = function()
-  open(RANGE, "add.txt")
+  open(RANGE, "grown.txt")
   child.lua("vim.api.nvim_set_current_win(_G.v:panel_window())")
   child.type_keys("a")
-  -- The old side of an added file has no lines.
+  -- The old side of a file that was empty has no lines.
   child.lua("_G.at('old', 1)")
   child.type_keys("a")
   eq(child.lua("return _G.input()"), vim.NIL)
@@ -572,13 +573,13 @@ T["render"]["the panel counts the annotations as they change"] = function()
   annotate("new", 2, { "a" }, "one")
   annotate("old", 2, { "a" }, "two")
   eq(
-    child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 4, 5, false)[1]"),
+    child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 5, 6, false)[1]"),
     ">  M +2 -1 mod.lua  [2]"
   )
   child.lua("_G.at('old', 2)")
   child.type_keys("d")
   eq(
-    child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 4, 5, false)[1]"),
+    child.lua("return vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(_G.v:panel_window()), 5, 6, false)[1]"),
     ">  M +2 -1 mod.lua  [1]"
   )
 end

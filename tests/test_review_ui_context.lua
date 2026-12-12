@@ -173,8 +173,7 @@ T["context files"]["a file gone and the old side of a context file: counted once
 end
 
 T["context files"]["a file shown alone: an annotation on its other side cannot be shown, @ says why"] = function()
-  -- review.collapse_empty_side (#429): add.txt alone on its new side, del.txt on its old one.
-  child.lua("_G.collapse(true)")
+  -- add.txt alone on its new side, del.txt on its old one (#429).
   child.lua("_G.seeded(...)", {
     RANGE,
     {
@@ -218,9 +217,8 @@ T["context files"]["a file shown alone: an annotation on its other side cannot b
     end), "add.txt not shown")
   ]])
   eq(child.lua("return { _G.done, _G.v.renderer:windows().old == nil }"), { true, true })
-  -- With the option off, a file shown later has both sides; the one shown keeps its pane until
-  -- it is shown again: what the screen shows.
-  child.lua("_G.collapse(false)")
+  -- The one on the side not shown stays hidden, and so does the one of del.txt, not shown: as it
+  -- would be shown.
   local function hidden()
     return child.lua([[
       local out = {}
@@ -233,10 +231,7 @@ T["context files"]["a file shown alone: an annotation on its other side cannot b
     ]])
   end
   eq(child.lua("return _G.v.shown"), "add.txt")
-  eq(hidden(), { "add.txt:-" })
-  child.lua("_G.v:open_file(1)")
-  child.lua("_G.wait(function() return _G.v.renderer:windows().old ~= nil end)")
-  eq(hidden(), {})
+  eq(hidden(), { "add.txt:-", "del.txt:+" })
 end
 
 T["context files"]["the source failing to tell: the changes listed alone, the annotation not in the review"] = function()

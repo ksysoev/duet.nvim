@@ -93,7 +93,7 @@ end
 T[":Duet review names the file and side in each diff window's winbar; <Tab> and the panel change it"] = function()
   local old, new = short("HEAD~1"), short("HEAD")
   e.cmd(child, "Duet review HEAD~1 HEAD")
-  -- add.txt, added: alone in the new window (review.collapse_empty_side).
+  -- add.txt, added: alone in the new window.
   wait_winbars({ new = "add.txt · " .. new })
   e.type(child, "<Tab>")
   wait_winbars({ old = "lua/a/b.lua · " .. old, new = "lua/a/b.lua · " .. new })

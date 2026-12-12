@@ -430,7 +430,7 @@ main["a context step shows its unchanged file read-only in one pane; ]s and [s c
   )
   eq(child.lua_get("vim.api.nvim_buf_get_lines(0, 0, -1, false)"), { "b1", "b2", "b3", "b4", "b5" })
   -- The text step leaves it shown; the next step on the diff, on an added file, is alone too
-  -- (review.collapse_empty_side); the one after has both windows again.
+  -- (#429); the one after has both windows again.
   e.type(child, "]s")
   eq(
     h.wait(function()
