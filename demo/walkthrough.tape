@@ -21,7 +21,7 @@ Set CursorBlink false
 Hide
 Type 'cd /tmp/duet-demo && clear && nvim -n -u "$DUET_DEMO_INIT" plugin/duet.lua'
 Enter
-Wait+Screen@20s /duet-toggle/
+Wait+Screen@20s /Duet toggle/
 Type ":Duet"
 Enter
 Wait+Screen@60s /edits on/
