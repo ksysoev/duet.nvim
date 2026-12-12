@@ -1,0 +1,14 @@
+{
+  "clip": "walkthrough",
+  "claude_version": "2.1.346",
+  "commit": "117559ac6d4d497730e08cf4d84cdd7b2945f9a6",
+  "duet": "bf4ee5db28628bf180db1d6c6ce3905f804067f5",
+  "replies": [
+    { "file": "001.sse", "model": "claude-sonnet-5-5", "tools": [], "messages": 1, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "002.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"], "messages": 2, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "003.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__walkthrough"], "messages": 4, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "004.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__walkthrough"], "messages": 6, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "005.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","mcp__duet__show","DeferredToolPlaceholder","mcp__duet__walkthrough"], "messages": 8, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "006.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","mcp__duet__show","DeferredToolPlaceholder","mcp__duet__walkthrough"], "messages": 10, "status": 200, "content_type": "text/event-stream; charset=utf-8" }
+  ]
+}

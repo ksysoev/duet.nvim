@@ -39,9 +39,10 @@ M.GIFS = {
     height = 720,
   },
   walkthrough = {
-    url = "https://github.com/user-attachments/assets/1afb54f6-7be9-4ea4-b353-f2f6cd73c18d",
-    alt = "duet: Claude walks the user through its change step by step, a note is added and handed back,"
-      .. " Claude acts on it",
+    url = M.DEMO_URL .. "walkthrough.gif",
+    alt = "duet: Claude walks the user through its change in a review tab: a Mermaid diagram of it in a float,"
+      .. " each step marked in the diff with its note; a question is added on a step, handed back, and Claude"
+      .. " answers it",
     width = 1280,
     height = 720,
   },
@@ -194,21 +195,22 @@ function M.main(doc, resolve)
     "</p>",
     "</section>",
     feature(
+      M.GIFS.walkthrough,
+      "Code walkthrough",
+      "Ask the agent to walk you through its change, or run <code>:Duet walkthrough</code>: the review tab"
+        .. " lists its tour, the overview, then groups of steps, each marked in the diff. A Mermaid diagram in"
+        .. " the tour shows in a float over the diff (<kbd>gm</kbd>). Step through with <kbd>]s</kbd> and"
+        .. " <kbd>[s</kbd>, annotate as you go, and <code>q</code> hands your notes back.",
+      link(":Duet-walkthrough"),
+      "hero"
+    ),
+    feature(
       M.GIFS.review,
       "Review loop",
       "<code>:Duet review</code> opens the agent's changes in a diff tab: annotate lines, ranges or files, and"
         .. " <code>q</code> sends your notes to the agent. The agent can ask for a review itself and wait for"
         .. " your annotations as the answer. <code>:Duet annotate</code> annotates a document.",
-      link("duet-review"),
-      "hero"
-    ),
-    feature(
-      M.GIFS.walkthrough,
-      "Code walkthrough",
-      "Ask the agent to walk you through its change, or run <code>:Duet walkthrough</code>: the review tab"
-        .. " lists its tour, the overview, then groups of steps, each marked in the diff. Step through with"
-        .. " <kbd>]s</kbd> and <kbd>[s</kbd>, annotate as you go, and <code>q</code> hands your notes back.",
-      link(":Duet-walkthrough")
+      link("duet-review")
     ),
     ('<p class="demo-caption">%s</p>'):format(esc(M.DEMO_CAPTION)),
     '<section class="more-features">',

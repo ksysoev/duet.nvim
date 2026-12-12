@@ -438,7 +438,8 @@ scripts/site/              -- the site generator's modules (pure) and assets, lo
                            --   ranking in Lua, for the tests (keep the two alike)
   style.css  search.js     -- the stylesheet (light and dark) and the search box (no other JS)
 demo/                      -- the README's clips: VHS tapes (<clip>.tape), the editor's config (init.lua), the
-                           --   scenes (project.sh), the pins (deps.sh: plugins, font, Claude Code's version)
+                           --   scenes (project.sh: duet.nvim before a PR, its change uncommitted), the pins (deps.sh:
+                           --   plugins, font, Claude Code's version, mmdflux: the walkthrough's diagrams)
   render.sh                -- mise run demo [<clip>] (replay; demo:ci: every clip with a fixture, vhs and ttyd
                            --   pinned, the Site workflow's) and demo:record <clip>: the pinned Claude
                            --   Code, a seeded Claude home, the mock, vhs; a failed take stops, naming the clip

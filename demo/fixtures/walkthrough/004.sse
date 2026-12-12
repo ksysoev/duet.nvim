@@ -1,0 +1,51 @@
+event: message_start
+data: {"type":"message_start","message":{"model":"claude-sonnet-5-5","id":"msg_011ChwQrYCXtndZf64sB6NMk","type":"message","role":"assistant","content":[],"container":null,"stop_reason":null,"stop_sequence":null,"stop_details":null,"usage":{"input_tokens":2,"cache_creation_input_tokens":4798,"cache_read_input_tokens":76319,"cache_creation":{"ephemeral_5m_input_tokens":4798,"ephemeral_1h_input_tokens":0},"output_tokens":10,"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null,"context_management":null}    }
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}       }
+
+event: ping
+data: {"type": "ping"}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"","estimated_tokens":50}  }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"","estimated_tokens":null}              }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"CAQS0wgKEAgUGAI4AUIIdGhpbmtpbmcSDCEA9Xpk/eysbgMr3xoM6ag7/5+yGiixtwv2IjBe7ZlN1XdXaPQzRXn6x8THr3CTq6UkM7c4kAoKRyxoV43evz+jO07IJflDhuyvTF4q8Ae9a6wbF4WOfxEqD3Nx8dczxRh2y4LbeIAixjukJjDgmV60Vr88urPTr8b2wm+Nqa7LLqDQSiuxspKXmpN05a9uEDxtn0gZP+aIw/nSOoo1feUj+taJlENN35ygJmVzxIbI67wX1/KDA3IUVZEjw2fjXcL5vj+xuBzWIM2yCe9FvGY4rhfGMvHCHoXU4NszXA2cmQuORazG9gShaQaCQm1YPjrzwMeb10fXjpek0DRtiUwKKCb7UEJKZYH6NmliB8EU4BByOIOn74AkJffl7KPrx0ZjcxouVzBZr1d9VGiPOyt1L+tZo40ltev19FL8wfhAXqJdzh9bOOq32qNxCutUCn2TtCSrXy6lpiOJQ0gO48Mi2kOf6vOBFjHhNkynoH3Sm1sOZUWcGn7tgICTW5FoYUGPcxway+kxA2Gdzt4M2A6xsHvzU5AvklrRBzeSvzTm+Hej8uF2WY8IouYW5vsk8sGwlqeitywLoM8qZNFktZEidRVP4ZHIHDDgSR20i2RSyBVs0KMxzDylfmwdlMxGZaCxfiaJJHeGvCfOT9s4OYebJf3aF0FnTXVK0KKeKND7ER7L4uS5ph2dFZxBi0u/1pSj727yzwRYmnzbroGCBCNRMTfNK8MQjaxRku/f3XEUoRkffWEnDioP3vYUYpz3zaqnNHLwPnHhS1dvj3Hcqott9pt/+fevt1vMu7ohVQAQ0jBrD+AuhVT4fhxT8ZJD0S6w8eqWNi0+LKD1lbPwLibpt/O6qa/9OVUjeD9GjmT6f2BcOJH8pX1fQKOt+fxOC94fRP2EuwM134uDK2icsVWeiEIAW7rAzjrPib6Q4ucSQSg6CHe3k4As43eZBX+py8m146/eSTiQ4mc02Ue2M1rNGBt4gd8Z3ACmPPGGMuUHRL80GdnCVs+dziiL2sG/XPaGRJWDVOSwUNCjFjUxU1gT5QdB3q0DmtxMoEmp4PkPCfbEMIuEaC6WaKa0ixRwzI6eRM8JI5V7BHnTqvCDlHNCX8Cy+mK0JSkefgFAvh4kgKm7EiMMMb50PbWMwH/8lrG4Y6UDK95DvwDfg7wGTmWt+y4eQcGLlzq94IMI9k+vV5R1bs71qVMBaLHhN/FYfn9GWQuqrVg0zJfBTS01RAMNm1q7xwBuIA/tg1Wv3+gCg8U9iBU7VYJUiW17NAmc4Qjgb5oQ+JNs/mGU5UfU2IaqBnuuU8/Uf80pBwl3VrfDYTtMg1atcjSXJoghfJt21bl7BuO63XTipz3SWZcq8sUqg1207+U+iGp/D5sqWRhDpoRSDQdYjQXTrdHRy22G12Kk9SZjN/+RHzwSAl3rk8OdQF1JTkJu6cPip3jpQ3QYAQ=="}      }
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0       }
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_01UFjFAjoowMvPYhGri5segf","name":"ToolSearch","input":{},"caller":{"type":"direct"}}         }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":""}       }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"query"}   }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"\": \"sel"}        }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"ect:mcp"}    }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"__duet_"}             }
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"_show\"}"}            }
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1            }
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null,"stop_details":null,"container":null},"usage":{"input_tokens":2,"cache_creation_input_tokens":4798,"cache_read_input_tokens":76319,"output_tokens":188,"output_tokens_details":{"thinking_tokens":128}},"context_management":{"applied_edits":[]}            }
+
+event: message_stop
+data: {"type":"message_stop"    }
+
