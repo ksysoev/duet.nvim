@@ -437,6 +437,16 @@ scripts/site/              -- the site generator's modules (pure) and assets, lo
   search.lua               -- the search index (sections, headings, tags) as search-index.js; find: search.js's
                            --   ranking in Lua, for the tests (keep the two alike)
   style.css  search.js     -- the stylesheet (light and dark) and the search box (no other JS)
+demo/                      -- the README's clips: VHS tapes (<clip>.tape), the editor's config (init.lua), the
+                           --   scenes (project.sh), the pins (deps.sh: plugins, font, Claude Code's version)
+  render.sh                -- mise run demo [<clip>] (replay) and demo:record <clip>: the pinned Claude Code, a
+                           --   seeded Claude home, the mock, vhs; a failed replay stops the take, naming the
+                           --   clip and the request
+  mock.lua                 -- the mock of the Messages API (`nvim -l`, vim.uv TCP): replay a fixture
+                           --   (demo/fixtures/<clip>/), or record one through the real API (curl)
+  mock/http.lua            -- its HTTP/1.1: request parser, responses (pure)
+  mock/fixture.lua         -- fixtures: parse, load, encode; request signatures; the replay's order per kind
+                           --   and its errors; SSE events (pure but for reading files)
 tests/                     -- unit and integration tests; tests/run.sh runs a suite (tests/runner.lua: files,
                            --   times); terminal_helpers.lua, links_helpers.lua, review_ui_helpers.lua: per-area
                            --   child set-up

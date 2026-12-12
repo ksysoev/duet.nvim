@@ -23,8 +23,9 @@ local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h")
 local http = dofile(here .. "/mock/http.lua")
 local fixtures = dofile(here .. "/mock/fixture.lua")
 
-local mode, fixture_dir, state_dir = _G.arg[1], _G.arg[2], _G.arg[3]
+local mode, fixture_dir, state_dir = arg[1], arg[2], arg[3]
 if not (mode == "replay" or mode == "record") or not fixture_dir or not state_dir then
+  -- selene: allow(incorrect_standard_library_use)
   io.stderr:write("usage: nvim -l demo/mock.lua replay|record <fixture dir> <state dir>\n")
   vim.cmd.cquit()
 end

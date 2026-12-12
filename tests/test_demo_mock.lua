@@ -13,6 +13,14 @@ local fixtures = dofile("demo/mock/fixture.lua")
 
 local T = MiniTest.new_set()
 
+---eq() of a table-driven case, its name in the message.
+---@param name string
+---@param got any
+---@param want any
+local function check(name, got, want)
+  eq({ name, got }, { name, want })
+end
+
 ---A Messages API request body.
 ---@param model string
 ---@param tools string[]
@@ -46,7 +54,7 @@ local function reply(n, model, tools, messages)
     messages = messages,
     status = 200,
     content_type = "text/event-stream",
-    body = ("event: message_start\ndata: {\"n\":%d}\n\n"):format(n),
+    body = ('event: message_start\ndata: {"n":%d}\n\n'):format(n),
   }
 end
 
@@ -104,12 +112,12 @@ T["http parser"]["takes requests in pieces"] = function()
     local got = {}
     for _, data in ipairs(case.feeds) do
       local reqs, err = parser:feed(data)
-      eq(err, nil, case.name)
-      for _, req in ipairs(assert(reqs)) do
+      check(case.name, err, nil)
+      for _, req in ipairs(assert(reqs, err)) do
         got[#got + 1] = { req.method, req.target, req.path, req.body }
       end
     end
-    eq(got, case.want, case.name)
+    check(case.name, got, case.want)
   end
 end
 
@@ -128,10 +136,10 @@ T["http parser"]["fails on what is not HTTP, and stays failed"] = function()
   for _, case in ipairs(cases) do
     local parser = http.parser()
     local reqs, err = parser:feed(case.data)
-    eq(reqs, nil, case.name)
-    eq(err and err:find(case.err, 1, true) ~= nil, true, case.name .. ": " .. tostring(err))
+    check(case.name, reqs, nil)
+    check(case.name .. ": " .. tostring(err), err and err:find(case.err, 1, true) ~= nil, true)
     local _, again = parser:feed("GET / HTTP/1.1\r\n\r\n")
-    eq(again, err, case.name)
+    check(case.name, again, err)
   end
 end
 
@@ -160,8 +168,8 @@ T["signature"] = function()
   }
   for _, case in ipairs(cases) do
     local sig, err = fixtures.signature(case.body)
-    eq(sig, case.want, case.name)
-    eq(err and err:find(case.err, 1, true) ~= nil or nil, case.err and true or nil, case.name)
+    check(case.name, sig, case.want)
+    check(case.name, err and err:find(case.err, 1, true) ~= nil or nil, case.err and true or nil)
   end
   eq(fixtures.kind({ model = "m", tools = { "a", "b" }, messages = 4 }), "m [a,b]")
 end
@@ -209,8 +217,8 @@ T["fixture"]["parse refuses a broken fixture.json"] = function()
   }
   for _, case in ipairs(cases) do
     local fx, err = fixtures.parse(case.text)
-    eq(fx, nil, case.name)
-    eq(err and err:find(case.err, 1, true) ~= nil, true, case.name .. ": " .. tostring(err))
+    check(case.name, fx, nil)
+    check(case.name .. ": " .. tostring(err), err and err:find(case.err, 1, true) ~= nil, true)
   end
 end
 
@@ -250,10 +258,10 @@ T["replay"]["hands out the replies in order, per kind"] = function()
     for _, n in ipairs(case.order) do
       local r = fx.replies[n]
       local got, err = replay:next({ model = r.model, tools = r.tools, messages = r.messages })
-      eq(err, nil, case.name)
-      eq(assert(got).file, r.file, case.name)
+      check(case.name, err, nil)
+      check(case.name, assert(got).file, r.file)
     end
-    eq(replay:left(), {}, case.name)
+    check(case.name, replay:left(), {})
   end
 end
 
@@ -296,16 +304,16 @@ T["replay"]["fails on a request the fixture cannot answer, naming the clip and t
     for i, req in ipairs(case.requests) do
       local got, err = replay:next({ model = req[1], tools = req[2], messages = req[3] })
       if i < case.at then
-        eq(err, nil, case.name)
+        check(case.name, err, nil)
       else
-        eq(got, nil, case.name)
-        eq(err, case.err .. ": record the clip again with `mise run demo:record review`", case.name)
+        check(case.name, got, nil)
+        check(case.name, err, case.err .. ": record the clip again with `mise run demo:record review`")
         break
       end
     end
     -- Failed for good: the next request gets the same error.
     local _, again = replay:next({ model = "sonnet", tools = tools, messages = 1 })
-    eq(again and again:find(case.err, 1, true) == 1, true, case.name)
+    check(case.name, again and again:find(case.err, 1, true) == 1, true)
   end
 end
 
@@ -322,8 +330,8 @@ T["sse events"] = function()
   }
   for _, case in ipairs(cases) do
     local events = fixtures.events(case.body)
-    eq(events, case.want, case.name)
-    eq(table.concat(events), case.body, case.name)
+    check(case.name, events, case.want)
+    check(case.name, table.concat(events), case.body)
   end
 end
 

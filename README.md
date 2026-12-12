@@ -188,14 +188,29 @@ Tests use [mini.test](https://github.com/nvim-mini/mini.nvim), which is cloned i
 the `nvim` on your `PATH`; set `DUET_NVIM_BIN` to test another binary. To try the plugin in a clean editor:
 `nvim --clean -u tests/minimal_init.lua`.
 
-The demo clips above are recorded from the [VHS](https://github.com/charmbracelet/vhs) tapes in `demo/`, with a real
-Claude Code session in a scratch project at `/tmp/duet-demo`. With `vhs` (`brew install vhs`), a logged-in
-`claude` and the demo's font (`mise run demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or
-`$XDG_DATA_HOME/fonts`, by default `~/.local/share/fonts`, on Linux), `mise run demo` renders `demo/out/hero.gif`,
-`demo/out/drive.gif` and `demo/out/walkthrough.gif` (`mise run demo hero` renders one). The demo's editor has Tokyo
+The demo clips above are rendered from the [VHS](https://github.com/charmbracelet/vhs) tapes in `demo/` by replaying
+a recorded Claude Code session: the real Claude Code CLI (an exact version, pinned in `demo/deps.sh` and installed by
+the task into `.tests/demo/`, never the `claude` on your `PATH`) runs in duet's terminal with a Claude home of its own,
+and talks to a local mock of the Messages API (`demo/mock.lua`, run with `nvim -l`) instead of Anthropic's. The mock
+answers each model request with the next reply recorded in `demo/fixtures/<clip>/`. Claude Code's own screens and tool
+calls (duet's MCP tools, edits, Bash) run as in a real session; only the model's replies are canned.
+
+- **Replay**: `mise run demo` renders every clip that has a fixture into `demo/out/<clip>.gif` (`mise run demo
+  review` renders one). It needs no login and makes no model call. A take that asks for a reply the fixture does not
+  have (Claude Code or duet now behaves differently) stops with an error that names the clip and the request: record
+  the clip again. Replay warns when a fixture was recorded with another Claude Code version.
+- **Record**: `mise run demo:record review` runs the same take against the real API with your credentials:
+  `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`. The mock passes each request on with
+  them (curl) and writes the replies, the Claude Code version and the scene's commit to `demo/fixtures/review/`; the
+  take's Claude Code never sees them. Watch `demo/out/review.gif`, record again until the take reads well, and commit
+  the fixture.
+
+Both need `vhs` (`brew install vhs`), `npm` (to install the pinned Claude Code once) and the demo's font (`mise run
+demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or `$XDG_DATA_HOME/fonts`, by default
+`~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; the
+review clip's scene is duet.nvim itself before PR #554, with that PR's change uncommitted). The demo's editor has Tokyo
 Night, nvim-web-devicons and lualine, which the task fetches into the demo's own Neovim data directory
-(`NVIM_APPNAME=duet-demo`); their commits and the font's release are pinned in `demo/deps.sh`. Claude's answers vary,
-so watch each take and record it again until it reads well. The clips are not committed: drag them into a GitHub PR or issue comment to upload them, and put the
-`user-attachments` links in this README.
+(`NVIM_APPNAME=duet-demo`); their commits and the font's release are pinned in `demo/deps.sh`. The clips are not
+committed: drag them into a PR or issue comment to upload them, and put the `user-attachments` links in this README.
 
 See [AGENTS.md](AGENTS.md) for architecture and contribution guidelines.
