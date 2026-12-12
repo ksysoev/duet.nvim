@@ -63,18 +63,23 @@ font_dir() {
 }
 
 # Whether every file of the font is installed: in the user's font directory, or (macOS) the
-# system's, or (Linux) where fontconfig finds the family.
+# system's, or (Linux) any directory fontconfig reads.
 font_installed() {
   dir=$(font_dir)
-  ok=1
-  for file in $FONT_FILES; do
-    [ -f "$dir/$file" ] || [ -f "/Library/Fonts/$file" ] || ok=0
-  done
-  [ "$ok" = 1 ] && return 0
   if [ "$(uname -s)" != Darwin ] && command -v fc-list >/dev/null 2>&1; then
-    fc-list : family | grep -q "^$FONT_FAMILY" && return 0
+    files=$(fc-list : file)
+  else
+    files=""
   fi
-  return 1
+  for file in $FONT_FILES; do
+    [ -f "$dir/$file" ] && continue
+    [ -f "/Library/Fonts/$file" ] && continue
+    case "$files" in
+    */"$file"*) continue ;;
+    esac
+    return 1
+  done
+  return 0
 }
 
 font_check() {
@@ -93,7 +98,10 @@ sha256() {
 }
 
 font() {
-  for tool in curl tar xz; do
+  # macOS's tar reads .tar.xz on its own; GNU tar runs xz.
+  tools="curl tar"
+  [ "$(uname -s)" = Darwin ] || tools="$tools xz"
+  for tool in $tools; do
     command -v "$tool" >/dev/null 2>&1 || die "missing: $tool"
   done
   tmp=$(mktemp -d)

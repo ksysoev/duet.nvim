@@ -9,7 +9,10 @@ vim.opt.rtp:prepend(root)
 for _, plugin in ipairs({ "tokyonight.nvim", "nvim-web-devicons", "lualine.nvim" }) do
   local ok, err = pcall(vim.cmd.packadd, plugin)
   if not ok then
-    error(("demo: %s is missing (run the demo with `mise run demo`): %s"):format(plugin, err), 0)
+    -- Quit rather than leave a half-made editor for the tape to record: the tape's wait then
+    -- fails.
+    io.stderr:write(("demo: %s is missing (run the demo with `mise run demo`): %s\n"):format(plugin, err))
+    vim.cmd.cquit()
   end
 end
 
