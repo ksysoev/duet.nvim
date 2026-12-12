@@ -11,6 +11,7 @@ for _, plugin in ipairs({ "tokyonight.nvim", "nvim-web-devicons", "lualine.nvim"
   if not ok then
     -- Quit rather than leave a half-made editor for the tape to record: the tape's wait then
     -- fails.
+    -- selene: allow(incorrect_standard_library_use)
     io.stderr:write(("demo: %s is missing (run the demo with `mise run demo`): %s\n"):format(plugin, err))
     vim.cmd.cquit()
   end
