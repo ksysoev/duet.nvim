@@ -233,14 +233,15 @@ function M.page(o)
   }, "\n")
 end
 
----The index page: the landing page (scripts/site/landing.lua), with the anchors of the tags
----before the manual's first section.
+---The index page: the landing page (scripts/site/landing.lua) of the README's content, with the
+---anchors of the tags before the manual's first section.
 ---@param doc site.Doc
 ---@param resolve fun(name: string, page: string): string|nil
+---@param readme site.Readme
 ---@return string|nil html
 ---@return string|nil err
-function M.index(doc, resolve)
-  local main, err = landing.main(doc, function(name)
+function M.index(doc, resolve, readme)
+  local main, err = landing.main(doc, readme, function(name)
     return resolve(name, "index.html")
   end)
   if not main then

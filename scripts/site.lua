@@ -1,19 +1,23 @@
--- Build the documentation site (GitHub Pages) from the manual, doc/duet.txt:
+-- Build the documentation site (GitHub Pages) from the manual, doc/duet.txt, and the README:
 --
---   nvim --clean -l scripts/site.lua [<out dir> [<help file>]]   (or: mise run site, into .site/)
+--   nvim --clean -l scripts/site.lua [<out dir> [<help file> [<readme>]]]   (or: mise run site, into .site/)
 --
--- One page per numbered section, the landing page (index.html, with the install snippets of the
--- manual's Setup section), the stylesheet, search.js and the search index.
+-- One page per numbered section, the landing page (index.html, generated from README.md), the
+-- stylesheet, search.js and the search index.
 -- Links to Neovim's own help go to neovim.io, from the tags of the running Neovim
 -- ($VIMRUNTIME/doc/tags). A link with no target, two anchors with one id or a code span the
--- parser could not close (one wrapped onto the next line) fail the build: each error on
--- stderr, by line (`doc/duet.txt:<line>: …`), exit 1, nothing written.
+-- parser could not close (one wrapped onto the next line) fail the build, and so do a README
+-- link to a page or anchor the site does not have and a README construct the landing page
+-- cannot render: each error on stderr, by line (`doc/duet.txt:<line>: …`, `README.md:<line>: …`),
+-- exit 1, nothing written.
 -- The modules in scripts/site/ do the work (pure); this file reads and writes.
 
 local here = vim.fn.fnamemodify(arg[0], ":p:h")
 local root = vim.fn.fnamemodify(here, ":h")
 -- The help file, and its name in errors: doc/duet.txt unless another is given (the tests).
 local SOURCE = arg[2] or "doc/duet.txt"
+-- The README, and its name in errors: README.md unless another is given (the tests).
+local README = arg[3] or "README.md"
 
 ---@type site.Vimdoc
 local vimdoc = dofile(here .. "/site/vimdoc.lua")
@@ -23,6 +27,10 @@ local tags = dofile(here .. "/site/tags.lua")
 local html = dofile(here .. "/site/html.lua")
 ---@type site.Search
 local search = dofile(here .. "/site/search.lua")
+---@type site.ReadmeParser
+local readme_parser = dofile(here .. "/site/readme.lua")
+---@type site.Landing
+local landing = dofile(here .. "/site/landing.lua")
 
 ---@param msg string
 local function fail(msg)
@@ -69,6 +77,13 @@ local errors = tags.problems(doc, SOURCE)
 vim.list_extend(errors, index_errors)
 vim.list_extend(errors, tags.check(doc, index, SOURCE))
 errors = tags.sort(errors, SOURCE)
+local readme, readme_errors = readme_parser.parse(read(arg[3] or (root .. "/" .. README)), {
+  source = README,
+  link = function(url)
+    return landing.link(url, index)
+  end,
+})
+vim.list_extend(errors, readme_errors or {})
 if #errors > 0 then
   fail(table.concat(errors, "\n") .. ("\nsite: %d error(s), nothing written"):format(#errors))
 end
@@ -76,15 +91,16 @@ end
 local function resolve(name, page)
   return tags.resolve(index, name, page)
 end
-local landing, landing_err = html.index(doc, resolve)
-if not landing then
+---@cast readme site.Readme
+local index_html, landing_err = html.index(doc, resolve, readme)
+if not index_html then
   fail("site: " .. tostring(landing_err) .. "\nsite: nothing written")
 end
----@cast landing string
+---@cast index_html string
 
 ---@type table<string, string> file name → content
 local files = {
-  ["index.html"] = landing,
+  ["index.html"] = index_html,
   ["search-index.js"] = search.script(search.entries(doc)),
   ["style.css"] = read(here .. "/site/style.css"),
   ["search.js"] = read(here .. "/site/search.js"),

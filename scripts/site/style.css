@@ -503,7 +503,7 @@ pre.text a.tag {
 
 .feature h2,
 .more-features h2,
-.install h2,
+.part h2,
 .read-on h2 {
   margin-top: 0;
 }
@@ -513,13 +513,14 @@ pre.text a.tag {
 }
 
 .demo-caption {
-  margin: 2rem 0 0;
+  margin: 0.6rem 0 0;
   color: var(--muted);
   font-size: 0.92rem;
 }
 
+/* The README's sections after its features: Requirements, Install, Quick start. */
 .more-features,
-.install,
+.part,
 .read-on {
   margin-top: 3rem;
   padding-top: 1.5rem;
@@ -527,7 +528,7 @@ pre.text a.tag {
   max-width: 46rem;
 }
 
-.install,
+.part,
 .feature {
   scroll-margin-top: 4rem;
 }

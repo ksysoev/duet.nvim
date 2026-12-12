@@ -10,6 +10,7 @@
 ---@class site.Index
 ---@field tags table<string, site.Anchor> duet's tags
 ---@field nvim table<string, string> Neovim's tags: tag → help file ("options.txt")
+---@field anchors table<string, table<string, table>> each page's anchor ids: page → id → what has it
 
 ---@class site.Tags
 local M = {}
@@ -67,9 +68,13 @@ end
 ---@return site.Index index without Neovim's tags (set `index.nvim`)
 ---@return string[] errors
 function M.build(doc, source)
-  local index = { tags = {}, nvim = {} }
-  local errors = {}
   local ids = {} ---@type table<string, table<string, { what: string, line: integer }>>
+  local index = { tags = {}, nvim = {}, anchors = ids }
+  local errors = {}
+  ids["index.html"] = {}
+  for _, section in ipairs(doc.sections) do
+    ids[section.slug] = ids[section.slug] or {}
+  end
 
   ---@param page string
   ---@param id string

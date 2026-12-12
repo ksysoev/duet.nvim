@@ -429,8 +429,9 @@ bridge/                    -- the bridge processes, run with `nvim -l`
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
 scripts/release.sh         -- the release workflow's checks (POSIX sh): classify a tag, on main, CI succeeded (waits)
-scripts/site.lua           -- builds the documentation site from doc/duet.txt (`mise run site`, into .site/): reads
-                           --   the manual and $VIMRUNTIME/doc/tags, writes the pages; the link check's errors: exit 1
+scripts/site.lua           -- builds the documentation site from doc/duet.txt and README.md (`mise run site`, into
+                           --   .site/): reads the manual, the README and $VIMRUNTIME/doc/tags, writes the pages; the
+                           --   link check's errors and the README's: exit 1
 scripts/site/              -- the site generator's modules (pure) and assets, loaded with dofile()
   vimdoc.lua               -- the manual parsed (vimdoc tree-sitter) into sections, blocks and inline runs; the
                            --   parser's problems (a code span wrapped onto the next line: unclosed)
@@ -438,9 +439,15 @@ scripts/site/              -- the site generator's modules (pure) and assets, lo
                            --   else neovim.io), the link check (no target, duplicate tag or anchor)
   html.lua                 -- the pages: index (the landing page), one per section (sidebar, previous/next),
                            --   relative links
-  landing.lua              -- the landing page: tagline, the README's clips (GIFS: URL, alt, size), the install
-                           --   snippets of the manual's Setup (the code block under *duet-installation* and
-                           --   *duet-rocks*: missing, the build fails), links to the manual's tags; its footer
+  readme.lua               -- the README parsed (markdown and markdown_inline tree-sitter) into the landing page's
+                           --   content as HTML: title, tagline (a bold paragraph), hero clip (the first `<img>`),
+                           --   caption (a `<sub>` paragraph), intro, the `##`/`###` sections (a `<details>`'s
+                           --   `<img>`: the clip); `<!-- landing: skip -->` … `<!-- landing: end -->` left out;
+                           --   anything else it cannot render, an error naming the README line
+  landing.lua              -- the landing page: the README's content in its frame (buttons, the hero, a feature
+                           --   per `###` beside its clip, the `##` sections, Read on, footer); link (a README link:
+                           --   a site page made relative, checked against the build's pages and anchors; a repo
+                           --   file on GitHub)
   search.lua               -- the search index (sections, headings, tags) as search-index.js; find: search.js's
                            --   ranking in Lua, for the tests (keep the two alike)
   style.css  search.js     -- the stylesheet (light and dark) and the search box (no other JS)
@@ -1057,12 +1064,16 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
   at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
 - **Site**: the manual's one source is `doc/duet.txt`; the site on GitHub Pages (https://ksysoev.github.io/duet.nvim/)
-  is generated from it, one page per numbered section, and a landing page (`scripts/site/landing.lua`) as its
-  index. `mise run site` builds it into `.site/` (ignored; open
+  is generated from it, one page per numbered section, and a landing page as its index, generated from `README.md`
+  (`scripts/site/readme.lua` parses it, `scripts/site/landing.lua` frames it), so the README is the one source of the
+  features, install and quick start: the README's own parts (badges, the early-development note, the pointers to
+  the manual and the contributing guide) sit between `<!-- landing: skip -->` and `<!-- landing: end -->`. `mise run
+  site` builds it into `.site/` (ignored; open
   `.site/index.html`) with `scripts/site.lua`, which fails, naming the line, on a `|tag|` or `'option'` with no target
   (duet's tags, else Neovim's from `$VIMRUNTIME/doc/tags`, linked to neovim.io), on a duplicate tag or anchor and on
-  a code span the parser cannot close (keep a code span on one line of the manual). The
-  workflow `site.yml` builds it on a PR that changes the manual, the generator, duet (`lua/`, `bridge/`, `plugin/`),
+  a code span the parser cannot close (keep a code span on one line of the manual), and on a README link to a page or
+  anchor of the site the build does not have and a README construct the landing page cannot render. The
+  workflow `site.yml` builds it on a PR that changes the manual, the README, the generator, duet (`lua/`, `bridge/`, `plugin/`),
   the demo (`demo/`) or the tools' pins (`mise.toml`, `mise.lock`), and builds and deploys it on such a push to main. The generator's modules are pure and tested
   by `tests/test_site.lua`. **The demo GIFs** are part of each deploy: the workflow's job Render runs `mise run
   demo:ci` (every clip that has a fixture, replayed with the pinned Claude Code; vhs and ttyd pinned as tools of that
@@ -1072,10 +1083,10 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   fails the run, naming the clip, and nothing is deployed, the manual's changes included: a change that
   breaks a replay (a new or renamed MCP tool changes the requests the mock matches) records the fixtures again
   (`mise run demo:record <clip>`; how to replay and record: `CONTRIBUTING.md`) in the same PR. The README (its
-  hero and the feature sections' collapsed clips) and the landing page (`landing.GIFS`) show
-  `https://ksysoev.github.io/duet.nvim/demo/<clip>.gif` (`landing.DEMO_URL`), with the caption `landing.DEMO_CAPTION`;
-  a clip with no fixture yet keeps its user-attachments URL, listed in `tests/test_site.lua`'s `WAITING_FOR_FIXTURE`,
-  which leaves that list with its fixture. The workflow uses no cache: a PR's run could poison the one main uses.
+  hero and the feature sections' collapsed clips, each `<img>` with its width and height), and so the landing page,
+  shows `https://ksysoev.github.io/duet.nvim/demo/<clip>.gif` (`landing.DEMO_URL`); a test checks each such clip has a
+  fixture, and a clip with no fixture yet keeps its user-attachments URL, listed in `tests/test_site.lua`'s
+  `WAITING_FOR_FIXTURE`, which leaves that list with its fixture. The workflow uses no cache: a PR's run could poison the one main uses.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene, lua-language-server, actionlint and
   zizmor and defines the tasks. Run `mise trust && mise install` once.
 - **Workflow lint**: `mise run lint` (so `check` and CI's lint job) runs `mise run lint:workflows` on `.github/`:
