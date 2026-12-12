@@ -53,6 +53,9 @@ local K = require("duet.review.keys")
 ---@field labels fun(self): string, string the labels of the old and the new side's buffers
 ---@field real_path fun(self, file: duet.review.File): string|nil the file's own path, to show
 ---its own buffer (editable) on the new side; nil: the new side is a scratch buffer of new_lines()
+---@field own_buffer? fun(self): boolean optional: false when real_path() gives nil for every file
+---(a document, a git review whose new side is not the worktree), so the help (`?`) leaves out the
+---keys of the file's own buffer (#624); without it: true
 ---@field context_files? fun(self, paths: string[], cb: fun(files: duet.review.File[]|nil, err: string|nil))
 ---optional: of `paths` (files the store has annotations on that files() does not list), those the
 ---new side has, as context files (duet.review.File's `context`), in the order given; the view
@@ -2109,7 +2112,8 @@ end
 
 ---The lines of the help (`?`): HELP with the keys of the view's owner after `?`, without the
 ---panel's keys when there is no panel. The line of a single key the owner replaces (`r`, …)
----goes.
+---goes, and so do the lines of the file's own buffer when the source never shows it
+---(SourceLike.own_buffer).
 ---@return string[]
 function View:help()
   local lines, extra, owned, real, plain = {}, {}, {}, {}, {}
@@ -2138,18 +2142,15 @@ function View:help()
   local help = self.has_panel and HELP or vim.tbl_filter(function(line)
     return not PANEL_HELP[line]
   end, HELP)
+  -- A review that never shows a file's own buffer (a document) has none of its keys (#624).
+  local own = not self.source.own_buffer or self.source:own_buffer()
   for _, line in ipairs(help) do
     if not self.has_panel and line == OWN_HELP then
       line = OWN_HELP_NO_PANEL
     end
-    if vim.startswith(line, "  " .. K.lhs.help .. " ") then
-      if not replaced(line) then
+    if line == OWN_HELP or line == OWN_HELP_NO_PANEL then
+      if own then
         lines[#lines + 1] = line
-      end
-      vim.list_extend(lines, extra)
-    elseif not replaced(line) then
-      lines[#lines + 1] = line
-      if vim.startswith(line, "on the file's own buffer:") then
         if #real > 0 then
           lines[#lines + 1] = "  and <LocalLeader> before " .. table.concat(real, " ")
         end
@@ -2157,6 +2158,13 @@ function View:help()
           lines[#lines + 1] = "  and " .. table.concat(plain, " ")
         end
       end
+    elseif vim.startswith(line, "  " .. K.lhs.help .. " ") then
+      if not replaced(line) then
+        lines[#lines + 1] = line
+      end
+      vim.list_extend(lines, extra)
+    elseif not replaced(line) then
+      lines[#lines + 1] = line
     end
   end
   return lines

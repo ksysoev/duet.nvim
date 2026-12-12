@@ -148,6 +148,24 @@ set[":Duet annotate <path> reviews the file: a line, a range and the document, q
   eq(#child.api.nvim_list_tabpages(), 1)
 end
 
+-- #624: a document review never shows a file's own buffer, so its help has none of that buffer's keys.
+set["? in a document review lists no keys of a file's own buffer"] = function()
+  e.write_file(child, "docs/plan.md", PLAN)
+  e.cmd(child, "Duet annotate docs/plan.md")
+  wait_review()
+  e.type(child, "?")
+  wait_note("duet review keys:")
+  local help
+  for _, note in ipairs(e.notes(child)) do
+    if note.msg:find("duet review keys:", 1, true) then
+      help = note.msg
+    end
+  end
+  eq(help:find("  a              annotate the line", 1, true) ~= nil, true)
+  eq(help:find("own buffer", 1, true), nil)
+  eq(help:find("<LocalLeader>", 1, true), nil)
+end
+
 set[":Duet annotate without a path reviews the current buffer, as it is, with its filetype"] = function()
   e.edit(child, "notes.lua", { "local a = 1", "return a" })
   -- Not saved: the review shows the buffer as you see it.

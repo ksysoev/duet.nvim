@@ -252,7 +252,8 @@ lua/duet/
   review/overlay.lua       -- a key overlay on buffers not the overlay's own (the file's own buffer in a review):
                            --   holders, the buffer's own mappings saved and put back
   review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
-                           --   hash of the text), filetype, read a file (BOM and dos line ends dropped); no UI
+                           --   hash of the text; own_buffer() false: the help lists no keys of a file's own
+                           --   buffer), filetype, read a file (BOM and dos line ends dropped); no UI
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer, the view's default;
                            --   a file in one pane (alone(): a context file and an added file, the old window
                            --   closed, every line "+", or a deleted one, the new window closed, every line "-";
@@ -811,7 +812,9 @@ path for an editable new side, or nil; git's: `review.worktree_buffer`, a worktr
 optional `context_files(paths, cb)` (#382: of the files the store has annotations on that `files()` does not list,
 those the new side has as a file, as context files in the order given; the view asks it each time it lists the files,
 adds them after the files (in the panel: no status nor counts, ` [context]` after the path), keeps the others as
-gone and, when it fails, warns and lists none; a source without it lists none). Callbacks
+gone and, when it fails, warns and lists none; a source without it lists none), and the optional `own_buffer()` (#624:
+false when `real_path()` gives nil for every file, so the help (`?`) leaves out the keys of the file's own buffer;
+git's: `review.worktree_buffer` and a worktree side; a document's: false; a source without it: true). Callbacks
 run on the main loop, on a later turn. The view (`review/ui.lua`) and the review session call these only and read no
 other field (no `mode`, refs, `filter` or side `kind`), so a document review is another source, not a branch
 (`review/document.lua`'s: one file, the title, with no old lines).

@@ -1243,7 +1243,7 @@ end
 ---@param file duet.review.File
 ---@return string|nil
 function Source:real_path(file)
-  if not require("duet.config").get().review.worktree_buffer or self.new.kind ~= "worktree" then
+  if not self:own_buffer() then
     return nil
   end
   if file.status == "D" or file.binary or file.submodule or file.context then
@@ -1252,6 +1252,13 @@ function Source:real_path(file)
   local path = vim.fs.joinpath(self.root, file.path)
   local stat = vim.uv.fs_lstat(path)
   return stat and stat.type == "file" and vim.uv.fs_access(path, "R") == true and path or nil
+end
+
+---Whether the review may show a file's own buffer: `review.worktree_buffer` is on and the new
+---side is the worktree (else real_path() gives nil for every file).
+---@return boolean
+function Source:own_buffer()
+  return require("duet.config").get().review.worktree_buffer == true and self.new.kind == "worktree"
 end
 
 ---@param n integer
