@@ -1,17 +1,61 @@
 #!/bin/sh
-# Build the scratch project a demo tape records in: a tiny git repo at /tmp/duet-demo, a neutral
-# path (it shows in Claude Code's banner: /private/tmp/duet-demo on macOS). The tapes cd there.
+# Build the scratch project a demo tape records in, at /tmp/duet-demo, a neutral path (it shows in
+# Claude Code's banner: /private/tmp/duet-demo on macOS). The tapes cd there.
 #
-#   sh demo/project.sh hero          -- greet.lua committed, plus an uncommitted change to review
+#   sh demo/project.sh review        -- duet.nvim itself at the parent of PR #554 (REVIEW_BASE), with
+#                                       the PR's change (REVIEW_CHANGE) applied, uncommitted
 #   sh demo/project.sh drive         -- cart.lua committed, a clean tree
 #   sh demo/project.sh walkthrough   -- cart.lua and checkout.lua committed, plus an uncommitted
 #                                       change across both to walk through
+#
+# The review scene's commits come from this checkout when it has them, else from GitHub. A
+# fixture notes the scene's commit (demo/render.sh reads it here: project.sh commit <scene>).
 set -eu
 
-scene=${1:?usage: project.sh hero|drive|walkthrough}
+# PR #554 (Review: drop the annotator's WinResized on each render): its merge commit and parent.
+REVIEW_BASE=53b990ee910121ea0d3e57f892cfc2562ce64b29
+REVIEW_CHANGE=3ef1ee21b12312d94efd3a86a78f28ce1af03f41
+REVIEW_URL=https://github.com/ksysoev/duet.nvim.git
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+scene=${1:?usage: project.sh review|drive|walkthrough, or project.sh commit <scene>}
+if [ "$scene" = commit ]; then
+  case "${2:-}" in
+  review) echo "$REVIEW_BASE" ;;
+  *) echo "none" ;;
+  esac
+  exit 0
+fi
 dir=/tmp/duet-demo
 
 rm -rf "$dir"
+case "$scene" in
+review)
+  src=$repo
+  if ! git -C "$repo" cat-file -e "$REVIEW_CHANGE^{commit}" 2>/dev/null; then
+    src=$REVIEW_URL
+  fi
+  git clone --quiet --no-checkout "$src" "$dir"
+  cd "$dir"
+  git remote remove origin
+  git config user.name "duet demo"
+  git config user.email "demo@example.com"
+  git config commit.gpgsign false
+  git checkout --quiet -B main "$REVIEW_BASE"
+  # The change Claude "has made": the tape asks Claude to have it reviewed.
+  git diff "$REVIEW_BASE" "$REVIEW_CHANGE" >.git/demo-change.patch
+  git apply .git/demo-change.patch
+  rm .git/demo-change.patch
+  # Only main's history: the clone's other refs go, and so do objects nothing reaches.
+  git for-each-ref --format='%(refname)' | grep -v '^refs/heads/main$' | while read -r ref; do
+    git update-ref -d "$ref"
+  done
+  git reflog expire --expire=now --all
+  git gc --quiet --prune=now
+  exit 0
+  ;;
+esac
+
 mkdir -p "$dir"
 cd "$dir"
 git init --quiet --initial-branch=main
@@ -20,36 +64,6 @@ git config user.email "demo@example.com"
 git config commit.gpgsign false
 
 case "$scene" in
-hero)
-  cat >greet.lua <<'EOF'
-local M = {}
-
----Greet someone by name.
-function M.greet(name)
-  return "Hello, " .. name .. "!"
-end
-
-return M
-EOF
-  git add greet.lua
-  git commit --quiet -m "Add greet"
-  # The change Claude "has made": the tape asks Claude to have it reviewed.
-  cat >greet.lua <<'EOF'
-local M = {}
-
----Greet someone by name.
-function M.greet(name)
-  return "Hello, " .. name .. "!"
-end
-
----Say goodbye to someone.
-function M.farewell(name)
-  return "bye " .. name
-end
-
-return M
-EOF
-  ;;
 drive)
   cat >cart.lua <<'EOF'
 local M = {}
@@ -147,7 +161,7 @@ return M
 EOF
   ;;
 *)
-  echo "project.sh: unknown scene '$scene' (hero, drive or walkthrough)" >&2
+  echo "project.sh: unknown scene '$scene' (review, drive or walkthrough)" >&2
   exit 1
   ;;
 esac

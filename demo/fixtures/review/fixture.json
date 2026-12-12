@@ -1,0 +1,13 @@
+{
+  "clip": "review",
+  "claude_version": "2.1.346",
+  "commit": "53b990ee910121ea0d3e57f892cfc2562ce64b29",
+  "duet": "e0e9aed90d2b8ab53bd837a3c20975966d3326a4",
+  "replies": [
+    { "file": "001.sse", "model": "claude-sonnet-5-5", "tools": [], "messages": 1, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "002.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"], "messages": 2, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "003.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__request_review"], "messages": 4, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "004.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__request_review"], "messages": 6, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "005.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__request_review"], "messages": 8, "status": 200, "content_type": "text/event-stream; charset=utf-8" }
+  ]
+}
