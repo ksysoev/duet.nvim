@@ -450,7 +450,7 @@ local HELP = {
   "  ]a [a          next / previous annotation",
   "  @              list the annotations",
   "  ?              this help",
-  "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @ R f F ?",
+  "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before r a A e d @ R f F ?",
   "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
 }
 

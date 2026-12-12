@@ -1554,7 +1554,8 @@ In the file panel and the scratch diff buffers (|duet-review|):
 On the file's own buffer (the editable new side), the review's keys work
 too, those that would edit the file (or search it) after <LocalLeader>:
 <Tab>, <S-Tab>, `]a` and `[a` are mapped as above, the others follow
-<LocalLeader>: <LocalLeader>a, A, e, d, @, R, f, F, ?, q, Q and O.
+<LocalLeader>: <LocalLeader>a, A, e, d, @, R, f, F, r, ?, q, Q and O
+(<LocalLeader>f, F and r only in a review with a file panel).
 
 In the annotation's input float:
   <C-s>           save (Normal and Insert mode).
@@ -1562,8 +1563,7 @@ In the annotation's input float:
 
 A document review (|duet-review-document|), such as a plan review
 (|duet-plan|), has no file panel: `f`, `F`, `r`, <CR> and the click are not
-mapped (nor are <LocalLeader>f and F on a file's own buffer in a review
-without a panel).
+mapped.
 
 ==============================================================================
 7. HEALTH                                                        *duet-health*
@@ -4378,9 +4378,11 @@ those that would edit the file after <LocalLeader>: <Tab>, <S-Tab>, `]a` and
 `[a` are mapped as typed, and <LocalLeader> before the others:
 <LocalLeader>a (also in Visual mode), <LocalLeader>A, <LocalLeader>e,
 <LocalLeader>d, <LocalLeader>@, <LocalLeader>R, <LocalLeader>f,
-<LocalLeader>F and <LocalLeader>? (see |maplocalleader|, which must be set
-before the review shows the buffer), and the session's <LocalLeader>q, Q
-and O. They are mapped only while a review
+<LocalLeader>F, <LocalLeader>r and <LocalLeader>? (see |maplocalleader|,
+which must be set before the review shows the buffer), and the session's
+<LocalLeader>q, Q and O. The panel's keys, <LocalLeader>f, F and r, act
+only in a review with a file panel (a walkthrough's <LocalLeader>r marks
+the step). They are mapped only while a review
 shows the buffer. In the tab of a review that shows it, they act on that
 review; elsewhere they do what they did before: your buffer-local mapping of
 the key, else your global one, else Neovim's key. Your buffer-local mappings

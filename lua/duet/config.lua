@@ -528,7 +528,8 @@ end
 
 -- The review's own keys (duet.review.keys: the view's, the review session's q, Q, O and the
 -- walkthrough's r, then diff mode's ]c and [c), those of the file's own buffer that follow
--- <LocalLeader> (the review's q, Q, O and r, and the annotation keys), and the panel's mouse keys
+-- <LocalLeader> (each with `own = "leader"`: the review's q, Q, O and r, the annotation keys, and
+-- R, f, F and ?), and the panel's mouse keys
 -- (a click, and the double to quadruple click with its drag and release), in that order: a
 -- walkthrough's key (WALKTHROUGH_KEYS) may not be one of them, the start of one or start with one
 -- (overlap()), on any of the review's buffers. tests/test_review_ui_keys.lua checks that every key
