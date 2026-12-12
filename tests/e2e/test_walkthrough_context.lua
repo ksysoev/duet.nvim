@@ -552,6 +552,33 @@ main["a context step on a missing file, past its end or on its old side fails, n
   eq(#child.api.nvim_list_tabpages(), 1)
 end
 
+-- The open of a FIFO never returned, and kept the editor from quitting; a device never ended
+-- its read (#619).
+main["a context step on a FIFO, a device or a directory fails at once, and the editor quits"] = function()
+  h.run({ "mkfifo", child.project .. "/pipe" })
+  -- No device can be made without root: a symlinked directory leads to one.
+  assert(vim.uv.fs_symlink("/dev", child.project .. "/devs"))
+  vim.fn.mkdir(child.project .. "/dir")
+  connect()
+  local odd = { title = "Odd", overview = "", groups = { { title = "Odd", steps = {} } } }
+  for i, path in ipairs({ "pipe", "devs/null", "dir" }) do
+    odd.groups[1].steps[i] = { title = path, body = "", file = path, line = 1 }
+  end
+  call(1, odd)
+  local problems = vim.tbl_map(function(i)
+    local path = odd.groups[1].steps[i].file
+    return ("group 1 step %d: %s is in neither the diff nor the reviewed version (read %s: not a regular file)"):format(
+      i,
+      path,
+      path
+    )
+  end, { 1, 2, 3 })
+  eq(answer(1), { "walkthrough: " .. table.concat(problems, "; "), true })
+  eq(#child.api.nvim_list_tabpages(), 1)
+  child.api.nvim_input("<C-\\><C-n>:qa!<CR>")
+  eq(e.wait_for_exit(child), true)
+end
+
 main["a context step first: the walkthrough opens on its file, alone in its pane, at its line"] = function()
   commit_base()
   connect()

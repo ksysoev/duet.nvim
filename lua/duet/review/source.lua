@@ -886,7 +886,9 @@ local function blob(root, object, filters)
   return run_git(root, { "cat-file", filters and "--filters" or "blob", object })
 end
 
----A worktree file as git stores it: a symlink's target, else the file's bytes.
+---A worktree file as git stores it: a symlink's target, else the file's bytes. Anything but a
+---regular file or a symlink fails at once, "not a regular file": the open of a FIFO would never
+---return (and keep the editor from quitting), a device such as /dev/zero never ends (#619).
 ---@param path string
 ---@return string|nil content
 ---@return string|nil err
@@ -898,6 +900,9 @@ local function read_worktree(path)
   end
   if stat.type == "link" then
     return fs("fs_readlink", path)
+  end
+  if stat.type ~= "file" then
+    return nil, "not a regular file"
   end
   local fd
   fd, err = fs("fs_open", path, "r", 438)

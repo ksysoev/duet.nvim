@@ -747,6 +747,33 @@ T["errors"]["a libuv call that fails at once calls back with its error"] = funct
   eq(result, { nil, "source: read f.txt: EFAKE: stub" })
 end
 
+-- An open of a FIFO never returns, a read of a device never ends (#619): the new side of
+-- anything but a regular file or a symlink fails at once, opening nothing.
+T["errors"]["the new side of a worktree path that is not a regular file fails at once"] = MiniTest.new_set({
+  parametrize = { { "a FIFO", "pipe" }, { "a character device", "devs/null" }, { "a directory", "dir" } },
+})
+
+T["errors"]["the new side of a worktree path that is not a regular file fails at once"]["%s"] = function(_, path)
+  local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
+  h.run({ "mkfifo", root .. "/pipe" })
+  -- No device can be made without root: a symlinked directory leads to one.
+  assert(vim.uv.fs_symlink("/dev", root .. "/devs"))
+  vim.fn.mkdir(root .. "/dir")
+  local src = must_resolve({ cwd = root })
+  local opened = 0
+  local result = with_stub(vim.uv, "fs_open", function(real, ...)
+    opened = opened + 1
+    return real(...)
+  end, function()
+    return {
+      wait(function(cb)
+        src:new_lines({ path = path, status = "M", added = 0, removed = 0, context = true }, cb)
+      end),
+    }
+  end)
+  eq({ result, opened }, { { nil, ("source: read %s: not a regular file"):format(path) }, 0 })
+end
+
 T["errors"]["a git failure is passed through, not taken for a missing ref"] = function()
   local root = new_repo({ ["f.txt"] = "a\n" }, "initial")
   local head = vim.trim(h.git(root, "rev-parse", "HEAD"))
