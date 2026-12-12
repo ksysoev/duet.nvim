@@ -388,6 +388,26 @@ T["validation error"] = MiniTest.new_set({
       "^review.walkthrough.prev_group: \\rx starts with the review's key <LocalLeader>r %(\\r%)$",
     },
     {
+      "a group key that is the file's own buffer's help key",
+      { review = { walkthrough = { next_group = "<LocalLeader>?" } } },
+      "^review.walkthrough.next_group: <LocalLeader>%? is the review's key <LocalLeader>%? %(\\%?%)$",
+    },
+    {
+      "a group key that is the file's own buffer's reload key as typed",
+      { review = { walkthrough = { prev_group = "\\R" } } },
+      "^review.walkthrough.prev_group: \\R is the review's key <LocalLeader>R %(\\R%)$",
+    },
+    {
+      "a group key that is the file's own buffer's panel key",
+      { review = { walkthrough = { mark_group = "<LocalLeader>f" } } },
+      "^review.walkthrough.mark_group: <LocalLeader>f is the review's key <LocalLeader>f %(\\f%)$",
+    },
+    {
+      "a diagram key that is the file's own buffer's filter key",
+      { review = { walkthrough = { diagram = "<LocalLeader>F" } } },
+      "^review.walkthrough.diagram: <LocalLeader>F is the review's key <LocalLeader>F %(\\F%)$",
+    },
+    {
       "a group key that is not a key",
       { review = { walkthrough = { prev_group = "a b" } } },
       "^review.walkthrough.prev_group: expected",

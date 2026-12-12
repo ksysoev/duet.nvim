@@ -824,6 +824,42 @@ T["real buffer"]["R that finds no changes clears the annotations from the file's
   eq(child.lua("return #vim.api.nvim_buf_get_extmarks(_G.buf, _G.v.annotator.ns, 0, -1, {})"), 0)
 end
 
+-- #617: the panel's keys (f, F, r) after <LocalLeader> need a panel; without one, they are what
+-- they were, and the help does not list them.
+T["real buffer"]["without a panel, <LocalLeader>f, F and r are the buffer's own, and the help leaves them out"] = function()
+  child.lua("vim.g.maplocalleader = ','")
+  child.cmd("edit work.lua")
+  for _, key in ipairs({ "f", "F", "r" }) do
+    child.cmd(("nnoremap <buffer> ,%s <Cmd>let g:own = get(g:, 'own', '') .. '%s'<CR>"):format(key, key))
+  end
+  child.lua([[
+    local source = require("duet.review.source")
+    local src = assert(source.wait(function(cb)
+      source.resolve({}, cb)
+    end))
+    _G.v = assert(_G.open_view(src, { spec = {}, panel = false }))
+    assert(_G.wait(function()
+      return _G.v.shown ~= nil
+    end), "no file shown")
+  ]])
+  child.lua("_G.show(...)", { "work.lua" })
+  child.lua("_G.at('new', 1)")
+  eq(child.lua("return vim.api.nvim_buf_get_name(0)"), child.lua("return vim.fn.getcwd()") .. "/work.lua")
+  child.type_keys(",f", ",F", ",r")
+  eq(child.lua("return { vim.g.own, _G.v:panel_window() or false, vim.tbl_count(_G.v.reviewed) }"), { "fFr", false, 0 })
+  local help = child.lua("return _G.v:help()")
+  eq(
+    vim.tbl_filter(function(line)
+      return line:find("<LocalLeader>", 1, true) ~= nil
+    end, help),
+    -- The q of _G.open_view(), the view's owner here.
+    {
+      "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @ R ?",
+      "  and <LocalLeader> before q",
+    }
+  )
+end
+
 T["real buffer"]["the <LocalLeader> keys go once the review closes, though maplocalleader changed"] = function()
   child.lua("vim.g.maplocalleader = ','")
   child.cmd("edit work.lua")

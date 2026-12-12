@@ -228,7 +228,8 @@ lua/duet/
                            --   buffer, 'diffopt', 'fillchars'), after the annotator's pad
   review/keys.lua          -- the review's keys: one table (data only, no requires) read by the view, the review
                            --   session, the walkthrough and config (the walkthrough-key check): each key's
-                           --   lhs, on the file's own buffer as typed or after <LocalLeader>, the owner keys
+                           --   lhs, on the file's own buffer as typed or after <LocalLeader> (every key but
+                           --   the panel's <CR>: one rule, #617), the owner keys
                            --   (q, Q, O, r), the panel's only, the panel's mouse keys, the walkthrough's key names
                            --   (step, group and diagram keys)
   review/panel.lua         -- the review's file panel (REVIEWED: the reviewed mark, also the walkthrough outline's):
@@ -916,9 +917,12 @@ latest call winning), and `view:windows()` gives the diff's windows, and `view:a
 `across()` (nil without it), and `view:fit(buf, row, blank, tag)` the annotator's `fit` for an owner's `Pad` (false
 without a store: the pad draws a mark of its own), and `view:layer()` the diff's filler layer for an owner's `Pad`
 (nil without `across()`). A view's help (`?`) lists the owner's keys after `?` and drops the
-line of a single key an owner key replaces (`r`). On the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
-(`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else they are
-what they were.
+line of a single key an owner key replaces (`r`). Every review key works on the file's own buffer (#617): `<Tab>`,
+`<S-Tab>`, `]a` and `[a` as typed, those Vim uses there (to edit, move or search) after <LocalLeader> (`a A e d @ R f
+F ?`, `q Q O r`); the panel's keys there (`f F r`) act only in a view with a panel, else they are what they were. On
+the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
+(`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else (`r` with a
+panel: the view's, mark the file reviewed) they are what they were.
 `on_submit` is the one decider of what becomes of the annotations; owners hear the rest through events:
 `session:on(event, fn)` (an unknown event is a programmer error; gives `off()`, which stops `fn` at once, also
 during an emit), each listener under pcall (an error is shown and logged), in the order added: `handed` (`{ final,

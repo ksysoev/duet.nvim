@@ -191,6 +191,19 @@ set[":Duet annotate of a missing file is an error and opens nothing; Q discards"
   eq(e.prompts(child), {})
 end
 
+-- Issue #617: a document review has no file panel, so none of its keys on the document.
+set[":Duet annotate maps no <LocalLeader>f nor <LocalLeader>F: there is no file panel"] = function()
+  e.cmd(child, "let maplocalleader = ','")
+  e.write_file(child, "plan.md", PLAN)
+  e.cmd(child, "Duet annotate plan.md")
+  wait_review()
+  eq(child.lua_get("{ vim.fn.maparg(',f', 'n'), vim.fn.maparg(',F', 'n') }"), { "", "" })
+  -- Vim's `,` then `f`, which <Esc> cancels.
+  e.type(child, ",f", "<Esc>")
+  eq(child.lua_get("require('duet.review.ui').current():panel_window()"), vim.NIL)
+  eq(#child.api.nvim_tabpage_list_wins(0), 2)
+end
+
 -- Criterion 4: review_document through the bridge ----------------------------------------------
 
 ---Run `:Duet`, wait for the agent's input box, then start the bridge for its session.

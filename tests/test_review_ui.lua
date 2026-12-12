@@ -450,7 +450,7 @@ local HELP = {
   "  ]a [a          next / previous annotation",
   "  @              list the annotations",
   "  ?              this help",
-  "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @",
+  "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before r a A e d @ R f F ?",
   "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
 }
 
@@ -478,11 +478,18 @@ T["close"]["the help lists the review's keys, the panel's only with a panel"] = 
     [HELP[9]] = true,
   }
   eq(got[1], HELP)
+  -- Without a panel, the file's own buffer has no <LocalLeader>f nor <LocalLeader>F either.
+  local no_panel = vim.tbl_map(function(line)
+    if line == HELP[17] then
+      return "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @ R ?"
+    end
+    return line
+  end, HELP)
   eq(
     got[2],
     vim.tbl_filter(function(line)
       return not panel_lines[line]
-    end, HELP)
+    end, no_panel)
   )
 end
 
