@@ -1970,15 +1970,15 @@ duet runs agents through adapters. An adapter knows the agent's command line
 and how to give it duet's MCP server, hooks and system prompt. The rest of
 duet only talks to adapters. Built-in adapters:
 
-  `claude`  Claude Code (https://code.claude.com). Supports the MCP server,
-            plan review, the system prompt and the agent status
-            (|duet-status|).
-  `codex`   OpenAI Codex CLI (https://github.com/openai/codex). Supports the
-            MCP server, the system prompt and the agent status (`done`
-            only: |duet-status|); not plan review (|duet-agents-codex|).
-  `opencode` opencode (https://opencode.ai). Supports the MCP server and
-            the system prompt; not plan review, nor the agent status
-            (|duet-agents-opencode|).
+  `claude`    Claude Code (https://code.claude.com). Supports the MCP server,
+              plan review, the system prompt and the agent status
+              (|duet-status|).
+  `codex`     OpenAI Codex CLI (https://github.com/openai/codex). Supports
+              the MCP server, the system prompt and the agent status (`done`
+              only: |duet-status|); not plan review (|duet-agents-codex|).
+  `opencode`  opencode (https://opencode.ai). Supports the MCP server and
+              the system prompt; not plan review, nor the agent status
+              (|duet-agents-opencode|).
 
 duet never changes an agent's own configuration files. For Claude Code, it
 writes a per-session `mcp.json` and `settings.json` and passes them with
