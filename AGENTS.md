@@ -187,7 +187,8 @@ lua/duet/
   show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
                            --   swap file), one window per tab, the recent ones (list, reopen, complete: :Duet
                            --   history lists them; a show with `{ listed = false }` is not one)
-  review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI), the git
+  review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI; a worktree side
+                           --   read from a regular file or a symlink only, else `not a regular file`, #619), the git
                            --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default;
                            --   context files (spec.context, set_context()) listed after the changes;
                            --   context_files(paths) (the annotated files the review does not list that the

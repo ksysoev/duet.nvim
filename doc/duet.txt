@@ -2551,7 +2551,9 @@ The tools ~
                than `"changes"` or `"review"`), then the steps
                against the diff
                (a file in neither the diff nor the reviewed version,
-               with why it could not be read, a path outside the
+               with why it could not be read: in the worktree, a
+               FIFO, a device or a directory is `not a regular file`,
+               never read; a path outside the
                repository or in its .git directory, `side` "old" on a context
                step, lines past the end of their side). Each
                error names every problem it found, each with its step,
