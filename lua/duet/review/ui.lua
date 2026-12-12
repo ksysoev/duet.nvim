@@ -133,6 +133,8 @@ local relined_groups = 0
 ---@field desc string
 ---@field run fun(view: duet.review.View)
 ---@field extra? string the lhs of a key of the view's owner it runs (REAL_EXTRA)
+---@field panel? boolean a key of the file panel's (show or hide it, filter it): on the file's own
+---buffer, a view without a panel leaves it to what it was
 
 ---@param fn fun(a: duet.review.Annotator)
 ---@return fun(view: duet.review.View)
@@ -253,6 +255,44 @@ for _, key in ipairs(ANNOTATE_KEYS) do
     run = key.run,
   }
 end
+-- The view's other keys (View:map_keys()), after <LocalLeader> there: every review key works on
+-- the file's own buffer.
+vim.list_extend(REAL_KEYS, {
+  {
+    mode = "n",
+    lhs = own_lhs(K.lhs.panel),
+    desc = "show or hide the file panel",
+    panel = true,
+    run = function(view)
+      view:toggle_panel()
+    end,
+  },
+  {
+    mode = "n",
+    lhs = own_lhs(K.lhs.filter),
+    desc = "list only the files not reviewed",
+    panel = true,
+    run = function(view)
+      view:toggle_filter()
+    end,
+  },
+  {
+    mode = "n",
+    lhs = own_lhs(K.lhs.reload),
+    desc = "reload the review",
+    run = function(view)
+      view:reload()
+    end,
+  },
+  {
+    mode = "n",
+    lhs = own_lhs(K.lhs.help),
+    desc = "review keys",
+    run = function(view)
+      require("duet.util").notify(table.concat(view:help(), "\n"))
+    end,
+  },
+})
 
 -- The keys a view's owner may add (duet.review.ViewOpts.keys) that the file's own buffer gets
 -- after <LocalLeader> (duet.review.keys: `owner`): there they run the view's key of that lhs; a
@@ -331,13 +371,19 @@ end
 -- REAL_KEYS and the keys of plain_extra() on the file's own buffers the reviews show on their
 -- new side: in the tab of a view that shows the buffer, they act on its review (`<Tab>` moves
 -- through its files, …); elsewhere they are what they were (see duet.review.overlay). A key of
--- REAL_EXTRA or plain_extra() acts only when the view has a key of that lhs.
+-- REAL_EXTRA or plain_extra() acts only when the view has a key of that lhs, a key of the panel's
+-- only when the view has a panel.
 local overlay = require("duet.review.overlay").Overlay.new({
   keys = real_keys,
   desc_suffix = ", in the review's tab",
   pick = function(holders, key)
     local view = M.current()
-    if view and holders[view] and (not key.extra or view:extra_key(key.extra)) then
+    if
+      view
+      and holders[view]
+      and (not key.extra or view:extra_key(key.extra))
+      and (not key.panel or view.has_panel)
+    then
       return view
     end
     return nil
@@ -377,15 +423,20 @@ local function lhs_of(names, sep)
   )
 end
 
+-- The keys of the file panel's the file's own buffer gets (REAL_KEYS: `panel`), which a view
+-- without a panel does not map.
+local PANEL_OWN = { [K.lhs.panel] = true, [K.lhs.filter] = true }
+
 ---The keys of the file's own buffer, as the help lists them: those mapped as typed, then those
----after <LocalLeader> but the owner's (duet.review.keys).
+---after <LocalLeader> but the owner's (duet.review.keys); without `panel`, not the panel's.
+---@param panel boolean
 ---@return string
-local function own_buffer_help()
+local function own_buffer_help(panel)
   local typed, leader = {}, {}
   for _, key in ipairs(K.list) do
     if key.own == "typed" then
       typed[#typed + 1] = key.lhs
-    elseif key.own == "leader" and not key.owner then
+    elseif key.own == "leader" and not key.owner and (panel or not PANEL_OWN[key.lhs]) then
       leader[#leader + 1] = key.lhs
     end
   end
@@ -394,6 +445,9 @@ local function own_buffer_help()
     table.concat(leader, " ")
   )
 end
+
+-- The help's line of the file's own buffer, with a panel and without (View:help()).
+local OWN_HELP, OWN_HELP_NO_PANEL = own_buffer_help(true), own_buffer_help(false)
 
 local HELP = {
   "duet review keys:",
@@ -412,7 +466,7 @@ local HELP = {
   help_line(lhs_of({ "next_annotation", "prev_annotation" }), "next / previous annotation"),
   help_line(K.lhs.list, "list the annotations"),
   help_line(K.lhs.help, "this help"),
-  own_buffer_help(),
+  OWN_HELP,
   "in an annotation's input: <C-s> or :w saves, <Esc> or q (Normal mode) cancels",
 }
 
@@ -2059,6 +2113,9 @@ function View:help()
     return not PANEL_HELP[line]
   end, HELP)
   for _, line in ipairs(help) do
+    if not self.has_panel and line == OWN_HELP then
+      line = OWN_HELP_NO_PANEL
+    end
     if vim.startswith(line, "  " .. K.lhs.help .. " ") then
       if not replaced(line) then
         lines[#lines + 1] = line

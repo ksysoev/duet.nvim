@@ -132,8 +132,8 @@ In one of your git projects, with `claude` on your `PATH`:
 2. `:Duet send Explain {file}` sends it a reference to the file you were in.
 3. Ask the agent for a change, in its terminal as usual.
 4. `:Duet review` opens its changes in a review tab. On a line, `a` opens an input: type a comment and save it with
-   `<C-s>`. `q` sends your annotations to the agent. On the new side, your file's own buffer, these keys follow
-   `<LocalLeader>` (`\a`, `\q` in a clean Neovim).
+   `<C-s>`. `q` sends your annotations to the agent. Every review key works on the new side, your file's own buffer,
+   too: those that would edit it follow `<LocalLeader>` (`\a`, `\q`, `\?` in a clean Neovim).
 
 [Getting started](https://ksysoev.github.io/duet.nvim/getting-started.html) (`:help duet-getting-started`) walks you
 through a whole first session.

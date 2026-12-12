@@ -11,7 +11,7 @@ local M = {}
 ---@field name string what the key does, the name its readers look it up by (M.lhs)
 ---@field lhs string the key, as the review maps it
 ---@field own? "typed"|"leader" on the file's own buffer: mapped as typed, or after <LocalLeader>
----(there the plain keys edit the file); nil: not mapped there
+---(there the plain keys are Vim's: they edit the file, search, …); nil: not mapped there
 ---@field owner? boolean a key of the view's owner (the review session's, the walkthrough's), which
 ---the view forwards on the file's own buffer after <LocalLeader> (a view without it leaves it to
 ---what it was)
@@ -35,10 +35,10 @@ M.list = {
   { name = "edit", lhs = "e", own = "leader" },
   { name = "delete", lhs = "d", own = "leader" },
   { name = "list", lhs = "@", own = "leader" },
-  { name = "reload", lhs = "R" },
-  { name = "panel", lhs = "f" },
-  { name = "filter", lhs = "F" },
-  { name = "help", lhs = "?" },
+  { name = "reload", lhs = "R", own = "leader" },
+  { name = "panel", lhs = "f", own = "leader" },
+  { name = "filter", lhs = "F", own = "leader" },
+  { name = "help", lhs = "?", own = "leader" },
   { name = "open", lhs = "<CR>", panel = true },
 }
 

@@ -638,6 +638,69 @@ T["review.worktree_buffer"]["the new side of a worktree file, %s"] = function(
   eq({ name, got[2] }, { want_name, want_modifiable })
 end
 
+-- Issue #617: ? R f F after <LocalLeader> on the file's own buffer ---------------------------
+
+T["on the file's own buffer, <LocalLeader>? R f F do what ? R f F do; its own mappings are back after"] = function()
+  child.lua("_G.h.record_notify()")
+  e.cmd(child, "let maplocalleader = ','")
+  -- The user's own mappings of those keys on work.lua, which the review holds while it shows it.
+  e.edit(child, "work.lua", { "x", "Y", "z", "w" })
+  for _, key in ipairs({ "?", "R", "f", "F" }) do
+    e.cmd(child, ("nnoremap <buffer> ,%s <Cmd>let g:own = get(g:, 'own', '') .. '%s'<CR>"):format(key, key))
+  end
+  e.cmd(child, "Duet review --untracked --worktree")
+  wait_shown("work.lua")
+  e.type(child, "<C-w>l", "<C-w>l")
+  eq(review().focus, "new")
+  eq(child.lua_get("vim.api.nvim_buf_get_name(0)"), child.project .. "/work.lua")
+  local function kinds()
+    return vim.tbl_map(function(w)
+      return w.kind
+    end, review().windows)
+  end
+  -- <LocalLeader>? shows the help, which lists them.
+  e.type(child, ",?")
+  local help = ""
+  h.wait(function()
+    for _, note in ipairs(e.notes(child)) do
+      if note.msg:find("duet review keys:", 1, true) then
+        help = note.msg
+        return true
+      end
+    end
+    return false
+  end, e.TIMEOUT)
+  local own_line = "on the file's own buffer: <Tab> <S-Tab> ]a [a, and <LocalLeader> before a A e d @ R f F ?"
+  eq(vim.tbl_contains(vim.split(help, "\n"), own_line), true)
+  -- <LocalLeader>f hides and shows the panel, the focus kept.
+  e.type(child, ",f")
+  eq(kinds(), { "old", "new" })
+  e.type(child, ",f")
+  eq(kinds(), { "panel", "old", "new" })
+  eq(review().focus, "new")
+  -- <LocalLeader>F lists only the files not reviewed, then all of them again.
+  wait_panel()
+  e.type(child, ",F")
+  eq(panel()[2], "? help  [unreviewed]")
+  e.type(child, ",F")
+  eq(panel()[2], "? help")
+  -- <LocalLeader>R reloads the changes.
+  e.write_file(child, "a_new.txt", { "fresh" })
+  e.type(child, ",R")
+  h.wait(function()
+    return #review().files == 2
+  end, e.TIMEOUT)
+  eq(review().files, { "a_new.txt", "work.lua" })
+  eq(review().focus, "new")
+  -- None of the user's mappings ran in the review; once it closes, they are back.
+  eq(child.lua_get("vim.g.own"), vim.NIL)
+  e.cmd(child, "tabclose")
+  eq(review(), vim.NIL)
+  eq(child.lua_get("vim.api.nvim_buf_get_name(0)"), child.project .. "/work.lua")
+  e.type(child, ",?", ",R", ",f", ",F")
+  eq(child.lua_get("vim.g.own"), "?RfF")
+end
+
 -- The renderer (issue #440) -----------------------------------------------------------------
 
 -- The removed optional renderer's name, in two parts so that no file of the repo names it (the

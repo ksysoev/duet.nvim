@@ -143,7 +143,9 @@ git: to see them too, run >vim
 - `\q` closes the review and sends your annotations to the agent as one
   prompt (|duet-review-session|); `\Q` closes it and throws them away.
 - In the file panel and on the old side the same keys need no
-  <LocalLeader>: `a`, `q`, `Q`, and `?` lists them all.
+  <LocalLeader>: `a`, `q`, `Q`, and `?` lists them all. One rule: every
+  review key works on your file's own buffer, those that would edit it
+  after <LocalLeader> (`\?` lists them there).
 An annotation that asks something ("why??", "explain this") is a question:
 the agent answers it in a document before it changes code
 (|duet-review-questions|). The agent can also ask you for a review and
@@ -959,7 +961,8 @@ review ~
         `F`, `?`, `<CR>`, `]c`, `[c`, the panel's mouse keys `<LeftRelease>`,
         `<2-LeftMouse>`, `<2-LeftDrag>` and `<2-LeftRelease>` and the same
         with 3 and 4, and on the file's own buffer `<LocalLeader>` before
-        `q`, `Q`, `O`, `r`, `a`, `A`, `e`, `d` and `@`). Nor may one be the
+        `q`, `Q`, `O`, `r`, `a`, `A`, `e`, `d`, `@`, `R`, `f`, `F` and `?`).
+        Nor may one be the
         start of
         another of these keys, or start with one, as typed (e.g. `]` and
         `]a`, or `\` and `\a` with the default <LocalLeader>): the review
@@ -1548,9 +1551,10 @@ In the file panel and the scratch diff buffers (|duet-review|):
                   (|duet-review-session|).
   Q               discard the annotations and close the review.
   O               send the annotations now and keep reviewing.
-On the file's own buffer (the editable new side), only <Tab>, <S-Tab>, `]a`
-and `[a` are mapped as above; the others follow <LocalLeader>:
-<LocalLeader>a, A, e, d, @, q, Q and O.
+On the file's own buffer (the editable new side), the review's keys work
+too, those that would edit the file (or search it) after <LocalLeader>:
+<Tab>, <S-Tab>, `]a` and `[a` are mapped as above, the others follow
+<LocalLeader>: <LocalLeader>a, A, e, d, @, R, f, F, ?, q, Q and O.
 
 In the annotation's input float:
   <C-s>           save (Normal and Insert mode).
@@ -1558,7 +1562,8 @@ In the annotation's input float:
 
 A document review (|duet-review-document|), such as a plan review
 (|duet-plan|), has no file panel: `f`, `F`, `r`, <CR> and the click are not
-mapped.
+mapped (nor are <LocalLeader>f and F on a file's own buffer in a review
+without a panel).
 
 ==============================================================================
 7. HEALTH                                                        *duet-health*
@@ -4368,11 +4373,14 @@ Neovim's: there `dp` and `do` do not reach |dp| and |do|; use |:diffput| and
 |:diffget| instead. In Visual mode in the scratch diff buffers and the panel,
 `a` annotates, so the text objects that start with it (|aw|, |ap|, …) are not
 there.
-On the file's own buffer, which you can edit, only <Tab>, <S-Tab>, `]a` and
-`[a` are mapped, and <LocalLeader> before the other annotation keys:
+On the file's own buffer, which you can edit, the review's keys work too,
+those that would edit the file after <LocalLeader>: <Tab>, <S-Tab>, `]a` and
+`[a` are mapped as typed, and <LocalLeader> before the others:
 <LocalLeader>a (also in Visual mode), <LocalLeader>A, <LocalLeader>e,
-<LocalLeader>d and <LocalLeader>@ (see |maplocalleader|, which must be set
-before the review shows the buffer). They are mapped only while a review
+<LocalLeader>d, <LocalLeader>@, <LocalLeader>R, <LocalLeader>f,
+<LocalLeader>F and <LocalLeader>? (see |maplocalleader|, which must be set
+before the review shows the buffer), and the session's <LocalLeader>q, Q
+and O. They are mapped only while a review
 shows the buffer. In the tab of a review that shows it, they act on that
 review; elsewhere they do what they did before: your buffer-local mapping of
 the key, else your global one, else Neovim's key. Your buffer-local mappings
