@@ -625,6 +625,9 @@ end
 local GITLINK = "160000"
 -- The mode of a side the path is not on.
 local ABSENT = "000000"
+-- The bytes of paths a `--numstat` by name gets at most: far below any system's command line
+-- limit (ARG_MAX, 1 MiB on macOS).
+local NUMSTAT_CHUNK = 64 * 1024
 
 ---Parse `git diff --raw -z`: `:<old mode> <new mode> <old id> <new id> <status>`, then the
 ---path, or the old and new paths of a rename or copy.
@@ -800,7 +803,7 @@ end
 ---locales.
 ---@param root string
 ---@param files duet.review.File[] as `--raw` lists them
----@param numstat async fun(paths: string[]): duet.review.GitRun the diff of `paths`
+---@param numstat async fun(paths: string[]): duet.review.GitRun the diff of `paths` (not empty)
 ---@return duet.review.GitRun|nil
 ---@async
 local function numstat_hashable(root, files, numstat)
@@ -824,20 +827,35 @@ local function numstat_hashable(root, files, numstat)
   if next(left_out) == nil then
     return nil
   end
-  local paths = {}
+  -- The paths in chunks of at most NUMSTAT_CHUNK bytes, so no command line is too long; a
+  -- rename's two paths in one chunk, so git pairs them. No chunk is empty: no path would be the
+  -- whole diff again.
+  local chunks, chunk, size = {}, {}, 0
   for _, file in ipairs(files) do
     if not left_out[file.path] then
-      paths[#paths + 1] = file.path
-      if file.old_path then
-        paths[#paths + 1] = file.old_path
+      local bytes = #file.path + 1 + (file.old_path and #file.old_path + 1 or 0)
+      if #chunk > 0 and size + bytes > NUMSTAT_CHUNK then
+        chunks[#chunks + 1], chunk, size = chunk, {}, 0
       end
+      chunk[#chunk + 1] = file.path
+      if file.old_path then
+        chunk[#chunk + 1] = file.old_path
+      end
+      size = size + bytes
     end
   end
-  -- No path would be the whole diff again.
-  if #paths == 0 then
-    return { out = "" }
+  if #chunk > 0 then
+    chunks[#chunks + 1] = chunk
   end
-  return numstat(paths)
+  local out = {}
+  for _, paths in ipairs(chunks) do
+    local run = numstat(paths)
+    if not run.out then
+      return run
+    end
+    out[#out + 1] = run.out
+  end
+  return { out = table.concat(out) }
 end
 
 ---The changed files, sorted by path; `cb(files)` or `cb(nil, err)`, on the main loop.

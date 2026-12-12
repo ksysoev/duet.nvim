@@ -400,6 +400,45 @@ end
 
 T["unhashable files"] = MiniTest.new_set()
 
+T["unhashable files"]["many paths: by name in chunks, a rename's paths together, every count kept"] = function()
+  -- 300 paths of 230 bytes: more than one chunk of 64 KiB.
+  local files, want = { ["special.txt"] = "s\n", ["ren_old.txt"] = RENAMED }, {}
+  for i = 1, 300 do
+    local path = ("%s%03d.txt"):format(("d"):rep(223), i)
+    files[path] = "a\n"
+    want[#want + 1] = { path = path, status = "M", added = 1, removed = 1 }
+  end
+  local root = new_repo(files, "initial")
+  for path in pairs(files) do
+    if path:find("^d") then
+      h.write_file(root, path, "A\n")
+    end
+  end
+  h.git(root, "mv", "ren_old.txt", "ren_new.txt")
+  h.write_file(root, "ren_new.txt", (RENAMED:gsub("r10", "R10")))
+  vim.fn.delete(root .. "/special.txt")
+  h.run({ "mkfifo", root .. "/special.txt" })
+  want[#want + 1] = { path = "ren_new.txt", old_path = "ren_old.txt", status = "R", added = 1, removed = 1 }
+  want[#want + 1] = { path = "special.txt", status = "M", added = 0, removed = 0 }
+
+  local got, runs = with_git_runs(function()
+    return files_of(must_resolve({ cwd = root }))
+  end)
+  eq(got, want)
+  local numstat = numstat_runs(runs)
+  eq(#numstat, 3)
+  -- The rename's two paths in one run, one after the other.
+  local together = 0
+  for _, args in ipairs(numstat) do
+    for i, arg in ipairs(args) do
+      if arg == "ren_new.txt" and args[i + 1] == "ren_old.txt" then
+        together = together + 1
+      end
+    end
+  end
+  eq(together, 1)
+end
+
 T["unhashable files"]["the new side of a FIFO and a socket: not a regular file (#622)"] = function()
   local root = new_repo({ ["a.txt"] = "a\n", ["pipe"] = "p\n", ["sock"] = "s\n" }, "initial")
   vim.fn.delete(root .. "/pipe")
