@@ -428,7 +428,8 @@ local CONTEXT_TAG = " [context]"
 
 ---The file list as an outline: each file's status, `+N -M`, path and number of annotations, the
 ---reviewed mark once reviewed (a context file: no status nor counts, its path followed by ` [context]`); with
----`filter`, the reviewed files are left out, except the current one.
+---`filter`, the reviewed files are left out, except the current one. With an icon provider
+---(duet.review.icons, #598), each path has its file's icon before it, in the provider's highlight group.
 ---@param files duet.review.File[]
 ---@param reviewed table<string, true> by path
 ---@param counts table<string, integer> annotations by path
@@ -444,6 +445,18 @@ local function file_outline(files, reviewed, counts, filter, index)
       width = math.max(width, #stats[i])
     end
   end
+  -- The icon of each file's path (a rename: the new one), and the widest icon's cells.
+  local icons, icon_width = {}, 0
+  local icon_of = require("duet.review.icons").lookup()
+  if icon_of then
+    for i, file in ipairs(files) do
+      local icon, hl = icon_of(file.path)
+      if icon then
+        icons[i] = { text = icon, hl = hl }
+        icon_width = math.max(icon_width, vim.fn.strdisplaywidth(icon))
+      end
+    end
+  end
   local entries, current = {}, nil
   for i, file in ipairs(files) do
     local done = reviewed[file.path] == true
@@ -454,9 +467,7 @@ local function file_outline(files, reviewed, counts, filter, index)
       local head
       if file.context then
         -- In line with the paths of the changes (when there are any), then the tag.
-        head = (" "):rep(width > 0 and width + 3 or 0) .. path
-        highlights[#highlights + 1] = { #head + 1, #head + #CONTEXT_TAG, "DuetReviewContext" }
-        head = head .. CONTEXT_TAG
+        head = (" "):rep(width > 0 and width + 3 or 0)
       else
         local stat = stats[i] .. (" "):rep(width - #stats[i])
         if STATUS_HL[file.status] then
@@ -467,7 +478,20 @@ local function file_outline(files, reviewed, counts, filter, index)
           highlights[#highlights + 1] = { 2, 2 + #added, "DuetReviewAdded" }
           highlights[#highlights + 1] = { 3 + #added, 2 + #stats[i], "DuetReviewDeleted" }
         end
-        head = file.status .. " " .. stat .. " " .. path
+        head = file.status .. " " .. stat .. " "
+      end
+      if icon_width > 0 then
+        -- Padded to the widest icon, so the paths stay in line (a file with no icon: blanks).
+        local icon = icons[i] and icons[i].text or ""
+        if icons[i] and icons[i].hl then
+          highlights[#highlights + 1] = { #head, #head + #icon, icons[i].hl }
+        end
+        head = head .. icon .. (" "):rep(icon_width - vim.fn.strdisplaywidth(icon) + 1)
+      end
+      head = head .. path
+      if file.context then
+        highlights[#highlights + 1] = { #head + 1, #head + #CONTEXT_TAG, "DuetReviewContext" }
+        head = head .. CONTEXT_TAG
       end
       entries[#entries + 1] = {
         label = head .. (n > 0 and ("  [%d]"):format(n) or ""),
