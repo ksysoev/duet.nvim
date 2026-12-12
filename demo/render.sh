@@ -177,6 +177,12 @@ take() {
   mkdir -p "$mock_dir"
   seed_home
   sh demo/project.sh "$clip"
+  # The fixtures are recorded on macOS, where /tmp is /private/tmp: Claude's recorded tool calls
+  # name the scene /private/tmp/duet-demo. Elsewhere that path must be the scene too, or a replayed
+  # edit fails and the take waits in vain.
+  if [ "$mode" = replay ] && ! [ /private/tmp/duet-demo -ef /tmp/duet-demo ]; then
+    die "$clip: /private/tmp/duet-demo is not the scene: link it (sudo mkdir -p /private && sudo ln -s /tmp /private/tmp)"
+  fi
 
   commit=$(sh demo/project.sh commit "$clip")
   duet=$(git rev-parse HEAD)

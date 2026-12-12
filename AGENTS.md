@@ -1048,7 +1048,8 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   the demo (`demo/`) or the tools' pins (`mise.toml`, `mise.lock`), and builds and deploys it on such a push to main. The generator's modules are pure and tested
   by `tests/test_site.lua`. **The demo GIFs** are part of each deploy: the workflow's job Render runs `mise run
   demo:ci` (every clip that has a fixture, replayed with the pinned Claude Code; vhs and ttyd pinned as tools of that
-  task, ffmpeg Ubuntu 24.04's, the font by `mise run demo:font`) and uploads them as the artifact `demo-gifs`; on main, Build puts
+  task, ffmpeg Ubuntu 24.04's, the font by `mise run demo:font`, and `/private/tmp` linked to `/tmp`: the fixtures
+  are recorded on macOS, and render.sh refuses a replay where `/private/tmp/duet-demo` is not the scene) and uploads them as the artifact `demo-gifs`; on main, Build puts
   them in `.site/demo/<clip>.gif` before the Pages upload. `mise run site` does not render them. A clip that fails
   fails the run, naming the clip, and nothing is deployed, the manual's changes included: a change that
   breaks a replay (a new or renamed MCP tool changes the requests the mock matches) records the fixtures again

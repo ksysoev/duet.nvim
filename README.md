@@ -214,7 +214,8 @@ Night, nvim-web-devicons and lualine, which the task fetches into the demo's own
 (`NVIM_APPNAME=duet-demo`); their commits and the font's release are pinned in `demo/deps.sh`.
 
 The clips are not committed. The `Site` workflow renders every clip that has a fixture (`mise run demo:ci`, on Linux:
-`mise run demo` with vhs and ttyd pinned as tools of that task) and publishes them with the site, at
+`mise run demo` with vhs and ttyd pinned as tools of that task; the fixtures are recorded on macOS, so on Linux
+`/private/tmp` is linked to `/tmp`) and publishes them with the site, at
 `https://ksysoev.github.io/duet.nvim/demo/<clip>.gif`, which this README and the site's landing page show. It runs on
 each push to `main` that changes duet (`lua/`, `bridge/`, `plugin/`), the demo (`demo/`), the site or the tools'
 pins (`mise.toml`, `mise.lock`), so the clips follow the UI. A clip that fails to render fails the run, naming the clip, and nothing is deployed: the site keeps its
