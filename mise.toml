@@ -14,7 +14,8 @@
 #     DUET_COVERAGE=1 on `mise run test` (or test:e2e) collects the stats alone, once
 #     `mise run deps:coverage` has installed luacov.
 #   mise run site    -- build the documentation site from doc/duet.txt into .site/ (scripts/site.lua)
-#   mise run demo    -- record the README's clips into demo/out/ (needs vhs and a logged-in claude)
+#   mise run demo    -- record the README's clips into demo/out/ (needs vhs, a logged-in claude and
+#     the demo's font: `mise run demo:font` once; the editor's plugins are fetched by the task)
 # Neovim itself is not pinned here: tests use the `nvim` on PATH, or $DUET_NVIM_BIN.
 # (Don't use $NVIM for this: inside a Neovim terminal it holds the parent's socket path.)
 
@@ -119,6 +120,11 @@ description = "Record the README's demo clips (demo/*.tape) into demo/out/: need
 # Not run in CI: each take is a real Claude Code session with model calls. `mise run demo hero`
 # records one clip (hero, drive, walkthrough).
 run = "sh demo/render.sh"
+
+[tasks."demo:font"]
+description = "Install the demo's terminal font (JetBrainsMono Nerd Font, pinned in demo/deps.sh) for VHS"
+# Into ~/Library/Fonts on macOS, $XDG_DATA_HOME/fonts on Linux: where VHS's headless browser finds it.
+run = "sh demo/deps.sh font"
 
 [tasks.clean]
 description = "Remove downloaded test dependencies"
