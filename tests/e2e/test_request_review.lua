@@ -212,6 +212,32 @@ main["q answers the waiting call with the annotations in revdiff format"] = func
   eq(e.prompts(child), {})
 end
 
+-- Issue #622 ---------------------------------------------------------------------------------
+
+main["a tracked file replaced by a FIFO: the review opens, the FIFO listed with its status"] = function()
+  local root = child.project
+  h.write_file(root, "pipe.txt", { "p" })
+  h.git(root, "add", "pipe.txt")
+  h.git(root, "commit", "-q", "-m", "pipe")
+  vim.fn.delete(root .. "/pipe.txt")
+  h.run({ "mkfifo", root .. "/pipe.txt" })
+  connect()
+  request(1)
+  wait_review()
+  local lines = panel()
+  for _, entry in ipairs({ "M +1 -1 mod.lua", "A +1 -0 new.txt", "M +0 -0 pipe.txt" }) do
+    eq(
+      { entry, #vim.tbl_filter(function(line)
+        return line:find(entry, 1, true) ~= nil
+      end, lines) },
+      { entry, 1 }
+    )
+  end
+  e.type(child, "q")
+  eq(answer(1), { APPROVED, false })
+  wait_closed()
+end
+
 -- Questions (issue #25) ---------------------------------------------------------------------
 
 local QUESTIONS = "Some annotations below are questions, not change requests. First answer every question: call "

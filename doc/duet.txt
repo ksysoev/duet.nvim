@@ -1350,7 +1350,10 @@ diagrams ~
       `A...B`             the merge base of A and B vs B
     A ref `default` is origin/HEAD, else `main`, else `master`. `--untracked`
     lists untracked files too, when the new side is the worktree, except a
-    file you cannot read (e.g. mode 000), which git cannot diff. {paths}
+    file you cannot read (e.g. mode 000), which git cannot diff. A tracked
+    file git cannot read in the worktree (a FIFO, a socket, a device, a file
+    you cannot read) is listed with its status and `+0 -0`, the other files
+    as usual; showing it is an error that names it. {paths}
     narrow the files, each flag given as `--flag=P` or `--flag P`, and
     repeatable: `--only=P`, a path or a suffix after a `/`; `--include=P`
     (`-I P`), paths under P; `--exclude=P` (`-X P`), not under P. A path

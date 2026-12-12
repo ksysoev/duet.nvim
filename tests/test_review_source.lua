@@ -299,6 +299,200 @@ T["untracked"]["only files the user cannot read: none listed, no error (#369)"] 
   eq(files_of(must_resolve({ cwd = root, untracked = true })), {})
 end
 
+---Make a Unix socket at `rel` under `root`: bound from the root, as a socket's path is short.
+local function make_socket(root, rel)
+  local cwd = assert(vim.uv.cwd())
+  local pipe = assert(vim.uv.new_pipe(false))
+  assert(vim.uv.chdir(root))
+  local ok, err = pipe:bind(rel)
+  vim.uv.chdir(cwd)
+  pipe:close()
+  assert(ok, err)
+end
+
+-- What a tracked file is replaced by in the worktree that git cannot hash (#622).
+local UNHASHABLE = {
+  {
+    "a FIFO",
+    function(root, rel)
+      h.run({ "mkfifo", vim.fs.joinpath(root, rel) })
+    end,
+  },
+  { "a socket", make_socket },
+  {
+    "a file the user cannot read",
+    function(root, rel)
+      h.write_file(root, rel, "s\nchanged\n")
+      unreadable(root, rel)
+    end,
+  },
+}
+
+---Run `fn` with git's arguments recorded, one list per run.
+local function with_git_runs(fn, edit)
+  local runs = {}
+  -- selene: allow(incorrect_standard_library_use)
+  local result = with_stub(vim, "system", function(real, cmd, ...)
+    if cmd[1] == "git" then
+      runs[#runs + 1] = vim.list_slice(cmd, 4)
+      cmd = edit and edit(cmd) or cmd
+    end
+    return real(cmd, ...)
+  end, fn)
+  return result, runs
+end
+
+---The runs of `git diff --numstat` among `runs`.
+local function numstat_runs(runs)
+  return vim.tbl_filter(function(args)
+    return args[1] == "diff" and vim.tbl_contains(args, "--numstat")
+  end, runs)
+end
+
+T["unhashable"] = MiniTest.new_set({ parametrize = UNHASHABLE })
+
+T["unhashable"]["%s in place of a tracked file: listed at +0 -0, the others counted (#622)"] = function(_, make)
+  local root = new_repo({ ["a.txt"] = "a\n", ["special.txt"] = "s\n", ["ren_old.txt"] = RENAMED }, "initial")
+  h.write_file(root, "a.txt", "A\n")
+  h.git(root, "mv", "ren_old.txt", "ren_new.txt")
+  h.write_file(root, "ren_new.txt", (RENAMED:gsub("r10", "R10")))
+  vim.fn.delete(root .. "/special.txt")
+  make(root, "special.txt")
+  local src = must_resolve({ cwd = root })
+
+  local files, runs = with_git_runs(function()
+    return files_of(src)
+  end)
+  eq(files, {
+    { path = "a.txt", status = "M", added = 1, removed = 1 },
+    { path = "ren_new.txt", old_path = "ren_old.txt", status = "R", added = 1, removed = 1 },
+    { path = "special.txt", status = "M", added = 0, removed = 0 },
+  })
+  -- Once for all, then by name without the file git cannot hash.
+  local numstat = numstat_runs(runs)
+  eq(#numstat, 2)
+  eq(vim.list_slice(numstat[2], #numstat[2] - 2), { "a.txt", "ren_new.txt", "ren_old.txt" })
+
+  -- Selecting it reads nothing and fails at once, naming the path: no buffer of its own.
+  local special = find(files, "special.txt")
+  eq(src:real_path(special), nil)
+  eq(src:real_path(files[1]), root .. "/a.txt")
+  local lines, err = wait(function(cb)
+    src:new_lines(special, cb)
+  end)
+  eq(lines, nil)
+  eq(vim.startswith(err or "", "source: read special.txt: "), true)
+  eq(contents(src, files[1]), { old = { "a" }, new = { "A" } })
+end
+
+T["unhashable"]["%s as the only change: listed, no error (#622)"] = function(_, make)
+  local root = new_repo({ ["a.txt"] = "a\n", ["special.txt"] = "s\n" }, "initial")
+  vim.fn.delete(root .. "/special.txt")
+  make(root, "special.txt")
+
+  local files, runs = with_git_runs(function()
+    return files_of(must_resolve({ cwd = root }))
+  end)
+  eq(files, { { path = "special.txt", status = "M", added = 0, removed = 0 } })
+  -- No second diff: with no path it would be the whole diff again.
+  eq(#numstat_runs(runs), 1)
+end
+
+T["unhashable files"] = MiniTest.new_set()
+
+T["unhashable files"]["many paths: by name in chunks, a rename's paths together, every count kept"] = function()
+  -- 300 paths of 230 bytes: more than one chunk of 64 KiB.
+  local files, want = { ["special.txt"] = "s\n", ["ren_old.txt"] = RENAMED }, {}
+  for i = 1, 300 do
+    local path = ("%s%03d.txt"):format(("d"):rep(223), i)
+    files[path] = "a\n"
+    want[#want + 1] = { path = path, status = "M", added = 1, removed = 1 }
+  end
+  local root = new_repo(files, "initial")
+  for path in pairs(files) do
+    if path:find("^d") then
+      h.write_file(root, path, "A\n")
+    end
+  end
+  h.git(root, "mv", "ren_old.txt", "ren_new.txt")
+  h.write_file(root, "ren_new.txt", (RENAMED:gsub("r10", "R10")))
+  vim.fn.delete(root .. "/special.txt")
+  h.run({ "mkfifo", root .. "/special.txt" })
+  want[#want + 1] = { path = "ren_new.txt", old_path = "ren_old.txt", status = "R", added = 1, removed = 1 }
+  want[#want + 1] = { path = "special.txt", status = "M", added = 0, removed = 0 }
+
+  local got, runs = with_git_runs(function()
+    return files_of(must_resolve({ cwd = root }))
+  end)
+  eq(got, want)
+  local numstat = numstat_runs(runs)
+  eq(#numstat, 3)
+  -- The rename's two paths in one run, one after the other.
+  local together = 0
+  for _, args in ipairs(numstat) do
+    for i, arg in ipairs(args) do
+      if arg == "ren_new.txt" and args[i + 1] == "ren_old.txt" then
+        together = together + 1
+      end
+    end
+  end
+  eq(together, 1)
+end
+
+T["unhashable files"]["the new side of a FIFO and a socket: not a regular file (#622)"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n", ["pipe"] = "p\n", ["sock"] = "s\n" }, "initial")
+  vim.fn.delete(root .. "/pipe")
+  vim.fn.delete(root .. "/sock")
+  UNHASHABLE[1][2](root, "pipe")
+  make_socket(root, "sock")
+  local src = must_resolve({ cwd = root })
+  local files = files_of(src)
+  eq(paths(files), { "pipe", "sock" })
+  for _, file in ipairs(files) do
+    local lines, err = wait(function(cb)
+      src:new_lines(file, cb)
+    end)
+    eq({ lines, err }, { nil, ("source: read %s: not a regular file"):format(file.path) })
+  end
+end
+
+T["unhashable files"]["without one, a single --numstat as before; its failure is passed through"] = function()
+  local root = fixture()
+  h.write_file(root, "mod.txt", "changed\n")
+  local src = must_resolve({ cwd = root })
+  local files, runs = with_git_runs(function()
+    return files_of(src)
+  end)
+  eq(files, { { path = "mod.txt", status = "M", added = 1, removed = 4 } })
+  eq(#numstat_runs(runs), 1)
+
+  -- A --numstat that fails with every file hashable: its own error, no second run.
+  local result
+  result, runs = with_git_runs(function()
+    return { wait(function(cb)
+      src:files(cb)
+    end) }
+  end, function(cmd)
+    return vim.tbl_map(function(arg)
+      return arg == "--numstat" and "--no-such-option" or arg
+    end, cmd)
+  end)
+  eq(result[1], nil)
+  eq(vim.startswith(result[2], "source: git diff: "), true)
+  eq(#numstat_runs(runs), 1)
+end
+
+T["unhashable files"]["a staged review does not hash the worktree: listed as before"] = function()
+  local root = new_repo({ ["a.txt"] = "a\n", ["special.txt"] = "s\n" }, "initial")
+  h.write_file(root, "a.txt", "A\n")
+  h.git(root, "add", "a.txt")
+  vim.fn.delete(root .. "/special.txt")
+  h.run({ "mkfifo", root .. "/special.txt" })
+  eq(files_of(must_resolve({ cwd = root, staged = true })), {
+    { path = "a.txt", status = "M", added = 1, removed = 1 },
+  })
+end
+
 T["filters"] = MiniTest.new_set({
   parametrize = {
     { "files: suffix after a slash", { files = { "a.txt" } }, { "dir/a.txt" } },
