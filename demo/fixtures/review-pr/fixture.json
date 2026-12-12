@@ -1,0 +1,14 @@
+{
+  "clip": "review-pr",
+  "claude_version": "2.1.346",
+  "commit": "832f6ce662b3254dcbcf3ed7583491854b104ae6",
+  "duet": "322965648f423f5e42dd584ce09770dfaa563c7f",
+  "replies": [
+    { "file": "001.sse", "model": "claude-sonnet-5-5", "tools": [], "messages": 1, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "002.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"], "messages": 2, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "003.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"], "messages": 4, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "004.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","DeferredToolPlaceholder","Write"], "messages": 6, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "005.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__walkthrough"], "messages": 8, "status": 200, "content_type": "text/event-stream; charset=utf-8" },
+    { "file": "006.sse", "model": "claude-sonnet-5-5", "tools": ["Agent","AskUserQuestion","Bash","Edit","ListAgents","Read","ReportFindings","ScheduleWakeup","Skill","ToolSearch","Workflow","Write","DeferredToolPlaceholder","mcp__duet__walkthrough"], "messages": 10, "status": 200, "content_type": "text/event-stream; charset=utf-8" }
+  ]
+}
