@@ -252,9 +252,9 @@ lua/duet/
   review/document.lua      -- a document to review: check, its source (one file, the title; scope: title and a
                            --   hash of the text), filetype, read a file (BOM and dos line ends dropped); no UI
   review/render/native.lua -- the native renderer (diff mode) behind duet.Renderer, the view's default;
-                           --   a file in one pane (alone(): a context file, and with review.collapse_empty_side
-                           --   an added file, the old window closed, every line "+", or a deleted one, the new
-                           --   window closed, every line "-"; an added or deleted file's lines colored with
+                           --   a file in one pane (alone(): a context file and an added file, the old window
+                           --   closed, every line "+", or a deleted one, the new window closed, every line "-";
+                           --   an added or deleted file's lines colored with
                            --   DuetReviewFileAdded/Deleted, a mark of its own namespace that grows with edits,
                            --   gone when the file leaves); an `auto`
                            --   'signcolumn' of the diff windows fixed at its widest while they show a file
@@ -831,9 +831,8 @@ nil above the first line, where diff mode's 'topfill' sync would hide a pad; wit
 `r["goto"](r, side, line)`), `windows()` (`{ old?, new? }`: the document renderer, `render/document.lua`, has no
 `old`, nor has the native one while it shows a context file: `file.context` is shown alone in the
 new window, read-only, every line `"+"` in `location_at`, no `hunk_end` nor `across`; the same for an added file
-(status `A`) with `review.collapse_empty_side` (read at each `open()`), its lines colored `DuetReviewFileAdded` (the
-file's own buffer for a worktree file, still editable); and a deleted file (status `D`) alone in the old window, no
-`new`, every line `"-"`, colored `DuetReviewFileDeleted`; `goto` goes to the one window for any side; the next file
+(status `A`), its lines colored `DuetReviewFileAdded` (the file's own buffer for a worktree file, still editable);
+and a deleted file (status `D`) alone in the old window, no `new`, every line `"-"`, colored `DuetReviewFileDeleted`; `goto` goes to the one window for any side; the next file
 of the diff opens the other window again) and `close()`. Diffs are always drawn by the native renderer
 (`render/native.lua`'s `new`, `ui.open`'s default factory); a document review gives `render/document.lua`'s. A
 factory and `open()` may throw: the view calls them under `pcall`. Annotations must not depend on which renderer

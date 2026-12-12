@@ -66,7 +66,6 @@ local merge_cases = {
       eq(c.review, {
         a = { b = 1 },
         worktree_buffer = true,
-        collapse_empty_side = true,
         icons = true,
         annotation_sign = h.glyph(0xEA6B),
         header = HEADER,
@@ -155,7 +154,6 @@ local merge_cases = {
       eq(c.review, {
         b = 2,
         worktree_buffer = true,
-        collapse_empty_side = true,
         icons = true,
         annotation_sign = h.glyph(0xEA6B),
         header = HEADER,

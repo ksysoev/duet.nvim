@@ -1,4 +1,4 @@
--- Acceptance tests of review.collapse_empty_side (issue #429), the way a user reviews a change
+-- Acceptance tests of the one-pane view (issue #429), the way a user reviews a change
 -- that adds and deletes files: `:Duet review` in a git project, then the view's
 -- keys. An added file is shown in one window, every line highlighted with DuetReviewFileAdded,
 -- a deleted one in one window with DuetReviewFileDeleted; a modified file has two. The agent is
@@ -215,20 +215,21 @@ local function new_set()
     )
   end
 
-  -- Criterion 7 --------------------------------------------------------------------------------
+  -- The option is gone (#616) -----------------------------------------------------------------
 
-  set["review.collapse_empty_side = false: an added and a deleted file have two panes"] = function()
-    child.lua("require('duet').setup(...)", { { review = { collapse_empty_side = false } } })
+  set["review.collapse_empty_side is an unknown option: one warning, the rest applies, one pane"] = function()
+    child.lua("_G.h.record_notify()")
+    e.setup(child, { review = { key_guard_ms = 0, collapse_empty_side = false, header = "Look at these." } })
+    local warned = vim.tbl_filter(function(note)
+      return note.msg:find("unknown", 1, true) ~= nil or note.msg:find("collapse", 1, true) ~= nil
+    end, e.notes(child))
+    eq(warned, { { msg = "[duet] unknown option(s): review.collapse_empty_side", level = vim.log.levels.WARN } })
+    -- The rest applies; the value is read by nothing: the files below are still one pane each.
+    eq(child.lua("return require('duet.config').get().review.header"), "Look at these.")
     e.cmd(child, "Duet review HEAD~1 HEAD")
-    local two = { { kind = "panel" }, { kind = "old", colored = {} }, { kind = "new", colored = {} } }
-    local function panes(r)
-      return vim.tbl_map(function(w)
-        return { kind = w.kind, colored = w.colored }
-      end, r.windows)
-    end
-    eq(panes(wait_shown("gone.txt")), two)
+    eq(wait_shown("gone.txt"), DELETED)
     e.type(child, "<Tab>", "<Tab>")
-    eq(panes(wait_shown("new.txt")), two)
+    eq(wait_shown("new.txt"), ADDED)
   end
 
   return set

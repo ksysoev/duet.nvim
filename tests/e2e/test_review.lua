@@ -115,7 +115,7 @@ T[":Duet review HEAD~1 HEAD opens a tab with the file panel and the diff of the 
   local r = wait_shown("add.txt")
   eq(child.lua("return #vim.api.nvim_list_tabpages()"), 2)
   eq(r.files, { "add.txt", "del.txt", "mod.lua" })
-  -- An added file: its new side alone (review.collapse_empty_side, #429).
+  -- An added file: its new side alone (#429).
   eq(r.windows, {
     { kind = "panel", name = "files", diff = false },
     { kind = "new", name = "add.txt", diff = false },
@@ -499,7 +499,7 @@ end
 T["an added file's only diff window closed with :q comes back once f is pressed"] = function()
   e.cmd(child, "Duet review HEAD~1 HEAD")
   wait_shown("add.txt")
-  -- Shown alone (review.collapse_empty_side): closing its window leaves the panel the tab's
+  -- Shown alone: closing its window leaves the panel the tab's
   -- last window, which f cannot hide; the diff comes back instead (#429).
   e.type(child, "<C-w>l")
   e.cmd(child, "quit")

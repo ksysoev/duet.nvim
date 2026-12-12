@@ -93,7 +93,7 @@ T["first change"]["of"]["%s: both cursors go to it on open, and again after R"] 
   eq(child.lua(cursors), { 2, 2 })
 end
 
-T["first change"]["of an added and a deleted file: both cursors on line 1"] = function()
+T["first change"]["of an added and a deleted file: the cursor of its one window on line 1"] = function()
   local repo = h.git_repo({
     { files = { ["gone.txt"] = "1\n2\n3\n" }, message = "initial" },
     { files = { ["gone.txt"] = false, ["new.txt"] = "x\ny\nz\n" }, message = "change" },
@@ -104,15 +104,19 @@ T["first change"]["of an added and a deleted file: both cursors on line 1"] = fu
     "D gone.txt",
     "A new.txt",
   })
+  -- A deleted file is alone in the old window, an added one in the new window.
   local cursors = [[
     _G.v:open_file(...)
     _G.shown(({ "gone.txt", "new.txt" })[...])
     local wins = _G.v.renderer:windows()
-    return { vim.api.nvim_win_get_cursor(wins.old)[1], vim.api.nvim_win_get_cursor(wins.new)[1] }
+    local function line(win)
+      return win and vim.api.nvim_win_get_cursor(win)[1] or false
+    end
+    return { line(wins.old), line(wins.new) }
   ]]
   local got = { child.lua(cursors, { 1 }), child.lua(cursors, { 2 }) }
   vim.fn.delete(repo, "rf")
-  eq(got, { { 1, 1 }, { 1, 1 } })
+  eq(got, { { 1, false }, { false, 1 } })
 end
 
 T["first change split by linematch: both cursors on its first line (#367)"] = MiniTest.new_set({
@@ -276,8 +280,7 @@ T["location_at"]["a context file: one read-only pane, every line +; the next fil
   })
 end
 
--- review.collapse_empty_side (#429): an added file is shown in the new window alone, a deleted
--- one in the old window alone, every line colored; a modified file has two panes again.
+-- An added file is shown in the new window alone (#429), a deleted one in the old window alone, every line colored; a modified file has two panes again.
 T["one pane"] = MiniTest.new_set()
 
 -- gone.txt (D), mod.txt (M), new.txt (A), in review order.
@@ -329,7 +332,6 @@ T["one pane"]["an added and a deleted file: one colored pane, every line on its 
   local repo = h.git_repo(ONE_SIDE)
   child.lua("vim.cmd.cd(...)", { repo })
   child.lua(PANE)
-  child.lua("_G.collapse(true)")
   child.lua("_G.open(...)", { RANGE })
   local got = { deleted = child.lua("_G.shown('gone.txt'); return _G.pane()") }
   child.lua("_G.v:open_file(2)")
@@ -375,7 +377,6 @@ T["one pane"]["an open that fails leaves the file shown alone in its pane, color
   local repo = h.git_repo(ONE_SIDE)
   child.lua("vim.cmd.cd(...)", { repo })
   child.lua(PANE)
-  child.lua("_G.collapse(true)")
   child.lua("_G.open(...)", { RANGE })
   child.lua("_G.shown('gone.txt')")
   -- In the child: open `path` with the step `step` of the renderer failing; the windows after.
@@ -417,25 +418,11 @@ T["one pane"]["an open that fails leaves the file shown alone in its pane, color
   })
 end
 
-T["one pane"]["collapse_empty_side off: an added and a deleted file have two panes, not colored"] = function()
-  local repo = h.git_repo(ONE_SIDE)
-  child.lua("vim.cmd.cd(...)", { repo })
-  child.lua(PANE)
-  child.lua("_G.open(...)", { RANGE })
-  local got = { child.lua("_G.shown('gone.txt'); return _G.pane()") }
-  child.lua("_G.v:open_file(3)")
-  got[2] = child.lua("_G.shown('new.txt'); return _G.pane()")
-  vim.fn.delete(repo, "rf")
-  local two = { old = true, new = true, count = 3, colored = { old = {}, new = {} } }
-  eq(got, { two, two })
-end
-
 -- An added file of the worktree is its own buffer, editable: the coloring grows with the lines
 -- typed into it, and goes with the buffer once it leaves the review.
 T["one pane"]["an added worktree file: its own buffer, editable; typed lines colored; none once it leaves"] = function()
   h.write_file(root, "fresh.txt", "1\n2\n3\n")
   child.lua(PANE)
-  child.lua("_G.collapse(true)")
   child.lua("_G.open({ untracked = true })")
   eq(child.lua("return _G.shown('fresh.txt')"), "fresh.txt")
   local got = child.lua([[
@@ -505,23 +492,19 @@ T["alone"] = function()
       local alone = require("duet.review.render.native").alone
       local out = {}
       for _, case in ipairs({
-        { { path = "a", status = "A" }, true },
-        { { path = "a", status = "A" }, false },
-        { { path = "d", status = "D" }, true },
-        { { path = "d", status = "D" }, false },
-        { { path = "m", status = "M" }, true },
-        { { path = "r", status = "R", old_path = "q" }, true },
-        { { path = "c", status = "M", context = true }, false },
+        { path = "a", status = "A" },
+        { path = "d", status = "D" },
+        { path = "m", status = "M" },
+        { path = "r", status = "R", old_path = "q" },
+        { path = "c", status = "M", context = true },
       }) do
-        out[#out + 1] = alone(case[1], case[2]) or "two"
+        out[#out + 1] = alone(case) or "two"
       end
       return out
     ]]),
     {
       { side = "+", kind = "added" },
-      "two",
       { side = "-", kind = "deleted" },
-      "two",
       "two",
       "two",
       { side = "+", kind = "context" },
@@ -924,7 +907,6 @@ local BARS = [[
 T["winbar"]["names the file and side of each window; follows the file shown; own value back on close"] = function()
   child.lua(BARS)
   child.o.winbar = "GLOBAL"
-  child.lua("_G.collapse(true)")
   child.lua("_G.open(...)", { { base = "HEAD~1", against = "HEAD", context = { "work.lua" } } })
   local old, new = short("HEAD~1"), short("HEAD")
   local function bar(path, label)

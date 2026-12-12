@@ -189,7 +189,6 @@ end
 -- The file shown again alone (deleted, `R`): the split of its own buffer no longer diffs,
 -- though its path is the same (#538).
 T["diff"]["a split in the review's tab: the same path shown alone, no diff"] = function()
-  child.lua("_G.collapse(true)")
   eq(child.lua("return _G.open(...)", { {} }), "work.lua")
   local got = child.lua([[
     local wins = _G.v.renderer:windows()

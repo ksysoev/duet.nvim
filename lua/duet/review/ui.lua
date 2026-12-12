@@ -23,8 +23,7 @@ local K = require("duet.review.keys")
 ---duet.review.render.document. Its factory may lay out its own windows from the
 ---window it is given (duet.review.NativeOpts). A context file (duet.review.File's `context`) it
 ---shows alone, read-only, in its new window (no `old` in windows()), every line on the new side;
----with |duet-config-review-collapse_empty_side|, an added file alone in its new window too, and a
----deleted file alone in its old window (no `new` in windows()), every line on the old side.
+---an added file alone in its new window too, and a deleted file alone in its old window (no `new` in windows()), every line on the old side.
 ---@class duet.Renderer
 ---@field open fun(self, file: duet.review.File, old_lines: string[], new_lines: string[], ctx: duet.review.OpenCtx): boolean|nil, string|nil
 ---@field location_at fun(self, win: integer, row: integer): { side: duet.Side, line: integer }|nil where row `row` of `win` is, without moving the cursor; nil for a window not its own, or on a side with no lines

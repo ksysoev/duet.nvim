@@ -25,8 +25,6 @@ local PRELUDE = [[
   local root = ...
   vim.cmd.cd(root)
   _G.session = require("duet.review.session")
-  -- review.collapse_empty_side off (#429): the cases on add.txt are of the two-pane diff.
-  require("duet.config").get().review.collapse_empty_side = false
   _G.calls, _G.answer = {}, { true }
   local source = require("duet.review.source")
   _G.open = function(opts)
@@ -1125,9 +1123,9 @@ T["panel = false"]["no panel: the label and description in the header, a annotat
       focus = vim.api.nvim_get_current_win() == wins.new,
       header = vim.api.nvim_buf_get_lines(buf, 0, -1, false),
       top = layout[1] == "col" and layout[2][1][2] == header,
-      -- The diff windows' winbars name the file and side (#528), not the label.
+      -- The added file is alone in the new window, whose winbar names the file and side (#528), not the label.
       winbar = {
-        vim.wo[wins.old].winbar == require("duet.review.render.native").winbar("add.txt", (_G.s.view.source:labels())),
+        wins.old == nil,
         vim.wo[wins.new].winbar == require("duet.review.render.native").winbar("add.txt", select(2, _G.s.view.source:labels())),
       },
       shown = _G.s.view.shown,

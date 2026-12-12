@@ -5,9 +5,8 @@
 --- edit. Where the cursor is in the review comes from the hunks of |vim.diff()|
 --- (duet.review.diff), not from the highlighting. A context file (duet.review.File's `context`:
 --- unchanged, listed for a walkthrough's context step) is shown in one pane: the old window is
---- closed, the new one shows its lines read-only, every line on the new side (`"+"`). With
---- |duet-config-review-collapse_empty_side|, an added file is shown so too (the file's own
---- buffer for a worktree file), every line with |hl-DuetReviewFileAdded|, and a deleted file in
+--- closed, the new one shows its lines read-only, every line on the new side (`"+"`). An
+--- added file is shown so too (the file's own buffer for a worktree file), every line with |hl-DuetReviewFileAdded|, and a deleted file in
 --- the old window alone, every line on the old side (`"-"`) with |hl-DuetReviewFileDeleted|.
 --- The next file of the diff opens the other window again.
 --- Each diff window that shows a file gets a 'winbar' that names it and its side,
@@ -43,20 +42,18 @@ local live = setmetatable({}, { __mode = "k" })
 ---@field side "+"|"-"
 ---@field kind "context"|"added"|"deleted"
 
----Whether `file` is shown in one pane, and how: a context file always (its new side), an added
----file (status `A`) on its new side and a deleted one (`D`) on its old side when `collapse`
----(|duet-config-review-collapse_empty_side|); nil for two panes.
+---Whether `file` is shown in one pane, and how: a context file (its new side), an added file
+---(status `A`) on its new side and a deleted one (`D`) on its old side; nil for two panes.
 ---@param file duet.review.File
----@param collapse boolean
 ---@return duet.review.Alone|nil
-function M.alone(file, collapse)
+function M.alone(file)
   if file.context == true then
     return { side = "+", kind = "context" }
   end
-  if collapse and file.status == "A" then
+  if file.status == "A" then
     return { side = "+", kind = "added" }
   end
-  if collapse and file.status == "D" then
+  if file.status == "D" then
     return { side = "-", kind = "deleted" }
   end
   return nil
@@ -101,7 +98,7 @@ local Native = {}
 Native.__index = Native
 
 ---The side a file is shown alone on, if it is: the file shown, as it is shown; another one as
----it would be (see M.alone(), the option read now). Annotations of the other side cannot be
+---it would be (see M.alone()). Annotations of the other side cannot be
 ---shown with it (see duet.Renderer's alone_side).
 ---@param file duet.review.File
 ---@return "+"|"-"|nil
@@ -109,7 +106,7 @@ function Native:alone_side(file)
   if self.shown_path ~= nil and self.shown_path == file.path then
     return self.alone and self.alone.side or nil
   end
-  local alone = M.alone(file, require("duet.config").get().review.collapse_empty_side == true)
+  local alone = M.alone(file)
   return alone and alone.side or nil
 end
 
@@ -1005,7 +1002,7 @@ end
 
 ---Show `file`: `old_lines` on the left, and on the right `new_lines`, or the buffer of
 ---`ctx.real_path`, in diff mode; the cursors of both windows go to the first change. A file shown
----alone (see M.alone(), |duet-config-review-collapse_empty_side| read now) has one window, the
+---alone (see M.alone()) has one window, the
 ---other is closed: a context file shows `new_lines` read-only in the new window (`old_lines`
 ---and `ctx.real_path` are not read), an added file `new_lines` or the buffer of
 ---`ctx.real_path` in the new window, a deleted file `old_lines` in the old window; an added or
@@ -1019,7 +1016,7 @@ end
 ---@return boolean|nil ok
 ---@return string|nil err
 function Native:open(file, old_lines, new_lines, ctx)
-  local alone = M.alone(file, require("duet.config").get().review.collapse_empty_side == true)
+  local alone = M.alone(file)
   local side = alone and alone.side
   local win_ok, win_err = self:ensure_windows(side == "+" and "new" or side == "-" and "old" or nil)
   if not win_ok then

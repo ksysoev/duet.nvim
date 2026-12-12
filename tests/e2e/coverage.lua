@@ -128,9 +128,6 @@ return {
     ["review.worktree_buffer"] = {
       case = "tests/e2e/test_review.lua: the new side of a worktree file, %s",
     },
-    ["review.collapse_empty_side"] = {
-      case = "tests/e2e/test_review_one_pane.lua: an added and a deleted file are one colored pane; a modified file two, and back",
-    },
     ["review.icons"] = {
       case = "tests/e2e/test_review_icons.lua: review.icons = false: the panel without icons",
     },

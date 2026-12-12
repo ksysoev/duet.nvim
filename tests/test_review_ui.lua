@@ -38,10 +38,10 @@ T["open"]["a new tab: the file panel, then the old and new versions of the first
   eq(child.lua("return _G.open(...)", { RANGE }), "add.txt")
   eq(child.lua("return #vim.api.nvim_list_tabpages()"), tabs + 1)
   local old, new = short("HEAD~1"), short("HEAD")
+  -- add.txt, an added file, is alone in the new window.
   eq(child.lua("return _G.wins()"), {
     { name = "duet://review/files", filetype = "duet_review_files", diff = false, modifiable = false },
-    { name = ("duet://review/%s/add.txt"):format(old), filetype = "text", diff = true, modifiable = false },
-    { name = ("duet://review/%s/add.txt"):format(new), filetype = "text", diff = true, modifiable = false },
+    { name = ("duet://review/%s/add.txt"):format(new), filetype = "text", diff = false, modifiable = false },
   })
   -- The focus is on the panel; it is a quarter of the editor wide (20 to 40 columns) and keeps
   -- its width.
@@ -61,6 +61,14 @@ T["open"]["a new tab: the file panel, then the old and new versions of the first
     "   D +0 -1 del.txt",
     "   M +2 -1 mod.lua",
     "   R +1 -1 ren_old.txt → ren_new.txt",
+  })
+  -- mod.lua, a modified file: its old and new versions in diff mode.
+  child.lua("_G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
+  eq(child.lua("return _G.wins()"), {
+    { name = "duet://review/files", filetype = "duet_review_files", diff = false, modifiable = false },
+    { name = ("duet://review/%s/mod.lua"):format(old), filetype = "lua", diff = true, modifiable = false },
+    { name = ("duet://review/%s/mod.lua"):format(new), filetype = "lua", diff = true, modifiable = false },
   })
 end
 
@@ -184,6 +192,9 @@ end
 
 T["navigation"]["f hides and shows the file panel"] = function()
   child.lua("_G.open(...)", { RANGE })
+  -- mod.lua, a modified file: both diff windows.
+  child.lua("_G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
   child.type_keys("f")
   eq(child.lua("return { _G.v:panel_window(), #vim.api.nvim_tabpage_list_wins(0) }"), { vim.NIL, 2 })
   eq(child.lua("return vim.api.nvim_get_current_win() == _G.v.renderer:windows().new"), true)
@@ -220,8 +231,9 @@ T["cursor_location"]["lines"]["of"] = MiniTest.new_set({
     { "scratch: old, context in new numbering", "mod.lua", "old", 6, { side = " ", line = 7 } },
     { "scratch: removed file, old", "del.txt", "old", 1, { side = "-", line = 1 } },
     { "scratch: added file, new", "add.txt", "new", 1, { side = "+", line = 1 } },
-    { "scratch: added file, old: no line", "add.txt", "old", 1, vim.NIL },
-    { "scratch: removed file, new: no line", "del.txt", "new", 1, vim.NIL },
+    -- The side an added or a removed file does not have has no window: the file is shown alone.
+    { "scratch: added file, old: no window", "add.txt", "old", 1, false },
+    { "scratch: removed file, new: no window", "del.txt", "new", 1, false },
     { "real buffer: new, changed", "work.lua", "new", 2, { side = "+", line = 2 } },
     { "real buffer: new, added", "work.lua", "new", 4, { side = "+", line = 4 } },
     { "real buffer: new, context", "work.lua", "new", 3, { side = " ", line = 3 } },
@@ -245,6 +257,10 @@ T["cursor_location"]["lines"]["of"]["%s"] = function(_, path, window, line, want
     { path }
   )
   eq(child.lua("return _G.shown(...)", { path }), path)
+  if want == false then
+    eq(child.lua("return _G.v.renderer:windows()[...] == nil", { window }), true)
+    return
+  end
   eq(child.lua("return _G.location(...)", { window, line }), want)
 end
 
@@ -406,13 +422,13 @@ T["close"]["a view has no q of its own: an owner gives it"] = function()
     local help = table.concat(_G.v:help(), "\n")
     return {
       panel = q_in(_G.v:panel_window()),
-      old = q_in(wins.old),
+      new = q_in(wins.new),
       help_q = help:find("\n  q ", 1, true) ~= nil,
       close_line = help:find("close the review", 1, true) ~= nil,
       this_help = help:find("  ?              this help", 1, true) ~= nil,
     }
   ]])
-  eq(got, { panel = false, old = false, help_q = false, close_line = false, this_help = true })
+  eq(got, { panel = false, new = false, help_q = false, close_line = false, this_help = true })
 end
 
 -- The help of a view without keys of an owner's, as it was written by hand before the review's
@@ -521,7 +537,8 @@ T["close"]["a second review of the same diff gets its own buffer names"] = funct
   child.lua("_G.open(...)", { RANGE })
   child.lua("_G.first = _G.v; _G.open(...)", { RANGE })
   eq(child.lua("return _G.wins()[1].name"), "duet://review/files (2)")
-  eq(child.lua("return _G.wins()[2].name"), ("duet://review/%s/add.txt (2)"):format(short("HEAD~1")))
+  -- add.txt, an added file, is alone in the new window.
+  eq(child.lua("return _G.wins()[2].name"), ("duet://review/%s/add.txt (2)"):format(short("HEAD")))
   child.type_keys("q")
   eq(child.lua("return { #vim.api.nvim_list_tabpages(), _G.ui.current() == _G.first }"), { 2, true })
 end
@@ -659,13 +676,16 @@ end
 
 T["regressions"]["a diff window closed with :q comes back: f and <Tab> work"] = function()
   child.lua("_G.open(...)", { RANGE })
+  -- mod.lua, a modified file: both diff windows.
+  child.lua("_G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().old); vim.cmd('quit')")
   child.type_keys("f")
   child.type_keys("f")
   eq(child.lua("return #_G.notes"), 0)
   child.lua("_G.wait(function() return #vim.api.nvim_tabpage_list_wins(0) == 3 end)")
   child.type_keys("<Tab>")
-  eq(child.lua("return _G.shown('del.txt')"), "del.txt")
+  eq(child.lua("return _G.shown('ren_new.txt')"), "ren_new.txt")
   eq(
     child.lua([[
       local wins = _G.v.renderer:windows()
@@ -676,7 +696,7 @@ T["regressions"]["a diff window closed with :q comes back: f and <Tab> work"] = 
   -- The new window too, from a <Tab> in the old one.
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().new); vim.cmd('quit')")
   child.lua("vim.api.nvim_set_current_win(_G.v.renderer:windows().old)")
-  child.type_keys("<Tab>")
+  child.type_keys("<S-Tab>")
   eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
   eq(child.lua("return #vim.api.nvim_tabpage_list_wins(0)"), 3)
 end
@@ -850,6 +870,9 @@ end
 
 T["regressions"]["f when the panel is the last window: the diff comes back, and no second panel opens"] = function()
   child.lua("_G.open(...)", { RANGE })
+  -- mod.lua, a modified file: both diff windows.
+  child.lua("_G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
   child.lua([[
     vim.cmd("tabonly")
     for _, side in ipairs({ "old", "new" }) do
@@ -951,16 +974,19 @@ T["regressions"]["the old window failing to take its buffer: the diff stays on t
       }
     ]])
   end
+  -- mod.lua, a modified file: both diff windows.
+  child.lua("_G.v:open_file(3)")
+  eq(child.lua("return _G.shown('mod.lua')"), "mod.lua")
   local before = state()
-  child.lua("vim.wo[_G.v.renderer:windows().old].winfixbuf = true; _G.v:open_file(2)")
+  child.lua("vim.wo[_G.v.renderer:windows().old].winfixbuf = true; _G.v:open_file(4)")
   child.lua("_G.wait(function() return #_G.notes > 0 end)")
   eq(child.lua("return _G.notes[#_G.notes].msg:find('E1513', 1, true) ~= nil"), true)
   eq(state(), before)
-  eq(before.wins, { "add.txt", "add.txt" })
+  eq(before.wins, { "mod.lua", "mod.lua" })
   -- Once the window takes buffers again, the next file shows.
-  child.lua("vim.wo[_G.v.renderer:windows().old].winfixbuf = false; _G.v:open_file(2)")
-  eq(child.lua("return _G.shown('del.txt')"), "del.txt")
-  eq(state().wins, { "del.txt", "del.txt" })
+  child.lua("vim.wo[_G.v.renderer:windows().old].winfixbuf = false; _G.v:open_file(4)")
+  eq(child.lua("return _G.shown('ren_new.txt')"), "ren_new.txt")
+  eq(state().wins, { "ren_old.txt", "ren_new.txt" })
 end
 
 T["regressions"]["a renderer that throws: the panel marks the file still shown"] = function()
