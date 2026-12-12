@@ -918,7 +918,7 @@ latest call winning), and `view:windows()` gives the diff's windows, and `view:a
 without a store: the pad draws a mark of its own), and `view:layer()` the diff's filler layer for an owner's `Pad`
 (nil without `across()`). A view's help (`?`) lists the owner's keys after `?` and drops the
 line of a single key an owner key replaces (`r`). Every review key works on the file's own buffer (#617): `<Tab>`,
-`<S-Tab>`, `]a` and `[a` as typed, those that would edit the file (or search it) after <LocalLeader> (`a A e d @ R f
+`<S-Tab>`, `]a` and `[a` as typed, those Vim uses there (to edit, move or search) after <LocalLeader> (`a A e d @ R f
 F ?`, `q Q O r`); the panel's keys there (`f F r`) act only in a view with a panel, else they are what they were. On
 the file's own buffer, `<LocalLeader>q/Q/O/r` and the walkthrough's step keys as typed
 (`review.walkthrough`, read when the overlay first maps the buffer) run the owner's key of that lhs, else (`r` with a
