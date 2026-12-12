@@ -280,7 +280,8 @@ T["location_at"]["a context file: one read-only pane, every line +; the next fil
   })
 end
 
--- An added file is shown in the new window alone (#429), a deleted one in the old window alone, every line colored; a modified file has two panes again.
+-- An added file is shown in the new window alone (#429), a deleted one in the old window alone,
+-- every line colored; a modified file has two panes again.
 T["one pane"] = MiniTest.new_set()
 
 -- gone.txt (D), mod.txt (M), new.txt (A), in review order.

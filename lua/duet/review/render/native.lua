@@ -6,8 +6,9 @@
 --- (duet.review.diff), not from the highlighting. A context file (duet.review.File's `context`:
 --- unchanged, listed for a walkthrough's context step) is shown in one pane: the old window is
 --- closed, the new one shows its lines read-only, every line on the new side (`"+"`). An
---- added file is shown so too (the file's own buffer for a worktree file), every line with |hl-DuetReviewFileAdded|, and a deleted file in
---- the old window alone, every line on the old side (`"-"`) with |hl-DuetReviewFileDeleted|.
+--- added file is shown so too (the file's own buffer for a worktree file), every line with
+--- |hl-DuetReviewFileAdded|, and a deleted file in the old window alone, every line on the
+--- old side (`"-"`) with |hl-DuetReviewFileDeleted|.
 --- The next file of the diff opens the other window again.
 --- Each diff window that shows a file gets a 'winbar' that names it and its side,
 --- `<path> · <label>` (see M.winbar()): the old path of a renamed file in the old window, the

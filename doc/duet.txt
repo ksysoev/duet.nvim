@@ -4309,8 +4309,9 @@ another window has none of the review's. It is always on. A document or
 plan review has none: its header names the text.
 
 An added or a deleted file has one side only: it is shown in one window
-across the diff, without the empty side beside it, with no diff mode, every line with a background, |hl-DuetReviewFileAdded| for an added
-file (in the right window: its lines are `+` lines, in new-file numbering)
+across the diff, without the empty side beside it, with no diff mode, every
+line with a background, |hl-DuetReviewFileAdded| for an added file (in the
+right window: its lines are `+` lines, in new-file numbering)
 and |hl-DuetReviewFileDeleted| for a deleted one (in the left window: `-`
 lines, in old-file numbering). Annotations, `]a` and `[a`, and a
 walkthrough's step markers and ranges work in it as in two windows. An
