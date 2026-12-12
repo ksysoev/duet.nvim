@@ -738,4 +738,83 @@ for _, case in ipairs(conversation_cases) do
   end
 end
 
+T["mcp_json()"] = MiniTest.new_set()
+
+local MCP = {
+  name = "duet",
+  command = { "/bin/nvim", "-l", "/duet/bridge/mcp.lua" },
+  env = { NVIM = "/tmp/s.sock", DUET_SESSION = "s1" },
+}
+
+local mcp_json_cases = {
+  {
+    name = "the bridge as a stdio server",
+    mcp = MCP,
+    want = {
+      mcpServers = {
+        duet = {
+          type = "stdio",
+          command = "/bin/nvim",
+          args = { "-l", "/duet/bridge/mcp.lua" },
+          env = { NVIM = "/tmp/s.sock", DUET_SESSION = "s1" },
+        },
+      },
+    },
+  },
+  {
+    name = "a command alone: no args, an empty env object",
+    mcp = { name = "other", command = { "srv" }, env = {} },
+    want = { mcpServers = { other = { type = "stdio", command = "srv", args = {}, env = {} } } },
+    -- JSON's forms: env an object, args an array.
+    has = { '"env":{}', '"args":[]' },
+  },
+  {
+    name = "no env: an empty env object",
+    mcp = { name = "other", command = { "srv", "--x" } },
+    want = { mcpServers = { other = { type = "stdio", command = "srv", args = { "--x" }, env = {} } } },
+    has = { '"env":{}' },
+  },
+}
+
+for _, case in ipairs(mcp_json_cases) do
+  T["mcp_json()"][case.name] = function()
+    local spec = vim.tbl_extend("force", SPEC, { mcp = case.mcp })
+    local before = vim.deepcopy(spec)
+    local json = assert(agents().mcp_json(spec))
+    eq(vim.json.decode(json), case.want)
+    for _, text in ipairs(case.has or {}) do
+      eq({ text, json:find(text, 1, true) ~= nil }, { text, true })
+    end
+    -- One line: a file the agent reads as is.
+    eq(json:find("\n", 1, true), nil)
+    -- Pure: the spec is left as it was.
+    eq(spec, before)
+  end
+end
+
+T["mcp_json()"]["nil without mcp"] = function()
+  eq(agents().mcp_json(SPEC), nil)
+end
+
+T["mcp_json()"]["refuses a value that is not UTF-8"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a bridge path",
+      { command = { "/bin/nvim", "-l", "/caf\233/bridge/mcp.lua" } },
+      "cannot write the MCP config: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which a JSON file must be",
+    },
+    {
+      "an env value",
+      { env = { NVIM = "/tmp/\255.sock" } },
+      "cannot write the MCP config: '/tmp/\239\191\189.sock' is not valid UTF-8, which a JSON file must be",
+    },
+  },
+})
+
+T["mcp_json()"]["refuses a value that is not UTF-8"]["throws"] = function(_, extra, want)
+  local spec = vim.tbl_extend("force", SPEC, { mcp = vim.tbl_extend("force", MCP, extra) })
+  local ok, err = pcall(agents().mcp_json, spec)
+  eq({ ok, err }, { false, want })
+end
+
 return T

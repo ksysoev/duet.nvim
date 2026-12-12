@@ -552,12 +552,12 @@ T["launch()"]["refuses a value that is not UTF-8 in a JSON file"] = MiniTest.new
     {
       "a bridge path",
       { mcp = vim.tbl_extend("force", MCP, { command = { "/bin/nvim", "-l", "/caf\233/bridge/mcp.lua" } }) },
-      "claude: cannot write mcp.json: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which a JSON file must be",
+      "claude: cannot write the MCP config: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which a JSON file must be",
     },
     {
       "an env value",
       { mcp = vim.tbl_extend("force", MCP, { env = { NVIM = "/tmp/\255.sock" } }) },
-      "claude: cannot write mcp.json: '/tmp/\239\191\189.sock' is not valid UTF-8, which a JSON file must be",
+      "claude: cannot write the MCP config: '/tmp/\239\191\189.sock' is not valid UTF-8, which a JSON file must be",
     },
     {
       "a hook command",

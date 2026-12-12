@@ -1944,6 +1944,18 @@ require("duet.agents").register({adapter})          *duet.agents.register()*
     one whose `screen_busy` capability is not a boolean, or is `true`
     without `read_screen`.
 
+require("duet.agents").mcp_json({spec})            *duet.agents.mcp_json()*
+    The MCP config most agent CLIs read, for an adapter's `launch` to
+    write in the run dir (|duet-agents-example|): one line of JSON with
+    `spec.mcp`, duet's MCP server, as a stdio server: >json
+        {"mcpServers": {"duet": {"type": "stdio", "command": "<nvim>",
+          "args": ["-l", "<bridge>/mcp.lua"], "env": {"NVIM": "…", …}}}}
+<
+    Returns `nil` when {spec} has no `mcp`. Throws for a value that is not
+    valid UTF-8, which JSON text must be (a path, an environment value):
+    duet reports the error and does not start the agent. The Claude Code
+    adapter writes its `mcp.json` with it.
+
 ==============================================================================
 10. AGENTS                                                       *duet-agents*
 
@@ -2029,17 +2041,77 @@ to keep them.
 
 Writing an adapter                                       *duet-agents-adapter*
 
-An adapter is a table: >lua
-    require("duet.agents").register({
-      name = "myagent",
-      cmd = { "myagent" },
+An adapter is a table you register with |duet.agents.register()|, in your
+config, before or after |duet.setup()|. Most agent CLIs need only four
+fields:
+- `name`: what |duet-config-agent| and `:Duet open {agent}` call it.
+- `cmd`: the command that starts it.
+- `capabilities`: what it can do per run. Start with `mcp` only; set
+  `plan_hook` and `system_prompt` to `false`.
+- `launch`: a pure function from the session's `spec` to the command line,
+  environment and files. With `mcp`, `spec.mcp` is duet's MCP server: give
+  it to the agent the way the CLI takes one for a single run. Most CLIs
+  read a JSON file of `mcpServers`: |duet.agents.mcp_json()| gives its
+  text, and `launch` returns it in `files` (duet writes it), in `spec.run_dir`, with the flag that
+  names it. A CLI that reads such a file from a variable gets the path in
+  `env` instead.
+
+A worked example                                         *duet-agents-example*
+
+`mycli`, a made-up CLI, takes an MCP config file with
+`--mcp-config <file>`: >lua
+    local agents = require("duet.agents")
+    agents.register({
+      name = "mycli",
+      cmd = { "mycli" },
       capabilities = { mcp = true, plan_hook = false, system_prompt = false },
       launch = function(self, spec)
-        local argv = vim.list_extend(vim.deepcopy(self.cmd), self.args)
-        return { argv = argv, env = self.env, files = {} }
+        local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
+        local files = {}
+        local json = agents.mcp_json(spec)
+        if json then
+          local path = vim.fs.joinpath(spec.run_dir, "mcp.json")
+          files[1] = { path = path, content = json }
+          vim.list_extend(argv, { "--mcp-config", path })
+        end
+        return { argv = argv, env = self.env, files = files }
       end,
     })
+    require("duet").setup({ agent = "mycli" })
 <
+`:Duet` then starts `mycli --mcp-config <run dir>/mcp.json`, and duet's
+tools (|duet-tools|) work in it: ask the agent to call `duet_ping`. Your
+overrides in |duet-config-agents| apply to it as to a built-in adapter
+(`agents = { mycli = { cmd = { "/opt/mycli/bin/mycli" } } }`), since
+`launch` reads `self.cmd`, `self.args` and `self.env`. `json` is `nil`
+when the session gives no `mcp` (duet found no bridge: |duet-bridge|), and
+the agent then starts without it. `:Duet info` shows the command line and
+the files (|:Duet-info|).
+
+What you get without `read_screen`: duet can't read the agent's screen, so
+it takes the agent as ready as soon as it runs. A send (|duet-send|)
+pastes the text and presses <Enter> after |duet-config-send-submit_delay_ms|
+without waiting for the agent's prompt, and can't tell when the agent shows
+a dialog, so text sent then goes to the dialog. Nor does the next send wait
+until the agent has taken that <Enter> in, so two quick sends can end up in
+one message. The rest works: the
+context, links in its output, the MCP tools, reviews and walkthroughs.
+|duet-config-send-ready_timeout_ms| and |duet-config-send-on_ready_timeout|
+apply only to an adapter that reads the screen.
+
+Then add what the agent supports, one field at a time (all below):
+- `format_ref`: file references in the agent's own form, such as an `@`
+  mention it reads the file from.
+- `submit_text`: only if <Enter> after some text does not submit it.
+- `health`: the CLI's version and sign-in in `:checkhealth duet`.
+- `system_prompt` (the capability): give `spec.system_prompt` with the
+  CLI's flag for extra instructions, when it has one for a single run.
+- `status` (the capability) with `read_status` and `hook_events.status`:
+  the agent's status (|duet-status|), for a CLI that runs a command on its
+  events, such as a turn's end.
+- `read_screen`: readiness and the input box, from the agent's real
+  screens (step 4 below).
+
 Fields:
 - `name`          `string`
 - `cmd`           `string[]`: the command line before any added arguments.
