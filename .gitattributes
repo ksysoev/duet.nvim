@@ -1,2 +1,4 @@
 # Capture files hold screen rows as raw bytes: no line-ending conversion on checkout.
 tests/captures/**/*.screen -text
+# A demo fixture's replies are the API's bytes, replayed as they are.
+demo/fixtures/**/*.sse -text
