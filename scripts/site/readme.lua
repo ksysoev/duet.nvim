@@ -8,7 +8,8 @@
 -- its blocks and, in a `<details>`, its clip. Blocks between `<!-- landing: skip -->` and
 -- `<!-- landing: end -->` (or the end of the file) are left out: the README's own parts.
 --
--- What it renders: headings, paragraphs, lists, fenced code blocks, inline code, emphasis, links
+-- What it renders: headings, paragraphs, lists, fenced code blocks, inline code, emphasis (and
+-- strikethrough), links
 -- and the HTML the README uses (`<img>`, `<details>`/`<summary>`, `<sub>`). Everything else, an
 -- unknown HTML tag included, is an error naming the line; all text is escaped.
 
@@ -67,8 +68,8 @@ local M = {}
 M.SKIP = "landing: skip"
 M.END = "landing: end"
 
----The HTML tags a paragraph may have, as written.
-local INLINE_TAGS = { ["<sub>"] = true, ["</sub>"] = true }
+---The entities an attribute's value may have, decoded.
+local ENTITIES = { amp = "&", lt = "<", gt = ">", quot = '"', ["#39"] = "'" }
 
 ---Names of the blocks it cannot render, for errors.
 local BLOCK_NAMES = {
@@ -164,6 +165,7 @@ function M.parse(text, opts)
     end
 
     local element ---@type fun(node: TSNode): string
+    local subs = {} ---@type integer[] the rows of the <sub> tags still open
 
     ---The node's content: its children, and the text between them.
     ---@param node TSNode
@@ -219,6 +221,16 @@ function M.parse(text, opts)
         return "<em>" .. content(node) .. "</em>"
       elseif kind == "strong_emphasis" then
         return "<strong>" .. content(node) .. "</strong>"
+      elseif kind == "strikethrough" then
+        -- `~~a~~` is a strikethrough in a strikethrough: one <del>.
+        local parent = node:parent()
+        if parent and parent:type() == "strikethrough" then
+          return content(node)
+        end
+        return "<del>" .. content(node) .. "</del>"
+      elseif kind == "latex_block" then
+        -- Text between two `$`: GitHub shows it as written.
+        return plain(s)
       elseif kind == "code_span" then
         local _, code = s:match("^(`+)(.-)%1$")
         code = (code or s):gsub("\n[ \t]*", " ")
@@ -233,13 +245,21 @@ function M.parse(text, opts)
         local label = child_of(node, "link_text")
         local dest = child_of(node, "link_destination")
         local url = dest and src:sub(start_byte(dest) + 1, end_byte(dest)) or ""
+        url = url:match("^<(.*)>$") or url
         return ('<a href="%s">%s</a>'):format(href(url, node), label and content(label) or "")
       elseif kind == "uri_autolink" then
         local url = s:sub(2, -2)
         return ('<a href="%s">%s</a>'):format(href(url, node), esc(url))
       elseif kind == "html_tag" then
-        if INLINE_TAGS[s] then
+        if s == "<sub>" then
+          subs[#subs + 1] = row(node)
           return s
+        elseif s == "</sub>" and #subs > 0 then
+          subs[#subs] = nil
+          return s
+        elseif s == "</sub>" then
+          fail(row(node), "a </sub> with no <sub>")
+          return ""
         end
         fail(row(node), "an HTML tag the landing page cannot render: " .. s)
         return ""
@@ -258,6 +278,9 @@ function M.parse(text, opts)
     end
 
     local html = content(tree:root())
+    for _, r in ipairs(subs) do
+      fail(r, "a <sub> with no </sub>")
+    end
     return vim.trim(html)
   end
 
@@ -284,6 +307,26 @@ function M.parse(text, opts)
 
   ---@param node TSNode
   ---@return string
+  local function code_block(node)
+    local lang, code = "", ""
+    for c in node:iter_children() do
+      if c:type() == "info_string" then
+        lang = vim.trim(node_text(c)):match("^%S*")
+      elseif c:type() == "code_fence_content" then
+        code = node_text(c):gsub("\n$", "")
+      end
+    end
+    -- In a list item, its lines without the indent of the fence.
+    local indent = select(2, node:start())
+    if indent > 0 then
+      code = code:gsub("\n" .. (" ?"):rep(indent), "\n"):gsub("\n[ \t]*$", "")
+    end
+    local class = lang ~= "" and (' class="language-%s"'):format(esc(lang)) or ""
+    return ('<pre class="code"><code%s>%s</code></pre>'):format(class, esc(code))
+  end
+
+  ---@param node TSNode
+  ---@return string
   local function list(node)
     local ordered, first = false, nil
     local items = {}
@@ -300,6 +343,8 @@ function M.parse(text, opts)
             parts[#parts + 1] = inline_of(c)
           elseif kind == "list" then
             parts[#parts + 1] = list(c)
+          elseif kind == "fenced_code_block" then
+            parts[#parts + 1] = code_block(c)
           elseif not (kind:find("^list_marker") or kind == "block_continuation") then
             -- Neither the marker of a bullet list nor the indent of a wrapped line.
             unsupported(c)
@@ -307,7 +352,7 @@ function M.parse(text, opts)
         end
         if paragraphs > 1 then
           parts = vim.tbl_map(function(p)
-            return p:find("^<[ou]l") and p or "<p>" .. p .. "</p>"
+            return (p:find("^<[ou]l") or p:find("^<pre")) and p or "<p>" .. p .. "</p>"
           end, parts)
         end
         items[#items + 1] = "<li>" .. table.concat(parts, "\n") .. "</li>"
@@ -315,21 +360,6 @@ function M.parse(text, opts)
     end
     local open = ordered and (first and first ~= 1 and ('<ol start="%d">'):format(first) or "<ol>") or "<ul>"
     return ("%s\n%s\n</%s>"):format(open, table.concat(items, "\n"), ordered and "ol" or "ul")
-  end
-
-  ---@param node TSNode
-  ---@return string
-  local function code_block(node)
-    local lang, code = "", ""
-    for c in node:iter_children() do
-      if c:type() == "info_string" then
-        lang = vim.trim(node_text(c)):match("^%S*")
-      elseif c:type() == "code_fence_content" then
-        code = node_text(c):gsub("\n$", "")
-      end
-    end
-    local class = lang ~= "" and (' class="language-%s"'):format(esc(lang)) or ""
-    return ('<pre class="code"><code%s>%s</code></pre>'):format(class, esc(code))
   end
 
   ---The tags and text of an HTML block, with the row each starts on.
@@ -381,7 +411,7 @@ function M.parse(text, opts)
   local function clip(attrs, row)
     local found = {} ---@type table<string, string>
     local rest = attrs:gsub('([%w-]+)="([^"]*)"', function(k, v)
-      found[k:lower()] = v
+      found[k:lower()] = v:gsub("&(#?%w+);", ENTITIES)
       return ""
     end)
     if not rest:match("^%s*/?%s*$") then
@@ -397,6 +427,10 @@ function M.parse(text, opts)
     local width, height = tonumber(found.width or ""), tonumber(found.height or "")
     if not (found.src and found.alt and width and height) then
       fail(row, "an <img> without src, alt, width and height")
+      return nil
+    end
+    if not found.src:find("^https://") then
+      fail(row, "an <img> whose src is not an https:// URL, which the site cannot show: " .. found.src)
       return nil
     end
     return { src = found.src, alt = found.alt, width = width, height = height, line = row + 1 }

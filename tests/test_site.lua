@@ -48,7 +48,7 @@ end
 -- A section body with the tags the landing page and its README link to.
 local LANDING_BODY = table.concat({
   right("Start", "*duet-getting-started*"),
-  right("Links", "*duet-review* *duet-tools*"),
+  right("Links", "*duet-review* *duet-tools* *:Duet-x*"),
 }, "\n")
 
 -- Neovim's tags for the cases: tag → help file.
@@ -496,6 +496,14 @@ T["README element"] = MiniTest.new_set({
     { "brackets with no link", "a [b] c", "<p>a [b] c</p>" },
     { "a hard line break", "a\\\nb", "<p>a<br>\nb</p>" },
     { "<sub>", "<sub>a</sub>", "<p><sub>a</sub></p>" },
+    { "a strikethrough", "a ~~b~~ c", "<p>a <del>b</del> c</p>" },
+    { "two dollar signs, as written", "$5 and $6", "<p>$5 and $6</p>" },
+    { "a link in angle brackets", "[a](<https://x.org/b c>)", '<p><a href="https://x.org/b c">a</a></p>' },
+    {
+      "a fenced code block in a list item",
+      "1. a\n\n   ```lua\n   local x\n     y()\n   ```\n2. b",
+      '<ol>\n<li>a\n<pre class="code"><code class="language-lua">local x\n  y()</code></pre></li>\n<li>b</li>\n</ol>',
+    },
     { "a bullet list", "- a\n- b", "<ul>\n<li>a</li>\n<li>b</li>\n</ul>" },
     { "a list item wrapped", "- a\n  b\n- c", "<ul>\n<li>a\nb</li>\n<li>c</li>\n</ul>" },
     { "an ordered list", "1. a\n2. b", "<ol>\n<li>a</li>\n<li>b</li>\n</ol>" },
@@ -531,7 +539,7 @@ T["README: the model"] = function()
   local text = README_HEAD
     .. "\n\n<!-- landing: skip -->\n\n[![CI](https://x.org/ci.svg)](https://x.org/ci)\n\n<!-- landing: end -->"
     .. "\n\nMore intro.\n\n## Features\n\n### Walk the `tour`\n\nWalk it."
-    .. '\n\n<details><summary>Watch the demo</summary>\n\n<img width="640" height="360" alt="A clip" src="a.gif" />'
+    .. '\n\n<details><summary>Watch the demo</summary>\n\n<img width="640" height="360" alt="A &amp; clip" src="https://x.org/a.gif" />'
     .. "\n\n</details>\n\n### And more\n\n- a\n- b\n\n## Quick start\n\n1. a\n\n<!-- landing: skip -->\n\n## Documentation\n\nb\n"
   local readme, errors = readme_parser.parse(text)
   eq(errors, nil)
@@ -552,12 +560,12 @@ T["README: the model"] = function()
   end, readme.sections)
   eq(sections, {
     { 2, "Features", "features", 19, false, false },
-    { 3, "Walk the <code>tour</code>", "walk-the-tour", 21, false, "a.gif" },
+    { 3, "Walk the <code>tour</code>", "walk-the-tour", 21, false, "https://x.org/a.gif" },
     { 3, "And more", "and-more", 31, true, false },
     { 2, "Quick start", "quick-start", 36, true, false },
   })
   eq(readme.sections[2].html, "<p>Walk it.</p>")
-  eq(readme.sections[2].clip, { src = "a.gif", alt = "A clip", width = 640, height = 360, line = 27 })
+  eq(readme.sections[2].clip, { src = "https://x.org/a.gif", alt = "A & clip", width = 640, height = 360, line = 27 })
 end
 
 T["README: fails on"] = MiniTest.new_set({
@@ -593,6 +601,13 @@ T["README: fails on"] = MiniTest.new_set({
         "README.md:15: an HTML tag the landing page cannot render: </div>",
       },
     },
+    { "a <sub> not closed", "a <sub>b</sub> <sub>c", { "README.md:13: a <sub> with no </sub>" } },
+    { "a </sub> with no <sub>", "a </sub>", { "README.md:13: a </sub> with no <sub>" } },
+    {
+      "an <img> not on the web",
+      '<details>\n\n<img width="1" height="1" alt="a" src="demo/a.gif" />\n\n</details>',
+      { "README.md:15: an <img> whose src is not an https:// URL, which the site cannot show: demo/a.gif" },
+    },
     {
       "a level 4 heading",
       "#### a",
@@ -600,7 +615,7 @@ T["README: fails on"] = MiniTest.new_set({
     },
     {
       "a clip outside a <details>",
-      '<img width="1" height="1" alt="a" src="b" />',
+      '<img width="1" height="1" alt="a" src="https://x.org/b.gif" />',
       {
         "README.md:13: a clip outside a <details>: the landing page shows a section's clip from its <details>",
       },
@@ -610,8 +625,8 @@ T["README: fails on"] = MiniTest.new_set({
       table.concat({
         "<details><summary>a</summary>",
         "",
-        '<img width="1" height="1" alt="a" src="b" />',
-        '<img width="1" height="1" alt="a" src="c" />',
+        '<img width="1" height="1" alt="a" src="https://x.org/b.gif" />',
+        '<img width="1" height="1" alt="a" src="https://x.org/c.gif" />',
         "",
         "</details>",
       }, "\n"),
@@ -619,14 +634,14 @@ T["README: fails on"] = MiniTest.new_set({
     },
     {
       "an <img> without its height",
-      '<details>\n\n<img width="1" alt="a" src="b" />\n\n</details>',
+      '<details>\n\n<img width="1" alt="a" src="https://x.org/b.gif" />\n\n</details>',
       {
         "README.md:15: an <img> without src, alt, width and height",
       },
     },
     {
       "an <img> with another attribute",
-      '<details>\n\n<img width="1" height="1" alt="a" src="b" class="c" />\n\n</details>',
+      '<details>\n\n<img width="1" height="1" alt="a" src="https://x.org/b.gif" class="c" />\n\n</details>',
       {
         "README.md:15: an <img> with class, which the landing page cannot render",
       },
@@ -703,6 +718,10 @@ T["landing link"] = MiniTest.new_set({
     { "a page's anchor", "https://ksysoev.github.io/duet.nvim/a.html#duet-review", "a.html#duet-review" },
     { "a heading's anchor", "https://ksysoev.github.io/duet.nvim/a.html#_options", "a.html#_options" },
     { "the site", "https://ksysoev.github.io/duet.nvim/", "index.html" },
+    { "the site, no slash", "https://ksysoev.github.io/duet.nvim", "index.html" },
+    { "a page with a query", "https://ksysoev.github.io/duet.nvim/a.html?x=1#duet-review", "a.html?x=1#duet-review" },
+    { "an anchor as written", "https://ksysoev.github.io/duet.nvim/a.html#:Duet-x", "a.html#%3ADuet-x" },
+    { "a file of the repo, from /", "/LICENSE", "https://github.com/ksysoev/duet.nvim/blob/main/LICENSE" },
     { "an index tag", "https://ksysoev.github.io/duet.nvim/#t-contents", "index.html#t-contents" },
     { "a file of the repo", "CONTRIBUTING.md", "https://github.com/ksysoev/duet.nvim/blob/main/CONTRIBUTING.md" },
     { "a file of the repo, from ./", "./doc/duet.txt", "https://github.com/ksysoev/duet.nvim/blob/main/doc/duet.txt" },
@@ -800,6 +819,15 @@ T["landing page"] = function()
   eq(all(page, '(src="/)'), {})
   -- The anchors of the tags before the first section stay on the index.
   eq(all(page, '<span id="([%w.-]+)"></span>'), { "t.txt", "t-contents" })
+end
+
+T["landing page: a ## section's clip is shown beside its text"] = function()
+  local clip = '\n\n<details><summary>Watch</summary>\n\n<img width="2" height="1" alt="Needs" src="https://x.org/n.gif" />'
+    .. "\n\n</details>\n"
+  local page = assert(landing_page((LANDING_README:gsub("\n%- Neovim\n", "\n- Neovim" .. clip, 1))))
+  local section = assert(page:match('<section class="feature" id="requirements">\n(.-)</section>'))
+  eq(section:find('^<figure><img src="https://x.org/n.gif" alt="Needs" width="2" height="1" loading="lazy"'), 1)
+  eq(section:find("<h2>Requirements</h2>", 1, true) ~= nil, true)
 end
 
 T["landing page: fails without"] = MiniTest.new_set({

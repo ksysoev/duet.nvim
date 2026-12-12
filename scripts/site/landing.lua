@@ -40,17 +40,22 @@ end
 ---@return string|nil href
 ---@return string|nil err
 function M.link(url, index)
-  if url:sub(1, #M.SITE_URL) == M.SITE_URL then
-    local page, id = url:sub(#M.SITE_URL + 1):match("^([^#]*)#?(.*)$")
+  local site = url == M.SITE_URL:sub(1, -2) and "" or url:sub(1, #M.SITE_URL) == M.SITE_URL and url:sub(#M.SITE_URL + 1)
+  if site then
+    local page, query, id = site:match("^([^?#]*)(%??[^#]*)#?(.*)$")
     page = page == "" and "index.html" or page
     local ids = index.anchors[page]
     if not ids then
       return nil, ("no page %s on the site for the link %s"):format(page, url)
     end
+    -- An anchor as written (`#:Duet-review`) or encoded (`#%3ADuet-review`), as browsers take both.
     if id ~= "" and not ids[id] then
-      return nil, ("no anchor #%s on %s for the link %s"):format(id, page, url)
+      if not ids[tags.encode(id)] then
+        return nil, ("no anchor #%s on %s for the link %s"):format(id, page, url)
+      end
+      id = tags.encode(id)
     end
-    return id == "" and page or page .. "#" .. id
+    return page .. query .. (id == "" and "" or "#" .. id)
   end
   if url:find("^%a[%w+.-]*:") then
     return url
@@ -59,7 +64,7 @@ function M.link(url, index)
     return nil,
       ("a link to %s in the README, which the landing page does not have"):format(url == "" and "nothing" or url)
   end
-  return M.BLOB .. (url:gsub("^%./", ""))
+  return M.BLOB .. (url:gsub("^%./", ""):gsub("^/", ""))
 end
 
 ---A clip, lazy-loaded unless it is the `hero` (above the fold, so it loads first).
@@ -76,9 +81,9 @@ function M.img(clip, hero)
   )
 end
 
----A README section: a `###` one is a feature (its clip beside its text; a list without a clip
----is "And more"), a `##` one a part of its own; a heading with nothing under it (`## Features`)
----gives nothing.
+---A README section: a `###` one, or any with a clip, is a feature (its clip beside its text; a
+---list without a clip is "And more"), a `##` one a part of its own; a heading with nothing under
+---it (`## Features`) gives nothing.
 ---@param s site.ReadmeSection
 ---@return string
 local function section(s)
@@ -86,7 +91,7 @@ local function section(s)
     return ""
   end
   local heading = ("<h2>%s</h2>"):format(s.title)
-  if s.level == 2 then
+  if s.level == 2 and not s.clip then
     return ('<section class="part %s" id="%s">\n%s\n%s\n</section>'):format(s.id, s.id, heading, s.html)
   end
   if s.list and not s.clip then
