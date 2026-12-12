@@ -32,7 +32,8 @@ CLIPS="review walkthrough"
 die() {
   echo "demo: $*" >&2
   # On GitHub Actions, an error annotation too: the run's summary names the clip.
-  [ "${GITHUB_ACTIONS:-}" = true ] && echo "::error title=demo::$(echo "$*" | head -n 1)"
+  # (A workflow command's message escapes % and line ends: its first line, % as %25.)
+  [ "${GITHUB_ACTIONS:-}" = true ] && echo "::error title=demo::$(echo "$*" | head -n 1 | sed 's/%/%25/g')"
   exit 1
 }
 
