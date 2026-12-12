@@ -1,7 +1,8 @@
-# The README's walkthrough GIF: Claude walks the user through its change (the walkthrough tool),
-# the user steps through the tour, adds a note and hands it back, Claude answers. Run through
-# demo/render.sh (mise run demo), which builds the scratch project (demo/project.sh walkthrough)
-# and sets $DUET_DEMO_INIT.
+# The README's hero GIF: Claude walks the user through its change (the walkthrough tool) with a
+# Mermaid diagram in the tour's overview; the user looks at the diagram, steps through the tour, adds
+# a note on a step and hands it back, Claude answers. Run through demo/render.sh (mise run demo),
+# which builds the scratch project (demo/project.sh walkthrough: duet.nvim before PR #502, with that
+# PR's change uncommitted), installs the diagram renderer and sets $DUET_DEMO_INIT.
 
 Output demo/out/walkthrough.gif
 
@@ -18,40 +19,47 @@ Set CursorBlink false
 
 # Off camera: the editor on the scratch project, Claude started in duet's terminal.
 Hide
-Type 'cd /tmp/duet-demo && clear && nvim -n -u "$DUET_DEMO_INIT" cart.lua'
+Type 'cd /tmp/duet-demo && clear && nvim -n -u "$DUET_DEMO_INIT" plugin/duet.lua'
 Enter
-Wait+Screen@20s /discount/
+Wait+Screen@20s /duet-toggle/
 Type ":Duet"
 Enter
 Wait+Screen@60s /edits on/
 Sleep 1s
-Type "Walk me through your change."
+Type "Walk me through your change, with a diagram in the overview."
 Show
 
 Sleep 500ms
 Enter
 # Claude calls walkthrough: the review opens in a new tab, the tour in its panel (the overview,
-# then the groups and their steps), the focus on the panel.
-Wait+Screen@120s /(?s)Overview.*1[.]1 /
+# then the groups and their steps), the focus on the panel. The overview's diagram shows in a
+# float over the diff, rendered by mmdflux. (A recording waits for the model; a replay does not.)
+Wait+Screen@300s /(?s)Overview.*1[.]1 /
 # duet swallows keys for a second after a review takes the focus (review.key_guard_ms).
-Sleep 1500ms
-# The first step: its file at the range, the marker above it.
-Type "]s"
 Sleep 2500ms
+# gm moves into the diagram's float, and gm again hides it.
+Type "gm"
+Sleep 2s
+Type "gm"
+Sleep 1s
+# The first step: its file at the range, the marker and its note above it.
+Type "]s"
+Sleep 3s
 # The next step: the focus is in the diff, on the step's line.
 Type "]s"
-Sleep 2500ms
+Sleep 3s
 Type "a"
 Sleep 300ms
-Type "Clamp the coupon at 100%."
+# A question (it has "??"): Claude answers it rather than changing the code.
+Type "Why not open in Terminal mode too??"
 Sleep 400ms
 Ctrl+S
 Sleep 1200ms
-# Hand the review back: Claude acts on the note.
+# Hand the review back: Claude answers the note.
 Type "q"
 # The walkthrough's tab closes at once; Claude takes seconds to answer.
 Sleep 1s
-# Claude's turn is over once it prints its time ("done"), or it asks for a review of its fix (a
-# new review tab, the file panel's "? help").
-Wait+Screen@120s /done \d|[?] help/
+# Claude's turn is over once it prints its time ("done"), or it asks for a review of its change
+# (a new review tab, the file panel's "? help").
+Wait+Screen@300s /done \d|[?] help/
 Sleep 4s

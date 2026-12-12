@@ -481,7 +481,7 @@ T["landing page"] = function()
   eq(page:find(html.escape(landing.TAGLINE), 1, true) ~= nil, true)
   local imgs = all(page, "<img [^>]*>")
   eq(#imgs, 2)
-  for i, key in ipairs({ "review", "walkthrough" }) do
+  for i, key in ipairs({ "walkthrough", "review" }) do
     local gif = landing.GIFS[key]
     eq(imgs[i], landing.img(gif, i == 1))
     for _, attr in ipairs({ 'src="https://', ' alt="[^"]+"', ' width="%d+"' }) do
@@ -530,8 +530,8 @@ T["landing page: fails without"]["it"] = function(_, body, err)
 end
 
 -- The clips the landing page and the README show that CI does not render yet, as they have no
--- fixture: they keep their user-attachments URL until they do (#595: the walkthrough).
-local WAITING_FOR_FIXTURE = { walkthrough = true }
+-- fixture: they keep their user-attachments URL until they do.
+local WAITING_FOR_FIXTURE = {}
 
 T["landing page: the README has its tagline, clips and caption"] = function()
   local readme = table.concat(vim.fn.readfile("README.md"), "\n")

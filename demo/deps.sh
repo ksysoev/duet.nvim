@@ -1,7 +1,7 @@
 #!/bin/sh
 # The demo's dependencies, pinned here and nowhere else: the editor plugins (by commit), the terminal
-# font (by release, its archive's checksum) and Claude Code (by npm version). Only the demo fetches
-# them, never duet itself or its tests.
+# font and the diagram renderer (by release, their archives' checksums) and Claude Code (by npm
+# version). Only the demo fetches them, never duet itself or its tests.
 #
 #   sh demo/deps.sh plugins <dir>   -- clone each plugin at its commit into <dir>/<name> (a 'packpath'
 #                                      opt directory: demo/render.sh gives the demo's own, and
@@ -13,6 +13,9 @@
 #   sh demo/deps.sh claude <dir>    -- install Claude Code at its version into <dir> (npm), unless it
 #                                      is there; prints the path of its `claude`
 #   sh demo/deps.sh claude-version  -- print the pinned Claude Code version
+#   sh demo/deps.sh mmdflux <dir>   -- install mmdflux (the walkthrough's diagrams, rendered as text)
+#                                      at its release into <dir>, unless it is there; prints the path
+#                                      of its binary
 set -eu
 
 # --- The pins --------------------------------------------------------------------------------
@@ -34,6 +37,16 @@ FONT_FILES="JetBrainsMonoNerdFontMono-Regular.ttf JetBrainsMonoNerdFontMono-Bold
 # recorded with: bump this with the fixtures recorded again (mise run demo:record <clip>) when
 # replay breaks.
 CLAUDE_VERSION=2.1.346
+# mmdflux, the Mermaid-to-text renderer of the walkthrough's diagram float (duet's diagrams.cmd in
+# demo/init.lua): <platform> <sha256> of each release archive (the release's checksums.txt). No
+# Linux arm64 build.
+MMDFLUX_VERSION=v2.6.1
+MMDFLUX_URL="https://github.com/kevinswiber/mmdflux/releases/download/mmdflux-$MMDFLUX_VERSION"
+MMDFLUX_ARCHIVES="
+darwin-arm64 4f09097e024d6d17f110c85bd6e97929080c43eb8808fa22ff51b8721122a780
+darwin-x86_64 9d7ed85ca6a3aef7bf56c7cb43f7dd2211b1658ed8328fadf294580009944c8b
+linux-x86_64 e83ff7efb3c739b20fa66f1a829cf00d95a58faf744c5584ff921d929226ba91
+"
 # ---------------------------------------------------------------------------------------------
 
 die() {
@@ -147,11 +160,46 @@ claude() {
   echo "$bin"
 }
 
+# mmdflux's release archive of this platform into <dir>, kept while it is the pinned version (a
+# stamp file names it: the binary's own --version is not read, so nothing downloaded runs here).
+mmdflux() {
+  dir=${1:?usage: deps.sh mmdflux <dir>}
+  bin="$dir/mmdflux"
+  if [ -x "$bin" ] && [ "$(cat "$dir/version" 2>/dev/null)" = "$MMDFLUX_VERSION" ]; then
+    echo "$bin"
+    return
+  fi
+  case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) platform=darwin-arm64 ;;
+  Darwin-x86_64) platform=darwin-x86_64 ;;
+  Linux-x86_64) platform=linux-x86_64 ;;
+  *) die "mmdflux $MMDFLUX_VERSION has no build for $(uname -s) $(uname -m)" ;;
+  esac
+  sum=$(echo "$MMDFLUX_ARCHIVES" | awk -v p="$platform" '$1 == p { print $2 }')
+  for tool in curl tar; do
+    command -v "$tool" >/dev/null 2>&1 || die "missing: $tool"
+  done
+  archive="mmdflux-$MMDFLUX_VERSION-$platform.tar.gz"
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  echo "demo: downloading mmdflux $MMDFLUX_VERSION" >&2
+  curl -fsSL -o "$tmp/$archive" "$MMDFLUX_URL/$archive" || die "could not download $MMDFLUX_URL/$archive"
+  [ "$(sha256 "$tmp/$archive")" = "$sum" ] || die "$MMDFLUX_URL/$archive: checksum mismatch"
+  tar -xzf "$tmp/$archive" -C "$tmp" mmdflux || die "$archive has no mmdflux"
+  rm -rf "$dir"
+  mkdir -p "$dir"
+  cp "$tmp/mmdflux" "$bin"
+  chmod 755 "$bin"
+  echo "$MMDFLUX_VERSION" >"$dir/version"
+  echo "$bin"
+}
+
 case "${1:-}" in
 plugins) plugins "${2:-}" ;;
 font) font ;;
 font-check) font_check ;;
 claude) claude "${2:-}" ;;
 claude-version) echo "$CLAUDE_VERSION" ;;
-*) die "usage: deps.sh plugins <dir> | font | font-check | claude <dir> | claude-version" ;;
+mmdflux) mmdflux "${2:-}" ;;
+*) die "usage: deps.sh plugins <dir> | font | font-check | claude <dir> | claude-version | mmdflux <dir>" ;;
 esac

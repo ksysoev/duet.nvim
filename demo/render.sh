@@ -12,8 +12,10 @@
 #                                          rendered too. Needs ANTHROPIC_API_KEY, or
 #                                          CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token`), and curl.
 #
-# The clips: review (the review loop: Claude asks for a review of its change, the user annotates
-# one line and hands it back, Claude fixes the line) and walkthrough.
+# The clips: walkthrough (Claude walks the user through its change: the tour's overview with a
+# Mermaid diagram in a float, its steps marked in the diff; the user adds a note on a step and hands
+# it back, Claude answers) and review (the review loop: Claude asks for a review of its change, the
+# user annotates one line and hands it back, Claude fixes the line).
 # The Site workflow renders every clip that has a fixture (mise run demo:ci, with the tools pinned)
 # and publishes the GIFs with the site, at https://ksysoev.github.io/duet.nvim/demo/<clip>.gif. A take
 # that fails fails the workflow, naming the clip (on GitHub Actions also as an error annotation).
@@ -21,13 +23,14 @@
 # Code) and the demo's font (mise run demo:font, once). Each take runs in a scratch project at
 # /tmp/duet-demo (demo/project.sh) with a Claude Code home of its own, seeded so no first-run
 # screen shows. The editor's plugins (Tokyo Night, nvim-web-devicons, lualine) are fetched at
-# their pinned commits (demo/deps.sh) into the demo's own data directory.
+# their pinned commits (demo/deps.sh) into the demo's own data directory, and the diagram renderer
+# (mmdflux) at its pinned release into .tests/demo/.
 # DUET_DEMO_MODEL picks Claude's model for a recording (default sonnet).
 set -eu
 
 cd "$(dirname "$0")/.."
 repo=$(pwd)
-CLIPS="review walkthrough"
+CLIPS="walkthrough review"
 
 die() {
   echo "demo: $*" >&2
@@ -77,6 +80,8 @@ done
 
 claude_version=$(sh demo/deps.sh claude-version)
 claude=$(sh demo/deps.sh claude "$repo/.tests/demo/claude")
+# The walkthrough's diagram float renders with it (demo/init.lua's diagrams.cmd).
+mmdflux=$(sh demo/deps.sh mmdflux "$repo/.tests/demo/mmdflux")
 
 # Neovim's own state (duet's review store, history, log; Claude's home and plugin directory, the
 # mock's files, see demo/init.lua) apart from the user's, emptied each take.
@@ -92,6 +97,7 @@ sh demo/deps.sh plugins "$data/site/pack/duet-demo/opt"
 export DUET_DEMO_INIT="$repo/demo/init.lua"
 export DUET_DEMO_CLAUDE="$claude"
 export DUET_DEMO_CLAUDE_HOME="$state/claude-home"
+export DUET_DEMO_MMDFLUX="$mmdflux"
 mock_dir="$state/mock"
 
 # What the take's environment leaves out: the credentials, and what would make Claude Code skip the

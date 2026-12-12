@@ -9,7 +9,7 @@
 
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
-<img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://ksysoev.github.io/duet.nvim/demo/review.gif" />
+<img width="1280" alt="duet: Claude walks the user through its change in a review tab: a Mermaid diagram of it in a float, each step marked in the diff with its note; a question is added on a step, handed back, and Claude answers it" src="https://ksysoev.github.io/duet.nvim/demo/walkthrough.gif" />
 
 <sub>The clips are rendered on CI by replaying a recorded Claude Code session.</sub>
 
@@ -43,10 +43,11 @@ walks you through a first session, from install to a review sent to the agent.
   pull request, anyone's, ordered by risk: its concerns checked first, the low-risk files last with reasons. Your
   annotations become a draft PR review, posted with `gh` only once you approve it.
 - **Walkthrough.** Ask the agent to walk you through its change (or run `:Duet walkthrough`): the review tab lists
-  its tour, the overview, then groups of steps, each marked in the diff with its range highlighted. Step through with
-  `]s`/`[s`, annotate as you go, and `q` hands your notes back to the agent.
+  its tour, the overview, then groups of steps, each marked in the diff with its range highlighted. A Mermaid diagram
+  in the tour shows in a float over the diff (`gm`). Step through with `]s`/`[s`, annotate as you go, and `q` hands
+  your notes back to the agent.
 
-<img width="1280" alt="duet: Claude walks the user through its change step by step, a note is added and handed back, Claude acts on it" src="https://github.com/user-attachments/assets/1afb54f6-7be9-4ea4-b353-f2f6cd73c18d" />
+<img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://ksysoev.github.io/duet.nvim/demo/review.gif" />
 
 ## Requirements
 
@@ -208,10 +209,12 @@ calls (duet's MCP tools, edits, Bash) run as in a real session; only the model's
 
 Both need `vhs` (`brew install vhs`), `npm` (to install the pinned Claude Code once) and the demo's font (`mise run
 demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or `$XDG_DATA_HOME/fonts`, by default
-`~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; the
-review clip's scene is duet.nvim itself before PR #554, with that PR's change uncommitted). The demo's editor has Tokyo
-Night, nvim-web-devicons and lualine, which the task fetches into the demo's own Neovim data directory
-(`NVIM_APPNAME=duet-demo`); their commits and the font's release are pinned in `demo/deps.sh`.
+`~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; each
+scene is duet.nvim itself before a PR, with that PR's change uncommitted: #502 for the walkthrough, #554 for the review
+clip). The demo's editor has Tokyo Night, nvim-web-devicons and lualine, which the task fetches into the demo's own
+Neovim data directory (`NVIM_APPNAME=duet-demo`), and renders the walkthrough's Mermaid diagram with
+[mmdflux](https://github.com/kevinswiber/mmdflux), which the task downloads into `.tests/demo/` (macOS, and Linux on
+x86-64); their commits and the font's and mmdflux's releases are pinned in `demo/deps.sh`.
 
 The clips are not committed. The `Site` workflow renders every clip that has a fixture (`mise run demo:ci`, on Linux:
 `mise run demo` with vhs and ttyd pinned as tools of that task; the fixtures are recorded on macOS, so on Linux
