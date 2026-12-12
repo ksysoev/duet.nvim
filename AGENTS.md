@@ -240,8 +240,9 @@ lua/duet/
                            --   `parts` also while it is off (each as written, a part's `hl` its group: a
                            --   walkthrough's diagram placeholder, #579)
   review/icons.lua         -- the file list's icons (#598): the provider found now (mini.icons once set up, else
-                           --   nvim-web-devicons, pcall(require)), lookup() (path → icon and highlight group;
-                           --   nil with review.icons off or no provider; never throws), health (`review` section)
+                           --   nvim-web-devicons, pcall(require)), lookup(cache?) (path → icon and highlight group;
+                           --   nil with review.icons off or no provider; never throws; with the view's cache,
+                           --   each path asked once while the provider's module table stays; a view's load() clears it, #612), health (`review` section)
   review/header.lua        -- the header of a review without a panel: a window across the top of its tab; the
                            --   state line and the description, which the owner sets with view:set_description()
                            --   (its markdown and parts drawn as the panel's, wrapped to the window's width; drawn
