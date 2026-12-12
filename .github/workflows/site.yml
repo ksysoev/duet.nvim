@@ -90,6 +90,17 @@ jobs:
           name: demo-gifs
           path: demo/out/*.gif
           if-no-files-found: error
+      # A failed take's logs: the mock's (each request and the reply it got) and duet's. A replay
+      # has no credential to leak.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-logs
+          path: |
+            ~/.local/state/duet-demo/mock/requests.log
+            ~/.local/state/duet-demo/mock/error
+            ~/.local/state/duet-demo/duet.log
+          if-no-files-found: ignore
 
   build:
     name: Build
