@@ -167,6 +167,51 @@ T["open()"]["returns an error for a missing file without a notification"] = func
   eq(child.lua_get("_G.notes"), {})
 end
 
+-- `:edit` of a FIFO would block the editor; a device is refused the same way (#615).
+T["open()"]["refuses a path that is not a regular file or directory, before any window changes"] = MiniTest.new_set({
+  parametrize = {
+    { "a FIFO, absolute", "fifo", "absolute" },
+    { "a FIFO, relative", "fifo", "relative" },
+    { "a character device", "/dev/null", "absolute" },
+    { "a FIFO, from a floating terminal", "fifo", "absolute", true },
+  },
+})
+
+T["open()"]["refuses a path that is not a regular file or directory, before any window changes"]["%s"] = function(
+  _,
+  what,
+  form,
+  float
+)
+  local path = what
+  if what == "fifo" then
+    h.run({ "mkfifo", root .. "/pipe" })
+    path = form == "relative" and "pipe" or root .. "/pipe"
+  end
+  child.cmd("edit b.lua")
+  if float then
+    child.lua([[_G.agent({ terminal = { layout = "float" } })]])
+  end
+  local state = [[{ wins = vim.api.nvim_tabpage_list_wins(0), cur = vim.api.nvim_get_current_win(),
+    bufs = vim.api.nvim_list_bufs(), alt = vim.fn.bufnr("#") }]]
+  local before = child.lua_get(state)
+  local got = open({ path = path, line = 2 }, float)
+  local err = ("open: cannot open '%s': not a regular file"):format(path)
+  eq({ got.win, got.buf, got.reason }, { nil, err, "not a regular file" })
+  eq(child.lua_get(state), before)
+  eq(child.lua_get("_G.notes"), {})
+end
+
+T["open()"]["opens a directory, and an absolute path to a missing file as a new buffer, as before"] = function()
+  child.cmd("edit b.lua")
+  child.fn.mkdir(root .. "/dir")
+  local got = open({ path = root .. "/dir" })
+  eq({ got.win ~= nil, vim.fs.normalize(got.name) }, { true, root .. "/dir" })
+  got = open({ path = root .. "/new.lua", line = 3 })
+  eq({ got.win ~= nil, rel(got.name), got.line }, { true, "new.lua", 1 })
+  eq(child.lua_get("vim.fn.filereadable(...)", { root .. "/new.lua" }), 0)
+end
+
 T["open()"]["returns an error for an empty path without a notification"] = function()
   child.cmd("edit b.lua")
   local got = open({ path = "" })
