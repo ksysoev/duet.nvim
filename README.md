@@ -1,5 +1,7 @@
 # duet.nvim
 
+<!-- landing: skip -->
+
 [![CI](https://github.com/ksysoev/duet.nvim/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/ksysoev/duet.nvim/actions/workflows/ci.yml?query=branch%3Amain)
 [![codecov](https://codecov.io/gh/ksysoev/duet.nvim/graph/badge.svg)](https://codecov.io/gh/ksysoev/duet.nvim)
 [![LuaRocks](https://img.shields.io/luarocks/v/ksysoev/duet.nvim?logo=lua&color=purple)](https://luarocks.org/modules/ksysoev/duet.nvim)
@@ -7,17 +9,23 @@
 [![Neovim](https://img.shields.io/badge/Neovim-0.11%2B-57A143?logo=neovim&logoColor=white)](https://neovim.io)
 [![License: MIT](https://img.shields.io/github/license/ksysoev/duet.nvim)](LICENSE)
 
+<!-- landing: end -->
+
 **Pair with your AI coding agent in Neovim: review its changes line by line, and let it drive your editor.**
 
-<img width="1280" alt="duet: Claude walks the user through its change in a review tab: a Mermaid diagram of it in a float, each step marked in the diff with its note; a question is added on a step, handed back, and Claude answers it" src="https://ksysoev.github.io/duet.nvim/demo/walkthrough.gif" />
+<img width="1280" height="720" alt="duet: Claude walks the user through its change in a review tab: a Mermaid diagram of it in a float, each step marked in the diff with its note; a question is added on a step, handed back, and Claude answers it" src="https://ksysoev.github.io/duet.nvim/demo/walkthrough.gif" />
 
 <sub>The clips are rendered on CI by replaying a recorded Claude Code session.</sub>
+
+<!-- landing: skip -->
 
 > **Early development.** It works day to day, but expect breaking changes. See the
 > [architecture & roadmap](https://github.com/ksysoev/duet.nvim/issues/1).
 
 **Documentation:** the manual is online at [ksysoev.github.io/duet.nvim](https://ksysoev.github.io/duet.nvim/), and
 in Neovim as `:help duet`.
+
+<!-- landing: end -->
 
 duet runs your AI coding agent's CLI in a Neovim terminal, lets the agent drive the editor through an MCP server, and
 adds a review loop: annotate diffs, documents and plans line by line, and hand the notes back to the agent in the
@@ -42,7 +50,7 @@ annotates a document.
 
 <details><summary>Watch the demo</summary>
 
-<img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://ksysoev.github.io/duet.nvim/demo/review.gif" />
+<img width="1280" height="720" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://ksysoev.github.io/duet.nvim/demo/review.gif" />
 
 </details>
 
@@ -54,7 +62,7 @@ sends your notes back as its feedback: the agent stays in plan mode and revises 
 
 <details><summary>Watch the demo</summary>
 
-<img width="1280" alt="duet: Claude's plan opens as a review in Neovim, a line of it is annotated, and Claude revises the plan with the note" src="https://ksysoev.github.io/duet.nvim/demo/plan.gif" />
+<img width="1280" height="720" alt="duet: Claude's plan opens as a review in Neovim, a line of it is annotated, and Claude revises the plan with the note" src="https://ksysoev.github.io/duet.nvim/demo/plan.gif" />
 
 </details>
 
@@ -67,7 +75,7 @@ once you approve it.
 
 <details><summary>Watch the demo</summary>
 
-<img width="1280" alt="duet: :Duet review-pr has Claude walk the user through a pull request ordered by risk; a step is annotated, and Claude drafts the PR review from the note for approval" src="https://ksysoev.github.io/duet.nvim/demo/review-pr.gif" />
+<img width="1280" height="720" alt="duet: :Duet review-pr has Claude walk the user through a pull request ordered by risk; a step is annotated, and Claude drafts the PR review from the note for approval" src="https://ksysoev.github.io/duet.nvim/demo/review-pr.gif" />
 
 </details>
 
@@ -129,6 +137,8 @@ In one of your git projects, with `claude` on your `PATH`:
 
 [Getting started](https://ksysoev.github.io/duet.nvim/getting-started.html) (`:help duet-getting-started`) walks you
 through a whole first session.
+
+<!-- landing: skip -->
 
 ## Documentation
 
