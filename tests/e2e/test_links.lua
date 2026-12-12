@@ -335,6 +335,38 @@ resolve["to a directory opens it"] = function()
   eq(e.notes(child), {})
 end
 
+-- What a refused link must leave as it was: the windows, the current one and the buffers.
+local function editor_state(child)
+  return child.lua_get([[{ wins = vim.api.nvim_tabpage_list_wins(0), cur = vim.api.nvim_get_current_win(),
+    bufs = vim.api.nvim_list_bufs() }]])
+end
+
+-- `:edit` of a FIFO would block the editor until a writer closes it (#615).
+resolve["to a FIFO gives a message and changes nothing"] = function()
+  local child = resolve_child
+  e.edit(child, "a.lua", e.numbered(3))
+  h.run({ "mkfifo", child.project .. "/pipe.lua" })
+  e.open_agent(child, "see pipe.lua:2 now")
+  e.normal_mode(child)
+  e.search(child, "pipe.lua")
+  local before = editor_state(child)
+  e.type(child, "gf")
+  eq(e.notes(child), { { msg = "[duet] links: cannot open 'pipe.lua': not a regular file", level = WARN } })
+  eq(editor_state(child), before)
+  eq(e.where(child).terminal, true)
+end
+
+resolve["to a character device gives a message and changes nothing"] = function()
+  local child = resolve_child
+  e.open_agent(child, "see /dev/null:1 now")
+  e.normal_mode(child)
+  e.search(child, "/dev/null")
+  local before = editor_state(child)
+  e.type(child, "gf")
+  eq(e.notes(child), { { msg = "[duet] links: cannot open '/dev/null': not a regular file", level = WARN } })
+  eq(editor_state(child), before)
+end
+
 -- Criterion 5 ------------------------------------------------------------------------
 
 local after, after_child = e.new_set()
@@ -400,12 +432,11 @@ end
 local osc8, osc8_child = e.new_set()
 T["OSC 8"] = osc8
 
-osc8["a hyperlink the agent prints opens with gf"] = function()
-  local child = osc8_child
-  e.write_file(child, "lua/a.lua", e.numbered(40))
-  -- Whether Neovim itself reports the hyperlink: the case's own TermRequest autocmd, made
-  -- before the agent prints, records an OSC 8 sequence reported with the cursor (which duet
-  -- needs to place it). Only a Neovim that reports none skips the case.
+-- Open the agent printing `text`, with a hyperlink in it, and wait until Neovim has reported
+-- it. Whether Neovim itself reports the hyperlink: the case's own TermRequest autocmd, made
+-- before the agent prints, records an OSC 8 sequence reported with the cursor (which duet
+-- needs to place it). Only a Neovim that reports none skips the case.
+local function osc8_agent(child, text)
   child.lua([[
     _G.osc8_reported = false
     vim.api.nvim_create_autocmd("TermRequest", {
@@ -417,13 +448,19 @@ osc8["a hyperlink the agent prints opens with gf"] = function()
       end,
     })
   ]])
-  local uri = "file://" .. child.project .. "/lua/a.lua#L12"
-  e.open_agent(child, "see \27]8;;" .. uri .. "\27\\click here\27]8;;\27\\ now")
+  e.open_agent(child, text)
   if not h.wait(function()
     return child.lua_get("_G.osc8_reported")
   end) then
     MiniTest.skip("TermRequest does not report OSC 8 on Neovim " .. tostring(child.lua_get("tostring(vim.version())")))
   end
+end
+
+osc8["a hyperlink the agent prints opens with gf"] = function()
+  local child = osc8_child
+  e.write_file(child, "lua/a.lua", e.numbered(40))
+  local uri = "file://" .. child.project .. "/lua/a.lua#L12"
+  osc8_agent(child, "see \27]8;;" .. uri .. "\27\\click here\27]8;;\27\\ now")
   e.normal_mode(child)
   e.search(child, "click here")
   -- duet reads the hyperlink's text from the buffer a moment after the agent printed it:
@@ -440,6 +477,33 @@ osc8["a hyperlink the agent prints opens with gf"] = function()
   e.type(child, "gf")
   local at = e.where(child)
   eq({ at.name, at.line, at.terminal }, { child.project .. "/lua/a.lua", 12, false })
+end
+
+-- `:edit` of a FIFO would block the editor until a writer closes it (#615).
+osc8["a hyperlink to a FIFO gives a message and changes nothing"] = function()
+  local child = osc8_child
+  e.edit(child, "a.lua", e.numbered(3))
+  local fifo = child.project .. "/pipe"
+  h.run({ "mkfifo", fifo })
+  osc8_agent(child, "see \27]8;;file://" .. fifo .. "\27\\the pipe\27]8;;\27\\ now")
+  e.normal_mode(child)
+  e.search(child, "the pipe")
+  -- duet reads the hyperlink's text from the buffer a moment after the agent printed it.
+  eq(
+    h.wait(function()
+      return child.lua_get([[(function()
+        local win = vim.api.nvim_get_current_win()
+        local cursor = vim.api.nvim_win_get_cursor(win)
+        return require("duet.links").at(win, cursor[1], cursor[2] + 1) ~= nil
+      end)()]])
+    end),
+    true
+  )
+  local before = editor_state(child)
+  e.type(child, "gf")
+  eq(e.notes(child), { { msg = ("[duet] links: cannot open '%s': not a regular file"):format(fifo), level = WARN } })
+  eq(editor_state(child), before)
+  eq(e.where(child).terminal, true)
 end
 
 -- Criterion 9 ------------------------------------------------------------------------

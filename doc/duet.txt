@@ -3836,7 +3836,11 @@ require("duet.open").open({loc})
     Returns the window and its buffer, or `nil`, an error and, when the file
     did not open, the reason without the path. The errors are
     `open: no path` (an empty `path`), `open: no such file '<path>'` (a
-    relative path only) and `open: cannot open '<path>': <reason>`.
+    relative path only) and `open: cannot open '<path>': <reason>`. A path
+    that exists and is neither a regular file nor a directory (a FIFO, a
+    device), absolute or not, is refused before any window changes, with
+    the reason `not a regular file`: |:edit| of a FIFO would block the
+    editor.
     It never shows a notification.
 
 ==============================================================================

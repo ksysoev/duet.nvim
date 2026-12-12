@@ -227,8 +227,8 @@ end
 
 ---@class duet.Location
 ---@field path string the file or directory: absolute, `~`, or relative to `root`. An
----absolute or `~` path is not checked: one to a missing file opens a new buffer, as with
----`:edit`
+---absolute or `~` path to a missing file opens a new buffer, as with `:edit`; a path that
+---exists and is neither a regular file nor a directory (a FIFO, a device) is refused
 ---@field line? integer 1-based; clamped to the buffer
 ---@field end_line? integer last line of a range, for the caller: open() does not use it,
 ---the cursor goes to `line`
@@ -281,6 +281,13 @@ function M.open(loc)
     if not abs then
       return nil, ("open: no such file '%s'"):format(path)
     end
+  end
+  -- Before any window is touched: `:edit` of a FIFO blocks the editor until a writer
+  -- closes it, and a device such as /dev/zero never ends the read (#615).
+  local stat = vim.uv.fs_stat(abs)
+  if stat and stat.type ~= "file" and stat.type ~= "directory" then
+    local reason = "not a regular file"
+    return nil, ("open: cannot open '%s': %s"):format(path, reason), reason
   end
   local mode = vim.api.nvim_get_mode().mode:sub(1, 1)
   local win, open_err, failed = open_in_window(abs, loc.line ~= nil, loc.from)
