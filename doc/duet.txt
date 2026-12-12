@@ -2052,9 +2052,9 @@ fields:
   environment and files. With `mcp`, `spec.mcp` is duet's MCP server: give
   it to the agent the way the CLI takes one for a single run. Most CLIs
   read a JSON file of `mcpServers`: |duet.agents.mcp_json()| gives its
-  text, and `launch` returns it in `files` (duet writes it), in `spec.run_dir`, with the flag that
-  names it. A CLI that reads such a file from a variable gets the path in
-  `env` instead.
+  text, and `launch` returns it in `files` (duet writes it), in
+  `spec.run_dir`, with the flag that names it. A CLI that reads such a
+  file from a variable gets the path in `env` instead.
 
 A worked example                                         *duet-agents-example*
 
@@ -2094,8 +2094,8 @@ pastes the text and presses <Enter> after |duet-config-send-submit_delay_ms|
 without waiting for the agent's prompt, and can't tell when the agent shows
 a dialog, so text sent then goes to the dialog. Nor does the next send wait
 until the agent has taken that <Enter> in, so two quick sends can end up in
-one message. The rest works: the
-context, links in its output, the MCP tools, reviews and walkthroughs.
+one message. The rest works: the context, links in its output, the MCP
+tools, reviews and walkthroughs.
 |duet-config-send-ready_timeout_ms| and |duet-config-send-on_ready_timeout|
 apply only to an adapter that reads the screen.
 
