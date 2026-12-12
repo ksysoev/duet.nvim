@@ -428,6 +428,7 @@ Defaults: >lua
       review = {
         worktree_buffer = true,
         collapse_empty_side = true,
+        icons = true,
         annotation_sign = "",
         header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
         key_guard_ms = 1000,
@@ -869,6 +870,16 @@ review ~
         the old one. The next file with two sides opens the second window
         again. `false`: two windows, as for other files. Read each time a
         file is shown, so a |duet.setup()| applies to the next file.
+                                                    *duet-config-review-icons*
+    icons ~
+        `boolean` (default: `true`)
+        Show each file's icon before its path in the review's file panel
+        (|duet-review|, "The file panel"), when an icon plugin is loaded:
+        mini.icons once set up (`_G.MiniIcons`), else nvim-web-devicons, in
+        that order. duet depends on neither; with neither, the panel has no
+        icons. `false`: no icons, even with one of them loaded.
+        |duet-health| says which one the panel uses. Read each time the
+        panel is drawn, so a plugin loaded later is found then.
                                           *duet-config-review-annotation_sign*
     annotation_sign ~
         `string` (default: `""`, `nf-cod-comment`, U+EA6B)
@@ -1638,6 +1649,9 @@ Run `:checkhealth duet` to check:
   |duet-config-diagrams-cmd|); info when rendering is off (`cmd = false`);
   a warning, with how to install one, when neither is on your PATH, or
   when the configured command is not executable. It runs no renderer.
+- review: the icon plugin of the review's file panel
+  (|duet-config-review-icons|): mini.icons, nvim-web-devicons, none found,
+  or off.
 
 ==============================================================================
 8. LOG FILE                                                         *duet-log*
@@ -4210,8 +4224,10 @@ by path: >
 `>` marks the file shown, `` a file you marked reviewed, then come the
 status (`A`dded, `M`odified, `D`eleted, `R`enamed, shown as `old → new`),
 the lines added and removed (`bin` for a binary file) and, in brackets, the
-number of annotations on the file. Reviewed marks last while the review is
-open.
+number of annotations on the file. With mini.icons or nvim-web-devicons
+loaded, each path has its file's icon before it, in the plugin's color
+(|duet-config-review-icons|; a renamed file: its new path's). Reviewed
+marks last while the review is open.
 
 The diff ~
 Each side is a read-only scratch buffer named `duet://review/<rev>/<path>`,

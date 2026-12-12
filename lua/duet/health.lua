@@ -111,5 +111,8 @@ end)
 M.register("diagrams", function()
   require("duet.diagrams").health()
 end)
+M.register("review", function()
+  require("duet.review.icons").health()
+end)
 
 return M

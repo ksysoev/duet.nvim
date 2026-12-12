@@ -131,6 +131,9 @@ return {
     ["review.collapse_empty_side"] = {
       case = "tests/e2e/test_review_one_pane.lua: an added and a deleted file are one colored pane; a modified file two, and back",
     },
+    ["review.icons"] = {
+      case = "tests/e2e/test_review_icons.lua: review.icons = false: the panel without icons",
+    },
     ["review.annotation_sign"] = {
       case = "tests/e2e/test_review_annotate.lua: review.annotation_sign sets the sign",
     },
@@ -275,6 +278,9 @@ return {
     watch = { case = "tests/e2e/test_watch.lua: shows the mode and how many directories are watched" },
     diagrams = {
       case = "tests/e2e/test_diagrams.lua: :checkhealth duet: no renderer, a warning with how to install one",
+    },
+    review = {
+      case = "tests/e2e/test_review_icons.lua: :checkhealth duet names the panel's icon provider, none, or off",
     },
   },
 

@@ -69,6 +69,7 @@ M.defaults = {
   review = {
     worktree_buffer = true,
     collapse_empty_side = true,
+    icons = true,
     annotation_sign = "", -- U+EA6B nf-cod-comment
     header = "Please address these review comments. Line refs: (+) new file, (-) old file, ( ) unchanged or document line.",
     key_guard_ms = 1000,
@@ -320,6 +321,7 @@ M.schema = {
   review = { type = "table" },
   ["review.worktree_buffer"] = { type = "boolean" },
   ["review.collapse_empty_side"] = { type = "boolean" },
+  ["review.icons"] = { type = "boolean" },
   ["review.annotation_sign"] = { type = validate_sign, desc = "a string of 1 or 2 cells" },
   ["review.header"] = { type = "string" },
   ["review.key_guard_ms"] = { type = validate_count, desc = "non-negative integer" },
