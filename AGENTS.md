@@ -301,10 +301,14 @@ lua/duet/
                            --   fence of a part with `diagrams` a line `[diagram: <first line>] gm` in its place in
                            --   that part, its indent or bullet kept, its `hl_lines` DuetDiagramHint (#588), and the
                            --   sources), content (rendered lines, `rendering…`, a failure's
-                           --   reason in DuetDiagramError and its source, a rule between two), title and geometry
-                           --   (pure); Diagram: a float (`duet://diagram`, not entered, `relative = "editor"`) over
-                           --   the review tab's diff windows, sized to its content, the renders of the position
-                           --   current (duet.diagrams; a result of another position dropped), laid out again on
+                           --   reason in DuetDiagramError and its source, a rule between two), title
+                           --   (`· zl/zh scroll` when cut), geometry (wider than the diff area: widened to the left
+                           --   into `room`, its right edge kept, #602), cut and markers (a cut row's `→`, a
+                           --   scrolled one's `←`) (pure); Diagram: a float (`duet://diagram`, not entered,
+                           --   `relative = "editor"`) over the review tab's diff windows, sized to its content
+                           --   (over the panel, up to the editor's width, when wider), its markers virtual text at
+                           --   window columns (DuetDiagramHint; again on its WinScrolled), unscrolled for another
+                           --   position; the renders of the position current (duet.diagrams; a result of another position dropped), laid out again on
                            --   VimResized, WinResized, TabEnter and the session's `shown`; only in the review's
                            --   tab; the key: focus it, back (also `q` in it), hide it until the key shows it again;
                            --   no review window, no code window

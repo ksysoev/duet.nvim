@@ -135,6 +135,47 @@ end
 
 T["title()"] = function()
   eq({ diagram.title(1), diagram.title(2), diagram.title(3) }, { "Diagram", "Diagrams (2)", "Diagrams (3)" })
+  eq({ diagram.title(1, true), diagram.title(2, true), diagram.title(1, false) }, {
+    "Diagram · zl/zh scroll",
+    "Diagrams (2) · zl/zh scroll",
+    "Diagram",
+  })
+end
+
+T["cut()"] = MiniTest.new_set({
+  parametrize = {
+    { "every line fits", { "abc", "─────" }, 5, false },
+    { "a line wider, in cells", { "ab", "──────" }, 5, true },
+    { "no lines", {}, 1, false },
+  },
+})
+
+T["cut()"]["%s"] = function(_, lines, width, want)
+  eq(diagram.cut(lines, width), want)
+end
+
+T["markers()"] = MiniTest.new_set({
+  parametrize = {
+    { "every line fits", { "abc", "" }, 0, 5, {} },
+    {
+      "cut on the right, a short line not",
+      { "abcdefgh", "ab", "──────" },
+      0,
+      5,
+      { { row = 0, side = ">" }, { row = 2, side = ">" } },
+    },
+    {
+      "scrolled: text left of the view on each line with text, still cut on the right",
+      { "abcdefgh", "ab", "", "abcdef" },
+      2,
+      4,
+      { { row = 0, side = "<" }, { row = 0, side = ">" }, { row = 1, side = "<" }, { row = 3, side = "<" } },
+    },
+  },
+})
+
+T["markers()"]["%s"] = function(_, lines, leftcol, width, want)
+  eq(diagram.markers(lines, leftcol, width), want)
 end
 
 T["geometry()"] = MiniTest.new_set({
@@ -174,6 +215,45 @@ T["geometry()"]["%s"] = function(_, area, lines, title, want)
   local got = diagram.geometry(area, lines, title, true)
   eq({ row = got.row, col = got.col, width = got.width, height = got.height }, want)
   eq({ got.relative, got.title }, { "editor", " " .. title .. " " })
+end
+
+-- With room to widen into: the editor's columns 0 to 120, the area (the diff) from column 31.
+T["geometry() with room"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "content that fits the area: as without room",
+      { row = 2, col = 31, width = 89, height = 30 },
+      { ("x"):rep(87) },
+      true,
+      { row = 2, col = 31, width = 87, height = 1 },
+    },
+    {
+      "wider: widened to the left as far as it needs, its right edge kept",
+      { row = 2, col = 31, width = 89, height = 30 },
+      { ("x"):rep(100) },
+      true,
+      { row = 2, col = 18, width = 100, height = 1 },
+    },
+    {
+      "wider than the editor: from the room's left edge",
+      { row = 2, col = 31, width = 89, height = 30 },
+      { ("x"):rep(300) },
+      true,
+      { row = 2, col = 0, width = 118, height = 1 },
+    },
+    {
+      "without a border: no border cells",
+      { row = 2, col = 31, width = 89, height = 30 },
+      { ("x"):rep(100) },
+      false,
+      { row = 2, col = 20, width = 100, height = 1 },
+    },
+  },
+})
+
+T["geometry() with room"]["%s"] = function(_, area, lines, bordered, want)
+  local got = diagram.geometry(area, lines, "Diagram", bordered, { col = 0, width = 120 })
+  eq({ row = got.row, col = got.col, width = got.width, height = got.height }, want)
 end
 
 T["geometry() without a border: no title, the whole area"] = function()
@@ -528,6 +608,50 @@ T["a diagram float"]["a resize in the command-line window: placed once it closes
   eq(
     h.wait(function()
       return vim.deep_equal(child.lua("return _G.float_lines()"), { "rendering…" })
+    end),
+    true
+  )
+end
+
+T["a diagram float"]["a cut diagram: the title says it scrolls, → on cut rows, ← once scrolled (#602)"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" }); _G.renders[1]({ ("x"):rep(300), "short" })]])
+  local function state()
+    return child.lua([[
+      local win = _G.d:window()
+      local c = vim.api.nvim_win_get_config(win)
+      local title = ""
+      for _, chunk in ipairs(c.title or {}) do
+        title = title .. chunk[1]
+      end
+      local ns = vim.api.nvim_get_namespaces()["duet.walkthrough.diagram.marks"]
+      local marks = {}
+      for _, m in ipairs(vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), ns, 0, -1, { details = true })) do
+        marks[#marks + 1] = { m[2], m[4].virt_text[1][1], m[4].virt_text[1][2], m[4].virt_text_win_col }
+      end
+      table.sort(marks, function(a, b)
+        return a[4] ~= b[4] and a[4] < b[4] or a[4] == b[4] and a[1] < b[1]
+      end)
+      return { title = title, width = c.width, marks = marks }
+    ]])
+  end
+  local got = state()
+  eq(got.title, " Diagram · zl/zh scroll ")
+  eq(got.marks, { { 0, "→", HINT, got.width - 1 } })
+  -- Scrolled: ← on each row with text, its own view's WinScrolled draws them.
+  child.lua([[vim.api.nvim_win_call(_G.d:window(), function() vim.cmd("normal! zl") end)]])
+  eq(
+    h.wait(function()
+      return #state().marks == 3
+    end),
+    true
+  )
+  eq(state().marks, { { 0, "←", HINT, 0 }, { 1, "←", HINT, 0 }, { 0, "→", HINT, got.width - 1 } })
+  -- Another position's diagram that fits: shown unscrolled, the plain title, no marks.
+  child.lua([[_G.d:set(1, { "graph TD" }); _G.renders[2]({ "small" })]])
+  eq(
+    h.wait(function()
+      local now = state()
+      return now.title == " Diagram " and #now.marks == 0
     end),
     true
   )
