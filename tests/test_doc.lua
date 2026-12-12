@@ -376,9 +376,17 @@ T["the lazy.nvim specs are valid and their keys run built-in subcommands"] = fun
   eq(install[1], "ksysoev/duet.nvim")
   MiniTest.expect.no_equality(#install.keys, 0)
   eq(key_problems(install, names), {})
-  -- The README shows the same spec, byte for byte.
-  eq(readme_code, doc_lua_block(lines, "duet-installation"))
-  eq(readme, install)
+  -- The README shows a minimal spec: the manual's but for keys, of which it has a few, each as the
+  -- manual has it.
+  eq(key_problems(readme, names), {})
+  eq({ readme[1], readme.cmd, readme.opts }, { install[1], install.cmd, install.opts })
+  MiniTest.expect.no_equality(#readme.keys, 0)
+  for _, key in ipairs(readme.keys) do
+    local found = vim.tbl_contains(install.keys, function(k)
+      return vim.deep_equal(k, key)
+    end, { predicate = true })
+    eq({ key, found }, { key, true })
+  end
   -- LazyVim: the same spec, and a which-key group for its prefix.
   eq(lazyvim[1], install)
   eq(lazyvim[2][1], "folke/which-key.nvim")

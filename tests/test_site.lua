@@ -548,6 +548,72 @@ T["landing page: the README has its tagline, clips and caption"] = function()
   for _, src in ipairs(all(readme, '<img [^>]*src="([^"]+)"')) do
     eq({ src, urls[src] == true }, { src, true })
   end
+  -- Four clips: the hero, then the other three each collapsed under its feature's section.
+  eq(#all(readme, "<img "), 4)
+  local folded = {}
+  for block in readme:gmatch("<details><summary>Watch the demo</summary>(.-)</details>") do
+    for _, src in ipairs(all(block, '<img [^>]*src="([^"]+)"')) do
+      folded[#folded + 1] = src
+    end
+  end
+  table.sort(folded)
+  eq(folded, { landing.GIFS.plan.url, landing.GIFS["review-pr"].url, landing.GIFS.review.url })
+end
+
+T["the README: its sections"] = function()
+  local readme = table.concat(vim.fn.readfile("README.md"), "\n")
+  local headings = all(readme, "\n(##+ [^\n]+)")
+  eq(headings, {
+    "## Features",
+    "### Walkthrough",
+    "### Review loop",
+    "### Plan review",
+    "### PR review",
+    "### And more",
+    "## Requirements",
+    "## Install",
+    "## Quick start",
+    "## Documentation",
+  })
+  -- The quick start: four steps, then the Getting started page.
+  local quick = assert(readme:match("\n## Quick start\n(.-)\n## "))
+  eq(#all("\n" .. quick, "\n%d%. "), 4)
+  eq(quick:find("https://ksysoev.github.io/duet.nvim/getting-started.html", 1, true) ~= nil, true)
+  -- The contributing guide holds the demo's replay and record, and the README points to it.
+  eq(readme:find("[CONTRIBUTING.md](CONTRIBUTING.md)", 1, true) ~= nil, true)
+  eq(readme:find("[AGENTS.md](AGENTS.md)", 1, true) ~= nil, true)
+  local contributing = table.concat(vim.fn.readfile("CONTRIBUTING.md"), "\n")
+  eq(contributing:find("`mise run demo`", 1, true) ~= nil, true)
+  eq(contributing:find("`mise run demo:record review`", 1, true) ~= nil, true)
+end
+
+T["the README: its lazy.nvim spec maps the three keys"] = function()
+  local readme = table.concat(vim.fn.readfile("README.md"), "\n")
+  local install = assert(readme:match("\n## Install\n(.-)\n## "))
+  local code = assert(install:match("```lua\n(.-)```"))
+  local spec = assert(loadstring("return " .. code))()
+  eq(spec[1], "ksysoev/duet.nvim")
+  eq(spec.cmd, "Duet")
+  eq(spec.opts, {})
+  local keys = vim.tbl_map(function(k)
+    return { k[1], k[2], k.mode or "n" }
+  end, spec.keys)
+  eq(keys, {
+    { "<leader>aa", "<Plug>(duet-toggle)", "n" },
+    { "<leader>ap", "<Plug>(duet-send)", "n" },
+    { "<leader>ap", "<Plug>(duet-send-selection)", "x" },
+    { "<leader>ar", "<Plug>(duet-review)", "n" },
+  })
+end
+
+T["the README: every :help tag it names is in the manual"] = function()
+  local readme = table.concat(vim.fn.readfile("README.md"), "\n")
+  local manual = table.concat(vim.fn.readfile("doc/duet.txt"), "\n")
+  local named = all(readme, "`:help ([^`]+)`")
+  eq(#named > 0, true)
+  for _, tag in ipairs(named) do
+    eq({ tag, manual:find("*" .. tag .. "*", 1, true) ~= nil }, { tag, true })
+  end
 end
 
 T["landing page: each clip is one CI renders"] = function()
@@ -626,10 +692,19 @@ T["the script builds the real manual"] = function()
   -- Getting started is a page of its own, the landing page's first button.
   eq(all(index_html, 'class="button primary" href="([^"]+)"'), { "getting-started.html#duet-getting-started" })
   eq(vim.fn.filereadable(out .. "/getting-started.html"), 1)
-  -- The README's "What it does" links to that page.
+  -- Each link of the README to the web manual has its page and anchor in the build (the clips
+  -- are not part of it: the test of the clips checks those).
   local readme = table.concat(vim.fn.readfile("README.md"), "\n")
-  local what = assert(readme:match("\n## What it does\n(.-)\n## "))
-  eq(what:find("https://ksysoev.github.io/duet.nvim/getting-started.html", 1, true) ~= nil, true)
+  local site_links = all(readme, 'https://ksysoev%.github%.io/duet%.nvim/([^%s%)%]"]*)')
+  eq(#site_links > 5, true)
+  for _, href in ipairs(site_links) do
+    if not href:find("^demo/") then
+      local file, id = href:match("^([^#]*)#?(.*)$")
+      file = file ~= "" and file or "index.html"
+      local text = table.concat(vim.fn.readfile(out .. "/" .. file), "\n")
+      eq({ href, id == "" or text:find('id="' .. id .. '"', 1, true) ~= nil }, { href, true })
+    end
+  end
   for _, href in ipairs(hrefs_of_index) do
     if not href:find("^https://") then
       local file, id = href:match("^([^#]*)#?(.*)$")
