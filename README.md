@@ -37,8 +37,7 @@ walks you through a first session, from install to a review sent to the agent.
   some lines), `show` (a document or file in a buffer), `get_context` (what you are looking at), `request_review` and
   `review_document` (ask you for a review and wait for it).
 - **Review loop.** `:Duet review` opens the agent's changes in a diff tab; annotate lines, ranges or files, and `q`
-  sends the annotations to the agent. `:Duet annotate` annotates a document, and with Claude Code a plan the agent
-  wrote in plan mode opens as a review before it starts.
+  sends the annotations to the agent. `:Duet annotate` annotates a document.
 - **PR review.** `:Duet review-pr PR 123` (or the `review-pr` skill and MCP prompt) has the agent walk you through a
   pull request, anyone's, ordered by risk: its concerns checked first, the low-risk files last with reasons. Your
   annotations become a draft PR review, posted with `gh` only once you approve it.
@@ -46,8 +45,12 @@ walks you through a first session, from install to a review sent to the agent.
   its tour, the overview, then groups of steps, each marked in the diff with its range highlighted. A Mermaid diagram
   in the tour shows in a float over the diff (`gm`). Step through with `]s`/`[s`, annotate as you go, and `q` hands
   your notes back to the agent.
+- **Plan review.** With Claude Code, a plan the agent wrote in plan mode opens as a review before it starts: annotate
+  its lines, and `q` sends the notes back as its feedback; the agent stays in plan mode and revises the plan.
 
 <img width="1280" alt="duet: Claude asks for a review in Neovim, a line is annotated, Claude fixes it" src="https://ksysoev.github.io/duet.nvim/demo/review.gif" />
+
+<img width="1280" alt="duet: Claude's plan opens as a review in Neovim, a line of it is annotated, and Claude revises the plan with the note" src="https://ksysoev.github.io/duet.nvim/demo/plan.gif" />
 
 ## Requirements
 
@@ -194,7 +197,9 @@ a recorded Claude Code session: the real Claude Code CLI (an exact version, pinn
 the task into `.tests/demo/`, never the `claude` on your `PATH`) runs in duet's terminal with a Claude home of its own,
 and talks to a local mock of the Messages API (`demo/mock.lua`, run with `nvim -l`) instead of Anthropic's. The mock
 answers each model request with the next reply recorded in `demo/fixtures/<clip>/`. Claude Code's own screens and tool
-calls (duet's MCP tools, edits, Bash) run as in a real session; only the model's replies are canned.
+calls (duet's MCP tools, the plan hook, edits, Bash) run as in a real session; only the model's replies are canned.
+In plan mode Claude Code names its plan file at random, so replay gives a reply that writes the recorded plan file
+the take's name instead.
 
 - **Replay**: `mise run demo` renders every clip that has a fixture into `demo/out/<clip>.gif` (`mise run demo
   review` renders one). It needs no login and makes no model call. A take that asks for a reply the fixture does not
@@ -212,7 +217,7 @@ mmdflux once, for the walkthrough) and the demo's font (`mise run
 demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or `$XDG_DATA_HOME/fonts`, by default
 `~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; each
 scene is duet.nvim itself before a PR, with that PR's change uncommitted: #502 for the walkthrough, #554 for the review
-clip). The demo's editor has Tokyo Night, nvim-web-devicons and lualine, which the task fetches into the demo's own
+clip; the plan clip's is duet.nvim before issue #453, which Claude plans). The demo's editor has Tokyo Night, nvim-web-devicons and lualine, which the task fetches into the demo's own
 Neovim data directory (`NVIM_APPNAME=duet-demo`), and renders the walkthrough's Mermaid diagram with
 [mmdflux](https://github.com/kevinswiber/mmdflux), which the task downloads into `.tests/demo/` (macOS, and Linux on
 x86-64); their commits and the font's and mmdflux's releases are pinned in `demo/deps.sh`.

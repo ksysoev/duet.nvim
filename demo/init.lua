@@ -68,9 +68,10 @@ local opts = {
     claude = {
       cmd = { vim.env.DUET_DEMO_CLAUDE },
       args = {
-        -- No permission dialog in a take: edits are accepted, and duet's tools allowed.
+        -- No permission dialog in a take: edits are accepted, and duet's tools allowed. A tape
+        -- may start Claude in another mode ($DUET_DEMO_PERMISSION_MODE: the plan clip's plan).
         "--permission-mode",
-        "acceptEdits",
+        (vim.env.DUET_DEMO_PERMISSION_MODE or "") ~= "" and vim.env.DUET_DEMO_PERMISSION_MODE or "acceptEdits",
         "--allowedTools",
         "mcp__duet__open_file,mcp__duet__show,mcp__duet__request_review,mcp__duet__walkthrough,mcp__duet__get_context,Bash(git *)",
         -- Nothing of the user's own Claude Code setup on screen: no user settings (status

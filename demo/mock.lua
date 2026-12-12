@@ -5,7 +5,8 @@
 --   nvim -l demo/mock.lua record <fixture dir> <state dir>
 --
 -- replay answers each POST /v1/messages with the fixture's next reply (demo/mock/fixture.lua),
--- streamed as it was recorded. A request it has no reply for fails the take: the mock answers it
+-- streamed as it was recorded (the plan file a reply names changed to the take's: Claude Code's
+-- plan mode names it at random). A request it has no reply for fails the take: the mock answers it
 -- with an API error, writes the reason to <state dir>/error, and render.sh stops the take.
 -- record sends each model request on to the real API with the maintainer's credentials (curl: the
 -- mock's own environment's ANTHROPIC_API_KEY, else CLAUDE_CODE_OAUTH_TOKEN, in a 0600 file of the
@@ -75,14 +76,17 @@ local pause = tonumber(vim.env.DEMO_STREAM_MS or "") or 8
 
 ---Send a recorded reply: its head, then its events one at a time, so the take shows the reply
 ---streaming in as it did.
-local function send_reply(client, reply)
+---@param client uv.uv_tcp_t
+---@param reply demo.Reply
+---@param body string the reply's body as this take gets it
+local function send_reply(client, reply, body)
   local headers = { ["content-type"] = reply.content_type }
   if not reply.content_type:find("event%-stream") or pause <= 0 then
-    client:write(http.response(reply.status, headers, reply.body))
+    client:write(http.response(reply.status, headers, body))
     return
   end
-  client:write(http.head(reply.status, headers, #reply.body))
-  local events = fixtures.events(reply.body)
+  client:write(http.head(reply.status, headers, #body))
+  local events = fixtures.events(body)
   local i = 0
   local timer = assert(uv.new_timer())
   timer:start(0, pause, function()
@@ -108,7 +112,14 @@ local function answer_replay(client, req)
     return
   end
   log("reply %s (%s)", reply.file, fixtures.kind(sig))
-  send_reply(client, reply)
+  -- Plan mode names its plan file at random: the take's, not the recorded one.
+  local body = reply.body --[[@as string]]
+  local plan_file = reply.plan_file and fixtures.plan_file(req.body)
+  if plan_file and plan_file ~= reply.plan_file then
+    body = fixtures.retarget(body, reply.plan_file, plan_file)
+    log("reply %s: plan file %s", reply.file, plan_file)
+  end
+  send_reply(client, reply, body)
 end
 
 -- --- record ----------------------------------------------------------------------------------
@@ -244,6 +255,7 @@ local function answer_record(client, req)
     messages = sig.messages,
     status = 0,
     content_type = "",
+    plan_file = fixtures.plan_file(req.body),
   }
   recorded.replies[n] = reply
   header_seq = header_seq + 1

@@ -46,6 +46,13 @@ M.GIFS = {
     width = 1280,
     height = 720,
   },
+  plan = {
+    url = M.DEMO_URL .. "plan.gif",
+    alt = "duet: Claude's plan opens as a review in Neovim, a line of it is annotated, and Claude revises the plan"
+      .. " with the note",
+    width = 1280,
+    height = 720,
+  },
 }
 
 ---The tags of the manual's Setup section whose next code block is an install snippet.
@@ -212,6 +219,14 @@ function M.main(doc, resolve)
         .. " your annotations as the answer. <code>:Duet annotate</code> annotates a document.",
       link("duet-review")
     ),
+    feature(
+      M.GIFS.plan,
+      "Plan review",
+      "With Claude Code, a plan the agent wrote in plan mode opens as a review before it starts. Annotate its"
+        .. " lines, and <code>q</code> sends your notes back as its feedback: the agent stays in plan mode and"
+        .. " revises the plan.",
+      link("duet-plan")
+    ),
     ('<p class="demo-caption">%s</p>'):format(esc(M.DEMO_CAPTION)),
     '<section class="more-features">',
     "<h2>And more</h2>",
@@ -226,10 +241,6 @@ function M.main(doc, resolve)
       .. " send the agent text with placeholders such as <code>{file}</code>, <code>{selection}</code> and"
       .. ' <code>{diagnostics}</code>, filled in from the editor. <a href="%s">Sending</a></li>'
     ):format(link("duet-send")),
-    (
-      "<li><strong>Plan review.</strong> With Claude Code, a plan the agent wrote in plan mode opens as a review"
-      .. ' before it starts; your annotations go back as its feedback. <a href="%s">Plan review</a></li>'
-    ):format(link("duet-plan")),
     (
       "<li><strong>PR review.</strong> <code>:Duet review-pr PR 123</code> has the agent walk you through a pull"
       .. " request, anyone's, ordered by risk. Your annotations become a draft PR review, posted only once you"

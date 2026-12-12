@@ -14,8 +14,10 @@
 #
 # The clips: walkthrough (Claude walks the user through its change: the tour's overview with a
 # Mermaid diagram in a float, its steps marked in the diff; the user adds a note on a step and hands
-# it back, Claude answers) and review (the review loop: Claude asks for a review of its change, the
-# user annotates one line and hands it back, Claude fixes the line).
+# it back, Claude answers), review (the review loop: Claude asks for a review of its change, the
+# user annotates one line and hands it back, Claude fixes the line) and plan (plan review: Claude in
+# plan mode calls ExitPlanMode, duet's plan hook opens the plan as a review, the user annotates a
+# line and `q` denies the plan with the note, Claude revises it).
 # The Site workflow renders every clip that has a fixture (mise run demo:ci, with the tools pinned)
 # and publishes the GIFs with the site, at https://ksysoev.github.io/duet.nvim/demo/<clip>.gif. A take
 # that fails fails the workflow, naming the clip (on GitHub Actions also as an error annotation).
@@ -31,7 +33,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 repo=$(pwd)
-CLIPS="walkthrough review"
+CLIPS="walkthrough review plan"
 
 die() {
   echo "demo: $*" >&2

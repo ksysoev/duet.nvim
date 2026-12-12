@@ -480,8 +480,8 @@ T["landing page"] = function()
   -- caption, and the editor's tools among the other features.
   eq(page:find(html.escape(landing.TAGLINE), 1, true) ~= nil, true)
   local imgs = all(page, "<img [^>]*>")
-  eq(#imgs, 2)
-  for i, key in ipairs({ "walkthrough", "review" }) do
+  eq(#imgs, 3)
+  for i, key in ipairs({ "walkthrough", "review", "plan" }) do
     local gif = landing.GIFS[key]
     eq(imgs[i], landing.img(gif, i == 1))
     for _, attr in ipairs({ 'src="https://', ' alt="[^"]+"', ' width="%d+"' }) do
