@@ -1422,6 +1422,13 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   ([luarocks-tag-release](https://github.com/lumen-oss/luarocks-tag-release): `lua/` as its modules, Neovim's runtime
   directories and `bridge/` copied), then a GitHub Release with generated notes.
 - **A pre-release**: `vX.Y.Z-<pre>` (e.g. `v1.2.0-rc.1`) makes a GitHub pre-release only, no rock.
+- **The rockspec's description** (#618) is `.github/extra.rockspec`, which both jobs that run the action (LuaRocks,
+  Rock (test mode)) pass as its `template`: summary (the GitHub repo's description), the detailed text (plain text,
+  blank lines as paragraphs), license, homepage (the docs site), `issues_url`, `maintainer` and the labels `neovim`,
+  `ai`, `code-review`. Lux takes the template's `description` table whole, in place of the one the action generates,
+  so every field is in the file. luarocks.org fills a module's page from the first rockspec uploaded only and never
+  updates it, so a change to the text reaches https://luarocks.org/modules/ksysoev/duet.nvim by hand: paste it from
+  that file into the module's Edit form there.
 - **The gate** (job Check, `scripts/release.sh`, tested by `tests/test_release.lua`): the tag is `vX.Y.Z` or
   `vX.Y.Z-<pre>` (SemVer: no leading zeros, `<pre>` of `[0-9A-Za-z.-]`; another `v*` tag fails, other tags never
   start the workflow), the commit is on `main` (GitHub's compare: `identical` or `behind`), and a `ci.yml` run on
@@ -1443,8 +1450,8 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
   that exists. So re-run a run that failed after the upload (e.g. in the action's test of the published rock): the
   rock is out, the GitHub Release is not yet. A published rock version cannot be replaced: fix forward with the next
   patch version.
-- **A PR** that changes the workflow, the script or what the rock ships (`lua/`, `bridge/` and Neovim's runtime
-  directories the action copies, `plugin/` and `doc/` among them: the workflow's `paths`, kept in step with its
+- **A PR** that changes the workflow, the script, the template or what the rock ships (`lua/`, `bridge/` and Neovim's
+  runtime directories the action copies, `plugin/` and `doc/` among them: the workflow's `paths`, kept in step with its
   `copy_directories`) runs the action's test mode (job `Rock (test mode)`: the rock built as 0.0.0 and installed
   locally, no upload, no secret), since a published rock version cannot be replaced.
 
