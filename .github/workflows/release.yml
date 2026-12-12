@@ -22,10 +22,10 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    # This workflow and its script, then what the rock ships: lua/ (its modules), bridge/ and the
-    # Neovim runtime directories the action copies ({{ neovim.plugin.dirs }}, as its README lists
-    # them in v9.17.0), so a PR that adds one of those builds the rock too. Keep the list in step
-    # with copy_directories below.
+    # This workflow, its script and the rockspec's description (extra.rockspec), then what the rock
+    # ships: lua/ (its modules), bridge/ and the Neovim runtime directories the action copies
+    # ({{ neovim.plugin.dirs }}, as its README lists them in v9.17.0), so a PR that adds one of
+    # those builds the rock too. Keep the list in step with copy_directories below.
     paths:
       - .github/workflows/release.yml
       - .github/extra.rockspec

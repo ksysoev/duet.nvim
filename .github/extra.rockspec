@@ -9,6 +9,10 @@
 -- `detailed` (and the labels) into the module's Edit form there. This file is the source of truth for both.
 --
 -- `detailed` is plain text: luarocks.org renders blank lines as paragraphs and does not parse markdown.
+--
+-- Lux ignores a `description` it cannot read (a bad URL, a wrong type) and keeps the generated one, without
+-- failing: after a change here, read the rockspec the Rock (test mode) job prints ("Generate rockspec" step),
+-- not only its status.
 description = {
 	summary = "Pair with AI coding agents in Neovim: agent terminal, context sharing, file links, and revdiff-style diff & plan review that flows back to the agent.",
 	detailed = [[
