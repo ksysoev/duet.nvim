@@ -302,8 +302,9 @@ local DELTA_FIELD = { text_delta = "text", input_json_delta = "partial_json" }
 
 ---A reply's body with the file `from` named `to`. A stream may cut a path between two events (a
 ---tool call's input streams as pieces of JSON), so the deltas of a content block that names `from`
----once joined become one delta of the joined text, `from` replaced; every other event gets a plain
----replacement. A body that does not name `from` comes back as it is.
+---once joined become one delta of the joined text, `from` replaced (text and tool input only: a
+---thinking block, which the take neither shows nor checks, is not joined); every other event gets a
+---plain replacement. A body that does not name `from` comes back as it is.
 ---@param body string an SSE stream, or a JSON body
 ---@param from string
 ---@param to string
