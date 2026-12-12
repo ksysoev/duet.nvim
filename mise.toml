@@ -16,7 +16,8 @@
 #   mise run site    -- build the documentation site from doc/duet.txt into .site/ (scripts/site.lua)
 #   mise run demo [<clip>]  -- render the README's clips into demo/out/ by replaying their recorded
 #     Claude Code sessions (demo/fixtures/): no login, no model call. Needs vhs, npm (installs the
-#     pinned Claude Code) and the demo's font (`mise run demo:font` once)
+#     pinned Claude Code), curl (downloads the pinned mmdflux for the walkthrough) and the demo's
+#     font (`mise run demo:font` once)
 #   mise run demo:ci -- render every clip that has a fixture, with vhs and ttyd pinned (the
 #     Site workflow's render, which publishes the GIFs with the site; Linux only)
 #   mise run demo:record <clip>  -- record a clip's fixture with a real Claude (ANTHROPIC_API_KEY or
@@ -133,7 +134,7 @@ description = "Render every clip that has a fixture into demo/out/ with the pinn
 # task only (`mise install` and the other tasks install none of them). ttyd's releases have no macOS
 # build: on macOS, use `mise run demo` with brew's vhs. It still needs nvim, ffmpeg (the workflow
 # installs Ubuntu 24.04's: mise's conda backend cannot install ffmpeg from the lockfile it writes),
-# npm (for the pinned Claude Code), the demo's font (`mise run demo:font`) and /private/tmp linked
+# npm (for the pinned Claude Code), curl (for the pinned mmdflux), the demo's font (`mise run demo:font`) and /private/tmp linked
 # to /tmp (the fixtures are recorded on macOS: render.sh says so when it is not); VHS's headless
 # browser is the Chrome or Chromium it finds.
 tools = { "aqua:charmbracelet/vhs" = "0.12.1", "aqua:tsl0922/ttyd" = "1.7.7" }

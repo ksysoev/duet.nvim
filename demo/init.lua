@@ -5,7 +5,7 @@
 -- Claude Code is the pinned one ($DUET_DEMO_CLAUDE), with a home of its own
 -- ($DUET_DEMO_CLAUDE_HOME), talking to the demo's mock of the Messages API ($DUET_DEMO_BASE_URL),
 -- all three set by demo/render.sh, which also installs the walkthrough's diagram renderer, mmdflux
--- ($DUET_DEMO_MMDFLUX), at the release demo/deps.sh pins.
+-- ($DUET_DEMO_MMDFLUX, set for a take of that clip), at the release demo/deps.sh pins.
 
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h")
 vim.opt.rtp:prepend(root)
@@ -53,7 +53,7 @@ vim.o.hlsearch = false
 local plugins = vim.fn.stdpath("state") .. "/claude-plugins"
 vim.fn.mkdir(plugins, "p")
 
-for _, name in ipairs({ "DUET_DEMO_CLAUDE", "DUET_DEMO_CLAUDE_HOME", "DUET_DEMO_BASE_URL", "DUET_DEMO_MMDFLUX" }) do
+for _, name in ipairs({ "DUET_DEMO_CLAUDE", "DUET_DEMO_CLAUDE_HOME", "DUET_DEMO_BASE_URL" }) do
   if (vim.env[name] or "") == "" then
     -- selene: allow(incorrect_standard_library_use)
     io.stderr:write(("demo: $%s is not set (run the demo with `mise run demo`)\n"):format(name))
@@ -102,8 +102,8 @@ local opts = {
   },
   -- Room for the code and a document next to Claude in a 1280-pixel frame.
   terminal = { split = { width = 52 } },
-  -- The pinned renderer, never one on the user's PATH.
-  diagrams = { cmd = { vim.env.DUET_DEMO_MMDFLUX } },
+  -- The pinned renderer, never one on the user's PATH (none for a clip without diagrams).
+  diagrams = { cmd = (vim.env.DUET_DEMO_MMDFLUX or "") ~= "" and { vim.env.DUET_DEMO_MMDFLUX } or false },
   review = {
     -- With the default, the new side is the file's own buffer, where `a` is Vim's append.
     worktree_buffer = false,

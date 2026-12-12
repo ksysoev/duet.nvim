@@ -207,7 +207,8 @@ calls (duet's MCP tools, edits, Bash) run as in a real session; only the model's
   what it saves, and the task refuses a recording that still has them. Watch `demo/out/review.gif`, record again until the take reads well, and commit
   the fixture.
 
-Both need `vhs` (`brew install vhs`), `npm` (to install the pinned Claude Code once) and the demo's font (`mise run
+Both need `vhs` (`brew install vhs`), `npm` (to install the pinned Claude Code once), `curl` (to download the pinned
+mmdflux once, for the walkthrough) and the demo's font (`mise run
 demo:font` once: JetBrainsMono Nerd Font, into `~/Library/Fonts` on macOS or `$XDG_DATA_HOME/fonts`, by default
 `~/.local/share/fonts`, on Linux). Each take runs in a scratch project at `/tmp/duet-demo` (`demo/project.sh`; each
 scene is duet.nvim itself before a PR, with that PR's change uncommitted: #502 for the walkthrough, #554 for the review

@@ -20,7 +20,8 @@
 # and publishes the GIFs with the site, at https://ksysoev.github.io/duet.nvim/demo/<clip>.gif. A take
 # that fails fails the workflow, naming the clip (on GitHub Actions also as an error annotation).
 # Needs vhs (brew install vhs: brings ttyd and ffmpeg), nvim, git, npm (once, to install Claude
-# Code) and the demo's font (mise run demo:font, once). Each take runs in a scratch project at
+# Code), curl and tar (once, to download mmdflux for the walkthrough) and the demo's font (mise run
+# demo:font, once). Each take runs in a scratch project at
 # /tmp/duet-demo (demo/project.sh) with a Claude Code home of its own, seeded so no first-run
 # screen shows. The editor's plugins (Tokyo Night, nvim-web-devicons, lualine) are fetched at
 # their pinned commits (demo/deps.sh) into the demo's own data directory, and the diagram renderer
@@ -80,8 +81,12 @@ done
 
 claude_version=$(sh demo/deps.sh claude-version)
 claude=$(sh demo/deps.sh claude "$repo/.tests/demo/claude")
-# The walkthrough's diagram float renders with it (demo/init.lua's diagrams.cmd).
-mmdflux=$(sh demo/deps.sh mmdflux "$repo/.tests/demo/mmdflux")
+# The walkthrough's diagram float renders with it (demo/init.lua's diagrams.cmd): installed only for
+# a take of that clip (it has no Linux arm64 build).
+mmdflux=""
+case " $clips " in
+*" walkthrough "*) mmdflux=$(sh demo/deps.sh mmdflux "$repo/.tests/demo/mmdflux") ;;
+esac
 
 # Neovim's own state (duet's review store, history, log; Claude's home and plugin directory, the
 # mock's files, see demo/init.lua) apart from the user's, emptied each take.
