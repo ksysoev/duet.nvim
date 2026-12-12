@@ -2763,8 +2763,15 @@ The tools ~
                its diagrams rendered by |duet-diagrams|' renderer, in the
                order written, a rule between two, its title `Diagram` or
                `Diagrams (N)`. It opens without the focus, sized to its
-               content up to that region, with a border and `nowrap`
-               (`zl`, `zL` and the like scroll a wider diagram). While a
+               content up to that region, with a border and `nowrap`. A
+               diagram wider than that region widens the float to the
+               left, over the panel, its right edge kept, as far as the
+               editor's width allows. One still wider is cut: the title
+               says so (`Diagram · gm, zl/zh scroll`), each row that goes on
+               past the float's right edge shows `→` in its last column,
+               and once scrolled (`zl`, `zL` and the like) each row with
+               text left of the view shows `←` in its first
+               (|hl-DuetDiagramHint|). While a
                render runs it shows `rendering…`; a diagram that could not
                be rendered (no renderer, |duet-config-diagrams-cmd| set to
                `false`, a failure) shows why on one line
@@ -4496,7 +4503,9 @@ DuetMarkdownStrike    `~~strikethrough~~` text. Linked to
 A walkthrough's diagrams (|duet-walkthrough-diagrams|):
                                                           *hl-DuetDiagramHint*
 DuetDiagramHint       The placeholder line of a diagram in the description,
-                    `[diagram: <first line>] gm`. Linked to `Special`.
+                    `[diagram: <first line>] gm`, and in the diagrams'
+                    float the `→` and `←` of a row cut at its edge.
+                    Linked to `Special`.
                                                          *hl-DuetDiagramError*
 DuetDiagramError      In the diagrams' float, why a diagram could not be
                     rendered, above its source. Linked to `Comment`.

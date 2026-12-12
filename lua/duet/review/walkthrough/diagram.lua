@@ -3,14 +3,18 @@
 --- tab's diff area (the region of its diff windows, not the panel) shows them, rendered by
 --- duet.diagrams, stacked in the order written with a rule between them; `rendering…` while a
 --- render is pending, the reason (DuetDiagramError) and the source as written for one that
---- failed. It opens without the focus, sized to its content up to that area, its title `Diagram`
---- or `Diagrams (N)`. It closes when a position without diagrams becomes current and when the
---- walkthrough ends, shows only in the review's tab, and is laid out again on a resize. The
+--- failed. It opens without the focus, sized to its content up to that area; a wider diagram
+--- widens it to the left, over the panel, its right edge kept, up to the editor's left edge (#602).
+--- Its title is `Diagram` or `Diagrams (N)`, with ` · gm, zl/zh scroll` while a line is wider
+--- than the float; a row cut there shows `→` (DuetDiagramHint) in its last column, a row with text left of
+--- the view (scrolled) `←` in its first, drawn again when it scrolls (WinScrolled). It closes
+--- when a position without diagrams becomes current and when the walkthrough ends, shows only in
+--- the review's tab, and is laid out again on a resize. The
 --- walkthrough's diagram key (|duet-config-review-walkthrough-diagram|, `gm`) moves the focus
 --- into it, and from it (or `q`) back to the window it came from; in it, the key hides it for the
 --- rest of the walkthrough until the key shows it again. placeholders() (pure) puts a line
---- `[diagram: <first line>] gm` in the description in place of each fence. content() and
---- geometry() are pure.
+--- `[diagram: <first line>] gm` in the description in place of each fence. content(), title(),
+--- geometry(), cut() and markers() are pure.
 
 local M = {}
 
@@ -18,6 +22,8 @@ local M = {}
 local NAME = "duet://diagram"
 local FILETYPE = "duet_diagram"
 local ns = vim.api.nvim_create_namespace("duet.walkthrough.diagram")
+-- The namespace of the cut rows' markers (→ and ←).
+local marks_ns = vim.api.nvim_create_namespace("duet.walkthrough.diagram.marks")
 
 ---The parts of a description with a placeholder line in place of each ```mermaid fence of the
 ---parts that carry diagrams (`diagrams`): `[diagram: <the source's first non-blank line,
@@ -111,11 +117,58 @@ function M.content(sources, results)
   return lines, hls
 end
 
----The float's title: `Diagram`, or `Diagrams (N)` for more than one.
+---The float's title: `Diagram`, or `Diagrams (N)` for more than one; with ` · <key>, zl/zh
+---scroll` when its content is cut (`cut`): the key focuses the float, where zl/zh scroll it
+---(` · zl/zh scroll` without a key).
 ---@param count integer
+---@param cut? boolean a line is wider than the float
+---@param key? string the diagram key (review.walkthrough.diagram)
 ---@return string
-function M.title(count)
-  return count > 1 and ("Diagrams (%d)"):format(count) or "Diagram"
+function M.title(count, cut, key)
+  local title = count > 1 and ("Diagrams (%d)"):format(count) or "Diagram"
+  if not cut then
+    return title
+  end
+  return key and ("%s · %s, zl/zh scroll"):format(title, key) or title .. " · zl/zh scroll"
+end
+
+---Whether a line of `lines` is wider than `width` cells: the float cuts it.
+---@param lines string[]
+---@param width integer
+---@return boolean
+function M.cut(lines, width)
+  for _, line in ipairs(lines) do
+    if vim.fn.strdisplaywidth(line) > width then
+      return true
+    end
+  end
+  return false
+end
+
+---A marker of a cut row: its row (0-based) and the side its text goes on, `">"` (past the
+---view's right edge) or `"<"` (left of the view).
+---@class duet.walkthrough.DiagramMarker
+---@field row integer
+---@field side "<"|">"
+
+---The markers of `lines` in a view `width` cells wide scrolled `leftcol` cells: `<` for a line
+---with text left of the view, `>` for one that goes on past its right edge.
+---@param lines string[]
+---@param leftcol integer
+---@param width integer
+---@return duet.walkthrough.DiagramMarker[]
+function M.markers(lines, leftcol, width)
+  local out = {} ---@type duet.walkthrough.DiagramMarker[]
+  for i, line in ipairs(lines) do
+    local cells = vim.fn.strdisplaywidth(line)
+    if leftcol > 0 and cells > 0 then
+      out[#out + 1] = { row = i - 1, side = "<" }
+    end
+    if cells > leftcol + width then
+      out[#out + 1] = { row = i - 1, side = ">" }
+    end
+  end
+  return out
 end
 
 ---A region of the editor's grid: its top-left cell (0-based) and its size.
@@ -125,24 +178,38 @@ end
 ---@field width integer
 ---@field height integer
 
+---The columns of the editor's grid the float may widen into: its first (0-based) and how many.
+---@class duet.walkthrough.Room
+---@field col integer
+---@field width integer
+
 ---The float's window config over `area` for `lines`: at its top-left, sized to the lines (and the
 ---title) up to the area with the border (one cell each side), at least 1 by 1; without a border
----(`bordered` false) no title, and the whole area.
+---(`bordered` false) no title, and the whole area. With `room`, content wider than the area widens
+---the float to the left, its right edge kept at the area's, as far as it needs but not past
+---`room`'s left edge.
 ---@param area duet.walkthrough.Area
 ---@param lines string[]
 ---@param title string
 ---@param bordered boolean
+---@param room? duet.walkthrough.Room
 ---@return vim.api.keyset.win_config
-function M.geometry(area, lines, title, bordered)
+function M.geometry(area, lines, title, bordered, room)
   -- Without a border there is no title (Neovim refuses one) and no border cell to leave.
   local edge = bordered and 2 or 0
-  local width = bordered and vim.fn.strdisplaywidth(title) + 2 or 1
+  local needed = bordered and vim.fn.strdisplaywidth(title) + 2 or 1
   for _, line in ipairs(lines) do
-    width = math.max(width, vim.fn.strdisplaywidth(line))
+    needed = math.max(needed, vim.fn.strdisplaywidth(line))
   end
-  width = math.max(1, math.min(width, area.width - edge))
+  local col = area.col
+  local width = math.max(1, math.min(needed, area.width - edge))
+  if room and needed > width then
+    local right = math.min(area.col + area.width, room.col + room.width)
+    col = math.min(area.col, math.max(room.col, right - needed - edge))
+    width = math.max(1, math.min(needed, right - col - edge))
+  end
   local height = math.max(1, math.min(#lines, area.height - edge))
-  local config = { relative = "editor", row = area.row, col = area.col, width = width, height = height } ---@type vim.api.keyset.win_config
+  local config = { relative = "editor", row = area.row, col = col, width = width, height = height } ---@type vim.api.keyset.win_config
   if bordered then
     config.title = (" %s "):format(title)
     config.title_pos = "left"
@@ -338,16 +405,16 @@ function Diagram:place()
   local win = self:window()
   if win then
     -- Laid out with the border it was opened with.
-    local ok, err =
-      pcall(vim.api.nvim_win_set_config, win, M.geometry(area, lines, M.title(#self.sources), self.bordered ~= false))
+    local ok, err = pcall(vim.api.nvim_win_set_config, win, self:config(area, lines, self.bordered ~= false))
     if not ok then
       require("duet.log").warn("walkthrough: the diagrams' float not laid out again: %s", err)
     end
+    self:mark()
     return
   end
   local bordered, border = M.border(vim.o.winborder)
   self.bordered = bordered
-  local config = M.geometry(area, lines, M.title(#self.sources), bordered)
+  local config = self:config(area, lines, bordered)
   config.border = border
   config.focusable = true
   config.style = "minimal"
@@ -369,6 +436,62 @@ function Diagram:place()
   wo.winbar = ""
   wo.spell = false
   wo.list = false
+  self:mark()
+end
+
+---The float's window config over `area` for `lines` (geometry()): it may widen over the whole
+---width of the editor; with a border, its title says it scrolls when a line is cut.
+---@param area duet.walkthrough.Area
+---@param lines string[]
+---@param bordered boolean
+---@return vim.api.keyset.win_config
+function Diagram:config(area, lines, bordered)
+  local count = #self.sources
+  local config = M.geometry(area, lines, M.title(count), bordered, { col = 0, width = vim.o.columns })
+  if bordered and M.cut(lines, config.width) then
+    config.title = (" %s "):format(M.title(count, true, self.target.key()))
+  end
+  return config
+end
+
+---Draw the markers of the float's cut rows (markers()) for its width and scroll, in window
+---columns, so they stay put while it scrolls; a failure is logged.
+function Diagram:mark()
+  local win = self:window()
+  local buf = self.buf
+  if not (win and buf and vim.api.nvim_buf_is_valid(buf)) then
+    return
+  end
+  local ok, err = pcall(function()
+    local width = vim.api.nvim_win_get_width(win)
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    -- Scrolled past content that got narrower or a float that got wider: back to its last view.
+    local widest = 0
+    for _, line in ipairs(lines) do
+      widest = math.max(widest, vim.fn.strdisplaywidth(line))
+    end
+    local leftcol = vim.api.nvim_win_call(win, function()
+      local view = vim.fn.winsaveview()
+      local most = math.max(0, widest - width)
+      if view.leftcol > most then
+        vim.fn.winrestview({ leftcol = most })
+        return most
+      end
+      return view.leftcol
+    end)
+    vim.api.nvim_buf_clear_namespace(buf, marks_ns, 0, -1)
+    for _, marker in ipairs(M.markers(lines, leftcol, width)) do
+      local right = marker.side == ">"
+      vim.api.nvim_buf_set_extmark(buf, marks_ns, marker.row, 0, {
+        virt_text = { { right and "→" or "←", "DuetDiagramHint" } },
+        virt_text_pos = "overlay",
+        virt_text_win_col = right and width - 1 or 0,
+      })
+    end
+  end)
+  if not ok then
+    require("duet.log").warn("walkthrough: the diagrams' markers not drawn: %s", err)
+  end
 end
 
 ---Show the diagrams `sources` of position `pos` (none: the float closes). Their renders start;
@@ -382,6 +505,13 @@ function Diagram:set(pos, sources)
   if pos ~= self.pos then
     self.results, self.started = {}, {}
     self.dismissed = false
+    -- Another position's diagrams start unscrolled.
+    local win = self:window()
+    if win then
+      pcall(vim.api.nvim_win_call, win, function()
+        vim.fn.winrestview({ lnum = 1, col = 0, topline = 1, leftcol = 0 })
+      end)
+    end
   end
   self.pos = pos
   self.sources = sources
@@ -498,6 +628,16 @@ function Diagram:watch()
           self:place()
           return
         end
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("WinScrolled", {
+    group = group,
+    desc = "duet: mark the walkthrough's cut diagram rows again",
+    callback = function()
+      local win = self.win
+      if win and vim.v.event[tostring(win)] then
+        self:mark()
       end
     end,
   })
