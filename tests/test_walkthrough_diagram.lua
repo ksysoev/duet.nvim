@@ -140,6 +140,7 @@ T["title()"] = function()
     "Diagrams (2) · zl/zh scroll",
     "Diagram",
   })
+  eq(diagram.title(2, true, "gm"), "Diagrams (2) · gm, zl/zh scroll")
 end
 
 T["cut()"] = MiniTest.new_set({
@@ -635,7 +636,7 @@ T["a diagram float"]["a cut diagram: the title says it scrolls, → on cut rows,
     ]])
   end
   local got = state()
-  eq(got.title, " Diagram · zl/zh scroll ")
+  eq(got.title, " Diagram · gm, zl/zh scroll ")
   eq(got.marks, { { 0, "→", HINT, got.width - 1 } })
   -- Scrolled: ← on each row with text, its own view's WinScrolled draws them.
   child.lua([[vim.api.nvim_win_call(_G.d:window(), function() vim.cmd("normal! zl") end)]])
@@ -655,6 +656,21 @@ T["a diagram float"]["a cut diagram: the title says it scrolls, → on cut rows,
     end),
     true
   )
+end
+
+T["a diagram float"]["scrolled past content that got narrower: back in view, no ← (#602)"] = function()
+  child.lua([[_G.d:set(0, { "graph LR" }); _G.renders[1]({ ("x"):rep(300), "short" })]])
+  child.lua([[vim.api.nvim_win_call(_G.d:window(), function() vim.fn.winrestview({ leftcol = 250 }) end)]])
+  child.lua([[_G.d.results[1] = { lines = { "short" } }; _G.d:refresh()]])
+  local got = child.lua([[
+    local win = _G.d:window()
+    local ns = vim.api.nvim_get_namespaces()["duet.walkthrough.diagram.marks"]
+    return {
+      leftcol = vim.api.nvim_win_call(win, vim.fn.winsaveview).leftcol,
+      marks = #vim.api.nvim_buf_get_extmarks(vim.api.nvim_win_get_buf(win), ns, 0, -1, {}),
+    }
+  ]])
+  eq(got, { leftcol = 0, marks = 0 })
 end
 
 T["a diagram float"]["with 'winborder' none: no border, no title, laid out again"] = function()

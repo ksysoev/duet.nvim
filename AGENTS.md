@@ -302,7 +302,7 @@ lua/duet/
                            --   that part, its indent or bullet kept, its `hl_lines` DuetDiagramHint (#588), and the
                            --   sources), content (rendered lines, `rendering…`, a failure's
                            --   reason in DuetDiagramError and its source, a rule between two), title
-                           --   (`· zl/zh scroll` when cut), geometry (wider than the diff area: widened to the left
+                           --   (`· <key>, zl/zh scroll` when cut), geometry (wider than the diff area: widened to the left
                            --   into `room`, its right edge kept, #602), cut and markers (a cut row's `→`, a
                            --   scrolled one's `←`) (pure); Diagram: a float (`duet://diagram`, not entered,
                            --   `relative = "editor"`) over the review tab's diff windows, sized to its content

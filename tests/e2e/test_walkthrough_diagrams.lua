@@ -442,7 +442,7 @@ main["gm from the diff moves into the float, zl scrolls a wide diagram, q goes b
   call("walkthrough", walk(fence({ wide })))
   -- Wider than the editor: over the panel up to the editor's left edge, its right edge the diff
   -- area's; still cut, the title says it scrolls.
-  local float = wait_float({ "R| " .. wide }, "Diagram · zl/zh scroll")
+  local float = wait_float({ "R| " .. wide }, "Diagram · gm, zl/zh scroll")
   eq({ float.left, float.right, float.top, float.bottom }, { 0, float.area.right, float.area.top, float.top + 3 })
   eq(float.left < float.area.left, true)
   -- The cut row: → in the float's last text column, nothing at its first.

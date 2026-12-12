@@ -2767,7 +2767,7 @@ The tools ~
                diagram wider than that region widens the float to the
                left, over the panel, its right edge kept, as far as the
                editor's width allows. One still wider is cut: the title
-               says so (`Diagram · zl/zh scroll`), each row that goes on
+               says so (`Diagram · gm, zl/zh scroll`), each row that goes on
                past the float's right edge shows `→` in its last column,
                and once scrolled (`zl`, `zL` and the like) each row with
                text left of the view shows `←` in its first

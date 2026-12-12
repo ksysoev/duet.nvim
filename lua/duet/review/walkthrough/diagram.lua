@@ -5,8 +5,8 @@
 --- render is pending, the reason (DuetDiagramError) and the source as written for one that
 --- failed. It opens without the focus, sized to its content up to that area; a wider diagram
 --- widens it to the left, over the panel, its right edge kept, up to the editor's left edge (#602).
---- Its title is `Diagram` or `Diagrams (N)`, with ` · zl/zh scroll` while a line is wider than the
---- float; a row cut there shows `→` (DuetDiagramHint) in its last column, a row with text left of
+--- Its title is `Diagram` or `Diagrams (N)`, with ` · gm, zl/zh scroll` while a line is wider
+--- than the float; a row cut there shows `→` (DuetDiagramHint) in its last column, a row with text left of
 --- the view (scrolled) `←` in its first, drawn again when it scrolls (WinScrolled). It closes
 --- when a position without diagrams becomes current and when the walkthrough ends, shows only in
 --- the review's tab, and is laid out again on a resize. The
@@ -117,14 +117,19 @@ function M.content(sources, results)
   return lines, hls
 end
 
----The float's title: `Diagram`, or `Diagrams (N)` for more than one; with ` · zl/zh scroll`
----when its content is cut (`cut`).
+---The float's title: `Diagram`, or `Diagrams (N)` for more than one; with ` · <key>, zl/zh
+---scroll` when its content is cut (`cut`): the key focuses the float, where zl/zh scroll it
+---(` · zl/zh scroll` without a key).
 ---@param count integer
 ---@param cut? boolean a line is wider than the float
+---@param key? string the diagram key (review.walkthrough.diagram)
 ---@return string
-function M.title(count, cut)
+function M.title(count, cut, key)
   local title = count > 1 and ("Diagrams (%d)"):format(count) or "Diagram"
-  return cut and title .. " · zl/zh scroll" or title
+  if not cut then
+    return title
+  end
+  return key and ("%s · %s, zl/zh scroll"):format(title, key) or title .. " · zl/zh scroll"
 end
 
 ---Whether a line of `lines` is wider than `width` cells: the float cuts it.
@@ -444,7 +449,7 @@ function Diagram:config(area, lines, bordered)
   local count = #self.sources
   local config = M.geometry(area, lines, M.title(count), bordered, { col = 0, width = vim.o.columns })
   if bordered and M.cut(lines, config.width) then
-    config.title = (" %s "):format(M.title(count, true))
+    config.title = (" %s "):format(M.title(count, true, self.target.key()))
   end
   return config
 end
@@ -459,9 +464,23 @@ function Diagram:mark()
   end
   local ok, err = pcall(function()
     local width = vim.api.nvim_win_get_width(win)
-    local leftcol = vim.api.nvim_win_call(win, vim.fn.winsaveview).leftcol
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    -- Scrolled past content that got narrower or a float that got wider: back to its last view.
+    local widest = 0
+    for _, line in ipairs(lines) do
+      widest = math.max(widest, vim.fn.strdisplaywidth(line))
+    end
+    local leftcol = vim.api.nvim_win_call(win, function()
+      local view = vim.fn.winsaveview()
+      local most = math.max(0, widest - width)
+      if view.leftcol > most then
+        vim.fn.winrestview({ leftcol = most })
+        return most
+      end
+      return view.leftcol
+    end)
     vim.api.nvim_buf_clear_namespace(buf, marks_ns, 0, -1)
-    for _, marker in ipairs(M.markers(vim.api.nvim_buf_get_lines(buf, 0, -1, false), leftcol, width)) do
+    for _, marker in ipairs(M.markers(lines, leftcol, width)) do
       local right = marker.side == ">"
       vim.api.nvim_buf_set_extmark(buf, marks_ns, marker.row, 0, {
         virt_text = { { right and "→" or "←", "DuetDiagramHint" } },
