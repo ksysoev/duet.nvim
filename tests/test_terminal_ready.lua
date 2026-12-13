@@ -622,7 +622,7 @@ T["start-up wait"]["once seen ready, it is ready right after new output"] = func
 end
 
 T["start-up wait"]["ends at send.ready_timeout_ms, logged once"] = MiniTest.new_set({
-  parametrize = { { "no output", false }, { "output not quiet", true } },
+  parametrize = { { "no output", false }, { "output never quiet for 300 ms", true } },
 })
 
 T["start-up wait"]["ends at send.ready_timeout_ms, logged once"]["%s"] = function(logged, busy)

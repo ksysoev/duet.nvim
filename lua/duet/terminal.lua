@@ -40,7 +40,6 @@ local windows = require("duet.terminal.windows")
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
 ---@field started_at integer|nil the loop time (vim.uv.now()) its job started, for the start-up wait of an
 ---  adapter without read_screen (see Session:read)
----@field start_tick integer|nil the terminal buffer's changedtick when its job started
 ---@field out_tick integer|nil the terminal buffer's changedtick when the start-up wait last saw it change
 ---@field out_text string|nil the terminal buffer's text (its lines joined) the start-up wait last saw
 ---@field out_at integer|nil the loop time the start-up wait last saw new text (or the job started)
@@ -419,8 +418,7 @@ local function spawn(self, plan, win)
   end
   self.job = job
   self.started_at = vim.uv.now()
-  self.start_tick = vim.api.nvim_buf_get_changedtick(self.buf)
-  self.out_tick = self.start_tick
+  self.out_tick = vim.api.nvim_buf_get_changedtick(self.buf)
   self.out_text = table.concat(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false), "\n")
   self.out_at = self.started_at
   self.exec_guard:start(job)
@@ -715,7 +713,8 @@ local function start_up_done(self)
     require("duet.log").warn(
       "session %s: %s after %d ms (send.ready_timeout_ms): taking the agent as ready",
       self.id,
-      self.drawn and "output not quiet" or "no output",
+      -- Said against START_QUIET_MS: a cap below it ends the wait of a screen drawn once.
+      self.drawn and ("output never quiet for %d ms"):format(START_QUIET_MS) or "no output",
       cap_ms
     )
   end
@@ -742,6 +741,8 @@ function Session:read()
       if not start_up_done(self) then
         return { ready = false, reason = "starting up" }
       end
+      -- The wait is over for good: no copy of the start-up screen stays on the session.
+      self.out_text = nil
       self.seen_ready = true
       vim.schedule(function()
         status_changed(self)

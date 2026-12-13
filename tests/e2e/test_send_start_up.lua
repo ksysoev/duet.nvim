@@ -114,7 +114,7 @@ T["an agent whose output never goes quiet gets the first send after ready_timeou
   eq(since(t0) >= READY_TIMEOUT_MS, true)
   eq(e.record(child), sent("hi"))
   eq(e.notes(child), {})
-  eq(log():find("output not quiet after " .. READY_TIMEOUT_MS .. " ms", 1, true) ~= nil, true)
+  eq(log():find("output never quiet for 300 ms after " .. READY_TIMEOUT_MS .. " ms", 1, true) ~= nil, true)
   eq(status(), "running")
 end
 
