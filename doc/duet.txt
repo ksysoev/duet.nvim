@@ -2275,7 +2275,10 @@ Kiro home or the project:
   of your agents. An agent of yours named `duet-nvim` does not replace
   duet's, but a project's
   `.kiro/agents/duet-nvim.json` does: Kiro prefers a project's agent to
-  one of the same name in its home.
+  one of the same name in its home. Its `session-relationships/` is an
+  empty directory of its own too, as Kiro refuses a link there; what Kiro
+  writes in it is gone when the session ends (a subagent's session still
+  names its parent in your `sessions/`).
 - Kiro's environment also has `DUET_KIRO_HOME`, the Kiro home the session
   mirrors. A Neovim started in Kiro's terminal inherits both: when its
   `KIRO_HOME` is shaped like a session home (`…/duet/<id>/kiro-home`) and
@@ -2305,7 +2308,8 @@ to one of your agents during a session (`/agent edit`) may not reach your
 file either, if Kiro saves it by replacing the link. Create and edit
 agents outside duet, or in the project's `.kiro/agents/`. Removing the run
 dir removes the links, never what they point to. When your Kiro home does
-not exist yet, the session home holds only duet's agent.
+not exist yet, the session home holds only duet's agent (and the empty
+`session-relationships/`).
 
 Which agent: duet's agent is a copy of the agent Kiro would give you,
 with duet's parts added, so your prompt, tools, model, permissions, hooks

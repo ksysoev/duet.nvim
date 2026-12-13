@@ -297,6 +297,26 @@ local check_errors = {
     plan = { argv = { "fake" }, mirrors = { { path = RUN .. "/home", source = ".kiro" } } },
     err = "launch: mirror source '.kiro' is not an absolute path",
   },
+  {
+    name = "dirs wrong type",
+    plan = { argv = { "fake" }, dirs = "a" },
+    err = "launch: plan dirs must be a list",
+  },
+  {
+    name = "dir entry not a string",
+    plan = { argv = { "fake" }, dirs = { { path = RUN .. "/a" } } },
+    err = "launch: plan has a malformed dir entry",
+  },
+  {
+    name = "dir outside the run dir",
+    plan = { argv = { "fake" }, dirs = { "/home/u/.kiro/session-relationships" } },
+    err = "launch: dir '/home/u/.kiro/session-relationships' is outside the run dir " .. RUN,
+  },
+  {
+    name = "dir equal to the run dir",
+    plan = { argv = { "fake" }, dirs = { RUN } },
+    err = ("launch: dir '%s' is outside the run dir %s"):format(RUN, RUN),
+  },
 }
 
 for _, case in ipairs(check_errors) do
@@ -305,8 +325,18 @@ for _, case in ipairs(check_errors) do
   end
 end
 
-T["check()"]["defaults env and files to empty tables"] = function()
-  eq(launch().check({ argv = { "fake", "-x" } }, RUN), { argv = { "fake", "-x" }, env = {}, files = {}, mirrors = {} })
+T["check()"]["defaults env, files, mirrors and dirs to empty tables"] = function()
+  eq(
+    launch().check({ argv = { "fake", "-x" } }, RUN),
+    { argv = { "fake", "-x" }, env = {}, files = {}, mirrors = {}, dirs = {} }
+  )
+end
+
+T["check()"]["keeps the dirs, in a new list"] = function()
+  local dirs = { RUN .. "/home/session-relationships" }
+  local checked = assert(launch().check({ argv = { "fake" }, dirs = dirs }, RUN))
+  eq(checked.dirs, dirs)
+  eq(checked.dirs ~= dirs, true)
 end
 
 T["check()"]["keeps the mirrors, in order"] = function()
@@ -323,7 +353,7 @@ T["check()"]["returns a new plan and leaves the adapter's alone"] = function()
   local plan = { argv = { "fake" }, files = { { path = RUN .. "/a", content = "a" } } }
   local copy = vim.deepcopy(plan)
   local checked = assert(launch().check(plan, RUN))
-  eq(checked, { argv = copy.argv, env = {}, files = copy.files, mirrors = {} })
+  eq(checked, { argv = copy.argv, env = {}, files = copy.files, mirrors = {}, dirs = {} })
   eq(checked ~= plan, true)
   eq(plan, copy)
   table.insert(checked.argv, "--more")
@@ -584,6 +614,19 @@ T["write()"]["never replaces a name with a link: the first mirror's link stays"]
   eq(entry(path .. "/b"), "link -> " .. second .. "/b")
 end
 
+T["write()"]["makes a plan's dirs empty, mode 0700, and a mirror links nothing over them"] = function()
+  local home = user_home(USER_FILES)
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local path = run_dir .. "/home"
+  local ok = launch().write(run_dir, {}, { { path = path, source = home } }, { path .. "/steering" })
+  eq(ok, true)
+  eq(entry(path .. "/steering"), "directory")
+  eq(mode(path .. "/steering"), tonumber("700", 8))
+  eq(vim.fn.readdir(path .. "/steering"), {})
+  eq(entry(path .. "/settings"), "link -> " .. home .. "/settings")
+  intact(home, USER_FILES)
+end
+
 T["write()"]["a missing source links nothing"] = function()
   local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
   local path = run_dir .. "/home"
@@ -683,6 +726,7 @@ T["prepare()"]["writes the files and adds $NVIM, $DUET_SESSION, $DUET_LUA_DIR an
     },
     files = { { path = spec.run_dir .. "/a.json", content = "a" } },
     mirrors = {},
+    dirs = {},
   })
   eq(vim.v.servername ~= "", true)
   eq(mode(spec.run_dir), tonumber("700", 8))

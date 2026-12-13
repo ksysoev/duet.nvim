@@ -55,8 +55,8 @@ local M = {}
 
 ---A directory of the run dir that mirrors another directory through symlinks: the core creates
 ---`path` (mode 0700) and links each entry of `source` in it (`path/<name>` → `source/<name>`),
----except a name `path` already holds (a file of the plan, a directory a file or an earlier mirror
----made), after it has written the plan's files, so no file of the plan is written through a link.
+---except a name `path` already holds (a file of the plan, a directory of the plan's `dirs`, a
+---directory a file or an earlier mirror made), after it has written the plan's files, so no file of the plan is written through a link.
 ---A missing `source`, or one that is not a directory, links nothing. The links are the only way
 ---a plan reaches outside the run dir: what the agent writes through them lands in the files they
 ---point to. Removing the run dir removes the links, never what they point to.
@@ -71,6 +71,9 @@ local M = {}
 ---@field files? duet.LaunchFile[] written by the core (mode 0600) before spawning; missing means none
 ---@field mirrors? duet.LaunchMirror[] directories of links the core makes after the files, in order;
 ---  missing means none
+---@field dirs? string[] absolute paths of empty directories inside `spec.run_dir` that the core
+---  makes (mode 0700) before the files, where a mirror would otherwise link the source's entry of
+---  that name (an agent that refuses a link there). Missing means none
 
 ---@class duet.Capabilities
 ---@field mcp boolean the agent can attach duet's MCP server
