@@ -117,8 +117,8 @@
 ---   trust, a permission request) nor a picker under it (`/model`, `/agent`); `busy`
 ---   (`capabilities.screen_busy`) from the prompt row's `Kiro is working`, a running tool or
 ---   `Thinking...` above the box (the prompt row's idle placeholder and a turn's end right above
----   the box win over stale rows); nil with typed text and no turn's end above it. `input` is ""
----   while the prompt row shows a placeholder (the working one's seconds tick).
+---   the box win over stale rows); nil with typed text, no turn's end above it and no work shown.
+---   `input` is "" while the prompt row shows a placeholder (the working one's seconds tick).
 ---   `KIRO_SCREEN_READER=1` draws the same screen. File references are plain paths.
 
 local screen = require("duet.agents.kiro.screen")

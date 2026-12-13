@@ -2376,8 +2376,9 @@ Kiro's screen (checked with Kiro CLI 3.10.2). A send waits until Kiro's
 input box shows, past its start-up (`Initializing`), and is not typed into
 a dialog (the folder trust at start, a permission request) nor sent while
 a picker is open below the box (`/model`, `/agent`): it waits until you
-close or answer it (|duet-config-send-ready_timeout_ms|). Sign in to Kiro
-(`kiro-cli login`) before you use it from duet.
+close or answer it, for up to |duet-config-send-ready_timeout_ms| (raise
+it if your agent's MCP servers make Kiro's start-up slower). Sign in to
+Kiro (`kiro-cli login`) before you use it from duet.
 
 Plan review (|duet-plan|) is not supported: Kiro gives no hook a plan.
 Its plan mode (`/plan` or <S-Tab>) is a built-in agent of its own, Plan,
