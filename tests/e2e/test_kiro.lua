@@ -608,9 +608,12 @@ T["Esc on kiro's permission request drawn after its needs you ends as idle"] = f
   e.wait_for_terminal(child, "requires approval")
   -- A read of the screen has seen the request since it showed.
   local shown = child.lua_get("vim.uv.now()")
-  h.wait(function()
-    return (e.session(child).read_at or 0) > shown
-  end, 6000)
+  eq(
+    h.wait(function()
+      return (e.session(child).read_at or 0) > shown
+    end, 6000),
+    true
+  )
   e.type(child, "<Esc>")
   e.wait_for_event(child, "interrupted")
   eq(kiro_hook(agent, env, "PostToolUse", { tool_name = "shell" }).code, 0)

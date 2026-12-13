@@ -1592,6 +1592,11 @@ local parse_cases = {
     want = { reason = "Kiro is starting" },
   },
   {
+    name = "text typed under a reply's row that starts like the start-up's",
+    lines = screen_of({ "• Initializing a git repository..." }, { "› hello" }),
+    want = { rule = 2, first = 6, last = 6 },
+  },
+  {
     name = "text typed during the start-up's first frame, no status row",
     lines = { "• Initializing...", RULE, "              /work", "› hello" },
     want = { reason = "Kiro is starting" },

@@ -61,8 +61,9 @@ local STARTING = "Kiro is starting"
 -- The error of M.input and M.busy given a screen M.parse found no box on (a programmer error).
 local NOT_PARSED = "kiro screen: no input box parsed"
 
--- The row Kiro shows above the box while it starts up: `• Initializing...`.
-local INITIALIZING = "\226\128\162 Initializing"
+-- The row Kiro shows above the box while it starts up: `• Initializing...`, all of it (a
+-- reply's row starts with `• ` too).
+local INITIALIZING = "\226\128\162 Initializing..."
 
 ---The parsed screen (see M.parse). Indexes are 1-based in the screen's lines.
 ---@class duet.kiro.Screen
@@ -126,7 +127,7 @@ local function no_box_reason(lines)
   for _, line in ipairs(lines) do
     if vim.trim(line) == "Trust this workspace?" then
       return "the folder trust dialog is open"
-    elseif vim.startswith(line, INITIALIZING) then
+    elseif vim.trim(line) == INITIALIZING then
       return STARTING
     end
   end
@@ -141,7 +142,7 @@ end
 local function initializing(lines, rule)
   for i = rule - 1, 1, -1 do
     if not blank(lines[i]) then
-      return vim.startswith(lines[i], INITIALIZING)
+      return vim.trim(lines[i]) == INITIALIZING
     end
   end
   return false
