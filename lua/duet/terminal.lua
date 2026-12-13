@@ -6,8 +6,9 @@
 --- job exits. See |duet-terminal|.
 --- Other modules read a session's lifecycle through Session:state() and Session:is_running(),
 --- write to the agent through Session:write(), and hide and show a terminal window through
---- Session:hide_restorable(): none sets a terminal window's config or layout (they may read
---- duet.terminal.layout's sizes, e.g. layout.axis() and layout.editor_size()).
+--- Session:hide_restorable(): none sets a terminal window's config or layout. They may read
+--- duet.terminal.layout's sizes (layout.axis(), layout.editor_size()), and duet.open.txn's
+--- rollback puts a terminal split's width or height back after a failed open.
 
 local M = {}
 

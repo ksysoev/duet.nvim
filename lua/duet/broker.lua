@@ -80,8 +80,8 @@ local WATCH_INTERVAL_MS = 1000
 
 ---What a failed `submit` or `get_prompt` was about, so the bridge can answer with the right
 ---JSON-RPC error: "unknown" (no such tool or prompt), "invalid_params" (a required prompt
----argument missing, or one that is not a string: the handler does not run), the kind a prompt
----handler returned as its third value, or nil (the prompt itself failed).
+---argument missing, or one that is not a string: the handler does not run), either of those
+---when a prompt handler returned it as its third value, or nil (the prompt itself failed).
 ---@alias duet.broker.ErrorKind "unknown"|"invalid_params"
 
 ---@class duet.broker.SubmitOpts

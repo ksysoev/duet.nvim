@@ -111,8 +111,9 @@ Details: `terminal.lua` (`read`, `read_once`, `poll`, `when_ready`), `terminal/s
 - **Write with `session:write()`**, never `nvim_chan_send` or `chansend` on `session.job` (`terminal-plumbing`).
 - **A restart releases the old session in the step that registers the new one**, so a lookup never finds both.
 - **A wipe settles the pty's writes first** (`terminal/windows.lua`): a wipe with a write pending can hang Neovim.
-- **Only `duet.terminal` sets a terminal window's config or layout** (`terminal/layout.lua`'s size queries aside);
-  others use `session:hide_restorable()`. The process before exec is the exec guard's, not lifecycle state.
+- **Only `duet.terminal` sets a terminal window's config or layout**; others use `session:hide_restorable()`, may
+  read `terminal/layout.lua`'s sizes, and `open/txn.lua`'s rollback puts a terminal split's size back.
+  The process before exec is the exec guard's, not lifecycle state.
 
 Details: `terminal.lua`, `terminal/lifecycle.lua`, `terminal/exec_guard.lua`, `terminal/windows.lua`.
 
@@ -161,7 +162,7 @@ listed in the root's "Convention checks".
 
 ## Testing
 
-- Each module's tests are `tests/test_<module>*.lua` (e.g. `test_terminal_session.lua`, `test_broker.lua`,
+- The tests are by area, mostly `tests/test_<module>*.lua` (e.g. `test_terminal_session.lua`, `test_broker.lua`,
   `test_status.lua`); a terminal case uses `tests/terminal_helpers.lua`, a links case `tests/links_helpers.lua`.
 - A change to the screen reading, the send's waits or the terminal's sizing needs an acceptance case against the
   Claude-like fake (`tests/e2e/`); see the root's Testing.
