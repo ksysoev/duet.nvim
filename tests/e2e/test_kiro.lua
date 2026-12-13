@@ -37,14 +37,16 @@ local USER_FILES = {
 }
 
 ---Set duet up with Kiro as the agent, its `cmd` the fake agent's, `KIRO_HOME` `home` and its
----`args` `args`.
+---`args` `args`; its `--version` prints `kiro-cli <version>` (default 3.10.2).
 ---@param home string
 ---@param args? string[]
-local function setup_kiro(home, args)
+---@param version? string
+local function setup_kiro(home, args, version)
   local fake_env = {
     FAKE_AGENT_RECORD = e.record_path(child),
     FAKE_AGENT_EVENTS = e.events_path(child),
     FAKE_AGENT_INFO = e.info_path(child),
+    FAKE_AGENT_VERSION_LINE = "kiro-cli " .. (version or "3.10.2"),
     KIRO_HOME = home,
   }
   child.lua(
@@ -381,6 +383,20 @@ T["kiro's agent hooks report its status: busy, needs you, busy, done, idle; a se
     { "turn_ended", "agent" },
     { "turn_started", "send" },
   })
+  end_session(session.run_dir)
+end
+
+T["kiro before 3.4.0 gets no PermissionRequest hook"] = function()
+  -- The version probe (`kiro-cli --version`, before the first session) with a slow runner's time.
+  child.lua("require('duet.launch').VERSION_TIMEOUT_MS = ...", { h.timeout(1000) })
+  setup_kiro(h.tmp_dir(), nil, "3.3.0")
+  local session, _, agent = start()
+  eq(
+    vim.tbl_map(function(hook)
+      return hook.trigger
+    end, agent.hooks),
+    { "UserPromptSubmit", "Stop", "PostToolUse" }
+  )
   end_session(session.run_dir)
 end
 

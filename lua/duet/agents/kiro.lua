@@ -78,12 +78,17 @@
 ---   variables (`NVIM`, `DUET_SESSION`, …): an entry has no `env`. Kiro documents no background
 ---   hook: a hook `async` in the spec runs like the others, at most its `timeout`. The input has
 ---   `hook_event_name` and `session_id`. UserPromptSubmit (busy), PermissionRequest (needs you;
----   from 3.4.0; with no output Kiro asks the user as usual), PostToolUse (busy again once a granted
----   tool has run), Stop (done). No idle: SessionStart runs at the first prompt, not at start-up,
----   and again for each subagent. A subagent runs the agent's hooks with its own `session_id` and
----   nothing that marks it: its prompt and tool calls report busy, its permission requests needs
----   you, and Kiro ends with a turn of the main agent that reports done. An Esc (an interrupt, or
----   on a permission prompt) runs no Stop: the busy stays until the next report. Hooks run only
+---   from 3.4.0, so left out when `spec.version`, what `kiro-cli --version` printed, is before it,
+---   and kept when the version is unknown; with no output Kiro asks the user as usual),
+---   PostToolUse (busy again once a tool call has ended: after the user allows a permission,
+---   needs you stays until the tool has run), Stop (done; none while `running_jobs` lists a
+---   subagent: Kiro resumes the main agent's turn once the subagent ends, and Stops again with
+---   none). No idle: SessionStart runs at the first prompt, not at start-up, and again for each
+---   subagent. A subagent runs the agent's hooks with its own `session_id` and nothing that marks
+---   it: its prompt and tool calls report busy, its permission requests needs you. An Esc on a
+---   permission prompt runs PostToolUse (the call cancelled) and no Stop: busy stays until the
+---   next report. An Esc while an allowed command runs runs no hook: needs you stays until the
+---   next report. Hooks run only
 ---   once the user trusts the folder (Kiro asks first). duet's hooks go after the user's agent's
 ---   when those are a list (`kiro-cli agent upgrade` keeps such a list in a V2 agent); an agent
 ---   with V2 hooks (an object of camelCase events) keeps them, and duet adds none rather than mix
@@ -98,6 +103,9 @@ local M = {}
 
 M.name = "kiro"
 M.cmd = { "kiro-cli" }
+-- duet.launch runs `kiro-cli --version` once and gives its output as `spec.version`: the
+-- PermissionRequest hook is left out of a Kiro that does not have it.
+M.version_args = { "--version" }
 M.capabilities = {
   mcp = true,
   plan_hook = false,
@@ -245,21 +253,44 @@ local function shell_join(argv)
   return table.concat(vim.tbl_map(shell_quote, argv), " ")
 end
 
----The agent's `hooks` entry of each hook of the spec, in its order: named `duet-<hook>-<event>`,
----its command the hook command quoted for the shell, its timeout the hook's (Kiro's default
----without one). No `env`: Kiro runs a hook in its own environment, which has duet's variables.
+-- The first Kiro CLI that runs each hook event a Kiro from M.MIN_VERSION may not.
+local EVENT_SINCE = {
+  PermissionRequest = M.PERMISSION_VERSION,
+}
+
+---Whether the Kiro whose `--version` printed `version` runs the hook event `event`: not when the
+---version parses and is before the event's (EVENT_SINCE); yes when it is unknown or does not
+---parse.
+---@param event string
+---@param version string|nil what `kiro-cli --version` printed (`spec.version`)
+---@return boolean
+local function runs_event(event, version)
+  local since = EVENT_SINCE[event]
+  if not since or not version then
+    return true
+  end
+  local parsed = vim.version.parse(M.parse_version(version) or "")
+  return not parsed or not vim.version.lt(parsed, since)
+end
+
+---The agent's `hooks` entry of each hook of the spec that this Kiro runs (runs_event()), in its
+---order: named `duet-<hook>-<event>`, its command the hook command quoted for the shell, its
+---timeout the hook's (Kiro's default without one). No `env`: Kiro runs a hook in its own
+---environment, which has duet's variables.
 ---@param spec duet.LaunchSpec
 ---@return table[]
 local function hook_entries(spec)
   local out = {}
   for _, hook in ipairs(spec.hooks or {}) do
-    out[#out + 1] = {
-      name = ("duet-%s-%s"):format(hook.name, hook.event),
-      trigger = hook.event,
-      matcher = hook.matcher,
-      timeout = hook.timeout_s,
-      action = { type = "command", command = shell_join(hook.command) },
-    }
+    if runs_event(hook.event, spec.version) then
+      out[#out + 1] = {
+        name = ("duet-%s-%s"):format(hook.name, hook.event),
+        trigger = hook.event,
+        matcher = hook.matcher,
+        timeout = hook.timeout_s,
+        action = { type = "command", command = shell_join(hook.command) },
+      }
+    end
   end
   return out
 end
@@ -635,8 +666,25 @@ local EVENT_STATUS = {
   Stop = "done",
 }
 
+---Whether a Stop's input lists a subagent that still runs (`running_jobs`): Kiro then resumes the
+---main agent's turn once the subagent ends, and Stops again with none.
+---@param payload table
+---@return boolean
+local function runs_subagent(payload)
+  local jobs = payload.running_jobs
+  if type(jobs) ~= "table" then
+    return false
+  end
+  for _, job in ipairs(jobs) do
+    if type(job) == "table" and job.kind == "subagent" then
+      return true
+    end
+  end
+  return false
+end
+
 ---The status event in the input of a hook `status` (see M.hook_events): its `hook_event_name`.
----Pure.
+---A Stop while a subagent still runs has none. Pure.
 ---@param payload any the hook's input
 ---@return duet.StatusEvent|nil
 ---@return string|nil err "status: …"
@@ -645,6 +693,9 @@ function M:read_status(payload)
     return nil, "status: the payload is not an object"
   end
   local name = payload.hook_event_name
+  if name == "Stop" and runs_subagent(payload) then
+    return nil, "status: Stop with a subagent still running"
+  end
   local event = EVENT_STATUS[name]
   if not event then
     return nil, ("status: no status for the hook event %s"):format(vim.inspect(name ~= vim.NIL and name or nil))

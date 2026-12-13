@@ -251,6 +251,28 @@ T["launch()"]["the hook command runs as given through a shell"] = function()
   eq(result.stdout, table.concat(HOOK_CMD, "\n") .. "\n")
 end
 
+-- Each case: its name, `spec.version` (false: none) and the events of the agent's hooks.
+T["launch()"]["leaves PermissionRequest out of a Kiro before 3.4.0"] = MiniTest.new_set({
+  parametrize = {
+    { "3.3.0", "kiro-cli 3.3.0", { "UserPromptSubmit", "Stop", "PostToolUse" } },
+    { "3.4.0", "kiro-cli 3.4.0", { "UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse" } },
+    { "3.10.2", "kiro-cli 3.10.2", { "UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse" } },
+    { "unknown", false, { "UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse" } },
+    { "no version in it", "kiro-cli dev", { "UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse" } },
+  },
+})
+
+T["launch()"]["leaves PermissionRequest out of a Kiro before 3.4.0"]["works"] = function(_, version, want)
+  local hooks = status_hooks({ "UserPromptSubmit", "Stop", "PermissionRequest", "PostToolUse" })
+  local plan = kiro():launch(spec({ hooks = hooks, version = version or nil }))
+  eq(
+    vim.tbl_map(function(entry)
+      return entry.trigger
+    end, agent_file(plan).hooks),
+    want
+  )
+end
+
 T["launch()"]["refuses a hook command that is not UTF-8"] = function()
   local hooks = { { name = "status", event = "Stop", command = { "/p/\255/hook" } } }
   local ok, err = pcall(kiro().launch, kiro(), spec({ hooks = hooks }))
@@ -430,9 +452,15 @@ end
 T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
   -- A Kiro home of no agent and no setting: Kiro's default agent.
   vim.env.KIRO_HOME = h.tmp_dir()
+  -- A kiro-cli that says its version, which duet.launch asks.
+  local cli = h.tmp_dir() .. "/kiro-cli"
+  vim.fn.writefile({ "#!/bin/sh", 'echo "kiro-cli 3.10.2"' }, cli)
+  vim.uv.fs_chmod(cli, tonumber("755", 8))
+  require("duet.config").setup({ agents = { kiro = { cmd = { cli } } } })
   local launch = require("duet.launch")
-  local s = launch.spec(kiro(), assert(launch.options(kiro(), "s1", "/work")))
+  local s = launch.spec(kiro(), assert(launch.options(kiro(), "s1", h.tmp_dir())))
   eq(s.config, nil)
+  eq(s.version, "kiro-cli 3.10.2")
   local hook = assert(s.hooks)[1].command
   eq(
     vim.tbl_map(function(spec_hook)
@@ -1084,7 +1112,9 @@ end
 -- Kiro CLI 3.10.2's hook inputs, as its hooks got them.
 local PAYLOADS = {
   UserPromptSubmit = { session_id = "k-1", hook_event_name = "UserPromptSubmit", cwd = "/w", prompt = "hi" },
-  Stop = {
+  Stop = { session_id = "k-1", hook_event_name = "Stop", cwd = "/w", running_jobs = {} },
+  -- Its Stop while a background subagent runs: Kiro resumes the turn once it ends.
+  StopSubagent = {
     session_id = "k-1",
     hook_event_name = "Stop",
     cwd = "/w",
@@ -1116,7 +1146,20 @@ T["read_status()"] = MiniTest.new_set({
     { "UserPromptSubmit: busy", PAYLOADS.UserPromptSubmit, "busy", false },
     { "PermissionRequest: needs you", PAYLOADS.PermissionRequest, "needs_you", false },
     { "PostToolUse: busy", PAYLOADS.PostToolUse, "busy", false },
-    { "Stop: done, with a subagent still running", PAYLOADS.Stop, "done", false },
+    { "Stop: done", PAYLOADS.Stop, "done", false },
+    { "Stop without running_jobs: done", { session_id = "k-1", hook_event_name = "Stop" }, "done", false },
+    {
+      "Stop with a job that is not a subagent: done",
+      { hook_event_name = "Stop", running_jobs = { { job_id = "j2", kind = "shell" } } },
+      "done",
+      false,
+    },
+    {
+      "Stop with a subagent still running: none (Kiro resumes the turn, then Stops again)",
+      PAYLOADS.StopSubagent,
+      false,
+      "status: Stop with a subagent still running",
+    },
     {
       "SessionStart: none (it runs at the first prompt, and for subagents)",
       PAYLOADS.SessionStart,

@@ -31,7 +31,8 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
 kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills, status hooks), based
                            --   on the user's agent (`read_config`), in a session `KIRO_HOME` that mirrors the
-                           --   user's Kiro home (`mirrors`); no read_screen; health (version, sign-in, agent)
+                           --   user's Kiro home (`mirrors`); PermissionRequest gated on spec.version; no
+                           --   read_screen; health (version, sign-in, agent)
 kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: which one, its file
 kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server

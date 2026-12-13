@@ -1685,7 +1685,7 @@ Run `:checkhealth duet` to check:
   warning when it is before 0.99, which has no MCP support
   (|duet-agents-pi|). For Kiro CLI, its version from `kiro-cli --version`
   (a warning before 3.0, a note before 3.4 that it reports no
-  `needs you`), its sign-in from `kiro-cli whoami` (the method, never the
+  `needs you`, as duet gives it no `PermissionRequest` hook), its sign-in from `kiro-cli whoami` (the method, never the
   account), and the Kiro home sessions mirror (|duet-agents-kiro|).
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
@@ -2360,8 +2360,9 @@ mirror, and the agent sessions base duet's on, with its warnings and a
 note when its hooks are in the V2 format.
 
 duet's agent has hooks that run duet's hook bridge on Kiro's events
-`UserPromptSubmit`, `Stop`, `PermissionRequest` and `PostToolUse`, for the
-agent status (|duet-status|). They go after the hooks of the agent it is
+`UserPromptSubmit`, `Stop`, `PermissionRequest` (Kiro CLI 3.4 and later,
+by `kiro-cli --version`) and `PostToolUse`, for the agent status
+(|duet-status|). They go after the hooks of the agent it is
 based on. An agent whose hooks are in the older V2 format (an object of
 events, such as `agentSpawn`) keeps them, and duet adds none: its status
 then shows only `starting`, `running` and `exited`. Plan review
@@ -3706,18 +3707,24 @@ agent duet gives it (|duet-agents-kiro|): `busy` when it takes a prompt
 (`UserPromptSubmit`), `needs you` when it asks for a permission
 (`PermissionRequest`, Kiro CLI 3.4 and later; duet decides nothing, and
 Kiro asks you as usual), `busy` again once a tool call has ended
-(`PostToolUse`), and `done` when it ends its turn (`Stop`). It reports no
-`idle`: Kiro runs its `SessionStart` hook at the first prompt, not when it
-starts. Each also gives the session Kiro's session id
-(`session.conversation_id`, shown by |:Duet-info|). A subagent runs the
-same hooks, with its own session id and nothing that tells it apart: its
-prompt and tool calls show `busy`, its permission requests `needs you`,
-and its session id may show until the main agent's next report; Kiro then
-ends with a turn of the main agent, which reports `done`. Each hook is a
-short call to the editor, which Kiro lets run 30 s at most. An interrupt (<Esc>
-while it works, or on a permission prompt) runs no `Stop`, and duet does
-not read Kiro's screen yet: the status stays `busy` (or `needs you`) until
-Kiro's next report, such as the `busy` of your next prompt.
+(`PostToolUse`), and `done` when it ends its turn (`Stop`). duet asks
+`kiro-cli --version` before the first session and gives a Kiro older than
+3.4 no `PermissionRequest` hook (one whose version it cannot read gets
+it). It reports no `idle`: Kiro runs its `SessionStart` hook at the first
+prompt, not when it starts. Each also gives the session Kiro's session id
+(`session.conversation_id`, shown by |:Duet-info|). After you allow a
+permission, `needs you` stays until the tool call ends: a long command
+keeps `needs you` while it runs. A subagent runs the same hooks, with its
+own session id and nothing that tells it apart: its prompt and tool calls
+show `busy`, its permission requests `needs you`, and its session id may
+show until the main agent's next report. A `Stop` while a subagent still
+runs is not `done`: Kiro goes on with the main agent's turn once the
+subagent ends, and its next `Stop` is. Each hook is a short call to the
+editor, which Kiro lets run 30 s at most. duet does not read Kiro's screen
+yet, so an interrupt leaves the status until Kiro's next report, such as
+the `busy` of your next prompt: <Esc> on a permission prompt runs
+`PostToolUse` (the tool call cancelled) and no `Stop`, so `busy` stays;
+<Esc> while a command you allowed runs runs no hook, so `needs you` stays.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send
