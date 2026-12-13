@@ -30,7 +30,7 @@ in Neovim as `:help duet`.
 duet runs your AI coding agent's CLI in a Neovim terminal, lets the agent drive the editor through an MCP server, and
 adds a review loop: annotate diffs, documents and plans line by line, and hand the notes back to the agent in the
 [revdiff](https://github.com/umputun/revdiff) annotation format. It is agent-agnostic; Claude Code, Codex CLI,
-opencode and GitHub Copilot CLI are built in.
+opencode, GitHub Copilot CLI and pi are built in.
 
 ## Features
 
@@ -93,8 +93,9 @@ once you approve it.
 - Neovim >= 0.11 (no other plugins needed)
 - `git`, for reviews
 - An agent CLI: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`, the default),
-  [Codex CLI](https://github.com/openai/codex) (`codex`), [opencode](https://opencode.ai) (`opencode`) or
-  [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`)
+  [Codex CLI](https://github.com/openai/codex) (`codex`), [opencode](https://opencode.ai) (`opencode`),
+  [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`) or
+  [pi](https://github.com/earendil-works/pi) (`pi`, 0.99 or later)
 - A [Nerd Font](https://www.nerdfonts.com) (v3), for duet's icons; to run without one, see `:help duet-requirements`
 
 ## Install
