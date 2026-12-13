@@ -1,0 +1,49 @@
+name: real 1.19.6 busy 1
+version: 1.19.6
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session while a turn runs: the footer's progress bar and `esc interrupt`.
+ready: true
+input: 35
+busy: true
+screen:
+|
+|  ┃
+|  ┃  Write a 40-line poem about the sea. Do not use any tools.
+|  ┃
+|
+|     ⠸ Thinking
+|
+|     ▣  Build · Big Pickle
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ┃
+|  ┃
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|   ■■■■⬝⬝⬝⬝  esc interrupt                                                                 tab agents  ctrl+p commands

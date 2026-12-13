@@ -1,0 +1,48 @@
+name: real 2.5.1 permission
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a permission request that replaces the box (a bash command).
+ready: false
+reason: a permission request is open
+screen:
+|   Forty-line poem about the sea ! Running ls in shell           +
+|
+|  ┃
+|  ┃  Use your shell tool to run exactly: ls
+|  ┃
+|
+|     + 1 thought
+|  ┃
+|  ┃  ⠦ ls
+|  ┃
+|
+|     Press ctrl+b to move running work to the background
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ┃
+|  ┃  △ Permission required
+|  ┃
+|  ┃  $ ls
+|  ┃
+|  ┃
+|  ┃   Allow once   Always allow   Reject                                 ctrl+f fullscreen  ⇆ select  enter confirm
+|  ┃

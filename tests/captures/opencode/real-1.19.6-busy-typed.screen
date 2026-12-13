@@ -1,0 +1,49 @@
+name: real 1.19.6 busy typed
+version: 1.19.6
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session while a turn runs, `next question` typed in the box.
+ready: true
+input: 35
+busy: true
+screen:
+|     that writes its stories in the salt and rain.
+|     It holds the moon's pale longing on its skin,
+|     a silver coin dissolved in midnight blue,
+|     and keeps the ancient arguments within
+|     the rolling dark where all beginnings drew.
+|
+|     The gulls stitch silence into ragged sky,
+|     their shadows falling like a dropped regret,
+|     while distant thunder practices its cry
+|     on horizons that the daylight will forget.
+|     The harbor lights are small and brave and few,
+|     like lanterns cupped against a giant's breath,
+|     and every ship that sails the long way through
+|     carries a promise home or sails to death.
+|
+|     I walked the dunes and let the wind undo
+|     the knots of worry tangled in my chest,
+|     and something in the surf said, This is true:
+|     the going and returning are the rest.
+|     The foam is brief, the water is not young,
+|     it wears the patience of a million years,
+|     and every song the mariners have sung
+|     is folded in the tide that disappears.
+|
+|     But listen—when the storm has spent its rage
+|     and morning lays its quiet on the swell,
+|     the sea becomes an unread, open page
+|     where only light can find a tale to tell.
+|     The rocks endure, the sand is rearranged,
+|     the stars lean low
+|
+|     ▣  Build · Big Pickle
+|
+|  ┃
+|  ┃  next question
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|   ■■■■■■⬝⬝  esc interrupt                                                                 tab agents  ctrl+p commands

@@ -1,0 +1,49 @@
+name: real 2.5.1 session idle
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session after its turn ended: the transcript, the empty box, the idle footer.
+ready: true
+input: 35
+busy: false
+screen:
+|   Forty-line poem about the sea +
+|     We count the waves and always ask for more,
+|     then lose the counting to the coming night.
+|
+|     The sea has cities underneath its floor,
+|     cathedrals built of coral, dark and deep,
+|     where ships lie down and do not sail anymore,
+|     and drowned bells ring for those who cannot sleep.
+|     It holds the storms like secrets in its chest,
+|     then lets them go with thunder on the shore.
+|     The little boats that never find their rest
+|     come drifting back to us and ask no more.
+|
+|     The sea is patient as a stone is old.
+|     It wears the cliff down grain by grain by grain.
+|     It has no need of stories to be told,
+|     yet tells them all in every drop of rain.
+|     The sailor trusts it, though he knows its wrath,
+|     and loves it though it never loves him back.
+|     It draws a line and then it draws a path,
+|     and leaves no map for anyone to track.
+|
+|     So when the evening leans against the pier
+|     and all the world is water, deep and blind,
+|     I listen for the voice I used to hear
+|     in every shell the morning left behind.
+|     The sea is not a question or reply,
+|     it is the breathing underneath the world,
+|     and I am just a shadow passing by,
+|     a little foam the tide has gently furled.
+|
+|     Build · Big Pickle · 15.5s · 73.5 tok/s
+|
+|  ┃
+|  ┃
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|  ~/code/oc/opencode/captures/scratch2:main                                                10.7K (5%)  ctrl+p commands

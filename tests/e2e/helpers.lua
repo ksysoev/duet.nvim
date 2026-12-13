@@ -47,6 +47,8 @@ end
 ---@field codex? boolean also set up the real Codex adapter, with the fake agent in its Codex-like
 ---  mode (FAKE_AGENT_MODE=codex) as its `cmd`: `agent = "codex"`, or, with `claude` too, a
 ---  second agent beside Claude whose files are its own (`E.record_path(child, "codex")`, …)
+---@field opencode? boolean run the real opencode adapter, `agent = "opencode"`, with the fake agent
+---  in its opencode-like mode (FAKE_AGENT_MODE=opencode) as its `cmd` (not with `claude` or `codex`)
 ---@field bare? boolean start the child as a user's Neovim with the plugin on 'runtimepath' and no
 ---  more: no adapter registered, no setup() call and no duet module loaded (`config` and
 ---  `agent_env` are not used). `E.claude_on_path` gives such a child an agent to run.
@@ -73,7 +75,7 @@ function E.record_path(child, name)
   return child.home .. "/fake_agent" .. (name and ("." .. name) or "") .. ".record"
 end
 
----Path of the fake agent's prompts file (Claude-like and Codex-like modes): a JSON string per prompt it took in.
+---Path of the fake agent's prompts file (the Claude-like, Codex-like and opencode-like modes): a JSON string per prompt it took in.
 ---@param child table
 ---@return string
 ---@param name? string the agent's own files (see `codex` in duet.e2e.ChildOpts), default the main agent's
@@ -212,7 +214,7 @@ function E.start(child)
 end
 
 ---Register the set's agent and set duet up, as `E.start` does for a child that is not `bare`:
----the fake agent (or, with `claude` or `codex`, the real adapters running it), with the set's
+---the fake agent (or, with `claude`, `codex` or `opencode`, the real adapters running it), with the set's
 ---`agent_env` and `config`. For a `bare` child once a case has made duet loadable its own way
 ---(e.g. a LuaRocks layout).
 ---@param child table made by `E.new_child`, started
@@ -223,10 +225,16 @@ function E.setup_agent(child)
     FAKE_AGENT_EVENTS = E.events_path(child),
     FAKE_AGENT_INFO = E.info_path(child),
   }, opts.agent_env or {})
-  if opts.claude or opts.codex then
+  if opts.claude or opts.codex or opts.opencode then
     -- The real adapters, each running the fake agent in its mode. Beside Claude, Codex's
     -- fake agent has files of its own.
-    local envs, agent = {}, opts.claude and "claude" or "codex"
+    local envs, agent = {}, opts.claude and "claude" or opts.codex and "codex" or "opencode"
+    if opts.opencode then
+      envs.opencode = vim.tbl_extend("force", agent_env, {
+        FAKE_AGENT_MODE = "opencode",
+        FAKE_AGENT_PROMPTS = E.prompts_path(child),
+      }, opts.agent_env or {})
+    end
     if opts.claude then
       -- The set's agent_env wins over the default paths, as for the generic fake.
       envs.claude = vim.tbl_extend("force", agent_env, {

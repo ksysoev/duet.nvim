@@ -1,0 +1,49 @@
+name: real 2.5.1 busy typed
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session while a turn runs, `next question` typed in the box.
+ready: true
+input: 35
+busy: true
+screen:
+| ⠏ Forty-line poem about the sea +
+|
+|  ┃
+|  ┃  Write a 40-line poem about the sea. Do not use any tools.
+|  ┃
+|
+|     ⠙ Thinking…
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ┃
+|  ┃  next question
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|   ■■⬝⬝⬝⬝⬝⬝ esc interrupt                                                            shift+tab agents  ctrl+p commands

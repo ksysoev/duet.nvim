@@ -82,6 +82,8 @@ T["probe()"] = MiniTest.new_set({
     { "several lines", "one\ntwo", vim.NIL },
     { "only no-break spaces", "\194\160\194\160", vim.NIL },
     { "a long text", string.rep("word ", 41), vim.NIL },
+    { "150 bytes, the longest probed", string.rep("x", 150), string.rep("x", 150) },
+    { "151 bytes, which opencode may summarise", string.rep("x", 151), vim.NIL },
   },
 })
 

@@ -1,0 +1,9 @@
+name: real 2.5.1 starting
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the screen right after start, before v2's background server is up: blank.
+ready: false
+reason: no input box on screen
+screen:

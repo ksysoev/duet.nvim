@@ -1,16 +1,30 @@
--- Acceptance tests of the opencode adapter (issue #461), its `cmd` pointed at the fake agent
--- through `agents.opencode.cmd`, as a user points it at their opencode: `:Duet` starts it with
--- duet's MCP server and system prompt in OPENCODE_CONFIG_CONTENT, the user's own value merged in,
--- and the bridge started from that config answers `duet_ping`.
+-- Acceptance tests of the opencode adapter (issue #461), its `cmd` pointed at the fake agent in
+-- its opencode-like mode through `agents.opencode.cmd`, as a user points it at their opencode:
+-- `:Duet` starts it with duet's MCP server and system prompt in OPENCODE_CONFIG_CONTENT, the
+-- user's own value merged in, and the bridge started from that config answers `duet_ping`.
+-- #648: the adapter reads opencode's screen, so a send waits for the input box, not a dialog
+-- (What's new, a permission request), and two quick sends arrive as two prompts.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
+local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
+
+local PASTE_START, PASTE_END = "\27[200~", "\27[201~"
+
+---The bytes duet writes to submit `text`: one bracketed paste, then Enter.
+---@param text string
+---@return string
+local function sent(text)
+  return PASTE_START .. text .. PASTE_END .. "\r"
+end
 
 ---@type duet.e2e.Bridge|nil
 local current
 
-local T, child = e.new_set({
+local T = MiniTest.new_set()
+
+local config_set, child = e.new_set({
   hooks = {
     post_case = function()
       if current then
@@ -21,11 +35,13 @@ local T, child = e.new_set({
     end,
   },
 })
+T["its config"] = config_set
 
 ---Set duet up with opencode as the agent, its `cmd` the fake agent's, and `env` over the fake's.
 ---@param env? table<string, string>
 local function setup_opencode(env)
   local fake_env = {
+    FAKE_AGENT_MODE = "opencode",
     FAKE_AGENT_RECORD = e.record_path(child),
     FAKE_AGENT_EVENTS = e.events_path(child),
     FAKE_AGENT_INFO = e.info_path(child),
@@ -53,7 +69,7 @@ local function open()
   return session, vim.json.decode(value)
 end
 
-T["opencode gets duet's MCP server and system prompt in OPENCODE_CONFIG_CONTENT; duet_ping answers pong"] = function()
+config_set["opencode gets duet's MCP server and system prompt in OPENCODE_CONFIG_CONTENT; duet_ping answers pong"] = function()
   setup_opencode()
   local session, config = open()
 
@@ -89,7 +105,7 @@ T["opencode gets duet's MCP server and system prompt in OPENCODE_CONFIG_CONTENT;
   eq(result.content[1].text, "pong (Neovim " .. child.lua_get("tostring(vim.version())") .. ")")
 end
 
-T["the user's OPENCODE_CONFIG_CONTENT in agents.opencode.env is merged with duet's"] = function()
+config_set["the user's OPENCODE_CONFIG_CONTENT in agents.opencode.env is merged with duet's"] = function()
   setup_opencode({
     OPENCODE_CONFIG_CONTENT = vim.json.encode({
       model = "provider/model",
@@ -104,7 +120,7 @@ T["the user's OPENCODE_CONFIG_CONTENT in agents.opencode.env is merged with duet
   eq(config.mcp.duet.environment.DUET_SESSION, session.id)
 end
 
-T["a user OPENCODE_CONFIG_CONTENT duet cannot merge stops the start, with why"] = function()
+config_set["a user OPENCODE_CONFIG_CONTENT duet cannot merge stops the start, with why"] = function()
   setup_opencode({ OPENCODE_CONFIG_CONTENT = '{"model": "x" // mine\n}' })
   e.cmd(child, "Duet")
   eq(e.session(child), nil)
@@ -115,6 +131,155 @@ T["a user OPENCODE_CONFIG_CONTENT duet cannot merge stops the start, with why"] 
     end
   end
   eq(found, true)
+end
+
+local PLACEHOLDER = 'Ask anything… "Fix broken tests"'
+
+---Wait until the adapter reads `want` in the current session's input box.
+---@param c table child
+---@param want string
+local function wait_for_box(c, want)
+  if not h.wait(function()
+    return e.input_box(c) == want
+  end, e.TIMEOUT) then
+    eq(e.input_box(c), want)
+  end
+end
+
+-- #648 -------------------------------------------------------------------------------------
+-- The fake takes a paste in late (FAKE_AGENT_PASTE_DELAY_MS) and drops an Enter that comes
+-- before: without reading the box, duet's Enter would come too soon, and the second paste join
+-- the first.
+local send, send_child = e.new_set({ opencode = true, agent_env = { FAKE_AGENT_PASTE_DELAY_MS = "300" } })
+T["a send to opencode"] = send
+
+send["reaches the input box and is submitted; two quick sends arrive as two prompts"] = function()
+  local c = send_child
+  e.cmd(c, "Duet")
+  e.wait_for_event(c, "ready")
+  wait_for_box(c, PLACEHOLDER)
+  e.cmd(c, "Duet send hello")
+  eq(e.wait_for_prompts(c, 1), { "hello" })
+  e.wait_for_terminal(c, "echo: hello")
+  -- In a session, the box is blank: the placeholder is the home screen's.
+  wait_for_box(c, "")
+
+  c.lua("vim.cmd('Duet send one'); vim.cmd('Duet send two')")
+  eq(e.wait_for_prompts(c, 3), { "hello", "one", "two" })
+  eq(e.record(c), sent("hello") .. sent("one") .. sent("two"))
+  eq(vim.tbl_contains(e.events(c), "enter dropped"), false)
+  eq(e.notes(c), {})
+end
+
+local summary, summary_child = e.new_set({ opencode = true })
+T["a send opencode shows as a summary"] = summary
+
+---The child's duet.log ("" before it has one).
+---@param c table child
+---@return string
+local function log(c)
+  local file = io.open(c.log_dir .. "/duet.log", "rb")
+  if not file then
+    return ""
+  end
+  local text = file:read("*a")
+  file:close()
+  return text
+end
+
+summary["a long line and three lines arrive whole, without waiting for the box"] = function()
+  local c = summary_child
+  e.cmd(c, "Duet")
+  e.wait_for_event(c, "ready")
+  local long = ("abcdefghi "):rep(18) .. "end" -- 183 characters: opencode shows `[Pasted ~1 lines]`
+  c.lua("require('duet').send(...)", { long })
+  eq(e.wait_for_prompts(c, 1), { long })
+  c.lua("require('duet').send(...)", { "one\ntwo\nthree" })
+  eq(e.wait_for_prompts(c, 2), { long, "one\ntwo\nthree" })
+  wait_for_box(c, "")
+  -- duet saw each paste in the box (the summary), so it waited for neither.
+  eq(log(c):find("the paste did not show in the input", 1, true), nil)
+  eq(log(c):find("the input did not change after Enter", 1, true), nil)
+  eq(e.notes(c), {})
+end
+
+local late, late_child = e.new_set({ opencode = true, agent_env = { FAKE_AGENT_READY_DELAY_MS = "800" } })
+T["a send that starts opencode"] = late
+
+late["waits for its input box; nothing is lost"] = function()
+  local c = late_child
+  e.cmd(c, "Duet send hello")
+  eq(e.wait_for_prompts(c, 1), { "hello" })
+  eq(vim.tbl_contains(e.events(c), "input before ready"), false)
+  eq(e.record(c), sent("hello"))
+  eq(e.notes(c), {})
+end
+
+-- opencode 2.5.1 on a cold start: the box shows before its model row names a model, and Enter
+-- then opens the dialog to connect a provider.
+local cold, cold_child = e.new_set({ opencode = true, agent_env = { FAKE_AGENT_MODEL_DELAY_MS = "800" } })
+T["a send that starts opencode before its model shows"] = cold
+
+cold["waits for the model row; nothing is lost"] = function()
+  local c = cold_child
+  e.cmd(c, "Duet send hello")
+  eq(e.wait_for_prompts(c, 1), { "hello" })
+  local events = e.events(c)
+  eq(vim.tbl_contains(events, "enter without a model"), false)
+  eq(vim.tbl_contains(events, "model shown"), true)
+  eq(e.record(c), sent("hello"))
+  eq(e.notes(c), {})
+end
+
+local news, news_child = e.new_set({ opencode = true, agent_env = { FAKE_AGENT_DIALOG = "whats-new" } })
+T["a send while opencode shows What's new"] = news
+
+news["waits until the user closes it, then lands in the input box"] = function()
+  local c = news_child
+  e.cmd(c, "Duet")
+  e.wait_for_event(c, "dialog")
+  e.wait_for_terminal(c, "What's new in 2.5.1")
+  e.wait_for_mode(c, "t")
+
+  e.cmd(c, "Duet send hello")
+  h.settle(300)
+  eq(e.record(c), "")
+  eq(e.prompts(c), {})
+
+  -- The user closes it in the terminal; the send goes on.
+  e.type(c, "<CR>")
+  e.wait_for_event(c, "dialog closed")
+  eq(e.wait_for_prompts(c, 1), { "hello" })
+  eq(e.record(c), "\r" .. sent("hello"))
+  eq(vim.tbl_contains(e.events(c), "paste dropped"), false)
+  eq(e.notes(c), {})
+end
+
+local ask, ask_child = e.new_set({ opencode = true, agent_env = { FAKE_AGENT_ASK = "ask" } })
+T["a send while opencode asks for a permission"] = ask
+
+ask["waits until the user answers it, then lands in the input box"] = function()
+  local c = ask_child
+  e.cmd(c, "Duet")
+  e.wait_for_event(c, "ready")
+  e.wait_for_mode(c, "t")
+  e.cmd(c, "Duet send ask")
+  e.wait_for_event(c, "dialog")
+  e.wait_for_terminal(c, "Permission required")
+
+  e.cmd(c, "Duet send hello")
+  h.settle(300)
+  eq(e.record(c), sent("ask"))
+  eq(e.prompts(c), { "ask" })
+
+  -- The user answers in the terminal; the send goes on.
+  e.wait_for_mode(c, "t")
+  e.type(c, "<CR>")
+  e.wait_for_event(c, "dialog closed")
+  eq(e.wait_for_prompts(c, 2), { "ask", "hello" })
+  eq(e.record(c), sent("ask") .. "\r" .. sent("hello"))
+  eq(vim.tbl_contains(e.events(c), "paste dropped"), false)
+  eq(e.notes(c), {})
 end
 
 return T

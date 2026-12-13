@@ -1,0 +1,49 @@
+name: real 1.19.6 ready start
+version: 1.19.6
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the home screen at start: the logo, the input box with its placeholder, the tips.
+ready: true
+input: 21
+busy: false
+screen:
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                          ▄
+|                                         █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█
+|                                         █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀
+|                                         ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+|
+|                                           /update to upgrade to OpenCode 2.0
+|
+|                       ┃
+|                       ┃  Ask anything… "What is the tech stack of this project?"
+|                       ┃
+|                       ┃  Build · Big Pickle OpenCode
+|                       ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|                                                                       tab agents  ctrl+p commands
+|
+|
+|
+|                                ● Tip Run /connect to add an AI provider and start coding
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ~/code/oc/opencode/captures/scratch:main                                                                      1.19.6

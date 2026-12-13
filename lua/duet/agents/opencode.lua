@@ -18,9 +18,13 @@
 ---   submits. `@` opens a fuzzy file search, and a pasted `@path` stays text, so a file reference
 ---   is a plain path.
 --- - Skills exist (`skills.paths`) but are not wired: capabilities.skills is off. Nor are hooks:
----   no plan review, no status. duet does not read its screen (no read_screen): a send waits only
----   for its start-up (its output going quiet), not for a dialog (|duet-agents-example|).
+---   no plan review, no status.
+--- - The screen (M:read_screen, duet.agents.opencode.screen; v1 1.19.6 and v2 2.5.1 in tmux): a
+---   send waits for the input box, not a dialog drawn over it (the command palette, the model
+---   picker, v2's What's new), a permission request or a question, which replace it; `busy`
+---   (`capabilities.screen_busy`) from the footer's progress bar and `esc interrupt`.
 
+local screen = require("duet.agents.opencode.screen")
 local utf8 = require("duet.utf8")
 
 local M = {}
@@ -32,6 +36,7 @@ M.capabilities = {
   plan_hook = false,
   system_prompt = true,
   skills = false,
+  screen_busy = true,
 }
 
 -- The variable opencode reads a config from, inline.
@@ -181,6 +186,22 @@ function M:format_ref(path, range)
     return ("%s (line %d)"):format(path, range[1])
   end
   return ("%s (lines %d-%d)"):format(path, range[1], range[2])
+end
+
+---The TUI's state on its screen, in one read: ready while its input box is live (see
+---duet.agents.opencode.screen); not ready while it starts up or shows a dialog, a permission
+---request or a question, with the reason. `input` is the box's input rows as shown, without its
+---`┃` margin and the sidebar's text (the text, or the placeholder `Ask anything… "…"`). `busy`
+---(a ready screen only) is whether the footer shows a turn running
+---(duet.agents.opencode.screen.busy); nil when there is no footer.
+---@param lines string[] the terminal's screen
+---@return duet.ScreenState
+function M:read_screen(lines)
+  local parsed = screen.parse(lines)
+  if not parsed.edge then
+    return { ready = false, reason = parsed.reason }
+  end
+  return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
 ---Quote a word for a POSIX shell, for the label of a command.

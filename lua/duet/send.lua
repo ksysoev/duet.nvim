@@ -15,8 +15,11 @@ M.PASTE_END = "\27[201~"
 M.SUBMIT = "\r"
 -- Bytes per nvim_chan_send call.
 M.CHUNK_SIZE = 4096
--- The longest single-line text that duet looks for in the input box (see M.probe).
-M.PROBE_TEXT_MAX = 200
+-- The longest single-line text that duet looks for in the input box (see M.probe), in bytes.
+-- opencode (1.19.6, 2.5.1) shows a one-line paste of more than 150 characters as a summary
+-- (`[Pasted ~1 lines]`); 150 bytes are at most 150 characters, so a text the probe looks for
+-- shows as it is. Above it, any change of the box counts.
+M.PROBE_TEXT_MAX = 150
 
 ---@class duet.SendOpts
 ---@field submit? boolean press Enter after the paste (default: true)
