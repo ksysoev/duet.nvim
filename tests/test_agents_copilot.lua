@@ -1,5 +1,6 @@
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
+local captures = dofile("tests/captures/load.lua")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({
@@ -602,6 +603,283 @@ T["health()"]["runs the version check without tmux's variables, as a session's a
   local reports = health_reports({ 'echo "GitHub Copilot CLI 1.0.${TMUX:+9}${TMUX_PANE:+9}0."' })
   vim.env.TMUX, vim.env.TMUX_PANE = before[1], before[2]
   eq(reports[1], "ok: copilot version: 1.0.0")
+end
+
+T["capabilities"] = function()
+  local agent = copilot()
+  eq(agent.capabilities.screen_busy, true)
+  eq(require("duet.agents").reads_busy(agent), true)
+end
+
+-- Every capture: read_screen gives the input it shows (without the box's `┃` margin) and
+-- whether a turn runs, or why the box is not live.
+T["read_screen()"] = MiniTest.new_set()
+
+---A capture's expected input without the box's margin: what comes before the `┃` (the
+---sidebar), the `┃` and the space after it.
+---@param input string
+---@return string
+local function unmargined(input)
+  local rows = vim.split(input, "\n", { plain = true })
+  for i, row in ipairs(rows) do
+    rows[i] = row:gsub("^.-\226\148\131", ""):gsub("^ ", "")
+  end
+  return table.concat(rows, "\n")
+end
+
+for _, capture in ipairs(captures.all("copilot")) do
+  T["read_screen()"][capture.name] = function()
+    if capture.ready and not capture.busy_given then
+      error(capture.file .. ": a ready copilot capture needs a busy line")
+    end
+    local want = capture.ready
+        and {
+          ready = true,
+          input = unmargined(assert(capture.input, "a ready capture has an input")),
+          busy = capture.busy,
+        }
+      or { ready = false, reason = capture.reason }
+    eq(copilot():read_screen(capture.lines), want)
+  end
+end
+
+-- With 'ambiwidth' "double", the box's glyphs take two columns each: the box is still read.
+T["read_screen()"]["the sidebar with 'ambiwidth' double"] = function()
+  local capture = captures.get("copilot", "real-1.0.125-sidebar-open")
+  local saved = vim.o.ambiwidth
+  vim.o.ambiwidth = "double"
+  local ok, state = pcall(copilot().read_screen, copilot(), capture.lines)
+  vim.o.ambiwidth = saved
+  eq(ok, true)
+  eq({ state.ready, state.input, state.busy }, { true, "", false })
+end
+
+local SIDE = "\226\148\130" -- │
+local B = "\226\148\131" -- ┃
+local TOP = "\226\149\187" .. ("\226\150\132"):rep(20) -- ╻ and 20 ▄
+local EDGE = "\226\149\185" .. ("\226\150\128"):rep(20) -- ╹ and 20 ▀
+local IDLE = " Interactive · Manual Approval · / commands"
+
+---A box after `prefix` (the sidebar's, or "") holding `rows` (each `┃ <row>`, a blank one `┃`),
+---and the footer `footer` (none when nil).
+---@param prefix string
+---@param rows string[]
+---@param footer? string
+---@return string[]
+local function box(prefix, rows, footer)
+  local lines = { prefix .. TOP }
+  for _, row in ipairs(rows) do
+    lines[#lines + 1] = prefix .. B .. (row == "" and "" or (" " .. row))
+  end
+  lines[#lines + 1] = prefix .. EDGE
+  if footer then
+    lines[#lines + 1] = footer
+  end
+  return lines
+end
+
+---`lines` after `above`.
+---@param above string[]
+---@param lines string[]
+---@return string[]
+local function after_rows(above, lines)
+  return vim.list_extend(vim.deepcopy(above), lines)
+end
+
+T["parse()"] = MiniTest.new_set()
+
+local parse_cases = {
+  { name = "no lines", lines = {}, want = { reason = "no input box on screen" } },
+  {
+    name = "a box of one input row",
+    lines = box("", { "hi" }, IDLE),
+    want = { edge = 3, first = 2, last = 2, sidebar = false },
+  },
+  {
+    name = "a box right of the sidebar, its text before the border",
+    lines = box(" a session  " .. SIDE, { "hi", "there" }, "       " .. SIDE .. IDLE),
+    want = { edge = 4, first = 2, last = 3, sidebar = true },
+  },
+  {
+    name = "a box right of the sidebar whose text holds `│`, `┃` and their pair",
+    lines = box(" a " .. SIDE .. " t" .. B .. " " .. SIDE .. B .. "x " .. SIDE, { "hi" }, "          " .. SIDE .. IDLE),
+    want = { edge = 3, first = 2, last = 2, sidebar = true },
+  },
+  {
+    name = "the edge without a top row",
+    lines = { B .. " hi", EDGE, IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "the edge right under the top row: no input row",
+    lines = { TOP, EDGE, IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "a transcript prompt alone (no corners) is no box",
+    lines = { " " .. ("▄"):rep(20), "  ❯ an earlier prompt", " " .. ("▀"):rep(20), IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "a corner after text other than the sidebar's border is no edge",
+    lines = { TOP, B .. " hi", " x" .. EDGE, IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "a row with no space after the bar is not the box's",
+    lines = { TOP, B .. "x", B .. " hi", EDGE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "the popup's rows above the top row are not the box's",
+    lines = after_rows({ B .. " ❯ /add-dir   Allow file access" }, box("", { "/add-dir" }, IDLE)),
+    want = { edge = 4, first = 3, last = 3, sidebar = false },
+  },
+  {
+    name = "the sidebar focused",
+    lines = box("    " .. SIDE, { "" }, " x close · n new " .. SIDE .. " → focus timeline · ? sidebar help"),
+    want = { reason = "the sidebar has focus" },
+  },
+  {
+    name = "the sidebar focused during a turn: its key hints in the footer, no focus timeline",
+    lines = box(
+      "    " .. SIDE,
+      { "" },
+      " ↑/↓ · enter open " .. SIDE .. " ◎ Working · 1.8 KiB ctrl+c interrupt"
+    ),
+    want = { reason = "the sidebar has focus" },
+  },
+  {
+    name = "an unfocused sidebar's session in the footer row is no focus",
+    lines = box("    " .. SIDE, { "" }, "  ●  Write 60-Line Sea Poem " .. SIDE .. IDLE),
+    want = { edge = 3, first = 2, last = 2, sidebar = true },
+  },
+  {
+    name = "an unfocused sidebar's path row in the footer row is no focus",
+    lines = box("    " .. SIDE, { "" }, "     ~/code/sandbox/copilot/runs/…  " .. SIDE .. " ◎ Working"),
+    want = { edge = 3, first = 2, last = 2, sidebar = true },
+  },
+  {
+    name = "a permission request",
+    lines = {
+      SIDE .. " Run it " .. SIDE,
+      SIDE .. " Do you want to run this command? " .. SIDE,
+      SIDE .. " enter to select · esc to cancel " .. SIDE,
+    },
+    want = { reason = "a permission request is open" },
+  },
+  {
+    name = "a question",
+    lines = { " Copilot needs information.", " Red or blue?", " ↑/↓ select · esc cancel" },
+    want = { reason = "a question is open" },
+  },
+  {
+    name = "a boxed dialog: its title",
+    lines = {
+      "╭" .. ("─"):rep(10) .. "╮",
+      SIDE .. " Confirm it " .. SIDE,
+      SIDE .. " enter to select · esc to cancel " .. SIDE,
+    },
+    want = { reason = "a dialog is open: Confirm it" },
+  },
+  {
+    name = "a dialog's hint wrapped over two rows",
+    lines = { " Search models", " enter to select · esc  ", " to cancel" },
+    want = { reason = "a dialog is open" },
+  },
+}
+
+for _, case in ipairs(parse_cases) do
+  T["parse()"][case.name] = function()
+    eq(require("duet.agents.copilot.screen").parse(case.lines), case.want)
+  end
+end
+
+T["busy()"] = MiniTest.new_set()
+
+local busy_cases = {
+  { name = "an idle footer", footer = IDLE, want = false },
+  { name = "ctrl+c again to exit", footer = " ctrl+c again to exit", want = false },
+  { name = "working", footer = " ● Working ctrl+c interrupt", want = true },
+  { name = "Working alone", footer = " ◎ Working", want = true },
+  { name = "text typed during a turn", footer = " ● ctrl+c interrupt · ctrl+enter enqueue", want = true },
+  { name = "a narrow footer, both busy words cut", footer = " ◉ W ctrl+c in…", want = true },
+  { name = "a narrow footer, the spinner glyph alone and …", footer = " ◉ …", want = true },
+  { name = "the spinner glyph alone", footer = " ○", want = true },
+  {
+    name = "Working only in the model label on the right: idle",
+    footer = " Interactive · Manual Approval · / commands     Working Model · Standard",
+    want = false,
+  },
+  {
+    name = "ctrl+c interrupt only in the model label on the right: idle",
+    footer = " ctrl+c again to exit     ctrl+c interrupt model",
+    want = false,
+  },
+  { name = "a glyph in the model label only: idle", footer = " Interactive · / commands     ● Model", want = false },
+  { name = "no footer: the edge is the last row", want = nil },
+  { name = "a blank row below the edge", footer = "   ", want = nil },
+}
+
+for _, case in ipairs(busy_cases) do
+  T["busy()"][case.name] = function()
+    local lines = box("", { "" }, case.footer)
+    local screen = require("duet.agents.copilot.screen")
+    eq(screen.busy(lines, screen.parse(lines)), case.want)
+  end
+end
+
+T["busy()"]["reads the footer right of the sidebar's border"] = function()
+  local lines = box("  " .. SIDE, { "" }, " Working on it  " .. SIDE .. " ← use sidebar")
+  local screen = require("duet.agents.copilot.screen")
+  eq(screen.busy(lines, { edge = 3, first = 2, last = 2, sidebar = true }), false)
+end
+
+T["busy()"]["splits the footer at the sidebar's border, its first `│`"] = function()
+  local lines = box("  " .. SIDE, { "" }, "                " .. SIDE .. " ● Working " .. SIDE .. " model")
+  local screen = require("duet.agents.copilot.screen")
+  local parsed = screen.parse(lines)
+  eq(parsed.sidebar, true)
+  eq(screen.busy(lines, parsed), true)
+end
+
+T["read_screen()"]["gives the input right of the sidebar whose text holds `│`, `┃` and their pair"] = function()
+  local prefix = " a " .. SIDE .. " t" .. B .. " " .. SIDE .. B .. "x " .. SIDE
+  local lines = box(prefix, { "one " .. B .. " two", "" }, "          " .. SIDE .. IDLE)
+  eq(copilot():read_screen(lines), { ready = true, input = "one " .. B .. " two\n", busy = false })
+end
+
+T["read_screen()"]["is ready, busy from Copilot's part, under an unfocused sidebar's session list"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a session's title, busy",
+      "  ●  Write 60-Line Sea Poem         ",
+      " ◎ Working · 1.8 KiB ctrl+c interrupt",
+      true,
+    },
+    {
+      "a session's path, idle",
+      "     ~/code/sandbox/copilot/runs/…  ",
+      " ← use sidebar · → close sidebar",
+      false,
+    },
+  },
+})
+
+T["read_screen()"]["is ready, busy from Copilot's part, under an unfocused sidebar's session list"]["works"] = function(
+  _,
+  side,
+  main,
+  busy
+)
+  -- A sidebar row is 36 columns, as in the captures.
+  local lines = box("                                    " .. SIDE, { "" }, side .. SIDE .. main)
+  eq(copilot():read_screen(lines), { ready = true, input = "", busy = busy })
+end
+
+T["read_screen()"]["gives the box's input and busy"] = function()
+  local lines = box("", { "one", "", "three" }, " ● Working ctrl+c interrupt")
+  eq(copilot():read_screen(lines), { ready = true, input = "one\n\nthree", busy = true })
 end
 
 return T

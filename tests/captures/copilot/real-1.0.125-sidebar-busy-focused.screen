@@ -1,0 +1,47 @@
+name: real 1.0.125 sidebar busy focused
+version: 1.0.125
+source: capture
+size: 120x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows the sidebar focused while a turn runs: its key hints left of the footer's `│` (`↑/↓ · enter open …`), Copilot's part `◎ Working …`, no `focus timeline`.
+ready: false
+reason: the sidebar has focus
+screen:
+|  ←   +                             │  Current   Sessions   Issues   Pull requests   Gists   
+| Sorted: Recent · s change          │
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │ A silver thread tracing mountain bone.                                           ┃
+|  ○  Respond With Pong              │ They drink the thaw beneath an open sky,                                         ┃
+|     ~/code/sandbox/copilot/runs/…  │ And carry fragments of the high world by.                                        ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ │ At dusk, they catch the heron's patient wing,                                    ┃
+|                                    │ And teach the reeds a quieter kind of singing.                                   ┃
+|                                    │ They bend around the willows, slow and bright,                                   ┃
+|                                    │ Then vanish eastward in the amber light.                                         ┃
+|                                    │ A river remembers every passing rain,                                            ┃
+|                                    │ And wears the valleys like a weathered chain.                                    ┃
+|                                    │ It gathers moss, lost feathers, turning leaves,                                  ┃
+|                                    │ And small promises the earth has learned to keep.                                ┃
+|                                    │ Beneath the bridge, shadows overlap,                                             ┃
+|                                    │ While minnows stitch the current, gap by gap.                                    ┃
+|                                    │ The ferryman listens for a deeper call,                                          ┃
+|                                    │ For water knows the hidden roads of all.                                         ┃
+|                                    │ It moves through towns with names worn smooth by time,                           ┃
+|                                    │ Past brick and bell and baker's morning chime.                                   ┃
+|                                    │ Children lean close to watch a twig set sail,                                    ┃
+|                                    │ Each child believing it will tell a tale.                                        ┃
+|                                    │ Old boats tug softly at their braided moor,                                      ┃
+|                                    │ Where iron rings are green beneath the shore.                                    ┃
+|                                    │ The river has no map of where it ends,                                           ┃
+|                                    │ Yet every mile arrives as if it bends.                                           ┃
+|                                    │ In spring, its voice grows broad and rich and wild,                              ┃
+|                                    │ It rolls the roots like toys from some great child.                              ┃
+|                                    │ In summer, heat lies golden on the bay,                                          ┃
+|                                    │ And dragonflies patrol the warmer way.                                           ┃
+|                                    │ Autumn descends in copper, red, and gold,                                        ┃
+|                                    │ And rivers hold those colors in the cold.                                        ┃
+|                                    │ Winter mak                                                                       ┃
+|                                    │                                                                                  ┃
+|                                    │ ~/code/sandbox/copilot/runs/e2e/proj3                      Session: 0.28 AIC used
+|                                    │╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|                                    │┃  
+|                                    │╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ↑/↓ · enter open · x close · n new │ ◎ Working · 1.8 KiB ctrl+c interrupt     Copilot Fusion · Standard → mai-code-2-…

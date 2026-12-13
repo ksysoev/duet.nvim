@@ -38,15 +38,21 @@
 ---   its MCP servers, and may of its hooks too.
 ---   Hooks other than Notification run synchronously: the agent waits for the hook bridge (a
 ---   short RPC), at most `timeoutSec`; a timeout or a failure fails open. In a folder the user has
----   not trusted, a plugin's hooks run from 1.0.119 (a regression before it skipped them). Whether
----   an interrupt runs Stop is not documented: with no read_screen, a status it leaves busy stays
----   until the next report.
---- - No plan hook (no hook of its plan mode's end). duet does not read its screen (no
----   read_screen): a send waits only for its start-up (its output going quiet), not for a dialog
----   (|duet-agents-example|).
+---   not trusted, a plugin's hooks run from 1.0.119 (a regression before it skipped them).
+---   Checked against 1.0.125: a Ctrl+C mid-turn runs no Stop, and an Esc on a permission request
+---   runs no hook; the screen ends the busy or needs-you status they leave. Its Notification
+---   hook runs mid-turn before it draws the permission dialog: duet.status waits for the dialog
+---   while the screen shows the agent working.
+--- - No plan hook (no hook of its plan mode's end).
+--- - The screen (M:read_screen, duet.agents.copilot.screen; 1.0.125 in tmux): a send waits for
+---   the input box, not a dialog that replaces it (the folder trust, a permission request, a
+---   question, the model picker) nor the sidebar with the focus; `busy`
+---   (`capabilities.screen_busy`) from the footer's left part (not the model label): a spinner
+---   glyph at its start, `Working` or `ctrl+c interrupt`.
 --- - tmux: with `TMUX` set, Copilot wraps the escapes it writes (its OSC 7501 program status) in
 ---   tmux's DCS passthrough, which Neovim's terminal shows as text (see M.TERMINAL_ENV).
 
+local screen = require("duet.agents.copilot.screen")
 local utf8 = require("duet.utf8")
 
 local M = {}
@@ -59,6 +65,7 @@ M.capabilities = {
   system_prompt = true,
   skills = true,
   status = { "busy", "done", "needs_you", "idle" },
+  screen_busy = true,
 }
 
 -- The Copilot CLI events that run each duet hook: PascalCase names, whose input is the
@@ -283,6 +290,22 @@ function M:format_ref(path, range)
     return ("%s (line %d)"):format(ref, range[1])
   end
   return ("%s (lines %d-%d)"):format(ref, range[1], range[2])
+end
+
+---The TUI's state on its screen, in one read: ready while its input box is live (see
+---duet.agents.copilot.screen); not ready while it starts up, shows a dialog (the folder trust, a
+---permission request, a question, the model picker) or the sidebar has the focus, with the
+---reason. `input` is the box's input rows as shown, without its `┃` margin. `busy` (a ready
+---screen only) is whether the footer shows a turn running (duet.agents.copilot.screen.busy);
+---nil when there is no footer.
+---@param lines string[] the terminal's screen
+---@return duet.ScreenState
+function M:read_screen(lines)
+  local parsed = screen.parse(lines)
+  if not parsed.edge then
+    return { ready = false, reason = parsed.reason }
+  end
+  return { ready = true, input = screen.input(lines, parsed), busy = screen.busy(lines, parsed) }
 end
 
 ---A payload's value, nil for JSON's null.

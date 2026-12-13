@@ -1,0 +1,47 @@
+name: real 1.0.125 permission
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows a permission request (`Do you want to run this command?`), which replaces the box.
+ready: false
+reason: a permission request is open
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+| Salt dries upon my wrists like stories,                                       ┃
+| That only daylight might translate.                                           ┃
+| My heart becomes a small tide,                                                ┃
+| Turning softly inside my chest.                                               ┃
+|                                                                               ┃
+| Clouds drift low as boats in mourning,                                        ┃
+| Their cargo made of rain and thunder.                                         ┃
+| The first drops ring upon the water,                                          ┃
+| A thousand tiny bells ringing.                                                ┃
+|                                                                               ┃
+| No one arrives when night comes                                               ┃
+|                                                                               ┃
+| Incomplete response                                                           ┃
+|                                                                               ┃
+| ● Operation cancelled by user                                                 ┃
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Run the shell command exactly: touch made-by-copilot.txt           19:38   ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| ! Create the requested file · awaiting approval                               ┃
+|                                                                               ┃
+|╭──────────────────────────────────────────────────────────────────────────────╮
+|│ Create the requested file                                                    │
+|│ ──────────────────────────────────────────────────────────────────────────── │
+|│ ╭──────────────────────────────────────────────────────────────────────────╮ │
+|│ │ touch made-by-copilot.txt                                                │ │
+|│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+|│                                                                              │
+|│ Do you want to run this command?                                             │
+|│                                                                              │
+|│ ❯ 1. Yes                                                                     │
+|│   2. Yes, and don't ask again for `touch` in this directory                  │
+|│   (~/code/sandbox/copilot/runs/e2e/proj)                                     │
+|│   3. No, and tell Copilot what to do differently (Esc to stop)               │
+|│                                                                              │
+|│ ↑/↓ to navigate · enter to select · esc to cancel                            │
+|╰──────────────────────────────────────────────────────────────────────────────╯

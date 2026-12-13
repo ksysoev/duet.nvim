@@ -1,0 +1,48 @@
+name: real 1.0.125 elicitation cancelled busy
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows the turn going on after a question (ask_user) was cancelled with Esc: `Working` in the footer.
+ready: true
+input: 36
+busy: true
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+| Salt dries upon my wrists like stories,                                       ┃
+| That only daylight might translate.                                           ┃
+| My heart becomes a small tide,                                                ┃
+| Turning softly inside my chest.                                               ┃
+|                                                                               ┃
+| Clouds drift low as boats in mourning,                                        ┃
+| Their cargo made of rain and thunder.                                         ┃
+| The first drops ring upon the water,                                          ┃
+| A thousand tiny bells ringing.                                                ┃
+|                                                                               ┃
+| No one arrives when night comes                                               ┃
+|                                                                               ┃
+| Incomplete response                                                           ┃
+|                                                                               ┃
+| ● Operation cancelled by user                                                 ┃
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Run the shell command exactly: touch made-by-copilot.txt           19:38   ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| ✗ Shell Create the requested file Operation aborted by user                   ┃
+|   touch made-by-copilot.txt                                                   ┃
+|   Approval check                                                              ┃
+|     └ - Confirmation cancelled for shell command (touch)                      ┃
+|                                                                               ┃
+| ● Operation cancelled by user                                                 ┃
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Use your ask_user tool to ask me one question: which color do I    19:38   ┃
+|    prefer, with the choices red and blue. Do nothing else.                    ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| ● Asked user Which color do you prefer?                                    6s ┃
+|   └ User cancelled the request.                                               ┃
+|                                                                               ┃
+| ~/code/sandbox/copilot/runs/e2e/proj                    Session: 0.05 AIC used
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃  
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ○ Working · 147 B ctrl+c interrupt      Copilot Fusion · Standard → mai-code-… 

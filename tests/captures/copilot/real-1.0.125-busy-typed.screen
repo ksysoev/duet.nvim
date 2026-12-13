@@ -1,0 +1,48 @@
+name: real 1.0.125 busy typed
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows `next question` typed while a turn runs: the footer `● ctrl+c interrupt · ctrl+enter enqueue`, without `Working`.
+ready: true
+input: 36
+busy: true
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+|                                                                               ┃
+| ● Operation cancelled by user                                                 ┃
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Use your ask_user tool to ask me one question: which color do I    19:38   ┃
+|    prefer, with the choices red and blue. Do nothing else.                    ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| ● Asked user Which color do you prefer?                                    6s ┃
+|   └ User cancelled the request.                                               ┃
+|                                                                               ┃
+| No preference was provided.                                                   ┃
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Write a 60-line poem about the moon. Do not use any tools.         19:39   ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| The moon rises slowly, silver at the seam,                                    ┃
+| A quiet lantern wandering through dream.                                      ┃
+| She gathers the shadows beneath the trees,                                    ┃
+| And pours her pale light over restless seas.                                  ┃
+|                                                                               ┃
+| The tide lifts its face when she comes near,                                  ┃
+| Though no one has taught the waters to hear.                                  ┃
+| Mountains grow softer, their edges undone,                                    ┃
+| As dawn stands aside for a silver sun.                                        ┃
+|                                                                               ┃
+| Crickets grow bolder beneath her gaze,                                        ┃
+| And owls cross the pines in ashen haze.                                       ┃
+| A moth finds her glow in the dark of night,                                   ┃
+| And follows a circle of borrowed light.                                       ┃
+|                                                                               ┃
+| Her face holds the map of an ancient flame,                                   ┃
+| The scars of her wonde                                                        ┃
+|                                                                               ┃
+| ~/code/sandbox/copilot/runs/e2e/proj                    Session: 0.08 AIC used
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃ next question
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ● ctrl+c interrupt · ctrl+enter enqueue Copilot Fusion · Standard → mai-code-…

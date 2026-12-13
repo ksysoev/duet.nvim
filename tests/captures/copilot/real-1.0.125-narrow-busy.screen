@@ -1,0 +1,48 @@
+name: real 1.0.125 narrow busy
+version: 1.0.125
+source: capture
+size: 44x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows a turn running 44 columns wide: the footer `◉ Working · 1.4 KiB ctrl+c interrupt`.
+ready: true
+input: 36
+busy: true
+screen:
+|  Current   Sessions   Issues  →  
+|
+| and rain,                                 ┃
+| By glaciers writing slowly on the stone.  ┃
+| The earth remembers every upward thrust,  ┃
+| The folded pages settled in the dust.     ┃
+| Cloud shadows wander over steepened       ┃
+| ground,                                   ┃
+| While distant waterfalls release a sound. ┃
+| The pines grow narrow, bending toward the ┃
+| sky,                                      ┃
+| As hawks draw letters in the wind on      ┃
+| high.                                     ┃
+| A hidden spring wakes softly under rock,  ┃
+| And finds a passage through the boulder   ┃
+| block.                                    ┃
+| Small stones descend where winter’s       ┃
+| rivers freeze,                            ┃
+| Then rattle down among the patient trees. ┃
+| At noon, the peaks receive a blaze of     ┃
+| gold,                                     ┃
+| A brilliance neither age nor weather      ┃
+| holds.                                    ┃
+| The marmot wakes beneath an old red       ┃
+| ledge,                                    ┃
+| And listens where the crags divide the    ┃
+| edge.                                     ┃
+| The eagle crosses canyons with no map,    ┃
+| Suspended in the mountain’s widening lap. ┃
+| Snow fills the crevices through every     ┃
+| year,                                     ┃
+| Preserv                                   ┃
+|                                           ┃
+| ~/sandbox/.../proj3 Session: 0.35 AIC used 
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃  
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ◉ Working · 1.4 KiB ctrl+c interrupt

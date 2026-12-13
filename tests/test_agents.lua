@@ -71,6 +71,7 @@ T["get()"]["returns the built-in copilot adapter, with its status"] = function()
     system_prompt = true,
     skills = true,
     status = { "busy", "done", "needs_you", "idle" },
+    screen_busy = true,
   })
   eq(type(agent.read_status), "function")
   eq(#agent.hook_events.status, 6)

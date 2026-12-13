@@ -1,0 +1,48 @@
+name: real 1.0.125 wrapped
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows a typed input that wraps over two rows of the box.
+ready: true
+input: 35-36
+busy: false
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+|╭────────────────────────────────────────────────────────────────────────────╮
+|│                                                                            │
+|│  ╭─╮╭─╮                             │  Getting started                     │
+|│  ╰─╯╰─╯  Copilot v1.0.125 uses AI.  │  Use the tabs above to explore your… │
+|│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across prov… │
+|│   ▔▔▔▔                              │                                      │
+|│                                                                            │
+|╰────────────────────────────────────────────────────────────────────────────╯
+|
+| ● MCP Servers reloaded: 2 servers connected
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+| ~/code/sandbox/.../proj        Run on: This computer ctrl+e change environment 
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃ hello there\nsecond line\nthird line that is quite long and should wrap
+|┃ around the edge of the eighty column box for sure
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| Interactive · Manual Approval · @ files/sessions · … Copilot Fusion · Standard 

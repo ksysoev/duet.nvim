@@ -176,16 +176,106 @@ T["check"]["keeps a needs you whose dialog no read has seen"] = function()
   eq(status(), "needs_you")
 end
 
--- A needs you with no dialog (a question in the reply): a picker the user opens later and
--- closes is not its dialog.
-T["check"]["keeps a needs you whose first read saw the screen ready, through a later dialog"] = function()
+---`n` copies of `screen`.
+---@param screen table
+---@param n integer
+---@return table[]
+local function times(screen, n)
+  local list = {}
+  for i = 1, n do
+    list[i] = screen
+  end
+  return list
+end
+
+-- A needs you reported mid-turn whose dialog shows late: while the reads show the agent
+-- working, the dialog stays pending however long it takes (here some 1.5 s: about 10 reads at the
+-- short interval in the first second, then at the usual one), so an Esc on it later ends the
+-- needs you.
+T["check"]["ends a needs you whose dialog shows long after the report, while reads show work"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", vim.list_extend(times(BUSY, 20), { DIALOG, DIALOG, QUIET }))
+  wait_reads(21)
+  eq(status(), "needs_you")
+  wait_status("idle")
+  eq(child.lua_get("_G.events[#_G.events - 1]"), { "turn_ended", "idle" })
+end
+
+-- Once the wait for the dialog is over, the check reads at the usual interval, not the short one.
+T["check"]["reads a pending dialog's screen at the usual interval once the wait is over"] = function()
+  start(false, 400)
+  report("needs_you", { BUSY })
+  h.settle(1200)
+  local n = reads()
+  h.settle(1300)
+  local more = reads() - n
+  eq({ status(), more >= 1, more <= 6 }, { "needs_you", true, true })
+end
+
+-- Nor do failing reads poll at the short interval forever: a read that fails (the adapter
+-- throws: Session:read gives nil, err) or a check that throws.
+T["check"]["reads at the usual interval once the wait is over, while reads fail"] = MiniTest.new_set({
+  parametrize = { { "a read that fails", "fails" }, { "a check that throws", "throws" } },
+})
+
+T["check"]["reads at the usual interval once the wait is over, while reads fail"]["works"] = function(_, how)
+  start(false, 400)
+  if how == "throws" then
+    child.lua([[
+      _G.s.read_once = function()
+        _G.reads = _G.reads + 1
+        error("a broken check")
+      end
+    ]])
+  end
+  report("needs_you", { "error" })
+  h.settle(1200)
+  local n = reads()
+  h.settle(1300)
+  local more = reads() - n
+  eq({ status(), n >= 5, more >= 1, more <= 6 }, { "needs_you", true, true, true })
+end
+
+-- A needs you with no dialog (a question in the reply): the first read shows the input box and
+-- no work, so it decides at once; a menu or picker the user opens within the second after the
+-- report is not its dialog.
+T["check"]["keeps a needs you whose first read shows no work, through a dialog right after"] = function()
   start()
   report("busy", { BUSY })
   report("needs_you", { QUIET, DIALOG, QUIET })
-  settle()
-  eq(status(), "needs_you")
-  -- The check stopped at the first read.
-  eq(reads(), 1)
+  wait_reads(1)
+  h.settle(1500)
+  eq({ status(), reads() }, { "needs_you", 1 })
+end
+
+-- A screen that can't tell (busy nil) does not show the agent working: decided at once too.
+T["check"]["keeps a needs you whose first read can't tell whether the agent works"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { { ready = true }, DIALOG, QUIET })
+  wait_reads(1)
+  h.settle(500)
+  eq({ status(), reads() }, { "needs_you", 1 })
+end
+
+-- An agent may report a needs you mid-turn, before it draws its dialog: the first reads after
+-- the needs you still see the input box, and the agent working.
+T["check"]["ends a needs you whose dialog shows only after the report, once it has gone"] = function()
+  start()
+  report("busy", { BUSY })
+  report("needs_you", { BUSY, BUSY, BUSY, DIALOG, QUIET })
+  wait_status("idle")
+  eq(child.lua_get("_G.events[#_G.events - 1]"), { "turn_ended", "idle" })
+end
+
+-- The reads while the dialog is pending do not wait out `status.screen_check_ms`.
+T["check"]["reads a needs you's screen at a short interval until it sees the dialog"] = function()
+  start(false, 3600 * 1000)
+  report("needs_you", { BUSY, BUSY, DIALOG, QUIET })
+  wait_reads(3)
+  h.settle(300)
+  eq({ status(), reads() }, { "needs_you", 3 })
 end
 
 T["check"]["ends a needs you once its dialog has gone"] = function()
@@ -205,6 +295,16 @@ T["check"]["reads at once after a needs you, while a busy's check waits out its 
   wait_reads(1)
   h.settle(100)
   eq({ status(), reads() }, { "needs_you", 1 })
+end
+
+-- A busy while the needs you's dialog is pending (a tool call ended): back to the usual interval.
+T["check"]["a busy after a needs you whose dialog is pending reads at the usual interval"] = function()
+  start(false, 3600 * 1000)
+  report("needs_you", { BUSY })
+  wait_reads(1)
+  report("busy", { QUIET })
+  h.settle(500)
+  eq({ status(), reads() }, { "busy", 0 })
 end
 
 T["check"]["reads at once after a needs you with no check running"] = function()

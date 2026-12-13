@@ -114,7 +114,7 @@
 --                                     whats-new)
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
 --   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above; in
---                                     the Codex-like mode too)
+--                                     the Codex-like mode too; Copilot-like: until a Ctrl+C)
 --   FAKE_AGENT_TITLE=<task>           the task in the terminal title a prompt sets (see above)
 --   FAKE_AGENT_TEACH=<text>           show the teach-auto-mode dialog above the box after the
 --                                     prompt <text>
@@ -183,6 +183,28 @@
 -- opens the dialog to connect a provider). `/exit` and the file commands act as in the other
 -- modes, and warnings are events.
 --
+-- Copilot-like mode (FAKE_AGENT_MODE=copilot): it draws a screen like GitHub Copilot CLI 1.0.125's
+-- (see lua/duet/agents/copilot/screen.lua and tests/captures/copilot), so the real Copilot adapter
+-- can read it, from its top on every change: the transcript (each prompt's first line as
+-- `  ❯ <line>`, then ` echo: <line>`), the input box (`╻▄…`, the input's rows `┃ <row>`, or `┃`
+-- when empty, the edge `╹▀…`) and the footer ` Interactive · Manual Approval · / commands`.
+-- Enter submits (event `submit`, once drawn, after the prompt is saved in FAKE_AGENT_PROMPTS);
+-- bytes read before the box shows (event `ready`) are dropped (event `input before ready`).
+-- With FAKE_AGENT_DIALOG=trust, the folder-trust dialog (`╭──╮`, `│ Confirm folder trust │`, …,
+-- `esc to cancel`) shows first instead of the box (event `dialog`). After the prompt
+-- FAKE_AGENT_ASK, the permission request (`Do you want to run this command?`) replaces the box
+-- (event `dialog`), FAKE_AGENT_DIALOG_DELAY_MS (default 0) after it is submitted (the box and
+-- the footer ` ● Working ctrl+c interrupt` show meanwhile: Copilot CLI 1.0.125 runs its
+-- Notification hook mid-turn, before it draws the dialog). Enter
+-- closes either (event `dialog closed`; then `ready` after the folder trust). A lone Esc declines
+-- the folder trust (its `3. No (Esc)`: event `trust declined`, exit 1), and closes the
+-- permission request and cancels its turn (events `dialog closed`, `interrupted`; ` ● Operation
+-- cancelled by user` in the transcript); a paste is dropped meanwhile (event `paste dropped`). After the prompt FAKE_AGENT_WORK, the agent works (event `working`): no reply, and
+-- the footer ` ● Working ctrl+c interrupt`, until Ctrl+C (byte 0x03, which the other modes
+-- ignore) cancels it (event `interrupted`, the transcript as after an Esc). No Stop or other hook
+-- runs: the test runs them. `/exit` and the file commands act as in the other modes, and
+-- warnings are events.
+--
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
 local uv = vim.uv
@@ -217,6 +239,7 @@ local NAMES = {
   "VERSION",
   "OSC9",
   "MODEL_DELAY_MS",
+  "DIALOG_DELAY_MS",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -231,9 +254,11 @@ local claude = env.FAKE_AGENT_MODE == "claude"
 local codex = env.FAKE_AGENT_MODE == "codex"
 ---Whether the opencode-like mode is on (see the header).
 local opencode = env.FAKE_AGENT_MODE == "opencode"
----Whether the mode draws a whole screen (Claude-like, Codex-like or opencode-like), not a
----`fake> ` line.
-local full_screen = claude or codex or opencode
+---Whether the Copilot-like mode is on (see the header).
+local copilot = env.FAKE_AGENT_MODE == "copilot"
+---Whether the mode draws a whole screen (Claude-like, Codex-like, opencode-like or
+---Copilot-like), not a `fake> ` line.
+local full_screen = claude or codex or opencode or copilot
 
 -- `--version` as its first argument, in the Claude-like mode: say the version, as Claude Code
 -- does, and exit (duet asks it before the first session: duet.launch's agent_version()).
@@ -1567,6 +1592,230 @@ if opencode then
   end
 end
 
+-- The Copilot-like mode (see the header). ------------------------------------
+
+if copilot then
+  local TOP = "\226\149\187" -- `╻`, then a run of `▄`
+  local LOWER = "\226\150\132"
+  local BAR = "\226\148\131" -- `┃`
+  local CORNER, HALF = "\226\149\185", "\226\150\128" -- `╹`, `▀`
+  local PROMPT_ROW = "  \226\157\175 " -- `  ❯ `
+  local IDLE = " Interactive \194\183 Manual Approval \194\183 / commands"
+  local WORKING = " \226\151\143 Working ctrl+c interrupt"
+  local CANCELLED = " \226\151\143 Operation cancelled by user"
+  local HINT = "\226\134\145/\226\134\147 to navigate \194\183 enter to select \194\183 esc to cancel"
+
+  ---A dialog box as Copilot CLI 1.0.125 draws one: `╭──╮`, `│ <row> │` each, `╰──╯`, `w` wide.
+  ---@param body string[]
+  ---@param w integer
+  ---@return string[]
+  local function dialog_box(body, w)
+    local inner = math.max(1, w - 4)
+    local rows = { "\226\149\173" .. ("\226\148\128"):rep(w - 2) .. "\226\149\174" }
+    for _, row in ipairs(body) do
+      row = wrap(row, inner)[1]
+      rows[#rows + 1] = "\226\148\130 " .. row .. (" "):rep(inner - cells(row)) .. " \226\148\130"
+    end
+    rows[#rows + 1] = "\226\149\176" .. ("\226\148\128"):rep(w - 2) .. "\226\149\175"
+    return rows
+  end
+
+  -- The folder-trust dialog at start and the permission request, as 1.0.125 draws them.
+  local TRUST = {
+    "Confirm folder trust",
+    "",
+    "Do you trust the files in this folder?",
+    "",
+    "\226\157\175 1. Yes",
+    "  2. Yes, and remember this folder for future sessions",
+    "  3. No (Esc)",
+    "",
+    HINT,
+  }
+  local PERMISSION = {
+    "Run a command",
+    "",
+    "Do you want to run this command?",
+    "",
+    "\226\157\175 1. Yes",
+    "  2. No, and tell Copilot what to do differently (Esc to stop)",
+    "",
+    HINT,
+  }
+  local DIALOG_DELAY_MS = tonumber(env.FAKE_AGENT_DIALOG_DELAY_MS) or 0
+
+  local shown = false -- the box has shown: `ready` came
+  local text = "" -- the box's input
+  local transcript = {} ---@type string[] prompts taken in, oldest first
+  local working = nil ---@type integer|nil the prompt (its index in transcript) worked on
+  local cancelled = {} ---@type table<integer, boolean> prompts whose turn was cancelled
+  -- FAKE_AGENT_ASK's turn runs and its permission request is not drawn yet (DIALOG_DELAY_MS):
+  -- the footer shows the turn working.
+  local asking = false
+  -- The dialog up, instead of the box: the folder trust at start (FAKE_AGENT_DIALOG=trust), or
+  -- the permission request of FAKE_AGENT_ASK.
+  local dialog = env.FAKE_AGENT_DIALOG == "trust" and "trust" or nil ---@type string|nil
+  local announced = {}
+
+  keys.announce = function(name)
+    announced[#announced + 1] = name
+  end
+
+  local function draw()
+    if (shown or dialog) and exit_code == nil then
+      local rows = {}
+      for n, prompt in ipairs(transcript) do
+        local first = carets(vim.split(prompt, "\n", { plain = true })[1])
+        rows[#rows + 1] = PROMPT_ROW .. wrap(first, math.max(1, width - 6))[1]
+        if cancelled[n] then
+          rows[#rows + 1] = CANCELLED
+        elseif n ~= working then
+          rows[#rows + 1] = " " .. wrap("echo: " .. first, math.max(1, width - 2))[1]
+        end
+        rows[#rows + 1] = ""
+      end
+      if dialog then
+        vim.list_extend(rows, dialog_box(dialog == "trust" and TRUST or PERMISSION, math.max(6, width - 1)))
+      else
+        rows[#rows + 1] = TOP .. LOWER:rep(math.max(1, width - 2))
+        for _, line in ipairs(vim.split(carets(text):gsub("\t", " "), "\n", { plain = true })) do
+          for _, part in ipairs(wrap(line, math.max(1, width - 3))) do
+            rows[#rows + 1] = part == "" and BAR or (BAR .. " " .. part)
+          end
+        end
+        rows[#rows + 1] = CORNER .. HALF:rep(math.max(1, width - 2))
+        rows[#rows + 1] = (working or asking) and WORKING or IDLE
+      end
+      -- The bottom of it, as a TUI shows it.
+      local top = math.max(1, #rows - height + 1)
+      local frame = {}
+      for i = top, #rows do
+        frame[#frame + 1] = "\27[2K" .. rows[i]
+      end
+      write_all("\27[H" .. table.concat(frame, "\r\n") .. "\27[J")
+    end
+    local names = announced
+    announced = {}
+    for _, name in ipairs(names) do
+      event(name)
+    end
+  end
+
+  ---Close the dialog up. The permission request: its turn is cancelled with `cancel` (Esc).
+  ---@param cancel boolean
+  local function close_dialog(cancel)
+    local was = dialog
+    dialog = nil
+    keys.announce("dialog closed")
+    if was == "trust" then
+      shown = true
+      keys.announce("ready")
+    elseif cancel then
+      cancelled[#transcript] = true
+      keys.announce("interrupted")
+    end
+  end
+
+  keys.char = function(c)
+    if not dialog then
+      text = text .. c
+    end
+  end
+
+  keys.enter = function()
+    if dialog then
+      close_dialog(false)
+      return
+    elseif vim.trim(text) == "" then
+      return
+    end
+    local prompt = text
+    text = ""
+    transcript[#transcript + 1] = prompt
+    save_prompt(prompt)
+    keys.announce("submit")
+    if act_on(prompt) then
+      return
+    elseif env.FAKE_AGENT_WORK and prompt == env.FAKE_AGENT_WORK then
+      working = #transcript
+      keys.announce("working")
+    elseif env.FAKE_AGENT_ASK and prompt == env.FAKE_AGENT_ASK then
+      if DIALOG_DELAY_MS <= 0 then
+        dialog = "permission"
+        keys.announce("dialog")
+        return
+      end
+      asking = true
+      local timer = assert(uv.new_timer())
+      timer:start(DIALOG_DELAY_MS, 0, function()
+        timer:close()
+        asking = false
+        if exit_code == nil then
+          dialog = "permission"
+          keys.announce("dialog")
+          draw()
+        end
+      end)
+    end
+  end
+
+  ---The Escape key: declines the folder trust (exits), or closes the permission request and
+  ---cancels its turn.
+  ---@return boolean acted
+  keys.lone_escape = function()
+    if not dialog then
+      return false
+    elseif dialog == "trust" then
+      event("trust declined")
+      exit_code = 1
+      return true
+    end
+    close_dialog(true)
+    return true
+  end
+
+  ---Ctrl+C: cancels the turn being worked on.
+  keys.interrupt = function()
+    if dialog or not working then
+      return
+    end
+    cancelled[working] = true
+    working = nil
+    keys.announce("interrupted")
+  end
+
+  keys.delete = function()
+    if not dialog then
+      text = drop_last(text)
+    end
+  end
+
+  keys.paste = function(pasted)
+    if dialog then
+      event("paste dropped")
+      return
+    end
+    text = text .. pasted
+  end
+
+  keys.redraw = draw
+
+  keys.become_ready = function()
+    if dialog then
+      keys.announce("dialog")
+    else
+      shown = true
+      keys.announce("ready")
+    end
+    draw()
+  end
+
+  ---Whether the box (or the dialog) is up: input before it is dropped.
+  keys.started = function()
+    return shown or dialog ~= nil
+  end
+end
+
 ---Parse `pending` as far as it goes; an incomplete escape sequence stays in it. Keys and
 ---pastes go to `keys`.
 local function parse()
@@ -1616,6 +1865,8 @@ local function parse()
         pending = pending:sub(2)
         if byte == 13 then
           keys.enter()
+        elseif byte == 3 and keys.interrupt then
+          keys.interrupt()
         elseif byte == 127 or byte == 8 then
           keys.delete()
         elseif byte >= 32 then

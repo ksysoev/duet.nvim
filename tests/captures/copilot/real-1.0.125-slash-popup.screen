@@ -1,0 +1,48 @@
+name: real 1.0.125 slash popup
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows `/add-dir` typed: the popup of slash commands (`┃ ❯ /add-dir …` rows) right above the box.
+ready: true
+input: 36
+busy: false
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+| The first drops ring upon the water,                                          ┃
+| A thousand tiny bells ringing.                                                ┃
+|                                                                               ┃
+| No one arrives when night comes                                               ┃
+|                                                                               ┃
+| Incomplete response                                                           ┃
+|                                                                               ┃
+| ● Operation cancelled by user                                                 ┃
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Run the shell command exactly: touch made-by-copilot.txt           19:38   ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| ✗ Shell Create the requested file Operation aborted by user                   ┃
+|   touch made-by-copilot.txt                                                   ┃
+|   Approval check                                                              ┃
+|     └ - Confirmation cancelled for shell command (touch)                      ┃
+|                                                                               ┃
+| ● Operation cancelled by user                                                 ┃
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Use your ask_user tool to ask me one question: which color do I    19:38   ┃
+|    prefer, with the choices red and blue. Do nothing else.                    ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| ● Asked user Which color do you prefer?                                    6s ┃
+|   └ User cancelled the request.                                               ┃
+|                                                                               ┃
+| No preference was provided.                                                   ┃
+|                                                                               ┃
+|┃ ❯ /add-dir                            Allow file access to a directory and lo…
+|┃   /after                              Schedule a one-shot prompt, skill, or s…
+|┃   /agent                              Browse and select agents: /agent [name]
+|┃   /ahp                                Agent Host Protocol: manage the hosts y…
+|┃   /allow-all                          Enable all permissions (tools, paths, a…
+|┃   /app                                Prefer a visual workspace? Try out the …
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃ /add-dir 
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| Interactive · Manual Approval · /help … Copilot Fusion · Standard → mai-code-… 

@@ -1,0 +1,47 @@
+name: real 1.0.125 trust
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows the folder-trust dialog at start, which replaces the input box.
+ready: false
+reason: a dialog is open: Confirm folder trust
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+|╭────────────────────────────────────────────────────────────────────────────╮
+|│                                                                            │
+|│  ╭─╮╭─╮                             │  Getting started                     │
+|│  ╰─╯╰─╯  Copilot v1.0.125 uses AI.  │  Use the tabs above to explore your… │
+|│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across prov… │
+|│   ▔▔▔▔                              │                                      │
+|│                                                                            │
+|╰────────────────────────────────────────────────────────────────────────────╯
+|
+|
+|
+|
+|
+|
+|╭──────────────────────────────────────────────────────────────────────────────╮
+|│ Confirm folder trust                                                         │
+|│ ──────────────────────────────────────────────────────────────────────────── │
+|│ ╭──────────────────────────────────────────────────────────────────────────╮ │
+|│ │ /Users/person/code/sandbox/copilot/runs/e2e/proj                         │ │
+|│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+|│                                                                              │
+|│ Copilot can read files in this folder and, with your permission, edit them   │
+|│ or run code and shell commands. It will remember your permissions for the    │
+|│ rest of this session.                                                        │
+|│                                                                              │
+|│ Git commands run in this folder may use configuration from the enclosing     │
+|│ repository and execute programs configured by that repository.               │
+|│                                                                              │
+|│ Do you trust the files in this folder?                                       │
+|│                                                                              │
+|│ ❯ 1. Yes                                                                     │
+|│   2. Yes, and remember this folder for future sessions                       │
+|│   3. No (Esc)                                                                │
+|│                                                                              │
+|│ ↑/↓ to navigate · enter to select · esc to cancel                            │
+|╰──────────────────────────────────────────────────────────────────────────────╯

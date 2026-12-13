@@ -1,0 +1,48 @@
+name: real 1.0.125 long
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows a long two-line paste, its second line wrapped: three box rows.
+ready: true
+input: 34-36
+busy: false
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+|╭────────────────────────────────────────────────────────────────────────────╮
+|│                                                                            │
+|│  ╭─╮╭─╮                             │  Getting started                     │
+|│  ╰─╯╰─╯  Copilot v1.0.125 uses AI.  │  Use the tabs above to explore your… │
+|│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across prov… │
+|│   ▔▔▔▔                              │                                      │
+|│                                                                            │
+|╰────────────────────────────────────────────────────────────────────────────╯
+|
+| ● MCP Servers reloaded: 2 servers connected
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+| ~/code/sandbox/.../proj        Run on: This computer ctrl+e change environment 
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+|┃ yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy 
+|┃ yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ctrl+c again to exit                                 Copilot Fusion · Standard 

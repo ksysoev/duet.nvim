@@ -1,0 +1,48 @@
+name: real 1.0.125 sidebar busy
+version: 1.0.125
+source: capture
+size: 120x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows a turn running with the sidebar open, not focused: the footer right of its `│` says `◎ Working · 1.4 KiB ctrl+c interrupt`.
+ready: true
+input: 36
+busy: true
+screen:
+|  ←   +                             │  Current   Sessions   Issues   Pull requests   Gists   
+| Sorted: Recent                     │
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ │     └ - Confirmation cancelled for shell command (touch)                         ┃
+|  ○  Respond With Pong              │                                                                                  ┃
+|     ~/code/sandbox/copilot/runs/…  │ ● Operation cancelled by user                                                    ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ │ ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|                                    │  ❯ Write a 60-line poem about rivers. Do not use any tools.              20:11   ┃
+|                                    │ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+|                                    │ ❯ Thought for 1s                                                                 ┃
+|                                    │                                                                                  ┃
+|                                    │ Rivers begin as whispers under stone,                                            ┃
+|                                    │ A silver thread tracing mountain bone.                                           ┃
+|                                    │ They drink the thaw beneath an open sky,                                         ┃
+|                                    │ And carry fragments of the high world by.                                        ┃
+|                                    │ At dusk, they catch the heron's patient wing,                                    ┃
+|                                    │ And teach the reeds a quieter kind of singing.                                   ┃
+|                                    │ They bend around the willows, slow and bright,                                   ┃
+|                                    │ Then vanish eastward in the amber light.                                         ┃
+|                                    │ A river remembers every passing rain,                                            ┃
+|                                    │ And wears the valleys like a weathered chain.                                    ┃
+|                                    │ It gathers moss, lost feathers, turning leaves,                                  ┃
+|                                    │ And small promises the earth has learned to keep.                                ┃
+|                                    │ Beneath the bridge, shadows overlap,                                             ┃
+|                                    │ While minnows stitch the current, gap by gap.                                    ┃
+|                                    │ The ferryman listens for a deeper call,                                          ┃
+|                                    │ For water knows the hidden roads of all.                                         ┃
+|                                    │ It moves through towns with names worn smooth by time,                           ┃
+|                                    │ Past brick and bell and baker's morning chime.                                   ┃
+|                                    │ Children lean close to watch a twig set sail,                                    ┃
+|                                    │ Each child believing it will tell a tale.                                        ┃
+|                                    │ Old boats tug softly at their braided moor,                                      ┃
+|                                    │ Where iron rings are green benea                                                 ┃
+|                                    │                                                                                  ┃
+|                                    │ ~/code/sandbox/copilot/runs/e2e/proj3                      Session: 0.28 AIC used
+|                                    │╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|                                    │┃  
+|                                    │╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|                                    │ ◎ Working · 1.4 KiB ctrl+c interrupt     Copilot Fusion · Standard → mai-code-2-…

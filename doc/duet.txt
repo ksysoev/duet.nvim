@@ -1132,9 +1132,12 @@ status ~
         `integer` (default: `2000`)
         How often duet reads the agent's screen while its status is `busy`
         or `needs you`, in ms, for an agent whose screen says whether it
-        works (Claude Code, Codex): two reads in a row that show no work
-        end the status (an <Esc>). Read each time such a check starts: a
-        check that runs keeps its interval.
+        works (Claude Code, Codex, opencode, Copilot): two reads in a row
+        that show no work end the status (an <Esc>). Read each time such a
+        check starts: a check that runs keeps its interval. Right after a
+        `needs you`, while the screen shows the agent working and until a
+        read sees its dialog, duet reads every 100 ms instead for up to 1
+        second, then at this interval.
 
                                                            *duet-config-title*
 title ~
@@ -2128,9 +2131,12 @@ plugin hooks there. `:checkhealth duet` warns about a version before
 1.0.21, and notes one before 1.0.119. File references (|duet-context|) are
 `@path`, `@path (line 10)` or `@path (lines 10-20)`: Copilot attaches the
 file an `@path` names.
-duet does not read Copilot's screen: a send that starts the session waits
-for Copilot to start up (its output going quiet), but no send waits for a
-dialog (what that means: |duet-agents-example|). Sign in to Copilot
+duet reads Copilot's screen (checked with Copilot 1.0.125), as it does
+Claude Code's. A send waits until Copilot's input box shows, and is not
+typed into a dialog (the folder trust at start, a permission request, a
+question of the agent, the model picker) nor sent while its sidebar has
+the focus: it waits until you close or answer it
+(|duet-config-send-ready_timeout_ms|). Sign in to Copilot
 (`copilot login`) before you use it from duet: duet does not check the
 sign-in.
 
@@ -2397,8 +2403,8 @@ Fields:
                   status shows only the session's lifecycle. `screen_busy`
                   says that `read_screen` gives `busy` (below), so duet
                   ends a `busy` or `needs you` the screen no longer shows
-                  (|duet-status|); it needs `read_screen`. Claude Code's
-                  adapter has it.
+                  (|duet-status|); it needs `read_screen`. The adapters
+                  of Claude Code, Codex, opencode and Copilot have it.
 - `hook_events`   (required with `plan_hook` or `status`)
                   `table<string, event[]>`:
                   for each duet hook the agent can run, the agent's events
@@ -3569,11 +3575,16 @@ row that show neither turn `busy` into `idle` and end the turn, within about
 does not count: no footer row below the input box (a box taller than the
 terminal, or one that ends on the last row), the slash-command menu or the
 file picker open where the hint would be, or a footer row cut to the
-terminal's width (it ends in `…`). A `needs you` ends so only when the
-first read after it, at once, saw its dialog, and the dialog has gone (<Esc>
-on a permission prompt); one whose first read saw no dialog, such as a
-question Claude Code asks in its reply, stays until the agent's next report,
-whatever you open later (a picker, `/model`). A hook that started before the
+terminal's width (it ends in `…`). A `needs you` ends so only once a read
+after it saw its dialog and the dialog has then closed (<Esc> on a permission
+prompt). duet reads at once after the report, and while the screen still
+shows the input box with the agent working it keeps waiting for the dialog,
+however long it takes, as an agent may report mid-turn and draw its dialog
+after: every 100 ms for the first second, then every
+|duet-config-status-screen_check_ms|. One whose read shows the input box and
+no work, such as a question Claude Code asks in its reply, stays until the
+agent's next report, whatever you open later (a picker, `/model`). A hook
+that started before the
 first of the two reads that ended the status and reaches duet after it
 applies if it is a `done` (which notifies) or an `idle`, and is dropped if it
 is a `busy` or a `needs you`; a prompt you send between the two reads is
@@ -3601,10 +3612,17 @@ still there. A permission prompt of a subagent or a background agent that
 you grant keeps `needs you` until the main agent's next report (its next
 tool call, or the end of its turn), as duet ignores a subagent's tool
 calls. Copilot waits for each of these hooks but `Notification` before it
-goes on, a short call to the editor (at most 30 s). duet does not read
-Copilot's screen: a turn that runs no `Stop` (Copilot does not say whether
-an interrupt does) stays `busy` or `needs you` until Copilot's next report,
-such as the next prompt.
+goes on, a short call to the editor (at most 30 s). An interrupt runs no
+hook (Copilot 1.0.125: <C-c> while it works, <Esc> on a permission
+prompt), so duet reads Copilot's screen as it does Claude Code's: while it
+works, Copilot's footer starts with a spinner (`●`, `◉`, `◎`, `○`) or
+`Working`, or says `ctrl+c interrupt` (the model's name on its right does
+not count). Two reads in a row without any of them turn `busy` into `idle`
+and end the turn, with no notification. Copilot reports a `needs you`
+mid-turn just before it draws the permission dialog, which duet's reads after
+the report wait for while the footer still shows it working; the `needs you`
+ends once its dialog has shown and closed and the footer shows no work, else
+it stays until Copilot's next report.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send
