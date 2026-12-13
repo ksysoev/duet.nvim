@@ -362,8 +362,11 @@ T["launch()"]["requires run_dir"] = function()
 end
 
 T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
+  -- A Kiro home of no agent and no setting: Kiro's default agent.
+  vim.env.KIRO_HOME = h.tmp_dir()
   local launch = require("duet.launch")
   local s = launch.spec(kiro(), assert(launch.options(kiro(), "s1", "/work")))
+  eq(s.config, nil)
   eq(s.hooks, nil)
   local plan = kiro():launch(s)
   local by_path = files(plan)
@@ -375,6 +378,416 @@ T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
   eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/walkthrough/SKILL.md"), true)
   eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/review-pr/SKILL.md"), true)
   eq(by_path[vim.fs.joinpath(s.run_dir, "skills/walkthrough/SKILL.md")] ~= nil, true)
+end
+
+-- The user's agent -----------------------------------------------------------------
+
+-- Each case: its name, the args, the agent's name (false: none) and the args left.
+T["split_agent_arg()"] = MiniTest.new_set({
+  parametrize = {
+    { "none", { "--model", "m" }, false, { "--model", "m" } },
+    { "--agent <name>", { "--model", "m", "--agent", "x", "--resume" }, "x", { "--model", "m", "--resume" } },
+    { "--agent=<name>", { "--agent=x", "--resume" }, "x", { "--resume" } },
+    { "the last one, all taken out", { "--agent", "a", "--agent=b" }, "b", {} },
+    { "an --agent with no name: taken out", { "--resume", "--agent" }, false, { "--resume" } },
+    { "an empty --agent=: none", { "--agent=" }, false, {} },
+    { "after --: kept", { "--agent", "a", "--", "--agent", "b" }, "a", { "--", "--agent", "b" } },
+  },
+})
+
+T["split_agent_arg()"]["works"] = function(_, args, name, rest)
+  local got_name, got_rest = require("duet.agents.kiro").split_agent_arg(args)
+  eq({ got_name or false, got_rest }, { name, rest })
+end
+
+T["launch()"]["takes the user's --agent out of the command line"] = MiniTest.new_set({
+  parametrize = {
+    { "--agent <name>", { "--agent", "mine", "--model", "m" } },
+    { "--agent=<name>", { "--model", "m", "--agent=mine" } },
+  },
+})
+
+T["launch()"]["takes the user's --agent out of the command line"]["works"] = function(_, args)
+  require("duet.config").setup({ agents = { kiro = { args = args } } })
+  eq(kiro():launch(spec()).argv, vim.list_extend(vim.deepcopy(ARGV), { "--model", "m" }))
+end
+
+-- A user's agent with a field of each kind.
+local USER_AGENT = {
+  name = "mine",
+  description = "My agent",
+  prompt = "Be terse.",
+  model = "claude-sonnet-4",
+  tools = { "read", "@git" },
+  allowedTools = { "read" },
+  permissions = { rules = { { capability = "fs_write", effect = "ask" } } },
+  hooks = { agentSpawn = { { command = "git status" } } },
+  mcpServers = { git = { command = "git-mcp" } },
+  resources = { "file://NOTES.md" },
+  includeMcpJson = false,
+  kiroUpgrade = { from = "v2" },
+}
+
+local DUET_SERVER = { command = "/bin/nvim", args = { "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
+
+T["launch()"]["bases duet's agent on the user's: theirs kept, duet's added"] = function()
+  local user = vim.deepcopy(USER_AGENT)
+  local plan = kiro():launch(spec({
+    config = { name = "mine", path = "/h/agents/mine.json", agent = user },
+    mcp = MCP,
+    system_prompt = "duet's",
+    skills = { SKILL },
+  }))
+  eq(agent_file(plan), {
+    name = "duet-nvim",
+    description = "My agent",
+    prompt = "Be terse.\n\nduet's",
+    model = "claude-sonnet-4",
+    tools = { "read", "@git", "@duet" },
+    allowedTools = { "read" },
+    permissions = { rules = { { capability = "fs_write", effect = "ask" } } },
+    hooks = { agentSpawn = { { command = "git status" } } },
+    mcpServers = { git = { command = "git-mcp" }, duet = DUET_SERVER },
+    resources = { "file://NOTES.md", "skill://" .. SKILLS .. "/walkthrough/SKILL.md" },
+    includeMcpJson = false,
+  })
+  -- The user's agent as it was: a copy is changed.
+  eq(user, USER_AGENT)
+end
+
+-- duet's additions to a user's agent: the agent `user`, the spec's `extra`, and what the fields
+-- `want` names come out as.
+local based_cases = {
+  { name = "no tools: duet's only", user = { name = "mine" }, want = { tools = { "@duet" } } },
+  { name = "all tools: kept", user = { tools = { "*" } }, want = { tools = { "*" } } },
+  { name = "@duet already: kept", user = { tools = { "@duet", "read" } }, want = { tools = { "@duet", "read" } } },
+  { name = "an empty tools list: duet's", user = { tools = {} }, want = { tools = { "@duet" } } },
+  {
+    name = "a server of theirs named duet: theirs, and no @duet",
+    user = { tools = { "read" }, mcpServers = { duet = { command = "theirs" } } },
+    want = { tools = { "read" }, mcpServers = { duet = { command = "theirs" } } },
+  },
+  {
+    name = "no MCP server offered: tools as they are",
+    user = { tools = { "read" } },
+    extra = { mcp = false },
+    want = { tools = { "read" } },
+  },
+  {
+    name = "no prompt of theirs: duet's",
+    user = {},
+    extra = { system_prompt = "duet's" },
+    want = { prompt = "duet's" },
+  },
+  { name = "no system prompt: theirs", user = { prompt = "Be terse." }, want = { prompt = "Be terse." } },
+  { name = "neither prompt: none", user = {}, want = { prompt = vim.NIL } },
+  { name = "no description: duet's", user = {}, want = { description = DESCRIPTION } },
+  {
+    name = "no resources: duet's skills",
+    user = {},
+    extra = { skills = { SKILL } },
+    want = { resources = { "skill://" .. SKILLS .. "/walkthrough/SKILL.md" } },
+  },
+}
+
+for _, case in ipairs(based_cases) do
+  T["launch()"]["bases duet's agent on the user's: " .. case.name] = function()
+    local extra = vim.tbl_extend("force", { mcp = MCP }, case.extra or {})
+    if extra.mcp == false then
+      extra.mcp = nil
+    end
+    extra.config = { name = "mine", path = "/h/agents/mine.json", agent = case.user }
+    local agent = agent_file(kiro():launch(spec(extra)))
+    for field, want in pairs(case.want) do
+      eq({ field, agent[field] }, { field, want ~= vim.NIL and want or nil })
+    end
+    eq(agent.name, "duet-nvim")
+  end
+end
+
+T["launch()"]["bases duet's agent on the user's: empty objects stay objects"] = function()
+  local user = vim.json.decode('{"name":"mine","mcpServers":{},"toolsSettings":{},"tools":[]}')
+  local text = files(kiro():launch(spec({ config = { name = "mine", path = "/x", agent = user } })))[AGENT_FILE]
+  eq(text:find('"mcpServers":{}', 1, true) ~= nil, true)
+  eq(text:find('"toolsSettings":{}', 1, true) ~= nil, true)
+  eq(text:find('"tools":[]', 1, true) ~= nil, true)
+end
+
+---The adapter, with `args` and its Kiro home `<root>/home`, after writing `user_files` under a
+---new temp dir `root` (each path relative to it, `{ws}` and `{home}` in a content replaced).
+---@param user_files table<string, string>
+---@param args? string[]
+---@return duet.Agent adapter
+---@return string ws the workspace, `<root>/ws`
+---@return string home
+local function user_setup(user_files, args)
+  local root = h.tmp_dir()
+  local ws, home = root .. "/ws", root .. "/home"
+  for rel, content in pairs(user_files) do
+    h.write_file(root, rel, (content:gsub("{ws}", ws):gsub("{home}", home)))
+  end
+  vim.fn.mkdir(ws, "p")
+  require("duet.config").setup({ agents = { kiro = { args = args, env = { KIRO_HOME = home } } } })
+  return kiro(), ws, home
+end
+
+local FALLBACK = "; duet's agent is Kiro's default agent"
+
+-- read_config() over a workspace `ws/` and a Kiro home `home/`: the agent it finds (`want`: its
+-- name, its path and its fields) or none, and the start of each warning.
+---@type { name: string, files: table<string, string>, args?: string[], want?: { name: string, path: string, agent: table }, warnings?: string[] }[]
+local read_cases = {
+  { name = "nothing set: Kiro's default agent, no warning", files = {}, want = nil, warnings = {} },
+  {
+    name = "--agent: a JSON agent of the Kiro home",
+    files = { ["home/agents/mine.json"] = '{"name":"mine","prompt":"Be terse.","model":"m"}' },
+    args = { "--agent", "mine" },
+    want = {
+      name = "mine",
+      path = "home/agents/mine.json",
+      agent = { name = "mine", prompt = "Be terse.", model = "m" },
+    },
+  },
+  {
+    name = "--agent=: the same",
+    files = { ["home/agents/mine.json"] = '{"name":"mine"}' },
+    args = { "--agent=mine" },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { name = "mine" } },
+  },
+  {
+    name = "a Markdown agent: its front matter, its body the prompt",
+    files = { ["home/agents/mine.md"] = "---\nname: mine\nmodel: m\ntools: [read]\n---\n\nBe terse.\n\nAlways.\n" },
+    args = { "--agent", "mine" },
+    want = {
+      name = "mine",
+      path = "home/agents/mine.md",
+      agent = { name = "mine", model = "m", tools = { "read" }, prompt = "Be terse.\n\nAlways." },
+    },
+  },
+  {
+    name = "a Markdown agent without front matter: named by its file",
+    files = { ["home/agents/mine.md"] = "Be terse.\n" },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "home/agents/mine.md", agent = { prompt = "Be terse." } },
+  },
+  {
+    name = "found by its name field, not its file name",
+    files = { ["home/agents/a.json"] = '{"name":"bee"}' },
+    args = { "--agent", "bee" },
+    want = { name = "bee", path = "home/agents/a.json", agent = { name = "bee" } },
+  },
+  {
+    name = "a file named like it with another name field is not it",
+    files = { ["home/agents/bee.json"] = '{"name":"other"}' },
+    args = { "--agent", "bee" },
+    warnings = { "kiro: your agent 'bee' is not found in {ws}/.kiro/agents or {home}/agents" .. FALLBACK },
+  },
+  {
+    name = "found by its file name without a name field",
+    files = { ["home/agents/mine.json"] = '{"prompt":"p"}' },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { prompt = "p" } },
+  },
+  {
+    name = "the workspace's agent over the Kiro home's",
+    files = {
+      ["ws/.kiro/agents/mine.json"] = '{"name":"mine","model":"ws"}',
+      ["home/agents/mine.json"] = '{"name":"mine","model":"home"}',
+    },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "ws/.kiro/agents/mine.json", agent = { name = "mine", model = "ws" } },
+  },
+  {
+    name = "the default agent of the Kiro home's settings",
+    files = {
+      ["home/settings/cli.json"] = '{"chat.defaultAgent":"mine","chat.defaultModel":"m"}',
+      ["home/agents/mine.json"] = '{"name":"mine"}',
+    },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { name = "mine" } },
+  },
+  {
+    name = "the workspace's default agent over the Kiro home's",
+    files = {
+      ["ws/.kiro/settings/cli.json"] = '{"chat.defaultAgent":"a"}',
+      ["home/settings/cli.json"] = '{"chat.defaultAgent":"b"}',
+      ["home/agents/a.json"] = '{"name":"a"}',
+      ["home/agents/b.json"] = '{"name":"b"}',
+    },
+    want = { name = "a", path = "home/agents/a.json", agent = { name = "a" } },
+  },
+  {
+    name = "--agent over the default agent setting",
+    files = {
+      ["home/settings/cli.json"] = '{"chat.defaultAgent":"b"}',
+      ["home/agents/a.json"] = '{"name":"a"}',
+      ["home/agents/b.json"] = '{"name":"b"}',
+    },
+    args = { "--agent", "a" },
+    want = { name = "a", path = "home/agents/a.json", agent = { name = "a" } },
+  },
+  {
+    name = "a default agent setting of kiro_default: the built-in, no warning",
+    files = { ["home/settings/cli.json"] = '{"chat.defaultAgent":"kiro_default"}' },
+    warnings = {},
+  },
+  {
+    name = "--agent default: the built-in, no warning",
+    files = {},
+    args = { "--agent", "default" },
+    warnings = {},
+  },
+  {
+    name = "a missing agent: a warning",
+    files = { ["home/settings/cli.json"] = '{"chat.defaultAgent":"nope"}' },
+    warnings = { "kiro: your agent 'nope' is not found in {ws}/.kiro/agents or {home}/agents" .. FALLBACK },
+  },
+  {
+    name = "invalid JSON: a warning",
+    files = { ["home/agents/mine.json"] = '{"name":' },
+    args = { "--agent", "mine" },
+    warnings = { "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): invalid JSON: " },
+  },
+  {
+    name = "a JSON array: a warning",
+    files = { ["home/agents/mine.json"] = "[1]" },
+    args = { "--agent", "mine" },
+    warnings = { "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): not a JSON object" .. FALLBACK },
+  },
+  {
+    name = "invalid YAML: a warning with the file's line",
+    files = { ["home/agents/mine.md"] = "---\nname: mine\nmodel: &a m\n---\nBe terse.\n" },
+    args = { "--agent", "mine" },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.md): invalid front matter: line 3: anchors, "
+        .. "aliases and tags are not supported"
+        .. FALLBACK,
+    },
+  },
+  {
+    name = "an unclosed front matter: a warning",
+    files = { ["home/agents/mine.md"] = "---\nname: mine\n" },
+    args = { "--agent", "mine" },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.md): line 1: the front matter has no closing '---'"
+        .. FALLBACK,
+    },
+  },
+  {
+    name = "a file:// prompt relative to the agent's file",
+    files = {
+      ["home/agents/mine.json"] = '{"prompt":"file://prompts/p.md"}',
+      ["home/agents/prompts/p.md"] = "From a file.\n",
+    },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { prompt = "From a file.\n" } },
+  },
+  {
+    name = "an absolute file:// prompt",
+    files = { ["home/agents/mine.json"] = '{"prompt":"file://{ws}/p.md"}', ["ws/p.md"] = "Absolute." },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { prompt = "Absolute." } },
+  },
+  {
+    name = "a file:// prompt it cannot read: a warning",
+    files = { ["home/agents/mine.json"] = '{"prompt":"file://nope.md"}' },
+    args = { "--agent", "mine" },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): cannot read its prompt {home}/agents/nope.md: ",
+    },
+  },
+  {
+    name = "Kiro's other built-in agents: a warning",
+    files = {},
+    args = { "--agent", "kiro_planner" },
+    warnings = { "kiro: Kiro's built-in agent 'kiro_planner' has no file duet can copy" .. FALLBACK },
+  },
+  {
+    name = "an agent named duet-nvim: a warning",
+    files = { ["home/agents/duet-nvim.json"] = '{"name":"duet-nvim"}' },
+    args = { "--agent", "duet-nvim" },
+    warnings = { "kiro: your agent 'duet-nvim' has the name of duet's own" .. FALLBACK },
+  },
+  {
+    name = "a settings file it cannot read: a warning, then the next one",
+    files = {
+      ["ws/.kiro/settings/cli.json"] = "nope",
+      ["home/settings/cli.json"] = '{"chat.defaultAgent":"mine"}',
+      ["home/agents/mine.json"] = '{"name":"mine"}',
+    },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { name = "mine" } },
+    warnings = { "kiro: cannot read your Kiro settings {ws}/.kiro/settings/cli.json: invalid JSON: " },
+  },
+  {
+    name = "an MCP server of theirs named duet: a warning",
+    files = { ["home/agents/mine.json"] = '{"mcpServers":{"duet":{"command":"x"}}}' },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "home/agents/mine.json", agent = { mcpServers = { duet = { command = "x" } } } },
+    warnings = {
+      "kiro: your agent 'mine' has an MCP server named 'duet': it stays, and duet's tools are not in the session",
+    },
+  },
+  {
+    name = "a broken file of another agent: skipped",
+    files = { ["home/agents/broken.json"] = "{", ["home/agents/x.json"] = '{"name":"mine"}' },
+    args = { "--agent", "mine" },
+    want = { name = "mine", path = "home/agents/x.json", agent = { name = "mine" } },
+  },
+  {
+    name = "not UTF-8: a warning",
+    files = { ["home/agents/mine.json"] = '{"prompt":"caf\233"}' },
+    args = { "--agent", "mine" },
+    warnings = { "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): '" },
+  },
+  {
+    name = "*.json.example and *.bak files are not agents",
+    files = { ["home/agents/mine.json.example"] = '{"name":"mine"}', ["home/agents/mine.json.bak"] = '{"name":"mine"}' },
+    args = { "--agent", "mine" },
+    warnings = { "kiro: your agent 'mine' is not found in {ws}/.kiro/agents or {home}/agents" .. FALLBACK },
+  },
+}
+
+T["read_config()"] = MiniTest.new_set()
+
+for _, case in ipairs(read_cases) do
+  T["read_config()"][case.name] = function()
+    local adapter, ws, home = user_setup(case.files, case.args)
+    local root = vim.fs.dirname(ws)
+    local got, warnings = adapter:read_config(ws)
+    warnings = assert(warnings, "no warnings list")
+    if case.want then
+      eq(got, { name = case.want.name, path = root .. "/" .. case.want.path, agent = case.want.agent })
+    else
+      eq(got, nil)
+    end
+    local want = vim.tbl_map(function(w)
+      return (w:gsub("{ws}", ws):gsub("{home}", home))
+    end, case.warnings or {})
+    eq(#warnings, #want)
+    for i, start in ipairs(want) do
+      eq(warnings[i]:sub(1, #start), start)
+      eq(warnings[i]:find("\n"), nil)
+    end
+  end
+end
+
+T["read_config()"]["a Markdown agent comes out as duet's JSON agent"] = function()
+  local adapter, ws = user_setup({
+    ["home/agents/mine.md"] = "---\nname: mine\nmodel: claude-sonnet-4\ntools:\n  - read\n---\nBe terse.\n",
+  }, { "--agent", "mine", "--resume" })
+  local launch = require("duet.launch")
+  local capture = h.capture_notify()
+  local s = launch.spec(adapter, assert(launch.options(adapter, "s1", ws)))
+  capture.restore()
+  eq(capture.messages, {})
+  local plan = adapter:launch(s)
+  eq(vim.list_slice(plan.argv, 2), { "chat", "--v3", "--agent", "duet-nvim", "--resume" })
+  local agent = vim.json.decode(files(plan)[vim.fs.joinpath(s.run_dir, "kiro-home/agents/duet-nvim.json")])
+  eq(agent.name, "duet-nvim")
+  eq(agent.model, "claude-sonnet-4")
+  eq(agent.tools, { "read", "@duet" })
+  eq(agent.prompt, "Be terse.\n\n" .. s.system_prompt)
+  eq(agent.mcpServers.duet.env, s.mcp.env)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/walkthrough/SKILL.md"), true)
 end
 
 T["format_ref()"] = MiniTest.new_set({
@@ -506,6 +919,7 @@ T["health()"]["reports the version, the sign-in and the Kiro home sessions mirro
     "ok: kiro-cli version: 3.10.2",
     "ok: kiro-cli: signed in (Builder ID)",
     "info: sessions mirror your Kiro home " .. home,
+    "info: sessions in " .. vim.fn.getcwd() .. " base duet's agent on Kiro's default agent",
   })
   eq(advice, {})
 end
@@ -518,6 +932,7 @@ T["health()"]["warns about a version before 3.0 and a missing sign-in; says the 
     "warn: kiro-cli 2.9.0 is older than 3.0.0: duet's agent file is in the V3 format",
     "warn: could not confirm the Kiro sign-in (`kiro-cli whoami` exited with 1: Not logged in)",
     "info: your Kiro home " .. home .. " does not exist yet: sessions start with duet's agent only",
+    "info: sessions in " .. vim.fn.getcwd() .. " base duet's agent on Kiro's default agent",
   })
   eq(advice, { [2] = { "Update Kiro CLI (`kiro-cli update`)" }, [3] = { "Run `kiro-cli login`" } })
 end
@@ -526,13 +941,13 @@ T["health()"]["reports the marker's home for an outer duet session's KIRO_HOME"]
   local home = h.tmp_dir()
   local outer = vim.fs.joinpath(require("duet.launch").run_root(), "s0", "kiro-home")
   local reports = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = outer, DUET_KIRO_HOME = home })
-  eq(reports[#reports], "info: sessions mirror your Kiro home " .. home)
+  eq(reports[3], "info: sessions mirror your Kiro home " .. home)
 end
 
 T["health()"]["keeps a session-shaped KIRO_HOME without the marker"] = function()
   local outer = vim.fs.joinpath(require("duet.launch").run_root(), "s0", "kiro-home")
   local reports = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = outer })
-  eq(reports[#reports]:find(outer, 1, true) ~= nil, true)
+  eq(reports[3]:find(outer, 1, true) ~= nil, true)
 end
 
 ---Run health_reports() with vim.system stubbed: a command whose last word is a key of `results`

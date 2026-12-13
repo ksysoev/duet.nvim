@@ -3,7 +3,9 @@
 -- `chat --v3 --agent duet-nvim` and `KIRO_HOME` a session home in the run dir, which links each entry
 -- of the user's Kiro home and holds duet's agent file in its own `agents/`; the bridge started
 -- from the agent file's MCP server answers `duet_ping`; ending the session removes the run dir and
--- leaves the user's Kiro home as it was.
+-- leaves the user's Kiro home as it was. Duet's agent is based on the user's agent (#664): the one
+-- their `--agent` (taken out of Kiro's command line) or their default agent setting names, JSON
+-- or Markdown; one it cannot find or read is a warning, and Kiro's default agent it is.
 
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
@@ -33,9 +35,11 @@ local USER_FILES = {
   ["agents/duet-nvim.json"] = '{"name":"duet-nvim","prompt":"the user\'s"}',
 }
 
----Set duet up with Kiro as the agent, its `cmd` the fake agent's and `KIRO_HOME` `home`.
+---Set duet up with Kiro as the agent, its `cmd` the fake agent's, `KIRO_HOME` `home` and its
+---`args` `args`.
 ---@param home string
-local function setup_kiro(home)
+---@param args? string[]
+local function setup_kiro(home, args)
   local fake_env = {
     FAKE_AGENT_RECORD = e.record_path(child),
     FAKE_AGENT_EVENTS = e.events_path(child),
@@ -44,11 +48,14 @@ local function setup_kiro(home)
   }
   child.lua(
     [[
-    local env = ...
+    local env, args = ...
+    if args == vim.NIL then
+      args = nil
+    end
     local cmd = require("duet.agents").get("fake").cmd
-    require("duet").setup({ agent = "kiro", agents = { kiro = { cmd = cmd, env = env } } })
+    require("duet").setup({ agent = "kiro", agents = { kiro = { cmd = cmd, env = env, args = args } } })
   ]],
-    { fake_env }
+    { fake_env, args or vim.NIL }
   )
 end
 
@@ -162,6 +169,106 @@ T["kiro gets duet's agent in a session home that mirrors the user's; duet_ping a
   -- Ending the session removes the run dir, its links, never what they point to.
   end_session(session.run_dir)
   intact(home)
+end
+
+---Start a session; give it, Kiro's args and duet's agent file, decoded.
+---@return table session
+---@return string[] args
+---@return table agent
+local function start()
+  e.cmd(child, "Duet")
+  local session = assert(e.session(child))
+  local info = e.wait_for_info(child)
+  local agent = vim.json.decode(read(session.run_dir .. "/kiro-home/agents/duet-nvim.json"))
+  return session, info.args, agent
+end
+
+---Call duet_ping through the MCP server of duet's agent file: it answers pong.
+---@param agent table
+local function ping(agent)
+  local server = agent.mcpServers.duet
+  current = e.start_bridge(child, {
+    command = vim.list_extend({ server.command }, server.args),
+    address = server.env.NVIM,
+    session = server.env.DUET_SESSION,
+    env = server.env,
+  })
+  current:initialize()
+  current:request(1, "tools/call", { name = "duet_ping", arguments = vim.empty_dict() })
+  local result = current:wait_response(1).result
+  eq(result.isError, false)
+  eq(vim.startswith(result.content[1].text, "pong"), true)
+end
+
+-- A user's agent with fields duet keeps, and the `kiroUpgrade` it drops.
+local MINE = '{"name":"mine","prompt":"Be terse.","model":"claude-sonnet-4","tools":["read"],"kiroUpgrade":{}}'
+
+T["kiro bases duet's agent on the user's --agent: their prompt and model, duet's tools"] = function()
+  local home = h.tmp_dir()
+  h.write_file(home, "agents/mine.json", MINE)
+  setup_kiro(home, { "--agent", "mine", "--resume" })
+  local session, args, agent = start()
+  -- One --agent, duet's: theirs names the agent duet's is based on.
+  eq(args, { "chat", "--v3", "--agent", "duet-nvim", "--resume" })
+  eq(agent.name, "duet-nvim")
+  eq(agent.model, "claude-sonnet-4")
+  eq(agent.tools, { "read", "@duet" })
+  eq(agent.kiroUpgrade, nil)
+  eq(vim.startswith(agent.prompt, "Be terse.\n\n"), true)
+  eq(agent.prompt:find("open_file", 1, true) ~= nil, true)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. session.run_dir .. "/skills/walkthrough/SKILL.md"), true)
+  ping(agent)
+  eq(e.notes(child), {})
+  end_session(session.run_dir)
+  eq(read(home .. "/agents/mine.json"), MINE)
+end
+
+T["kiro bases duet's agent on the user's default agent, a Markdown one"] = function()
+  local home = h.tmp_dir()
+  h.write_file(home, "settings/cli.json", '{"chat.defaultAgent":"helper"}')
+  h.write_file(home, "agents/helper.md", "---\nname: helper\nmodel: claude-haiku\n---\n\nAnswer briefly.\n")
+  setup_kiro(home)
+  local session, args, agent = start()
+  eq(args, { "chat", "--v3", "--agent", "duet-nvim" })
+  eq(agent.model, "claude-haiku")
+  eq(agent.tools, { "@duet" })
+  eq(vim.startswith(agent.prompt, "Answer briefly.\n\n"), true)
+  ping(agent)
+  eq(e.notes(child), {})
+  end_session(session.run_dir)
+end
+
+T["kiro warns about an agent it cannot find, and uses Kiro's default agent"] = function()
+  local home = h.tmp_dir()
+  setup_kiro(home, { "--agent", "nope" })
+  local session, args, agent = start()
+  eq(args, { "chat", "--v3", "--agent", "duet-nvim" })
+  local notes = e.notes(child)
+  eq(#notes, 1)
+  eq(notes[1].level, vim.log.levels.WARN)
+  eq(vim.startswith(notes[1].msg, "[duet] kiro: your agent 'nope' is not found in "), true)
+  eq(vim.endswith(notes[1].msg, home .. "/agents; duet's agent is Kiro's default agent"), true)
+  -- Kiro's default agent's fields.
+  eq({ agent.tools, agent.includeMcpJson }, { { "*" }, true })
+  ping(agent)
+  end_session(session.run_dir)
+end
+
+T["kiro warns about an agent it cannot parse, and uses Kiro's default agent"] = function()
+  local home = h.tmp_dir()
+  h.write_file(home, "agents/mine.md", "---\nname: mine\nmodel: &a m\n---\n")
+  setup_kiro(home, { "--agent=mine" })
+  local session, _, agent = start()
+  local notes = e.notes(child)
+  eq(#notes, 1)
+  eq(notes[1].level, vim.log.levels.WARN)
+  eq(
+    notes[1].msg,
+    ("[duet] kiro: cannot read your agent 'mine' (%s/agents/mine.md): invalid front matter: line 3: "):format(home)
+      .. "anchors, aliases and tags are not supported; duet's agent is Kiro's default agent"
+  )
+  eq(agent.tools, { "*" })
+  end_session(session.run_dir)
 end
 
 T["kiro starts with duet's agent alone when the user's Kiro home is missing"] = function()
