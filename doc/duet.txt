@@ -1606,8 +1606,9 @@ first: `:Lazy load duet.nvim`, or run `:Duet`. Before that,
 Run `:checkhealth duet` to check:
 - the Neovim version (>= 0.11 is required),
 - that `git` is on your PATH (needed for reviews),
-- that `gh` is on your PATH, and its path, as information when it is not:
-  |:Duet-review-pr| then falls back to git and cannot post the review,
+- that `gh` is on your PATH, with its path; when it is not, only
+  information: |:Duet-review-pr| then falls back to git and cannot post
+  the review,
 - your configuration (invalid values and unknown options),
 - the location of the log file,
 - duet's version (|duet-version|),
