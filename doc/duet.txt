@@ -2262,7 +2262,8 @@ change.
 Kiro takes an agent for one run only by name (`--agent <name>`), and finds
 agents in its home, `KIRO_HOME` (`~/.kiro` by default), and in a project's
 `.kiro/agents/`. So duet starts `kiro-cli chat --v3 --agent duet-nvim`,
-then |duet-config-agents-args|, with `KIRO_HOME` set to a session home in
+then |duet-config-agents-args| (but an `--agent` of yours: below, Which
+agent), with `KIRO_HOME` set to a session home in
 the session's run dir, `<run dir>/kiro-home`, and writes nothing to your
 Kiro home or the project:
 - The session home links each entry of your Kiro home: the one
@@ -2281,13 +2282,14 @@ Kiro home or the project:
   mirror `DUET_KIRO_HOME` rather than the outer session's home. Without
   it, a path of that shape is used as it is.
 - duet's agent file has duet's MCP server (|duet-launch|) in
-  `mcpServers`, the system prompt (|duet-config-system_prompt|) as its
+  `mcpServers`, the system prompt (|duet-config-system_prompt|) in its
   `prompt`, which Kiro adds to its own, and each of duet's skills
   (|duet-skills|), `<run dir>/skills/<name>/SKILL.md`, as a `skill://`
-  resource. The rest is as Kiro's default agent has it: all tools,
-  `includeMcpJson` (your MCP servers and the project's), the project's
-  `AGENTS.md`, `README.md` and `AmazonQ.md`, your skills and the
-  project's, and reading the project's files without asking.
+  resource. The rest is your agent's (below, Which agent), or, with none,
+  as Kiro's default agent has it: all tools, `includeMcpJson` (your MCP
+  servers and the project's), the project's `AGENTS.md`, `README.md` and
+  `AmazonQ.md`, your skills and the project's, and reading the project's
+  files without asking.
 Your settings, steering, MCP servers, agents and sign-in stay yours and
 apply. What Kiro writes (its sessions, settings, history) goes through the
 links into your Kiro home, so `kiro-cli chat --v3 --resume` finds a duet
@@ -2304,6 +2306,48 @@ agents outside duet, or in the project's `.kiro/agents/`. Removing the run
 dir removes the links, never what they point to. When your Kiro home does
 not exist yet, the session home holds only duet's agent.
 
+Which agent: duet's agent is a copy of the agent Kiro would give you,
+with duet's parts added, so your prompt, tools, model, permissions, hooks
+and resources apply in a duet session. That agent is, in this order:
+- the one an `--agent <name>` (or `--agent=<name>`) in
+  |duet-config-agents-args| names, which duet takes out of Kiro's command
+  line, e.g. `agents = { kiro = { args = { "--agent", "reviewer" } } }`;
+- else your default agent, the setting `chat.defaultAgent` of your Kiro
+  home's `settings/cli.json` (`kiro-cli agent set-default <name>`);
+- else Kiro's built-in default agent (`kiro_default`): duet's agent then
+  has what that agent has (above).
+duet reads only your Kiro home: a project's `.kiro/agents/` and
+`.kiro/settings/cli.json` are not copied, even where Kiro would prefer
+them, since Kiro loads a folder's agents only once you trust the folder,
+and duet's copy would skip that question. An agent named only in a
+project is not found. duet finds the agent as Kiro does: a `.json` file,
+or a `.md` file whose YAML front matter has the fields and whose text
+below it is the prompt, in your Kiro home's `agents/`, named by its
+`name` field, else by its file name. A `prompt` of `file://<path>` is
+that file's text, the path relative to the agent's file (Kiro refuses an
+agent whose `file://` path is absolute or starts with `~`). The front
+matter may use most of YAML: mappings, lists, quoted and plain values,
+flow `[…]` and `{…}` on one line, and `|` or `>` blocks; not anchors,
+aliases or tags. To duet's copy, which duet writes as JSON, duet adds:
+its MCP server (an MCP server of yours named `duet` stays, with a
+warning, and duet's tools are then not in the session); `@duet` to a
+`tools` list without `*` (an agent without `tools` gets `["@duet"]`, as
+Kiro gives it no tools); its system prompt after yours; its skills to
+`resources` (only with its own MCP server: they call duet's tools). The
+copy leaves out your `keyboardShortcut` (Kiro would warn that two agents
+have it) and any field set to null or left empty (unset: Kiro refuses a
+null). Kiro upgrades the copy of an older (V2) agent on load, never your
+file. An agent duet cannot use (not found, a file it cannot read or
+parse, a `file://` prompt it cannot read or that is absolute, a number
+too large for JSON, a `tools` or `resources` that is not a list or an
+`mcpServers` that is not an object, Kiro's other built-in agents
+`kiro_help` and `kiro_planner`, which have no file, or one named
+`duet-nvim`) gives a short warning when the session starts, and duet's
+agent is then the one Kiro's default agent gives. The whole of it (the
+file, the parse error, why) is in `:checkhealth duet` and the log
+(|duet-log|), which also says at `debug` which agent a session's copy is
+based on.
+
 No tool is approved in advance: Kiro asks before it runs one of duet's
 tools, as with its default agent. duet does not pass `--trust-workspace`:
 Kiro asks to trust the folder as it does on its own. A tool call of an MCP
@@ -2311,7 +2355,8 @@ server times out after 24 hours in Kiro, whatever
 |duet-config-tool_timeout_ms| says. `:checkhealth duet` reports Kiro's
 version, a warning before 3.0, whether it is signed in (`kiro-cli whoami`;
 the sign-in method, never the account; a warning when it cannot confirm
-the sign-in), and the Kiro home sessions mirror.
+the sign-in), the Kiro home sessions mirror, and the agent sessions base
+duet's on, with its warnings.
 
 Plan review (|duet-plan|) and the agent status (|duet-status|) are not
 supported: the agent status of Kiro shows only `starting`, `running` and
@@ -2439,9 +2484,20 @@ Fields:
                   duet runs it in the session's root before the first
                   session there (once per command, env and root), and
                   gives the output as `spec.version` (|duet-launch|).
-- `launch`        `fun(self, spec): plan`. Must be pure: no files written,
-                  no processes started. `self.cmd`, `self.args` and
-                  `self.env` already include the user's overrides.
+- `read_config`   (optional) `fun(self, cwd): config, warnings`: reads
+                  what `launch` needs from the user's own files (only
+                  files, quickly: no processes), once when a session
+                  starts, in its root `cwd`. duet gives `config` to
+                  `launch` as `spec.config` (|duet-launch|), and shows
+                  each of `warnings` (strings, one line each) as a
+                  warning. An error it throws is a warning too, and no
+                  `config`. Kiro's adapter reads the user's agent with it
+                  (|duet-agents-kiro|).
+- `launch`        `fun(self, spec): plan`. Must be pure: no files read or
+                  written, no processes started (what it needs from the
+                  user's files comes from `read_config`). `self.cmd`,
+                  `self.args` and `self.env` already include the user's
+                  overrides.
 - `read_screen`   (optional) `fun(self, lines): state`: what the agent's
                   terminal shows, read from its screen. `lines` are the
                   screen's rows, trailing blank rows left out (none while
@@ -2659,6 +2715,9 @@ capabilities allow it:
   not answer in time, until Neovim restarts. None without a bridge either. The Claude adapter gives the `StopFailure` hook
   (|duet-status|) only from version 2.1.78 on, and the `PostToolUseFailure`
   hook only from 2.1.119 on.
+- `config`: for an adapter with `read_config`, what it read from your
+  files when the session started (Kiro: your agent, |duet-agents-kiro|),
+  with or without a bridge; its warnings are shown then.
 - `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
   Claude Code and Copilot, a plugin in the session's run dir, passed with
   `--plugin-dir`. For pi, a directory per skill in the session's run dir,

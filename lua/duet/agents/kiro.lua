@@ -26,19 +26,45 @@
 ---   home (`…/duet/<id>/kiro-home`, under any run root) and `DUET_KIRO_HOME` is a valid Kiro home,
 ---   its sessions mirror `DUET_KIRO_HOME`, not the outer session's home. The shape alone changes
 ---   nothing.
---- - The agent file (V3 format, no V2-only `toolsSettings`, `allowedTools`, `toolAliases` or object
----   `hooks`, which V3 would migrate): `prompt` duet's system prompt (Kiro's base system prompt
----   still applies); `mcpServers` duet's bridge (`command`, `args`, `env`; Kiro passes its own
----   environment to a stdio server, plus `env`, and expands `${VAR}` in its values, which duet's
----   have none of); then what Kiro's built-in default agent has (`kiro-cli agent create x --from
----   kiro_default`): `tools = ["*"]`, `includeMcpJson = true` (the user's and the project's MCP
----   servers), its `resources` (the steering files and skills), plus a `skill://` resource per duet
----   skill, `skills/<name>/SKILL.md` in the run dir, and its `permissions` (read the project). Not its
----   long Kiro-specific `prompt`. No tool is pre-approved: Kiro asks, as with its default agent.
+--- - Which agent duet's is based on, the user's agent (M:read_config(), before launch; the reading
+---   is duet.agents.kiro.agent's): the one `--agent <name>` (or `--agent=<name>`) in the user's
+---   `args` names, which duet takes out of the command line (Kiro takes one `--agent`); else the
+---   default agent the user set (`chat.defaultAgent` of the Kiro home's `settings/cli.json`);
+---   else Kiro's built-in default agent (`kiro_default`, or `default`). Only the Kiro home is
+---   read: a project's agents and settings (`.kiro/agents/`, `.kiro/settings/cli.json`) load in
+---   Kiro only once the user trusts the folder, and a copy would skip that prompt. An agent duet
+---   cannot use (not found in the Kiro home, a file it cannot read or parse, a `file://` prompt
+---   it cannot read or that is absolute, which Kiro refuses, a number JSON cannot hold, a
+---   `tools` or `resources` not a list or an `mcpServers` not an object, which duet cannot add
+---   to, Kiro's other built-in agents, which have no file, or one named `duet-nvim`) is a
+---   warning (a short line notified, the whole of it logged and in health), and the built-in
+---   default it is.
+--- - duet's agent file from the user's agent: a copy of its fields (JSON; a Markdown agent's front
+---   matter, its body as `prompt`), so their prompt, tools, model, permissions, hooks and
+---   resources apply. A V2 agent is copied as it is: Kiro upgrades the copy on load, never the
+---   user's file. Left out of the copy: `kiroUpgrade` (it fingerprints the user's file),
+---   `keyboardShortcut` (Kiro warns about two agents with one shortcut) and every top-level null
+---   field (a Markdown agent's empty `hooks:`; Kiro refuses an agent with one). duet sets `name`,
+---   puts its system prompt after the agent's `prompt` (Kiro's base system prompt still applies),
+---   adds its bridge to `mcpServers`, `@duet` (all of duet's tools) to a `tools` list without `*`
+---   (an agent without `tools` has none: `["@duet"]`) and its skills to `resources`, unless the
+---   agent has a server named `duet` (a warning; theirs stays, and duet adds none of these: its
+---   skills call its tools); its own `description` when the agent has none.
+--- - duet's agent file from the built-in default agent (V3 format, no V2-only `toolsSettings`,
+---   `allowedTools`, `toolAliases` or object `hooks`, which V3 would migrate): `prompt` duet's
+---   system prompt; `mcpServers` duet's bridge; then what Kiro's built-in default agent has
+---   (`kiro-cli agent create x --from kiro_default`): `tools = ["*"]`, `includeMcpJson = true` (the
+---   user's and the project's MCP servers), its `resources` (the steering files and skills), and
+---   its `permissions` (read the project). Not its long Kiro-specific `prompt`. No tool is
+---   pre-approved: Kiro asks, as with its default agent.
+--- - duet's bridge in `mcpServers`: `command`, `args`, `env`; Kiro passes its own environment to a
+---   stdio server, plus `env`, and expands `${VAR}` in its values, which duet's have none of. Each
+---   duet skill is a `skill://` resource, `skills/<name>/SKILL.md` in the run dir.
 --- - MCP tool calls in V3 have a fixed 24 h timeout (kirodotdev/Kiro#12781); an entry's `timeout`
 ---   is the handshake only, so `tool_timeout_ms` is not passed.
---- - The user's `args` go after duet's (`chat --v3 --agent duet-nvim <args>`): `kiro-cli [OPTIONS] chat
----   [OPTIONS]`, and the options a user passes (`--model`, `--resume`) are chat's.
+--- - The user's `args` but their `--agent` go after duet's (`chat --v3 --agent duet-nvim <args>`):
+---   `kiro-cli [OPTIONS] chat [OPTIONS]`, and the options a user passes (`--model`, `--resume`) are
+---   chat's.
 --- - `--trust-workspace` is not passed: Kiro asks to trust a folder as it does on its own.
 --- - `kiro-cli --version` prints `kiro-cli 3.10.2`. `kiro-cli whoami` prints `Logged in with
 ---   <method>` and the account's email, exit 0; a non-zero exit (not signed in, or another
@@ -75,6 +101,14 @@ M.SKILLS_DIR = "skills"
 M.MARKER = "DUET_KIRO_HOME"
 
 local DESCRIPTION = "duet.nvim: the Neovim this Kiro runs in: open files, show documents, ask for reviews"
+
+-- The name duet.launch gives duet's MCP server (|duet-launch|): a user's agent with a server of
+-- that name keeps theirs.
+local SERVER = "duet"
+
+-- The end of a warning about the user's agent, and where its short line points for the rest.
+local FALLBACK = "duet uses Kiro's default agent"
+local HEALTH = " (:checkhealth duet)"
 
 -- What Kiro's built-in default agent loads: the project's steering files and the skills of the
 -- project and of the Kiro home (the last added by M.agent_config()).
@@ -159,31 +193,98 @@ local function json(value)
   return vim.json.encode(value)
 end
 
----duet's agent: its MCP server, prompt and skills, and the rest as Kiro's default agent has it.
----Pure.
+---duet's MCP server as an entry of the agent's `mcpServers`.
+---@param mcp { name: string, command: string[], env: table<string, string> }
+---@return table
+local function server_entry(mcp)
+  local env = mcp.env or {}
+  return {
+    command = mcp.command[1],
+    -- An array even when empty (a one-word command): vim.json.encode() writes an empty table
+    -- that is not vim.empty_dict() as `[]`.
+    args = vim.list_slice(mcp.command, 2),
+    -- An object even when empty: `[]` is not one.
+    env = next(env) == nil and vim.empty_dict() or vim.deepcopy(env),
+  }
+end
+
+---The `skill://` resource of each of duet's skills.
+---@param spec duet.LaunchSpec
+---@return string[]
+local function skill_resources(spec)
+  local out = {}
+  for _, skill in ipairs(spec.skills or {}) do
+    out[#out + 1] = ("skill://%s/%s/%s/SKILL.md"):format(spec.run_dir, M.SKILLS_DIR, skill.name)
+  end
+  return out
+end
+
+---duet's agent based on the user's agent `user` (its fields, decoded): theirs kept, duet's added
+---(the header).
+---@param spec duet.LaunchSpec
+---@param user table
+---@return table
+local function based_on(spec, user)
+  local agent = vim.deepcopy(user)
+  -- A null field is an unset one (a Markdown agent's empty `hooks:`): Kiro refuses a null.
+  for key, value in pairs(agent) do
+    if value == vim.NIL then
+      agent[key] = nil
+    end
+  end
+  -- It fingerprints the user's file, not this one.
+  agent.kiroUpgrade = nil
+  -- Theirs already: Kiro warns about two agents with one shortcut.
+  agent.keyboardShortcut = nil
+  agent.name = M.AGENT_NAME
+  if type(agent.description) ~= "string" or agent.description == "" then
+    agent.description = DESCRIPTION
+  end
+  local prompts = {}
+  if type(user.prompt) == "string" and user.prompt ~= "" then
+    prompts[#prompts + 1] = user.prompt
+  end
+  prompts[#prompts + 1] = spec.system_prompt
+  agent.prompt = #prompts > 0 and table.concat(prompts, "\n\n") or nil
+  local servers = type(agent.mcpServers) == "table" and agent.mcpServers or vim.empty_dict()
+  agent.mcpServers = servers
+  -- Only with duet's own server: duet's skills call its tools, which a server of the user's
+  -- named like it does not have.
+  if spec.mcp and servers[spec.mcp.name] == nil then
+    servers[spec.mcp.name] = server_entry(spec.mcp)
+    local tool = "@" .. spec.mcp.name
+    if agent.tools == nil then
+      agent.tools = { tool }
+    elseif
+      type(agent.tools) == "table"
+      and not vim.tbl_contains(agent.tools, "*")
+      and not vim.tbl_contains(agent.tools, tool)
+    then
+      agent.tools[#agent.tools + 1] = tool
+    end
+    agent.resources = type(agent.resources) == "table" and agent.resources or {}
+    vim.list_extend(agent.resources, skill_resources(spec))
+  end
+  return agent
+end
+
+---duet's agent: its MCP server, prompt and skills, added to the user's agent (`spec.config`,
+---M:read_config()), else to what Kiro's default agent has. Pure.
 ---@param spec duet.LaunchSpec
 ---@param user_home string the user's Kiro home (M.user_home())
 ---@return table
 function M.agent_config(spec, user_home)
+  local config = spec.config
+  if type(config) == "table" and type(config.agent) == "table" then
+    return based_on(spec, config.agent)
+  end
   local servers = vim.empty_dict()
   if spec.mcp then
-    local env = spec.mcp.env or {}
-    servers = {
-      [spec.mcp.name] = {
-        command = spec.mcp.command[1],
-        -- An array even when empty (a one-word command): vim.json.encode() writes an empty table
-        -- that is not vim.empty_dict() as `[]`.
-        args = vim.list_slice(spec.mcp.command, 2),
-        -- An object even when empty: `[]` is not one.
-        env = next(env) == nil and vim.empty_dict() or vim.deepcopy(env),
-      },
-    }
+    servers = { [spec.mcp.name] = server_entry(spec.mcp) }
   end
   local resources = vim.list_extend({}, RESOURCES)
   resources[#resources + 1] = ("skill://%s/skills/*/SKILL.md"):format(user_home)
-  for _, skill in ipairs(spec.skills or {}) do
-    resources[#resources + 1] = ("skill://%s/%s/%s/SKILL.md"):format(spec.run_dir, M.SKILLS_DIR, skill.name)
-  end
+  vim.list_extend(resources, skill_resources(spec))
   return {
     name = M.AGENT_NAME,
     description = DESCRIPTION,
@@ -194,6 +295,196 @@ function M.agent_config(spec, user_home)
     resources = resources,
     permissions = { rules = { { capability = "fs_read", match = { "./**" }, effect = "allow" } } },
   }
+end
+
+---The agent name an `--agent <name>` or `--agent=<name>` in `args` gives (the last one), and
+---`args` without them. An `--agent` with no name after it (nothing, or a word that starts with
+---`-`) names nothing and stays, for Kiro to report. Stops at `--`. Pure.
+---@param args string[]
+---@return string|nil name
+---@return string[] rest
+function M.split_agent_arg(args)
+  local name, rest = nil, {}
+  local i = 1
+  while i <= #args do
+    local arg = args[i]
+    local value = args[i + 1]
+    if arg == "--" then
+      vim.list_extend(rest, args, i)
+      break
+    elseif arg == "--agent" and value ~= nil and value ~= "" and not vim.startswith(value, "-") then
+      name = value
+      i = i + 2
+    else
+      if vim.startswith(arg, "--agent=") and arg ~= "--agent=" then
+        name = arg:sub(#"--agent=" + 1)
+      else
+        rest[#rest + 1] = arg
+      end
+      i = i + 1
+    end
+  end
+  return name, rest
+end
+
+---Whether `value` is a JSON list: an empty table one only without the metatable of a decoded `{}`.
+---@param value any
+---@return boolean
+local function is_list(value)
+  return type(value) == "table" and vim.islist(value) and (next(value) ~= nil or getmetatable(value) == nil)
+end
+
+---Whether `value` is a JSON object: string keys, or the empty one a decoded `{}` is.
+---@param value any
+---@return boolean
+local function is_object(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  return next(value) == nil and getmetatable(value) ~= nil or next(value) ~= nil and not vim.islist(value)
+end
+
+-- The fields of a user's agent duet adds to, and what each must be (unset or null: none).
+local FIELD_KINDS = {
+  { name = "tools", check = is_list, kind = "a list" },
+  { name = "resources", check = is_list, kind = "a list" },
+  { name = "mcpServers", check = is_object, kind = "an object" },
+}
+
+---Why a field duet adds to has a type it cannot add to, or nil.
+---@param agent table
+---@return string|nil
+local function wrong_field(agent)
+  for _, field in ipairs(FIELD_KINDS) do
+    local value = agent[field.name]
+    if value ~= nil and value ~= vim.NIL and not field.check(value) then
+      return ("its %s is not %s"):format(field.name, field.kind)
+    end
+  end
+  return nil
+end
+
+---Whether `value` holds a number JSON cannot write (an infinity or NaN, e.g. `1e999`), which
+---json() would throw on.
+---@param value any
+---@return boolean
+local function has_nonfinite(value)
+  if type(value) == "number" then
+    return value ~= value or value == math.huge or value == -math.huge
+  elseif type(value) == "table" then
+    for _, item in pairs(value) do
+      if has_nonfinite(item) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+---A problem with the user's agent: a short line to notify, and the whole of it (paths, the parse
+---error, why) for the log and :checkhealth.
+---@class duet.kiro.Warning
+---@field short string one line, well under 100 characters for a usual agent name
+---@field full string
+
+---The user's agent that duet's is based on (the header: `--agent` in `args`, else the default
+---agent the user set, else Kiro's built-in default), read from their files; nil for the built-in
+---default. A warning for each thing in the way. Never throws for their content. Reads only the
+---user's Kiro home, never the session's root (the header: Kiro's folder trust).
+---@return duet.kiro.UserAgent|nil agent
+---@return duet.kiro.Warning[] warnings
+function M:read_agent()
+  local reader = require("duet.agents.kiro.agent")
+  local user_home = M.user_home(given_home(self.env))
+  ---@type duet.kiro.Warning[]
+  local warnings = {}
+  local name = M.split_agent_arg(self.args or {})
+  if not name then
+    local default, setting_warnings = reader.default_name(user_home)
+    for _, full in ipairs(setting_warnings) do
+      warnings[#warnings + 1] = {
+        short = "kiro: cannot read your Kiro settings: " .. FALLBACK .. HEALTH,
+        full = full .. "; " .. FALLBACK,
+      }
+    end
+    name = default
+  end
+  if not name or reader.DEFAULT_NAMES[name] then
+    return nil, warnings
+  end
+  ---@param short string
+  ---@param full string
+  ---@return nil
+  ---@return duet.kiro.Warning[]
+  local function fallback(short, full)
+    warnings[#warnings + 1] = {
+      -- Pointing to :checkhealth only where it says more.
+      short = ("kiro: %s: %s%s"):format(short, FALLBACK, short == full and "" or HEALTH),
+      full = ("kiro: %s; %s"):format(full, FALLBACK),
+    }
+    return nil, warnings
+  end
+  if name == M.AGENT_NAME then
+    local why = ("your agent '%s' has the name of duet's own"):format(name)
+    return fallback(why, why)
+  elseif reader.OTHER_BUILTINS[name] then
+    local why = ("Kiro's built-in agent '%s' has no file to copy"):format(name)
+    return fallback(why, why)
+  end
+  local home_agents = vim.fs.joinpath(user_home, "agents")
+  local found, err, path = reader.find(name, { home_agents })
+  local cannot = ("cannot read your agent '%s'"):format(name)
+  if not found then
+    if not err then
+      return fallback(
+        ("your agent '%s' is not found"):format(name),
+        ("your agent '%s' is not found in %s (a project's .kiro/agents are not copied: they would skip Kiro's folder trust)"):format(
+          name,
+          home_agents
+        )
+      )
+    end
+    return fallback(cannot, ("%s (%s): %s"):format(cannot, path, err))
+  end
+  if has_nonfinite(found.agent) then
+    return fallback(cannot, ("%s (%s): a number in it is too large for JSON"):format(cannot, found.path))
+  end
+  local wrong = wrong_field(found.agent)
+  if wrong then
+    return fallback(cannot, ("%s (%s): %s"):format(cannot, found.path, wrong))
+  end
+  local bad = utf8.find_invalid(found.agent)
+  if bad then
+    return fallback(cannot, ("%s (%s): '%s' is not valid UTF-8"):format(cannot, found.path, utf8.repair(bad)))
+  end
+  local servers = found.agent.mcpServers
+  if type(servers) == "table" and servers[SERVER] ~= nil then
+    local why = ("kiro: your agent '%s' has an MCP server named '%s'"):format(name, SERVER)
+    warnings[#warnings + 1] = {
+      short = why .. ": duet's tools are not in the session",
+      full = why .. ": it stays, and duet's tools are not in the session",
+    }
+  end
+  return found, warnings
+end
+
+---The user's agent that duet's is based on (M:read_agent()), for `spec.config`; nil for Kiro's
+---built-in default. Each warning's whole text goes to the log, and its short line is returned to
+---be notified (a long one would wrap into a hit-enter prompt).
+---@return duet.kiro.UserAgent|nil config
+---@return string[] warnings
+function M:read_config()
+  local log = require("duet.log")
+  local found, warnings = self:read_agent()
+  local shorts = {}
+  for _, warning in ipairs(warnings) do
+    log.warn("%s", warning.full)
+    shorts[#shorts + 1] = warning.short
+  end
+  if found then
+    log.debug("kiro: duet's agent is based on your agent '%s' (%s)", found.name, found.path)
+  end
+  return found, shorts
 end
 
 ---The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
@@ -214,7 +505,9 @@ function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "chat", "--v3", "--agent", M.AGENT_NAME })
-  vim.list_extend(argv, vim.deepcopy(self.args or {}))
+  -- Their --agent names the agent duet's is based on (spec.config): Kiro takes one.
+  local _, args = M.split_agent_arg(self.args or {})
+  vim.list_extend(argv, args)
   local user_home = M.user_home(given_home(self.env))
   local session_home = vim.fs.joinpath(spec.run_dir, M.HOME_DIR)
   -- duet's KIRO_HOME wins over the user's, which is the mirror's source, and the marker says
@@ -327,9 +620,34 @@ end
 
 ---Report the CLI version: the whole `cmd` plus `--version`, with a short timeout, in the
 ---environment a session's agent gets (the editor's, with `env`); a version before M.MIN_VERSION
----is a warning. Then whether Kiro is signed in (`cmd` plus `whoami`, M.auth_report()), and the
----Kiro home a session mirrors.
+---is a warning. Then whether Kiro is signed in (`cmd` plus `whoami`, M.auth_report()), the
+---Kiro home a session mirrors, and the agent duet's is based on (M:read_config()), with its
+---warnings.
 function M:health()
+  self:health_cli()
+  local home = M.user_home(given_home(self.env))
+  if vim.uv.fs_stat(home) then
+    vim.health.info(("sessions mirror your Kiro home %s"):format(home))
+  else
+    vim.health.info(("your Kiro home %s does not exist yet: sessions start with duet's agent only"):format(home))
+  end
+  local read_ok, config, warnings = pcall(self.read_agent, self)
+  if not read_ok then
+    vim.health.warn(require("duet.util").error_line("kiro: cannot read your agent", config))
+    return
+  end
+  for _, warning in ipairs(warnings or {}) do
+    vim.health.warn(warning.full)
+  end
+  if config then
+    vim.health.info(("sessions base duet's agent on your agent '%s' (%s)"):format(config.name, config.path))
+  else
+    vim.health.info("sessions base duet's agent on Kiro's default agent")
+  end
+end
+
+---The CLI's part of M:health(): its version, then, when it gave one, the sign-in.
+function M:health_cli()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   ---@param extra string[]
   ---@return boolean ok
@@ -372,12 +690,6 @@ function M:health()
   local auth_ok, auth = run({ "whoami" })
   local report = auth_ok and M.auth_report(auth) or M.auth_report(tostring(auth))
   vim.health[report.level](report.message, report.advice)
-  local home = M.user_home(given_home(self.env))
-  if vim.uv.fs_stat(home) then
-    vim.health.info(("sessions mirror your Kiro home %s"):format(home))
-  else
-    vim.health.info(("your Kiro home %s does not exist yet: sessions start with duet's agent only"):format(home))
-  end
 end
 
 return M

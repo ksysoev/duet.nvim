@@ -29,9 +29,11 @@ copilot/screen.lua         -- Copilot CLI's screen: the input box, its input row
 opencode.lua               -- opencode: MCP server and system prompt file in `OPENCODE_CONFIG_CONTENT`; no
                            --   hooks; health (version, the user's config value)
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
-kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills) in a session `KIRO_HOME`
-                           --   that mirrors the user's Kiro home (`mirrors`); no read_screen, no hooks;
-                           --   health (version, sign-in)
+kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills), based on the user's
+                           --   agent (`read_config`), in a session `KIRO_HOME` that mirrors the user's Kiro
+                           --   home (`mirrors`); no read_screen, no hooks; health (version, sign-in, agent)
+kiro/agent.lua             -- Kiro: the user's agent, from the Kiro home only: which one, its file
+kiro/front_matter.lua      -- Kiro: a Markdown agent's YAML front matter, a strict subset (pure)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
                            --   (`pi.registerMcpServer`) as files in the run dir; no read_screen, no hooks;
                            --   health (version, MCP from 0.99)
@@ -47,7 +49,7 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
 - **The core calls adapters through `init.lua`'s wrappers** where one exists: `agents.read_screen`,
   `agents.submit_text`, `agents.read_plan`, `agents.plan_decision`, `agents.read_status`, `agents.reports`,
   `agents.reads_busy`, `agents.hook_off`, `agents.read_conversation`. Any other call of an adapter function
-  (`launch` in `duet.launch`, `format_ref` in the context, `health` in `agents.health()`) is under pcall. The wrappers guard the call,
+  (`launch` and `read_config` in `duet.launch`, `format_ref` in the context, `health` in `agents.health()`) is under pcall. The wrappers guard the call,
   check the result and give the core a value it can trust: an adapter that throws or returns nonsense is logged and fails open (no
   decision, the text as it was, nil and why), never an error in the editor or a hung agent.
 - **Agent formats stay in the adapter.** Hook payloads and answers, event names, file formats and screen layouts are
@@ -70,7 +72,9 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
 - **`launch(spec)` is pure**: no I/O (no files read or written, no processes run). What it needs from the CLI comes
   in the spec: `spec.version` is what `cmd` plus the adapter's `version_args` printed (run by
   `duet.launch.agent_version()`), so a flag or event that depends on the CLI's version is gated on it (Claude's
-  StopFailure and PostToolUseFailure events: `has_stop_failure`, `has_post_tool_use_failure`).
+  StopFailure and PostToolUseFailure events: `has_stop_failure`, `has_post_tool_use_failure`). What it needs from
+  the user's own files comes from the optional `read_config(cwd)` (files only, quick; warnings one line each,
+  never a throw for the user's content) as `spec.config` (Kiro's: the user's agent).
 - **Per-session files only.** Every file of the plan (`files`) lives in `spec.run_dir`; `duet.launch` writes them
   (0600, run dir 0700) and the adapter passes them with CLI flags or environment variables. Never write to, or ask
   the user to change, an agent's global config (`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`,

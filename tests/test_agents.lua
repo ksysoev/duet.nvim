@@ -339,7 +339,7 @@ T["register()"]["takes capabilities.status with read_status and hook_events.stat
   eq({ agents().reports(agent, "busy"), agents().reports(agent, "idle") }, { true, false })
 end
 
-for _, field in ipairs({ "hook_off", "read_conversation" }) do
+for _, field in ipairs({ "hook_off", "read_conversation", "read_config" }) do
   T["register()"]["rejects a " .. field .. " that is not a function"] = function()
     local ok, err = pcall(agents().register, fake("x", { [field] = "no" }))
     eq(ok, false)
