@@ -578,16 +578,22 @@ local function settings_files(env)
   return files
 end
 
----Read a settings file: its text, or nil and why it exists but cannot be read (nil, nil for a
----missing file). Only a regular file is opened, after following symlinks: a FIFO would block
----the read, a device such as /dev/zero would never end it.
+---Read a settings file: its text, or nil and why it cannot be read (nil, nil for a missing
+---file: ENOENT or ENOTDIR, a dangling symlink too; any other stat error, such as EACCES on a
+---parent directory, is a file duet could not check). Only a regular file is opened, after
+---following symlinks: a FIFO would block the read, a device such as /dev/zero would never end it.
 ---@param path string
 ---@return string|nil text
 ---@return string|nil err
 local function read_settings(path)
-  local stat = vim.uv.fs_stat(path)
+  local stat, stat_err, code = vim.uv.fs_stat(path)
   if not stat then
-    return nil, nil
+    if code == "ENOENT" or code == "ENOTDIR" then
+      return nil, nil
+    end
+    -- luv's message ends with the path, which the warning shows already.
+    local msg, suffix = tostring(stat_err), ": " .. path
+    return nil, vim.endswith(msg, suffix) and msg:sub(1, -#suffix - 1) or msg
   elseif stat.type ~= "file" then
     return nil, "not a regular file"
   end
@@ -619,7 +625,7 @@ local function check_plan_hooks(env)
       end
     end
     if read_err then
-      -- Its hooks may run, unseen: no "no other hook found" then. A missing file is fine.
+      -- Not checked: its hooks may run, unseen, so no "no other hook found" then. A missing file is fine.
       warned = true
       vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
     end

@@ -533,6 +533,60 @@ T["agents"]["keeps the warning of a regular settings file it cannot open"] = fun
   eq(has(report, "no other ExitPlanMode hook found"), false)
 end
 
+T["agents"]["warns about a settings file under a directory it cannot search, and claims no ok then"] = function()
+  local home = assert(child.home, "the child has no home")
+  -- No user settings: only the project root's files are checked.
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { home .. "/no-claude-config" })
+  local root = h.git_repo()
+  local dir = root .. "/.claude"
+  write_settings(dir .. "/settings.json", PLAN_HOOK)
+  assert(vim.uv.fs_chmod(dir, 0))
+  MiniTest.finally(function()
+    vim.uv.fs_chmod(dir, tonumber("755", 8))
+  end)
+  if vim.uv.fs_stat(dir .. "/settings.json") then
+    MiniTest.skip("a mode 000 directory is still searchable here (root?)")
+  end
+  child.lua("vim.cmd.cd(...)", { root })
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+  local report = checkhealth()
+  local shown = child.lua_get("vim.fn.fnamemodify(..., ':~')", { dir .. "/settings.json" })
+  eq(has(report, ("WARNING cannot read %s: EACCES: permission denied\n"):format(shown)), true)
+  eq(has(report, "no other ExitPlanMode hook found"), false)
+end
+
+T["agents"]["takes a path under a regular file or a dangling symlink for a missing settings file"] = function()
+  local home = assert(child.home, "the child has no home")
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { home .. "/no-claude-config" })
+  local cases = {
+    {
+      name = "under a regular file (ENOTDIR)",
+      make = function(root)
+        h.write_file(root, ".claude", "a file, not a directory\n")
+      end,
+    },
+    {
+      name = "a dangling symlink",
+      make = function(root)
+        vim.fn.mkdir(root .. "/.claude", "p")
+        assert(vim.uv.fs_symlink(root .. "/gone.json", root .. "/.claude/settings.json"))
+      end,
+    },
+  }
+  for _, case in ipairs(cases) do
+    local root = h.git_repo()
+    case.make(root)
+    child.lua("vim.cmd.cd(...)", { root })
+    setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+    local report = checkhealth()
+    eq({
+      case.name,
+      has(report, "cannot read"),
+      has(report, "OK plan review: no other ExitPlanMode hook found"),
+    }, { case.name, false, true })
+  end
+end
+
 T["agents"]["CLAUDE_CONFIG_DIR of agents.claude.env wins over the editor's"] = function()
   local home = assert(child.home, "the child has no home")
   child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { home .. "/editor-dir" })
