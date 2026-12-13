@@ -17,7 +17,8 @@ local M = {}
 M.RENDERERS = { "mmdflux", "mermaid-ascii" }
 
 ---The ```mermaid (or ~~~mermaid, any case) fenced blocks of `text`, in order. A fence inside
----another fenced block is that block's text; a block that is never closed is left out.
+---another fenced block is that block's text; a block that is never closed is left out. The fences
+---are read with duet.review.markdown's fence_open() and fence_closes(), as its render() reads them.
 ---@param text string
 ---@return duet.diagrams.Fence[]
 function M.fences(text)
@@ -188,7 +189,8 @@ end
 ---Render a Mermaid diagram's source to text lines with the renderer (M.resolve()): `cb(lines)`,
 ---or `cb(nil, why)` (one line, `diagrams: …`, logged, never notified), always on a later turn of
 ---the main loop. The renderer gets `source` on stdin and NO_COLOR=1; one still running after
----`diagrams.timeout_ms` is killed (SIGKILL) and the render fails then, whatever its children do.
+---`diagrams.timeout_ms` is killed (SIGKILL) and the render fails then, whatever its children do
+---(a util.poll, not vim.system's timeout; the run's later exit is ignored).
 ---A source rendered before by the same command gives its lines again without running it; a
 ---failure is not kept, so the next render runs the command again.
 ---@param source string

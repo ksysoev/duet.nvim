@@ -1,4 +1,11 @@
----@brief Small shared helpers: user notifications, paths and code windows.
+---@brief Small shared helpers: user notifications, paths and code windows. notify() shows a
+--- message; error_line() gives one line of a caught error (error_message(): no traceback) and logs
+--- the whole; shorten() cuts a reason for a message. Paths: git_root(), relpath(), path_of_name()
+--- and file_path() (the one place with the URI-scheme rule), mkdir_private() (a private directory,
+--- through vim.uv). Windows: is_float(), is_code_window(), the recent code windows per tab
+--- (track_code_windows(), last_code_window(), code_window()), restore_focus() (back to a window and
+--- its mode after a tool moved the focus) and has_numbers(). poll() is the one timed check: a
+--- cancellable timer that calls a check until it is done.
 
 local M = {}
 

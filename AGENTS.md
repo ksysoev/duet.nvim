@@ -35,6 +35,8 @@ in the PR that changes what it says.
 
 - Before changing `bridge/` (the MCP and hook bridge processes, the RPC client of the editor, the JSON-RPC protocol)
   or how duet writes JSON (`lua/duet/utf8.lua`): read `bridge/AGENTS.md`.
+- Before changing the core in `lua/duet/` (sessions and the terminal, send, status, the broker, launch, the tools,
+  links, open, context, …; not `agents/` or `review/`): read `lua/duet/AGENTS.md`.
 
 ## Architecture
 
@@ -74,26 +76,7 @@ relative to its directory), so the PR that adds a module drops its marker.
 ```
 plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
 lua/duet/
-  init.lua                 -- setup(), public API (send, review, …)
-  config.lua               -- defaults, merge, validation; walkthrough_keys() (review.walkthrough with the leaders
-                           --   of now: a group default the user did not set left out, silently, while a step key
-                           --   the user set overlaps it, and the diagram default while a step or group key the
-                           --   user set does (YIELDS_TO); a key that clashes left out, with why)
-  commands.lua             -- :Duet <sub> dispatcher and completion registry
-  health.lua               -- :checkhealth duet, with a check registry
-  util.lua  log.lua        -- notify, one line of a caught error, shorten (a reason in a message), paths, git
-                           --   root, a private directory (mkdir_private, uv-based), poll (cancellable timer check), recent code windows per
-                           --   tab, restore_focus (back to a window and its mode after a tool moved the focus),
-                           --   has_numbers (a window shows line numbers); file logger
-  buf.lua                  -- duet's own buffers: a unique name (`name (2)`, …), a scratch buffer, the lines of
-                           --   a read-only buffer (set_lines), text split into lines, word wrap; a file's own
-                           --   buffer loaded, unless it has a swap file (load_file, swap_file: no prompt);
-                           --   away_from_terminal (scratch, load_file and show's content run from a window that
-                           --   shows no terminal: Neovim's autocmd window would resize the current terminal's pty)
-  utf8.lua                 -- UTF-8 for the JSON duet writes: repair (U+FFFD), find_invalid, encode (pure; the bridge
-                           --   loads it too)
-  version.lua              -- duet's version: parse (`rocks-*/duet.nvim/<ver>-<rev>` in a path → `<ver>`, pure), get
-                           --   (the bridge dir's path resolved, else "dev"; the bridge loads it too)
+  AGENTS.md                -- the core's map and rules: every module of lua/duet/ but agents/ and review/
   agents/init.lua          -- adapter registry and user overrides; mcp_json (spec.mcp as the `mcpServers` JSON
                            --   most CLIs read, pure; the Claude adapter's mcp.json, the manual's adapter recipe);
                            --   skill_md (a skill's SKILL.md: YAML frontmatter, then its content; pure; the Claude
@@ -141,79 +124,6 @@ lua/duet/
                            --   agents.opencode.env merged in; not a JSON object: an error), the prompt in the run
                            --   dir; no read_screen, no hooks; its health: the version (parse_version: v1 and v2),
                            --   the user's value (check_user_config), one only in the editor's env
-  terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills and session.hooks (the
-                           --   skills and duet hooks given at start), session.conversation_id (duet.status sets it)
-  terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
-                           --   (the end of the output, where an unseen exited terminal opens)
-  terminal/exec.lua        -- whether a just-started job's process has run exec (watch, on util.poll; wait before a wipe)
-  terminal/exec_guard.lua  -- ExecGuard (session.exec_guard): the process until it has run exec (pending, watch,
-                           --   hidden start float); stop (SIGKILL before exec), settle (BufWinLeave wait)
-  terminal/repaint.lua     -- after a tab close that took the tabline away (TabClosed, showtabline=1, one tab
-                           --   left): the pty a row smaller, then its size, so the agent redraws (#207),
-                           --   each once the agent answered (the first once it was quiet: #505);
-                           --   session:repainting(), which a send's ready step waits for
-  terminal/size.lua        -- split and float sizes, window configs (pure)
-  terminal/layout.lua      -- terminal windows: layout options, recorded sizes, hand sizes, re-layout on resize
-  terminal/lifecycle.lua   -- what open, toggle, ensure and send do in each session state (pure)
-  terminal/keys.lua        -- the terminal key actions: one table read by config, the mappings and links
-  terminal/exit.lua        -- the agent's exit: reason, output tail, message and hint (pure); handle() closes or
-                           --   keeps the exited terminal (close_on_exit, restart/close keys) and reports it
-  terminal/windows.lua     -- window and buffer plumbing: last window, empty buffer, close a terminal's windows
-                           --   (or give a lent one back), wipe its buffer (settled writes, a retry), run a
-                           --   function once no cmdwin is open
-  send.lua                 -- bracketed paste, submit, readiness; the queue per session
-  send/box.lua             -- decisions on the input box: paste shown, Enter taken (pure)
-  send/delivery.lua        -- one send as named steps (ready, paste, shown, enter, settle), each checking the session
-  context/init.lua         -- provider registry, editor(), target(), capture(), render() of {name}
-  context/providers/*.lua  -- built-in providers ({file},{this},{selection},…)
-  context/prompts.lua      -- prompt templates and :Duet ask
-  links.lua                -- path:line links in terminal output: lookup in buffers, open, follow, jump, highlight
-  links/parse.lua          -- parse references in text (pure)
-  links/resolve.lua        -- resolve a path against the root and the git root
-  links/find.lua           -- references in terminal rows, with the wrap rules (pure given a resolver)
-  links/osc8.lua           -- OSC 8 hyperlinks the agent prints
-  links/mouse.lua          -- open links with a mouse click; its health report
-  open.lua                 -- open a location in the best code window (links, tools): one loop over the candidates
-  open/plan.lua            -- the window choice over a snapshot of window facts (pure)
-  open/facts.lua           -- that snapshot, the target file and file ids, read from the editor
-  open/txn.lua             -- state captured once per open, one rollback after a failed attempt
-                           --   (the tab's recorded code windows included)
-  open/edit.lua            -- `:edit` in a window, with its outcome (opened, left, interrupted, quit, kept,
-                           --   closed)
-  watch.lua                -- auto checktime; queries of its state (is_active, watched_dirs, pending_dirs, …)
-  launch.lua               -- session options (bridge command, system prompt parts, skills, tool timeout), LaunchSpec
-                           --   (parts gated on capabilities), plan check, $NVIM, $DUET_SESSION, $DUET_LUA_DIR and
-                           --   $DUET_LOG_LEVEL, run dir files, the bridge lookup (bridge_dir: next to lua_dir(), else
-                           --   'runtimepath'; none: a session without MCP, hooks or skills, one notification), argv redaction, the job's env (job_env: clear_env when the plan unsets a variable),
-                           --   hook_command (an adapter's command of a duet hook),
-                           --   agent_version (cmd + the adapter's version_args, once per editor for a command, env and root,
-                           --   in that root, 1 s at most: spec.version)
-  broker.lua               -- MCP tool and prompt registry, agent hook registry, plus pending requests by id
-                           --   (tools and hooks, one lifecycle); timeouts (fail or cancel); registers the built-in
-                           --   specs on the registry's first use; list_prompts(session_id) leaves out a session's
-                           --   skills (reads duet.terminal's session.skills)
-  broker/builtin.lua       -- the built-in tool, prompt and hook specs (duet_ping, open_file, get_context, show,
-                           --   request_review, review_document, walkthrough; the prompts review, walkthrough and
-                           --   review-pr; the hooks
-                           --   plan_review and status), handlers that require their module when they run
-  tools/common.lua         -- shared by the tool handlers: arg (JSON null as nil), check (arguments against a small
-                           --   type spec), session (the call's session and root, strict or with a fallback),
-                           --   review_spec (base, against, staged, untracked → a review spec)
-  tools/open_file.lua      -- MCP tool open_file: open a file at lines (duet.open), highlight them, keep focus
-  tools/get_context.lua    -- MCP tool get_context: context providers over the code window, last selection
-  tools/show.lua           -- MCP tool show: arguments to duet.show, the session's root
-  tools/request_review.lua -- MCP tool request_review: its arguments and the changes, a review on duet.review.waiting
-  tools/review_document.lua -- MCP tool review_document: its arguments (content or a file), a document review on
-                           --   duet.review.waiting
-  tools/walkthrough.lua    -- MCP tool walkthrough: its arguments, the changes, the tour checked against them (paths
-                           --   made the diff's; both sides of every file read, 8 at a time; a step on a file not in
-                           --   the diff a context step: its repo path, the source's set_context() and
-                           --   spec.context, its new side read), the changes no step covers (diff.hunks),
-                           --   duet.review.walkthrough on duet.review.waiting; `purpose` ("changes", or "review":
-                           --   changes the agent must not edit) picks the answers and the fallback prompt
-  show.lua                 -- documents shown: scratch buffers or read-only files (a copy when the file has a
-                           --   swap file), one window per tab, the recent ones (list, reopen, complete: :Duet
-                           --   history lists them; a show with `{ listed = false }` is not one)
   review/source.lua        -- git ranges → files and old/new contents (git plumbing, no UI; a worktree side
                            --   read from a regular file or a symlink only, else `not a regular file`, #619), the git
                            --   duet.review.SourceLike (scope, labels, real path); repo_state() for the default;
@@ -405,47 +315,6 @@ lua/duet/
                            --   verified first, a draft review posted once approved), one text (text, prompt(what),
                            --   skill(): pure), for the MCP prompt review-pr, :Duet review-pr (cmd: MCP agents only;
                            --   complete) and the agent's skill review-pr
-  status.lua               -- agent status (#446): each session's status (lifecycle, else the agent's last report
-                           --   through the hook `status`, read by the adapter's read_status), a done seen (shown in
-                           --   the current tab while Neovim has focus: FocusLost, FocusGained) turned idle, a
-                           --   notification for a done not seen or a needs you not shown, turns
-                           --   (a busy or a send starts one, a done or idle ends it; a send makes an agent that
-                           --   reports done but not busy busy), the conversation id of a payload
-                           --   (session.conversation_id), on(changed|turn_started|
-                           --   turn_ended) and `User DuetStatus`; lifecycle (the terminal's first ready read, exit
-                           --   and release: changed, an exit ends a turn); text() for a statusline; check_ready (a
-                           --   status that disagrees with a send's screen read: logged, debug); the screen
-                           --   check (#479: busy or needs you that the screen no longer shows → idle)
-  diagrams.lua             -- Mermaid diagrams as text (#578): fences (the closed ```mermaid blocks of a text: source
-                           --   with the fence's indent dropped, first and last line of the text as given;
-                           --   markdown.lua's fence functions) (pure); resolve (diagrams.cmd, read at each render,
-                           --   else the first of mmdflux and mermaid-ascii on PATH); render (async vim.system: the
-                           --   source on stdin, NO_COLOR=1; at diagrams.timeout_ms (a util.poll, not vim.system's
-                           --   timeout) SIGKILL and a failure, the run's later exit ignored; its stdout as lines
-                           --   without escape sequences, UTF-8 repaired; cached by command and source, failures
-                           --   not; nil and why, logged (off and none found at info, the rest at warn), never notified;
-                           --   the callback always on a later turn); health (the `diagrams` section, runs nothing)
-  title.lua                -- terminal title (#535, title.enabled): 'title' and 'titlestring' as `<icon> <task>` of
-                           --   the most urgent session (pick: needs you > done > exited > busy > idle > running >
-                           --   starting, then the last status change), the task its b:term_title without the
-                           --   spinner (strip; is_default: `term://…`, Neovim's own) else `<agent> · <folder>`, cut
-                           --   with `…` (text, pure); the user's values put back once no session is left (an
-                           --   OptionSet meanwhile kept); status `changed`, TermOpen and a 1 s util.poll while it
-                           --   holds them; duet.setup() loads it only while the option is on, or was on
-  plan.lua                 -- plan review: the hook plan_review's handler (the payload, read by the session's
-                           --   adapter's read_plan → a document review on duet.review.waiting → deny with the
-                           --   annotations, no decision, or allow with plan.approve, worded by its plan_decision);
-                           --   result, deny, approved, plan_text
-  history.lua              -- review history: each review handed over saved as a revdiff markdown file (front
-                           --   matter: scope, agent, outcome, `kind: plan` or `kind: walkthrough` (the session's
-                           --   `kind`; none: a review, or a walkthrough when `purpose: review`), and `purpose:
-                           --   review` for a walkthrough with that purpose, which resend words as that
-                           --   walkthrough's prompt) under stdpath("state")/duet/history/<repo>/ (the root
-                           --   resolved), pruned by mtime (history.keep_days); list (newest mtime first, `time`),
-                           --   read, parse (pure: front matter and text; :Duet review --annotations reads a history
-                           --   file with it); :Duet history: one picker of the documents duet.show lists and the
-                           --   project's reviews, newest first, labelled by kind (a review's file shown unlisted);
-                           --   :Duet history {title} (a document), :Duet history resend (reviews only)
 bridge/                    -- the bridge processes, run with `nvim -l` (map and rules: bridge/AGENTS.md)
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
@@ -589,158 +458,11 @@ The core branches on `capabilities`, never on `agent.name`. `if agent == "claude
 defaults. `launch` must stay pure: what it needs from the CLI comes in the spec, such as `spec.version`
 (`launch.agent_version(agent, root)`, for an adapter with `version_args`; the Claude adapter names the hook event StopFailure
 only from 2.1.78 on, `has_stop_failure`, and PostToolUseFailure only from 2.1.119 on, `has_post_tool_use_failure`, as a Claude Code before 2.1.101 ignores a settings file with an event it does
-not know). `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
-`tool_timeout_ms` only when `capabilities` allow them; `hooks`: each duet hook the session offers (`duet.HookOffer`
-`{ name, command, timeout_s?, async? }`) whose capability the agent has (`HOOK_GATES` in `launch.lua`, `plan_review`:
-`plan_hook`; a hook without a gate is left out), once per event of the adapter's `hook_events[name]` (none: no
-entry), so agent event names stay in the adapter), checks the plan, writes `files` (0600, in a run dir with mode
-0700) and adds `$NVIM`, `$DUET_SESSION`, `$DUET_LUA_DIR` (`launch.lua_dir()`, the directory that holds
-`duet/launch.lua`) and, unless the plan sets it, `$DUET_LOG_LEVEL` (the MCP bridge's level,
-below) to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
-gives an adapter `{ vim.v.progpath, "-l", <bridge_dir>/hook.lua, name }`); the terminal only spawns the prepared plan. `jobstart()` passes `vim.NIL` on as
-"v:null", so a plan that unsets a variable the editor has is spawned with `clear_env` and the environment the job
-would inherit (`launch.job_env(env, vim.fn.environ())`: without `TERM`, `NVIM`, `COLUMNS` and the others Neovim sets
-or drops for a terminal job, and `COLORTERM=truecolor` with `'termguicolors'`). The Claude adapter unsets the variables an outer Claude Code session sets
-(`CLAUDECODE`, `CLAUDE_PID`, …: its `SESSION_ENV`) unless the user sets them in `agents.claude.env`. What a session
-offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <bridge_dir>/mcp.lua },
-env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL, DUET_LUA_DIR } }` (the level from `agent.env`, else `log.level_name()`;
-`launch.bridge_dir()`: `<root>/bridge` when it has `mcp.lua`, `<root>` the parent of `lua_dir()`, made absolute when
-`launch.lua` loads (a git install), else the `bridge/` of the first 'runtimepath' entry that is duet's (`bridge/mcp.lua`,
-`bridge/hook.lua`, `bridge/boot.lua` and `plugin/duet.lua`; a LuaRocks
-install: modules in `share/lua/5.1`, bridge/ in the rock's dir, which rocks.nvim links into `site/pack/luarocks/opt`
-and `:packadd`s), else nil: then `options()` logs and notifies once and offers no `mcp`, `hooks` or `skills`, and of
-the system prompt only the option's string), `hooks = { { name = "plan_review", command = launch.hook_command("plan_review"), timeout_s = plan.timeout } }`
-while `plan.enabled`, `tool_timeout_ms` (config) and, only for an agent with `capabilities.system_prompt`, `system_prompt` (the config's string, none for
-`false` or `""`, else the parts registered with `launch.register_system_prompt(name, text)`, the built-in one at the
-bottom of `launch.lua`; a feature adds its part there and describes only tools that exist) and, only for an agent
-with `capabilities.skills` and `capabilities.mcp` while the `skills` option is on, `skills` (the skills registered with
-`launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in ones,
-`walkthrough` and `review-pr`, whose bodies are `review/walkthrough/prompt.lua`'s and `review/review_pr.lua`'s
-`skill()`, at the bottom of `launch.lua`). The Claude
-adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
-`plugin/skills/<name>/SKILL.md`, `agents.skill_md()`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`;
-the Copilot adapter the same with `plugin/plugin.json`, which Copilot shows as `/duet:<name>` too. The session keeps the
-plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
+not know). What `duet.launch` builds, offers and writes for a session: `lua/duet/AGENTS.md` (Launch) and
+`launch.lua`.
 
-**Agent status** (`lua/duet/status.lua`, #446): `status.get(session)` is `"exited"` once the session no longer runs,
-else the agent's last report, else the lifecycle state (`"starting"`, `"running"`). An adapter with
-`capabilities.status` (the events it reports) gets the hook `status` in the spec (`launch.options()` offers it always,
-async, 30 s; `HOOK_GATES.status`), and `read_status` maps its payload to an event; `agents.read_status(agent,
-payload)` wraps it (`nil, "status: …"` for none, a throw or an event the adapter does not list) and
-`agents.reports(agent, event)` reads the capability. The Claude adapter's events (`hook_events.status`):
-UserPromptSubmit, PostToolUse and PostToolUseFailure (busy; the last two, after every tool, clear the needs you of a
-granted permission, as no event comes with the user's answer), Stop and StopFailure (done), Notification (needs you,
-or idle for `idle_prompt`) and SessionStart (idle). The hook's handler (`builtin.lua` → `status.hook`) ignores an
-unknown or ended session and always returns `{ exit_code = 0 }`; it sets `session.conversation_id` from
-`agents.read_conversation()` (the last payload that has one; `:Duet info` shows it). `status.report(session, event,
-{ at? })` (the hook gives `req.started`) drops a report whose `at` is before the last applied one's (async hooks, each
-its own process, may arrive out of order), and keeps the state per
-session (a weak table, never on the session), starts a turn on busy and ends it on done or idle, makes a done idle
-when the terminal is shown in the current tab while Neovim has focus (#534: one flag per editor, false from a FocusLost
-until a FocusGained, true at start, so a terminal that reports no focus is focused; tracked once `duet.status` has
-loaded, which `duet.terminal` does when a session starts), and on a later BufWinEnter, TabEnter, WinEnter or
-FocusGained when both hold; a done not seen notifies, a needs you only while not shown; keeps an unseen done
-through an idle report, and on a change (from the status the last `changed` gave) runs
-the `changed` listeners (`status.on(event, fn)`: `changed`, `turn_started`, `turn_ended`; data `{ session_id, agent,
-root, status, source? }`) and `User DuetStatus`, and notifies a done (once) or each needs you not shown. A send calls
-`status.sent(session)` on the turn after Enter is written (for an agent whose hook `status` is wired, `session.hooks`,
-and that reports done but not busy (Codex): busy, and a turn unless it is in one, ended by its done; else
-a turn, `source = "send"`, unless one runs that the agent's reports end;
-for an agent that cannot report done or has reported nothing yet, every send ends the previous send's turn and starts
-one; a busy in a turn starts none; a local command that runs no hook leaves the turn open: a known limit). Each spawn
-starts a poll of the first ready read (`running` without a send; it stops once any read has seen the agent ready, skips
-a loop turn whose screen was read already (`session.read_at`), and starts again after a timeout while the agent runs).
-The terminal calls `status.lifecycle(session)` (under pcall; the first ready read's on a later turn) on the first
-ready read, the exit and the release: `changed` when the status changed, `turn_ended` for a turn the exit ended. A send
-also calls `status.check_ready(session, state)` at its ready read, which only logs a disagreement:
-readiness stays the screen's. **The screen check** (#479: an interrupt runs no hook): while the status is busy or
-needs you and `agents.reads_busy(agent)` (`capabilities.screen_busy`: the adapter's `read_screen` gives `busy`),
-a `util.poll` (`state.check`, first read one interval after the start; after a needs you report on the next loop
-turn, `first_ms = 0`, a running check started again) reads `session:read_once()` every `status.screen_check_ms`
-(config, default 2000, read when a check starts). Two ready reads in a row with `busy == false` (nil: can't tell, not
-quiet) turn the status idle and end the turn (`turn_ended`), with no notification; `state.stale_at` (the first of
-the two reads' time, `state.quiet_at`) then drops a busy or needs you whose hook started before it, while a late done
-or idle applies by `state.at` as usual (a late Stop still notifies). A needs you counts them only when the first
-read after it saw the screen not ready (its dialog, `state.dialog`); one whose first read saw it ready is left alone
-(the check stops). A busy or needs you report resets the count. A read that fails or a check that throws (caught in
-the check: the poll never sees it) while the agent runs is logged (debug) and the check goes on. The check stops (no read) as soon as the status is anything else, on a
-report, the exit or the release (`status.lifecycle`), starts again when the poll ends on a status a listener
-reported meanwhile, and only ever moves a status to idle. `require("duet").status(opts?)` gives the current session's `status.text()` of
-`status.current()` (`""` without one; it loads nothing before `duet.terminal` has loaded, and keeps the cwd's root
-until a DirChanged).
-
-**Session readiness** (`lua/duet/terminal.lua`, `terminal/screen.lua`): `session:read()` takes one snapshot of the
-screen (the pty height read once; the screen's rows when the height is known, never the scrollback above them, else
-the last 50 lines down to the last non-blank one) and makes one adapter call, through `agents.read_screen()` (an
-adapter without `read_screen` is ready and its screen is not read). `ended()` says why the agent no longer runs in its terminal (nil while it does), without reading
-the screen. `is_ready()` and `input()` are one read each; `read_once()` reuses a read of the same loop turn
-(`read_at`, `read_state`, and the terminal's changedtick `read_tick`: output since reads again; dropped by `write()`); `when_ready(ms, cb, opts?)` polls `read_once()`, gives `cb` the
-ready state, and on a timeout the last `reason` (also in the error and logged, debug); no session field keeps it; `poll(ms, check, cb, opts?)` checks every 50 ms, from
-the first interval on with `{ later = true }`, on `util.poll`. Both return the poll's handle (`cancel()`,
-`pending()`, `fail(err)`); releasing a session ends its pending polls at once (timers closed, `cb` gets why on the next
-turn) unless the caller cancelled them. Other timed checks use `util.poll` rather than a timer of their own, except in the bridge processes
-(`bridge/*`), which do not load `duet.util` and use luv timers and `vim.defer_fn`. Read the screen at most once per event-loop turn: `send/delivery.lua`
-takes readiness and the box from the same read and reuses the read a poll ended on, and `send.lua` starts the
-next item on a new turn. `session:read_once()` gives the state a read in this loop turn gave (`session.read_state`, kept with `read_at` and `read_tick`),
-else reads: the status's screen check, `when_ready()` and the delivery's reads use it. `session:repainting()` is true from a `TabClosed` that took the tabline away (marked in that turn) until the agent has
-redrawn (`terminal/repaint.lua`); the delivery's ready step waits for it, at most `grace_ms`, before its first read.
-
-**Session lifecycle** (`lua/duet/terminal.lua`, `terminal/lifecycle.lua`): `session:state()` is the one reader of the
-lifecycle fields (`job`, `exit_code`, `exit_seen`, `released`, `stopped`, `seen_ready`) and gives `"starting"`,
-`"running"`, `"exited"` (not seen since), `"exited_seen"` or `"released"`, with the exit code and how it got there;
-`session:is_running()` is `starting` or `running`. Other code asks these, and writes to the agent with
-`session:write(data)` (fails with `ended()`'s wording once the agent no longer runs), never `nvim_chan_send` on
-`session.job`. `session:hide_restorable(win)` hides a window and gives a function that shows it again (a float the
-session is also shown beside comes back with its own config, else through `show()`), so no module outside
-`duet.terminal` reads or sets a terminal window's config or calls the layout module. `lifecycle.decide(request, state, visible)` (pure) says what `open`, `toggle`, `ensure` and `send` do in each
-state; `terminal.open`/`toggle`/`ensure` carry it out. A restart releases the old session in the same step that
-registers the new one, so a lookup by agent and project never finds both. Every wipe of a terminal polls libuv
-twice first (fast events only, no wait), so the writes the agent takes in complete: wiped with a write pending, the
-terminal makes Neovim spin forever inside a nested event loop such as `vim.wait()` (#195). A write to an agent that
-does not read stays pending (see `terminal/windows.lua`'s `settle_writes()`). The agent's process until it has run
-exec is not lifecycle state: the session has no field for it, only its `exec_guard` (`terminal/exec_guard.lua`),
-which the session tells of the start, a show (BufWinEnter), a window leaving (BufWinLeave: `settle()`), a stop, a
-restart's hand-over and the release; tests read `exec_guard:pending()` and `exec_guard:float()`.
-
-**Broker** (`lua/duet/broker.lua`): `register_tool{name, title?, description?, input_schema?, timeout_ms?,
-on_timeout?, handler(args, req)}` and `register_prompt{name, title?, description?, arguments?, handler(args)}` keep a copy of the
-spec; names follow MCP's tool-name rule (1 to 128 of `A-Za-z0-9_.-`) for tools and prompts alike. `list_tools()` and
-`list_prompts(session_id?)` give the shapes `bridge/protocol.lua`'s providers list (`list_prompts` leaves out a prompt
-named like a skill the session's agent was given, `session.skills`: the bridge passes `$DUET_SESSION`), and `get_prompt(name, args)` runs a prompt at
-once. `submit` and `get_prompt` fail with `nil, err, kind`: kind `"unknown"` (no such tool or prompt),
-`"invalid_params"` (a required prompt argument missing, or one that is not a string; the handler does not run), the
-kind a prompt handler returned as its third value, or nil, so the bridge can pick the JSON-RPC error. Both take
-`vim.NIL` (JSON null) arguments as none (a prompt argument that is `vim.NIL` too); a cancel reason is a string or
-`vim.NIL`. A tool handler runs on the main loop, on the turn after `submit`; it returns the text, `nil, err`, or nothing
-and settles later with `req:resolve(text)`, `req:reject(err)` or, from the editor's side, `req:cancel(reason?)` (a
-throw is an error `"<tool>: <msg>"`; an error table gives its `message`, else `"<tool>: failed"`), and reacts to
-`req:on_cancel(fn)`, which runs on the turn after the cancel, never inside it. `req:connected()` is pending with its channel open
-(or none); it finds a closed channel at once and cancels that channel's requests ("bridge gone"), before the watch
-(below) would. `resolve()` with a non-string fails the
-request, then raises. A second resolve, reject or cancel is ignored with a log warning. The bridge calls
-`submit(session_id, tool, args, { chan, started? })` (an integer id at once; `started`, the hook bridge's start as
-an hrtime, kept as `req.started`), `poll(id)` (`{ state, result? }`: `pending`,
-`done`, `error`, `cancelled` with the reason; a settled result is given once, then the request is dropped) and
-`cancel(id, reason?)` (the bridge withdraws it: dropped at once, `on_cancel` runs). `timeout_ms` (a `util.poll` from `submit`, before the handler runs; an
-integer, or a function of the call's arguments that gives one or nil, called at `submit`: one that throws or gives
-another value fails the call before the handler runs) ends a request still pending, kept until polled, as
-`on_timeout` says: `"fail"` (default) makes it an error `"<tool>: timed out after N ms"`, `"cancel"` cancels it with
-the reason `"timeout"` (a tool that carries on without the agent, as `request_review` does); `on_cancel("timeout")`
-runs either way. The built-in specs live in `broker/builtin.lua` (specs only; it registers nothing), which the broker requires and registers
-the first time any registry function runs, so a user's registration of the same name, earlier or later, replaces
-the built-in one. **Hooks** share the request lifecycle in a namespace of their own:
-`register_hook{name, title?, description?, timeout_ms?, on_timeout?, handler(payload, req)}` (the tool rules for the
-name, timeout and copy) and `unregister_hook(name)`; the hook bridge submits `"hook:<name>"` (an unknown one: `"broker:
-unknown hook: <name>"`, kind `"unknown"`), `list_tools()` does not list hooks, and `req.tool` is the submitted key,
-`req.kind` `"tool"` or `"hook"`. The kind checks the result: a tool's is a string, a hook's a table `{ stdout?: string,
-exit_code: integer 0..255 }` (`stdout = vim.NIL` is none; copied, other fields dropped; `poll` gives it as the result); a handler that returns
-another value fails the request (`"<key>: the handler returned …"`), and `resolve()` with one fails it, then raises.
-`builtin.lua`'s `hooks` are registered with the tools. `chan` is the
-bridge's RPC channel, a positive integer (Lua in the editor cannot see which channel called it, so the bridge
-learns its own when it connects: `bridge/rpc.lua`): while requests have one, a watch on `util.poll` checks the channels every second and
-`cancel_channel(chan, "bridge gone")` the closed ones; a check that fails is logged and the watch goes on. A request
-without `chan` stays until polled or cancelled, so a bridge always passes it. Handlers must never wait synchronously
-for the user.
+**Agent status, session readiness and lifecycle, broker**: the rules are in `lua/duet/AGENTS.md`, the details in
+`status.lua`, `terminal.lua` and `broker.lua`.
 
 **MCP protocol, bridge processes, JSON files**: the MCP protocol (`bridge/protocol.lua`), the bridge processes (their
 RPC client of the editor, start, failure policy and exit) and the UTF-8 rule of the JSON duet writes
@@ -980,22 +702,9 @@ answers and fallback prompt instead (`tools/walkthrough.lua`). The plan hook's d
   and `launch.agent_version()`, which runs an adapter's `cmd` plus `version_args` once per editor (per command,
   version arguments, env and session root, in that root, cached) before the first session there, 1 s at most (#478).
 - **Registries and lazy loading.** Nothing under `duet.*` loads at startup, so never rely on a module registering
-  itself when it loads. Built-in subcommands go in the built-in section at the bottom of `commands.lua`, and health
-  checks at the bottom of `health.lua`, each with a closure that `require`s the feature module when it runs. The same
-  rule applies to the broker's tools, prompts and hooks, whose specs are in `broker/builtin.lua`, registered by the
-  broker (at its bottom) on the registry's first use. `register()` stays public for runtime and third-party use.
-- **Classifying buffers and windows**: ask one function per question. `terminal.session_of(buf)` tells a duet
-  terminal and its session, `terminal.layout_of(win)` the layout of its window (only `duet.terminal` reads
-  `b:duet_session`; only `duet.terminal.layout` reads `w:duet_layout` and the other `w:duet_*` variables, and
-  `b:duet_hand`, the last hand size, kept on the terminal buffer), `util.is_float(win)` a floating window,
-  `util.is_code_window(win)` a window that shows code (not a terminal, list or document of `duet.show`), and
-  `util.file_path(buf)` / `util.path_of_name(name)` the real file a buffer names (the one place with the URI-scheme rule). Build extra conditions on top of them rather than copying
-  their checks. `review.ui.is_review_window(win)` tells a review's diff window: one that shows the file's own buffer
-  is a code window (the context reads it), but `duet.open` never opens a file in it (the `review` fact in
-  `open/facts.lua`, checked by `open/plan.lua`'s `accepts()`).
-- **Subcommands**: `impl(args, opts)` gets the words after the subcommand name and the user-command options;
-  `opts.rest` is the raw text after the subcommand name, for free text such as `:Duet send`. Return `nil, err` (or
-  `false, err`) to show an error.
+  itself when it loads: built-ins are registered from a registry's built-in section (`lua/duet/AGENTS.md`).
+- **Buffers, windows and subcommands**: ask the one function for each question about a buffer or window, and give a
+  subcommand the `impl(args, opts)` shape; both in `lua/duet/AGENTS.md`.
 - **Fail open toward the agent.** If duet breaks (parent gone, bad payload), a hook exits 0 with no output, and a tool
   returns an `isError` result instead of hanging.
 - **Naming**: module tables are `M`; classes are `PascalCase` with `Class.new`; private helpers are `local function`.
@@ -1018,8 +727,7 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   so; a new option of this kind does too.
   `tests/test_doc.lua` checks that every schema key has a help tag (`duet-config-<path>`, `*` segments dropped, `.`
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
-- **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
-  at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
+- **Logging**: `log.lua` loads in the bridges too; its rules are in `lua/duet/AGENTS.md`.
 - **Site**: the manual's one source is `doc/duet.txt`; the site on GitHub Pages (https://ksysoev.github.io/duet.nvim/)
   is generated from it, one page per numbered section, and a landing page as its index, generated from `README.md`
   (`scripts/site/readme.lua` parses it, `scripts/site/landing.lua` frames it), so the README is the one source of the

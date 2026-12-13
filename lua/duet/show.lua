@@ -1,6 +1,8 @@
 ---@brief Documents shown to the user: scratch buffers named `duet://show/<title>` (or a real
 --- file, read-only), placed in one document window per tab, and the list of recent ones, which
---- `:Duet history` lists. Used by the `show` MCP tool. See |duet.show()| and |:Duet-history|.
+--- `:Duet history` lists (M.list(), M.reopen(), M.complete()). A file that has a swap file is shown
+--- as a read-only copy. A show with `{ listed = false }` is not one of the recent ones. Used by the
+--- `show` MCP tool. See |duet.show()| and |:Duet-history|.
 
 local M = {}
 

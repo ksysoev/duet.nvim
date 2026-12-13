@@ -3,7 +3,10 @@
 --- the editor. The guard follows the process from its start (the exec watch), keeps a
 --- terminal started hidden in a hidden float until then, kills such a process with SIGKILL
 --- on a stop, and waits for exec before the terminal leaves its last window. One guard per
---- session (`session.exec_guard`); the session tells it what happens to the terminal.
+--- session (`session.exec_guard`); the session tells it what happens to the terminal: the start,
+--- a show (BufWinEnter: shown()), a window leaving (BufWinLeave: settle()), a stop, a restart's
+--- hand-over and the release. The process before exec is not lifecycle state: the session has no
+--- field for it but this guard, and tests read pending() and float().
 ---
 --- The guard holds plain data only (its methods live on the metatable), so a session stays
 --- plain data too (e.g. for terminal.list() over RPC). Every call to duet.terminal.exec looks
