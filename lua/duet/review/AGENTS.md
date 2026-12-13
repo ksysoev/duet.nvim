@@ -70,12 +70,12 @@ Details: `ui.lua` (`duet.Renderer`), `render/native.lua`.
   any view can reuse it. A "-" annotation is drawn only when there is an old window.
 - **Neovim lines up a diff's windows by lines and filler only.** Each owner of virtual lines in the diff (the
   annotator, a walkthrough's markers) pads the other window with a `Pad` of its own (`pad.lua`), placed with the
-  view's `across()`; the pads of two owners add up. Its blank rows go through `view:fit()`, after a note's text in the
-  note's own mark (Neovim does not keep two marks at one place in the order they were made), each tagged with its
-  pad, so one pad's `fit` or `clear` touches only its own rows.
+  view's `across()`; the pads of two owners add up. Blank rows facing a note go into the note's own mark, after its
+  text, through the annotator's `fit` (`view:fit()` for the other owners: Neovim does not keep two marks at one place
+  in the order they were made), each tagged with its pad, so one pad's `fit` or `clear` touches only its own rows.
 - **A block of lines facing filler lines is the view's filler layer's** (`view:layer()`): Neovim draws virtual lines
-  before a gap's filler, so a pad leaves those gaps to the layer. Nothing is padded above the first line (diff
-  mode's `'topfill'`).
+  before a gap's filler, so a pad leaves those gaps to the layer. A pad draws nothing above the first line (diff
+  mode's `'topfill'`); the walkthrough's markers draw their own lines there (`walkthrough/markers.lua`).
 
 Details: `annotate.lua`, `pad.lua` (header: the pad and the layer).
 
@@ -99,8 +99,9 @@ Details: `annotate.lua`, `pad.lua` (header: the pad and the layer).
 - **One view per annotation store with `exclusive`.** `ui.conflict()` is asked first, so a waited review fails,
   telling the user, before it closes or supersedes an earlier review or leaves Terminal mode. A superseded view
   stands in no one's way.
-- **Every review key works on the file's own buffer** too: those Vim uses there after `<LocalLeader>`, the others as
-  typed. `keys.lua` is the one table of the keys; the overlay puts the buffer's own mappings back.
+- **Every review key but the panel's `<CR>` works on the file's own buffer** too (the panel's `f F r` only in a view
+  with a panel): those Vim uses there after `<LocalLeader>`, the others as typed. `keys.lua` is the one table of the
+  keys; the overlay puts the buffer's own mappings back.
 - `:Duet review` and `:Duet annotate` ask to resume saved annotations; the agent's reviews never ask.
 
 Details: `session.lua` (`duet.review.SessionOpts`, `SessionEvent`), `ui.lua` (`ViewOpts`, `View`), `keys.lua`.
