@@ -578,6 +578,28 @@ local function settings_files(env)
   return files
 end
 
+---Read a settings file: its text, or nil and why it exists but cannot be read (nil, nil for a
+---missing file). Only a regular file is opened, after following symlinks: a FIFO would block
+---the read, a device such as /dev/zero would never end it.
+---@param path string
+---@return string|nil text
+---@return string|nil err
+local function read_settings(path)
+  local stat = vim.uv.fs_stat(path)
+  if not stat then
+    return nil, nil
+  elseif stat.type ~= "file" then
+    return nil, "not a regular file"
+  end
+  local fd, open_err = io.open(path, "rb")
+  if not fd then
+    return nil, open_err
+  end
+  local text, read_err = fd:read("*a")
+  fd:close()
+  return text, read_err
+end
+
 ---Report other ExitPlanMode hooks in Claude Code's settings files (read only): they run with
 ---duet's plan review, and a deny from either keeps Claude in plan mode.
 ---@param env? table<string, any> the agent's own environment
@@ -585,14 +607,7 @@ local function check_plan_hooks(env)
   local warned = false
   for _, path in ipairs(settings_files(env)) do
     local shown = vim.fn.fnamemodify(path, ":~")
-    local fd, open_err = io.open(path, "rb")
-    local text, read_err
-    if fd then
-      text, read_err = fd:read("*a")
-      fd:close()
-    elseif vim.uv.fs_stat(path) then
-      read_err = open_err
-    end
+    local text, read_err = read_settings(path)
     local settings
     -- A blank file has no settings, as a missing one.
     if text and vim.trim(text) ~= "" then

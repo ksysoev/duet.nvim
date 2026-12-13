@@ -470,6 +470,69 @@ T["agents"]["warns about a settings file it cannot read, and claims no ok then; 
   end
 end
 
+T["agents"]["never opens a settings path that is not a regular file; reads a symlink to one"] = function()
+  local home = assert(child.home, "the child has no home")
+  -- No user settings: only the project root's file is checked.
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { home .. "/no-claude-config" })
+  local target = home .. "/real-settings.json"
+  write_settings(target, PLAN_HOOK)
+  local cases = {
+    {
+      name = "a FIFO",
+      make = function(path)
+        h.run({ "mkfifo", path })
+      end,
+      special = true,
+    },
+    {
+      name = "a symlink to /dev/zero",
+      make = function(path)
+        assert(vim.uv.fs_symlink("/dev/zero", path))
+      end,
+      special = true,
+    },
+    {
+      name = "a symlink to a regular file",
+      make = function(path)
+        assert(vim.uv.fs_symlink(target, path))
+      end,
+    },
+  }
+  for _, case in ipairs(cases) do
+    local root = h.git_repo()
+    vim.fn.mkdir(root .. "/.claude", "p")
+    local path = root .. "/.claude/settings.json"
+    case.make(path)
+    child.lua("vim.cmd.cd(...)", { root })
+    setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+    local report = checkhealth()
+    local shown = child.lua_get("vim.fn.fnamemodify(..., ':~')", { path })
+    local hook = ('WARNING %s: PreToolUse hook "ExitPlanMode": plan-check'):format(shown)
+    eq({
+      case.name,
+      has(report, ("WARNING cannot read %s: not a regular file"):format(shown)),
+      has(report, hook),
+      has(report, "no other ExitPlanMode hook found"),
+    }, { case.name, case.special == true, not case.special, false })
+  end
+end
+
+T["agents"]["keeps the warning of a regular settings file it cannot open"] = function()
+  local home = assert(child.home, "the child has no home")
+  local config_dir = home .. "/claude-config"
+  child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { config_dir })
+  write_settings(config_dir .. "/settings.json", PLAN_HOOK)
+  assert(vim.uv.fs_chmod(config_dir .. "/settings.json", 0))
+  if vim.uv.fs_access(config_dir .. "/settings.json", "R") then
+    MiniTest.skip("a mode 000 file is still readable here (root?)")
+  end
+  setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
+  local report = checkhealth()
+  eq(has(report, ("WARNING cannot read %s/settings.json: "):format(config_dir)), true)
+  eq(has(report, "not a regular file"), false)
+  eq(has(report, "no other ExitPlanMode hook found"), false)
+end
+
 T["agents"]["CLAUDE_CONFIG_DIR of agents.claude.env wins over the editor's"] = function()
   local home = assert(child.home, "the child has no home")
   child.lua("vim.env.CLAUDE_CONFIG_DIR = ...", { home .. "/editor-dir" })

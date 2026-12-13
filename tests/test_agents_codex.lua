@@ -605,7 +605,7 @@ local function health_reports(lines, env, args, files)
     h.write_file(dir, "system.toml", files.system)
   end
   if files.managed_dir then
-    -- A directory where the file should be: it exists, and reading it fails.
+    -- A directory where the file should be: it exists, and is never opened (not a regular file).
     vim.fn.mkdir(dir .. "/managed.toml", "p")
   elseif files.managed then
     h.write_file(dir, "managed.toml", files.managed)
@@ -901,13 +901,67 @@ T["health()"]["reads no managed config on Windows"] = function()
 end
 
 T["health()"]["warns about a config file it cannot read"] = function()
-  -- A directory where the file should be: it exists, and reading it fails.
+  -- A directory where the file should be: it exists, and is never opened (not a regular file).
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir .. "/config.toml", "p")
   local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
   vim.fn.delete(dir, "rf")
   eq(#reports, 3)
   eq(reports[3]:find("^warn: cannot read .*config%.toml: ") ~= nil, true)
+end
+
+T["health()"]["never opens a config path that is not a regular file; reads a symlink to one"] = function()
+  local target = vim.fn.tempname()
+  vim.fn.writefile({ 'notify = ["x"]' }, target)
+  local cases = {
+    {
+      name = "a FIFO",
+      make = function(path)
+        h.run({ "mkfifo", path })
+      end,
+      special = true,
+    },
+    {
+      name = "a symlink to /dev/zero",
+      make = function(path)
+        assert(vim.uv.fs_symlink("/dev/zero", path))
+      end,
+      special = true,
+    },
+    {
+      name = "a symlink to a regular file",
+      make = function(path)
+        assert(vim.uv.fs_symlink(target, path))
+      end,
+    },
+  }
+  for _, case in ipairs(cases) do
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    case.make(dir .. "/config.toml")
+    local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
+    vim.fn.delete(dir, "rf")
+    local shown = vim.pesc(vim.fn.fnamemodify(dir, ":~") .. "/config.toml")
+    local want = case.special and "^warn: cannot read " .. shown .. ": not a regular file$"
+      or "^warn: " .. shown .. ":1 sets notify: "
+    eq({ case.name, #reports, reports[3]:find(want) ~= nil }, { case.name, 3, true })
+  end
+  vim.fn.delete(target)
+end
+
+T["health()"]["keeps the warning of a regular config file it cannot open"] = function()
+  local dir = vim.fn.tempname()
+  h.write_file(dir, "config.toml", 'notify = ["x"]\n')
+  assert(vim.uv.fs_chmod(dir .. "/config.toml", 0))
+  if vim.uv.fs_access(dir .. "/config.toml", "R") then
+    vim.fn.delete(dir, "rf")
+    MiniTest.skip("a mode 000 file is still readable here (root?)")
+  end
+  local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
+  vim.fn.delete(dir, "rf")
+  eq(#reports, 3)
+  eq(reports[3]:find("^warn: cannot read .*config%.toml: ") ~= nil, true)
+  eq(reports[3]:find("not a regular file", 1, true), nil)
 end
 
 T["root_notify()"] = MiniTest.new_set()

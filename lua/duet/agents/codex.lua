@@ -557,18 +557,26 @@ local function config_files(env)
 end
 
 ---The line on which a config file of Codex's sets `notify` in its root table (read only), or nil:
----a missing file, none there, or a file that exists but cannot be read, which is a warning.
+---a missing file, none there, or a file that exists but cannot be read or is not a regular file
+---(never opened), which is a warning.
 ---@param path string
 ---@param shown string the path as messages show it
 ---@return integer|nil
 local function file_notify(path, shown)
-  local fd, open_err = io.open(path, "rb")
+  local stat = vim.uv.fs_stat(path)
   local text, read_err
-  if fd then
-    text, read_err = fd:read("*a")
-    fd:close()
-  elseif vim.uv.fs_stat(path) then
-    read_err = open_err
+  if stat and stat.type ~= "file" then
+    -- Never opened (symlinks followed): a FIFO would block the read, a device such as
+    -- /dev/zero would never end it.
+    read_err = "not a regular file"
+  elseif stat then
+    local fd, open_err = io.open(path, "rb")
+    if fd then
+      text, read_err = fd:read("*a")
+      fd:close()
+    else
+      read_err = open_err
+    end
   end
   if read_err then
     vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
