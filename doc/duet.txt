@@ -2333,10 +2333,14 @@ its MCP server (an MCP server of yours named `duet` stays, with a
 warning, and duet's tools are then not in the session); `@duet` to a
 `tools` list without `*` (an agent without `tools` gets `["@duet"]`, as
 Kiro gives it no tools); its system prompt after yours; its skills to
-`resources`. Kiro upgrades the copy of an older (V2) agent on load, never
-your file. An agent duet cannot use (not found, a file it cannot read or
+`resources` (only with its own MCP server: they call duet's tools). The
+copy leaves out your `keyboardShortcut` (Kiro would warn that two agents
+have it) and any field set to null or left empty (unset: Kiro refuses a
+null). Kiro upgrades the copy of an older (V2) agent on load, never your
+file. An agent duet cannot use (not found, a file it cannot read or
 parse, a `file://` prompt it cannot read or that is absolute, a number
-too large for JSON, Kiro's other built-in agents
+too large for JSON, a `tools` or `resources` that is not a list or an
+`mcpServers` that is not an object, Kiro's other built-in agents
 `kiro_help` and `kiro_planner`, which have no file, or one named
 `duet-nvim`) gives a short warning when the session starts, and duet's
 agent is then the one Kiro's default agent gives. The whole of it (the

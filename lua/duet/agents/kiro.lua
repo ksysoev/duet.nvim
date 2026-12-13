@@ -34,18 +34,22 @@
 ---   read: a project's agents and settings (`.kiro/agents/`, `.kiro/settings/cli.json`) load in
 ---   Kiro only once the user trusts the folder, and a copy would skip that prompt. An agent duet
 ---   cannot use (not found in the Kiro home, a file it cannot read or parse, a `file://` prompt
----   it cannot read or that is absolute, which Kiro refuses, a number JSON cannot hold, Kiro's
----   other built-in agents, which have no file, or one named `duet-nvim`) is a warning, and the
----   built-in default it is.
+---   it cannot read or that is absolute, which Kiro refuses, a number JSON cannot hold, a
+---   `tools` or `resources` not a list or an `mcpServers` not an object, which duet cannot add
+---   to, Kiro's other built-in agents, which have no file, or one named `duet-nvim`) is a
+---   warning (a short line notified, the whole of it logged and in health), and the built-in
+---   default it is.
 --- - duet's agent file from the user's agent: a copy of its fields (JSON; a Markdown agent's front
 ---   matter, its body as `prompt`), so their prompt, tools, model, permissions, hooks and
 ---   resources apply. A V2 agent is copied as it is: Kiro upgrades the copy on load, never the
----   user's file; its `kiroUpgrade` (which fingerprints the user's file) is left out. duet sets
----   `name`, puts its system prompt after the agent's `prompt` (Kiro's base system prompt still
----   applies), adds its bridge to `mcpServers` (unless the agent has a server named `duet`: a
----   warning, and theirs stays), `@duet` (all of duet's tools) to a `tools` list without `*` (an
----   agent without `tools` has none: `["@duet"]`), and its skills to `resources`; its own
----   `description` when the agent has none.
+---   user's file. Left out of the copy: `kiroUpgrade` (it fingerprints the user's file),
+---   `keyboardShortcut` (Kiro warns about two agents with one shortcut) and every top-level null
+---   field (a Markdown agent's empty `hooks:`; Kiro refuses an agent with one). duet sets `name`,
+---   puts its system prompt after the agent's `prompt` (Kiro's base system prompt still applies),
+---   adds its bridge to `mcpServers`, `@duet` (all of duet's tools) to a `tools` list without `*`
+---   (an agent without `tools` has none: `["@duet"]`) and its skills to `resources`, unless the
+---   agent has a server named `duet` (a warning; theirs stays, and duet adds none of these: its
+---   skills call its tools); its own `description` when the agent has none.
 --- - duet's agent file from the built-in default agent (V3 format, no V2-only `toolsSettings`,
 ---   `allowedTools`, `toolAliases` or object `hooks`, which V3 would migrate): `prompt` duet's
 ---   system prompt; `mcpServers` duet's bridge; then what Kiro's built-in default agent has
@@ -222,8 +226,16 @@ end
 ---@return table
 local function based_on(spec, user)
   local agent = vim.deepcopy(user)
+  -- A null field is an unset one (a Markdown agent's empty `hooks:`): Kiro refuses a null.
+  for key, value in pairs(agent) do
+    if value == vim.NIL then
+      agent[key] = nil
+    end
+  end
   -- It fingerprints the user's file, not this one.
   agent.kiroUpgrade = nil
+  -- Theirs already: Kiro warns about two agents with one shortcut.
+  agent.keyboardShortcut = nil
   agent.name = M.AGENT_NAME
   if type(agent.description) ~= "string" or agent.description == "" then
     agent.description = DESCRIPTION
@@ -236,24 +248,21 @@ local function based_on(spec, user)
   agent.prompt = #prompts > 0 and table.concat(prompts, "\n\n") or nil
   local servers = type(agent.mcpServers) == "table" and agent.mcpServers or vim.empty_dict()
   agent.mcpServers = servers
+  -- Only with duet's own server: duet's skills call its tools, which a server of the user's
+  -- named like it does not have.
   if spec.mcp and servers[spec.mcp.name] == nil then
     servers[spec.mcp.name] = server_entry(spec.mcp)
     local tool = "@" .. spec.mcp.name
-    if agent.tools == nil or agent.tools == vim.NIL then
+    if agent.tools == nil then
       agent.tools = { tool }
     elseif
       type(agent.tools) == "table"
-      and vim.islist(agent.tools)
       and not vim.tbl_contains(agent.tools, "*")
       and not vim.tbl_contains(agent.tools, tool)
     then
       agent.tools[#agent.tools + 1] = tool
     end
-  end
-  if agent.resources == nil or agent.resources == vim.NIL then
-    agent.resources = {}
-  end
-  if type(agent.resources) == "table" and vim.islist(agent.resources) then
+    agent.resources = type(agent.resources) == "table" and agent.resources or {}
     vim.list_extend(agent.resources, skill_resources(spec))
   end
   return agent
@@ -318,6 +327,43 @@ function M.split_agent_arg(args)
   return name, rest
 end
 
+---Whether `value` is a JSON list: an empty table one only without the metatable of a decoded `{}`.
+---@param value any
+---@return boolean
+local function is_list(value)
+  return type(value) == "table" and vim.islist(value) and (next(value) ~= nil or getmetatable(value) == nil)
+end
+
+---Whether `value` is a JSON object: string keys, or the empty one a decoded `{}` is.
+---@param value any
+---@return boolean
+local function is_object(value)
+  if type(value) ~= "table" then
+    return false
+  end
+  return next(value) == nil and getmetatable(value) ~= nil or next(value) ~= nil and not vim.islist(value)
+end
+
+-- The fields of a user's agent duet adds to, and what each must be (unset or null: none).
+local FIELD_KINDS = {
+  { name = "tools", check = is_list, kind = "a list" },
+  { name = "resources", check = is_list, kind = "a list" },
+  { name = "mcpServers", check = is_object, kind = "an object" },
+}
+
+---Why a field duet adds to has a type it cannot add to, or nil.
+---@param agent table
+---@return string|nil
+local function wrong_field(agent)
+  for _, field in ipairs(FIELD_KINDS) do
+    local value = agent[field.name]
+    if value ~= nil and value ~= vim.NIL and not field.check(value) then
+      return ("its %s is not %s"):format(field.name, field.kind)
+    end
+  end
+  return nil
+end
+
 ---Whether `value` holds a number JSON cannot write (an infinity or NaN, e.g. `1e999`), which
 ---json() would throw on.
 ---@param value any
@@ -356,7 +402,10 @@ function M:read_agent()
   if not name then
     local default, setting_warnings = reader.default_name(user_home)
     for _, full in ipairs(setting_warnings) do
-      warnings[#warnings + 1] = { short = "kiro: cannot read your Kiro settings: " .. FALLBACK .. HEALTH, full = full }
+      warnings[#warnings + 1] = {
+        short = "kiro: cannot read your Kiro settings: " .. FALLBACK .. HEALTH,
+        full = full .. "; " .. FALLBACK,
+      }
     end
     name = default
   end
@@ -399,6 +448,10 @@ function M:read_agent()
   end
   if has_nonfinite(found.agent) then
     return fallback(cannot, ("%s (%s): a number in it is too large for JSON"):format(cannot, found.path))
+  end
+  local wrong = wrong_field(found.agent)
+  if wrong then
+    return fallback(cannot, ("%s (%s): %s"):format(cannot, found.path, wrong))
   end
   local bad = utf8.find_invalid(found.agent)
   if bad then

@@ -1196,20 +1196,30 @@ T["options()"]["read_config: called with the root once; its value is spec.config
   eq(capture.messages, {})
 end
 
-T["options()"]["read_config: each warning notified and logged, one line each"] = function()
+T["options()"]["read_config: each warning notified, one line each, and logged at debug only"] = function()
   require("duet.config").setup({})
   local reader = reading_agent(function()
     return nil, { "kiro: first", "two\n  lines", 3 }
   end)
   local capture = h.capture_notify()
+  local log = require("duet.log")
+  local debug, debugged = log.debug, {}
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub, restored below
+  log.debug = function(fmt, ...)
+    debugged[#debugged + 1] = fmt:format(...)
+  end
   local opts
   local ok, logged = pcall(warnings, function()
     opts = launch().options(reader, "s1", "/w")
   end)
+  log.debug = debug
   capture.restore()
   assert(ok, logged)
   eq(assert(opts, "no options").config, nil)
-  eq(logged, { "launch: kiro: first", "launch: two lines" })
+  -- Not at warn: the adapter logs its own detail there.
+  eq(logged, {})
+  eq(vim.tbl_contains(debugged, "launch: kiro: first"), true)
+  eq(vim.tbl_contains(debugged, "launch: two lines"), true)
   eq(capture.messages, {
     { msg = "[duet] kiro: first", level = vim.log.levels.WARN },
     { msg = "[duet] two lines", level = vim.log.levels.WARN },
@@ -1222,13 +1232,18 @@ T["options()"]["read_config: a throw is one warning, and no config"] = function(
     error("boom\nstack", 0)
   end)
   local capture = h.capture_notify()
-  local ok, opts = pcall(launch().options, reader, "s1", "/w")
+  local opts
+  local ok, logged = pcall(warnings, function()
+    opts = launch().options(reader, "s1", "/w")
+  end)
   capture.restore()
-  eq(ok, true)
+  assert(ok, logged)
   eq(assert(opts, "no options").config, nil)
   eq(capture.messages, {
     { msg = "[duet] fake: cannot read your config: boom", level = vim.log.levels.WARN },
   })
+  -- A throw is logged at warn.
+  eq(vim.tbl_contains(logged, "launch: fake: cannot read your config: boom"), true)
 end
 
 T["options()"]["read_config: read without a bridge too"] = function()

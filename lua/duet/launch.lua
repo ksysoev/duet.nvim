@@ -185,8 +185,9 @@ function M.agent_version(agent, cwd)
 end
 
 ---What the adapter's `read_config(cwd)` reads from the user's files, for `spec.config`; nil
----without one. Each warning it gives (a string; others are ignored) is logged and notified, one
----line each; a throw is too, as one warning, and gives no config.
+---without one. Each warning it gives (a string; others are ignored) is notified, one line each,
+---and logged at debug (the adapter logs its own detail); a throw is notified as one warning and
+---logged at warn, and gives no config.
 ---@param agent duet.Agent
 ---@param cwd string the session's root
 ---@return any
@@ -195,20 +196,19 @@ local function read_config(agent, cwd)
     return nil
   end
   local log, util = require("duet.log"), require("duet.util")
-  ---@param msg string
-  local function warn(msg)
-    log.warn("launch: %s", msg)
-    util.notify(msg, vim.log.levels.WARN)
-  end
   local ok, config, warnings = pcall(agent.read_config, agent, cwd)
   if not ok then
-    warn(util.error_line(("%s: cannot read your config"):format(agent.name), config))
+    local msg = util.error_line(("%s: cannot read your config"):format(agent.name), config)
+    log.warn("launch: %s", msg)
+    util.notify(msg, vim.log.levels.WARN)
     return nil
   end
   for _, warning in ipairs(type(warnings) == "table" and warnings or {}) do
     if type(warning) == "string" then
       -- One line: a multi-line notification waits for the hit-enter prompt.
-      warn(vim.trim((warning:gsub("%s*\n%s*", " "))))
+      local msg = vim.trim((warning:gsub("%s*\n%s*", " ")))
+      log.debug("launch: %s", msg)
+      util.notify(msg, vim.log.levels.WARN)
     end
   end
   return config

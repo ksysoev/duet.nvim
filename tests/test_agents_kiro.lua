@@ -491,6 +491,22 @@ local based_cases = {
     extra = { skills = { SKILL } },
     want = { resources = { "skill://" .. SKILLS .. "/walkthrough/SKILL.md" } },
   },
+  {
+    name = "a server of theirs named duet: no skills of duet's (they call duet's tools)",
+    user = { resources = { "file://A.md" }, mcpServers = { duet = { command = "theirs" } } },
+    extra = { skills = { SKILL } },
+    want = { resources = { "file://A.md" } },
+  },
+  {
+    name = "their keyboardShortcut: left out (Kiro warns about a shortcut twice)",
+    user = { keyboardShortcut = "ctrl+shift+r" },
+    want = { keyboardShortcut = vim.NIL },
+  },
+  {
+    name = "a null field: left out (Kiro refuses a null)",
+    user = { hooks = vim.NIL, model = vim.NIL, tools = vim.NIL },
+    want = { hooks = vim.NIL, model = vim.NIL, tools = { "@duet" } },
+  },
 }
 
 for _, case in ipairs(based_cases) do
@@ -514,6 +530,12 @@ T["launch()"]["bases duet's agent on the user's: empty objects stay objects"] = 
   eq(text:find('"mcpServers":{}', 1, true) ~= nil, true)
   eq(text:find('"toolsSettings":{}', 1, true) ~= nil, true)
   eq(text:find('"tools":[]', 1, true) ~= nil, true)
+end
+
+T["launch()"]["bases duet's agent on the user's: writes no null"] = function()
+  local user = { name = "mine", hooks = vim.NIL, welcomeMessage = vim.NIL }
+  local text = files(kiro():launch(spec({ config = { name = "mine", path = "/x", agent = user } })))[AGENT_FILE]
+  eq(text:find("null", 1, true), nil)
 end
 
 ---The adapter, with `args` and its Kiro home `<root>/home`, after writing `user_files` under a
@@ -760,6 +782,38 @@ local read_cases = {
     warnings = { "kiro: cannot read your Kiro settings {home}/settings/cli.json: invalid JSON: " },
   },
   {
+    name = "tools that is not a list: a warning",
+    files = { ["home/agents/mine.json"] = '{"tools":"read"}' },
+    args = { "--agent", "mine" },
+    warnings = { "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): its tools is not a list" .. FALLBACK },
+  },
+  {
+    name = "resources that is an object: a warning",
+    files = { ["home/agents/mine.json"] = '{"resources":{}}' },
+    args = { "--agent", "mine" },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.json): its resources is not a list" .. FALLBACK,
+    },
+  },
+  {
+    name = "mcpServers that is a list: a warning",
+    files = { ["home/agents/mine.md"] = "---\nmcpServers: []\n---\n" },
+    args = { "--agent", "mine" },
+    warnings = {
+      "kiro: cannot read your agent 'mine' ({home}/agents/mine.md): its mcpServers is not an object" .. FALLBACK,
+    },
+  },
+  {
+    name = "empty fields of a Markdown agent: null, so unset",
+    files = { ["home/agents/mine.md"] = "---\nname: mine\nhooks:\ntools:\nmcpServers:\n---\n" },
+    args = { "--agent", "mine" },
+    want = {
+      name = "mine",
+      path = "home/agents/mine.md",
+      agent = { name = "mine", hooks = vim.NIL, tools = vim.NIL, mcpServers = vim.NIL },
+    },
+  },
+  {
     name = "an MCP server of theirs named duet: a warning",
     files = { ["home/agents/mine.json"] = '{"mcpServers":{"duet":{"command":"x"}}}' },
     args = { "--agent", "mine" },
@@ -816,6 +870,13 @@ for _, case in ipairs(read_cases) do
       eq(vim.startswith(shorts[i], "kiro: "), true)
     end
   end
+end
+
+T["read_config()"]["settings it cannot read: the whole warning says duet uses Kiro's default agent"] = function()
+  local adapter = user_setup({ ["home/settings/cli.json"] = "nope" })
+  local _, warnings = require("duet.agents.kiro").read_agent(adapter)
+  eq(#warnings, 1)
+  eq(vim.endswith(warnings[1].full, FALLBACK), true)
 end
 
 T["read_config()"]["logs each warning whole, and the agent it is based on"] = function()
