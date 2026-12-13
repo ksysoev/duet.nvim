@@ -43,7 +43,8 @@ local windows = require("duet.terminal.windows")
 ---@field out_tick integer|nil the terminal buffer's changedtick when the start-up wait last saw it change
 ---@field out_text string|nil the terminal buffer's text (its lines joined) the start-up wait last saw
 ---@field out_at integer|nil the loop time the start-up wait last saw new text (or the job started)
----@field drawn boolean|nil the agent has drawn some text since its job started (the start-up wait)
+---@field drawn boolean|nil the agent has drawn some text since its job started, before jobstart() returned
+---  included (the start-up wait)
 ---@field quiet_logged boolean|nil the start-up wait has logged that it reached its cap
 ---@field exec_guard duet.ExecGuard the guard of the agent's process until it has run exec (see
 ---  duet.terminal.exec_guard): its pending state and the hidden start float
@@ -421,6 +422,10 @@ local function spawn(self, plan, win)
   self.out_tick = vim.api.nvim_buf_get_changedtick(self.buf)
   self.out_text = table.concat(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false), "\n")
   self.out_at = self.started_at
+  -- The buffer is new, but jobstart() can return with the agent's first output already in it
+  -- (seen with Neovim 0.13 on a busy machine): that text counts as drawn, or a screen that then
+  -- stays the same would never be seen drawn and wait the whole send.ready_timeout_ms.
+  self.drawn = self.out_text:find("%S") ~= nil
   self.exec_guard:start(job)
   watch_first_ready(self)
   -- duet.status tracks the editor's focus once it has loaded: from the first start on, so a
