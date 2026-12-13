@@ -27,6 +27,21 @@ local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" 
 
 local SKILL = { name = "walkthrough", description = 'Walk "them" through', content = "Do it.\n" }
 
+local PLUGIN_JSON = { name = "duet", description = "duet.nvim's skills and hooks for this session" }
+local HOOKS_FILE = PLUGIN .. "/hooks.json"
+
+-- The hook bridge's command, with a word the shell must quote.
+local HOOK_CMD = { "/bin/nvim", "-l", "/p p/hook.lua", "status" }
+local HOOK_BASH = "/bin/nvim -l '/p p/hook.lua' status"
+
+---A status hook of the spec on `event`.
+---@param event string
+---@param extra? table
+---@return duet.HookSpec
+local function hook(event, extra)
+  return vim.tbl_extend("force", { name = "status", event = event, command = HOOK_CMD, timeout_s = 30 }, extra or {})
+end
+
 ---duet's server entry of MCP above, with `extra` over it.
 local function server(extra)
   return vim.tbl_extend("force", {
@@ -70,11 +85,52 @@ local launch_cases = {
     spec = { skills = { SKILL } },
     argv = { "copilot", "--plugin-dir", PLUGIN },
     files = {
-      [PLUGIN .. "/plugin.json"] = { name = "duet", description = "duet.nvim's skills for this session" },
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
       [PLUGIN .. "/skills/walkthrough/SKILL.md"] = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
     },
   },
   { name = "no skills: no plugin", spec = { skills = {} }, argv = { "copilot" }, files = {} },
+  { name = "no skills, no hooks: no plugin", spec = { skills = {}, hooks = {} }, argv = { "copilot" }, files = {} },
+  {
+    name = "hooks without skills: the plugin with hooks.json, --plugin-dir",
+    spec = { hooks = { hook("UserPromptSubmit"), hook("Stop"), hook("Stop", { timeout_s = 5 }) } },
+    argv = { "copilot", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = {
+        version = 1,
+        hooks = {
+          UserPromptSubmit = { { type = "command", bash = HOOK_BASH, timeoutSec = 30 } },
+          Stop = {
+            { type = "command", bash = HOOK_BASH, timeoutSec = 30 },
+            { type = "command", bash = HOOK_BASH, timeoutSec = 5 },
+          },
+        },
+      },
+    },
+  },
+  {
+    name = "a hook without a timeout: no timeoutSec",
+    spec = { hooks = { { name = "status", event = "Notification", command = HOOK_CMD } } },
+    argv = { "copilot", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = { version = 1, hooks = { Notification = { { type = "command", bash = HOOK_BASH } } } },
+    },
+  },
+  {
+    name = "skills and hooks: one plugin, one --plugin-dir",
+    spec = { skills = { SKILL }, hooks = { hook("SessionStart") } },
+    argv = { "copilot", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [PLUGIN .. "/skills/walkthrough/SKILL.md"] = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
+      [HOOKS_FILE] = {
+        version = 1,
+        hooks = { SessionStart = { { type = "command", bash = HOOK_BASH, timeoutSec = 30 } } },
+      },
+    },
+  },
   {
     name = "the system prompt: an instructions file in the run dir, its directory in the env",
     spec = { system_prompt = "Use duet." },
@@ -167,6 +223,11 @@ T["launch()"]["refuses a value that is not UTF-8"] = MiniTest.new_set({
       { skills = { { name = "tour", description = "d", content = "\255" } } },
       "copilot: cannot write plugin/skills/tour/SKILL.md: the skill's content is not valid UTF-8",
     },
+    {
+      "a hook command, named as given",
+      { hooks = { hook("Stop", { command = { "/bin/nvim", "/h\255 x" } }) } },
+      "copilot: cannot write hooks.json: '/h\239\191\189 x' is not valid UTF-8, which a JSON file must be",
+    },
   },
 })
 
@@ -198,7 +259,17 @@ end
 T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(copilot(), assert(launch.options(copilot(), "s1", "/work")))
-  eq(s.hooks, nil)
+  local events = vim.tbl_map(function(spec_hook)
+    return spec_hook.name .. " " .. spec_hook.event
+  end, s.hooks or {})
+  eq(events, {
+    "status UserPromptSubmit",
+    "status Stop",
+    "status Notification",
+    "status SessionStart",
+    "status PostToolUse",
+    "status PostToolUseFailure",
+  })
   local names = vim.tbl_map(function(skill)
     return skill.name
   end, s.skills or {})
@@ -214,6 +285,103 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   eq(by_path[prompt], require("duet.agents.copilot").instructions_file(s.system_prompt))
   eq(plan.env[ENV], vim.fs.joinpath(s.run_dir, "instructions"))
   eq(by_path[vim.fs.joinpath(s.run_dir, "plugin/skills/walkthrough/SKILL.md")] ~= nil, true)
+  local hooks = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "plugin/hooks.json")])
+  eq(hooks.version, 1)
+  local stop = hooks.hooks.Stop[1]
+  eq(vim.endswith(stop.bash, "hook.lua status"), true)
+  eq(stop.timeoutSec, s.hooks[2].timeout_s)
+  local plugin_dirs = vim.tbl_filter(function(word)
+    return word == "--plugin-dir"
+  end, plan.argv)
+  eq(#plugin_dirs, 1)
+end
+
+local function payload(event, extra)
+  return vim.tbl_extend("force", {
+    session_id = "abc",
+    timestamp = "2026-12-13T10:00:00.000Z",
+    cwd = "/work",
+    hook_event_name = event,
+  }, extra or {})
+end
+
+T["read_status()"] = MiniTest.new_set({
+  parametrize = {
+    { "a prompt: busy", payload("UserPromptSubmit", { prompt = "hi" }), { "busy" } },
+    { "the turn's end: done", payload("Stop", { stop_reason = "end_turn" }), { "done" } },
+    { "the session's start: idle", payload("SessionStart", { source = "new" }), { "idle" } },
+    { "a tool call's end: busy", payload("PostToolUse", { tool_name = "bash" }), { "busy" } },
+    { "a failed tool call's end: busy", payload("PostToolUseFailure", { tool_name = "bash" }), { "busy" } },
+    {
+      "a permission prompt: needs you",
+      { sessionId = "abc", hook_event_name = "Notification", notification_type = "permission_prompt" },
+      { "needs_you" },
+    },
+    {
+      "a question: needs you",
+      { hook_event_name = "Notification", notification_type = "elicitation_dialog" },
+      { "needs_you" },
+    },
+    {
+      "a background agent's end: nothing",
+      { hook_event_name = "Notification", notification_type = "agent_completed" },
+      { nil, 'status: no status for the notification "agent_completed"' },
+    },
+    {
+      "a background agent idle: nothing",
+      { hook_event_name = "Notification", notification_type = "agent_idle" },
+      { nil, 'status: no status for the notification "agent_idle"' },
+    },
+    {
+      "a shell's end: nothing",
+      { hook_event_name = "Notification", notification_type = "shell_completed" },
+      { nil, 'status: no status for the notification "shell_completed"' },
+    },
+    {
+      "a notification without a type",
+      { hook_event_name = "Notification", notification_type = vim.NIL },
+      { nil, "status: no status for the notification nil" },
+    },
+    { "another event", payload("PreToolUse"), { nil, 'status: no status for the hook event "PreToolUse"' } },
+    {
+      "a camelCase payload (no event name)",
+      { sessionId = "abc", prompt = "hi" },
+      { nil, "status: no status for the hook event nil" },
+    },
+    { "null", vim.NIL, { nil, "status: the payload is not an object" } },
+    { "a string", "Stop", { nil, "status: the payload is not an object" } },
+  },
+})
+
+T["read_status()"]["works"] = function(_, input, want)
+  local got, err = copilot():read_status(input)
+  eq({ got, err }, want)
+end
+
+T["read_status()"]["through duet.agents, for every event the adapter declares"] = function()
+  local agents = require("duet.agents")
+  local adapter = copilot()
+  for _, ev in ipairs(adapter.hook_events.status) do
+    local fields = ev.event == "Notification" and { notification_type = "permission_prompt" } or nil
+    local got = agents.read_status(adapter, payload(ev.event, fields))
+    eq(type(got), "string")
+  end
+end
+
+T["read_conversation()"] = MiniTest.new_set({
+  parametrize = {
+    { "session_id", { session_id = "s-1", hook_event_name = "Stop" }, "s-1" },
+    { "a notification's sessionId", { sessionId = "s-2", hook_event_name = "Notification" }, "s-2" },
+    { "session_id first", { session_id = "s-1", sessionId = "s-2" }, "s-1" },
+    { "an empty session_id: sessionId", { session_id = "", sessionId = "s-2" }, "s-2" },
+    { "none", { hook_event_name = "Stop" }, nil },
+    { "not a string", { session_id = 42 }, nil },
+    { "null", vim.NIL, nil },
+  },
+})
+
+T["read_conversation()"]["works"] = function(_, input, want)
+  eq(copilot():read_conversation(input), want)
 end
 
 T["format_ref()"] = MiniTest.new_set({
