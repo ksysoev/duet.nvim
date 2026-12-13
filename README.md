@@ -146,4 +146,5 @@ through a whole first session.
 `:help duet` covers every command, option, key and MCP tool, the Lua API and the adapter interface. The same manual is
 on the web, one page per chapter, with search: https://ksysoev.github.io/duet.nvim/
 
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) (tooling, CI, the site, demo clips, releasing) and [AGENTS.md](AGENTS.md) (architecture, conventions).
+Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) (tooling, CI, the site, demo clips, releasing) and
+[AGENTS.md](AGENTS.md) (architecture, conventions).

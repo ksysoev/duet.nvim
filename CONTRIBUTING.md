@@ -165,10 +165,11 @@ A tag is a release, and the tag is the only version: nothing in the repo holds o
 - **The gate** (job Check, `scripts/release.sh`, tested by `tests/test_release.lua`): the tag is SemVer, the commit is
   on `main`, and a `ci.yml` run of `main`'s own events (push, schedule, dispatch) for it passed; Check waits while
   that run is going, and nothing is published before it passes. A run passes when every job but the Neovim nightly
-  cells succeeded (those are not required checks), so a new required job counts with no edit to the gate; failed
-  nightly cells give a warning. The gate catches mistakes, not abuse: a tag runs the workflow and script of its own
-  commit, and tags are not protected. Run a check locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh
-  on-main <sha>` (or `ci <full sha>`, `classify <tag>`).
+  cells (not required checks) succeeded, a skipped one not counting as success, so a new required job counts with no
+  edit to the gate. Failed nightly cells give a warning, and still turn the run red on `main`. The gate catches
+  mistakes, not abuse: a tag runs the workflow and script of its own commit, and tags are not protected. Run a check
+  locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
+  <tag>`).
 - **The rockspec's description** is `.github/extra.rockspec`, the action's `template` in both jobs that run it
   (LuaRocks, Rock (test mode)): Lux takes its `description` table whole, so every field is in the file. luarocks.org
   fills a module's page from the first rockspec uploaded only and never updates it, so a change to the text reaches

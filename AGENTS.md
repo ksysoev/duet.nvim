@@ -1026,21 +1026,23 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
 - **Site and demo**: the site is generated from `doc/duet.txt` and, for its landing page, `README.md`, so the README
   is the one source of the features, install and quick start; its own parts (badges, notes, pointers) stay between
   `<!-- landing: skip -->` and `<!-- landing: end -->`. `mise run site` fails on a `|tag|` or `'option'` with no
-  target, a duplicate tag or anchor, a README link to a site page or anchor that does not exist, and a code span the
-  parser cannot close: keep a code span on one line of the manual. A change that breaks a demo clip's replay (a new
-  or renamed MCP tool changes the requests the mock matches) records its fixture again (`mise run demo:record
-  <clip>`) in the same PR. How the site and the clips are built: `CONTRIBUTING.md`.
+  target, a duplicate tag or anchor, a README link to a site page or anchor that does not exist, a README construct
+  the landing page cannot render, and a code span the parser cannot close: keep a code span on one line of the
+  manual. A change that breaks a demo clip's replay (a new or renamed MCP tool changes the requests the mock matches)
+  records its fixture again (`mise run demo:record <clip>`) in the same PR. How the site and the clips are built:
+  `CONTRIBUTING.md`.
 - **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins the tools and defines the tasks. Run `mise trust && mise
   install` once.
 - **Workflows**: `mise run lint` lints `.github/` (actionlint, zizmor) and fails on any finding. Pin an action by
   commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`). A zizmor finding that stays gets
   an ignore with its reason, inline (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`. Give each job of
-  `release.yml` its own permissions (`permissions: {}` at the top).
+  `release.yml` its own permissions (`permissions: {}` at the top). No cache in a workflow that deploys: a PR's run
+  could poison the one `main` uses.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
   selene knows Neovim's names (`nvim.yml`, generated: never edit it; a name it misses goes in `vim.yml` with a
-  comment). A test that stubs a `vim` function (`vim.system = …`) says
-  `-- selene: allow(incorrect_standard_library_use)` on the line before.
+  comment; on a bump of the pinned Neovim, `mise run std`: see `CONTRIBUTING.md`). A test that stubs a `vim`
+  function (`vim.system = …`) says `-- selene: allow(incorrect_standard_library_use)` on the line before.
 - **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) and
   fails on any finding; `mise run lint` runs it, so `check` and CI's lint job do too. A function with any `@param` or
   `@return` annotates every parameter and return value (`incomplete-signature-doc`; an unused parameter is `_`, left
