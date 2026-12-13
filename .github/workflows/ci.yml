@@ -107,7 +107,7 @@ jobs:
           path: .tests
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
-      # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
+      # Coverage in one cell of each suite (see CONTRIBUTING.md, CI): luacov, the suite with
       # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `unit`). The other cells run
       # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never
       # fails the job: an install that fails leaves it off (the suite runs as in the other cells).
@@ -181,7 +181,7 @@ jobs:
           path: .tests
           key: tests-deps-${{ runner.os }}-${{ hashFiles('tests/minimal_init.lua') }}
       - run: nvim --version
-      # Coverage in one cell of each suite (see AGENTS.md, Testing): luacov, the suite with
+      # Coverage in one cell of each suite (see CONTRIBUTING.md, CI): luacov, the suite with
       # DUET_COVERAGE=1, the LCOV report and its upload to Codecov (flag `e2e`). The other cells run
       # without it. .tests/ is cached, so stats an earlier run left there are removed first. Coverage never
       # fails the job: an install that fails leaves it off (the suite runs as in the other cells).

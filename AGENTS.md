@@ -26,6 +26,9 @@ Early development. Work through the issues in milestone order: M0, M1, M1.5 Stab
 M5. Before you start an issue, check that its dependencies are merged. If the code disagrees with this file or #1, the
 merged code wins. Update this file in the same PR when you change architecture or conventions.
 
+The maintainer process (releasing, CI and its required checks, the site and the demo clips, and how the tooling
+works) is in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Nested AGENTS.md
 
 Some directories have an `AGENTS.md` of their own with the map and rules of that directory. An agent that loads nested
@@ -898,72 +901,31 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
   as `-`) and that the vimdoc's Defaults block equals `config.defaults`.
 - **Logging**: `log.lua` is shared with the bridge processes, so it must not depend on UI code or other duet modules
   at load time (it requires `duet.util` only when it creates a missing log directory). `$DUET_LOG_LEVEL` overrides `log_level`.
-- **Site**: the manual's one source is `doc/duet.txt`; the site on GitHub Pages (https://ksysoev.github.io/duet.nvim/)
-  is generated from it, one page per numbered section, and a landing page as its index, generated from `README.md`
-  (`scripts/site/readme.lua` parses it, `scripts/site/landing.lua` frames it), so the README is the one source of the
-  features, install and quick start: the README's own parts (badges, the early-development note, the pointers to
-  the manual and the contributing guide) sit between `<!-- landing: skip -->` and `<!-- landing: end -->`. `mise run
-  site` builds it into `.site/` (ignored; open
-  `.site/index.html`) with `scripts/site.lua`, which fails, naming the line, on a `|tag|` or `'option'` with no target
-  (duet's tags, else Neovim's from `$VIMRUNTIME/doc/tags`, linked to neovim.io), on a duplicate tag or anchor and on
-  a code span the parser cannot close (keep a code span on one line of the manual), and on a README link to a page or
-  anchor of the site the build does not have and a README construct the landing page cannot render. The
-  workflow `site.yml` builds it on a PR that changes the manual, the README, the generator, duet (`lua/`, `bridge/`, `plugin/`),
-  the demo (`demo/`) or the tools' pins (`mise.toml`, `mise.lock`), and builds and deploys it on such a push to main. The generator's modules are pure and tested
-  by `tests/test_site.lua`. **The demo GIFs** are part of each deploy: the workflow's job Render runs `mise run
-  demo:ci` (every clip that has a fixture, replayed with the pinned Claude Code; vhs and ttyd pinned as tools of that
-  task, ffmpeg Ubuntu 24.04's, the font by `mise run demo:font`, and `/private/tmp` linked to `/tmp`: the fixtures
-  are recorded on macOS, and render.sh refuses a replay where `/private/tmp/duet-demo` is not the scene) and uploads them as the artifact `demo-gifs`; on main, Build puts
-  them in `.site/demo/<clip>.gif` before the Pages upload. `mise run site` does not render them. A clip that fails
-  fails the run, naming the clip, and nothing is deployed, the manual's changes included: a change that
-  breaks a replay (a new or renamed MCP tool changes the requests the mock matches) records the fixtures again
-  (`mise run demo:record <clip>`; how to replay and record: `CONTRIBUTING.md`) in the same PR. The README (its
-  hero and the feature sections' collapsed clips, each `<img>` with its width and height), and so the landing page,
-  shows `https://ksysoev.github.io/duet.nvim/demo/<clip>.gif` (`landing.DEMO_URL`); a test checks each such clip has a
-  fixture, and a clip with no fixture yet keeps its user-attachments URL, listed in `tests/test_site.lua`'s
-  `WAITING_FOR_FIXTURE`, which leaves that list with its fixture. The workflow uses no cache: a PR's run could poison the one main uses.
-- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins StyLua, selene, lua-language-server, actionlint and
-  zizmor and defines the tasks. Run `mise trust && mise install` once.
-- **Workflow lint**: `mise run lint` (so `check` and CI's lint job) runs `mise run lint:workflows` on `.github/`:
-  [actionlint](https://github.com/rhysd/actionlint) checks the workflows' syntax, `${{ }}` expressions, contexts and
-  `needs` (its shellcheck and pyflakes passes off, so the result does not depend on what is on `PATH`), and
-  [zizmor](https://docs.zizmor.sh) their security (template injection, unpinned actions, permissions, persisted
-  credentials) with its offline audits, failing on any finding. Actions are pinned by commit SHA with the version
-  in a comment (`uses: actions/checkout@<sha> # v7.0.1`); Dependabot (`.github/dependabot.yml`) proposes updates
-  weekly, a week after a release. A zizmor finding that stays gets an ignore with its reason, inline
-  (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`; none does today. Each job of `release.yml` has its own
-  permissions (`permissions: {}` at the top).
-- **Coverage**: `mise run coverage` runs both suites with line coverage and writes `.tests/coverage/lcov.info`
-  (LCOV, paths from the repo root) and `.tests/coverage/summary.txt` (per file and total, also printed). Its
-  `deps:coverage` task installs luacov 0.17.0 and luacov-reporter-lcov 0.2 as pinned rocks into `.tests/rocks/`,
-  with Lua 5.1.5 (and the luarocks mise installs with it) as that task's own tool, so `mise install` and the other
-  tasks install none of it. `DUET_COVERAGE=1` turns coverage on in every process the tests run: the runner and each
-  child Neovim (`tests/minimal_init.lua`) and each bridge (a guarded hook at the top of `bridge/boot.lua`, silent on
-  stdout). Without it nothing is loaded and no stats file is written. Each process saves its own stats file under
-  `.tests/coverage/stats/` on `VimLeave`, after duet's own exit handlers (a killed process loses its stats), and `nvim -l tests/linecov.lua
-  report` merges them (`tests/coverage.sh`). Only `lua/`, `bridge/` and `plugin/` count, a file no process loaded
-  with no hits; the lines a bridge runs before the hook in `boot.lua` (the first lines of `bridge/mcp.lua`, `bridge/hook.lua`
-  and `bridge/boot.lua`) are never counted.
-  The line hook makes a run about 1.4 times slower than a normal one, so `test` and `check` leave it off.
+- **Site and demo**: the site is generated from `doc/duet.txt` and, for its landing page, `README.md`, so the README
+  is the one source of the features, install and quick start; its own parts (badges, notes, pointers) stay between
+  `<!-- landing: skip -->` and `<!-- landing: end -->`. `mise run site` fails on a `|tag|` or `'option'` with no
+  target, a duplicate tag or anchor, a README link to a site page or anchor that does not exist, a README construct
+  the landing page cannot render, and a code span the parser cannot close: keep a code span on one line of the
+  manual. A change that breaks a demo clip's replay (a new or renamed MCP tool changes the requests the mock matches)
+  records its fixture again (`mise run demo:record <clip>`) in the same PR. How the site and the clips are built:
+  `CONTRIBUTING.md`.
+- **Tooling**: [mise](https://mise.jdx.dev) (`mise.toml`) pins the tools and defines the tasks. Run `mise trust && mise
+  install` once.
+- **Workflows**: `mise run lint` lints `.github/` (actionlint, zizmor) and fails on any finding. Pin an action by
+  commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`). A zizmor finding that stays gets
+  an ignore with its reason, inline (`# zizmor: ignore[<audit>] <why>`) or in a `zizmor.yml`. Give each job of
+  `release.yml` its own permissions (`permissions: {}` at the top). No cache in a workflow that deploys: a PR's run
+  could poison the one `main` uses.
 - **Formatting and lint**: StyLua (`stylua.toml`) and selene (`selene.toml` + `vim.yml`). Run `mise run fmt`, then
   `mise run lint`, before committing. Test files `require("mini.test")` instead of using the `MiniTest` global.
-  selene's std knows Neovim's names, so a misspelled `vim.api.*`, `vim.fn.*` or `vim.fs.*` fails lint (as do the
-  wrong number of arguments to a `vim.api` function, too many to a Lua one, and a deprecated API function):
-  `nvim.yml` is generated from the pinned Neovim (the one CI's lint job installs, v0.12.6) by
-  `scripts/selene_std.lua`; `vim.yml`, kept by hand, bases on it and adds the names it misses, such as one only
-  nightly or 0.11 has, each with a comment. Never edit `nvim.yml`: on a bump of the pinned Neovim, change `PIN` in
-  the script with the CI pin and run `mise run std` with that nvim (`$DUET_NVIM_BIN`; the script refuses another
-  version), then fix what `mise run lint` finds. A test that stubs a `vim` function (`vim.system = …`) says
-  `-- selene: allow(incorrect_standard_library_use)` on the line before.
-- **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) at
-  Hint level, with `.luarc.json`, and fails on any finding; `mise run lint` runs it, so `check` and CI's lint job
-  do too. `.luarc.json` turns on the opt-in groups `luadoc`, `strict`, `unused`, `await` and `conventions`
-  (`strong`, i.e. `no-unknown`, stays off): a function with any `@param` or `@return` annotates every parameter and
-  return value (`incomplete-signature-doc`; an unused parameter is `_`, left out of the annotations), no unused
-  locals, and a function that yields through `coroutine.yield` (`review/source.lua`'s `await`), and each one that
-  calls it, is `---@async`. The Neovim runtime it checks against comes from `nvim` on `PATH`, or `$DUET_NVIM_BIN`,
-  and the findings depend on its annotations (CI pins Neovim v0.12.6 for it). Libraries (the Neovim runtime, mini.test) come in
-  through `.luarc.json`. Fix a finding (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
+  selene knows Neovim's names (`nvim.yml`, generated: never edit it; a name it misses goes in `vim.yml` with a
+  comment; on a bump of the pinned Neovim, `mise run std`: see `CONTRIBUTING.md`). A test that stubs a `vim`
+  function (`vim.system = …`) says `-- selene: allow(incorrect_standard_library_use)` on the line before.
+- **Type check**: `mise run typecheck` runs lua-language-server over the whole repo (plugin code and tests) and
+  fails on any finding; `mise run lint` runs it, so `check` and CI's lint job do too. A function with any `@param` or
+  `@return` annotates every parameter and return value (`incomplete-signature-doc`; an unused parameter is `_`, left
+  out of the annotations), no unused locals, and a function that yields through `coroutine.yield`
+  (`review/source.lua`'s `await`), and each one that calls it, is `---@async`. Fix a finding (the annotation, a `---@cast`, an `assert()` on a helper's result in a test)
   rather than suppress it; a genuine false positive is suppressed at the line only, with its reason:
   `---@diagnostic disable-next-line: <code> -- <reason>`. Never file-wide, never in `.luarc.json`.
 - **Convention checks**: `tests/test_conventions.lua` (part of `mise run test`) scans `lua/`, `bridge/` and `plugin/`
@@ -991,29 +953,14 @@ that clashes, and the walkthrough warns once). Their vimdoc entries say
     it, from `:Duet` through the agent's terminal and back (see "Acceptance tests" below).
 
   `mise run check` runs lint (with the type check and the workflow lint) and both suites. The tasks use `nvim` on
-  `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs both suites, as
-  the "Test" and "E2E" jobs, alongside "Lint & format" (not after it), in one of two matrices. A PR runs ubuntu ×
-  {v0.11.7, stable, nightly} and macOS × stable. The full matrix, ubuntu and macOS × {v0.11.7, stable, nightly}, runs
-  on every push to main, daily (a schedule on main), on a manual run (`workflow_dispatch`) and on a PR with the
-  `ci:full` label (when it is added, and on each push while it is there; label a PR that touches macOS- or
-  version-specific code; a re-run of an earlier run keeps that run's matrix). Nightly cells run but are not required checks: the required ones are Lint & format, and
-  Test and E2E on ubuntu v0.11.7, ubuntu stable and macOS stable. A newer push cancels a PR's run; a run on main is
-  never cancelled.
-  The ubuntu stable cell of Test and E2E, and no other, also runs its suite with coverage (`DUET_COVERAGE=1`, after
-  `mise run deps:coverage`), writes the report and uploads `.tests/coverage/lcov.info` to Codecov with the flag
-  `unit` or `e2e` (`codecov/codecov-action`, the `CODECOV_TOKEN` repo secret); an upload that fails, e.g. on a
-  fork's PR without the secret, leaves the job green, and so does a failed luacov install or report. `codecov.yml` at the repo root keeps Codecov's statuses
-  informational (nothing fails on coverage), declares the two flags, and has Codecov comment on the PR once both
-  uploads are in (`after_n_builds: 2`).
+  `PATH`, or `$DUET_NVIM_BIN`; never `$NVIM`, which holds the parent socket inside a Neovim terminal. CI runs lint
+  and both suites on each PR; its matrix, required checks and coverage are in `CONTRIBUTING.md`.
 - **Running part of a suite**: `mise run test tests/test_send.lua …` (or `test:e2e`, or `sh tests/run.sh unit|e2e
   [<file>...]`) runs only those files, each a test file of the suite. `DUET_TEST_TIMES=1` prints each file's time
   and case count after the run (CI's Test jobs set it); a path ending in `.lua` writes them there as well, as a Lua
   table (a later run updates the entries of the files it ran). The logic is in `tests/runner.lua`, tested by `tests/test_runner.lua`.
-- **Coverage of a run**: `DUET_COVERAGE=1 mise run test …` (or `test:e2e`, after `mise run deps:coverage`) collects
-  stats for those files only; `nvim -l tests/linecov.lua report` then writes the reports. The report merges every
-  stats file in `.tests/coverage/stats/`, so `rm -rf .tests/coverage` first, or earlier runs count too. `mise run coverage` does
-  both for the whole of both suites (see Coverage under Conventions). The merge and the stats format are tested by
-  `tests/test_linecov.lua`.
+- **Coverage**: `mise run coverage` runs both suites with line coverage; for part of a suite and how it works, see
+  `CONTRIBUTING.md`.
 - **File size**: keep a test file under about 1500 lines. Split a larger one by the source module its sets test
   (e.g. `test_terminal_session.lua`, `test_terminal_session_layout.lua`), sets and case names unchanged: a big file
   is where refactors collide, since every change to its module's tests edits it.
@@ -1244,50 +1191,6 @@ found bugs that unit tests and reviews missed.
 - **Clean up** with `tmux kill-session -t duet-e2e`.
 - **In the PR**, describe the run under "Manual E2E": the agent CLI version, the steps, what you saw, and what `main`
   did with the same steps.
-
-## Releasing
-
-A tag is a release, and the tag is the only version: nothing in the repo holds one (the rockspec is generated, and
-`duet.version` reads the install path). `.github/workflows/release.yml` (`Release`) runs on a pushed `v*` tag:
-
-- **Cut a release**: `git tag vX.Y.Z <commit>` on a commit of `main` whose CI ran (CI runs on the last commit of
-  each push to `main` only, so tag one of those), then `git push origin vX.Y.Z`.
-  The rock `duet.nvim X.Y.Z` is published to luarocks.org
-  ([luarocks-tag-release](https://github.com/lumen-oss/luarocks-tag-release): `lua/` as its modules, Neovim's runtime
-  directories and `bridge/` copied), then a GitHub Release with generated notes.
-- **A pre-release**: `vX.Y.Z-<pre>` (e.g. `v1.2.0-rc.1`) makes a GitHub pre-release only, no rock.
-- **The rockspec's description** (#618) is `.github/extra.rockspec`, which both jobs that run the action (LuaRocks,
-  Rock (test mode)) pass as its `template`: summary (the GitHub repo's description), the detailed text (plain text,
-  blank lines as paragraphs), license, homepage (the docs site), `issues_url`, `maintainer` and the labels `neovim`,
-  `ai`, `code-review`. Lux takes the template's `description` table whole, in place of the one the action generates,
-  so every field is in the file. luarocks.org fills a module's page from the first rockspec uploaded only and never
-  updates it, so a change to the text reaches https://luarocks.org/modules/ksysoev/duet.nvim by hand: paste it from
-  that file into the module's Edit form there.
-- **The gate** (job Check, `scripts/release.sh`, tested by `tests/test_release.lua`): the tag is `vX.Y.Z` or
-  `vX.Y.Z-<pre>` (SemVer: no leading zeros, `<pre>` of `[0-9A-Za-z.-]`; another `v*` tag fails, other tags never
-  start the workflow), the commit is on `main` (GitHub's compare: `identical` or `behind`), and a `ci.yml` run on
-  `main` for that commit succeeded. While one still runs, Check waits (polls every 30 s, an hour at most); with no run
-  after 2 minutes, or only failed ones, it fails, naming why. Only runs of `main`'s own events count (push, schedule,
-  dispatch). A completed run passes when it concluded `success`, or else when every job of its latest attempt that
-  counts concluded `success` (a skipped one does not): all jobs count but the Neovim nightly cells (a name ending in
-  `nvim nightly)`), which are not required checks, so a new required job counts with no edit to the gate. A run that
-  passes with failed nightly cells gets a `::warning::` naming them and the run; a counted job that did not succeed
-  fails the gate, naming the job and the run. `ci.yml` is unchanged: a nightly failure still turns the run red on
-  `main`. Nothing is published before Check passes. The gate catches mistakes, not abuse: a tag runs the workflow and
-  script of its own commit, so anyone who can push a tag can change them (tags are not protected). Run a check
-  locally with `GH_REPO=ksysoev/duet.nvim sh scripts/release.sh on-main <sha>` (or `ci <full sha>`, `classify
-  <tag>`).
-- **The secret**: the LuaRocks job runs in the GitHub environment `luarocks`, which holds `LUX_API_KEY` (a
-  luarocks.org API key of the rock's owner); no other job sees it. The jobs' permissions are their own (`permissions:
-  {}` at the top).
-- **Re-running** a release is safe: the action skips a version luarocks.org has, and Publish skips a GitHub Release
-  that exists. So re-run a run that failed after the upload (e.g. in the action's test of the published rock): the
-  rock is out, the GitHub Release is not yet. A published rock version cannot be replaced: fix forward with the next
-  patch version.
-- **A PR** that changes the workflow, the script, the template or what the rock ships (`lua/`, `bridge/` and Neovim's
-  runtime directories the action copies, `plugin/` and `doc/` among them: the workflow's `paths`, kept in step with its
-  `copy_directories`) runs the action's test mode (job `Rock (test mode)`: the rock built as 0.0.0 and installed
-  locally, no upload, no secret), since a published rock version cannot be replaced.
 
 ## Working on an issue
 
