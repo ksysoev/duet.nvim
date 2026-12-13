@@ -246,12 +246,8 @@ T["kiro warns about an agent it cannot find, and uses Kiro's default agent"] = f
   local notes = e.notes(child)
   eq(#notes, 1)
   eq(notes[1].level, vim.log.levels.WARN)
-  eq(vim.startswith(notes[1].msg, "[duet] kiro: your agent 'nope' is not found in "), true)
-  eq(
-    notes[1].msg,
-    ("[duet] kiro: your agent 'nope' is not found in %s/agents (a project's .kiro/agents are not copied: "):format(home)
-      .. "they would skip Kiro's folder trust); duet's agent is Kiro's default agent"
-  )
+  -- One short line: a long one would wrap into a hit-enter prompt (the detail: the log, health).
+  eq(notes[1].msg, "[duet] kiro: your agent 'nope' is not found: duet uses Kiro's default agent (:checkhealth duet)")
   -- Kiro's default agent's fields.
   eq({ agent.tools, agent.includeMcpJson }, { { "*" }, true })
   ping(agent)
@@ -266,10 +262,17 @@ T["kiro warns about an agent it cannot parse, and uses Kiro's default agent"] = 
   local notes = e.notes(child)
   eq(#notes, 1)
   eq(notes[1].level, vim.log.levels.WARN)
+  eq(notes[1].msg, "[duet] kiro: cannot read your agent 'mine': duet uses Kiro's default agent (:checkhealth duet)")
+  -- The whole of it, with the parse error, in the log.
+  local log = read(child.lua_get("require('duet.log').path()"))
   eq(
-    notes[1].msg,
-    ("[duet] kiro: cannot read your agent 'mine' (%s/agents/mine.md): invalid front matter: line 3: "):format(home)
-      .. "anchors, aliases and tags are not supported; duet's agent is Kiro's default agent"
+    log:find(
+      ("kiro: cannot read your agent 'mine' (%s/agents/mine.md): invalid front matter: line 3: "):format(home)
+        .. "anchors, aliases and tags are not supported; duet uses Kiro's default agent",
+      1,
+      true
+    ) ~= nil,
+    true
   )
   eq(agent.tools, { "*" })
   end_session(session.run_dir)

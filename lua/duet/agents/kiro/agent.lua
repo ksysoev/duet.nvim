@@ -39,16 +39,20 @@ local DEFAULT_SETTING = "chat.defaultAgent"
 ---The text of the file at `path`.
 ---@param path string
 ---@return string|nil text
----@return string|nil err
+---@return string|nil err why, without the path (the caller's message names it)
 local function read_file(path)
   local file, err = io.open(path, "rb")
   if not file then
+    err = tostring(err)
+    if vim.startswith(err, path .. ": ") then
+      err = err:sub(#path + 3)
+    end
     return nil, err
   end
   local text = file:read("*a")
   file:close()
   if not text then
-    return nil, path .. ": cannot read"
+    return nil, "cannot read it"
   end
   return text
 end

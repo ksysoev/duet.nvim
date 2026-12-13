@@ -2338,8 +2338,11 @@ your file. An agent duet cannot use (not found, a file it cannot read or
 parse, a `file://` prompt it cannot read or that is absolute, a number
 too large for JSON, Kiro's other built-in agents
 `kiro_help` and `kiro_planner`, which have no file, or one named
-`duet-nvim`) gives a warning when the session starts, and duet's agent is
-then the one Kiro's default agent gives.
+`duet-nvim`) gives a short warning when the session starts, and duet's
+agent is then the one Kiro's default agent gives. The whole of it (the
+file, the parse error, why) is in `:checkhealth duet` and the log
+(|duet-log|), which also says at `debug` which agent a session's copy is
+based on.
 
 No tool is approved in advance: Kiro asks before it runs one of duet's
 tools, as with its default agent. duet does not pass `--trust-workspace`:

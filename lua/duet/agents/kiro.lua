@@ -102,8 +102,9 @@ local DESCRIPTION = "duet.nvim: the Neovim this Kiro runs in: open files, show d
 -- that name keeps theirs.
 local SERVER = "duet"
 
--- The end of a warning about the user's agent.
-local FALLBACK = "duet's agent is Kiro's default agent"
+-- The end of a warning about the user's agent, and where its short line points for the rest.
+local FALLBACK = "duet uses Kiro's default agent"
+local HEALTH = " (:checkhealth duet)"
 
 -- What Kiro's built-in default agent loads: the project's steering files and the skills of the
 -- project and of the Kiro home (the last added by M.agent_config()).
@@ -302,20 +303,17 @@ function M.split_agent_arg(args)
     if arg == "--" then
       vim.list_extend(rest, args, i)
       break
-    elseif arg == "--agent" and value ~= nil and not vim.startswith(value, "-") then
+    elseif arg == "--agent" and value ~= nil and value ~= "" and not vim.startswith(value, "-") then
       name = value
       i = i + 2
     else
-      if vim.startswith(arg, "--agent=") then
+      if vim.startswith(arg, "--agent=") and arg ~= "--agent=" then
         name = arg:sub(#"--agent=" + 1)
       else
         rest[#rest + 1] = arg
       end
       i = i + 1
     end
-  end
-  if name == "" then
-    name = nil
   end
   return name, rest
 end
@@ -337,67 +335,103 @@ local function has_nonfinite(value)
   return false
 end
 
+---A problem with the user's agent: a short line to notify, and the whole of it (paths, the parse
+---error, why) for the log and :checkhealth.
+---@class duet.kiro.Warning
+---@field short string one line, well under 100 characters for a usual agent name
+---@field full string
+
 ---The user's agent that duet's is based on (the header: `--agent` in `args`, else the default
 ---agent the user set, else Kiro's built-in default), read from their files; nil for the built-in
----default. A warning (one line) for each thing in the way. Never throws for their content. Reads
----only the user's Kiro home, never the session's root (the header: Kiro's folder trust).
----@return duet.kiro.UserAgent|nil config
----@return string[] warnings
-function M:read_config()
+---default. A warning for each thing in the way. Never throws for their content. Reads only the
+---user's Kiro home, never the session's root (the header: Kiro's folder trust).
+---@return duet.kiro.UserAgent|nil agent
+---@return duet.kiro.Warning[] warnings
+function M:read_agent()
   local reader = require("duet.agents.kiro.agent")
   local user_home = M.user_home(given_home(self.env))
+  ---@type duet.kiro.Warning[]
   local warnings = {}
   local name = M.split_agent_arg(self.args or {})
   if not name then
     local default, setting_warnings = reader.default_name(user_home)
-    vim.list_extend(warnings, setting_warnings)
+    for _, full in ipairs(setting_warnings) do
+      warnings[#warnings + 1] = { short = "kiro: cannot read your Kiro settings: " .. FALLBACK .. HEALTH, full = full }
+    end
     name = default
   end
   if not name or reader.DEFAULT_NAMES[name] then
     return nil, warnings
   end
-  ---@param why string
+  ---@param short string
+  ---@param full string
   ---@return nil
-  ---@return string[]
-  local function fallback(why)
-    warnings[#warnings + 1] = ("kiro: %s; %s"):format(why, FALLBACK)
+  ---@return duet.kiro.Warning[]
+  local function fallback(short, full)
+    warnings[#warnings + 1] = {
+      -- Pointing to :checkhealth only where it says more.
+      short = ("kiro: %s: %s%s"):format(short, FALLBACK, short == full and "" or HEALTH),
+      full = ("kiro: %s; %s"):format(full, FALLBACK),
+    }
     return nil, warnings
   end
   if name == M.AGENT_NAME then
-    return fallback(("your agent '%s' has the name of duet's own"):format(name))
+    local why = ("your agent '%s' has the name of duet's own"):format(name)
+    return fallback(why, why)
   elseif reader.OTHER_BUILTINS[name] then
-    return fallback(("Kiro's built-in agent '%s' has no file duet can copy"):format(name))
+    local why = ("Kiro's built-in agent '%s' has no file to copy"):format(name)
+    return fallback(why, why)
   end
   local home_agents = vim.fs.joinpath(user_home, "agents")
   local found, err, path = reader.find(name, { home_agents })
+  local cannot = ("cannot read your agent '%s'"):format(name)
   if not found then
     if not err then
       return fallback(
+        ("your agent '%s' is not found"):format(name),
         ("your agent '%s' is not found in %s (a project's .kiro/agents are not copied: they would skip Kiro's folder trust)"):format(
           name,
           home_agents
         )
       )
     end
-    return fallback(("cannot read your agent '%s' (%s): %s"):format(name, path, err))
+    return fallback(cannot, ("%s (%s): %s"):format(cannot, path, err))
   end
   if has_nonfinite(found.agent) then
-    return fallback(("cannot read your agent '%s' (%s): a number in it is too large for JSON"):format(name, found.path))
+    return fallback(cannot, ("%s (%s): a number in it is too large for JSON"):format(cannot, found.path))
   end
   local bad = utf8.find_invalid(found.agent)
   if bad then
-    return fallback(
-      ("cannot read your agent '%s' (%s): '%s' is not valid UTF-8"):format(name, found.path, utf8.repair(bad))
-    )
+    return fallback(cannot, ("%s (%s): '%s' is not valid UTF-8"):format(cannot, found.path, utf8.repair(bad)))
   end
   local servers = found.agent.mcpServers
   if type(servers) == "table" and servers[SERVER] ~= nil then
-    warnings[#warnings + 1] = ("kiro: your agent '%s' has an MCP server named '%s': it stays, and duet's tools are not in the session"):format(
-      name,
-      SERVER
-    )
+    local why = ("kiro: your agent '%s' has an MCP server named '%s'"):format(name, SERVER)
+    warnings[#warnings + 1] = {
+      short = why .. ": duet's tools are not in the session",
+      full = why .. ": it stays, and duet's tools are not in the session",
+    }
   end
   return found, warnings
+end
+
+---The user's agent that duet's is based on (M:read_agent()), for `spec.config`; nil for Kiro's
+---built-in default. Each warning's whole text goes to the log, and its short line is returned to
+---be notified (a long one would wrap into a hit-enter prompt).
+---@return duet.kiro.UserAgent|nil config
+---@return string[] warnings
+function M:read_config()
+  local log = require("duet.log")
+  local found, warnings = self:read_agent()
+  local shorts = {}
+  for _, warning in ipairs(warnings) do
+    log.warn("%s", warning.full)
+    shorts[#shorts + 1] = warning.short
+  end
+  if found then
+    log.debug("kiro: duet's agent is based on your agent '%s' (%s)", found.name, found.path)
+  end
+  return found, shorts
 end
 
 ---The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
@@ -537,6 +571,30 @@ end
 ---Kiro home a session mirrors, and the agent duet's is based on (M:read_config()), with its
 ---warnings.
 function M:health()
+  self:health_cli()
+  local home = M.user_home(given_home(self.env))
+  if vim.uv.fs_stat(home) then
+    vim.health.info(("sessions mirror your Kiro home %s"):format(home))
+  else
+    vim.health.info(("your Kiro home %s does not exist yet: sessions start with duet's agent only"):format(home))
+  end
+  local read_ok, config, warnings = pcall(self.read_agent, self)
+  if not read_ok then
+    vim.health.warn(require("duet.util").error_line("kiro: cannot read your agent", config))
+    return
+  end
+  for _, warning in ipairs(warnings or {}) do
+    vim.health.warn(warning.full)
+  end
+  if config then
+    vim.health.info(("sessions base duet's agent on your agent '%s' (%s)"):format(config.name, config.path))
+  else
+    vim.health.info("sessions base duet's agent on Kiro's default agent")
+  end
+end
+
+---The CLI's part of M:health(): its version, then, when it gave one, the sign-in.
+function M:health_cli()
   local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
   ---@param extra string[]
   ---@return boolean ok
@@ -579,25 +637,6 @@ function M:health()
   local auth_ok, auth = run({ "whoami" })
   local report = auth_ok and M.auth_report(auth) or M.auth_report(tostring(auth))
   vim.health[report.level](report.message, report.advice)
-  local home = M.user_home(given_home(self.env))
-  if vim.uv.fs_stat(home) then
-    vim.health.info(("sessions mirror your Kiro home %s"):format(home))
-  else
-    vim.health.info(("your Kiro home %s does not exist yet: sessions start with duet's agent only"):format(home))
-  end
-  local read_ok, config, warnings = pcall(self.read_config, self)
-  if not read_ok then
-    vim.health.warn(require("duet.util").error_line("kiro: cannot read your agent", config))
-    return
-  end
-  for _, warning in ipairs(warnings or {}) do
-    vim.health.warn(warning)
-  end
-  if config then
-    vim.health.info(("sessions base duet's agent on your agent '%s' (%s)"):format(config.name, config.path))
-  else
-    vim.health.info("sessions base duet's agent on Kiro's default agent")
-  end
 end
 
 return M
