@@ -29,7 +29,8 @@ local M = {}
 ---@field name string the duet hook (duet.broker.register_hook()), e.g. "plan_review"
 ---@field command string[] argv of the hook command (duet.launch.hook_command())
 ---@field timeout_s? integer how long the agent waits for the hook, in seconds
----@field async? boolean the hook runs in the background: the agent does not wait for it
+---@field async? boolean the hook may run in the background: the agent does not wait for it. An
+---  agent with no background hooks (Copilot) runs it in the foreground, waiting at most `timeout_s`
 
 ---An agent event that runs a duet hook: an entry of the adapter's `hook_events[name]`.
 ---@class duet.HookEvent
@@ -43,7 +44,8 @@ local M = {}
 ---@field matcher? string the agent's matcher for that event
 ---@field command string[] argv of the hook command
 ---@field timeout_s? integer how long the agent waits for the hook, in seconds
----@field async? boolean the hook runs in the background: the agent does not wait for it
+---@field async? boolean the hook may run in the background: the agent does not wait for it. An
+---  agent with no background hooks (Copilot) runs it in the foreground, waiting at most `timeout_s`
 
 ---@class duet.LaunchFile
 ---@field path string absolute path inside `spec.run_dir`

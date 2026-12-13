@@ -61,6 +61,21 @@ T["get()"]["returns the built-in codex adapter"] = function()
   eq(agents().complete_names("cod"), { "codex" })
 end
 
+-- get() registers a built-in, so its status passes register()'s pairing checks.
+T["get()"]["returns the built-in copilot adapter, with its status"] = function()
+  local agent = assert(agents().get("copilot"))
+  eq(agent.name, "copilot")
+  eq(agent.capabilities, {
+    mcp = true,
+    plan_hook = false,
+    system_prompt = true,
+    skills = true,
+    status = { "busy", "done", "needs_you", "idle" },
+  })
+  eq(type(agent.read_status), "function")
+  eq(#agent.hook_events.status, 6)
+end
+
 T["get()"]["follows the agent option"] = function()
   agents().register(fake("other"))
   require("duet.config").setup({ agent = "other" })

@@ -27,6 +27,21 @@ local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" 
 
 local SKILL = { name = "walkthrough", description = 'Walk "them" through', content = "Do it.\n" }
 
+local PLUGIN_JSON = { name = "duet", description = "duet.nvim's skills and hooks for this session" }
+local HOOKS_FILE = PLUGIN .. "/hooks.json"
+
+-- The hook bridge's command, with a word the shell must quote.
+local HOOK_CMD = { "/bin/nvim", "-l", "/p p/hook.lua", "status" }
+local HOOK_BASH = "/bin/nvim -l '/p p/hook.lua' status"
+
+---A status hook of the spec on `event`.
+---@param event string
+---@param extra? table
+---@return duet.HookSpec
+local function hook(event, extra)
+  return vim.tbl_extend("force", { name = "status", event = event, command = HOOK_CMD, timeout_s = 30 }, extra or {})
+end
+
 ---duet's server entry of MCP above, with `extra` over it.
 local function server(extra)
   return vim.tbl_extend("force", {
@@ -70,11 +85,78 @@ local launch_cases = {
     spec = { skills = { SKILL } },
     argv = { "copilot", "--plugin-dir", PLUGIN },
     files = {
-      [PLUGIN .. "/plugin.json"] = { name = "duet", description = "duet.nvim's skills for this session" },
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
       [PLUGIN .. "/skills/walkthrough/SKILL.md"] = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
     },
   },
   { name = "no skills: no plugin", spec = { skills = {} }, argv = { "copilot" }, files = {} },
+  { name = "no skills, no hooks: no plugin", spec = { skills = {}, hooks = {} }, argv = { "copilot" }, files = {} },
+  {
+    name = "hooks without skills: the plugin with hooks.json, --plugin-dir",
+    spec = { hooks = { hook("UserPromptSubmit"), hook("Stop"), hook("Stop", { timeout_s = 5 }) } },
+    argv = { "copilot", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = {
+        version = 1,
+        hooks = {
+          UserPromptSubmit = { { type = "command", bash = HOOK_BASH, timeoutSec = 30 } },
+          Stop = {
+            { type = "command", bash = HOOK_BASH, timeoutSec = 30 },
+            { type = "command", bash = HOOK_BASH, timeoutSec = 5 },
+          },
+        },
+      },
+    },
+  },
+  {
+    name = "a hook without a timeout: no timeoutSec",
+    spec = { hooks = { { name = "status", event = "Notification", command = HOOK_CMD } } },
+    argv = { "copilot", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = { version = 1, hooks = { Notification = { { type = "command", bash = HOOK_BASH } } } },
+    },
+  },
+  {
+    name = "skills and hooks: one plugin, one --plugin-dir",
+    spec = { skills = { SKILL }, hooks = { hook("SessionStart") } },
+    argv = { "copilot", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [PLUGIN .. "/skills/walkthrough/SKILL.md"] = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
+      [HOOKS_FILE] = {
+        version = 1,
+        hooks = { SessionStart = { { type = "command", bash = HOOK_BASH, timeoutSec = 30 } } },
+      },
+    },
+  },
+  {
+    name = "hooks and an mcp server: each hook gets the server's env",
+    spec = { mcp = MCP, hooks = { hook("Stop"), hook("Notification") } },
+    argv = { "copilot", "--additional-mcp-config", "@" .. MCP_FILE, "--plugin-dir", PLUGIN },
+    files = {
+      [MCP_FILE] = { mcpServers = { duet = server() } },
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = {
+        version = 1,
+        hooks = {
+          Stop = { { type = "command", bash = HOOK_BASH, timeoutSec = 30, env = { NVIM = "/s.sock" } } },
+          Notification = { { type = "command", bash = HOOK_BASH, timeoutSec = 30, env = { NVIM = "/s.sock" } } },
+        },
+      },
+    },
+  },
+  {
+    name = "hooks and an mcp server with no env: no env",
+    spec = { mcp = vim.tbl_extend("force", MCP, { env = {} }), hooks = { hook("Stop") } },
+    argv = { "copilot", "--additional-mcp-config", "@" .. MCP_FILE, "--plugin-dir", PLUGIN },
+    files = {
+      [MCP_FILE] = { mcpServers = { duet = server({ env = {} }) } },
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = { version = 1, hooks = { Stop = { { type = "command", bash = HOOK_BASH, timeoutSec = 30 } } } },
+    },
+  },
   {
     name = "the system prompt: an instructions file in the run dir, its directory in the env",
     spec = { system_prompt = "Use duet." },
@@ -167,6 +249,11 @@ T["launch()"]["refuses a value that is not UTF-8"] = MiniTest.new_set({
       { skills = { { name = "tour", description = "d", content = "\255" } } },
       "copilot: cannot write plugin/skills/tour/SKILL.md: the skill's content is not valid UTF-8",
     },
+    {
+      "a hook command, named as given",
+      { hooks = { hook("Stop", { command = { "/bin/nvim", "/h\255 x" } }) } },
+      "copilot: cannot write hooks.json: '/h\239\191\189 x' is not valid UTF-8, which a JSON file must be",
+    },
   },
 })
 
@@ -198,7 +285,17 @@ end
 T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   local launch = require("duet.launch")
   local s = launch.spec(copilot(), assert(launch.options(copilot(), "s1", "/work")))
-  eq(s.hooks, nil)
+  local events = vim.tbl_map(function(spec_hook)
+    return spec_hook.name .. " " .. spec_hook.event
+  end, s.hooks or {})
+  eq(events, {
+    "status UserPromptSubmit",
+    "status Stop",
+    "status Notification",
+    "status SessionStart",
+    "status PostToolUse",
+    "status PostToolUseFailure",
+  })
   local names = vim.tbl_map(function(skill)
     return skill.name
   end, s.skills or {})
@@ -214,6 +311,150 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   eq(by_path[prompt], require("duet.agents.copilot").instructions_file(s.system_prompt))
   eq(plan.env[ENV], vim.fs.joinpath(s.run_dir, "instructions"))
   eq(by_path[vim.fs.joinpath(s.run_dir, "plugin/skills/walkthrough/SKILL.md")] ~= nil, true)
+  local hooks = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "plugin/hooks.json")])
+  eq(hooks.version, 1)
+  local stop = hooks.hooks.Stop[1]
+  eq(vim.endswith(stop.bash, "hook.lua status"), true)
+  eq(stop.timeoutSec, s.hooks[2].timeout_s)
+  eq(stop.env, s.mcp.env)
+  local plugin_dirs = vim.tbl_filter(function(word)
+    return word == "--plugin-dir"
+  end, plan.argv)
+  eq(#plugin_dirs, 1)
+end
+
+local function payload(event, extra)
+  return vim.tbl_extend("force", {
+    session_id = "abc",
+    timestamp = "2026-12-13T10:00:00.000Z",
+    cwd = "/work",
+    hook_event_name = event,
+  }, extra or {})
+end
+
+T["read_status()"] = MiniTest.new_set({
+  parametrize = {
+    { "a prompt: busy", payload("UserPromptSubmit", { prompt = "hi" }), { "busy" } },
+    { "the turn's end: done", payload("Stop", { stop_reason = "end_turn" }), { "done" } },
+    { "the session's start: idle", payload("SessionStart", { source = "new" }), { "idle" } },
+    { "a tool call's end: busy", payload("PostToolUse", { tool_name = "bash" }), { "busy" } },
+    { "a failed tool call's end: busy", payload("PostToolUseFailure", { tool_name = "bash" }), { "busy" } },
+    {
+      "a permission prompt: needs you",
+      { sessionId = "abc", hook_event_name = "Notification", notification_type = "permission_prompt" },
+      { "needs_you" },
+    },
+    {
+      "a question: needs you",
+      { hook_event_name = "Notification", notification_type = "elicitation_dialog" },
+      { "needs_you" },
+    },
+    {
+      "a background agent's end: nothing",
+      { hook_event_name = "Notification", notification_type = "agent_completed" },
+      { nil, 'status: no status for the notification "agent_completed"' },
+    },
+    {
+      "a background agent idle: nothing",
+      { hook_event_name = "Notification", notification_type = "agent_idle" },
+      { nil, 'status: no status for the notification "agent_idle"' },
+    },
+    {
+      "a shell's end: nothing",
+      { hook_event_name = "Notification", notification_type = "shell_completed" },
+      { nil, 'status: no status for the notification "shell_completed"' },
+    },
+    {
+      "a notification without a type",
+      { hook_event_name = "Notification", notification_type = vim.NIL },
+      { nil, "status: no status for the notification nil" },
+    },
+    {
+      "a subagent's tool call's end: nothing",
+      payload("PostToolUse", { tool_name = "bash", agentId = "sub-1", agentType = "explore" }),
+      { nil, "status: PostToolUse of a subagent" },
+    },
+    {
+      "a subagent's failed tool call's end: nothing",
+      payload("PostToolUseFailure", { tool_name = "bash", agent_id = "sub-1" }),
+      { nil, "status: PostToolUseFailure of a subagent" },
+    },
+    {
+      "a tool call's end with a parent agent id: nothing",
+      payload("PostToolUse", { parentAgentId = "main" }),
+      { nil, "status: PostToolUse of a subagent" },
+    },
+    {
+      "a tool call's end with a snake_case parent agent id: nothing",
+      payload("PostToolUse", { parent_agent_id = "main" }),
+      { nil, "status: PostToolUse of a subagent" },
+    },
+    {
+      "a tool call's end with an empty or null agent id: busy",
+      payload("PostToolUse", { agentId = "", agent_id = vim.NIL }),
+      { "busy" },
+    },
+    { "a subagent's prompt: busy", payload("UserPromptSubmit", { agentId = "sub-1" }), { "busy" } },
+    {
+      "a camelCase notification: needs you",
+      { sessionId = "abc", hookEventName = "Notification", notificationType = "permission_prompt" },
+      { "needs_you" },
+    },
+    {
+      "a camelCase notification of background work: nothing",
+      { hookEventName = "Notification", notificationType = "agent_completed" },
+      { nil, 'status: no status for the notification "agent_completed"' },
+    },
+    {
+      "snake_case first",
+      { hook_event_name = "Stop", hookEventName = "UserPromptSubmit" },
+      { "done" },
+    },
+    {
+      "a null snake_case name: the camelCase one",
+      { hook_event_name = vim.NIL, hookEventName = "Stop" },
+      { "done" },
+    },
+    { "another event", payload("PreToolUse"), { nil, 'status: no status for the hook event "PreToolUse"' } },
+    {
+      "a camelCase payload (no event name)",
+      { sessionId = "abc", prompt = "hi" },
+      { nil, "status: no status for the hook event nil" },
+    },
+    { "null", vim.NIL, { nil, "status: the payload is not an object" } },
+    { "a string", "Stop", { nil, "status: the payload is not an object" } },
+  },
+})
+
+T["read_status()"]["works"] = function(_, input, want)
+  local got, err = copilot():read_status(input)
+  eq({ got, err }, want)
+end
+
+T["read_status()"]["through duet.agents, for every event the adapter declares"] = function()
+  local agents = require("duet.agents")
+  local adapter = copilot()
+  for _, ev in ipairs(adapter.hook_events.status) do
+    local fields = ev.event == "Notification" and { notification_type = "permission_prompt" } or nil
+    local got = agents.read_status(adapter, payload(ev.event, fields))
+    eq(type(got), "string")
+  end
+end
+
+T["read_conversation()"] = MiniTest.new_set({
+  parametrize = {
+    { "session_id", { session_id = "s-1", hook_event_name = "Stop" }, "s-1" },
+    { "a notification's sessionId", { sessionId = "s-2", hook_event_name = "Notification" }, "s-2" },
+    { "session_id first", { session_id = "s-1", sessionId = "s-2" }, "s-1" },
+    { "an empty session_id: sessionId", { session_id = "", sessionId = "s-2" }, "s-2" },
+    { "none", { hook_event_name = "Stop" }, nil },
+    { "not a string", { session_id = 42 }, nil },
+    { "null", vim.NIL, nil },
+  },
+})
+
+T["read_conversation()"]["works"] = function(_, input, want)
+  eq(copilot():read_conversation(input), want)
 end
 
 T["format_ref()"] = MiniTest.new_set({
@@ -289,8 +530,8 @@ local SIGN_IN =
 
 T["health()"]["reports the version, with the adapter's env"] = function()
   eq(
-    health_reports({ 'echo "GitHub Copilot CLI $FAKE_VERSION."' }, { FAKE_VERSION = "1.0.114" }),
-    { "ok: copilot version: 1.0.114", SIGN_IN }
+    health_reports({ 'echo "GitHub Copilot CLI $FAKE_VERSION."' }, { FAKE_VERSION = "1.0.119" }),
+    { "ok: copilot version: 1.0.119", SIGN_IN }
   )
 end
 
@@ -300,13 +541,49 @@ T["health()"]["warns when the version check fails"] = function()
   eq(reports[1]:find("^warn: .*/copilot %-%-version exited with 3: boom$") ~= nil, true)
 end
 
+local OLD = "warn: copilot %s reports no agent status: it needs 1.0.21 (1.0.119 in a folder you have not trusted)"
+local TRUSTED = "info: copilot %s reports the agent status only in a folder you trust: in another it needs 1.0.119"
+
+T["health()"]["tells a version too old for the agent status"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "before 1.0.21: warns",
+      "GitHub Copilot CLI 1.0.20.",
+      { "ok: copilot version: 1.0.20", OLD:format("1.0.20"), SIGN_IN },
+    },
+    {
+      "a prerelease before it: warns",
+      "GitHub Copilot CLI 1.0.10-1.",
+      { "ok: copilot version: 1.0.10-1", OLD:format("1.0.10-1"), SIGN_IN },
+    },
+    {
+      "1.0.21: a folder you trust",
+      "GitHub Copilot CLI 1.0.21.",
+      { "ok: copilot version: 1.0.21", TRUSTED:format("1.0.21"), SIGN_IN },
+    },
+    {
+      "1.0.118: a folder you trust",
+      "GitHub Copilot CLI 1.0.118.",
+      { "ok: copilot version: 1.0.118", TRUSTED:format("1.0.118"), SIGN_IN },
+    },
+    { "1.0.119: nothing", "GitHub Copilot CLI 1.0.119.", { "ok: copilot version: 1.0.119", SIGN_IN } },
+    { "a later one: nothing", "GitHub Copilot CLI 2.0.0.", { "ok: copilot version: 2.0.0", SIGN_IN } },
+    { "no version number: nothing", "dev build", { "ok: copilot version: dev build", SIGN_IN } },
+  },
+})
+
+T["health()"]["tells a version too old for the agent status"]["works"] = function(_, output, want)
+  -- The fake prints `output` as `copilot --version` would.
+  eq(health_reports({ ('echo "%s"'):format(output) }), want)
+end
+
 T["health()"]["says nothing of instruction directories in agents.copilot.env"] = function()
-  eq(health_reports({ "echo 1.0.0" }, { [ENV] = "/mine" }, "/editor"), { "ok: copilot version: 1.0.0", SIGN_IN })
+  eq(health_reports({ "echo 1.0.121" }, { [ENV] = "/mine" }, "/editor"), { "ok: copilot version: 1.0.121", SIGN_IN })
 end
 
 T["health()"]["warns that duet replaces instruction directories only in the editor's environment"] = function()
-  eq(health_reports({ "echo 1.0.0" }, nil, "/editor"), {
-    "ok: copilot version: 1.0.0",
+  eq(health_reports({ "echo 1.0.121" }, nil, "/editor"), {
+    "ok: copilot version: 1.0.121",
     SIGN_IN,
     "warn: COPILOT_CUSTOM_INSTRUCTIONS_DIRS is set in Neovim's environment: duet's own replaces it in the sessions it starts",
   })
@@ -314,8 +591,8 @@ end
 
 T["health()"]["says nothing of the editor's instruction directories without a system prompt"] = function()
   eq(
-    health_reports({ "echo 1.0.0" }, nil, "/editor", { system_prompt = false }),
-    { "ok: copilot version: 1.0.0", SIGN_IN }
+    health_reports({ "echo 1.0.121" }, nil, "/editor", { system_prompt = false }),
+    { "ok: copilot version: 1.0.121", SIGN_IN }
   )
 end
 

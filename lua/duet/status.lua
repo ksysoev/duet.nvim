@@ -458,7 +458,8 @@ end
 ---(duet.agents.read_status()), reported with the request's `started` as its `at` (the hook
 ---bridge's start), so a stale report is dropped. A session that is unknown or no longer runs, or
 ---a payload with no status, is ignored (logged).
----Never fails: the agent does not wait for the hook.
+---Never fails. Async: an agent with background hooks does not wait for it (Copilot runs it in the
+---foreground, at most its timeout).
 ---@param payload any the hook's payload
 ---@param req duet.broker.Request
 ---@return duet.broker.HookResult

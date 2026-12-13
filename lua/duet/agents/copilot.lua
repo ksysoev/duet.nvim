@@ -10,10 +10,10 @@
 ---   The server inherits only `PATH` and a few platform variables: duet's are listed in `env`.
 ---   `timeout` (ms) bounds tool discovery and each tool call; a review can take long, so it is
 ---   `tool_timeout_ms`.
---- - Skills: `--plugin-dir <dir>` (repeatable), a plugin with `plugin.json` (`name`) at its root and
----   `skills/<skill>/SKILL.md`, YAML frontmatter (`name`, `description`, both required) then the
----   instructions. Copilot 1.0.114 lists a skill of a `--plugin-dir` plugin as
----   `/<plugin>:<skill>`: `/duet:walkthrough`, `/duet:review-pr`.
+--- - Skills and hooks: `--plugin-dir <dir>` (repeatable), a plugin with `plugin.json` (`name`) at
+---   its root, `hooks.json` (below) and `skills/<skill>/SKILL.md`, YAML frontmatter (`name`,
+---   `description`, both required) then the instructions. Copilot 1.0.114 lists a skill of a
+---   `--plugin-dir` plugin as `/<plugin>:<skill>`: `/duet:walkthrough`, `/duet:review-pr`.
 --- - System prompt: no flag. `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (comma-separated) adds directories
 ---   to the custom instructions; of each, Copilot reads `.github/instructions/**/*.instructions.md`
 ---   (1.0.114 reads no `AGENTS.md` nor `copilot-instructions.md` there). duet's prompt is one such
@@ -22,9 +22,28 @@
 --- - `copilot --version` prints `GitHub Copilot CLI 1.0.114.` then a line about updates. There is
 ---   no command that tells the sign-in without a prompt.
 --- - The TUI: bracketed paste goes into its input, Enter submits; `@path` attaches a file.
---- - No plan hook (no hook of its plan mode's end), no status hooks yet. duet does not read its
----   screen (no read_screen): a send waits only for its start-up (its output going quiet), not for
----   a dialog (|duet-agents-example|).
+--- - Status hook (|duet-status|), from the docs (…/reference/hooks-configuration,
+---   …/how-tos/copilot-cli/customize-copilot/use-hooks, the CLI's changelog), not checked against
+---   a CLI here: a plugin loads `hooks.json` at its root, `{ version = 1, hooks = { <event> = {
+---   { type = "command", bash = <shell string>, timeoutSec, env } } } }`. duet uses PascalCase event
+---   names (since 1.0.6), whose input is the VS Code-compatible payload: `hook_event_name`,
+---   `session_id` (a Notification's: `sessionId`), from 1.0.21. UserPromptSubmit (busy), Stop
+---   (done: the main agent's turn ends; duet writes no `decision`, so it stops), Notification
+---   (`notification_type` permission_prompt or elicitation_dialog: needs you; agent_completed,
+---   agent_idle and shell_completed are of background work: nothing), SessionStart (idle), and
+---   PostToolUse and PostToolUseFailure of every tool (busy again once a permission is granted;
+---   not of a subagent's tool call, whose input has `agentId`). A field may come camelCase
+---   (`hookEventName`, `notificationType`): the docs give both spellings.
+---   Each entry's `env` has duet's variables (the MCP server's): Copilot cleans the environment of
+---   its MCP servers, and may of its hooks too.
+---   Hooks other than Notification run synchronously: the agent waits for the hook bridge (a
+---   short RPC), at most `timeoutSec`; a timeout or a failure fails open. In a folder the user has
+---   not trusted, a plugin's hooks run from 1.0.119 (a regression before it skipped them). Whether
+---   an interrupt runs Stop is not documented: with no read_screen, a status it leaves busy stays
+---   until the next report.
+--- - No plan hook (no hook of its plan mode's end). duet does not read its screen (no
+---   read_screen): a send waits only for its start-up (its output going quiet), not for a dialog
+---   (|duet-agents-example|).
 --- - tmux: with `TMUX` set, Copilot wraps the escapes it writes (its OSC 7501 program status) in
 ---   tmux's DCS passthrough, which Neovim's terminal shows as text (see M.TERMINAL_ENV).
 
@@ -39,6 +58,22 @@ M.capabilities = {
   plan_hook = false,
   system_prompt = true,
   skills = true,
+  status = { "busy", "done", "needs_you", "idle" },
+}
+
+-- The Copilot CLI events that run each duet hook: PascalCase names, whose input is the
+-- VS Code-compatible payload with `hook_event_name` (see M:read_status). No matchers.
+---@type table<string, duet.HookEvent[]>
+M.hook_events = {
+  status = {
+    { event = "UserPromptSubmit" },
+    { event = "Stop" },
+    { event = "Notification" },
+    { event = "SessionStart" },
+    -- After a tool call, whatever the tool: busy again once the user has granted a permission.
+    { event = "PostToolUse" },
+    { event = "PostToolUseFailure" },
+  },
 }
 
 -- The variable Copilot reads extra instruction directories from, comma-separated.
@@ -51,24 +86,50 @@ M.INSTRUCTIONS_ENV = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS"
 -- the user sets it in `agents.copilot.env`.
 M.TERMINAL_ENV = { "TMUX", "TMUX_PANE" }
 
--- The name of the plugin that holds duet's skills.
+-- The first Copilot CLI whose status hooks duet reads (their VS Code-compatible input), and the
+-- first that runs a plugin's hooks in a folder the user has not trusted.
+M.STATUS_VERSION = "1.0.21"
+M.UNTRUSTED_STATUS_VERSION = "1.0.119"
+
+-- The name of the plugin that holds duet's skills and hooks.
 M.PLUGIN = "duet"
 
 -- Under the run dir: the MCP config, the plugin, and the instructions directory with the system
 -- prompt's file at the path Copilot reads in it.
 M.MCP_FILE = "mcp.json"
 M.PLUGIN_DIR = "plugin"
+-- The plugin's hooks file, at its root, where Copilot looks for one by default.
+M.HOOKS_FILE = "hooks.json"
 M.INSTRUCTIONS_DIR = "instructions"
 M.INSTRUCTIONS_FILE = ".github/instructions/duet.instructions.md"
+
+---Quote a word for a POSIX shell: Copilot runs a hook's `bash` string with bash, and duet labels
+---a command with it.
+---@param word string
+---@return string
+local function shell_quote(word)
+  if word:match("^[%w%%%+,%-%./:=@_]+$") then
+    return word
+  end
+  return "'" .. word:gsub("'", [['\'']]) .. "'"
+end
+
+---@param argv string[]
+---@return string
+local function shell_join(argv)
+  return table.concat(vim.tbl_map(shell_quote, argv), " ")
+end
 
 ---The JSON text of the file `name`. Its strings are paths, commands and environment values that
 ---must stay byte-exact, so one that is not valid UTF-8 (which JSON text must be) is refused rather
 ---than repaired: it throws, and duet.launch reports the error.
 ---@param name string
 ---@param value table
+---@param raw any the values `value` is built from, checked instead of it (default `value`), so the
+---  error names a value as given (e.g. a hook command before it is quoted for the shell)
 ---@return string
-local function json_file(name, value)
-  local bad = utf8.find_invalid(value)
+local function json_file(name, value, raw)
+  local bad = utf8.find_invalid(raw == nil and value or raw)
   if bad then
     error(
       ("copilot: cannot write %s: '%s' is not valid UTF-8, which a JSON file must be"):format(name, utf8.repair(bad)),
@@ -98,6 +159,30 @@ function M.mcp_config(spec)
       },
     },
   })
+end
+
+---The plugin's hooks file with every hook of the spec: one `command` entry each under
+---`hooks.<event>`, in the spec's order, its `bash` the hook command quoted for the shell and its
+---`timeoutSec` the hook's timeout (Copilot's default without one), and its `env` the variables
+---`env` gives (none when it is empty or nil). Pure.
+---@param hooks duet.HookSpec[]
+---@param env? table<string, string> the variables of the hook bridge (the MCP server's: `NVIM`,
+---  `DUET_SESSION`, …)
+---@return string
+function M.hooks_config(hooks, env)
+  local hook_env = env and next(env) ~= nil and env or nil
+  local by_event = {}
+  for _, hook in ipairs(hooks) do
+    by_event[hook.event] = by_event[hook.event] or {}
+    table.insert(by_event[hook.event], {
+      type = "command",
+      bash = shell_join(hook.command),
+      timeoutSec = hook.timeout_s,
+      env = hook_env and vim.deepcopy(hook_env),
+    })
+  end
+  -- The hooks and variables as given: an error names a command before it is quoted for the shell.
+  return json_file(M.HOOKS_FILE, { version = 1, hooks = by_event }, { hooks, env })
 end
 
 ---The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
@@ -157,14 +242,21 @@ function M:launch(spec)
   if spec.mcp then
     vim.list_extend(argv, { "--additional-mcp-config", "@" .. add_file(M.MCP_FILE, M.mcp_config(spec)) })
   end
-  if spec.skills and #spec.skills > 0 then
+  local skills = spec.skills or {}
+  local hooks = spec.hooks or {}
+  if #skills > 0 or #hooks > 0 then
     -- A plugin of this session only, in the run dir: nothing in ~/.copilot or the project.
     add_file(
       M.PLUGIN_DIR .. "/plugin.json",
-      json_file("plugin.json", { name = M.PLUGIN, description = "duet.nvim's skills for this session" })
+      json_file("plugin.json", { name = M.PLUGIN, description = "duet.nvim's skills and hooks for this session" })
     )
-    for _, skill in ipairs(spec.skills) do
+    for _, skill in ipairs(skills) do
       add_file(("%s/skills/%s/SKILL.md"):format(M.PLUGIN_DIR, skill.name), skill_file(skill))
+    end
+    if #hooks > 0 then
+      -- Each hook gets the MCP server's variables too: Copilot may clean the environment of what
+      -- it starts (its MCP servers get only PATH and a few others), and the hook bridge needs them.
+      add_file(M.PLUGIN_DIR .. "/" .. M.HOOKS_FILE, M.hooks_config(hooks, spec.mcp and spec.mcp.env))
     end
     vim.list_extend(argv, { "--plugin-dir", vim.fs.joinpath(spec.run_dir, M.PLUGIN_DIR) })
   end
@@ -193,14 +285,110 @@ function M:format_ref(path, range)
   return ("%s (lines %d-%d)"):format(ref, range[1], range[2])
 end
 
----Quote a word for a POSIX shell, for the label of a command.
----@param word string
----@return string
-local function shell_quote(word)
-  if word:match("^[%w%%%+,%-%./:=@_]+$") then
-    return word
+---A payload's value, nil for JSON's null.
+---@param v any
+---@return any
+local function arg(v)
+  if v == vim.NIL then
+    return nil
   end
-  return "'" .. word:gsub("'", [['\'']]) .. "'"
+  return v
+end
+
+-- The status event of each Notification type the hook `status` reports; the others (the end of
+-- a background agent or shell) say nothing of the main agent's turn.
+local NOTIFICATION_STATUS = {
+  permission_prompt = "needs_you",
+  elicitation_dialog = "needs_you",
+}
+
+-- The status event of each other hook event the hook `status` runs on.
+local EVENT_STATUS = {
+  UserPromptSubmit = "busy",
+  Stop = "done",
+  SessionStart = "idle",
+  PostToolUse = "busy",
+  PostToolUseFailure = "busy",
+}
+
+-- The events of a tool call, which a subagent's tool calls run too: those say nothing of the
+-- main agent's turn (one after its Stop would make it busy again).
+local TOOL_EVENTS = { PostToolUse = true, PostToolUseFailure = true }
+
+---The value of the first of `keys` in `payload` that is not null: a field in the spellings
+---Copilot's docs give it (snake_case, camelCase).
+---@param payload table
+---@param keys string[]
+---@return any
+local function field(payload, keys)
+  for _, key in ipairs(keys) do
+    local v = arg(payload[key])
+    if v ~= nil then
+      return v
+    end
+  end
+  return nil
+end
+
+---Whether a hook's input is of a subagent's tool call: it names an agent id.
+---@param payload table
+---@return boolean
+local function of_subagent(payload)
+  for _, key in ipairs({ "agent_id", "agentId", "parent_agent_id", "parentAgentId" }) do
+    local id = payload[key]
+    if type(id) == "string" and id ~= "" then
+      return true
+    end
+  end
+  return false
+end
+
+---The status event in the input of a hook `status` (see M.hook_events): its `hook_event_name`
+---(else `hookEventName`), and a Notification's `notification_type` (else `notificationType`).
+---A tool call's event of a subagent (one with an agent id) has none. Pure.
+---@param payload any the hook's input
+---@return duet.StatusEvent|nil
+---@return string|nil err "status: …"
+function M:read_status(payload)
+  payload = arg(payload)
+  if type(payload) ~= "table" then
+    return nil, "status: the payload is not an object"
+  end
+  local name = field(payload, { "hook_event_name", "hookEventName" })
+  if TOOL_EVENTS[name] and of_subagent(payload) then
+    return nil, ("status: %s of a subagent"):format(name)
+  end
+  if name == "Notification" then
+    local kind = field(payload, { "notification_type", "notificationType" })
+    local event = NOTIFICATION_STATUS[kind]
+    if not event then
+      return nil, ("status: no status for the notification %s"):format(vim.inspect(kind))
+    end
+    return event
+  end
+  local event = EVENT_STATUS[name]
+  if not event then
+    return nil, ("status: no status for the hook event %s"):format(vim.inspect(name))
+  end
+  return event
+end
+
+---The session id in a payload of the hook `status`: `session_id`, else `sessionId` (a
+---Notification's), nil without one. Pure.
+---@param payload any the hook's input
+---@return string|nil
+function M:read_conversation(payload)
+  payload = arg(payload)
+  if type(payload) ~= "table" then
+    return nil
+  end
+  for _, key in ipairs({ "session_id", "sessionId" }) do
+    local id = payload[key]
+    if type(id) == "string" and id ~= "" then
+      return id
+    end
+  end
+  return nil
 end
 
 ---The version in what `copilot --version` printed (`GitHub Copilot CLI 1.0.114.`): the first
@@ -234,7 +422,7 @@ function M:health()
   end
   env = vim.tbl_extend("force", env, self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
-  local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
+  local label = shell_join(argv)
   local ok, result = pcall(function()
     return vim.system(argv, { text = true, env = env, clear_env = true }):wait(5000) -- convention-ok: sync-wait: a health check, 5 s at most
   end)
@@ -247,6 +435,24 @@ function M:health()
     local version = M.parse_version(result.stdout or "")
     if version then
       vim.health.ok("copilot version: " .. version)
+      local parsed = vim.version.parse(version)
+      if parsed and vim.version.lt(parsed, M.STATUS_VERSION) then
+        vim.health.warn(
+          ("copilot %s reports no agent status: it needs %s (%s in a folder you have not trusted)"):format(
+            version,
+            M.STATUS_VERSION,
+            M.UNTRUSTED_STATUS_VERSION
+          ),
+          { "Update Copilot CLI" }
+        )
+      elseif parsed and vim.version.lt(parsed, M.UNTRUSTED_STATUS_VERSION) then
+        vim.health.info(
+          ("copilot %s reports the agent status only in a folder you trust: in another it needs %s"):format(
+            version,
+            M.UNTRUSTED_STATUS_VERSION
+          )
+        )
+      end
     else
       vim.health.warn(label .. " printed no version")
     end
