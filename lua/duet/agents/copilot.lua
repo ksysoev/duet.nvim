@@ -223,11 +223,15 @@ end
 
 ---Report the CLI version: the whole `cmd` (a wrapper such as `npx …` reports the agent's) plus
 ---`--version`, with a short timeout, in the environment a session's agent gets (the editor's, with
----`env`). The sign-in is not checked: Copilot has no command that tells it without a prompt. A
----`COPILOT_CUSTOM_INSTRUCTIONS_DIRS` only in the editor's environment is a warning, since duet's
----replaces it in the sessions it starts.
+---`env`, without M.TERMINAL_ENV unless `env` sets them). The sign-in is not checked: Copilot has
+---no command that tells it without a prompt. A `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` only in the
+---editor's environment is a warning while sessions get a system prompt, since duet's replaces it.
 function M:health()
-  local env = vim.tbl_extend("force", vim.fn.environ(), self.env or {})
+  local env = vim.fn.environ()
+  for _, name in ipairs(M.TERMINAL_ENV) do
+    env[name] = nil
+  end
+  env = vim.tbl_extend("force", env, self.env or {})
   local argv = vim.list_extend(vim.deepcopy(self.cmd), { "--version" })
   local label = table.concat(vim.tbl_map(shell_quote, argv), " ")
   local ok, result = pcall(function()
@@ -249,7 +253,9 @@ function M:health()
   vim.health.info("copilot sign-in not checked: sign in with `copilot login` or `/login` before you use it from duet")
 
   local user = (self.env or {})[M.INSTRUCTIONS_ENV]
-  if type(user) ~= "string" and (vim.env[M.INSTRUCTIONS_ENV] or "") ~= "" then
+  local prompt = require("duet.config").get().system_prompt
+  local replaced = prompt ~= false and prompt ~= ""
+  if replaced and type(user) ~= "string" and (vim.env[M.INSTRUCTIONS_ENV] or "") ~= "" then
     vim.health.warn(
       ("%s is set in Neovim's environment: duet's own replaces it in the sessions it starts"):format(M.INSTRUCTIONS_ENV),
       {

@@ -1648,7 +1648,8 @@ Run `:checkhealth duet` to check:
   (|duet-agents-opencode|). For GitHub Copilot CLI, its version from
   `copilot --version`, that its sign-in is not checked, and a warning when
   only your environment sets `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`, which
-  duet's replaces (|duet-agents-copilot|).
+  duet's replaces while sessions get a system prompt
+  (|duet-agents-copilot|).
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2081,8 +2082,8 @@ environment, from files in the session's run dir, and writes nothing to
   it applies to every request. Copilot adds it to your `AGENTS.md` and its
   other instructions. To give directories of your own, set the variable
   in |duet-config-agents-env|: duet adds its directory after yours. One
-  only in Neovim's environment is replaced in the sessions duet starts;
-  `:checkhealth duet` warns about it.
+  only in Neovim's environment is replaced in the sessions duet starts
+  with a system prompt; `:checkhealth duet` warns about it.
 duet starts Copilot without `TMUX` and `TMUX_PANE`, which a Neovim run in
 tmux passes on: with them Copilot wraps its escapes for tmux, and
 Neovim's terminal shows them as text. Set them in

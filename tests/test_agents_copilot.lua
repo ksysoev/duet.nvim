@@ -254,14 +254,17 @@ T["health()"] = MiniTest.new_set()
 ---@param lines string[]
 ---@param env? table<string, string>
 ---@param editor? string the editor's COPILOT_CUSTOM_INSTRUCTIONS_DIRS while it runs
+---@param config? table more of duet's config
 ---@return string[] reports
-local function health_reports(lines, env, editor)
+local function health_reports(lines, env, editor, config)
   local dir = vim.fn.tempname()
   vim.fn.mkdir(dir, "p")
   local script = dir .. "/copilot"
   vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
   vim.uv.fs_chmod(script, tonumber("755", 8))
-  require("duet.config").setup({ agents = { copilot = { cmd = { script }, env = env } } })
+  require("duet.config").setup(
+    vim.tbl_extend("force", { agents = { copilot = { cmd = { script }, env = env } } }, config or {})
+  )
   local reports = {}
   local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info, error = vim.health.error }
   for kind in pairs(saved) do
@@ -307,6 +310,21 @@ T["health()"]["warns that duet replaces instruction directories only in the edit
     SIGN_IN,
     "warn: COPILOT_CUSTOM_INSTRUCTIONS_DIRS is set in Neovim's environment: duet's own replaces it in the sessions it starts",
   })
+end
+
+T["health()"]["says nothing of the editor's instruction directories without a system prompt"] = function()
+  eq(
+    health_reports({ "echo 1.0.0" }, nil, "/editor", { system_prompt = false }),
+    { "ok: copilot version: 1.0.0", SIGN_IN }
+  )
+end
+
+T["health()"]["runs the version check without tmux's variables, as a session's agent"] = function()
+  local before = { vim.env.TMUX, vim.env.TMUX_PANE }
+  vim.env.TMUX, vim.env.TMUX_PANE = "/tmp/tmux-1/default,1,0", "%1"
+  local reports = health_reports({ 'echo "GitHub Copilot CLI 1.0.${TMUX:+9}${TMUX_PANE:+9}0."' })
+  vim.env.TMUX, vim.env.TMUX_PANE = before[1], before[2]
+  eq(reports[1], "ok: copilot version: 1.0.0")
 end
 
 return T

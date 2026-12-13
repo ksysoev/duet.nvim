@@ -18,8 +18,7 @@ A Neovim plugin for pairing with AI coding agents. It combines three things:
    mode.
 
 **duet is agent-agnostic.** Claude Code, Codex CLI, opencode and GitHub Copilot CLI are the built-in adapters; others
-follow. Never let
-agent-specific knowledge leak into core modules.
+follow. Never let agent-specific knowledge leak into core modules.
 
 ## Status
 
@@ -123,8 +122,9 @@ lua/duet/
                            --   its timeout), the skills as a plugin `duet` (`--plugin-dir`, plugin.json at its
                            --   root), the system prompt as `.github/instructions/duet.instructions.md` of a run
                            --   dir directory named in `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (instructions_dirs: after
-                           --   the user's from agents.copilot.env); no read_screen, no hooks; its health: the
-                           --   version (parse_version), the sign-in not checked, the variable only in the editor's env
+                           --   the user's from agents.copilot.env); tmux's variables unset in the agent's env and
+                           --   its health's (TERMINAL_ENV); no read_screen, no hooks; its health: the version
+                           --   (parse_version), the sign-in not checked, the variable only in the editor's env
   agents/opencode.lua      -- opencode adapter: duet's MCP server and the system prompt's file (`instructions`) in
                            --   `OPENCODE_CONFIG_CONTENT` (config_content, pure: the user's value from
                            --   agents.opencode.env merged in; not a JSON object: an error), the prompt in the run
