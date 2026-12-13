@@ -134,6 +134,7 @@ local builtin = {
   codex = "duet.agents.codex",
   copilot = "duet.agents.copilot",
   opencode = "duet.agents.opencode",
+  pi = "duet.agents.pi",
 }
 
 ---@type table<string, duet.Agent>
