@@ -85,7 +85,8 @@
 ---   subagent: Kiro resumes the main agent's turn once the subagent ends, and Stops again with
 ---   none). No idle: SessionStart runs at the first prompt, not at start-up, and again for each
 ---   subagent. A subagent runs the agent's hooks with its own `session_id` and nothing that marks
----   it: its prompt and tool calls report busy, its permission requests needs you. An Esc on a
+---   it: its prompt and tool calls report busy, its permission requests needs you. Its end runs
+---   SubagentStop and SessionEnd, not Stop (seen with 3.10.2), so it reports no done. An Esc on a
 ---   permission prompt runs PostToolUse (the call cancelled) and no Stop: busy stays until the
 ---   next report. An Esc while an allowed command runs runs no hook: needs you stays until the
 ---   next report. Hooks run only

@@ -1685,8 +1685,9 @@ Run `:checkhealth duet` to check:
   warning when it is before 0.99, which has no MCP support
   (|duet-agents-pi|). For Kiro CLI, its version from `kiro-cli --version`
   (a warning before 3.0, a note before 3.4 that it reports no
-  `needs you`, as duet gives it no `PermissionRequest` hook), its sign-in from `kiro-cli whoami` (the method, never the
-  account), and the Kiro home sessions mirror (|duet-agents-kiro|).
+  `needs you`, as duet gives it no `PermissionRequest` hook), its sign-in
+  from `kiro-cli whoami` (the method, never the account), and the Kiro
+  home sessions mirror (|duet-agents-kiro|).
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2362,11 +2363,11 @@ note when its hooks are in the V2 format.
 duet's agent has hooks that run duet's hook bridge on Kiro's events
 `UserPromptSubmit`, `Stop`, `PermissionRequest` (Kiro CLI 3.4 and later,
 by `kiro-cli --version`) and `PostToolUse`, for the agent status
-(|duet-status|). They go after the hooks of the agent it is
-based on. An agent whose hooks are in the older V2 format (an object of
-events, such as `agentSpawn`) keeps them, and duet adds none: its status
-then shows only `starting`, `running` and `exited`. Plan review
-(|duet-plan|) is not supported. File references (|duet-context|) are plain paths,
+(|duet-status|). They go after the hooks of the agent it is based on. An
+agent whose hooks are in the older V2 format (an object of events, such
+as `agentSpawn`) keeps them, and duet adds none: its status then shows
+only `starting`, `running` and `exited`. Plan review (|duet-plan|) is not
+supported. File references (|duet-context|) are plain paths,
 `path (line 10)` or `path (lines 10-20)`. duet does not read Kiro's
 screen: a send that starts the session waits for Kiro to start up (its
 output going quiet), but no send waits for a dialog (what that means:
