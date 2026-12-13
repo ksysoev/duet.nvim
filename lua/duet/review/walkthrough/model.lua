@@ -3,8 +3,9 @@
 --- range of an unchanged file (a context step) or text only. Pure: parse() checks the shape of the
 --- tool's arguments, check() the steps against the diff's files, and outline(), description()
 --- and note() give what the review view shows (the panel's entries, the description of the
---- overview and of a step with no line, and the note of a step on code, drawn in the diff). The
---- controller is duet.review.walkthrough.
+--- overview and of a step with no line, and the note of a step on code, drawn in the diff).
+--- heading() gives a group's line above its first step on code; uncovered() the changes no step
+--- covers, which add_uncovered() lists as a last group. The controller is duet.review.walkthrough.
 
 local M = {}
 
