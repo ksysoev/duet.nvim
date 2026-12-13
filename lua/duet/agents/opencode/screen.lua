@@ -1,0 +1,233 @@
+---@brief opencode's screen, read in one pure pass (M.parse): the live input box and its rows, or
+--- the reason there is none, and whether a turn runs (M.busy). No I/O and no other duet modules,
+--- so the adapter tests can load it on their own.
+---
+--- opencode's TUI, as v1 (`opencode-ai` 1.19.6) and v2 (`@opencode/cli` 2.5.1) draw it (real runs
+--- in tmux, December 2026; tests/captures/opencode holds them):
+--- - The input box, at the bottom of a session or below the logo on the home screen: rows that
+---   start with `┃` (U+2503) at one indent, a top padding row, the input rows (`┃  ` and the text,
+---   or the placeholder `Ask anything… "…"` on the home screen; several rows for a longer input,
+---   blank `┃` rows included), a padding row and the row of the agent, the model and the provider
+---   (`┃  Build · Big Pickle OpenCode`). Its edge, the row below, is `╹` (U+2579) and a run of `▀`
+---   (U+2580) as wide as the box. With the sidebar (a wide terminal), its text is on the right of
+---   these rows, after many spaces.
+--- - The footer, right below the edge: the folder, the context and `ctrl+p commands` when idle;
+---   while a turn runs, a progress bar of `⬝` (U+2B1D) and `■` (U+25A0) first, then `esc
+---   interrupt` (`esc again to interrupt` after one Esc).
+--- - Earlier prompts in the transcript are `┃` rows too, but with no edge below them. The
+---   popup of slash commands and `@` mentions sits right above the box, its rows `┃ /agents  …`
+---   with a second `┃` at their end: not the box's.
+--- - A dialog (the command palette, the model picker, v2's `What's new in 2.5.1` at start, the
+---   sessions, …) is drawn over the screen, with a title row: the title, a gap and `esc` at its
+---   right end. Over the box it breaks the edge (`╹▀▀▀▀▀▀    Session    ▀▀▀▀▀▀▀▀`). A permission
+---   request (`△ Permission required`) and a question of the agent (`↑↓ select  enter submit
+---   esc dismiss`) replace the box: `┃` rows with no edge.
+--- - v2 starts with a blank screen, then `Starting background server...`, before its first.
+--- A row of the transcript that ends in two spaces and `esc` reads as a dialog's title: the
+--- send then waits until it scrolls away (or the send's timeout).
+
+local M = {}
+
+-- The box's left border (U+2503), its edge's corner (U+2579) and the edge's run (U+2580).
+M.BAR = "\226\148\131"
+M.CORNER = "\226\149\185"
+M.HALF = "\226\150\128"
+
+-- The footer's progress bar while a turn runs: U+2B1D and U+25A0.
+local SPINNER = { "\226\172\157", "\226\150\160" }
+
+-- The reason given when there is no input box starts with this.
+local NO_BOX = "no input box on screen"
+
+-- The error of M.input and M.busy given a screen M.parse found no box on (a programmer error).
+local NOT_PARSED = "opencode screen: no input box parsed"
+
+---The parsed screen (see M.parse). Indexes are 1-based in the screen's lines.
+---@class duet.opencode.Screen
+---@field edge? integer the box's edge row; nil when there is no box
+---@field first? integer the input's first row
+---@field last? integer the input's last row
+---@field width? integer the box's width in display cells: its edge's, indent included
+---@field reason? string why there is no input box; set when `edge` is nil
+
+---The title of a dialog, when `line` is a dialog's title row: text, two spaces or more, and
+---`esc` at its end (trailing spaces trimmed). A `┃` row (the box, a permission request, a
+---question, a transcript prompt) is never one.
+---@param line string
+---@return string|nil
+local function title_of(line)
+  if line:match("^%s*" .. M.BAR) then
+    return nil
+  end
+  local before = line:gsub("%s+$", ""):match("^(.-%S)%s%s+esc$")
+  if not before then
+    return nil
+  end
+  local parts = vim.split(vim.trim(before), "%s%s+")
+  return parts[#parts]
+end
+
+---@class duet.opencode.Edge
+---@field indent string
+---@field width integer display cells, the indent included
+---@field broken boolean a run of `▀` again after other text: a dialog drawn over it
+
+---The box's edge, when `line` is one: spaces, `╹`, a run of `▀`, then nothing or other text
+---(the sidebar's, or a dialog's with more `▀` after it: broken).
+---@param line string
+---@return duet.opencode.Edge|nil
+local function edge_of(line)
+  local indent = line:match("^( *)" .. M.CORNER)
+  if not indent then
+    return nil
+  end
+  local at = #indent + #M.CORNER + 1
+  local start = at
+  while line:sub(at, at + #M.HALF - 1) == M.HALF do
+    at = at + #M.HALF
+  end
+  if at == start then
+    return nil
+  end
+  return {
+    indent = indent,
+    width = vim.fn.strdisplaywidth(line:sub(1, at - 1)),
+    broken = line:find(M.HALF, at, true) ~= nil,
+  }
+end
+
+---Whether `line` is a row of the box whose rows start with `indent` and `┃`: the bar, then the
+---end of the row or a space; not a popup's row (a second `┃` at its end, after other text).
+---@param line string
+---@param indent string
+---@return boolean
+local function box_row(line, indent)
+  local head = indent .. M.BAR
+  if line:sub(1, #head) ~= head then
+    return false
+  end
+  local rest = line:sub(#head + 1):gsub("%s+$", "")
+  if rest == "" then
+    return true
+  end
+  return rest:sub(1, 1) == " " and not (vim.endswith(rest, M.BAR) and vim.trim(rest) ~= M.BAR)
+end
+
+---Why there is no box, from what the screen shows instead.
+---@param lines string[]
+---@return string
+local function no_box_reason(lines)
+  for _, line in ipairs(lines) do
+    if line:find("Permission required", 1, true) then
+      return "a permission request is open"
+    end
+  end
+  for _, line in ipairs(lines) do
+    local bar = line:match("^%s*" .. M.BAR) ~= nil
+    if bar and (line:find("esc dismiss", 1, true) or line:find("enter submit", 1, true)) then
+      return "a question is open"
+    end
+  end
+  for _, line in ipairs(lines) do
+    if line:find("Starting background server", 1, true) then
+      return NO_BOX .. ": starting up"
+    end
+  end
+  return NO_BOX
+end
+
+---Parse the screen: the live input box (its input rows and its edge), or why there is none.
+---In this order:
+--- - a dialog's title row anywhere (see title_of): `a dialog is open: <title>`;
+--- - the last edge row (see edge_of): broken, `a dialog is open`; none, the reason from the
+---   screen (a permission request, a question, starting up, or no box);
+--- - the box: the `┃` rows right above the edge at its indent (see box_row), at least four
+---   (the top padding, an input row, the padding and the model's row); its input rows are those
+---   between the top padding and the padding.
+---@param lines string[]
+---@return duet.opencode.Screen
+function M.parse(lines)
+  for _, line in ipairs(lines) do
+    local title = title_of(line)
+    if title then
+      return { reason = "a dialog is open: " .. title }
+    end
+  end
+  local row, edge
+  for i = #lines, 1, -1 do
+    edge = edge_of(lines[i])
+    if edge then
+      row = i
+      break
+    end
+  end
+  if not edge then
+    return { reason = no_box_reason(lines) }
+  elseif edge.broken then
+    return { reason = "a dialog is open" }
+  end
+  local top = row
+  while top > 1 and box_row(lines[top - 1], edge.indent) do
+    top = top - 1
+  end
+  if row - top < 4 then
+    return { reason = NO_BOX }
+  end
+  return { edge = row, first = top + 1, last = row - 3, width = edge.width }
+end
+
+---`line` cut to its first `width` display cells.
+---@param line string
+---@param width integer
+---@return string
+local function cut(line, width)
+  if vim.fn.strdisplaywidth(line) <= width then
+    return line
+  end
+  local kept, cells = {}, 0
+  for _, char in ipairs(vim.fn.split(line, "\\zs")) do
+    cells = cells + vim.fn.strdisplaywidth(char)
+    if cells > width then
+      break
+    end
+    kept[#kept + 1] = char
+  end
+  return table.concat(kept)
+end
+
+---The input rows as shown, without the indent, the `┃` and the two spaces after it, cut at the
+---box's right end (the sidebar's text dropped), trailing spaces removed, joined with "\n".
+---@param lines string[]
+---@param parsed duet.opencode.Screen with a box
+---@return string
+function M.input(lines, parsed)
+  local rows = {}
+  for k = assert(parsed.first, NOT_PARSED), assert(parsed.last, NOT_PARSED) do
+    local row = cut(lines[k], assert(parsed.width, NOT_PARSED))
+    row = row:gsub("^ *" .. M.BAR, ""):gsub("^  ?", ""):gsub("%s+$", "")
+    rows[#rows + 1] = row
+  end
+  return table.concat(rows, "\n")
+end
+
+---Whether the screen shows a turn running, for a parsed screen with a box (see M.parse): the
+---footer, the row below the edge, starts with the progress bar (`⬝`, `■`) or says `esc
+---interrupt` or `… to interrupt` (another key when the user remapped it). nil when there is no
+---footer (the edge is the last row, or the row below it is blank): can't tell.
+---@param lines string[]
+---@param parsed duet.opencode.Screen with a box
+---@return boolean|nil busy nil: can't tell
+function M.busy(lines, parsed)
+  local footer = vim.trim(lines[assert(parsed.edge, NOT_PARSED) + 1] or "")
+  if footer == "" then
+    return nil
+  end
+  for _, glyph in ipairs(SPINNER) do
+    if vim.startswith(footer, glyph) then
+      return true
+    end
+  end
+  return footer:find("esc interrupt", 1, true) ~= nil or footer:find(" to interrupt", 1, true) ~= nil
+end
+
+return M

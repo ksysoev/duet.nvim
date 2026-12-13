@@ -26,7 +26,8 @@ codex/screen.lua           -- Codex's screen: the composer, its input rows, dial
 copilot.lua                -- GitHub Copilot CLI: MCP config, skills and system prompt as files in the run dir; no
                            --   read_screen, no hooks; health (version)
 opencode.lua               -- opencode: MCP server and system prompt file in `OPENCODE_CONFIG_CONTENT`; no
-                           --   read_screen, no hooks; health (version, the user's config value)
+                           --   hooks; health (version, the user's config value)
+opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
 ```
 
 ## Rules
@@ -103,8 +104,8 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
 - **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests
   can load it on its own.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
-  what the adapter must read; `tests/test_agents_claude.lua` and `tests/test_agents_codex.lua` run every one of
-  their agent. A change to how the CLI draws a screen
+  what the adapter must read; `tests/test_agents_claude.lua`, `tests/test_agents_codex.lua` and
+  `tests/test_agents_opencode.lua` run every one of their agent. A change to how the CLI draws a screen
   comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the Claude reading with the
   Claude-like fake updated to match (`tests/e2e/fixtures/claude_screen.lua`).
 

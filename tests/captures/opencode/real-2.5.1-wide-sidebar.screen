@@ -1,0 +1,49 @@
+name: real 2.5.1 wide sidebar
+version: 2.5.1
+source: capture
+size: 200x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session in a 200x40 terminal: the sidebar's text right of the box's rows and the footer.
+ready: true
+input: 35
+busy: false
+screen:
+|   Forty-line poem about the sea   Running ls in shell           +
+|
+|  ┃                                                                                                                                                             Running ls in shell
+|  ┃  Use your shell tool to run exactly: ls
+|  ┃                                                                                                                                                             Context
+|                                                                                                                                                                9,824 tokens
+|     + 1 command, 1 thought                                                                                                                                     5% used
+|
+|     Build · Big Pickle · 17.9s · 120.2 tok/s · interrupted
+|
+|  ┃
+|  ┃  Use the question tool to ask me whether I prefer red or blue. Do nothing else.
+|  ┃
+|
+|     → Asked 1 question
+|
+|     Build · Big Pickle · 24.1s · 170.1 tok/s · interrupted
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                                                                                                                  ⬖ Getting started                ✕
+|
+|                                                                                                                                                                    OpenCode includes free models so
+|                                                                                                                                                                    you can start immediately.
+|
+|                                                                                                                                                                    Connect from 75+ providers to
+|                                                                                                                                                                    use other models, including
+|  ┃                                                                                                                                                                 Claude, GPT, Gemini etc
+|  ┃
+|  ┃                                                                                                                                                                 Connect provider        /connect
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|  ~/code/oc/opencode/captures/scratch2:main                                                                                       9.8K (5%)  ctrl+p commands    …/cod…/opencode/captures/scratch2:main

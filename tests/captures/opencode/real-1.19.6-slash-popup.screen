@@ -1,0 +1,49 @@
+name: real 1.19.6 slash popup
+version: 1.19.6
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session with `/` typed: the popup of slash commands right above the box.
+ready: true
+input: 35
+busy: false
+screen:
+|     and every song the mariners have sung
+|     is folded in the tide that disappears.
+|
+|     But listen—when the storm has spent its rage
+|     and morning lays its quiet on the swell,
+|     the sea becomes an unread, open page
+|     where only light can find a tale to tell.
+|     The rocks endure, the sand is rearranged,
+|     the stars lean low to watch the waters keep
+|     a rhythm that no mortal hand has changed,
+|     a cradle and a grave, a wake, a sleep.
+|
+|     So let the sea be what it always was:
+|     the deep companion of the wandering mind,
+|     a voice that asks no reason and no cause,
+|     a vastness that is never left behind.
+|     I leave my footprints where the wet sand shines
+|     and trust the tide to carry them away,
+|     for every ending that the shore resigns
+|     the sea returns before the break of day.
+|
+|     ▣  Build · Big Pickle · 11.1s
+|
+|  ┃ /agents       Switch agent                                                                                       ┃
+|  ┃ /compact      Compact session                                                                                    ┃
+|  ┃ /connect      Connect provider                                                                                   ┃
+|  ┃ /copy         Copy session transcript                                                                            ┃
+|  ┃ /debug        View debug info                                                                                    ┃
+|  ┃ /diff         Open diff viewer                                                                                   ┃
+|  ┃ /editor       Open editor                                                                                        ┃
+|  ┃ /exit         Exit the app                                                                                       ┃
+|  ┃ /export       Export session transcript                                                                          ┃
+|  ┃ /fork         Fork session                                                                                       ┃
+|  ┃
+|  ┃  /
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|   /home/example/code/oc/opencode/captures/scratch                                         14.4K (7%)  ctrl+p commands

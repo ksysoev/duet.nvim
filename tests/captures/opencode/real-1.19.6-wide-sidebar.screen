@@ -1,0 +1,49 @@
+name: real 1.19.6 wide sidebar
+version: 1.19.6
+source: capture
+size: 200x40
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session in a 200x40 terminal: the sidebar's text right of the box's rows and the footer.
+ready: true
+input: 35
+busy: false
+screen:
+|     where only light can find a tale to tell.
+|     The rocks endure, the sand is rearranged,                                                                                                                  40-line poem about the sea
+|     the stars lean low to watch the waters keep
+|     a rhythm that no mortal hand has changed,                                                                                                                  Context
+|     a cradle and a grave, a wake, a sleep.                                                                                                                     14,481 tokens
+|                                                                                                                                                                7% used
+|     So let the sea be what it always was:                                                                                                                      $0.00 spent
+|     the deep companion of the wandering mind,
+|     a voice that asks no reason and no cause,                                                                                                                  LSP
+|     a vastness that is never left behind.                                                                                                                      LSPs are disabled
+|     I leave my footprints where the wet sand shines
+|     and trust the tide to carry them away,
+|     for every ending that the shore resigns
+|     the sea returns before the break of day.
+|
+|     ▣  Build · Big Pickle · 11.1s
+|
+|  ┃
+|  ┃  Use the bash tool to run exactly: cat /etc/hosts
+|  ┃
+|
+|     + Thought: 129ms
+|
+|     $ cat /etc/hosts                                                                                                                                             ⬖ Getting started                ✕
+|
+|  ┃                                                                                                                                                                 OpenCode includes free models
+|  ┃  Use the question tool to ask me whether I prefer red or blue. Do nothing else.                                                                                 so you can start immediately.
+|  ┃
+|                                                                                                                                                                    Connect from 75+ providers to
+|     → Asked 1 question                                                                                                                                             use other models, including
+|                                                                                                                                                                    Claude, GPT, Gemini etc
+|     ▣  Build · Big Pickle
+|                                                                                                                                                                    Connect provider        /connect
+|  ┃
+|  ┃
+|  ┃                                                                                                                                                             ~/code/oc/opencode/captures/scratch:
+|  ┃  Build · Big Pickle OpenCode                                                                                                                                main
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|   /home/example/code/oc/opencode/captures/scratch                                                                               14.5K (7%)  ctrl+p commands    • OpenCode 1.19.6

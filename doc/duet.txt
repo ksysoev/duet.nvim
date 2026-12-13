@@ -2145,9 +2145,13 @@ Plan review (|duet-plan|) and the agent status (|duet-status|) are not
 supported: the agent status of opencode shows only `starting`, `running`
 and `exited`. File references (|duet-context|) are plain paths,
 `path (line 10)` or `path (lines 10-20)`: an `@` in opencode's input opens
-its file search. duet does not read opencode's screen: a send that starts
-the session waits for opencode to start up (its output going quiet), but
-no send waits for a dialog (what that means: |duet-agents-example|).
+its file search. duet reads opencode's screen (1.x and 2.x), as it does
+Claude Code's. A send waits until opencode's input box shows, and is not
+typed into a dialog (the command palette, the model picker, What's new at
+the start of opencode 2.x), a permission request or a question of the
+agent: it waits until you close or answer it
+(|duet-config-send-ready_timeout_ms|). Each send waits until opencode has
+taken the one before in, so two quick sends arrive as two messages.
 Set up opencode (its provider and sign-in) before you use it from duet.
 
 Writing an adapter                                       *duet-agents-adapter*
