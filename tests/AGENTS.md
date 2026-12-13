@@ -29,7 +29,7 @@ e2e/                       -- acceptance tests
   test_journeys.lua        -- cross-feature journeys, one case each
   fixtures/fake_agent.lua  -- the fake agent TUI: generic, Claude-like and Codex-like; its header lists its knobs
   fixtures/claude_screen.lua -- the Claude-like fake's rows, taken from captures
-test_conventions.lua       -- the convention checks over lua/, bridge/ and plugin/ (rules: root AGENTS.md)
+test_conventions.lua       -- the convention checks over lua/, bridge/ and plugin/ (rules: its header)
 test_waits.lua             -- fails on a fixed sleep or an unscaled timeout in tests/
 test_doc.lua               -- the manual's tags and defaults, every AGENTS.md map and size budget
 ```
