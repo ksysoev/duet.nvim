@@ -180,10 +180,11 @@ end
 
 -- OSC 8 ----------------------------------------------------------------------
 
--- How long to wait for the terminal to write a link's line after TermRequest. Neovim
--- writes terminal output to the buffer on a 10 ms timer, usually after TermRequest; with
--- longer output, sometimes before it, and then no write follows.
-local OSC8_WRITE_WAIT_MS = 30
+---How long to wait, in ms, for the terminal to write a link's line after TermRequest.
+---Neovim writes terminal output to the buffer on a 10 ms timer, usually after TermRequest;
+---with longer output, sometimes before it, and then no write follows. Read when a link
+---comes; only tests change it, to make the line's first write the only source of its text.
+M.write_wait_ms = 30
 
 ---Take the text of the lines the terminal just wrote for the spans waiting for it. This is
 ---the first write after the link, so the text is the link's: a later one may have written
@@ -281,7 +282,7 @@ function M.attach_osc8(buf)
           span.line, span.early = span.early, nil
           settle_span(buf, id)
         end
-      end, OSC8_WRITE_WAIT_MS)
+      end, M.write_wait_ms)
     end,
   })
 end

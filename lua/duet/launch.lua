@@ -27,8 +27,8 @@ local HOOK_GATES = {
   status = "status",
 }
 
--- How long the agent lets the hook `status` run, in seconds. It runs in the background (async):
--- the agent does not wait for it.
+-- How long the agent lets the hook `status` run, in seconds. It is async: an agent with background
+-- hooks does not wait for it (Copilot runs it in the foreground, at most this long).
 local STATUS_HOOK_TIMEOUT_S = 30
 
 ---Directory that holds every session's run dir.
@@ -334,9 +334,10 @@ end
 ---What a session offers its agent, read from the config now: duet's MCP server (the bridge,
 ---with the editor's socket, the session id and the editor's log level in its env), the plan
 ---review hook (an entry of `hooks` named `plan_review`: the hook bridge's command and
----`plan.timeout`, while `plan.enabled`), the status hook (`status`, async: the agent does not wait
----for it; see |duet-status|), the system prompt, the skills, the tool timeout and the agent's
----version (M.agent_version(); none without a bridge: no hooks need it). M.spec() keeps the parts
+---`plan.timeout`, while `plan.enabled`), the status hook (`status`, async: an agent with background
+---hooks does not wait for it, Copilot runs it in the foreground, at most its timeout; see
+---|duet-status|), the system prompt, the skills, the tool timeout and the agent's version
+---(M.agent_version(); none without a bridge: no hooks need it). M.spec() keeps the parts
 ---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
 ---functions) are only built for an agent with `capabilities.system_prompt`, and with both
 ---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools). The bridge's
