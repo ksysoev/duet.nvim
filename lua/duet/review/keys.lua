@@ -2,7 +2,9 @@
 --- (duet.review.ui: its key maps, the annotation keys, the keys of the file's own buffer and the
 --- owner keys it forwards there), the review session (q, Q, O), the walkthrough (r, its key names)
 --- and config (the walkthrough-key check: a walkthrough key may not be one of these). A key added
---- here is checked with no other change.
+--- here is checked with no other change. Every key but the panel's `<CR>` works on the file's own
+--- buffer too: a new key sets `own`, as typed where Vim leaves the key free there, else after
+--- <LocalLeader>.
 --- Data only: requires nothing, so config can read it at setup() without loading the review.
 
 local M = {}
