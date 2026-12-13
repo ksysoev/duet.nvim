@@ -1,0 +1,10 @@
+name: real 1.0.125 starting
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows the screen at start, before the logo and the box: only the tab row.
+ready: false
+reason: no input box on screen
+screen:
+| [Current]  Sessions   Issues   Pull requests   Gists

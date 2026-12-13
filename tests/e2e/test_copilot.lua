@@ -3,7 +3,10 @@
 -- `--additional-mcp-config @<run dir>/mcp.json`, `--plugin-dir <run dir>/plugin` and the system
 -- prompt in an instructions directory of the run dir, and the bridge started from that config
 -- answers `duet_ping`; the status hooks of the plugin's `hooks.json`, run as Copilot runs them,
--- change duet's agent status.
+-- change duet's agent status. The fake runs in its Copilot-like mode. #655: the adapter reads
+-- Copilot's screen, so a send waits for its input box, not a dialog (the folder trust, a
+-- permission request), and a busy or needs you no hook ends (Ctrl+C mid-turn, Esc on a
+-- permission request: no hook runs) ends once the screen shows the idle box.
 
 local MiniTest = require("mini.test")
 local e = dofile("tests/e2e/helpers.lua")
@@ -25,21 +28,28 @@ local T, child = e.new_set({
   },
 })
 
----Set duet up with copilot as the agent, its `cmd` the fake agent's, and `env` over the fake's.
+---Set duet up with copilot as the agent, its `cmd` the fake agent's in its Copilot-like mode,
+---`env` over the fake's, and `config` over that.
 ---@param env? table<string, string>
-local function setup_copilot(env)
+---@param config? table
+local function setup_copilot(env, config)
   local fake_env = {
+    FAKE_AGENT_MODE = "copilot",
     FAKE_AGENT_RECORD = e.record_path(child),
     FAKE_AGENT_EVENTS = e.events_path(child),
     FAKE_AGENT_INFO = e.info_path(child),
+    FAKE_AGENT_PROMPTS = e.prompts_path(child),
   }
   child.lua(
     [[
-    local env = ...
+    local env, config = ...
     local cmd = require("duet.agents").get("fake").cmd
-    require("duet").setup({ agent = "copilot", agents = { copilot = { cmd = cmd, env = env } } })
+    require("duet").setup(vim.tbl_deep_extend("force", {
+      agent = "copilot",
+      agents = { copilot = { cmd = cmd, env = env } },
+    }, config))
   ]],
-    { vim.tbl_extend("force", fake_env, env or {}) }
+    { vim.tbl_extend("force", fake_env, env or {}), config or vim.empty_dict() }
   )
 end
 
@@ -121,7 +131,8 @@ end
 -- The agent status: the hooks of the plugin's hooks.json, run as Copilot runs them, report
 -- busy, needs you, busy, done and idle, and give the session Copilot's session id.
 T["copilot's plugin hooks report its status: busy, needs you, busy, done, idle"] = function()
-  setup_copilot()
+  -- No screen check within the case: the fake shows an idle box, which would end the busy.
+  setup_copilot(nil, { status = { screen_check_ms = 3600 * 1000 } })
   local session, info = open()
   local plugin = assert(after(info.args, "--plugin-dir"))
   eq(plugin, session.run_dir .. "/plugin")
@@ -186,6 +197,195 @@ T["copilot started from a Neovim in tmux does not get TMUX nor TMUX_PANE"] = fun
   setup_copilot()
   local _, info = open()
   eq({ info.env.TMUX, info.env.TMUX_PANE }, { nil, nil })
+end
+
+-- #655 -------------------------------------------------------------------------------------
+
+local PASTE_START, PASTE_END = "\27[200~", "\27[201~"
+
+---The bytes duet writes to submit `text`: one bracketed paste, then Enter.
+---@param text string
+---@return string
+local function sent(text)
+  return PASTE_START .. text .. PASTE_END .. "\r"
+end
+
+---The status of the current session, without its icon.
+---@return string
+local function status_now()
+  return child.lua_get([[require("duet").status({ icons = false })]])
+end
+
+---Wait until the status is `want`; fail with the status shown.
+---@param want string
+local function wait_for_status(want)
+  local got
+  if not h.wait(function()
+    got = status_now()
+    return got == want
+  end, e.TIMEOUT) then
+    error(("the status is %q, not %q"):format(got, want), 2)
+  end
+end
+
+---Record the turns duet.status emits in the child's `_G.turns`.
+local function record_turns()
+  child.lua([[
+    _G.turns = {}
+    local st = require("duet.status")
+    for _, event in ipairs({ "turn_started", "turn_ended" }) do
+      st.on(event, function()
+        table.insert(_G.turns, event)
+      end)
+    end
+  ]])
+end
+
+---Type `prompt` and Enter in the agent's terminal (in Terminal mode), wait for the fake's
+---`event`, then report it through the hook UserPromptSubmit, as Copilot does.
+---@param prompt string
+---@param event string
+local function prompt_agent(prompt, event)
+  e.wait_for_mode(child, "t")
+  e.type(child, prompt, "<CR>")
+  e.wait_for_event(child, event)
+  eq(e.copilot_hook(child, "UserPromptSubmit", { prompt = prompt }).code, 0)
+  wait_for_status("busy")
+end
+
+---Wait until the status is idle within `ms` (two screen reads 2 s apart, the first up to 2 s
+---after the change: 6 s, scaled on a slow runner).
+---@param ms integer
+local function wait_idle_within(ms)
+  local got
+  local idle = h.wait(function()
+    got = status_now()
+    return got == "idle"
+  end, ms)
+  eq({ got, idle }, { "idle", true })
+end
+
+-- Criterion 4
+T["a send while copilot asks for a permission waits until the user answers it, then lands in the input box"] = function()
+  setup_copilot({ FAKE_AGENT_ASK = "ask" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  e.cmd(child, "Duet send ask")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Do you want to run this command?")
+
+  e.cmd(child, "Duet send hello")
+  h.settle(300)
+  eq(e.record(child), sent("ask"))
+  eq(e.prompts(child), { "ask" })
+
+  -- The user answers in the terminal; the send goes on.
+  e.wait_for_mode(child, "t")
+  e.type(child, "<CR>")
+  e.wait_for_event(child, "dialog closed")
+  eq(e.wait_for_prompts(child, 2), { "ask", "hello" })
+  eq(e.record(child), sent("ask") .. "\r" .. sent("hello"))
+  eq(vim.tbl_contains(e.events(child), "paste dropped"), false)
+  eq(e.notes(child), {})
+end
+
+-- Criterion 4
+T["a send while copilot asks to trust the folder waits until the user answers it"] = function()
+  setup_copilot({ FAKE_AGENT_DIALOG = "trust" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Confirm folder trust")
+  e.wait_for_mode(child, "t")
+
+  e.cmd(child, "Duet send hello")
+  h.settle(300)
+  eq(e.record(child), "")
+  eq(e.prompts(child), {})
+
+  e.type(child, "<CR>")
+  e.wait_for_event(child, "dialog closed")
+  eq(e.wait_for_prompts(child, 1), { "hello" })
+  eq(e.record(child), "\r" .. sent("hello"))
+  eq(vim.tbl_contains(e.events(child), "paste dropped"), false)
+  eq(e.notes(child), {})
+end
+
+-- Copilot CLI's folder trust takes Esc for its `3. No (Esc)`: it declines, and Copilot exits.
+T["Esc on copilot's folder trust declines it: copilot exits"] = function()
+  setup_copilot({ FAKE_AGENT_DIALOG = "trust" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Confirm folder trust")
+  e.wait_for_mode(child, "t")
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "trust declined")
+  wait_for_status("exited")
+  eq(vim.tbl_contains(e.events(child), "ready"), false)
+end
+
+-- Criterion 3: Ctrl+C mid-turn runs no Stop in Copilot CLI 1.0.125.
+T["Ctrl+C while copilot works: idle within ~6 s, the turn ends, no notification; a send starts a turn after"] = function()
+  setup_copilot({ FAKE_AGENT_WORK = "work" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  record_turns()
+  prompt_agent("work", "working")
+  e.wait_for_terminal(child, "Working ctrl+c interrupt")
+  e.type(child, "<C-c>")
+  e.wait_for_event(child, "interrupted")
+  -- Hidden, a done would notify.
+  e.cmd(child, "Duet close")
+  wait_idle_within(6000)
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
+  eq(e.notes(child), {})
+  -- The next prompt, sent through duet, starts a turn of its own.
+  e.cmd(child, "Duet send next")
+  eq(e.wait_for_prompts(child, 2), { "work", "next" })
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended", "turn_started" })
+end
+
+-- Criterion 3: Esc on a permission request runs no hook in Copilot CLI 1.0.125.
+T["Esc on copilot's permission request ends its needs you as idle"] = function()
+  setup_copilot({ FAKE_AGENT_ASK = "ask" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  record_turns()
+  prompt_agent("ask", "dialog")
+  eq(e.copilot_hook(child, "Notification", { notification_type = "permission_prompt" }).code, 0)
+  wait_for_status("needs you")
+  -- A read of the screen has seen the request since the needs you.
+  local reported = child.lua_get("vim.uv.now()")
+  h.wait(function()
+    return (e.session(child).read_at or 0) > reported
+  end, 6000)
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  wait_idle_within(6000)
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
+end
+
+-- Copilot CLI 1.0.125 runs its Notification hook mid-turn, before it draws the permission
+-- dialog: the reads right after the needs you still see the input box and the footer's
+-- `Working`, and a later one sees the dialog.
+T["Esc on copilot's permission request drawn after its needs you ends the needs you as idle"] = function()
+  setup_copilot({ FAKE_AGENT_ASK = "ask", FAKE_AGENT_DIALOG_DELAY_MS = "500" })
+  e.cmd(child, "Duet")
+  e.wait_for_event(child, "ready")
+  record_turns()
+  prompt_agent("ask", "submit")
+  eq(e.copilot_hook(child, "Notification", { notification_type = "permission_prompt" }).code, 0)
+  wait_for_status("needs you")
+  e.wait_for_event(child, "dialog")
+  e.wait_for_terminal(child, "Do you want to run this command?")
+  -- A read of the screen has seen the request since it showed.
+  local shown = child.lua_get("vim.uv.now()")
+  h.wait(function()
+    return (e.session(child).read_at or 0) > shown
+  end, 6000)
+  e.type(child, "<Esc>")
+  e.wait_for_event(child, "interrupted")
+  wait_idle_within(6000)
+  eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
 end
 
 return T

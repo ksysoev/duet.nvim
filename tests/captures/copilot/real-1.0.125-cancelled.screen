@@ -1,0 +1,48 @@
+name: real 1.0.125 cancelled
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows the box after a Ctrl+C mid-turn: `Operation cancelled by user`, the idle footer (no Stop hook ran).
+ready: true
+input: 36
+busy: false
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+| There is a world beneath our world,                                           ┃
+| A kingdom of blue and green silence.                                          ┃
+| Coral cities, leaf-shaped shadows,                                            ┃
+| Fish like sparks between sleeping stones.                                     ┃
+|                                                                               ┃
+| The sea remembers every vessel,                                               ┃
+| Though sailors build no monuments.                                            ┃
+| It has a library of wrecks,                                                   ┃
+| And a dictionary with no final word.                                          ┃
+|                                                                               ┃
+| I stand barefoot in the shallows,                                             ┃
+| My footprints filling one by one.                                             ┃
+| The horizon trembles, almost reachable,                                       ┃
+| Then opens wider than my hands.                                               ┃
+|                                                                               ┃
+| Salt dries upon my wrists like stories,                                       ┃
+| That only daylight might translate.                                           ┃
+| My heart becomes a small tide,                                                ┃
+| Turning softly inside my chest.                                               ┃
+|                                                                               ┃
+| Clouds drift low as boats in mourning,                                        ┃
+| Their cargo made of rain and thunder.                                         ┃
+| The first drops ring upon the water,                                          ┃
+| A thousand tiny bells ringing.                                                ┃
+|                                                                               ┃
+| No one arrives when night comes                                               ┃
+|                                                                               ┃
+| Incomplete response                                                           ┃
+|                                                                               ┃
+| ● Operation cancelled by user                                                 ┃
+|                                                                               ┃
+| ~/code/sandbox/copilot/runs/e2e/proj                       Session: 0 AIC used 
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃  
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| Interactive · Manual Approval · / comm… Copilot Fusion · Standard → mai-code-… 

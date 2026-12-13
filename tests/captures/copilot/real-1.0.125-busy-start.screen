@@ -1,0 +1,48 @@
+name: real 1.0.125 busy start
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows a turn that has just started: `● Working ctrl+c interrupt` in the footer.
+ready: true
+input: 36
+busy: true
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+|╭────────────────────────────────────────────────────────────────────────────╮
+|│                                                                            │
+|│  ╭──╮╭╮                             │  Getting started                     │
+|│  ╰──╯╰╯  Copilot v1.0.125 uses AI.  │  Use the tabs above to explore your… │
+|│  ██ ▘▝▐  Check for mistakes.        │  /model — Switch models across prov… │
+|│    ▔▔▔                              │                                      │
+|│                                                                            │
+|╰────────────────────────────────────────────────────────────────────────────╯
+|
+| ● MCP Servers reloaded: 2 servers connected
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|  ❯ Write a 60-line poem about the sea. Do not use any tools.          19:38  
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ● Copilot Fusion selected MAI Code 2 Flash because it was the best choice out
+|   of the models available in your plan.
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+| ~/code/sandbox/copilot/runs/e2e/proj                       Session: 0 AIC used 
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃  
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ● Working ctrl+c interrupt              Copilot Fusion · Standard → mai-code-… 
