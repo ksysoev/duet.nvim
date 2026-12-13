@@ -90,13 +90,26 @@ once you approve it.
 
 ## Requirements
 
-- Neovim >= 0.11 (no other plugins needed)
+- Neovim >= 0.11 (no other plugin is required)
 - `git`, for reviews
 - An agent CLI: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`, the default),
   [Codex CLI](https://github.com/openai/codex) (`codex`), [opencode](https://opencode.ai) (`opencode`),
   [GitHub Copilot CLI](https://github.com/github/copilot-cli) (`copilot`) or
   [pi](https://github.com/earendil-works/pi) (`pi`, 0.99 or later)
 - A [Nerd Font](https://www.nerdfonts.com) (v3), for duet's icons; to run without one, see `:help duet-requirements`
+
+Optional:
+
+- A Mermaid renderer, [mmdflux](https://github.com/kevinswiber/mmdflux) or
+  [mermaid-ascii](https://github.com/AlexanderGrooff/mermaid-ascii) (or your own command, `diagrams.cmd`): draws a
+  walkthrough's diagrams as text; without one they are shown as Mermaid source.
+  [Diagrams](https://ksysoev.github.io/duet.nvim/diagrams.html#duet-diagrams)
+- [`gh`](https://cli.github.com): `:Duet review-pr` reads the pull request and posts the draft review with it; without
+  it the agent falls back to git and cannot post the review.
+  [Reviewing a PR](https://ksysoev.github.io/duet.nvim/agents.html#duet-prompts-review-pr)
+- [mini.icons](https://github.com/nvim-mini/mini.icons) or
+  [nvim-web-devicons](https://github.com/nvim-tree/nvim-web-devicons): file icons in the review's file panel; without
+  one the panel has no icons. [review.icons](https://ksysoev.github.io/duet.nvim/config.html#duet-config-review-icons)
 
 ## Install
 

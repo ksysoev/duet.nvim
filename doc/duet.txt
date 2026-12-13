@@ -231,7 +231,7 @@ lualine.nvim: >lua
 
 Requirements ~
                                                            *duet-requirements*
-- Neovim >= 0.11. duet needs no other plugin.
+- Neovim >= 0.11. duet requires no other plugin.
 - `git` on your PATH, for reviews (|duet-review|).
 - An agent CLI on your PATH: Claude Code (`claude`), the default agent
   (|duet-config-agent|), Codex CLI (`codex`, |duet-agents-codex|),
@@ -243,6 +243,16 @@ Requirements ~
   (|duet-config-title-icons|).
 |duet-health| checks them, but the font: Neovim cannot see which font the
 terminal draws with, so `:checkhealth duet` only says it is needed.
+
+Optional:
+- A Mermaid renderer, mmdflux or mermaid-ascii on your PATH (or your own
+  command, |duet-config-diagrams-cmd|): draws a walkthrough's diagrams as
+  text; without one they are shown as Mermaid source (|duet-diagrams|).
+- `gh` on your PATH: |:Duet-review-pr| reads the pull request and posts the
+  draft review with it; without it the agent falls back to git and cannot
+  post the review (|duet-prompts-review-pr|).
+- mini.icons or nvim-web-devicons: file icons in the review's file panel;
+  without one the panel has no icons (|duet-config-review-icons|).
 
 Without a Nerd Font, set each icon to a plain character: >lua
     require("duet").setup({
@@ -1596,6 +1606,9 @@ first: `:Lazy load duet.nvim`, or run `:Duet`. Before that,
 Run `:checkhealth duet` to check:
 - the Neovim version (>= 0.11 is required),
 - that `git` is on your PATH (needed for reviews),
+- that `gh` is on your PATH, with its path; when it is not, only
+  information: |:Duet-review-pr| then falls back to git and cannot post
+  the review,
 - your configuration (invalid values and unknown options),
 - the location of the log file,
 - duet's version (|duet-version|),
