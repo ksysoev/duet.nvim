@@ -686,6 +686,7 @@ T["the built-in adapters are known"] = function()
   eq(vim.tbl_contains(ADAPTERS, "copilot"), true)
   eq(vim.tbl_contains(ADAPTERS, "opencode"), true)
   eq(vim.tbl_contains(ADAPTERS, "pi"), true)
+  eq(vim.tbl_contains(ADAPTERS, "kiro"), true)
 end
 
 T["the plugin's sources follow the conventions"] = function()

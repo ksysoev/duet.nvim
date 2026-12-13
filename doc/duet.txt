@@ -56,8 +56,8 @@ let it show you code, and review its changes. Each step links to the
 chapter with the details. The steps use Claude Code, the default agent;
 with Codex CLI (|duet-agents-codex|) and GitHub Copilot CLI
 (|duet-agents-copilot|) all but plan review work the same, and with
-opencode (|duet-agents-opencode|) and pi (|duet-agents-pi|) all but plan
-review and the agent status.
+opencode (|duet-agents-opencode|), pi (|duet-agents-pi|) and Kiro CLI
+(|duet-agents-kiro|) all but plan review and the agent status.
 
 Install ~
 You need Neovim >= 0.11, `git`, and the agent's CLI (`claude`) on your
@@ -236,7 +236,8 @@ Requirements ~
 - An agent CLI on your PATH: Claude Code (`claude`), the default agent
   (|duet-config-agent|), Codex CLI (`codex`, |duet-agents-codex|),
   opencode (`opencode`, |duet-agents-opencode|), GitHub Copilot CLI
-  (`copilot`, |duet-agents-copilot|) or pi (`pi`, |duet-agents-pi|).
+  (`copilot`, |duet-agents-copilot|), pi (`pi`, |duet-agents-pi|) or Kiro
+  CLI (`kiro-cli`, |duet-agents-kiro|).
 - A Nerd Font (v3, https://www.nerdfonts.com) as your terminal's font, for
   duet's icons: the signs of a review and a walkthrough, the reviewed mark,
   the statusline's icon (|duet.status()|) and the terminal title's
@@ -493,7 +494,7 @@ log_level ~
 agent ~
     `string` (default: `"claude"`)
     Name of the agent adapter used by default: `"claude"`, `"codex"`,
-    `"copilot"`, `"opencode"`, `"pi"` (|duet-agents|) or one you
+    `"copilot"`, `"opencode"`, `"pi"`, `"kiro"` (|duet-agents|) or one you
     registered.
 
                                                           *duet-config-agents*
@@ -565,10 +566,11 @@ skills ~
     written to `~/.claude` or the project's `.claude/`. For Copilot, the
     same (|duet-agents-copilot|). For pi, `skills/<name>/SKILL.md` in the
     run dir, each loaded with `--skill` (its skills are `/skill:<name>`);
-    nothing is written to `~/.pi` (|duet-agents-pi|). `false` gives none,
-    and the MCP prompts of the same names are listed again
-    (|duet-prompts|). Read when a session starts: sessions already running
-    keep theirs.
+    nothing is written to `~/.pi` (|duet-agents-pi|). For Kiro CLI, the
+    same files, each a `skill://` resource of duet's agent
+    (|duet-agents-kiro|). `false` gives none, and the MCP prompts of the
+    same names are listed again (|duet-prompts|). Read when a session
+    starts: sessions already running keep theirs.
 
                                                         *duet-config-terminal*
 terminal ~
@@ -1665,7 +1667,10 @@ Run `:checkhealth duet` to check:
   duet's replaces while sessions get a system prompt
   (|duet-agents-copilot|). For pi, its version from `pi --version`, and a
   warning when it is before 0.99, which has no MCP support
-  (|duet-agents-pi|).
+  (|duet-agents-pi|). For Kiro CLI, its version from `kiro-cli --version`
+  (a warning before 3.0), its sign-in from `kiro-cli whoami` (the method,
+  never the account), and the Kiro home sessions mirror
+  (|duet-agents-kiro|).
 - reloading changed files (|duet-watch|): whether it is disabled, whether
   duet or Neovim itself (0.13 and later) watches, and while an agent
   session runs how many directories are watched, with a warning for each
@@ -2008,6 +2013,9 @@ duet only talks to adapters. Built-in adapters:
   `pi`        pi (https://github.com/earendil-works/pi). Supports the MCP
               server, the system prompt and the skills; not plan review,
               nor the agent status (|duet-agents-pi|).
+  `kiro`      Kiro CLI (https://kiro.dev/docs/cli/). Supports the MCP
+              server, the system prompt and the skills; not plan review,
+              nor the agent status (|duet-agents-kiro|).
 
 duet never changes an agent's own configuration files. For Claude Code, it
 writes a per-session `mcp.json` and `settings.json` and passes them with
@@ -2223,6 +2231,61 @@ read pi's screen: a send that starts the session waits for pi to start up
 (its output going quiet), but no send waits for a dialog (what that means:
 |duet-agents-example|). Set up pi (a model and its sign-in, `/login`)
 before you use it from duet.
+
+Kiro CLI                                                    *duet-agents-kiro*
+
+Use Kiro CLI (https://kiro.dev/docs/cli/) for one session with
+`:Duet toggle kiro` (|:Duet-toggle|), or for every session with
+`agent = "kiro"` (|duet-config-agent|). It needs Kiro CLI 3.0 or later
+(its V3 harness, the default from 3.0) and nothing else: no setting to
+change.
+
+Kiro takes an agent for one run only by name (`--agent <name>`), and finds
+agents in its home, `KIRO_HOME` (`~/.kiro` by default), and in a project's
+`.kiro/agents/`. So duet starts `kiro-cli chat --v3 --agent duet`, then
+|duet-config-agents-args|, with `KIRO_HOME` set to a session home in the
+session's run dir, `<run dir>/kiro-home`, and writes nothing to your Kiro
+home or the project:
+- The session home links each entry of your Kiro home: the one
+  `KIRO_HOME` in |duet-config-agents-env| names, else the editor's
+  `$KIRO_HOME`, else `~/.kiro` (as Kiro, duet ignores a relative path, `/`
+  and your home directory or one of its ancestors). Its `agents/` is a
+  directory of its own: duet's agent `duet.json`, and a link to each of
+  your agents. An agent of yours named `duet` does not replace duet's.
+- duet's agent file has duet's MCP server (|duet-launch|) in
+  `mcpServers`, the system prompt (|duet-config-system_prompt|) as its
+  `prompt`, which Kiro adds to its own, and each of duet's skills
+  (|duet-skills|), `<run dir>/skills/<name>/SKILL.md`, as a `skill://`
+  resource. The rest is as Kiro's default agent has it: all tools,
+  `includeMcpJson` (your MCP servers and the project's), the project's
+  `AGENTS.md`, `README.md` and `AmazonQ.md`, your skills and the
+  project's, and reading the project's files without asking.
+Your settings, steering, MCP servers, agents and sign-in stay yours and
+apply. What Kiro writes (its sessions, settings, history) goes through the
+links into your Kiro home, so `kiro-cli --resume` finds a duet session
+later. A top-level entry your Kiro home does not have when the session
+starts (such as `sessions/` before Kiro's first run) is made in the run
+dir and gone when the session ends. Removing the run dir removes the
+links, never what they point to. When your Kiro home does not exist yet,
+the session home holds only duet's agent.
+
+No tool is approved in advance: Kiro asks before it runs one of duet's
+tools, as with its default agent. duet does not pass `--trust-workspace`:
+Kiro asks to trust the folder as it does on its own. A tool call of an MCP
+server times out after 24 hours in Kiro, whatever
+|duet-config-tool_timeout_ms| says. `:checkhealth duet` reports Kiro's
+version, a warning before 3.0, whether it is signed in (`kiro-cli whoami`;
+the sign-in method, never the account), and the Kiro home sessions
+mirror.
+
+Plan review (|duet-plan|) and the agent status (|duet-status|) are not
+supported: the agent status of Kiro shows only `starting`, `running` and
+`exited`. File references (|duet-context|) are plain paths,
+`path (line 10)` or `path (lines 10-20)`. duet does not read Kiro's
+screen: a send that starts the session waits for Kiro to start up (its
+output going quiet), but no send waits for a dialog (what that means:
+|duet-agents-example|). Sign in to Kiro (`kiro-cli login`) before you use
+it from duet.
 
 Writing an adapter                                       *duet-agents-adapter*
 
@@ -2526,7 +2589,8 @@ capabilities allow it:
   is written to the session's `mcp.json` and passed with
   `--additional-mcp-config` (|duet-agents-copilot|). For pi, an extension
   in the session's run dir registers it, passed with `-e`
-  (|duet-agents-pi|).
+  (|duet-agents-pi|). For Kiro CLI, in duet's agent file, in the
+  session's `KIRO_HOME` (|duet-agents-kiro|).
 - `tool_timeout_ms`: |duet-config-tool_timeout_ms|.
 - `hooks`: duet's hooks, each on the events the adapter's `hook_events`
   give it. `plan_review` (`plan_hook`) is the plan hook of |duet-plan|,
@@ -2550,7 +2614,8 @@ capabilities allow it:
   is written to an instructions file of the session's run dir, whose
   directory `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` names. For pi, it is
   written to the session's `system-prompt.md`, passed with
-  `--append-system-prompt`.
+  `--append-system-prompt`. For Kiro CLI, it is the `prompt` of duet's
+  agent file.
 - `version`: for an adapter with `version_args`, what `cmd` plus those
   arguments printed (Claude Code: `claude --version`), run in the session's
   root and asked once per editor for a command, its
@@ -2562,7 +2627,8 @@ capabilities allow it:
 - `skills`: duet's skills (|duet-skills|), while |duet-config-skills|. For
   Claude Code and Copilot, a plugin in the session's run dir, passed with
   `--plugin-dir`. For pi, a directory per skill in the session's run dir,
-  each passed with `--skill`.
+  each passed with `--skill`. For Kiro CLI, the same directories, each a
+  `skill://` resource of duet's agent.
 See what a session got with |:Duet-info|.
 
 When duet finds no bridge (|duet-bridge|), the session still starts the
@@ -3108,8 +3174,8 @@ The tools ~
                                                                 *duet-prompts*
 The prompts ~
 Which agents list which: an agent given duet's skills (|duet-skills|:
-Claude Code, Copilot and pi, while |duet-config-skills| is on) has
-`walkthrough` and `review-pr` as skills, so the MCP server lists only
+Claude Code, Copilot, pi and Kiro CLI, while |duet-config-skills| is on)
+has `walkthrough` and `review-pr` as skills, so the MCP server lists only
 `review` to it: otherwise its slash menu would show each of the other two
 twice, as a skill and as a prompt. `prompts/get` still runs them. Any other
 agent (Codex CLI, opencode), or one with `skills = false`, lists all three.
@@ -3242,8 +3308,8 @@ Skills                                                           *duet-skills*
 
 A skill is a set of instructions the agent loads on its own when your
 request matches its description, for an adapter with `capabilities.skills`
-and `capabilities.mcp` (Claude Code, Copilot and pi: the skills call
-duet's tools), while
+and `capabilities.mcp` (Claude Code, Copilot, pi and Kiro CLI: the skills
+call duet's tools), while
 |duet-config-skills| is on. duet's built-in skills:
 - `walkthrough`: the protocol of |duet-prompts-walkthrough|, used when you
   ask the agent to explain, walk you through or present the changes. In
@@ -3265,7 +3331,8 @@ For Copilot, the same plugin with `plugin/plugin.json`, its skills the
 slash commands `/duet:walkthrough` and `/duet:review-pr`
 (|duet-agents-copilot|). For pi, `skills/<name>/SKILL.md` in the run dir,
 each directory passed with `--skill`; pi lists them as `/skill:walkthrough`
-and `/skill:review-pr` (|duet-agents-pi|).
+and `/skill:review-pr` (|duet-agents-pi|). For Kiro CLI, the same files,
+each a `skill://` resource of duet's agent (|duet-agents-kiro|).
 See the plugin dir with |:Duet-info|.
 
                                                 *duet.launch.register_skill()*

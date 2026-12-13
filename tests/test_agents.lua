@@ -85,7 +85,7 @@ end
 T["get()"]["reports an unknown agent"] = function()
   local agent, err = agents().get("nope")
   eq(agent, nil)
-  eq(err, "agents: unknown agent 'nope' (available: claude, codex, copilot, opencode, pi)")
+  eq(err, "agents: unknown agent 'nope' (available: claude, codex, copilot, kiro, opencode, pi)")
 end
 
 T["get()"]["returns independent instances"] = function()
@@ -183,7 +183,7 @@ T["register()"] = MiniTest.new_set()
 T["register()"]["adds an adapter"] = function()
   agents().register(fake("zeta"))
   agents().register(fake("alpha"))
-  eq(agents().list(), { "alpha", "claude", "codex", "copilot", "opencode", "pi", "zeta" })
+  eq(agents().list(), { "alpha", "claude", "codex", "copilot", "kiro", "opencode", "pi", "zeta" })
   eq(agents().complete_names("a"), { "alpha" })
   eq(agents().get("zeta").cmd, { "fake-zeta" })
 end
@@ -191,7 +191,7 @@ end
 T["register()"]["replaces a built-in"] = function()
   agents().register(fake("claude"))
   eq(agents().get("claude").cmd, { "fake-claude" })
-  eq(agents().list(), { "claude", "codex", "copilot", "opencode", "pi" })
+  eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi" })
 end
 
 local bad_adapters = {
@@ -274,7 +274,7 @@ local hook_events_ok = {
 for _, case in ipairs(hook_events_ok) do
   T["register()"]["takes hook_events: " .. case.name] = function()
     agents().register(plan_adapter(case.events))
-    eq(agents().list(), { "claude", "codex", "copilot", "opencode", "pi", "x" })
+    eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi", "x" })
   end
 end
 
@@ -351,7 +351,7 @@ T["register()"]["takes hook_off and read_conversation"] = function()
     hook_off = function() end,
     read_conversation = function() end,
   }))
-  eq(agents().list(), { "claude", "codex", "copilot", "opencode", "pi", "x" })
+  eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi", "x" })
 end
 
 -- #479: capabilities.screen_busy, which needs read_screen.
@@ -396,7 +396,7 @@ end
 
 T["register()"]["takes hook_events without plan_hook"] = function()
   agents().register(fake("x", { hook_events = { status = { { event = "S" } } } }))
-  eq(agents().list(), { "claude", "codex", "copilot", "opencode", "pi", "x" })
+  eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi", "x" })
 end
 
 local read_screen_cases = {
@@ -495,7 +495,7 @@ T["register()"]["takes plan_hook with read_plan and plan_decision"] = function()
     plan_decision = function() end,
     hook_events = { plan_review = { { event = "E" } } },
   }))
-  eq(agents().list(), { "claude", "codex", "copilot", "opencode", "pi", "x" })
+  eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi", "x" })
 end
 
 ---A fake adapter whose read_plan returns `...` (packed).
@@ -636,7 +636,7 @@ for _, field in ipairs({ "is_ready", "read_input" }) do
       MiniTest.expect.error(function()
         agents().register(fake("x", { [field] = value }))
       end, "x: " .. field .. " is no longer supported: define read_screen instead")
-      eq(agents().list(), { "claude", "codex", "copilot", "opencode", "pi" })
+      eq(agents().list(), { "claude", "codex", "copilot", "kiro", "opencode", "pi" })
     end
   end
 end

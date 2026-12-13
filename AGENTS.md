@@ -16,8 +16,8 @@ A Neovim plugin for pairing with AI coding agents. It combines three things:
    prompt) or by the agent (a blocking tool call that returns the annotations). Plan review hooks into the agent's plan
    mode.
 
-**duet is agent-agnostic.** Claude Code, Codex CLI, opencode, GitHub Copilot CLI and pi are the built-in
-adapters; others follow. Never let agent-specific knowledge leak into core modules.
+**duet is agent-agnostic.** Claude Code, Codex CLI, opencode, GitHub Copilot CLI, pi and Kiro CLI are the
+built-in adapters; others follow. Never let agent-specific knowledge leak into core modules.
 
 ## Status
 

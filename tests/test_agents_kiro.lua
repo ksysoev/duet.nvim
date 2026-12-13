@@ -1,0 +1,457 @@
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local saved_home
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = function()
+      h.reset_modules()
+      saved_home = vim.env.KIRO_HOME
+      vim.env.KIRO_HOME = nil
+    end,
+    post_case = function()
+      vim.env.KIRO_HOME = saved_home
+    end,
+  },
+})
+
+local RUN = "/run/duet/s1"
+local HOME = RUN .. "/kiro-home"
+local AGENT_FILE = HOME .. "/agents/duet.json"
+local SKILLS = RUN .. "/skills"
+
+---The user's default Kiro home.
+---@return string
+local function default_home()
+  return vim.fs.joinpath(vim.fs.normalize(assert(vim.uv.os_homedir())), ".kiro")
+end
+
+local function kiro()
+  return assert(require("duet.agents").get("kiro"))
+end
+
+local function spec(extra)
+  return vim.tbl_extend("force", { cwd = "/work", session_id = "s1", run_dir = RUN }, extra or {})
+end
+
+local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
+
+local SKILL = { name = "walkthrough", description = 'Walk "them" through', content = "Do it.\n" }
+local SKILL_MD = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n'
+
+local DESCRIPTION = "duet.nvim: the Neovim this Kiro runs in: open files, show documents, ask for reviews"
+
+---The plan's files by path.
+---@param plan duet.LaunchPlan
+---@return table<string, string>
+local function files(plan)
+  local by_path = {}
+  for _, file in ipairs(plan.files or {}) do
+    by_path[file.path] = file.content
+  end
+  return by_path
+end
+
+---The agent file of `plan`, decoded.
+---@param plan duet.LaunchPlan
+---@return table
+local function agent_file(plan)
+  local text = assert(files(plan)[AGENT_FILE], "no agent file")
+  return vim.json.decode(text)
+end
+
+---Kiro's default agent's resources, then the user home's skills, then `extra`.
+---@param user_home string
+---@param extra? string[]
+---@return string[]
+local function resources(user_home, extra)
+  return vim.list_extend({
+    "file://AmazonQ.md",
+    "file://AGENTS.md",
+    "file://README.md",
+    "skill://.kiro/skills/*/SKILL.md",
+    "skill://" .. user_home .. "/skills/*/SKILL.md",
+  }, extra or {})
+end
+
+---The agent file for `user_home`, with `extra` over it.
+---@param user_home string
+---@param extra? table
+---@return table
+local function config(user_home, extra)
+  return vim.tbl_extend("force", {
+    name = "duet",
+    description = DESCRIPTION,
+    mcpServers = {},
+    tools = { "*" },
+    includeMcpJson = true,
+    resources = resources(user_home),
+    permissions = { rules = { { capability = "fs_read", match = { "./**" }, effect = "allow" } } },
+  }, extra or {})
+end
+
+---The plan's mirrors for the user's Kiro home `user_home`.
+---@param user_home string
+---@return duet.LaunchMirror[]
+local function mirrors(user_home)
+  return {
+    { path = HOME, source = user_home },
+    { path = HOME .. "/agents", source = user_home .. "/agents" },
+  }
+end
+
+T["launch()"] = MiniTest.new_set()
+
+local ARGV = { "kiro-cli", "chat", "--v3", "--agent", "duet" }
+
+local launch_cases = {
+  {
+    name = "nothing offered: duet's agent with no server, prompt or skill",
+    spec = {},
+    argv = ARGV,
+    config = config(default_home()),
+  },
+  {
+    name = "the system prompt: the agent's prompt",
+    spec = { system_prompt = 'Use duet.\nCall "open_file".' },
+    argv = ARGV,
+    config = config(default_home(), { prompt = 'Use duet.\nCall "open_file".' }),
+  },
+  {
+    name = "an mcp server: the agent's mcpServers, with no timeout",
+    spec = { mcp = MCP, tool_timeout_ms = 1000 },
+    argv = ARGV,
+    config = config(default_home(), {
+      mcpServers = {
+        duet = { command = "/bin/nvim", args = { "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } },
+      },
+    }),
+  },
+  {
+    name = "skills: SKILL.md files in the run dir, each a skill:// resource",
+    spec = { skills = { SKILL, { name = "review-pr", description = "d", content = "c" } } },
+    argv = ARGV,
+    config = config(default_home(), {
+      resources = resources(default_home(), {
+        "skill://" .. SKILLS .. "/walkthrough/SKILL.md",
+        "skill://" .. SKILLS .. "/review-pr/SKILL.md",
+      }),
+    }),
+    files = {
+      [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD,
+      [SKILLS .. "/review-pr/SKILL.md"] = '---\nname: "review-pr"\ndescription: "d"\n---\n\nc\n',
+    },
+  },
+  {
+    name = "everything, with the user's args after chat's and their env",
+    opts = { args = { "--model", "claude-sonnet-4" }, env = { EXTRA = "1" } },
+    spec = { mcp = MCP, system_prompt = "hi", skills = { SKILL }, tool_timeout_ms = 1000 },
+    argv = vim.list_extend(vim.deepcopy(ARGV), { "--model", "claude-sonnet-4" }),
+    env = { EXTRA = "1" },
+    config = config(default_home(), {
+      prompt = "hi",
+      mcpServers = {
+        duet = { command = "/bin/nvim", args = { "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } },
+      },
+      resources = resources(default_home(), { "skill://" .. SKILLS .. "/walkthrough/SKILL.md" }),
+    }),
+    files = { [SKILLS .. "/walkthrough/SKILL.md"] = SKILL_MD },
+  },
+  {
+    name = "a wrapper cmd",
+    opts = { cmd = { "/opt/kiro/bin/kiro-cli" } },
+    spec = {},
+    argv = { "/opt/kiro/bin/kiro-cli", "chat", "--v3", "--agent", "duet" },
+    config = config(default_home()),
+  },
+}
+
+for _, case in ipairs(launch_cases) do
+  T["launch()"][case.name] = function()
+    require("duet.config").setup({ agents = { kiro = case.opts } })
+    local plan = kiro():launch(spec(case.spec))
+    eq(plan.argv, case.argv)
+    eq(plan.env, vim.tbl_extend("force", case.env or {}, { KIRO_HOME = HOME }))
+    eq(agent_file(plan), case.config)
+    local by_path = files(plan)
+    by_path[AGENT_FILE] = nil
+    eq(by_path, case.files or {})
+    eq(plan.mirrors, mirrors(default_home()))
+  end
+end
+
+T["launch()"]["writes no V2-only field, and empty objects as objects"] = function()
+  local plan = kiro():launch(spec({ mcp = vim.tbl_extend("force", MCP, { env = {} }) }))
+  local text = files(plan)[AGENT_FILE]
+  eq(text:find('"env":{}', 1, true) ~= nil, true)
+  for _, field in ipairs({ "toolsSettings", "allowedTools", "toolAliases", "hooks", "prompt" }) do
+    eq({ field, text:find('"' .. field .. '"', 1, true) }, { field, nil })
+  end
+  eq(files(kiro():launch(spec()))[AGENT_FILE]:find('"mcpServers":{}', 1, true) ~= nil, true)
+end
+
+-- The user's Kiro home, as Kiro finds it: the session home mirrors it.
+local home_cases = {
+  { name = "unset: ~/.kiro", want = default_home },
+  { name = "the editor's $KIRO_HOME", vim_env = "/data/kiro", want = "/data/kiro" },
+  {
+    name = "agents.kiro.env's KIRO_HOME, over the editor's",
+    env = "/cfg/kiro/",
+    vim_env = "/data/kiro",
+    want = "/cfg/kiro",
+  },
+  { name = "a relative path: ~/.kiro", vim_env = "kiro", want = default_home },
+  { name = "/: ~/.kiro", vim_env = "/", want = default_home },
+  {
+    name = "the home dir: ~/.kiro",
+    vim_env = function()
+      return assert(vim.uv.os_homedir())
+    end,
+    want = default_home,
+  },
+}
+
+for _, case in ipairs(home_cases) do
+  T["launch()"]["the session home mirrors the user's Kiro home: " .. case.name] = function()
+    local function value(v)
+      return type(v) == "function" and v() or v
+    end
+    vim.env.KIRO_HOME = value(case.vim_env)
+    require("duet.config").setup({ agents = { kiro = { env = case.env ~= nil and { KIRO_HOME = case.env } or nil } } })
+    local plan = kiro():launch(spec({ skills = { SKILL } }))
+    local want = value(case.want)
+    eq(plan.mirrors, mirrors(want))
+    -- duet's KIRO_HOME wins over the user's, which is the mirror's source.
+    eq(plan.env.KIRO_HOME, HOME)
+    eq(agent_file(plan).resources[5], "skill://" .. want .. "/skills/*/SKILL.md")
+  end
+end
+
+T["launch()"]["refuses a value that is not UTF-8"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "a bridge path",
+      { mcp = vim.tbl_extend("force", MCP, { command = { "/bin/nvim", "-l", "/caf\233/bridge/mcp.lua" } }) },
+      "kiro: cannot write kiro-home/agents/duet.json: '/caf\239\191\189/bridge/mcp.lua' is not valid UTF-8, which it must be",
+    },
+    {
+      "the system prompt",
+      { system_prompt = "\255" },
+      "kiro: cannot write kiro-home/agents/duet.json: '\239\191\189' is not valid UTF-8, which it must be",
+    },
+    {
+      "a skill's content",
+      { skills = { { name = "tour", description = "d", content = "\255" } } },
+      "kiro: cannot write skills/tour/SKILL.md: the skill's content is not valid UTF-8",
+    },
+  },
+})
+
+T["launch()"]["refuses a value that is not UTF-8"]["works"] = function(_, extra, want)
+  local ok, err = pcall(kiro().launch, kiro(), spec(extra))
+  eq({ ok, err }, { false, want })
+end
+
+T["launch()"]["writes every file and mirror in the run dir"] = function()
+  local plan = kiro():launch(spec({ mcp = MCP, skills = { SKILL }, system_prompt = "hi" }))
+  eq(#plan.files, 2)
+  for _, file in ipairs(plan.files) do
+    eq(vim.startswith(file.path, RUN .. "/"), true)
+  end
+  for _, mirror in ipairs(plan.mirrors) do
+    eq(vim.startswith(mirror.path, RUN .. "/"), true)
+  end
+  local checked = assert(require("duet.launch").check(plan, RUN))
+  eq(checked.mirrors, plan.mirrors)
+end
+
+T["launch()"]["does no I/O"] = function()
+  local run_dir = vim.fn.tempname()
+  local plan = kiro():launch({
+    cwd = "/w",
+    session_id = "s",
+    run_dir = run_dir,
+    mcp = MCP,
+    skills = { SKILL },
+    system_prompt = "x",
+  })
+  eq(vim.uv.fs_stat(run_dir), nil)
+  eq(plan.mirrors[1].path, run_dir .. "/kiro-home")
+end
+
+T["launch()"]["requires run_dir"] = function()
+  MiniTest.expect.error(function()
+    ---@diagnostic disable-next-line: missing-fields -- no run_dir, on purpose
+    kiro():launch({ cwd = "/w", session_id = "s" })
+  end)
+end
+
+T["launch()"]["gets what duet.launch offers a Kiro session"] = function()
+  local launch = require("duet.launch")
+  local s = launch.spec(kiro(), assert(launch.options(kiro(), "s1", "/work")))
+  eq(s.hooks, nil)
+  local plan = kiro():launch(s)
+  local by_path = files(plan)
+  local agent = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "kiro-home/agents/duet.json")])
+  local server = agent.mcpServers.duet
+  eq(vim.list_extend({ server.command }, server.args), s.mcp.command)
+  eq(server.env, s.mcp.env)
+  eq(agent.prompt, s.system_prompt)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/walkthrough/SKILL.md"), true)
+  eq(vim.tbl_contains(agent.resources, "skill://" .. s.run_dir .. "/skills/review-pr/SKILL.md"), true)
+  eq(by_path[vim.fs.joinpath(s.run_dir, "skills/walkthrough/SKILL.md")] ~= nil, true)
+end
+
+T["format_ref()"] = MiniTest.new_set({
+  parametrize = {
+    { "file", { path = "src/a.lua" }, "src/a.lua" },
+    { "one line", { path = "src/a.lua", range = { 7, 7 } }, "src/a.lua (line 7)" },
+    { "lines", { path = "src/a.lua", range = { 10, 20 } }, "src/a.lua (lines 10-20)" },
+  },
+})
+
+T["format_ref()"]["works"] = function(_, args, want)
+  eq(kiro():format_ref(args.path, args.range), want)
+end
+
+T["parse_version()"] = MiniTest.new_set({
+  parametrize = {
+    { "kiro-cli's", "kiro-cli 3.10.2\n", "3.10.2" },
+    { "with colour", "\27[1mkiro-cli 3.10.2\27[0m\n", "3.10.2" },
+    { "no number: the first line", "\n  dev build\n", "dev build" },
+    { "nothing", "  \n", nil },
+  },
+})
+
+T["parse_version()"]["works"] = function(_, output, want)
+  eq(require("duet.agents.kiro").parse_version(output), want)
+end
+
+T["auth_report()"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "signed in: the method, not the account",
+      { code = 0, stdout = "Logged in with Builder ID\nEmail: someone@example.com\n", stderr = "" },
+      { level = "ok", message = "kiro-cli: signed in (Builder ID)" },
+    },
+    {
+      "signed in, a method it cannot show",
+      { code = 0, stdout = "Logged in with someone@example.com\n", stderr = "" },
+      { level = "ok", message = "kiro-cli: signed in" },
+    },
+    {
+      "not signed in: stderr's first line, never stdout",
+      { code = 1, stdout = "someone@example.com\n", stderr = "Not logged in\nmore\n" },
+      {
+        level = "warn",
+        message = "kiro-cli: not signed in (`kiro-cli whoami` exited with 1: Not logged in)",
+        advice = { "Run `kiro-cli login`" },
+      },
+    },
+    {
+      "timed out",
+      { code = 124, signal = 9, stdout = "", stderr = "" },
+      {
+        level = "info",
+        message = "could not tell whether kiro-cli is signed in: `kiro-cli whoami` did not answer in time",
+      },
+    },
+    {
+      "could not run",
+      "ENOENT: no such file\nmore",
+      { level = "info", message = "could not tell whether kiro-cli is signed in: ENOENT: no such file" },
+    },
+  },
+})
+
+T["auth_report()"]["works"] = function(_, result, want)
+  eq(require("duet.agents.kiro").auth_report(result), want)
+end
+
+---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the adapter's
+---`env`; give its reports as "<kind>: <message>", and their advice by index.
+---@param lines string[]
+---@param env? table<string, string>
+---@return string[] reports
+---@return table<integer, any> advice
+local function health_reports(lines, env)
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local script = dir .. "/kiro-cli"
+  vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
+  vim.uv.fs_chmod(script, tonumber("755", 8))
+  require("duet.config").setup({ agents = { kiro = { cmd = { script }, env = env } } })
+  local reports, advice = {}, {}
+  local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info, error = vim.health.error }
+  for kind in pairs(saved) do
+    vim.health[kind] = function(msg, adv)
+      reports[#reports + 1] = kind .. ": " .. msg
+      advice[#reports] = adv
+    end
+  end
+  local ok, err = pcall(kiro().health, kiro())
+  for kind, fn in pairs(saved) do
+    vim.health[kind] = fn
+  end
+  vim.fn.delete(dir, "rf")
+  eq({ ok, err }, { true, nil })
+  return reports, advice
+end
+
+---A fake kiro-cli: `--version` prints `version`, `whoami` runs `whoami`.
+---@param version string
+---@param whoami string
+---@return string[]
+local function fake_cli(version, whoami)
+  return {
+    'case "$1" in',
+    '  --version) echo "kiro-cli ' .. version .. '" ;;',
+    "  whoami) " .. whoami .. " ;;",
+    "  *) exit 2 ;;",
+    "esac",
+  }
+end
+
+local SIGNED_IN = "printf 'Logged in with Builder ID\\nEmail: someone@example.com\\n'"
+local SIGNED_OUT = "echo 'Not logged in' >&2; exit 1"
+
+T["health()"] = MiniTest.new_set()
+
+T["health()"]["reports the version, the sign-in and the Kiro home sessions mirror"] = function()
+  local home = h.tmp_dir()
+  local reports, advice = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = home })
+  eq(reports, {
+    "ok: kiro-cli version: 3.10.2",
+    "ok: kiro-cli: signed in (Builder ID)",
+    "info: sessions mirror your Kiro home " .. home,
+  })
+  eq(advice, {})
+end
+
+T["health()"]["warns about a version before 3.0 and a missing sign-in; says the home is missing"] = function()
+  local home = h.tmp_dir() .. "/never"
+  local reports, advice = health_reports(fake_cli("2.9.0", SIGNED_OUT), { KIRO_HOME = home })
+  eq(reports, {
+    "ok: kiro-cli version: 2.9.0",
+    "warn: kiro-cli 2.9.0 is older than 3.0.0: duet's agent file is in the V3 format",
+    "warn: kiro-cli: not signed in (`kiro-cli whoami` exited with 1: Not logged in)",
+    "info: your Kiro home " .. home .. " does not exist yet: sessions start with duet's agent only",
+  })
+  eq(advice, { [2] = { "Update Kiro CLI (`kiro-cli update`)" }, [3] = { "Run `kiro-cli login`" } })
+end
+
+T["health()"]["warns when the version check fails, and stops"] = function()
+  local reports = health_reports({ "echo boom >&2; exit 3" })
+  eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/kiro%-cli %-%-version exited with 3: boom$") ~= nil, true)
+end
+
+T["health()"]["warns when it prints no version"] = function()
+  local reports = health_reports({ "true" })
+  eq(#reports, 1)
+  eq(reports[1]:find("^warn: .*/kiro%-cli %-%-version printed no version$") ~= nil, true)
+end
+
+return T
