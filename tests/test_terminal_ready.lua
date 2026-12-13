@@ -607,6 +607,40 @@ T["start-up wait"]["a redraw of the same text, in other colours, is not new outp
   eq(log():find("taking the agent as ready", 1, true), nil)
 end
 
+T["start-up wait"]["a screen drawn before jobstart() returns, then unchanged, is ready after the quiet time"] = function()
+  child.lua([[
+    -- Draws READY once, then nothing.
+    h.fake_agent({ name = "early", script = "printf READY; exec cat" })
+    require("duet").setup({ agent = "early", log_level = "debug" })
+    -- jobstart() returns only once the terminal shows READY, as Neovim's can on a busy machine.
+    local jobstart = vim.fn.jobstart
+    vim.fn.jobstart = function(...)
+      local job = jobstart(...)
+      local buf = vim.api.nvim_get_current_buf()
+      assert(
+        wait(function() return h.terminal_text(buf):find("READY", 1, true) ~= nil end),
+        "READY not drawn before jobstart() returned"
+      )
+      -- The quiet time counts from here, not from before the wait above.
+      _G.drawn_at = vim.uv.now()
+      return job
+    end
+    -- A failed start (the stub's assert included) is an error the session returns.
+    local ok, s, err = pcall(T.Session.new, require("duet.agents").get("early"), {})
+    vim.fn.jobstart = jobstart
+    _G.s = assert(ok and s, ok and err or s)
+  ]])
+  -- Ready after the quiet time, long before the cap (send.ready_timeout_ms, 10 s).
+  eq(
+    child.lua(
+      "return wait(function() return select(2, s:state()).was_ready end) and vim.uv.now() - _G.drawn_at >= ...",
+      { QUIET_MS }
+    ),
+    true
+  )
+  eq(log():find("taking the agent as ready", 1, true), nil)
+end
+
 T["start-up wait"]["no log line with send.ready_timeout_ms = 0"] = function()
   blind_agent({ ready_timeout_ms = 0 })
   eq(child.lua_get("_G.state()[1]"), { ready = true })
