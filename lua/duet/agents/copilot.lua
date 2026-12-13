@@ -45,7 +45,8 @@
 --- - The screen (M:read_screen, duet.agents.copilot.screen; 1.0.125 in tmux): a send waits for
 ---   the input box, not a dialog that replaces it (the folder trust, a permission request, a
 ---   question, the model picker) nor the sidebar with the focus; `busy`
----   (`capabilities.screen_busy`) from the footer's `Working` and `ctrl+c interrupt`.
+---   (`capabilities.screen_busy`) from the footer's left part (not the model label): a spinner
+---   glyph at its start, `Working` or `ctrl+c interrupt`.
 --- - tmux: with `TMUX` set, Copilot wraps the escapes it writes (its OSC 7501 program status) in
 ---   tmux's DCS passthrough, which Neovim's terminal shows as text (see M.TERMINAL_ENV).
 

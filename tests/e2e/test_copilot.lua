@@ -364,8 +364,9 @@ T["Esc on copilot's permission request ends its needs you as idle"] = function()
   eq(child.lua_get("_G.turns"), { "turn_started", "turn_ended" })
 end
 
--- Copilot CLI 1.0.125 runs its Notification hook before it draws the permission dialog: the
--- reads right after the needs you still see the input box, and a later one sees the dialog.
+-- Copilot CLI 1.0.125 runs its Notification hook mid-turn, before it draws the permission
+-- dialog: the reads right after the needs you still see the input box and the footer's
+-- `Working`, and a later one sees the dialog.
 T["Esc on copilot's permission request drawn after its needs you ends the needs you as idle"] = function()
   setup_copilot({ FAKE_AGENT_ASK = "ask", FAKE_AGENT_DIALOG_DELAY_MS = "500" })
   e.cmd(child, "Duet")

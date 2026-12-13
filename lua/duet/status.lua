@@ -23,9 +23,10 @@
 --- `status.screen_check_ms` (at most once per event-loop turn, Session:read_once()): two ready reads
 --- in a row that show no work turn busy into idle and end the turn, with no notification. A needs
 --- you ends so only once a read after it saw the screen not ready (its dialog): the first read is
---- on the next loop turn, and while the screen shows ready the check reads again every
---- DIALOG_READ_MS until DIALOG_WAIT_MS after the report (an agent may report before it draws the
---- dialog); a needs you whose dialog no read saw in that wait stays. The check runs only while
+--- on the next loop turn, and while the screen shows ready and the agent working, the check reads
+--- again every DIALOG_READ_MS until DIALOG_WAIT_MS after the report (an agent may report mid-turn
+--- before it draws the dialog); a needs you whose read shows ready and no work, or whose dialog
+--- no read saw in that wait, stays. The check runs only while
 --- the status is busy or needs you. A hook that started
 --- before the first of those two reads and arrives after the idle applies as usual if it is a done
 --- or an idle, and is dropped if it is a busy or a needs you (it would bring back what the screen
@@ -59,8 +60,8 @@ local M = {}
 ---@field quiet integer ready reads in a row that showed no work, since the last busy or needs you
 ---@field quiet_at? number when the first of those reads ran (vim.uv.hrtime()), nil while quiet is 0
 ---@field dialog? "pending"|"seen"|"none" a needs you's dialog: no read has seen the screen not ready
----  since the report (pending), one has (seen), or none did within DIALOG_WAIT_MS of the report
----  (none: the screen check does not end it)
+---  since the report (pending), one has (seen), or a ready read showed no work first, or none saw
+---  it within DIALOG_WAIT_MS of the report (none: the screen check does not end it)
 ---@field dialog_at? number when the last needs you applied (vim.uv.hrtime())
 ---@field stale_at? number when the first quiet read of the run that last ended a status ran
 ---  (vim.uv.hrtime(), its quiet_at): a busy or needs you whose hook started before it is dropped
@@ -92,8 +93,9 @@ M.ICON = "󰚩 "
 local QUIET_READS = 2
 
 -- How long after a needs you its dialog may take to show, in ms: an agent may report the needs
--- you before it draws the dialog (Copilot CLI 1.0.125 runs its Notification hook first). Until
--- then a read that sees the screen ready does not decide that the needs you has no dialog.
+-- you mid-turn before it draws the dialog (Copilot CLI 1.0.125 runs its Notification hook
+-- first). Until then a read that sees the screen ready and the agent working (`busy` true) does
+-- not decide that the needs you has no dialog; one that shows no work does.
 local DIALOG_WAIT_MS = 1000
 
 -- The interval of the screen check while a needs you's dialog is pending, in ms: short, so a
@@ -279,7 +281,10 @@ local function read_screen(session)
       reset_quiet(state)
       return true
     end
-    if (vim.uv.hrtime() - (state.dialog_at or 0)) / 1e6 < DIALOG_WAIT_MS then
+    -- The agent still works (mid-turn: it reported before drawing its dialog): wait for it.
+    -- A ready read that shows no work decides at once, so a menu the user opens later is not
+    -- taken for the dialog.
+    if screen.busy == true and (vim.uv.hrtime() - (state.dialog_at or 0)) / 1e6 < DIALOG_WAIT_MS then
       return false
     end
     state.dialog = "none"
@@ -304,10 +309,11 @@ end
 ---One read of the screen check: counts the ready reads that show no work, and ends the status at
 ---the second in a row. A needs you counts them only once a read after it saw the screen not ready
 ---(its dialog: Claude Code reports the needs you seconds after it shows one, Copilot CLI just
----before it draws one). While the screen shows ready, the check reads again every DIALOG_READ_MS
----until DIALOG_WAIT_MS after the report; when no read saw the dialog by then (a question in the
----reply, no dialog), the check leaves the needs you alone, so a picker or a menu the user opens
----later is not taken for its dialog. A read that fails, or throws
+---before it draws one, mid-turn). While the screen shows ready and the agent working (`busy`
+---true), the check reads again every DIALOG_READ_MS until DIALOG_WAIT_MS after the report; a
+---ready read that shows no work (`busy` false or nil: a question in the reply, no dialog), or no
+---read that saw the dialog by then, leaves the needs you alone, so a picker or a menu the user
+---opens later is not taken for its dialog. A read that fails, or throws
 ---(an adapter, or a listener of the idle), while the agent runs is logged and the check goes on:
 ---the poll never sees a throw, which would end it and start it again at each interval.
 ---@param session duet.Session

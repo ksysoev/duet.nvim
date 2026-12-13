@@ -793,6 +793,20 @@ local busy_cases = {
   { name = "working", footer = " ● Working ctrl+c interrupt", want = true },
   { name = "Working alone", footer = " ◎ Working", want = true },
   { name = "text typed during a turn", footer = " ● ctrl+c interrupt · ctrl+enter enqueue", want = true },
+  { name = "a narrow footer, both busy words cut", footer = " ◉ W ctrl+c in…", want = true },
+  { name = "a narrow footer, the spinner glyph alone and …", footer = " ◉ …", want = true },
+  { name = "the spinner glyph alone", footer = " ○", want = true },
+  {
+    name = "Working only in the model label on the right: idle",
+    footer = " Interactive · Manual Approval · / commands     Working Model · Standard",
+    want = false,
+  },
+  {
+    name = "ctrl+c interrupt only in the model label on the right: idle",
+    footer = " ctrl+c again to exit     ctrl+c interrupt model",
+    want = false,
+  },
+  { name = "a glyph in the model label only: idle", footer = " Interactive · / commands     ● Model", want = false },
   { name = "no footer: the edge is the last row", want = nil },
   { name = "a blank row below the edge", footer = "   ", want = nil },
 }

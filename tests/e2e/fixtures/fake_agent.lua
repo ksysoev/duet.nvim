@@ -193,8 +193,9 @@
 -- With FAKE_AGENT_DIALOG=trust, the folder-trust dialog (`╭──╮`, `│ Confirm folder trust │`, …,
 -- `esc to cancel`) shows first instead of the box (event `dialog`). After the prompt
 -- FAKE_AGENT_ASK, the permission request (`Do you want to run this command?`) replaces the box
--- (event `dialog`), FAKE_AGENT_DIALOG_DELAY_MS (default 0) after it is submitted (the box shows
--- meanwhile: Copilot CLI 1.0.125 runs its Notification hook before it draws the dialog). Enter
+-- (event `dialog`), FAKE_AGENT_DIALOG_DELAY_MS (default 0) after it is submitted (the box and
+-- the footer ` ● Working ctrl+c interrupt` show meanwhile: Copilot CLI 1.0.125 runs its
+-- Notification hook mid-turn, before it draws the dialog). Enter
 -- closes either (event `dialog closed`; then `ready` after the folder trust). A lone Esc declines
 -- the folder trust (its `3. No (Esc)`: event `trust declined`, exit 1), and closes the
 -- permission request and cancels its turn (events `dialog closed`, `interrupted`; ` ● Operation
@@ -1648,6 +1649,9 @@ if copilot then
   local transcript = {} ---@type string[] prompts taken in, oldest first
   local working = nil ---@type integer|nil the prompt (its index in transcript) worked on
   local cancelled = {} ---@type table<integer, boolean> prompts whose turn was cancelled
+  -- FAKE_AGENT_ASK's turn runs and its permission request is not drawn yet (DIALOG_DELAY_MS):
+  -- the footer shows the turn working.
+  local asking = false
   -- The dialog up, instead of the box: the folder trust at start (FAKE_AGENT_DIALOG=trust), or
   -- the permission request of FAKE_AGENT_ASK.
   local dialog = env.FAKE_AGENT_DIALOG == "trust" and "trust" or nil ---@type string|nil
@@ -1680,7 +1684,7 @@ if copilot then
           end
         end
         rows[#rows + 1] = CORNER .. HALF:rep(math.max(1, width - 2))
-        rows[#rows + 1] = working and WORKING or IDLE
+        rows[#rows + 1] = (working or asking) and WORKING or IDLE
       end
       -- The bottom of it, as a TUI shows it.
       local top = math.max(1, #rows - height + 1)
@@ -1741,9 +1745,11 @@ if copilot then
         keys.announce("dialog")
         return
       end
+      asking = true
       local timer = assert(uv.new_timer())
       timer:start(DIALOG_DELAY_MS, 0, function()
         timer:close()
+        asking = false
         if exit_code == nil then
           dialog = "permission"
           keys.announce("dialog")

@@ -12,8 +12,10 @@
 ---   paste of 200 characters shows as it is, wrapped.
 --- - The footer, right below the edge: `Interactive · Manual Approval · / commands …` when idle
 ---   (`Plan ·`, `ctrl+c again to exit`, `← open sidebar · …`, cut with `…` when narrow); while a
----   turn runs, `● Working ctrl+c interrupt` (`◎ Working · 1.1 KiB …`), or, with text typed
----   meanwhile, `● ctrl+c interrupt · ctrl+enter enqueue`. A Ctrl+C mid-turn ends it with
+---   turn runs, a spinner glyph (`●`, `◉`, `◎`, `○`) and `Working ctrl+c interrupt` (`◎ Working
+---   · 1.1 KiB …`), or, with text typed meanwhile, `● ctrl+c interrupt · ctrl+enter enqueue`;
+---   cut short when narrow (`◉ Wo ctrl+c interrupt · …`). The model label (`Copilot Fusion ·
+---   Standard → …`) sits on the right, after a run of spaces. A Ctrl+C mid-turn ends it with
 ---   `● Operation cancelled by user` in the transcript and the idle footer.
 --- - With the sidebar focused, the footer's part left of the sidebar's `│` shows the sidebar's
 ---   key hints (`↑/↓ · enter open · x close · n new`), and Copilot's part `→ focus timeline`
@@ -40,6 +42,10 @@ M.LOWER = "\226\150\132"
 M.BAR = "\226\148\131"
 M.CORNER = "\226\149\185"
 M.HALF = "\226\150\128"
+
+-- The spinner glyphs that start the footer while a turn runs (1.0.125's captures): `●`
+-- (U+25CF), `◉` (U+25C9), `◎` (U+25CE), `○` (U+25CB).
+M.SPINNER = { "\226\151\143", "\226\151\137", "\226\151\142", "\226\151\139" }
 
 -- The reason given when there is no input box.
 local NO_BOX = "no input box on screen"
@@ -235,19 +241,41 @@ function M.input(lines, parsed)
   return table.concat(rows, "\n")
 end
 
+---The left part of Copilot's part of the footer (`main`, see footer_parts): without its leading
+---spaces, up to the first run of two or more spaces, where the model label on the right
+---(`Copilot Fusion · Standard → …`) starts. A footer cut short may run into the label with one
+---space: then the part holds the label too.
+---@param main string
+---@return string
+local function footer_left(main)
+  local text = main:gsub("^%s+", "")
+  local gap = text:find("  ", 1, true)
+  return gap and text:sub(1, gap - 1) or text
+end
+
 ---Whether the screen shows a turn running, for a parsed screen with a box (see M.parse): the
----footer, the row below the edge (right of the sidebar's `│` when the box is), says `Working`
----or `interrupt` (`ctrl+c interrupt`). nil when there is no footer (the edge is the last row,
----or the row below it is blank): can't tell.
+---footer, the row below the edge (right of the sidebar's `│` when the box is), at its left part
+---(before the model label): it starts with a spinner glyph (M.SPINNER) and a space (or the glyph
+---alone), or with `Working`, or holds `ctrl+c interrupt`. So a footer cut short in a narrow
+---window (`◉ W ctrl+c in…`, `◉ …`) is busy, and a model label holding `Working` is not. Every
+---idle footer starts with no such glyph (`Interactive ·`, `Plan ·`, `ctrl+c again to exit`,
+---`← open sidebar`, `← use sidebar`, `→ focus timeline`). nil when there is no footer (the edge
+---is the last row, or the row below it is blank): can't tell.
 ---@param lines string[]
 ---@param parsed duet.copilot.Screen with a box
 ---@return boolean|nil busy nil: can't tell
 function M.busy(lines, parsed)
-  local _, footer = footer_parts(lines[assert(parsed.edge, NOT_PARSED) + 1] or "", parsed.sidebar == true)
-  if vim.trim(footer) == "" then
+  local _, main = footer_parts(lines[assert(parsed.edge, NOT_PARSED) + 1] or "", parsed.sidebar == true)
+  if vim.trim(main) == "" then
     return nil
   end
-  return footer:find("Working", 1, true) ~= nil or footer:find("interrupt", 1, true) ~= nil
+  local left = footer_left(main)
+  for _, glyph in ipairs(M.SPINNER) do
+    if left == glyph or vim.startswith(left, glyph .. " ") then
+      return true
+    end
+  end
+  return vim.startswith(left, "Working") or left:find("ctrl+c interrupt", 1, true) ~= nil
 end
 
 return M
