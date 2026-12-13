@@ -42,8 +42,9 @@ local windows = require("duet.terminal.windows")
 ---  adapter without read_screen (see Session:read)
 ---@field start_tick integer|nil the terminal buffer's changedtick when its job started
 ---@field out_tick integer|nil the terminal buffer's changedtick when the start-up wait last saw it change
----@field out_at integer|nil the loop time the start-up wait last saw new output (or the job started)
----@field drawn boolean|nil the agent has drawn some output since its job started (the start-up wait)
+---@field out_text string|nil the terminal buffer's text (its lines joined) the start-up wait last saw
+---@field out_at integer|nil the loop time the start-up wait last saw new text (or the job started)
+---@field drawn boolean|nil the agent has drawn some text since its job started (the start-up wait)
 ---@field quiet_logged boolean|nil the start-up wait has logged that it reached its cap
 ---@field exec_guard duet.ExecGuard the guard of the agent's process until it has run exec (see
 ---  duet.terminal.exec_guard): its pending state and the hidden start float
@@ -420,6 +421,7 @@ local function spawn(self, plan, win)
   self.started_at = vim.uv.now()
   self.start_tick = vim.api.nvim_buf_get_changedtick(self.buf)
   self.out_tick = self.start_tick
+  self.out_text = table.concat(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false), "\n")
   self.out_at = self.started_at
   self.exec_guard:start(job)
   watch_first_ready(self)
@@ -676,10 +678,11 @@ function Session:ended()
 end
 
 ---Whether the start-up wait of an adapter without read_screen is over (see Session:read): the
----terminal has drawn some output since the job started and then shown nothing new for
+---terminal has drawn some text since the job started and then shown no new text for
 ---START_QUIET_MS, or `send.ready_timeout_ms` has passed since the job started (logged once).
----Each call samples the buffer's changedtick: the quiet time is measured between calls (the
----first ready watch reads every READY_POLL_MS from the start).
+---Each call samples the buffer: its text, read when its changedtick moved, so a redraw of the
+---same text (a cursor blink, a change of colours) is not new output. The quiet time is measured
+---between calls (the first ready watch reads every READY_POLL_MS from the start).
 ---@param self duet.Session
 ---@return boolean done
 local function start_up_done(self)
@@ -689,15 +692,13 @@ local function start_up_done(self)
     local tick = vim.api.nvim_buf_get_changedtick(self.buf)
     if tick ~= self.out_tick then
       self.out_tick = tick
-      self.out_at = now
-      -- A resize can change the buffer of a terminal that shows nothing: only text counts.
-      if not self.drawn and tick ~= self.start_tick then
-        for _, line in ipairs(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false)) do
-          if line:find("%S") then
-            self.drawn = true
-            break
-          end
-        end
+      -- Only new text counts: a redraw of the same text, or a resize of a blank terminal, also
+      -- moves the changedtick.
+      local text = table.concat(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false), "\n")
+      if text ~= self.out_text then
+        self.out_text = text
+        self.out_at = now
+        self.drawn = self.drawn or text:find("%S") ~= nil
       end
     end
   end
@@ -708,7 +709,8 @@ local function start_up_done(self)
   if now - started_at < cap_ms then
     return false
   end
-  if not self.quiet_logged then
+  -- With no wait at all (a cap of 0), taking the agent as ready is no news.
+  if not self.quiet_logged and cap_ms > 0 then
     self.quiet_logged = true
     require("duet.log").warn(
       "session %s: %s after %d ms (send.ready_timeout_ms): taking the agent as ready",

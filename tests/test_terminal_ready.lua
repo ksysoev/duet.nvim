@@ -572,8 +572,9 @@ T["start-up wait"]["is ready once the output has been quiet for a while, then th
   blind_agent()
   child.lua("_G.write('one')")
   eq(child.lua_get("_G.state()"), STARTING)
-  -- New output starts the quiet time again.
-  child.lua("h.settle(" .. QUIET_MS / 2 .. "); _G.written_at = vim.uv.now(); _G.write('two')")
+  -- New output starts the quiet time again: it comes well within the quiet time, with room for
+  -- a slow runner.
+  child.lua("h.settle(" .. QUIET_MS / 6 .. "); _G.written_at = vim.uv.now(); _G.write('two')")
   eq(child.lua_get("_G.state()"), STARTING)
   eq(
     child.lua(
@@ -585,6 +586,30 @@ T["start-up wait"]["is ready once the output has been quiet for a while, then th
   -- The status hears it on a later turn.
   eq(child.lua_get("wait(function() return require('duet.status').get(s) == 'running' end)"), true)
   eq(child.lua_get("_G.state()"), RUNNING)
+  eq(log():find("taking the agent as ready", 1, true), nil)
+end
+
+T["start-up wait"]["a redraw of the same text, in other colours, is not new output"] = function()
+  child.lua([[
+    -- Draws READY, then every 50 ms the same text in reverse video or not.
+    h.fake_agent({
+      name = "blink",
+      script = "printf READY; while :; do printf '\\033[H\\033[7mREADY'; sleep 0.05; printf '\\033[H\\033[0mREADY'; sleep 0.05; done",
+    })
+    require("duet").setup({ agent = "blink", log_level = "debug" })
+    _G.s = assert(T.Session.new(require("duet.agents").get("blink"), {}))
+    _G.tick = vim.api.nvim_buf_get_changedtick(s.buf)
+  ]])
+  -- The redraws move the changedtick (what the wait must see past).
+  eq(child.lua_get("wait(function() return vim.api.nvim_buf_get_changedtick(s.buf) > _G.tick + 4 end)"), true)
+  -- Ready after the quiet time, long before the cap (send.ready_timeout_ms, 10 s).
+  eq(child.lua_get("wait(function() return select(2, s:state()).was_ready end)"), true)
+  eq(log():find("taking the agent as ready", 1, true), nil)
+end
+
+T["start-up wait"]["no log line with send.ready_timeout_ms = 0"] = function()
+  blind_agent({ ready_timeout_ms = 0 })
+  eq(child.lua_get("_G.state()[1]"), { ready = true })
   eq(log():find("taking the agent as ready", 1, true), nil)
 end
 

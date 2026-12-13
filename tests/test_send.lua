@@ -421,6 +421,18 @@ S["waits only for the start-up of an agent without read_screen"] = function()
   eq(child.lua_get("_G.writes[1]"), P .. "two" .. E)
 end
 
+S["does not show a hidden agent without read_screen while it starts up"] = function()
+  fake([[sleep 0.4; printf 'UP\r\n'; sleep 5]])
+  child.lua([[
+    local base = require("duet.agents").get("fake")
+    h.fake_agent({ cmd = base.cmd, capabilities = base.capabilities, launch = base.launch })
+    _G.hidden = assert(require("duet.terminal").ensure(nil, { show = false }))
+  ]])
+  child.lua("_G.send('one')")
+  child.lua("vim.wait(h.timeout(2000), function() return #_G.writes >= 1 end, 5)")
+  eq(child.lua_get("{ _G.writes[1], _G.hidden:is_visible() }"), { P .. "one" .. E, false })
+end
+
 S["waits while the agent is asking something"] = function()
   fake()
   child.lua("_G.send('one')")
