@@ -180,7 +180,11 @@ end
 ---`send.on_ready_timeout = "send"` goes on blind (see Delivery.blind): for an adapter that can
 ---no longer read its agent's screen (e.g. after an update of the agent). Only while the session
 ---has never read as ready: once it has, the adapter reads the screen, and an agent that is not
----ready is asking something (a permission dialog), which Enter would answer.
+---ready is asking something (a permission dialog), which Enter would answer. An adapter without
+---read_screen is not ready only during its start-up wait (see Session:read), which ends by
+---`send.ready_timeout_ms` from the agent's start, before this wait's timeout (util.poll checks
+---before it tests its deadline): the send goes on, never through send.on_ready_timeout. Nor is
+---its terminal shown then: it is starting up, not asking something.
 function Delivery:ready()
   local session = self.session
   if session:repainting() and not self.waited_repaint then
@@ -218,7 +222,9 @@ function Delivery:ready()
     self:go("paste", state)
     return
   end
-  self:reveal()
+  if require("duet.agents").reads_input(session.agent) then
+    self:reveal()
+  end
   local timeout_ms = require("duet.config").get().send.ready_timeout_ms
   session:when_ready(timeout_ms, function(ready_err, timed_out, ready_state, reason)
     local blind = ready_err

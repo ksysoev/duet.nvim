@@ -38,6 +38,13 @@ local windows = require("duet.terminal.windows")
 ---  its exit is expected
 ---@field stopped boolean duet stopped the agent while it ran (stop, restart, wiping the buffer)
 ---@field seen_ready boolean the agent's TUI has been ready for input at least once
+---@field started_at integer|nil the loop time (vim.uv.now()) its job started, for the start-up wait of an
+---  adapter without read_screen (see Session:read)
+---@field out_tick integer|nil the terminal buffer's changedtick when the start-up wait last saw it change
+---@field out_text string|nil the terminal buffer's text (its lines joined) the start-up wait last saw
+---@field out_at integer|nil the loop time the start-up wait last saw new text (or the job started)
+---@field drawn boolean|nil the agent has drawn some text since its job started (the start-up wait)
+---@field quiet_logged boolean|nil the start-up wait has logged that it reached its cap
 ---@field exec_guard duet.ExecGuard the guard of the agent's process until it has run exec (see
 ---  duet.terminal.exec_guard): its pending state and the hidden start float
 ---@field rows integer|nil height last read from its pty, or of the tallest window last seen showing it, or of
@@ -68,6 +75,10 @@ local FILETYPE = "duet_terminal"
 -- when its height is known, never the scrollback above them, else the last lines down to the
 -- last non-blank one.
 local READY_POLL_MS = 50
+-- The start-up wait of an adapter without read_screen (see Session:read): until it is first
+-- seen ready, the agent is ready once its terminal has drawn some output and then shown
+-- nothing new for this long.
+local START_QUIET_MS = 300
 -- Each session's pending polls (see Session:poll), ended on release. A poll leaves when it
 -- calls back; one its caller cancelled, when the session starts its next poll. Kept off the
 -- session, so a session stays plain data (e.g. for terminal.list() over RPC).
@@ -406,6 +417,10 @@ local function spawn(self, plan, win)
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
   end
   self.job = job
+  self.started_at = vim.uv.now()
+  self.out_tick = vim.api.nvim_buf_get_changedtick(self.buf)
+  self.out_text = table.concat(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false), "\n")
+  self.out_at = self.started_at
   self.exec_guard:start(job)
   watch_first_ready(self)
   -- duet.status tracks the editor's focus once it has loaded: from the first start on, so a
@@ -660,11 +675,59 @@ function Session:ended()
   return ("terminal: %s exited before it was ready for input"):format(name)
 end
 
+---Whether the start-up wait of an adapter without read_screen is over (see Session:read): the
+---terminal has drawn some text since the job started and then shown no new text for
+---START_QUIET_MS, or `send.ready_timeout_ms` has passed since the job started (logged once).
+---Each call samples the buffer: its text, read when its changedtick moved, so a redraw of the
+---same text (a cursor blink, a change of colours) is not new output. The quiet time is measured
+---between calls (the first ready watch reads every READY_POLL_MS from the start).
+---@param self duet.Session
+---@return boolean done
+local function start_up_done(self)
+  local now = vim.uv.now()
+  local started_at = self.started_at or now
+  if vim.api.nvim_buf_is_valid(self.buf) then
+    local tick = vim.api.nvim_buf_get_changedtick(self.buf)
+    if tick ~= self.out_tick then
+      self.out_tick = tick
+      -- Only new text counts: a redraw of the same text, or a resize of a blank terminal, also
+      -- moves the changedtick.
+      local text = table.concat(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false), "\n")
+      if text ~= self.out_text then
+        self.out_text = text
+        self.out_at = now
+        self.drawn = self.drawn or text:find("%S") ~= nil
+      end
+    end
+  end
+  if self.drawn and now - (self.out_at or started_at) >= START_QUIET_MS then
+    return true
+  end
+  local cap_ms = require("duet.config").get().send.ready_timeout_ms
+  if now - started_at < cap_ms then
+    return false
+  end
+  -- With no wait at all (a cap of 0), taking the agent as ready is no news.
+  if not self.quiet_logged and cap_ms > 0 then
+    self.quiet_logged = true
+    require("duet.log").warn(
+      "session %s: %s after %d ms (send.ready_timeout_ms): taking the agent as ready",
+      self.id,
+      -- Said against START_QUIET_MS: a cap below it ends the wait of a screen drawn once.
+      self.drawn and ("output never quiet for %d ms"):format(START_QUIET_MS) or "no output",
+      cap_ms
+    )
+  end
+  return true
+end
+
 ---The agent's state on its terminal's screen, in one read: one snapshot of the screen (its
 ---height read once, see duet.terminal.screen) and one adapter call (`read_screen`, see
----duet.agents.read_screen). An adapter without it can't tell anything from the screen: the
----agent is ready whenever it runs, and the screen is not read. Records whether the agent has
----been ready.
+---duet.agents.read_screen). An adapter without it can't tell anything from the screen, which
+---is not read: until the agent is first seen ready, it is starting up (not ready) until its
+---terminal has drawn some output and then shown nothing new for START_QUIET_MS, or at most
+---`send.ready_timeout_ms` from the job's start (then it is taken as ready, with a log line);
+---from then on it is ready whenever it runs. Records whether the agent has been ready.
 ---@return duet.ScreenState|nil state
 ---@return string|nil err the agent is gone, or the adapter's read_screen failed
 function Session:read()
@@ -675,6 +738,11 @@ function Session:read()
   local agent = self.agent
   if not agent.read_screen then
     if not self.seen_ready then
+      if not start_up_done(self) then
+        return { ready = false, reason = "starting up" }
+      end
+      -- The wait is over for good: no copy of the start-up screen stays on the session.
+      self.out_text = nil
       self.seen_ready = true
       vim.schedule(function()
         status_changed(self)
@@ -728,7 +796,7 @@ end
 
 ---Whether the agent's TUI accepts input now, as the adapter tells from the terminal's screen
 ---(see Session:read): false while it starts up or shows a dialog. An agent whose adapter can't
----tell is ready whenever it runs.
+---tell is ready whenever it runs once its start-up wait is over (see Session:read).
 ---@return boolean|nil ready
 ---@return string|nil err the agent is gone, or the adapter's read_screen failed
 function Session:is_ready()

@@ -137,11 +137,12 @@ local PRELUDE = [[
   local project, status = ...
   vim.fn.mkdir(project, "p")
   vim.cmd.cd(project)
+  -- Each draws a line at start: an adapter without read_screen is ready once its output goes quiet.
   h.fake_agent({
-    script = "cat",
+    script = "echo READY; exec cat",
     capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = status },
   })
-  h.fake_agent({ name = "plain", script = "cat" })
+  h.fake_agent({ name = "plain", script = "echo READY; exec cat" })
   require("duet").setup({ agent = "fake" })
   _G.s = assert(require("duet.terminal").open())
   local st = require("duet.status")
@@ -521,7 +522,16 @@ end
 T["get()"]["the first ready read's change runs on a later turn"] = function()
   start()
   local got = child.lua([[
-    local plain = assert(require("duet.terminal").open("plain"))
+    -- An adapter that reads the screen as ready: its first read is ready (one without
+    -- read_screen waits for its output to go quiet first).
+    h.fake_agent({
+      name = "screen",
+      script = "cat",
+      read_screen = function()
+        return { ready = true }
+      end,
+    })
+    local plain = assert(require("duet.terminal").open("screen"))
     assert(plain:read().ready)
     local now = #_G.events
     assert(_G.wait(function()
@@ -799,7 +809,7 @@ T["send"]["an agent that reports done only, its hook off: a send leaves the stat
   local got = child.lua([[
     h.fake_agent({
       name = "off",
-      script = "cat",
+      script = "echo READY; exec cat",
       capabilities = { mcp = false, plan_hook = false, system_prompt = false, status = { "done" } },
       hook_off = function(_, name)
         return name == "status" and "off" or nil

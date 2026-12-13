@@ -18,8 +18,8 @@
 ---   submits. `@` opens a fuzzy file search, and a pasted `@path` stays text, so a file reference
 ---   is a plain path.
 --- - Skills exist (`skills.paths`) but are not wired: capabilities.skills is off. Nor are hooks:
----   no plan review, no status. duet does not read its screen (no read_screen), so sends do not
----   wait for it (|duet-agents-example|).
+---   no plan review, no status. duet does not read its screen (no read_screen): a send waits only
+---   for its start-up (its output going quiet), not for a dialog (|duet-agents-example|).
 
 local utf8 = require("duet.utf8")
 

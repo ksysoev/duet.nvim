@@ -23,7 +23,8 @@
 ---   no command that tells the sign-in without a prompt.
 --- - The TUI: bracketed paste goes into its input, Enter submits; `@path` attaches a file.
 --- - No plan hook (no hook of its plan mode's end), no status hooks yet. duet does not read its
----   screen (no read_screen), so sends do not wait for it (|duet-agents-example|).
+---   screen (no read_screen): a send waits only for its start-up (its output going quiet), not for
+---   a dialog (|duet-agents-example|).
 --- - tmux: with `TMUX` set, Copilot wraps the escapes it writes (its OSC 7501 program status) in
 ---   tmux's DCS passthrough, which Neovim's terminal shows as text (see M.TERMINAL_ENV).
 

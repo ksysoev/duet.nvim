@@ -361,6 +361,8 @@ end
 
 T["readiness"]["read() doesn't read the screen of an adapter without read_screen"] = function()
   ready_agent("return {}")
+  -- Once its start-up wait is over (see "start-up wait" below).
+  settle_start("0")
   eq(child.lua_get("{ s:read(), s:is_ready(), s:input(), _G.ttys }"), { { ready = true }, true, vim.NIL, 0 })
 end
 
@@ -517,6 +519,135 @@ T["readiness"]["a poll started after a stop ends with why"] = function()
   ]])
   eq(child.lua_get("wait(function() return _G.result ~= nil end)"), true)
   eq(child.lua_get("_G.result"), { "terminal: screen was stopped", false })
+end
+
+-- An adapter without read_screen: until the agent is first seen ready, it is starting up
+-- until its terminal has drawn some output and then shown nothing new for 300 ms, at most
+-- send.ready_timeout_ms (#631).
+T["start-up wait"] = MiniTest.new_set()
+
+local QUIET_MS = 300
+
+-- Start `cat` (it prints nothing until it is written to; the pty echoes what is written) with
+-- an adapter without read_screen and `send` options, the log at debug level. `_G.write(text)`
+-- writes to it and waits until the terminal shows `text`; `_G.state()` reads the screen and
+-- gives the read, the lifecycle and the status.
+local function blind_agent(send)
+  child.lua(
+    [[
+    local send = ...
+    h.fake_agent({ name = "blind", cmd = { "sh", "-c", "exec cat" } })
+    require("duet").setup({ agent = "blind", log_level = "debug", send = send })
+    _G.started = vim.uv.now()
+    _G.s = assert(T.Session.new(require("duet.agents").get("blind"), {}))
+    _G.write = function(line)
+      assert(s:write(line .. "\n"))
+      assert(wait(function() return text(s.id):find(line, 1, true) ~= nil end))
+    end
+    _G.state = function()
+      return { s:read(), s:state(), require("duet.status").get(s) }
+    end
+  ]],
+    { send or vim.empty_dict() }
+  )
+end
+
+local STARTING = { { ready = false, reason = "starting up" }, "starting", "starting" }
+local RUNNING = { { ready = true }, "running", "running" }
+
+---The child's duet.log.
+---@return string
+local function log()
+  return child.lua_get("table.concat(vim.fn.readfile(require('duet.log').path()), '\\n')")
+end
+
+T["start-up wait"]["is not ready before the agent draws anything"] = function()
+  blind_agent()
+  eq(child.lua_get("_G.state()"), STARTING)
+  child.lua("h.settle(" .. QUIET_MS * 2 .. ")")
+  eq(child.lua_get("_G.state()"), STARTING)
+end
+
+T["start-up wait"]["is ready once the output has been quiet for a while, then the status runs"] = function()
+  blind_agent()
+  child.lua("_G.write('one')")
+  eq(child.lua_get("_G.state()"), STARTING)
+  -- New output starts the quiet time again: it comes well within the quiet time, with room for
+  -- a slow runner.
+  child.lua("h.settle(" .. QUIET_MS / 6 .. "); _G.written_at = vim.uv.now(); _G.write('two')")
+  eq(child.lua_get("_G.state()"), STARTING)
+  eq(
+    child.lua(
+      "return wait(function() return select(2, s:state()).was_ready end) and vim.uv.now() - _G.written_at >= ...",
+      { QUIET_MS }
+    ),
+    true
+  )
+  -- The status hears it on a later turn.
+  eq(child.lua_get("wait(function() return require('duet.status').get(s) == 'running' end)"), true)
+  eq(child.lua_get("_G.state()"), RUNNING)
+  eq(log():find("taking the agent as ready", 1, true), nil)
+end
+
+T["start-up wait"]["a redraw of the same text, in other colours, is not new output"] = function()
+  child.lua([[
+    -- Draws READY, then every 50 ms the same text in reverse video or not.
+    h.fake_agent({
+      name = "blink",
+      script = "printf READY; while :; do printf '\\033[H\\033[7mREADY'; sleep 0.05; printf '\\033[H\\033[0mREADY'; sleep 0.05; done",
+    })
+    require("duet").setup({ agent = "blink", log_level = "debug" })
+    _G.s = assert(T.Session.new(require("duet.agents").get("blink"), {}))
+    _G.tick = vim.api.nvim_buf_get_changedtick(s.buf)
+  ]])
+  -- The redraws move the changedtick (what the wait must see past).
+  eq(child.lua_get("wait(function() return vim.api.nvim_buf_get_changedtick(s.buf) > _G.tick + 4 end)"), true)
+  -- Ready after the quiet time, long before the cap (send.ready_timeout_ms, 10 s).
+  eq(child.lua_get("wait(function() return select(2, s:state()).was_ready end)"), true)
+  eq(log():find("taking the agent as ready", 1, true), nil)
+end
+
+T["start-up wait"]["no log line with send.ready_timeout_ms = 0"] = function()
+  blind_agent({ ready_timeout_ms = 0 })
+  eq(child.lua_get("_G.state()[1]"), { ready = true })
+  eq(log():find("taking the agent as ready", 1, true), nil)
+end
+
+T["start-up wait"]["once seen ready, it is ready right after new output"] = function()
+  blind_agent()
+  child.lua("_G.write('one')")
+  eq(child.lua_get("wait(function() return select(2, s:state()).was_ready end)"), true)
+  child.lua("_G.write('two')")
+  eq(child.lua_get("_G.state()"), RUNNING)
+end
+
+T["start-up wait"]["ends at send.ready_timeout_ms, logged once"] = MiniTest.new_set({
+  parametrize = { { "no output", false }, { "output never quiet for 300 ms", true } },
+})
+
+T["start-up wait"]["ends at send.ready_timeout_ms, logged once"]["%s"] = function(logged, busy)
+  local cap_ms = 800
+  blind_agent({ ready_timeout_ms = cap_ms })
+  -- A busy agent writes every 50 ms: never quiet for long.
+  child.lua(
+    [[
+    local busy = ...
+    if busy then
+      _G.ticker = vim.uv.new_timer()
+      _G.ticker:start(0, 50, vim.schedule_wrap(function() s:write("x") end))
+    end
+  ]],
+    { busy }
+  )
+  eq(child.lua_get("_G.state()"), STARTING)
+  eq(child.lua_get("wait(function() return select(2, s:state()).was_ready end)"), true)
+  eq(child.lua("return vim.uv.now() - _G.started >= ...", { cap_ms }), true)
+  eq(child.lua_get("wait(function() return require('duet.status').get(s) == 'running' end)"), true)
+  eq(child.lua_get("_G.state()"), RUNNING)
+  child.lua("if _G.ticker then _G.ticker:stop() end")
+  local line = ("%s after %d ms (send.ready_timeout_ms): taking the agent as ready"):format(logged, cap_ms)
+  local _, count = log():gsub(vim.pesc(line), "")
+  eq(count, 1)
 end
 
 T["hidden start"] = MiniTest.new_set()

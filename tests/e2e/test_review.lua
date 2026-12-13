@@ -625,7 +625,7 @@ T["a tracked file replaced by a FIFO, a socket or an unreadable file: listed, th
     h.wait(function()
       return #e.notes(child) > before
     end, e.TIMEOUT)
-    local notes = vim.list_slice(e.notes(child), before + 1)
+    local notes = vim.list_slice(e.notes(child), before + 1) --[[@as { msg: string, level: integer }[] ]]
     eq({ path, #notes, notes[1].level }, { path, 1, vim.log.levels.ERROR })
     local prefix = ("[duet] review: %s: source: read %s: "):format(path, path)
     eq({ path, vim.startswith(notes[1].msg, prefix) }, { path, true })

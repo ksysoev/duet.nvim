@@ -83,7 +83,8 @@ local M = {}
 ---  events that run it. `plan_review` is required with `capabilities.plan_hook`, `status` with
 ---  `capabilities.status`
 ---@field launch fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan pure: no I/O
----@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState the TUI's state on its screen
+---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState the TUI's state on its screen.
+---  Without it, the agent is ready once its start-up output has gone quiet (see duet.Session:read)
 ---@field format_ref? fun(self: duet.Agent, path: string, range?: integer[]): string file reference
 ---@field submit_text? fun(self: duet.Agent, text: string): string the text to paste before Enter, so the
 ---  TUI takes Enter as submit (Claude Code: no `\` at the end)
