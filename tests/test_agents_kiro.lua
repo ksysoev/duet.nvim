@@ -1459,10 +1459,14 @@ end
 T["read_screen()"] = MiniTest.new_set()
 
 ---A capture's expected input without the box's margin: `›` and a space on the first row, two
----spaces on the others.
+---spaces on the others. A placeholder in the prompt row (`›` and two spaces: idle, working or
+---starting up), all its rows, is the empty input "", as the adapter reads it.
 ---@param input string
 ---@return string
 local function unmargined(input)
+  if input:find("^\226\128\186  %S") then
+    return ""
+  end
   local rows = vim.split(input, "\n", { plain = true })
   for i, row in ipairs(rows) do
     rows[i] = i == 1 and row:gsub("^\226\128\186 ?", "") or row:gsub("^  ", "")
@@ -1491,6 +1495,8 @@ local STATUS = "duet-nvim · auto · ◔ 1%"
 local FOLDER = "/work · (main)"
 local IDLE = "›  ask a question or describe a task ↵"
 local WORKING = "›  Kiro is working · 3s · Type to steer · Ctrl+S to queue"
+-- The idle placeholder wrapped in a narrow window.
+local IDLE_WRAPPED = { "›  ask a question or describe a", "   task ↵" }
 
 ---The box under `above` (the transcript's rows), its prompt rows `prompt`, and `below` under it.
 ---@param above string[]
@@ -1571,6 +1577,31 @@ local parse_cases = {
     want = { reason = "a permission request is open" },
   },
   {
+    name = "a permission request, its description wrapped",
+    lines = { RULE, " Create an empty file in the repo requires", " approval", " ❯ Allow once", "   Deny once" },
+    want = { reason = "a permission request is open" },
+  },
+  {
+    name = "a permission request, wrapped, by its hint",
+    lines = { RULE, " Run it requires", " approval", RULE, " esc to close · ↑↓ to navigate · Tab to edit" },
+    want = { reason = "a permission request is open" },
+  },
+  {
+    name = "text typed during the start-up",
+    lines = screen_of({ "• Initializing..." }, { "› hello" }),
+    want = { reason = "Kiro is starting" },
+  },
+  {
+    name = "text typed during the start-up's first frame, no status row",
+    lines = { "• Initializing...", RULE, "              /work", "› hello" },
+    want = { reason = "Kiro is starting" },
+  },
+  {
+    name = "the idle placeholder wrapped",
+    lines = screen_of({}, IDLE_WRAPPED),
+    want = { rule = 1, first = 5, last = 6 },
+  },
+  {
     name = "the folder trust",
     lines = { " Trust this workspace?", " ❯ Trust, continue", " esc to exit" },
     want = { reason = "the folder trust dialog is open" },
@@ -1610,6 +1641,29 @@ local busy_cases = {
     want = false,
   },
   {
+    name = "the idle placeholder under a stale running tool",
+    above = { "◦ ran 1 command   1.0s", "  └ running Pause   ctrl+b to background" },
+    prompt = IDLE,
+    want = false,
+  },
+  {
+    name = "the idle placeholder under a quoted Thinking",
+    above = { "• It shows Thinking... (esc to cancel)" },
+    prompt = IDLE,
+    want = false,
+  },
+  {
+    name = "typed after a turn's end, a Thinking quoted above it",
+    above = { "• It shows Thinking... (esc to cancel)", "▸ Time: 1s" },
+    want = false,
+  },
+  {
+    name = "typed after a turn's end, a stale running tool above it",
+    above = { "◦ ran 1 command   1.0s", "  └ running Pause", "▸ Time: 5s", "• Cancelled streaming" },
+    want = false,
+  },
+  { name = "the idle placeholder wrapped", above = { "• hi" }, prompt = IDLE_WRAPPED, want = false },
+  {
     name = "a running tool of an earlier turn, above the transcript's rule",
     above = { "◦ ran 1 command", "  └ running x", RULE, "  next prompt", "", "• hi" },
     want = nil,
@@ -1618,7 +1672,8 @@ local busy_cases = {
 
 for _, case in ipairs(busy_cases) do
   T["busy()"][case.name] = function()
-    local lines = screen_of(case.above, { case.prompt or "› typed" })
+    local prompt = case.prompt or "› typed"
+    local lines = screen_of(case.above, type(prompt) == "table" and prompt or { prompt })
     local screen = require("duet.agents.kiro.screen")
     eq(screen.busy(lines, screen.parse(lines)), case.want)
   end
@@ -1627,6 +1682,26 @@ end
 T["read_screen()"]["gives the box's input and busy"] = function()
   local lines = screen_of({ "▸ Time: 1s" }, { "› one", "", "  three   " })
   eq(kiro():read_screen(lines), { ready = true, input = "one\n\nthree", busy = false })
+end
+
+T["read_screen()"]["reads a placeholder, all its rows, as the empty input"] = MiniTest.new_set({
+  parametrize = {
+    { "idle", { IDLE } },
+    { "idle, wrapped", IDLE_WRAPPED },
+    { "working", { WORKING } },
+    { "working, wrapped", { "›  Kiro is working · 1s · Type to steer · Ctrl+S", "   to queue" } },
+  },
+})
+
+T["read_screen()"]["reads a placeholder, all its rows, as the empty input"]["works"] = function(_, prompt)
+  eq(kiro():read_screen(screen_of({ "• hi" }, prompt)).input, "")
+end
+
+T["read_screen()"]["the working placeholder's ticking seconds read as the same input"] = function()
+  local before = kiro():read_screen(screen_of({ "• hi" }, { WORKING }))
+  local after = kiro():read_screen(screen_of({ "• hi" }, { (WORKING:gsub("3s", "4s")) }))
+  eq(after.input, before.input)
+  eq(require("duet.send.box").paste_shown(after.input, before.input, "hello"), false)
 end
 
 return T

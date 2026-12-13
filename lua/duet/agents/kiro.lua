@@ -116,7 +116,9 @@
 ---   input box, not Kiro's start-up (`Initializing`), a dialog that replaces the box (the folder
 ---   trust, a permission request) nor a picker under it (`/model`, `/agent`); `busy`
 ---   (`capabilities.screen_busy`) from the prompt row's `Kiro is working`, a running tool or
----   `Thinking...` above the box; nil with typed text and no turn's end above it.
+---   `Thinking...` above the box (the prompt row's idle placeholder and a turn's end right above
+---   the box win over stale rows); nil with typed text and no turn's end above it. `input` is ""
+---   while the prompt row shows a placeholder (the working one's seconds tick).
 ---   `KIRO_SCREEN_READER=1` draws the same screen. File references are plain paths.
 
 local screen = require("duet.agents.kiro.screen")
@@ -689,8 +691,9 @@ end
 ---The TUI's state on its screen, in one read: ready while its input box is live (see
 ---duet.agents.kiro.screen); not ready while it starts up, shows a dialog (the folder trust, a
 ---permission request) or a picker, with the reason. `input` is the box's input rows as shown,
----without the `›` margin. `busy` (a ready screen only) is whether the screen shows a turn
----running (duet.agents.kiro.screen.busy); nil when it can't tell.
+---without the `›` margin, "" for a placeholder (the box is empty). `busy` (a ready screen only)
+---is whether the screen shows a turn running (duet.agents.kiro.screen.busy); nil when it can't
+---tell.
 ---@param lines string[] the terminal's screen
 ---@return duet.ScreenState
 function M:read_screen(lines)

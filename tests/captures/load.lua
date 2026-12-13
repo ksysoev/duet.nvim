@@ -9,7 +9,9 @@
 -- duet.terminal.screen.snapshot). Codex's are variants built from Codex's own TUI snapshot tests
 -- (codex-rs/tui/src/**/snapshots), each naming its snapshot in a note. The opencode and Copilot
 -- adapters read the input without the box's `┃` margin, the Kiro adapter without the `› ` of its
--- first row and the two spaces of the others: their tests drop it from the expected input.
+-- first row and the two spaces of the others: their tests drop it from the expected input. The
+-- Kiro adapter reads a placeholder in the prompt row (`›` and two spaces) as the empty input "":
+-- its test expects "" for a capture whose input range starts with one.
 --
 --   local captures = dofile("tests/captures/load.lua")
 --   captures.all("claude")             -- every tests/captures/claude/*.screen, by file name

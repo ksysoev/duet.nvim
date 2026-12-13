@@ -11,7 +11,10 @@
 ---   empty input shows a placeholder after two spaces: `›  ask a question or describe a task ↵`
 ---   when idle, `›  Kiro is working · 6s · Type to steer · Ctrl+S to queue` while a turn runs
 ---   (wrapped in a narrow window), `›  Initializing · type to queue a message` while Kiro starts
----   up (its MCP servers loading: a few seconds, the box drawn at once). Typed text follows `› `;
+---   up (its MCP servers loading: a few seconds, the box drawn at once, `• Initializing...` right
+---   above it; text typed then is queued, and the status row is missing in the very first frame).
+---   duet reads a placeholder, all its wrapped rows, as the empty input "" (the working one's
+---   seconds tick: read as shown, it would pass for a paste). Typed text follows `› `;
 ---   its wrapped rows and later lines are indented by two spaces. A long paste shows as a chip
 ---   (`30 lines ▸`) at its end, and `Press Tab to expand` on the first row.
 --- - The transcript, above the box, has rules too: one above each prompt (`  <prompt>`, indented).
@@ -28,8 +31,8 @@
 ---   typed while a reply streams, nothing on screen says a turn runs.
 --- - Dialogs replace the box (no status row, no prompt row): the folder trust (`Trust this
 ---   workspace?`, `❯ Trust, continue`, hint `esc to exit · …`) and the permission request
----   (` <description> requires approval`, `❯ Allow once`, …, hint `esc to close · … · Tab to
----   edit`).
+---   (` <description> requires approval`, the description wrapped onto more rows in a narrow
+---   window, `❯ Allow once`, …, hint `esc to close · … · Tab to edit`).
 --- `KIRO_SCREEN_READER=1` draws the same. Only 3.10.2 is checked: another version, or a theme
 --- (`themes_v2`) or ASCII mode that changes the prompt symbol or the glyphs, may draw it otherwise.
 
@@ -43,8 +46,9 @@ M.DOT = " \194\183 "
 M.TOOL = "\226\151\166"
 M.CORNER = "\226\148\148"
 
--- The placeholders of the prompt row: two spaces after `›`.
-M.IDLE = M.PROMPT .. "  ask a question or describe a task"
+-- The placeholders of the prompt row: two spaces after `›`; their start, which a narrow window
+-- does not wrap.
+M.IDLE = M.PROMPT .. "  ask a question"
 M.WORKING = M.PROMPT .. "  Kiro is working"
 M.STARTING = M.PROMPT .. "  Initializing"
 
@@ -56,6 +60,9 @@ local STARTING = "Kiro is starting"
 
 -- The error of M.input and M.busy given a screen M.parse found no box on (a programmer error).
 local NOT_PARSED = "kiro screen: no input box parsed"
+
+-- The row Kiro shows above the box while it starts up: `• Initializing...`.
+local INITIALIZING = "\226\128\162 Initializing"
 
 ---The parsed screen (see M.parse). Indexes are 1-based in the screen's lines.
 ---@class duet.kiro.Screen
@@ -93,13 +100,25 @@ local function is_status(line)
   return line ~= nil and line:find("^%S") ~= nil and line:find(M.DOT, 1, true) ~= nil
 end
 
+---Whether `line` is a row of the permission request: its description's end (`requires
+---approval`), its first choice (`❯ Allow once`) or its hint (`… Tab to edit`), so a description
+---wrapped onto more rows is found too.
+---@param line string
+---@return boolean
+local function is_permission(line)
+  local text = vim.trim(line)
+  return vim.endswith(text, "requires approval")
+    or vim.startswith(text, "\226\157\175 Allow once") -- `❯ Allow once`
+    or (vim.startswith(text, "esc to close") and vim.endswith(text, "Tab to edit"))
+end
+
 ---Why there is no box, from what the screen shows instead.
 ---@param lines string[]
 ---@return string
 local function no_box_reason(lines)
   local empty = true
   for _, line in ipairs(lines) do
-    if vim.endswith(vim.trim(line), "requires approval") then
+    if is_permission(line) then
       return "a permission request is open"
     end
     empty = empty and blank(line)
@@ -107,11 +126,25 @@ local function no_box_reason(lines)
   for _, line in ipairs(lines) do
     if vim.trim(line) == "Trust this workspace?" then
       return "the folder trust dialog is open"
-    elseif vim.startswith(line, "\226\128\162 Initializing") then -- `• Initializing...`
+    elseif vim.startswith(line, INITIALIZING) then
       return STARTING
     end
   end
   return empty and STARTING or NO_BOX
+end
+
+---Whether the last row above the box's rule that is not blank is `• Initializing...`: Kiro
+---starts up, though text typed into the box hides the start-up placeholder.
+---@param lines string[]
+---@param rule integer the box's rule
+---@return boolean
+local function initializing(lines, rule)
+  for i = rule - 1, 1, -1 do
+    if not blank(lines[i]) then
+      return vim.startswith(lines[i], INITIALIZING)
+    end
+  end
+  return false
 end
 
 ---Why the rows below the input (`below`, trimmed, the blank ones left out) leave the box not
@@ -135,12 +168,16 @@ end
 
 ---Parse the screen: the live input box (its rule and its input rows), or why there is none.
 --- - The prompt row: the last row that starts with `›`. None: the reason from the screen, in
----   this order: a row that ends `requires approval` (a permission request), `Trust this
----   workspace?` (the folder trust) or `• Initializing...` (Kiro starting up), an empty screen
----   (starting up too), else no box.
+---   this order: a row of the permission request (see is_permission), `Trust this workspace?`
+---   (the folder trust) or `• Initializing...` (Kiro starting up), an empty screen (starting
+---   up too), else no box.
 --- - The start-up placeholder (`›  Initializing`) in the prompt row: Kiro is starting.
 --- - The box: right above the prompt row, blank rows, then the folder rows (not blank), then its
----   rule (M.RULE only), whose next row is the status row (no indent, ` · ` in it).
+---   rule (M.RULE only), whose next row is the status row (no indent, ` · ` in it). None: the
+---   reason from the screen, as when there is no prompt row (text typed during the start-up's
+---   first frame, which has no status row: Kiro is starting).
+--- - `• Initializing...` right above the box's rule: Kiro is starting (text typed during the
+---   start-up hides the placeholder).
 --- - The input: the prompt row, and the rows below it indented by two spaces (blank rows
 ---   between them too).
 --- - Below the input: nothing, the hint after a Ctrl+C or the slash menu (the box is live); a
@@ -168,7 +205,9 @@ function M.parse(lines)
     rule = rule - 1
   end
   if rule < 1 or not is_rule(lines[rule]) or rule + 1 >= prompt or not is_status(lines[rule + 1]) then
-    return { reason = NO_BOX }
+    return { reason = no_box_reason(lines) }
+  elseif initializing(lines, rule) then
+    return { reason = STARTING }
   end
   local last = prompt
   local k = prompt + 1
@@ -193,13 +232,25 @@ function M.parse(lines)
   return { rule = rule, first = prompt, last = last }
 end
 
----The input rows as shown (a placeholder too), without the margin: `›` and a space on the
----first row, two spaces on the others; trailing spaces removed, joined with "\n".
+---Whether the prompt row `row` shows a placeholder (the box is empty): idle, working or
+---starting up.
+---@param row string
+---@return boolean
+local function placeholder(row)
+  return vim.startswith(row, M.IDLE) or vim.startswith(row, M.WORKING) or vim.startswith(row, M.STARTING)
+end
+
+---The input rows as shown, without the margin: `›` and a space on the first row, two spaces on
+---the others; trailing spaces removed, joined with "\n". A placeholder (all its rows) is the
+---empty input "": the working one's seconds tick, which duet.send.box would take for the paste.
 ---@param lines string[]
 ---@param parsed duet.kiro.Screen with a box
 ---@return string
 function M.input(lines, parsed)
   local first = assert(parsed.first, NOT_PARSED)
+  if placeholder(lines[first]) then
+    return ""
+  end
   local rows = {}
   for k = first, assert(parsed.last, NOT_PARSED) do
     local line = lines[k]
@@ -268,22 +319,27 @@ local function turn_ended(lines, rule)
   return false
 end
 
----Whether the screen shows a turn running, for a parsed screen with a box (see M.parse):
---- - true: the prompt row's `Kiro is working`, or the turn above the box shows work (see
----   running: `Thinking...`, a running tool);
---- - false: the idle placeholder, or typed text after a turn's end (the last row above the box,
----   past `• Cancelled …` notices, is `▸ Time: …` or `▸ Credits: … | Time: …`);
---- - nil (can't tell): typed text and neither, as while a reply streams behind it.
+---Whether the screen shows a turn running, for a parsed screen with a box (see M.parse), in
+---this order, the prompt row first (rows of the turn above it may be stale or quoted):
+--- - true: the prompt row's `Kiro is working`;
+--- - false: the idle placeholder;
+--- - false: typed text after a turn's end (the last row above the box, past `• Cancelled …`
+---   notices, is `▸ Time: …` or `▸ Credits: … | Time: …`);
+--- - true: typed text, and the turn above the box shows work (see running: `Thinking...`, a
+---   running tool);
+--- - nil (can't tell): typed text and none of these, as while a reply streams behind it.
 ---@param lines string[]
 ---@param parsed duet.kiro.Screen with a box
 ---@return boolean|nil busy nil: can't tell
 function M.busy(lines, parsed)
   local rule = assert(parsed.rule, NOT_PARSED)
   local row = lines[assert(parsed.first, NOT_PARSED)]
-  if vim.startswith(row, M.WORKING) or running(lines, rule) then
+  if vim.startswith(row, M.WORKING) then
     return true
   elseif vim.startswith(row, M.IDLE) or turn_ended(lines, rule) then
     return false
+  elseif running(lines, rule) then
+    return true
   end
   return nil
 end

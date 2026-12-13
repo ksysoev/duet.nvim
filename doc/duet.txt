@@ -3746,7 +3746,9 @@ Copilot's: while it works, Kiro's prompt row says `Kiro is working` (when
 you have typed nothing), or the turn above its input box shows
 `Thinking...` or a running tool (`◦` and `└ running`). Two reads in a row
 without any of them turn `busy` or `needs you` into `idle` and end the
-turn, with no notification. With text typed in the box while a reply
+turn, with no notification; the idle prompt row (`ask a question …`) or
+the turn's end right above the box counts as idle even when rows above
+still show earlier work. With text typed in the box while a reply
 streams, Kiro shows nothing of its work: such a read counts only once the
 turn's end (`▸ … Time: …`) shows right above the box, so a stale `busy`
 then lasts until you send or clear the text. Kiro reports a `needs you`
