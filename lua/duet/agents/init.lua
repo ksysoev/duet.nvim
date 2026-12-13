@@ -16,6 +16,8 @@ local M = {}
 ---@field tool_timeout_ms? integer how long the agent waits for a tool call
 ---@field version? string what `cmd` plus the adapter's `version_args` printed, trimmed (duet.launch.agent_version());
 ---  nil without `version_args` or a bridge, or when the CLI said nothing within a second
+---@field config? any what the adapter's `read_config(cwd)` returned for this session; nil without
+---  `read_config`, when it returned nil or when it threw
 
 ---A skill given to the agent: its instructions, which the agent loads when a request matches the
 ---description.
@@ -98,6 +100,10 @@ local M = {}
 ---  events that run it. `plan_review` is required with `capabilities.plan_hook`, `status` with
 ---  `capabilities.status`
 ---@field launch fun(self: duet.Agent, spec: duet.LaunchSpec): duet.LaunchPlan pure: no I/O
+---@field read_config? fun(self: duet.Agent, cwd: string): any, string[]|nil reads what `launch` needs
+---  from the user's own files (only files: no processes; quick, synchronous), once per session start,
+---  in the session's root `cwd`: a value for `spec.config` (nil: none) and warnings, each one line
+---  that duet shows the user (duet.launch.options()). Called under pcall: a throw is a warning, no config
 ---@field read_screen? fun(self: duet.Agent, lines: string[]): duet.ScreenState the TUI's state on its screen.
 ---  Without it, the agent is ready once its start-up output has gone quiet (see duet.Session:read)
 ---@field format_ref? fun(self: duet.Agent, path: string, range?: integer[]): string file reference
@@ -230,6 +236,7 @@ function M.register(adapter)
   vim.validate("adapter.health", adapter.health, "function", true)
   vim.validate("adapter.hook_off", adapter.hook_off, "function", true)
   vim.validate("adapter.read_conversation", adapter.read_conversation, "function", true)
+  vim.validate("adapter.read_config", adapter.read_config, "function", true)
   vim.validate("adapter.version_args", adapter.version_args, is_string_list, true, "list of strings")
   -- An agent that runs the plan hook must read its payload and answer it.
   -- Truthy, as duet.launch gates the hook.

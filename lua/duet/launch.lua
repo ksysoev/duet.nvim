@@ -6,7 +6,8 @@
 --- inherit. The terminal spawns the plan.
 --- M.options() gives what a session offers the agent: duet's MCP server (the bridge,
 --- `nvim -l <bridge_dir>/mcp.lua`), the system prompt, the skills (M.register_skill()) and the
---- tool timeout. M.bridge_dir() finds the bridge scripts: next to duet's Lua modules (a git
+--- tool timeout, and what the adapter's `read_config` reads from the user's own files (the one
+--- step of a launch that lets an adapter read files: its `launch` stays pure). M.bridge_dir() finds the bridge scripts: next to duet's Lua modules (a git
 --- install), else on 'runtimepath' (a LuaRocks install, whose Lua modules live elsewhere).
 --- M.hook_command() gives an adapter the command of a duet hook (`bridge/hook.lua`).
 --- See |duet-agents| and |duet-launch|.
@@ -183,6 +184,36 @@ function M.agent_version(agent, cwd)
   return versions[key] or nil
 end
 
+---What the adapter's `read_config(cwd)` reads from the user's files, for `spec.config`; nil
+---without one. Each warning it gives (a string; others are ignored) is logged and notified, one
+---line each; a throw is too, as one warning, and gives no config.
+---@param agent duet.Agent
+---@param cwd string the session's root
+---@return any
+local function read_config(agent, cwd)
+  if type(agent.read_config) ~= "function" then
+    return nil
+  end
+  local log, util = require("duet.log"), require("duet.util")
+  ---@param msg string
+  local function warn(msg)
+    log.warn("launch: %s", msg)
+    util.notify(msg, vim.log.levels.WARN)
+  end
+  local ok, config, warnings = pcall(agent.read_config, agent, cwd)
+  if not ok then
+    warn(util.error_line(("%s: cannot read your config"):format(agent.name), config))
+    return nil
+  end
+  for _, warning in ipairs(type(warnings) == "table" and warnings or {}) do
+    if type(warning) == "string" then
+      -- One line: a multi-line notification waits for the hit-enter prompt.
+      warn(vim.trim((warning:gsub("%s*\n%s*", " "))))
+    end
+  end
+  return config
+end
+
 ---The hook bridge's script, `<bridge_dir>/hook.lua`; `<root>/bridge/hook.lua` when there is no
 ---bridge (M.options() then offers no hooks).
 ---@return string
@@ -338,7 +369,9 @@ end
 ---`plan.timeout`, while `plan.enabled`), the status hook (`status`, async: an agent with background
 ---hooks does not wait for it, Copilot runs it in the foreground, at most its timeout; see
 ---|duet-status|), the system prompt, the skills, the tool timeout and the agent's version
----(M.agent_version(); none without a bridge: no hooks need it). M.spec() keeps the parts
+---(M.agent_version(); none without a bridge: no hooks need it), and what the adapter's
+---`read_config` reads from the user's files (`config`; its warnings notified, one each, with or
+---without a bridge). M.spec() keeps the parts
 ---the adapter's capabilities allow; the system prompt and the skills (whose parts may be
 ---functions) are only built for an agent with `capabilities.system_prompt`, and with both
 ---`capabilities.skills` and `capabilities.mcp` (duet's skills call duet's tools). The bridge's
@@ -372,6 +405,7 @@ function M.options(agent, session_id, cwd)
       session_id = session_id,
       system_prompt = caps.system_prompt and type(prompt) == "string" and prompt ~= "" and prompt or nil,
       tool_timeout_ms = config.tool_timeout_ms,
+      config = read_config(agent, cwd),
     }
   end
   local level = bridge_log_level(agent)
@@ -402,6 +436,7 @@ function M.options(agent, session_id, cwd)
     skills = caps.skills and caps.mcp and M.skills() or nil,
     tool_timeout_ms = config.tool_timeout_ms,
     version = M.agent_version(agent, cwd),
+    config = read_config(agent, cwd),
   }
 end
 
@@ -523,11 +558,12 @@ end
 ---@field skills? duet.LaunchSkill[]
 ---@field tool_timeout_ms? integer
 ---@field version? string what the agent's CLI says its version is (M.agent_version())
+---@field config? any what the adapter's `read_config` read (read_config())
 
 ---Build the launch spec for `agent`. Pure. Optional parts in `opts` are kept only when the
 ---adapter's capabilities allow them: `mcp` and `tool_timeout_ms` need `mcp`, the hook
 ---`plan_review` needs `plan_hook`, the hook `status` needs `status`, `system_prompt` needs `system_prompt`, `skills` needs
----`skills`, `version` an adapter with `version_args`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
+---`skills`, `version` an adapter with `version_args`, `config` one with `read_config`. Each offered hook the agent may run becomes one entry of `spec.hooks` per event of
 ---the adapter's `hook_events[name]` (none: no entry), in the order of the offers, then of the
 ---events; `spec.hooks` is nil when it has none. A hook the adapter's `hook_off` says this agent
 ---cannot run (e.g. the user's `args` override what it needs) is left out.
@@ -549,6 +585,9 @@ function M.spec(agent, opts)
   end
   if opts.version ~= nil and agent.version_args ~= nil then
     spec.version = opts.version
+  end
+  if opts.config ~= nil and agent.read_config ~= nil then
+    spec.config = opts.config
   end
   ---@type duet.HookSpec[]
   local hooks = {}

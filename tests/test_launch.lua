@@ -1166,6 +1166,94 @@ T["options()"]["a DUET_LOG_LEVEL in the agent's env sets the bridge's level"] = 
   eq(assert(launch().options(agent(EVERY), "s1", "/w"), "no options").mcp.env.DUET_LOG_LEVEL, "info")
 end
 
+---An agent with every capability whose read_config is `fn`, and the calls it got.
+---@param fn fun(self: duet.Agent, cwd: string): any, string[]|nil
+---@return duet.Agent agent
+---@return { self: duet.Agent, cwd: string }[] calls
+local function reading_agent(fn)
+  local calls = {}
+  local with_reader = agent(EVERY)
+  with_reader.read_config = function(self, cwd)
+    calls[#calls + 1] = { self = self, cwd = cwd }
+    return fn(self, cwd)
+  end
+  return with_reader, calls
+end
+
+T["options()"]["read_config: called with the root once; its value is spec.config"] = function()
+  require("duet.config").setup({})
+  local reader, calls = reading_agent(function()
+    return { agent = "mine" }
+  end)
+  local capture = h.capture_notify()
+  local opts = launch().options(reader, "s1", "/w")
+  capture.restore()
+  opts = assert(opts, "no options")
+  eq(#calls, 1)
+  eq({ calls[1].self == reader, calls[1].cwd }, { true, "/w" })
+  eq(opts.config, { agent = "mine" })
+  eq(launch().spec(reader, opts).config, { agent = "mine" })
+  eq(capture.messages, {})
+end
+
+T["options()"]["read_config: each warning notified and logged, one line each"] = function()
+  require("duet.config").setup({})
+  local reader = reading_agent(function()
+    return nil, { "kiro: first", "two\n  lines", 3 }
+  end)
+  local capture = h.capture_notify()
+  local opts
+  local ok, logged = pcall(warnings, function()
+    opts = launch().options(reader, "s1", "/w")
+  end)
+  capture.restore()
+  assert(ok, logged)
+  eq(assert(opts, "no options").config, nil)
+  eq(logged, { "launch: kiro: first", "launch: two lines" })
+  eq(capture.messages, {
+    { msg = "[duet] kiro: first", level = vim.log.levels.WARN },
+    { msg = "[duet] two lines", level = vim.log.levels.WARN },
+  })
+end
+
+T["options()"]["read_config: a throw is one warning, and no config"] = function()
+  require("duet.config").setup({})
+  local reader = reading_agent(function()
+    error("boom\nstack", 0)
+  end)
+  local capture = h.capture_notify()
+  local ok, opts = pcall(launch().options, reader, "s1", "/w")
+  capture.restore()
+  eq(ok, true)
+  eq(assert(opts, "no options").config, nil)
+  eq(capture.messages, {
+    { msg = "[duet] fake: cannot read your config: boom", level = vim.log.levels.WARN },
+  })
+end
+
+T["options()"]["read_config: read without a bridge too"] = function()
+  local L = launch()
+  ---@diagnostic disable-next-line: duplicate-set-field -- a stub of a fresh module
+  L.bridge_dir = function()
+    return nil
+  end
+  require("duet.config").setup({})
+  local reader = reading_agent(function()
+    return "found"
+  end)
+  local capture = h.capture_notify()
+  local opts = L.options(reader, "s1", "/w")
+  capture.restore()
+  eq(assert(opts, "no options").config, "found")
+end
+
+T["options()"]["spec() keeps config only for an adapter with read_config"] = function()
+  local opts = { cwd = "/w", session_id = "s1", config = { agent = "mine" } }
+  eq(launch().spec(agent(EVERY), opts).config, nil)
+  local reader = reading_agent(function() end)
+  eq(launch().spec(reader, opts).config, { agent = "mine" })
+end
+
 ---A plugin dir under a new temp dir with `files` (paths relative to it, written empty).
 ---@param files string[]
 ---@return string dir
