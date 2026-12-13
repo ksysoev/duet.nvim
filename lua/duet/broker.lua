@@ -6,7 +6,7 @@
 --- their registry and the result their handler gives: a tool's is a string, a hook's a
 --- duet.broker.HookResult. A handler runs on the main loop and settles its request when it can,
 --- e.g. once the user has acted, so the editor never waits for it.
---- Nothing is registered when this module loads: the built-in tools and prompts, whose specs
+--- Nothing is registered when this module loads: the built-in tools, prompts and hooks, whose specs
 --- live in duet.broker.builtin with handlers that `require` their feature module only when
 --- they run, are registered the first time the registry is used (at the bottom of this file),
 --- so that lazy loading keeps working: a registration of the same name, made before or after that,

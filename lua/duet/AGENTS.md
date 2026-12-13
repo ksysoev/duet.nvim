@@ -100,8 +100,8 @@ Details: `status.lua` (header and `report`, `sent`, `hook`), `terminal.lua` (the
 
 - **Read the screen at most once per event-loop turn**: `session:read_once()` reuses a read of this turn. One read is
   one snapshot and one adapter call; send's ready step and the box come from the same read.
-- **Timed checks run on `util.poll`** (or `session:poll()`, `session:when_ready()`), never a timer of their own; the
-  bridge processes are the exception. Releasing a session ends its pending polls.
+- **A wait for a condition polls with `util.poll`** (or `session:poll()`, `session:when_ready()`), not a timer of its
+  own; the bridge processes are the exception. Releasing a session ends its pending polls.
 
 Details: `terminal.lua` (`read`, `read_once`, `poll`, `when_ready`), `terminal/screen.lua`, `send/delivery.lua`.
 
@@ -111,8 +111,8 @@ Details: `terminal.lua` (`read`, `read_once`, `poll`, `when_ready`), `terminal/s
 - **Write with `session:write()`**, never `nvim_chan_send` or `chansend` on `session.job` (`terminal-plumbing`).
 - **A restart releases the old session in the step that registers the new one**, so a lookup never finds both.
 - **A wipe settles the pty's writes first** (`terminal/windows.lua`): a wipe with a write pending can hang Neovim.
-- **Only `duet.terminal` touches a terminal window's config** or calls `terminal/layout.lua`; others use
-  `session:hide_restorable()`. The process before exec is the exec guard's, not lifecycle state.
+- **Only `duet.terminal` sets a terminal window's config or layout** (`terminal/layout.lua`'s size queries aside);
+  others use `session:hide_restorable()`. The process before exec is the exec guard's, not lifecycle state.
 
 Details: `terminal.lua`, `terminal/lifecycle.lua`, `terminal/exec_guard.lua`, `terminal/windows.lua`.
 

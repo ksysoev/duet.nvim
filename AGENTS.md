@@ -64,7 +64,7 @@ in the PR that changes what it says.
   agent's tool timeout is raised through the adapter's env.
 - **Hooks** (plan review) use the same RPC/broker path through `bridge/hook.lua`.
 - **No global side effects**: all agent config (MCP config, hook settings, system prompt) is generated per session in
-  `stdpath("run")/duet/<session-id>/` (mode 0600) and passed with CLI flags. Never write to the user's
+  `stdpath("run")/duet/<session-id>/` (dir 0700, files 0600) and passed with CLI flags. Never write to the user's
   `~/.claude.json`, `~/.claude/settings.json`, or any other agent's global config.
 
 ## Module map
