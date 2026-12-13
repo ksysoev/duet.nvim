@@ -1,0 +1,48 @@
+name: real 2.5.1 question
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a question of the agent (its question tool) that replaces the box.
+ready: false
+reason: a question is open
+screen:
+|   Forty-line poem about the sea ? Running ls in shell           +
+|
+|  ┃
+|  ┃  Use your shell tool to run exactly: ls
+|  ┃
+|
+|     + 1 command, 1 thought
+|
+|     Build · Big Pickle · 17.9s · 120.2 tok/s · interrupted
+|
+|  ┃
+|  ┃  Use the question tool to ask me whether I prefer red or blue. Do nothing else.
+|  ┃
+|
+|     → Asked 1 question
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ┃
+|  ┃  Questions
+|  ┃
+|  ┃  Do you prefer red or blue?
+|  ┃
+|  ┃  1. Red
+|  ┃     You prefer red
+|  ┃  2. Blue
+|  ┃     You prefer blue
+|  ┃  3. Type your own answer
+|  ┃
+|  ┃  ↑↓ select  enter submit  esc dismiss
+|  ┃

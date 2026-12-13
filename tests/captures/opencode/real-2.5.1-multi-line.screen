@@ -1,0 +1,49 @@
+name: real 2.5.1 multi line
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the home screen with two lines in the box, a blank line between them.
+ready: true
+input: 21-23
+busy: false
+screen:
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                          ▄
+|                                         █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█
+|                                         █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀
+|                                         ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+|
+|
+|                       ┃
+|                       ┃  explain a.lua
+|                       ┃
+|                       ┃  and keep it short
+|                       ┃
+|                       ┃  Build · Big Pickle OpenCode
+|                       ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|                       …/code/…/opencode/captures/scratch2:main  shift+tab agents  ctrl+p commands
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                                                                 2.5.1

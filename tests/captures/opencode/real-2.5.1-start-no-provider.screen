@@ -1,0 +1,48 @@
+name: real 2.5.1 start no provider
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a cold start, a moment later: the model row says `No provider selected` (Enter here opens the dialog to connect a provider).
+ready: false
+reason: no provider selected
+screen:
+|   Forty-line poem    Running ls in sh   Replying with ju   Greeting         • Greeting         + New session
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                          ▄
+|                                         █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█
+|                                         █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀
+|                                         ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+|
+|
+|                       ┃
+|                       ┃  Ask anything… "What is the tech stack of this project?"
+|                       ┃
+|                       ┃  Build · No provider selected Connect a provider
+|                       ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|                       ~/code/oc/opencode/captures/scratch2      shift+tab agents  ctrl+p commands
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                                                                 2.5.1

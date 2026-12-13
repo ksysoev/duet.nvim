@@ -1,0 +1,48 @@
+name: real 2.5.1 palette home
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the command palette (ctrl+p) over the home screen, the box's edge broken under it.
+ready: false
+reason: a dialog is open: Search commands
+screen:
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                  Search commands                                  esc
+|
+|                                  Suggested
+|                              ┃   Switch model                                ctrl+x m
+|                                  Connect an integration
+|                                  Open settings
+|
+|                                  VCS
+|                       ┃          Open diff viewer
+|                       ┃  expl
+|                       ┃          System
+|                       ┃  and     Usage statistics
+|                       ┃          Plugins
+|                       ┃  Buil    Show release highlights
+|                       ╹▀▀▀▀▀▀    Open settings                                           ▀▀▀▀▀▀▀▀
+|                       …/code/    View status                                 ctrl+x s    commands
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                                                                 2.5.1

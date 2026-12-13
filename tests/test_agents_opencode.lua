@@ -1,5 +1,6 @@
 local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
+local captures = dofile("tests/captures/load.lua")
 local eq = MiniTest.expect.equality
 
 local T = MiniTest.new_set({
@@ -395,6 +396,309 @@ T["health()"]["warns that duet replaces a config only in the editor's environmen
     "warn: OPENCODE_CONFIG_CONTENT is set in Neovim's environment: duet's own config replaces it in the sessions it starts",
   })
   eq(advice[2], { "Set it in agents.opencode.env.OPENCODE_CONFIG_CONTENT instead: duet merges that with its own" })
+end
+
+T["capabilities"] = function()
+  local agent = opencode()
+  eq(agent.capabilities.screen_busy, true)
+  eq(require("duet.agents").reads_busy(agent), true)
+end
+
+-- Every capture: read_screen gives the input it shows (without the box's `┃` margin) and
+-- whether a turn runs, or why the box is not live.
+T["read_screen()"] = MiniTest.new_set()
+
+---A capture's expected input without the box's margin: the indent, `┃` and the two spaces
+---after it.
+---@param input string
+---@return string
+local function unmargined(input)
+  local rows = vim.split(input, "\n", { plain = true })
+  for i, row in ipairs(rows) do
+    rows[i] = row:gsub("^ *\226\148\131", ""):gsub("^  ?", "")
+  end
+  return table.concat(rows, "\n")
+end
+
+for _, capture in ipairs(captures.all("opencode")) do
+  T["read_screen()"][capture.name] = function()
+    if capture.ready and not capture.busy_given then
+      error(capture.file .. ": a ready opencode capture needs a busy line")
+    end
+    local want = capture.ready
+        and {
+          ready = true,
+          input = unmargined(assert(capture.input, "a ready capture has an input")),
+          busy = capture.busy,
+        }
+      or { ready = false, reason = capture.reason }
+    eq(opencode():read_screen(capture.lines), want)
+  end
+end
+
+-- With 'ambiwidth' "double", `┃`, `╹` and `▀` take two columns each: the box is still read.
+T["read_screen()"]["the sidebar with 'ambiwidth' double"] = function()
+  local capture = captures.get("opencode", "real-1.19.6-wide-sidebar")
+  local saved = vim.o.ambiwidth
+  vim.o.ambiwidth = "double"
+  local ok, state = pcall(opencode().read_screen, opencode(), capture.lines)
+  vim.o.ambiwidth = saved
+  eq(ok, true)
+  eq({ state.ready, state.input, state.busy }, { true, "", false })
+end
+
+local B = "\226\148\131" -- ┃
+local EDGE = "\226\149\185" .. ("\226\150\128"):rep(30) -- ╹ and 30 ▀: 31 cells
+local HALVES = ("\226\150\128"):rep(6) -- ▀▀▀▀▀▀
+
+---A box at `indent` holding `rows` (each `┃  <row>`, a blank one `┃`), its edge, and the footer
+---`footer` (none when nil).
+---@param indent string
+---@param rows string[]
+---@param footer? string
+---@return string[]
+local function box(indent, rows, footer)
+  local lines = { indent .. B }
+  for _, row in ipairs(rows) do
+    lines[#lines + 1] = indent .. B .. (row == "" and "" or ("  " .. row))
+  end
+  vim.list_extend(lines, { indent .. B, indent .. B .. "  Build · Big Pickle OpenCode", indent .. EDGE })
+  if footer then
+    lines[#lines + 1] = footer
+  end
+  return lines
+end
+
+---`lines` after `above`.
+---@param above string[]
+---@param lines string[]
+---@return string[]
+local function after(above, lines)
+  return vim.list_extend(vim.deepcopy(above), lines)
+end
+
+---A popup row at indent `  ` holding `text`, closed by a `┃` at the box's right end (33
+---characters, as long as box()'s edge).
+---@param text string
+---@return string
+local function popup(text)
+  return "  " .. B .. text .. (" "):rep(29 - #text) .. B
+end
+
+local IDLE = "   ~/project:main          ctrl+p commands"
+
+T["parse()"] = MiniTest.new_set()
+
+local parse_cases = {
+  { name = "no lines", lines = {}, want = { reason = "no input box on screen" } },
+  { name = "only blank lines", lines = { "", "  " }, want = { reason = "no input box on screen" } },
+  {
+    name = "a box of one input row",
+    lines = box("  ", { "hi" }, IDLE),
+    want = { edge = 5, first = 2, last = 2, width = 33 },
+  },
+  {
+    name = "the edge without a box above it",
+    lines = { "", "  " .. EDGE, IDLE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "a box of three rows: no input row",
+    lines = { "  " .. B, "  " .. B, "  " .. B .. "  Build", "  " .. EDGE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "a corner without a run is no edge",
+    lines = { "  " .. B, "  " .. B .. "  hi", "  " .. B, "  " .. B .. "  Build", "  \226\149\185" },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "rows at another indent are not the box's",
+    lines = { "  " .. B, "  " .. B .. "  hi", "   " .. B, "  " .. B .. "  Build", "  " .. EDGE },
+    want = { reason = "no input box on screen" },
+  },
+  {
+    name = "a row with no space after the bar is not the box's",
+    lines = after({ "  " .. B .. "x" }, box("  ", { "hi" })),
+    want = { edge = 6, first = 3, last = 3, width = 33 },
+  },
+  {
+    name = "the popup's rows above the box are not its own",
+    lines = after(
+      { popup(" /agents      Switch agent"), popup(" /compact     Compact session") },
+      box("  ", { "/" }, IDLE)
+    ),
+    want = { edge = 7, first = 4, last = 4, width = 33 },
+  },
+  {
+    name = "an input row that ends in a bar short of the box's end is the box's",
+    lines = box("  ", { "a " .. B }, IDLE),
+    want = { edge = 5, first = 2, last = 2, width = 33 },
+  },
+  {
+    name = "a cold start: the model row empty",
+    lines = { "  " .. B, "  " .. B .. "  Ask anything", "  " .. B, "  " .. B, "  " .. EDGE, IDLE },
+    want = { reason = "no model yet: starting up" },
+  },
+  {
+    name = "a cold start: no provider selected",
+    lines = {
+      "  " .. B,
+      "  " .. B .. "  Ask anything",
+      "  " .. B,
+      "  " .. B .. "  Build · No provider selected Connect a provider",
+      "  " .. EDGE,
+      IDLE,
+    },
+    want = { reason = "no provider selected" },
+  },
+  {
+    name = "the sidebar's text right of an empty model row is not a model",
+    lines = { "  " .. B, "  " .. B .. "  hi", "  " .. B, "  " .. B .. (" "):rep(40) .. "main", "  " .. EDGE },
+    want = { reason = "no model yet: starting up" },
+  },
+  {
+    name = "a transcript prompt above the box, a blank row between",
+    lines = after({ "  " .. B, "  " .. B .. "  an earlier prompt", "  " .. B, "" }, box("  ", { "" }, IDLE)),
+    want = { edge = 9, first = 6, last = 6, width = 33 },
+  },
+  {
+    name = "a multi-line input with a blank row, in the first column",
+    lines = box("", { "one", "", "three" }, IDLE),
+    want = { edge = 7, first = 2, last = 4, width = 31 },
+  },
+  {
+    name = "the sidebar's text after the edge",
+    lines = box("  ", { "hi" }, IDLE),
+    edit = function(lines)
+      lines[5] = lines[5] .. "     ~/project:main"
+    end,
+    want = { edge = 5, first = 2, last = 2, width = 33 },
+  },
+  {
+    name = "a dialog's title row in a session view, the box intact",
+    lines = after({ "     a reply                 Sessions                     esc" }, box("  ", { "" }, IDLE)),
+    want = { reason = "a dialog is open: Sessions" },
+  },
+  {
+    name = "a dialog's title row over the transcript's text, trailing spaces",
+    lines = after({ "     a reply   Select model    esc   " }, box("  ", { "" }, IDLE)),
+    want = { reason = "a dialog is open: Select model" },
+  },
+  {
+    name = "a dialog's title row over a transcript prompt's bar row, the box intact",
+    lines = after(
+      { "  " .. B, "  " .. B .. "  Use the bash tool    Select model        esc", "  " .. B, "" },
+      box("  ", { "" }, IDLE)
+    ),
+    want = { reason = "a dialog is open: Select model" },
+  },
+  {
+    name = "a later input row that ends in two spaces and esc is no title",
+    lines = box("  ", { "first line", "then press  esc" }, IDLE),
+    want = { edge = 6, first = 2, last = 3, width = 33 },
+  },
+  {
+    name = "a row that ends in esc after one space is no title",
+    lines = after({ "     to stop it, press esc" }, box("  ", { "" }, IDLE)),
+    want = { edge = 6, first = 3, last = 3, width = 33 },
+  },
+  {
+    name = "a row that is only esc is no title",
+    lines = after({ "                    esc" }, box("  ", { "" }, IDLE)),
+    want = { edge = 6, first = 3, last = 3, width = 33 },
+  },
+  {
+    name = "input that ends in two spaces and esc is no title",
+    lines = box("  ", { "press it  esc" }, IDLE),
+    want = { edge = 5, first = 2, last = 2, width = 33 },
+  },
+  {
+    name = "a broken edge: a dialog drawn over the box",
+    lines = {
+      "  " .. B,
+      "  " .. B .. "  hi",
+      "  " .. B,
+      "  " .. B .. "  Buil",
+      "  " .. EDGE .. "    Hide tips    " .. HALVES,
+    },
+    want = { reason = "a dialog is open" },
+  },
+  {
+    name = "a permission request",
+    lines = { "  " .. B, "  " .. B .. "  △ Permission required", "  " .. B .. "   Allow once   Reject" },
+    want = { reason = "a permission request is open" },
+  },
+  {
+    name = "a question",
+    lines = { "  " .. B, "  " .. B .. "  Red or blue?", "  " .. B .. "  ↑↓ select  enter submit  esc dismiss" },
+    want = { reason = "a question is open" },
+  },
+  {
+    name = "a question's hint words outside a bar row",
+    lines = { "     enter submit  esc dismiss" },
+    want = { reason = "no input box on screen" },
+  },
+}
+
+for _, case in ipairs(parse_cases) do
+  T["parse()"][case.name] = function()
+    local lines = vim.deepcopy(case.lines)
+    if case.edit then
+      case.edit(lines)
+    end
+    eq(require("duet.agents.opencode.screen").parse(lines), case.want)
+  end
+end
+
+T["input()"] = MiniTest.new_set()
+
+T["input()"]["drops the sidebar's text right of the box"] = function()
+  local lines = box("  ", { "hi", "there" }, IDLE)
+  lines[2] = lines[2] .. (" "):rep(40) .. "Context"
+  lines[3] = lines[3] .. (" "):rep(40) .. "14,481 tokens"
+  local screen = require("duet.agents.opencode.screen")
+  eq(screen.input(lines, screen.parse(lines)), "hi\nthere")
+end
+
+T["input()"]["cuts a row of wide characters at the box's end"] = function()
+  local lines = box("  ", { ("日"):rep(14) .. "x" }, IDLE)
+  local screen = require("duet.agents.opencode.screen")
+  -- 33 cells: the indent, the bar, two spaces and 14 wide characters; `x` is past the end.
+  eq(screen.input(lines, screen.parse(lines)), ("日"):rep(14))
+end
+
+T["busy()"] = MiniTest.new_set()
+
+local busy_cases = {
+  { name = "an idle footer", footer = IDLE, want = false },
+  {
+    name = "the progress bar and esc interrupt",
+    footer = "   ■■■■⬝⬝⬝⬝  esc interrupt     tab agents",
+    want = true,
+  },
+  { name = "after one Esc", footer = "   ⬝⬝⬝⬝⬝⬝⬝⬝  esc again to interrupt", want = true },
+  {
+    name = "a remapped interrupt key: the progress bar",
+    footer = "   ⬝⬝■■■■⬝⬝  ctrl+c interrupt",
+    want = true,
+  },
+  { name = "another key's hint without the bar", footer = "   ctrl+c again to interrupt", want = true },
+  { name = "no footer: the edge is the last row", want = nil },
+  { name = "a blank row below the edge", footer = "   ", want = nil },
+}
+
+for _, case in ipairs(busy_cases) do
+  T["busy()"][case.name] = function()
+    local lines = box("  ", { "" }, case.footer)
+    local screen = require("duet.agents.opencode.screen")
+    eq(screen.busy(lines, screen.parse(lines)), case.want)
+  end
+end
+
+T["read_screen()"]["gives the box's input and busy"] = function()
+  local lines = box("  ", { "hi" }, "   ⬝⬝⬝⬝■■■■ esc interrupt")
+  eq(opencode():read_screen(lines), { ready = true, input = "hi", busy = true })
 end
 
 return T

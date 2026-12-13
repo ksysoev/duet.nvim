@@ -1,0 +1,48 @@
+name: real 1.19.6 palette home
+version: 1.19.6
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the command palette (ctrl+p) over the home screen, the box's edge broken under it.
+ready: false
+reason: a dialog is open: Commands
+screen:
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                  Commands                                         esc
+|
+|                                  Search
+|
+|                                  Suggested
+|                                  Switch model                                ctrl+x m
+|                                  Connect provider
+|                       ┃
+|                       ┃  expl    Prompt
+|                       ┃          Stash prompt
+|                       ┃  and     Skills
+|                       ┃
+|                       ┃  Buil    System
+|                       ╹▀▀▀▀▀▀    Hide tips                                   ctrl+x h    ▀▀▀▀▀▀▀▀
+|                                  Plugins                                                 commands
+|                                  Install plugin
+|                                  View status                                 ctrl+x s
+|                                  Update OpenCode
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ~/code/oc/opencode/captures/scratch:main                                                                      1.19.6

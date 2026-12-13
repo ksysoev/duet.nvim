@@ -1,0 +1,49 @@
+name: real 2.5.1 slash popup
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session with `/` typed: the popup of slash commands right above the box.
+ready: true
+input: 35
+busy: false
+screen:
+|   Forty-line poem about the sea   Running ls in shell           +
+|
+|  ┃
+|  ┃  Use your shell tool to run exactly: ls
+|  ┃
+|
+|     + 1 command, 1 thought
+|
+|     Build · Big Pickle · 17.9s · 120.2 tok/s · interrupted
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|  ┃ /agents       Switch agent                                                                                       ┃
+|  ┃ /automation   create an automation, or list, pause, resume and delete this project's automations                 ┃
+|  ┃ /btw          One-shot answer from the session's context without adding to the conversation                      ┃
+|  ┃ /cd           Change working directory                                                                           ┃
+|  ┃ /clear        Clear session                                                                                      ┃
+|  ┃ /compact      Compact session                                                                                    ┃
+|  ┃ /connect      Connect an integration                                                                             ┃
+|  ┃ /copy         Copy last assistant message                                                                        ┃
+|  ┃ /debug        View debug info                                                                                    ┃
+|  ┃ /diff         Open diff viewer                                                                                   ┃
+|  ┃
+|  ┃  /
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|  ~/code/oc/opencode/captures/scratch2:main                                                 9.7K (5%)  ctrl+p commands

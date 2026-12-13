@@ -1,0 +1,48 @@
+name: real 1.19.6 model dialog
+version: 1.19.6
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the model picker (ctrl+x m) over the home screen, the box's edge broken under it.
+ready: false
+reason: a dialog is open: Select model
+screen:
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                  Select model                                     esc
+|
+|                                  Search
+|
+|                                  Flint 40B Free                                  Free
+|                                  DeepSeek V4.1 Flash Free                        Free
+|                                  Nemotron 3.5 Super VL Free                      Free
+|                       ┃          Beam Free                                       Free
+|                       ┃  expl    MiMo-V2.6-Flash Free                            Free
+|                       ┃          GLM-5.3-Flash Free                              Free
+|                       ┃  and     Nemotron 3.5 Lightning Free                     Free
+|                       ┃        ● Big Pickle                                      Free
+|                       ┃  Buil
+|                       ╹▀▀▀▀▀▀    Popular providers                                       ▀▀▀▀▀▀▀▀
+|                                  OpenCode (Recommended)                                  commands
+|                                  OpenCode Go Low cost subscription for everyone
+|                                  OpenAI (ChatGPT Plus/Pro or API key)
+|                                  GitHub Copilot
+|
+|                                  View all providers ctrl+a
+|
+|
+|
+|
+|
+|
+|
+|  ~/code/oc/opencode/captures/scratch:main                                                                      1.19.6

@@ -46,7 +46,7 @@
 --   FAKE_AGENT_NEVER_READY=1          never draw the prompt
 --   FAKE_AGENT_DROP_EARLY=1           drop the bytes read before the prompt is drawn (event
 --                                     `input before ready`), as a TUI that is not up yet loses
---                                     them (the Claude-like and Codex-like modes always do)
+--                                     them (the full-screen modes below always do)
 --   FAKE_AGENT_ANIMATE_MS=<n>         draw a spinner frame every <n> ms, from the start and
 --                                     forever, at the first row's last column (the cursor
 --                                     saved and restored): its output never goes quiet
@@ -110,7 +110,8 @@
 --   input joins it (an Enter is dropped), and what the box holds then is submitted.
 --   FAKE_AGENT_MODE=claude            the Claude-like mode
 --   FAKE_AGENT_PROMPTS=<path>         append each submitted prompt to <path>, a JSON string a line
---   FAKE_AGENT_DIALOG=trust|permission  show this dialog instead of the box at start
+--   FAKE_AGENT_DIALOG=trust|permission  show this dialog instead of the box at start (opencode-like:
+--                                     whats-new)
 --   FAKE_AGENT_ASK=<text>             ask a permission question after the prompt <text>
 --   FAKE_AGENT_WORK=<text>            work after the prompt <text>, until an Esc (see above; in
 --                                     the Codex-like mode too)
@@ -158,6 +159,30 @@
 -- (codex-rs/tui/src/notifications/osc.rs, terminal_capabilities.rs). Nothing redraws over it
 -- until the next change. Event `notified` once written (`notified tmux` when wrapped).
 --
+-- opencode-like mode (FAKE_AGENT_MODE=opencode): it draws a screen like opencode 1.19.6's (see
+-- lua/duet/agents/opencode/screen.lua and tests/captures/opencode), so the real opencode adapter
+-- can read it, from its top on every change: the transcript (each prompt's first line as `  ┃`
+-- rows, then `     echo: <its first line>`), the input box (`  ┃`, the input's rows `  ┃  <row>`
+-- or, before the first prompt, the placeholder `Ask anything… "Fix broken tests"` (after it, a
+-- blank `  ┃`), `  ┃`, the model's row, the edge `  ╹▀…`) and the footer `   ctrl+p commands`. A
+-- paste of 3 lines or more, or of more than 150 characters, shows as `[Pasted ~N lines]` (N its
+-- lines), as opencode's does, and is submitted as its text. Enter submits (event `submit`, once drawn, after the
+-- prompt is saved in FAKE_AGENT_PROMPTS); bytes read before the box shows (event `ready`) are
+-- dropped (event `input before ready`). With FAKE_AGENT_DIALOG=whats-new, opencode 2.5.1's
+-- What's new dialog shows first (event `dialog`), drawn over the screen: its title row
+-- (`What's new in 2.5.1  …  esc`) and the box's edge broken. After the prompt FAKE_AGENT_ASK, a
+-- permission request replaces the box (event `dialog`). Enter or a lone Esc closes either (event
+-- `dialog closed`; then `ready` after What's new); a paste is dropped meanwhile (event `paste
+-- dropped`). After the prompt FAKE_AGENT_WORK, the agent works (event `working`): no reply, and
+-- the footer's progress bar and `esc interrupt`, until a lone Esc (event `interrupted`).
+-- FAKE_AGENT_PASTE_DELAY_MS (default 0) shows a paste that long after it is read, and drops an
+-- Enter read before then (event `enter dropped`): it stands for a TUI that takes a paste in
+-- late. FAKE_AGENT_MODEL_DELAY_MS (default 0) draws the box's model row empty for that long
+-- after the box shows, as opencode 2.5.1 does on a cold start (event `model shown` once it is
+-- drawn); an Enter before then submits nothing (event `enter without a model`: the real one
+-- opens the dialog to connect a provider). `/exit` and the file commands act as in the other
+-- modes, and warnings are events.
+--
 -- stdout belongs to the terminal: diagnostics go to stderr.
 
 local uv = vim.uv
@@ -191,6 +216,7 @@ local NAMES = {
   "COMMAND_DELAY_MS",
   "VERSION",
   "OSC9",
+  "MODEL_DELAY_MS",
 }
 for _, name in ipairs(NAMES) do
   env["FAKE_AGENT_" .. name] = os.getenv("FAKE_AGENT_" .. name)
@@ -203,8 +229,11 @@ env.TMUX_PANE = os.getenv("TMUX_PANE")
 local claude = env.FAKE_AGENT_MODE == "claude"
 ---Whether the Codex-like mode is on (see the header).
 local codex = env.FAKE_AGENT_MODE == "codex"
----Whether the mode draws a whole screen (Claude-like or Codex-like), not a `fake> ` line.
-local full_screen = claude or codex
+---Whether the opencode-like mode is on (see the header).
+local opencode = env.FAKE_AGENT_MODE == "opencode"
+---Whether the mode draws a whole screen (Claude-like, Codex-like or opencode-like), not a
+---`fake> ` line.
+local full_screen = claude or codex or opencode
 
 -- `--version` as its first argument, in the Claude-like mode: say the version, as Claude Code
 -- does, and exit (duet asks it before the first session: duet.launch's agent_version()).
@@ -325,6 +354,24 @@ local function carets(text)
   return (text:gsub("[%z\1-\8\11-\31\127]", function(c)
     return "^" .. string.char((c:byte() + 64) % 128)
   end))
+end
+
+---`line` cut into rows of at most `n` characters (UTF-8 characters, each one cell), for the
+---Codex-like and opencode-like modes.
+---@param line string
+---@param n integer
+---@return string[]
+local function wrap(line, n)
+  local rows, row, count = {}, "", 0
+  for char in line:gmatch("[%z\1-\127\192-\255][\128-\191]*") do
+    if count == n then
+      rows[#rows + 1] = row
+      row, count = "", 0
+    end
+    row, count = row .. char, count + 1
+  end
+  rows[#rows + 1] = row
+  return rows
 end
 
 ---The input as the prompt line shows it, one row of cells: newlines and tabs as spaces,
@@ -1048,23 +1095,6 @@ if codex then
     announced[#announced + 1] = name
   end
 
-  ---`line` cut into rows of at most `n` characters (UTF-8 characters, each one cell).
-  ---@param line string
-  ---@param n integer
-  ---@return string[]
-  local function wrap(line, n)
-    local rows, row, count = {}, "", 0
-    for char in line:gmatch("[%z\1-\127\192-\255][\128-\191]*") do
-      if count == n then
-        rows[#rows + 1] = row
-        row, count = "", 0
-      end
-      row, count = row .. char, count + 1
-    end
-    rows[#rows + 1] = row
-    return rows
-  end
-
   ---The rows of `body` after `first` (`› `) and two spaces on later rows: its lines, each
   ---wrapped so no row fills the last column (nothing scrolls).
   ---@param rows string[]
@@ -1283,6 +1313,257 @@ if codex then
   ---Whether the composer (or the trust question) is up: input before it is dropped.
   keys.started = function()
     return shown or trust ~= nil
+  end
+end
+
+-- The opencode-like mode (see the header). -----------------------------------
+
+if opencode then
+  local BAR = "  \226\148\131" -- `  ┃`
+  local PLACEHOLDER = 'Ask anything\226\128\166 "Fix broken tests"'
+  local MODEL = BAR .. "  Build \194\183 Big Pickle OpenCode"
+  local CORNER, HALF = "\226\149\185", "\226\150\128" -- `╹`, `▀`
+  local IDLE = "   ctrl+p commands"
+  local WORKING =
+    "   \226\172\157\226\172\157\226\172\157\226\172\157\226\150\160\226\150\160\226\150\160\226\150\160  esc interrupt"
+  -- The permission request that replaces the box, as opencode 1.19.6 draws it.
+  local PERMISSION = {
+    BAR,
+    BAR .. "  \226\150\179 Permission required",
+    BAR .. "    \226\134\144 Access external directory /etc",
+    BAR,
+    BAR .. "   Allow once   Allow always   Reject          enter confirm",
+    BAR,
+  }
+  local PASTE_DELAY_MS = tonumber(env.FAKE_AGENT_PASTE_DELAY_MS) or 0
+  local MODEL_DELAY_MS = tonumber(env.FAKE_AGENT_MODEL_DELAY_MS) or 0
+  local model_shown = MODEL_DELAY_MS <= 0 -- the box's model row names the model
+  local shown = false -- the box has shown: `ready` came
+  local text = "" -- the box's input
+  local transcript = {} ---@type string[] prompts taken in, oldest first
+  local working = nil ---@type integer|nil the prompt (its index in transcript) worked on
+  local interrupted = {} ---@type table<integer, boolean> prompts whose work Esc interrupted
+  -- The dialog up: v2's What's new at start (FAKE_AGENT_DIALOG=whats-new), over the box, or the
+  -- permission request of FAKE_AGENT_ASK, instead of it.
+  local dialog = env.FAKE_AGENT_DIALOG == "whats-new" and "whats-new" or nil ---@type string|nil
+  local arriving = nil ---@type string[]|nil pastes and keys still to show (FAKE_AGENT_PASTE_DELAY_MS)
+  local pastes = {} ---@type { summary: string, text: string }[] summaries in the input, in order
+  local paste_timer = assert(uv.new_timer())
+  local announced = {}
+
+  keys.announce = function(name)
+    announced[#announced + 1] = name
+  end
+
+  ---Add `rows` of `body` to `rows`: `  ┃  ` and each wrapped row of its lines (a blank line `  ┃`).
+  ---@param rows string[]
+  ---@param body string
+  local function add_rows(rows, body)
+    for _, line in ipairs(vim.split(carets(body):gsub("\t", " "), "\n", { plain = true })) do
+      for _, part in ipairs(wrap(line, math.max(1, width - 6))) do
+        rows[#rows + 1] = part == "" and BAR or (BAR .. "  " .. part)
+      end
+    end
+  end
+
+  local function draw()
+    if (shown or dialog) and exit_code == nil then
+      local rows = {}
+      for n, prompt in ipairs(transcript) do
+        rows[#rows + 1] = BAR
+        add_rows(rows, vim.split(prompt, "\n", { plain = true })[1])
+        rows[#rows + 1] = BAR
+        rows[#rows + 1] = ""
+        if interrupted[n] then
+          rows[#rows + 1] = "     Interrupted"
+          rows[#rows + 1] = ""
+        elseif n ~= working then
+          local echo = "echo: " .. carets(vim.split(prompt, "\n", { plain = true })[1])
+          for _, part in ipairs(wrap(echo, math.max(1, width - 6))) do
+            rows[#rows + 1] = "     " .. part
+          end
+          rows[#rows + 1] = ""
+        end
+      end
+      if dialog == "permission" then
+        vim.list_extend(rows, PERMISSION)
+      else
+        rows[#rows + 1] = BAR
+        -- The placeholder only on the home screen, before the first prompt.
+        add_rows(rows, (text == "" and #transcript == 0) and PLACEHOLDER or text)
+        rows[#rows + 1] = BAR
+        rows[#rows + 1] = model_shown and MODEL or BAR
+        local edge = "  " .. CORNER .. HALF:rep(math.max(1, width - 4))
+        if dialog == "whats-new" then
+          -- The dialog's body is drawn over the edge: it breaks.
+          edge = "  " .. CORNER .. HALF:rep(6) .. "    Faster desktop tab strip    " .. HALF:rep(8)
+        end
+        rows[#rows + 1] = edge
+        rows[#rows + 1] = working and WORKING or IDLE
+      end
+      -- The bottom of it, as a TUI shows it.
+      local top = math.max(1, #rows - height + 1)
+      local frame = {}
+      for i = top, #rows do
+        frame[#frame + 1] = rows[i]
+      end
+      if dialog == "whats-new" then
+        -- Over the first rows: its title row and its button.
+        while #frame < 4 do
+          frame[#frame + 1] = ""
+        end
+        frame[1] = "          What's new in 2.5.1          esc"
+        frame[3] = "                              ok enter"
+      end
+      for i, row in ipairs(frame) do
+        frame[i] = "\27[2K" .. row
+      end
+      write_all("\27[H" .. table.concat(frame, "\r\n") .. "\27[J")
+    end
+    local names = announced
+    announced = {}
+    for _, name in ipairs(names) do
+      event(name)
+    end
+  end
+
+  local function close_dialog()
+    local was = dialog
+    dialog = nil
+    keys.announce("dialog closed")
+    if was == "whats-new" then
+      shown = true
+      keys.announce("ready")
+    end
+  end
+
+  ---Show the pastes still arriving, and the keys typed after them.
+  local function take_arriving()
+    if arriving then
+      text = text .. table.concat(arriving)
+      arriving = nil
+    end
+  end
+
+  keys.char = function(c)
+    if dialog then
+      return
+    elseif arriving then
+      arriving[#arriving + 1] = c
+      return
+    end
+    text = text .. c
+  end
+
+  keys.enter = function()
+    if dialog then
+      close_dialog()
+      return
+    elseif arriving then
+      event("enter dropped")
+      return
+    elseif not model_shown then
+      -- opencode 2.5.1 opens the dialog to connect a provider: the prompt is not submitted.
+      event("enter without a model")
+      return
+    elseif vim.trim(text) == "" then
+      return
+    end
+    -- Each summary in the input is submitted as the text it stands for.
+    local prompt = text
+    for _, item in ipairs(pastes) do
+      local s, e = prompt:find(item.summary, 1, true)
+      if s then
+        prompt = prompt:sub(1, s - 1) .. item.text .. prompt:sub(e + 1)
+      end
+    end
+    pastes = {}
+    text = ""
+    transcript[#transcript + 1] = prompt
+    save_prompt(prompt)
+    keys.announce("submit")
+    if act_on(prompt) then
+      return
+    elseif env.FAKE_AGENT_WORK and prompt == env.FAKE_AGENT_WORK then
+      working = #transcript
+      keys.announce("working")
+    elseif env.FAKE_AGENT_ASK and prompt == env.FAKE_AGENT_ASK then
+      dialog = "permission"
+      keys.announce("dialog")
+    end
+  end
+
+  ---The Escape key: closes a dialog, or interrupts the work on a prompt.
+  ---@return boolean acted
+  keys.lone_escape = function()
+    if dialog then
+      close_dialog()
+      return true
+    elseif not working then
+      return false
+    end
+    interrupted[working] = true
+    working = nil
+    keys.announce("interrupted")
+    return true
+  end
+
+  keys.delete = function()
+    if not dialog then
+      text = drop_last(text)
+    end
+  end
+
+  keys.paste = function(pasted)
+    if dialog then
+      event("paste dropped")
+      return
+    end
+    -- As opencode shows a paste of 3 lines or more, or of more than 150 characters.
+    local _, newlines = pasted:gsub("\n", "")
+    if newlines >= 2 or cells(pasted) > 150 then
+      local summary = ("[Pasted ~%d lines]"):format(newlines + 1)
+      pastes[#pastes + 1] = { summary = summary, text = pasted }
+      pasted = summary
+    end
+    if PASTE_DELAY_MS <= 0 and not arriving then
+      text = text .. pasted
+      return
+    elseif arriving then
+      arriving[#arriving + 1] = pasted
+      return
+    end
+    arriving = { pasted }
+    paste_timer:start(PASTE_DELAY_MS, 0, function()
+      take_arriving()
+      draw()
+    end)
+  end
+
+  keys.redraw = draw
+
+  keys.become_ready = function()
+    if dialog then
+      keys.announce("dialog")
+    else
+      shown = true
+      keys.announce("ready")
+    end
+    if not model_shown then
+      local timer = assert(uv.new_timer())
+      timer:start(MODEL_DELAY_MS, 0, function()
+        timer:close()
+        model_shown = true
+        keys.announce("model shown")
+        draw()
+      end)
+    end
+    draw()
+  end
+
+  ---Whether the box (or the dialog) is up: input before it is dropped.
+  keys.started = function()
+    return shown or dialog ~= nil
   end
 end
 

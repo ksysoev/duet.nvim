@@ -1,0 +1,33 @@
+name: real 1.19.6 narrow session
+version: 1.19.6
+source: capture
+size: 80x24
+note: Taken with tmux capture-pane from opencode 1.19.6 (`opencode-ai`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows a session in an 80x24 terminal: wrapped transcript prompts, the empty box.
+ready: true
+input: 19
+busy: false
+screen:
+|  ┃
+|  ┃  Use the bash tool to run exactly: cat /etc/hosts
+|  ┃
+|
+|     + Thought: 129ms
+|
+|     $ cat /etc/hosts
+|
+|  ┃
+|  ┃  Use the question tool to ask me whether I prefer red or blue. Do nothing
+|  ┃  else.
+|  ┃
+|
+|     → Asked 1 question
+|
+|     ▣  Build · Big Pickle
+|
+|  ┃
+|  ┃
+|  ┃
+|  ┃  Build · Big Pickle OpenCode
+|  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|   /home/example/code/oc/opencode/captures/scratch 14.5K (7%)  ctrl+p commands

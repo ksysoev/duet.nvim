@@ -1,0 +1,48 @@
+name: real 2.5.1 whats new
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the What's new dialog v2 shows at its first start, over the home screen.
+ready: false
+reason: a dialog is open: What's new in 2.5.1
+screen:
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                 What's new in 2.5.1                                esc
+|
+|
+|                                 Faster desktop tab strip
+|                                 The titlebar tab strip no longer does work per tab for
+|                                 every other tab, so windows with many open tabs stay
+|                                 responsive.
+|                       ┃
+|                       ┃  Ask    Model picker follows other clients
+|                       ┃         The composer's model and agent pickers update when
+|                       ┃  Buil   another client changes the session's model or agent.
+|                       ╹▀▀▀▀▀▀                                                            ▀▀▀▀▀▀▀▀
+|                       …/code/                                                            commands
+|
+|                                                                               ok enter
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                                                                 2.5.1

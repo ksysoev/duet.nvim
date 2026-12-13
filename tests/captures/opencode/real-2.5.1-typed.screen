@@ -1,0 +1,49 @@
+name: real 2.5.1 typed
+version: 2.5.1
+source: capture
+size: 120x40
+note: Taken with tmux capture-pane from opencode 2.5.1 (`@opencode/cli`), with XDG dirs of its own, in a scratch git repo, on the free model (Big Pickle).
+note: Shows the home screen with `explain a.lua` typed in the box.
+ready: true
+input: 22
+busy: false
+screen:
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                          ▄
+|                                         █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█
+|                                         █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀
+|                                         ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀
+|
+|
+|                       ┃
+|                       ┃  explain a.lua
+|                       ┃
+|                       ┃  Build · Big Pickle OpenCode
+|                       ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+|                       …/code/…/opencode/captures/scratch2:main  shift+tab agents  ctrl+p commands
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|
+|                                                                                                                 2.5.1
