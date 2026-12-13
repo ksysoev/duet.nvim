@@ -169,14 +169,14 @@ T["terminal"]["ignores text written over an OSC 8 link right after it"] = functi
   -- still runs: the link's text can only come from the first write of its line after
   -- TermRequest. The agent goes on each time the test sends a line to its input (not echoed:
   -- `stty -echo`). Neovim may write the link's line before TermRequest, so once the span is
-  -- there the agent prints the same row again, and the test waits for the span to take its
-  -- text before the agent writes over it.
+  -- there the agent prints the row again (the same link text, a changed row), and the test
+  -- waits for the span to take its text before the agent writes over it.
   child.lua("require('duet.links.osc8').write_wait_ms = 10 * h.timeout()")
   local target = "file://" .. root .. "/a.lua"
   agent(
     "stty -echo; "
       .. osc8(target, "LINK", "x ")
-      .. "; read _; printf '\\033[1A\\rx LINK\\n'; read _; printf '\\033[1A\\rx OTHER text\\n'"
+      .. "; read _; printf '\\033[1A\\rx LINK.\\n'; read _; printf '\\033[1A\\rx OTHER text\\n'"
   )
   eq(child.lua_get("h.wait_for_text(s.buf, 'x LINK')"), true)
   require_osc8()
