@@ -2366,13 +2366,23 @@ by `kiro-cli --version`) and `PostToolUse`, for the agent status
 (|duet-status|). They go after the hooks of the agent it is based on. An
 agent whose hooks are in the older V2 format (an object of events, such
 as `agentSpawn`) keeps them, and duet adds none: its status then shows
-only `starting`, `running` and `exited`. Plan review (|duet-plan|) is not
-supported. File references (|duet-context|) are plain paths,
-`path (line 10)` or `path (lines 10-20)`. duet does not read Kiro's
-screen: a send that starts the session waits for Kiro to start up (its
-output going quiet), but no send waits for a dialog (what that means:
-|duet-agents-example|). Sign in to Kiro (`kiro-cli login`) before you use
-it from duet.
+only `starting`, `running` and `exited`. File references (|duet-context|)
+are plain paths, `path (line 10)` or `path (lines 10-20)`. duet does not
+read Kiro's screen: a send that starts the session waits for Kiro to start
+up (its output going quiet), but no send waits for a dialog (what that
+means: |duet-agents-example|). Sign in to Kiro (`kiro-cli login`) before
+you use it from duet.
+
+Plan review (|duet-plan|) is not supported: Kiro gives no hook a plan.
+Its plan mode (`/plan` or <S-Tab>) is a built-in agent of its own, Plan,
+which runs none of the hooks of duet's agent (so the agent status
+(|duet-status|) does not follow its work either), and when you approve
+its plan, it hands the plan over itself to Kiro's default agent,
+`Default`, not to duet's (even when `chat.defaultAgent` names another
+agent). So after a plan is handed over, the session runs without duet's
+tools, system prompt, skills and agent status until you switch back:
+`/agent` and pick `duet-nvim`. Leaving plan mode with <S-Tab> before you
+approve a plan returns to duet's agent.
 
 Writing an adapter                                       *duet-agents-adapter*
 

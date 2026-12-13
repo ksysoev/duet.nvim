@@ -94,7 +94,19 @@
 ---   when those are a list (`kiro-cli agent upgrade` keeps such a list in a V2 agent); an agent
 ---   with V2 hooks (an object of camelCase events) keeps them, and duet adds none rather than mix
 ---   the two formats in one field.
---- - No plan hook. duet does not read its screen (no read_screen): a send waits only for its
+--- - No plan hook (|duet-plan|): no hook of duet's agent sees a plan. Checked against 3.10.2 with
+---   an agent whose hooks dumped every event, and the session's `messages.jsonl`: `/plan` (or
+---   Shift+Tab) switches the session to Kiro's built-in Plan agent (`kiro_planner`, agent type
+---   `plan`), which runs none of the session agent's hooks (no UserPromptSubmit, PreToolUse or
+---   Stop). Its hand-off of an approved plan is its own tool call `switch_to_execution`
+---   (`{ plan = <text> }`), and the session then runs on Kiro's bundled default agent (agent type
+---   `default-v2`), not the agent it started with, even with `chat.defaultAgent` naming that
+---   agent; it runs none of that agent's hooks either (no PermissionRequest), and has none of its
+---   MCP servers, prompt or resources. Leaving Plan before a hand-off (Shift+Tab) returns to the
+---   session's agent, and so does `/agent` and picking it. Kiro documents no plan hook
+---   (https://kiro.dev/docs/hooks/types/; the hand-off to the default agent:
+---   https://kiro.dev/docs/custom-agents/built-in/).
+--- - duet does not read its screen (no read_screen): a send waits only for its
 ---   start-up (its output going quiet), not for a dialog (|duet-agents-example|). File references
 ---   are plain paths.
 
