@@ -978,7 +978,7 @@ T["health()"]["warns about a config file under a CODEX_HOME it cannot search"] =
   local reports = health_reports(SIGNED_IN, { CODEX_HOME = dir })
   local shown = vim.pesc(vim.fn.fnamemodify(dir, ":~") .. "/config.toml")
   eq(#reports, 3)
-  eq(reports[3]:find("^warn: cannot read " .. shown .. ": EACCES") ~= nil, true)
+  eq(reports[3]:find("^warn: cannot read " .. shown .. ": EACCES: permission denied$") ~= nil, true)
 end
 
 T["health()"]["takes a config path under a regular file or a dangling symlink for a missing file"] = function()

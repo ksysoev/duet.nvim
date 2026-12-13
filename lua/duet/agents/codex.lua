@@ -567,7 +567,9 @@ local function file_notify(path, shown)
   local stat, stat_err, code = vim.uv.fs_stat(path)
   local text, read_err
   if not stat and code ~= "ENOENT" and code ~= "ENOTDIR" then
-    read_err = stat_err
+    -- luv's message ends with the path, which the warning shows already.
+    local msg, suffix = tostring(stat_err), ": " .. path
+    read_err = vim.endswith(msg, suffix) and msg:sub(1, -#suffix - 1) or msg
   elseif stat and stat.type ~= "file" then
     -- Never opened (symlinks followed): a FIFO would block the read, a device such as
     -- /dev/zero would never end it.

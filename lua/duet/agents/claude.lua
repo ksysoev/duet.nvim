@@ -591,7 +591,9 @@ local function read_settings(path)
     if code == "ENOENT" or code == "ENOTDIR" then
       return nil, nil
     end
-    return nil, stat_err
+    -- luv's message ends with the path, which the warning shows already.
+    local msg, suffix = tostring(stat_err), ": " .. path
+    return nil, vim.endswith(msg, suffix) and msg:sub(1, -#suffix - 1) or msg
   elseif stat.type ~= "file" then
     return nil, "not a regular file"
   end
@@ -623,7 +625,7 @@ local function check_plan_hooks(env)
       end
     end
     if read_err then
-      -- Its hooks may run, unseen: no "no other hook found" then. A missing file is fine.
+      -- Not checked: its hooks may run, unseen, so no "no other hook found" then. A missing file is fine.
       warned = true
       vim.health.warn(require("duet.util").error_line("cannot read " .. shown, read_err))
     end

@@ -551,7 +551,7 @@ T["agents"]["warns about a settings file under a directory it cannot search, and
   setup_child({ agents = { claude = { cmd = { fake_bin("9.9.9 (Claude Code)") } } } })
   local report = checkhealth()
   local shown = child.lua_get("vim.fn.fnamemodify(..., ':~')", { dir .. "/settings.json" })
-  eq(has(report, ("WARNING cannot read %s: EACCES"):format(shown)), true)
+  eq(has(report, ("WARNING cannot read %s: EACCES: permission denied\n"):format(shown)), true)
   eq(has(report, "no other ExitPlanMode hook found"), false)
 end
 
