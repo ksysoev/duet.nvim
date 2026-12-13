@@ -554,7 +554,7 @@ end
 
 ---A YAML double-quoted scalar of `text` (valid UTF-8): `\` and `"` escaped, and the characters
 ---YAML does not print as they are as escapes: C0 controls and DEL as `\xNN`, C1 controls
----(U+0080 to U+009F) as `\uNNNN`, U+FFFE and U+FFFF as `￾`, `￿`.
+---(U+0080 to U+009F) as `\uNNNN`, U+FFFE and U+FFFF as `\uFFFE`, `\uFFFF`.
 ---@param text string
 ---@return string
 local function yaml_string(text)

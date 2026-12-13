@@ -617,7 +617,8 @@ with `capabilities.skills` and `capabilities.mcp` while the `skills` option is o
 `walkthrough` and `review-pr`, whose bodies are `review/walkthrough/prompt.lua`'s and `review/review_pr.lua`'s
 `skill()`, at the bottom of `launch.lua`). The Claude
 adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
-`plugin/skills/<name>/SKILL.md`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`. The session keeps the
+`plugin/skills/<name>/SKILL.md`, `agents.skill_md()`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`;
+the Copilot adapter the same with `plugin/plugin.json`, which Copilot shows as `/<name>`. The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
 
 **Agent status** (`lua/duet/status.lua`, #446): `status.get(session)` is `"exited"` once the session no longer runs,

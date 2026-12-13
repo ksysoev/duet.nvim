@@ -113,7 +113,15 @@ function M.instructions_dirs(dir, user)
   if user == nil or vim.trim(user) == "" then
     return dir
   end
-  return (user:gsub(",%s*$", "")) .. "," .. dir
+  return (user:gsub("[,%s]+$", "")) .. "," .. dir
+end
+
+---The text of the system prompt's instructions file: frontmatter that applies it to every request
+---(`applyTo: "**"`; Copilot 1.0.114 applies a file without one too), then the prompt. Pure.
+---@param prompt string
+---@return string
+function M.instructions_file(prompt)
+  return '---\napplyTo: "**"\n---\n\n' .. prompt
 end
 
 ---Build the command line, environment and files for a session. Pure: no I/O.
@@ -147,10 +155,7 @@ function M:launch(spec)
     vim.list_extend(argv, { "--plugin-dir", vim.fs.joinpath(spec.run_dir, M.PLUGIN_DIR) })
   end
   if spec.system_prompt then
-    if utf8.find_invalid(spec.run_dir) then
-      error(("copilot: cannot pass '%s': it is not valid UTF-8"):format(utf8.repair(spec.run_dir)), 0)
-    end
-    add_file(M.INSTRUCTIONS_DIR .. "/" .. M.INSTRUCTIONS_FILE, spec.system_prompt)
+    add_file(M.INSTRUCTIONS_DIR .. "/" .. M.INSTRUCTIONS_FILE, M.instructions_file(spec.system_prompt))
     local user = env[M.INSTRUCTIONS_ENV]
     env[M.INSTRUCTIONS_ENV] =
       M.instructions_dirs(vim.fs.joinpath(spec.run_dir, M.INSTRUCTIONS_DIR), type(user) == "string" and user or nil)

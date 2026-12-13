@@ -80,15 +80,15 @@ local launch_cases = {
     spec = { system_prompt = "Use duet." },
     argv = { "copilot" },
     env = { [ENV] = INSTRUCTIONS },
-    files = { [PROMPT_FILE] = "Use duet." },
+    files = { [PROMPT_FILE] = '---\napplyTo: "**"\n---\n\nUse duet.' },
   },
   {
     name = "the user's instruction directories first, then duet's",
-    opts = { env = { [ENV] = "/mine,/theirs," } },
+    opts = { env = { [ENV] = "/mine,/theirs, ,," } },
     spec = { system_prompt = "x" },
     argv = { "copilot" },
     env = { [ENV] = "/mine,/theirs," .. INSTRUCTIONS },
-    files = { [PROMPT_FILE] = "x" },
+    files = { [PROMPT_FILE] = '---\napplyTo: "**"\n---\n\nx' },
   },
   {
     name = "the user's instruction directories as they are without a system prompt",
@@ -200,7 +200,7 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   eq(mcp.timeout, s.tool_timeout_ms)
   eq(mcp.env, s.mcp.env)
   local prompt = vim.fs.joinpath(s.run_dir, "instructions/.github/instructions/duet.instructions.md")
-  eq(by_path[prompt], s.system_prompt)
+  eq(by_path[prompt], require("duet.agents.copilot").instructions_file(s.system_prompt))
   eq(plan.env[ENV], vim.fs.joinpath(s.run_dir, "instructions"))
   eq(by_path[vim.fs.joinpath(s.run_dir, "plugin/skills/walkthrough/SKILL.md")] ~= nil, true)
 end

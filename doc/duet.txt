@@ -562,8 +562,8 @@ skills ~
     with `--plugin-dir` (its skills are `/duet:<skill>`); nothing is
     written to `~/.claude` or the project's `.claude/`. For Copilot, the
     same with its skills as `/<skill>` (|duet-agents-copilot|). `false`
-    gives none,
-    and the MCP prompts of the same names are listed again (|duet-prompts|).
+    gives none, and the MCP prompts of the same names are listed again
+    (|duet-prompts|).
     Read when a session starts: sessions already running keep theirs.
 
                                                         *duet-config-terminal*
@@ -2079,7 +2079,8 @@ environment, from files in the session's run dir, and writes nothing to
 - `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`: the session's `instructions`
   directory, which holds the system prompt (|duet-config-system_prompt|)
   in `.github/instructions/duet.instructions.md`, the one place Copilot
-  reads in such a directory. Copilot adds it to your `AGENTS.md` and its
+  reads in such a directory, with `applyTo: "**"` in its frontmatter, so
+  it applies to every request. Copilot adds it to your `AGENTS.md` and its
   other instructions. To give directories of your own, set the variable
   in |duet-config-agents-env|: duet adds its directory after yours. One
   only in Neovim's environment is replaced in the sessions duet starts;

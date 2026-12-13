@@ -57,7 +57,8 @@ T["get()"]["returns the built-in codex adapter"] = function()
     agent.capabilities,
     { mcp = true, plan_hook = false, system_prompt = true, skills = false, status = { "done" }, screen_busy = true }
   )
-  eq(agents().complete_names("co"), { "codex" })
+  eq(agents().complete_names("co"), { "codex", "copilot" })
+  eq(agents().complete_names("cod"), { "codex" })
 end
 
 T["get()"]["follows the agent option"] = function()
