@@ -1622,7 +1622,8 @@ Run `:checkhealth duet` to check:
   whose regular expression Vim cannot read (or that uses JavaScript-only
   syntax such as `(?:…)` or `\b`), is listed as info: it may run with
   duet's plan review. Regular expressions are matched case-sensitively.
-  A settings file that exists but cannot be read or is not valid JSON is a
+  A settings file that exists but cannot be read, is not a regular file
+  (a FIFO, a device, a directory: never opened) or is not valid JSON is a
   warning too (a blank one has no settings). When `agents.claude.cmd` or
   `args` pass `--settings`, which turns duet's hooks off (plan review and
   the agent status, |duet-status|), that is the one warning, and no settings
@@ -1634,12 +1635,14 @@ Run `:checkhealth duet` to check:
   |duet-config-agents-env| first, then your environment's, default
   `~/.codex/config.toml`; a relative one in the current project's root)
   and, except on Windows, of `/etc/codex/config.toml`, read and never
-  written (a file that exists but cannot be read is a warning too); and,
+  written (a file that exists but cannot be read, or is not a regular
+  file and is never opened, is a warning too); and,
   except on Windows, a warning when Codex's managed configuration
   `/etc/codex/managed_config.toml` sets `notify` in its root table, which
   Codex applies above duet's `-c notify`: Codex's status then never
   reports `done`, and only an administrator can change that file (read
-  and never written; one that cannot be read is a warning too). Or, when
+  and never written; one that cannot be read, or is not a regular file,
+  is a warning too). Or, when
   `agents.codex.args` or `cmd` set `notify`, info that the agent status is
   off, and no file is checked. For opencode, its version from
   `opencode --version`; an error when `OPENCODE_CONFIG_CONTENT` in
