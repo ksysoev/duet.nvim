@@ -1,6 +1,11 @@
 -- Capture files: agent screens, one per file, with what the adapter should read from them.
 -- Read by the adapter tests and the fake agent (under `nvim -l`, from any working
--- directory: the files are found relative to this one).
+-- directory: the files are found relative to this one). tests/test_agents_claude.lua and
+-- tests/test_agents_codex.lua run every capture of their agent through the adapter's
+-- read_screen; every ready Claude capture must have a busy line. A capture taken from the
+-- real CLI is named `real-<version>-<what>` (tests/captures/capture.lua writes one). Codex's
+-- are variants built from Codex's own TUI snapshot tests (codex-rs/tui/src/**/snapshots),
+-- each naming its snapshot in a note.
 --
 --   local captures = dofile("tests/captures/load.lua")
 --   captures.all("claude")             -- every tests/captures/claude/*.screen, by file name

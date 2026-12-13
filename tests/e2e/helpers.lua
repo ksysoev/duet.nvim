@@ -106,7 +106,8 @@ end
 -- signal pipe it shares with Neovim: Neovim then reads a SIGHUP of its own and exits
 -- ("Caught deadly signal 'SIGHUP'"). coder/claudecode.nvim found this race in its tests
 -- (tests/helpers/termopen_wait.lua there), on loaded Linux runners. Real use is not
--- affected the same way: nobody stops an agent microseconds after starting it.
+-- affected the same way: nobody stops an agent microseconds after starting it, and duet's
+-- own stops wait for exec (lua/duet/terminal/exec.lua); a case's other jobs and wipes do not.
 --
 -- Until exec, the process's command line is the child's own; it changes at exec (the
 -- fake agent runs `nvim --clean -l …`, never the child's command line). It is read from
@@ -290,8 +291,9 @@ end
 ---`E.CLAUDE_VERSION`, `auth status` with `E.CLAUDE_AUTH_STATUS` and otherwise runs the fake agent in its Claude-like mode with its
 ---arguments. The child's environment gets the fake agent's record, events, info and prompts
 ---files and FAKE_AGENT_MODE=claude, so the agent inherits them the way it inherits the
----user's shell environment. Loads no duet module, so it suits a `bare` child (it works with
----any). Call it again after each start: the child's directory is new.
+---user's shell environment, and so does every agent the child starts afterwards: use it with
+---`bare` or `claude`, not with the generic fake. Loads no duet module, so it suits a `bare`
+---child. Call it again after each start: the child's directory is new.
 ---@param child table
 ---@return string path the script
 function E.claude_on_path(child)
@@ -1259,6 +1261,7 @@ end
 ---TUI (`nvim --server <child> --remote-ui`, in a pty of the child's size) attached to the child on
 ---the first call is sent the terminal's focus report, `CSI I` or `CSI O`, and calls
 ---nvim_ui_set_focus(), which runs FocusGained or FocusLost. Waits until the child has run it.
+---(nvim_input() of `<FocusLost>` runs no FocusLost autocmd, hence the TUI.)
 ---`E.new_set` stops the TUI after the case.
 ---@param child table
 ---@param gained boolean

@@ -237,7 +237,7 @@ T["run.sh"]["the runner and its children have none of the variables duet gives a
 end
 
 T["run.sh"]["a run from a duet agent's terminal passes the level cases"] = function()
-  -- What a shell in duet's agent terminal has, with the debug level AGENTS.md suggests; no
+  -- What a shell in duet's agent terminal has, with the debug level tests/AGENTS.md suggests; no
   -- times report from the inner run.
   local env = {
     NVIM = "/nonexistent/duet-parent.sock",

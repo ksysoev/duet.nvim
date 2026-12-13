@@ -105,7 +105,7 @@ opencode.lua               -- opencode: MCP server and system prompt file in `OP
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
   what the adapter must read; `tests/test_agents_claude.lua` and `tests/test_agents_codex.lua` run every one of
   their agent. A change to how the CLI draws a screen
-  comes with a capture of it (root `AGENTS.md`, "Capture files"), and a change to the Claude reading with the
+  comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the Claude reading with the
   Claude-like fake updated to match (`tests/e2e/fixtures/claude_screen.lua`).
 
 ### External facts
