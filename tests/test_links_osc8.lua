@@ -165,11 +165,30 @@ T["terminal"]["follows an OSC 8 link printed over the previous frame"] = functio
 end
 
 T["terminal"]["ignores text written over an OSC 8 link right after it"] = function()
-  -- The row is rewritten before duet could have read it on a fixed delay.
+  -- The row is rewritten while the fallback delay, made longer than any wait of the case,
+  -- still runs: the link's text can only come from the first write of its line after
+  -- TermRequest. The agent goes on each time the test sends a line to its input (not echoed:
+  -- `stty -echo`). Neovim may write the link's line before TermRequest, so once the span is
+  -- there the agent prints the row again (the same link text, a changed row), and the test
+  -- waits for the span to take its text before the agent writes over it.
+  child.lua("require('duet.links.osc8').write_wait_ms = 10 * h.timeout()")
   local target = "file://" .. root .. "/a.lua"
-  agent(osc8(target, "LINK", "x ") .. "; sleep 0.015; printf '\\033[1A\\rx OTHER text\\n'")
-  child.lua("cursor_on('OTHER')")
+  agent(
+    "stty -echo; "
+      .. osc8(target, "LINK", "x ")
+      .. "; read _; printf '\\033[1A\\rx LINK.\\n'; read _; printf '\\033[1A\\rx OTHER text\\n'"
+  )
+  eq(child.lua_get("h.wait_for_text(s.buf, 'x LINK')"), true)
   require_osc8()
+  child.lua("vim.api.nvim_chan_send(s.job, '\\r')")
+  local settled = child.lua_get([[h.wait(function()
+    local ns = vim.api.nvim_create_namespace("duet.links.osc8")
+    local marks = vim.api.nvim_buf_get_extmarks(s.buf, ns, 0, -1, { details = true })
+    return #marks == 1 and marks[1][4].end_col ~= nil
+  end)]])
+  eq(settled, true)
+  child.lua("vim.api.nvim_chan_send(s.job, '\\r')")
+  child.lua("cursor_on('OTHER')")
   child.type_keys("gf")
   eq(child.lua_get("where().terminal"), true)
 end
