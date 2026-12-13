@@ -6,6 +6,11 @@
 ---
 --- The annotations of the file shown are anchored with extmarks in its buffers: when the
 --- file's own buffer is edited, their new lines are written back to the store.
+---
+--- The annotations' text is kept in line in the other window by a pad of the annotator's
+--- (duet.review.pad), drawn again after each render and each edit. Another owner's pad puts its
+--- blank lines in a note's mark through fit(), after the note's text. A "-" annotation is drawn
+--- only when there is an old window.
 
 local format = require("duet.review.format")
 local util = require("duet.util")
@@ -1150,8 +1155,8 @@ end
 ---are written back to the store; then their text is padded again. The view calls it after a
 ---change in Normal mode, when Insert mode ends (not on each key typed), when the file is read
 ---again (|:checktime|, which triggers no TextChanged while the buffer is not the current one)
----and on another 'diffopt'.
----@param buf? integer the buffer that changed, nil for none (a 'diffopt')
+---and on another 'diffopt' or 'fillchars'.
+---@param buf? integer the buffer that changed, nil for none (a 'diffopt' or 'fillchars')
 ---@param changed? boolean `buf`'s text changed in Normal mode (TextChanged)
 function Annotator:relined(buf, changed)
   if changed and buf and self.marks[buf] then

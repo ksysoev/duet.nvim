@@ -13,6 +13,9 @@
 --- Each diff window that shows a file gets a 'winbar' that names it and its side,
 --- `<path> · <label>` (see M.winbar()): the old path of a renamed file in the old window, the
 --- word `context` for a context file. The window's own 'winbar' comes back once the file leaves.
+--- While the diff windows show a file, an `auto` 'signcolumn' is fixed at its widest so both sides
+--- keep their width, and put back after. A window split from a diff window into another tab, where
+--- it would diff alone, gets 'diff' off, also when it is moved there later.
 
 local diff = require("duet.review.diff")
 

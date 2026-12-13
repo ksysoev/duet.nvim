@@ -18,7 +18,7 @@ local M = {}
 ---| "closed" # the view went away without `q` or `Q`, e.g. its tab closed with `:tabclose`
 ---| "shown" # the view has shown a file: duet.review.ShownEvent (e.g. an owner's marks drawn on it)
 ---| "relined" # the sides of the file shown may pair other lines (an edit of its own buffer, the
----file read again, another 'diffopt'), after the annotations' text is padded again:
+---file read again, another 'diffopt' or 'fillchars'), after the annotations' text is padded again:
 ---duet.review.RelinedEvent (e.g. an owner's pad drawn again)
 ---| "ended" # the view went away, however it did (after "closed"); on `q` and `Q` it comes before
 ---"handed" and "discarded", since the view closes first: not the last event
@@ -28,7 +28,7 @@ local M = {}
 
 ---@class duet.review.RelinedEvent
 ---@field path string the file shown (a listed file's path)
----@field buf? integer the shown buffer that changed, nil for none (another 'diffopt')
+---@field buf? integer the shown buffer that changed, nil for none (another 'diffopt' or 'fillchars')
 ---@field typed boolean `buf` changed (TextChanged, InsertLeave): false only when the file was read
 ---again (FileChangedShellPost). A reading may come as a typed one too: |:checktime| of the current
 ---buffer triggers TextChanged after it, `:edit!` only that (extmarks keep their rows)
@@ -51,7 +51,8 @@ local M = {}
 ---@class duet.review.SessionOpts
 ---@field source? duet.review.SourceLike what to review
 ---@field document? duet.review.Document a document to review instead of `source`, without a diff
----(|duet-review-document|): its source and renderer, and no file panel
+---(|duet-review-document|): its source, its renderer (duet.review.render.document) unless
+---`renderer` is given, and no file panel
 ---@field spec? duet.review.Spec what `source` was resolved from: `R` resolves it again
 ---@field renderer? duet.RendererFactory default: the native renderer
 ---@field on_submit fun(text: string, annotations: duet.Annotation[], info: duet.review.SubmitInfo): boolean|nil, string|nil
@@ -223,7 +224,7 @@ end
 ---"discarded" with their duet.review.HandedEvent or duet.review.DiscardedEvent, "shown" and
 ---"relined" with a duet.review.ShownEvent or duet.review.RelinedEvent, "closed" and "ended"
 ---(once each, as the view goes) with none. An error in `fn` is shown and logged; the
----other listeners still run.
+---other listeners still run. An unknown `event` is a programmer error: it throws.
 ---@param event duet.review.SessionEvent
 ---@param fn fun(event?: table)
 ---@return fun() off stop calling `fn` (e.g. the owner no longer needs to hear it)

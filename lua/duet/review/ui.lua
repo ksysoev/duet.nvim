@@ -1,6 +1,9 @@
 ---@brief The review view: a new tab with a file panel on the left (`duet://review/files`,
 --- filetype `duet_review_files`) and a renderer (duet.Renderer) on the right, which shows
---- the diff of the file chosen. Opened by |:Duet-review|. The panel lists the changed files
+--- the diff of the file chosen. Internal to duet.review.session, its one owner (|:Duet-review|
+--- opens one): no public API opens a view. Owners reach the annotations only through the view's
+--- methods (annotations(), clear_annotations(), restore_annotations()), never its store or
+--- annotator. The view maps no close key: its owner gives `q`. The panel lists the changed files
 --- with their status, `+N -M`, a reviewed mark once reviewed and the number of annotations; its first
 --- line is the source's label (`source:describe()`), then the view's description, if any (e.g.
 --- what the agent changed, for a review it asked for). Reviewed marks live in the view. The
@@ -59,7 +62,9 @@ local K = require("duet.review.keys")
 ---@field context_files? fun(self, paths: string[], cb: fun(files: duet.review.File[]|nil, err: string|nil))
 ---optional: of `paths` (files the store has annotations on that files() does not list), those the
 ---new side has, as context files (duet.review.File's `context`), in the order given; the view
----lists them after the files (a source without it: none)
+---lists them after the files (a source without it: none). The view asks it each time it lists
+---the files; when it fails, the view warns and lists none. An annotated path it does not return is
+---gone: its annotations cannot be shown
 
 ---Makes the renderer of a view, in the window it is given (see duet.review.NativeOpts). It may
 ---throw, and so may the renderer's open(): the view calls both under pcall, a failure fails the
@@ -97,7 +102,8 @@ local K = require("duet.review.keys")
 ---again: a change of a shown buffer in Normal mode, the end of Insert mode in one (not each key
 ---typed), the file read again (|:checktime|) and another 'diffopt' or 'fillchars' (the filler
 ---layer's drawn filler lines, duet.review.pad), with what did (`info`). E.g. an owner's own pad
----drawn again (duet.review.pad)
+---drawn again (duet.review.pad). The view owns these triggers, so it is called without a store
+---too
 ---@field exclusive? boolean no other view of the same annotation store may be open with this one:
 ---it does not open while one is, and none opens while it is (see View:set_exclusive())
 ---@field guard_ms? integer for this long after opening, every key typed in the view's tab is
@@ -1630,7 +1636,8 @@ end
 ---queued until on_select's own show() replaces it). An entry of the owner's outline becomes
 ---current, then its `on_select` is called. An entry without a file (a heading) shows nothing
 ---else. With `opts.focus = false` (a click) the cursor moves in the diff's window and the focus
----stays in the panel.
+---stays in the panel. An entry whose file is not in the review is an error. Before the files are
+---listed, an entry of the file list is a warning; an owner's entry is shown once they are.
 ---@param opts? { focus?: boolean }
 function View:open_under_cursor(opts)
   local select_opts = { focus = not (opts and opts.focus == false) }
@@ -1954,8 +1961,9 @@ function View:unlisted_annotated(files)
 end
 
 ---Why annotation `a` cannot be shown in the review, nil when it can: the files are not listed
----(yet), its file is not listed (or not a file the new side has, see load()), or it is on the old
----side of a context file.
+---(yet), its file is not listed (or not a file the new side has, see load()), or it is on the side
+---a file shown alone does not show (the renderer's alone_side(): the old side of a context or an
+---added file, the new side of a deleted one).
 ---@private
 ---@param a duet.Annotation
 ---@return string|nil
