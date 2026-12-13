@@ -43,8 +43,8 @@ local windows = require("duet.terminal.windows")
 ---@field out_tick integer|nil the terminal buffer's changedtick when the start-up wait last saw it change
 ---@field out_text string|nil the terminal buffer's text (its lines joined) the start-up wait last saw
 ---@field out_at integer|nil the loop time the start-up wait last saw new text (or the job started)
----@field drawn boolean|nil the agent has drawn some text since its job started, before jobstart() returned
----  included (the start-up wait)
+---@field drawn boolean|nil the agent has drawn some text since its job started, counting text already there
+---  when jobstart() returned (the start-up wait)
 ---@field quiet_logged boolean|nil the start-up wait has logged that it reached its cap
 ---@field exec_guard duet.ExecGuard the guard of the agent's process until it has run exec (see
 ---  duet.terminal.exec_guard): its pending state and the hidden start float
@@ -418,6 +418,9 @@ local function spawn(self, plan, win)
     return nil, ("terminal: cannot start %s (jobstart returned %s)"):format(self.agent.name, tostring(job))
   end
   self.job = job
+  -- The loop's cached time can be from before a slow jobstart(): the quiet time of text already
+  -- drawn (below) counts from now.
+  vim.uv.update_time()
   self.started_at = vim.uv.now()
   self.out_tick = vim.api.nvim_buf_get_changedtick(self.buf)
   self.out_text = table.concat(vim.api.nvim_buf_get_lines(self.buf, 0, -1, false), "\n")

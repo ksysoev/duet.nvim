@@ -617,18 +617,23 @@ T["start-up wait"]["a screen drawn before jobstart() returns, then unchanged, is
     vim.fn.jobstart = function(...)
       local job = jobstart(...)
       local buf = vim.api.nvim_get_current_buf()
-      assert(wait(function() return h.terminal_text(buf):find("READY", 1, true) ~= nil end))
+      assert(
+        wait(function() return h.terminal_text(buf):find("READY", 1, true) ~= nil end),
+        "READY not drawn before jobstart() returned"
+      )
+      -- The quiet time counts from here, not from before the wait above.
+      _G.drawn_at = vim.uv.now()
       return job
     end
-    _G.started = vim.uv.now()
-    local ok, s = pcall(T.Session.new, require("duet.agents").get("early"), {})
+    -- A failed start (the stub's assert included) is an error the session returns.
+    local ok, s, err = pcall(T.Session.new, require("duet.agents").get("early"), {})
     vim.fn.jobstart = jobstart
-    _G.s = assert(ok and s)
+    _G.s = assert(ok and s, ok and err or s)
   ]])
   -- Ready after the quiet time, long before the cap (send.ready_timeout_ms, 10 s).
   eq(
     child.lua(
-      "return wait(function() return select(2, s:state()).was_ready end) and vim.uv.now() - _G.started >= ...",
+      "return wait(function() return select(2, s:state()).was_ready end) and vim.uv.now() - _G.drawn_at >= ...",
       { QUIET_MS }
     ),
     true
