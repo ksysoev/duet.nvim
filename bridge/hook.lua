@@ -17,10 +17,12 @@
 --   DUET_RPC_TIMEOUT_MS  how long the editor gets to answer each RPC call (default 5000)
 --
 -- Fail open: whatever goes wrong (no editor, no hook name, a payload that is not a JSON object,
--- an unknown hook, a handler that fails, a request cancelled or timed out, the editor gone while
--- the hook waits, an error of this script) is logged, and the process exits 0 with nothing on
--- stdout, so the agent goes on as if there were no hook. stdout carries the handler's `stdout`
--- only.
+-- an unknown hook, a handler that fails, a request cancelled or timed out, a result that is not a
+-- hook's, the editor gone while the hook waits, an error of this script) is logged, and the
+-- process exits 0 with nothing on stdout, so the agent goes on as if there were no hook. The
+-- script's body runs under `xpcall` and the settle's work under `pcall`; every exit is a `cquit`.
+-- An empty payload is none; a JSON null in it is `vim.NIL`. stdout carries the handler's `stdout`
+-- only, written with `io.stdout` and flushed.
 
 -- When the process started, before anything else: the agent starts a hook's process when its event
 -- happens, so this orders the hooks of one agent (bridge and editor share the machine's clock).

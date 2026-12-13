@@ -5,6 +5,11 @@
 -- editor's socket (bridge/rpc.lua). A tool call is submitted to the broker, which gives an id
 -- at once, then polled until it is settled (bridge/call.lua), so the editor never waits for the
 -- bridge. The process's start, main loop and exit are bridge/boot.lua's, with the strict policy.
+-- stdin and stdout are luv pipes on fd 0 and 1; each line is handled on the main loop, in order,
+-- through `client:when_idle()`, and each tool call in flight is a `duet.bridge.Call` kept by its
+-- JSON-RPC id, which the agent's cancel withdraws (`call:cancel`). An unknown tool is a JSON-RPC
+-- INVALID_PARAMS error, and so is a name with the hook prefix "hook:", refused before any submit:
+-- hooks run through bridge/hook.lua only.
 --
 -- Environment:
 --   NVIM            the editor's socket (duet sets it in the agent's environment); required

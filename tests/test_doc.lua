@@ -51,14 +51,28 @@ local function doc_defaults(lines)
   return value
 end
 
----Paths in the AGENTS.md module map that do not exist and are not marked planned, or that
----are marked planned but exist. Top-level lines (no indent) name a path from the repo root;
----a top-level directory (`lua/duet/`, `bridge/`, `tests/`) is the base of the indented lines
----below it.
+---The size budget of a nested AGENTS.md, in bytes.
+local NESTED_BUDGET = 12288
+
+---Whether a path (or glob) exists, from the repo root.
+---@param path string
+---@return boolean
+local function path_exists(path)
+  return #vim.fn.glob(path, false, true) > 0
+end
+
+---Paths in an AGENTS.md module map that do not exist and are not marked planned, or that are
+---marked planned but exist. Top-level lines (no indent) name a path from `dir`, the AGENTS.md's
+---directory ("" for the root, "bridge/" for bridge/AGENTS.md); a top-level directory
+---(`lua/duet/`, `tests/`) is the base of the indented lines below it. A file without a
+---`## Module map` has no paths.
+---@param lines string[] the AGENTS.md's lines
+---@param dir string its directory, "" or ending in "/"
+---@param exists? fun(path: string): boolean default: the path exists in the repo
 ---@return string[] wrong each path, with "missing" or "exists but marked planned"
 ---@return integer checked number of paths checked
-local function module_map_gaps()
-  local lines = vim.fn.readfile("AGENTS.md")
+local function module_map_gaps(lines, dir, exists)
+  exists = exists or path_exists
   local i = 1
   while lines[i] and lines[i] ~= "## Module map" do
     i = i + 1
@@ -67,6 +81,9 @@ local function module_map_gaps()
     i = i + 1
   end
   local wrong, checked = {}, 0
+  if not lines[i] then
+    return wrong, checked
+  end
   local base = ""
   for j = i + 1, #lines do
     local line = lines[j]
@@ -79,20 +96,54 @@ local function module_map_gaps()
     end
     local planned = line:find("%-%- planned %(") ~= nil
     for path in paths:gmatch("%S+") do
-      local full = (indent == "" and "" or base) .. path
+      local full = dir .. (indent == "" and "" or base) .. path
       if indent == "" and path:sub(-1) == "/" then
         base = path
       end
       checked = checked + 1
-      local exists = #vim.fn.glob(full, false, true) > 0
-      if planned and exists then
+      local found = exists(full)
+      if planned and found then
         wrong[#wrong + 1] = full .. ": exists but marked planned"
-      elseif not planned and not exists then
+      elseif not planned and not found then
         wrong[#wrong + 1] = full .. ": missing"
       end
     end
   end
   return wrong, checked
+end
+
+---Every AGENTS.md of the repo, relative to its root and sorted; dot-directories (`.git`,
+---`.tests`, `.claude`, …) and `node_modules` are skipped.
+---@return string[]
+local function agents_files()
+  local found = {}
+  for name, kind in
+    vim.fs.dir(".", {
+      depth = math.huge,
+      skip = function(dir)
+        local base = vim.fs.basename(dir)
+        return base:sub(1, 1) ~= "." and base ~= "node_modules"
+      end,
+    })
+  do
+    if kind == "file" and vim.fs.basename(name) == "AGENTS.md" then
+      found[#found + 1] = name
+    end
+  end
+  table.sort(found)
+  return found
+end
+
+---Why an AGENTS.md is over its size budget, or nil: a nested one may have NESTED_BUDGET bytes;
+---the root one has no budget here.
+---@param path string relative to the repo root
+---@param size integer in bytes
+---@return string|nil
+local function agents_budget(path, size)
+  if path == "AGENTS.md" or size <= NESTED_BUDGET then
+    return nil
+  end
+  return ("%s: %d bytes, over the %d-byte budget of a nested AGENTS.md"):format(path, size, NESTED_BUDGET)
 end
 
 ---The CONTENTS entries of doc/duet.txt and its chapter headings (a `N. TITLE  *tag*` line right
@@ -272,9 +323,89 @@ T["Defaults block equals config.defaults"] = function()
 end
 
 T["module map: a path exists if and only if it is not marked planned"] = function()
-  local wrong, checked = module_map_gaps()
-  MiniTest.expect.no_equality(checked, 0)
+  local files = agents_files()
+  eq(vim.tbl_contains(files, "AGENTS.md"), true)
+  eq(vim.tbl_contains(files, "bridge/AGENTS.md"), true)
+  local wrong = {}
+  for _, path in ipairs(files) do
+    local dir = vim.fs.dirname(path)
+    local gaps, checked = module_map_gaps(vim.fn.readfile(path), dir == "." and "" or dir .. "/")
+    MiniTest.expect.no_equality(checked, 0)
+    vim.list_extend(wrong, gaps)
+  end
   eq(wrong, {})
+end
+
+T["module map: the gaps of a map"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "root: a top-level directory is the base of the lines below it",
+      { "## Module map", "", "```", "lua/duet/", "  a.lua   -- here", "  b.lua   -- gone", "c.lua", "```" },
+      "",
+      { "lua/duet/", "lua/duet/a.lua", "c.lua" },
+      { wrong = { "lua/duet/b.lua: missing" }, checked = 4 },
+    },
+    {
+      "nested: paths relative to its directory",
+      { "## Module map", "```", "a.lua   -- here", "b.lua   -- gone", "sub/", "  c.lua", "```" },
+      "bridge/",
+      { "bridge/a.lua", "bridge/sub/", "bridge/sub/c.lua" },
+      { wrong = { "bridge/b.lua: missing" }, checked = 4 },
+    },
+    {
+      "a planned path that exists, and one that does not",
+      { "## Module map", "```", "a.lua   -- planned (M9, #1)", "b.lua   -- planned (M9, #2)", "```" },
+      "bridge/",
+      { "bridge/a.lua" },
+      { wrong = { "bridge/a.lua: exists but marked planned" }, checked = 2 },
+    },
+    {
+      "no module map",
+      { "# x", "", "```", "a.lua", "```" },
+      "bridge/",
+      {},
+      { wrong = {}, checked = 0 },
+    },
+  },
+})
+
+---@param lines string[]
+---@param dir string
+---@param present string[] the paths that exist
+---@param want { wrong: string[], checked: integer }
+T["module map: the gaps of a map"]["%s"] = function(_, lines, dir, present, want)
+  local wrong, checked = module_map_gaps(lines, dir, function(path)
+    return vim.tbl_contains(present, path)
+  end)
+  eq({ wrong = wrong, checked = checked }, want)
+end
+
+T["nested AGENTS.md files keep to their size budget"] = function()
+  local over = {}
+  for _, path in ipairs(agents_files()) do
+    over[#over + 1] = agents_budget(path, vim.fn.getfsize(path))
+  end
+  eq(over, {})
+end
+
+T["AGENTS.md budget"] = MiniTest.new_set({
+  parametrize = {
+    { "the root has no budget here", "AGENTS.md", 200000, nil },
+    { "a nested file at the budget", "bridge/AGENTS.md", 12288, nil },
+    {
+      "a nested file over it, named with its size",
+      "bridge/AGENTS.md",
+      12289,
+      "bridge/AGENTS.md: 12289 bytes, over the 12288-byte budget of a nested AGENTS.md",
+    },
+  },
+})
+
+---@param path string
+---@param size integer
+---@param want string|nil
+T["AGENTS.md budget"]["%s"] = function(_, path, size, want)
+  eq(agents_budget(path, size), want)
 end
 
 T["other help tags exist"] = function()

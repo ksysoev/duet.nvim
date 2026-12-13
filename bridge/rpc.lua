@@ -1,7 +1,7 @@
 -- The bridge's RPC client of the parent editor: a msgpack-RPC channel on the editor's socket
 -- ($NVIM, which duet sets in the agent's environment), and calls of `duet.broker` over it.
 --
--- Shared by the bridge processes (bridge/mcp.lua, and bridge/hook.lua later), which run with
+-- Shared by the bridge processes (bridge/mcp.lua and bridge/hook.lua), which run with
 -- `nvim -l` and load it with `dofile`:
 --
 --   local rpc = dofile(".../bridge/rpc.lua")
