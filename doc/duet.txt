@@ -2153,8 +2153,8 @@ agent: it waits until you close or answer it
 (|duet-config-send-ready_timeout_ms|). Each send waits until opencode has
 taken the one before in, so two quick sends arrive as two messages.
 Set up opencode (its provider and sign-in) before you use it from duet:
-until its input box names a model (opencode 2.x shows `No provider
-selected` without one), a send waits, as <Enter> there would open the
+until its input box names a model (without one, opencode 2.x shows
+`No provider selected`), a send waits, as <Enter> there would open the
 dialog to connect a provider.
 
 Writing an adapter                                       *duet-agents-adapter*
