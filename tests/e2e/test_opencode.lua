@@ -161,12 +161,45 @@ send["reaches the input box and is submitted; two quick sends arrive as two prom
   e.cmd(c, "Duet send hello")
   eq(e.wait_for_prompts(c, 1), { "hello" })
   e.wait_for_terminal(c, "echo: hello")
-  wait_for_box(c, PLACEHOLDER)
+  -- In a session, the box is blank: the placeholder is the home screen's.
+  wait_for_box(c, "")
 
   c.lua("vim.cmd('Duet send one'); vim.cmd('Duet send two')")
   eq(e.wait_for_prompts(c, 3), { "hello", "one", "two" })
   eq(e.record(c), sent("hello") .. sent("one") .. sent("two"))
   eq(vim.tbl_contains(e.events(c), "enter dropped"), false)
+  eq(e.notes(c), {})
+end
+
+local summary, summary_child = e.new_set({ opencode = true })
+T["a send opencode shows as a summary"] = summary
+
+---The child's duet.log ("" before it has one).
+---@param c table child
+---@return string
+local function log(c)
+  local file = io.open(c.log_dir .. "/duet.log", "rb")
+  if not file then
+    return ""
+  end
+  local text = file:read("*a")
+  file:close()
+  return text
+end
+
+summary["a long line and three lines arrive whole, without waiting for the box"] = function()
+  local c = summary_child
+  e.cmd(c, "Duet")
+  e.wait_for_event(c, "ready")
+  local long = ("abcdefghi "):rep(18) .. "end" -- 183 characters: opencode shows `[Pasted ~1 lines]`
+  c.lua("require('duet').send(...)", { long })
+  eq(e.wait_for_prompts(c, 1), { long })
+  c.lua("require('duet').send(...)", { "one\ntwo\nthree" })
+  eq(e.wait_for_prompts(c, 2), { long, "one\ntwo\nthree" })
+  wait_for_box(c, "")
+  -- duet saw each paste in the box (the summary), so it waited for neither.
+  eq(log(c):find("the paste did not show in the input", 1, true), nil)
+  eq(log(c):find("the input did not change after Enter", 1, true), nil)
   eq(e.notes(c), {})
 end
 

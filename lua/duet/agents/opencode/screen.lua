@@ -9,7 +9,8 @@
 ---   or the placeholder `Ask anything… "…"` on the home screen; several rows for a longer input,
 ---   blank `┃` rows included), a padding row and the row of the agent, the model and the provider
 ---   (`┃  Build · Big Pickle OpenCode`). Its edge, the row below, is `╹` (U+2579) and a run of `▀`
----   (U+2580) as wide as the box. With the sidebar (a wide terminal), its text is on the right of
+---   (U+2580) as wide as the box. A paste of 3 lines or more, or of more than 150 characters,
+---   shows as a summary, `[Pasted ~N lines]`. With the sidebar (a wide terminal), its text is on the right of
 ---   these rows, after many spaces.
 --- - The footer, right below the edge: the folder, the context and `ctrl+p commands` when idle;
 ---   while a turn runs, a progress bar of `⬝` (U+2B1D) and `■` (U+25A0) first, then `esc

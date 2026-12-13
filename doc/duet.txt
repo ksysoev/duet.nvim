@@ -2289,7 +2289,7 @@ Fields:
                             It can be the box's raw lines, placeholder
                             included: duet compares it from one moment to
                             the next, and checks whether it ends with a
-                            one-line text of up to 200 bytes (whitespace
+                            one-line text of up to 150 bytes (whitespace
                             and no-break spaces ignored, so wrapped rows
                             are fine). Leave it `nil` if the adapter can't
                             read the box: when the state that finds the

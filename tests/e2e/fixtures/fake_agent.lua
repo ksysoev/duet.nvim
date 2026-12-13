@@ -163,8 +163,10 @@
 -- lua/duet/agents/opencode/screen.lua and tests/captures/opencode), so the real opencode adapter
 -- can read it, from its top on every change: the transcript (each prompt's first line as `  ┃`
 -- rows, then `     echo: <its first line>`), the input box (`  ┃`, the input's rows `  ┃  <row>`
--- or the placeholder `Ask anything… "Fix broken tests"`, `  ┃`, the model's row, the edge `  ╹▀…`)
--- and the footer `   ctrl+p commands`. Enter submits (event `submit`, once drawn, after the
+-- or, before the first prompt, the placeholder `Ask anything… "Fix broken tests"` (after it, a
+-- blank `  ┃`), `  ┃`, the model's row, the edge `  ╹▀…`) and the footer `   ctrl+p commands`. A
+-- paste of 3 lines or more, or of more than 150 characters, shows as `[Pasted ~N lines]` (N its
+-- lines), as opencode's does, and is submitted as its text. Enter submits (event `submit`, once drawn, after the
 -- prompt is saved in FAKE_AGENT_PROMPTS); bytes read before the box shows (event `ready`) are
 -- dropped (event `input before ready`). With FAKE_AGENT_DIALOG=whats-new, opencode 2.5.1's
 -- What's new dialog shows first (event `dialog`), drawn over the screen: its title row
@@ -1338,6 +1340,7 @@ if opencode then
   -- permission request of FAKE_AGENT_ASK, instead of it.
   local dialog = env.FAKE_AGENT_DIALOG == "whats-new" and "whats-new" or nil ---@type string|nil
   local arriving = nil ---@type string[]|nil pastes and keys still to show (FAKE_AGENT_PASTE_DELAY_MS)
+  local pastes = {} ---@type { summary: string, text: string }[] summaries in the input, in order
   local paste_timer = assert(uv.new_timer())
   local announced = {}
 
@@ -1379,7 +1382,8 @@ if opencode then
         vim.list_extend(rows, PERMISSION)
       else
         rows[#rows + 1] = BAR
-        add_rows(rows, text == "" and PLACEHOLDER or text)
+        -- The placeholder only on the home screen, before the first prompt.
+        add_rows(rows, (text == "" and #transcript == 0) and PLACEHOLDER or text)
         rows[#rows + 1] = BAR
         rows[#rows + 1] = MODEL
         local edge = "  " .. CORNER .. HALF:rep(math.max(1, width - 4))
@@ -1454,7 +1458,15 @@ if opencode then
     elseif vim.trim(text) == "" then
       return
     end
+    -- Each summary in the input is submitted as the text it stands for.
     local prompt = text
+    for _, item in ipairs(pastes) do
+      local s, e = prompt:find(item.summary, 1, true)
+      if s then
+        prompt = prompt:sub(1, s - 1) .. item.text .. prompt:sub(e + 1)
+      end
+    end
+    pastes = {}
     text = ""
     transcript[#transcript + 1] = prompt
     save_prompt(prompt)
@@ -1495,7 +1507,15 @@ if opencode then
     if dialog then
       event("paste dropped")
       return
-    elseif PASTE_DELAY_MS <= 0 and not arriving then
+    end
+    -- As opencode shows a paste of 3 lines or more, or of more than 150 characters.
+    local _, newlines = pasted:gsub("\n", "")
+    if newlines >= 2 or cells(pasted) > 150 then
+      local summary = ("[Pasted ~%d lines]"):format(newlines + 1)
+      pastes[#pastes + 1] = { summary = summary, text = pasted }
+      pasted = summary
+    end
+    if PASTE_DELAY_MS <= 0 and not arriving then
       text = text .. pasted
       return
     elseif arriving then
