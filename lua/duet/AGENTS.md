@@ -79,9 +79,10 @@ history.lua                -- review history: saved reviews, :Duet history
   over the adapter's `hook_events`, so agent event names stay in the adapter. The core never branches on the agent's
   name.
 - **The adapter's `launch` is pure.** What it needs from the CLI comes in the spec (`spec.version`). `duet.launch`
-  checks the plan, writes its files and adds `$NVIM`, `$DUET_SESSION`, `$DUET_LUA_DIR` and `$DUET_LOG_LEVEL`; the
-  terminal only spawns the prepared plan. A feature adds its system prompt part or skill with
-  `register_system_prompt()` or `register_skill()` at the bottom of `launch.lua`, describing only tools that exist.
+  checks the plan, writes its files, then its mirrors' links (never a file through a link), and adds `$NVIM`,
+  `$DUET_SESSION`, `$DUET_LUA_DIR` and `$DUET_LOG_LEVEL`; the terminal only spawns the prepared plan. A feature adds
+  its system prompt part or skill with `register_system_prompt()` or `register_skill()` at the bottom of
+  `launch.lua`, describing only tools that exist.
 
 Details: `launch.lua`.
 

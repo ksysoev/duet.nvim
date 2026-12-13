@@ -29,6 +29,9 @@ copilot/screen.lua         -- Copilot CLI's screen: the input box, its input row
 opencode.lua               -- opencode: MCP server and system prompt file in `OPENCODE_CONFIG_CONTENT`; no
                            --   hooks; health (version, the user's config value)
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
+kiro.lua                   -- Kiro CLI: duet's agent file (MCP server, prompt, skills) in a session `KIRO_HOME`
+                           --   that mirrors the user's Kiro home (`mirrors`); no read_screen, no hooks;
+                           --   health (version, sign-in)
 pi.lua                     -- pi: system prompt, skills and an extension that registers the MCP server
                            --   (`pi.registerMcpServer`) as files in the run dir; no read_screen, no hooks;
                            --   health (version, MCP from 0.99)
@@ -71,9 +74,11 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
 - **Per-session files only.** Every file of the plan (`files`) lives in `spec.run_dir`; `duet.launch` writes them
   (0600, run dir 0700) and the adapter passes them with CLI flags or environment variables. Never write to, or ask
   the user to change, an agent's global config (`~/.claude.json`, `~/.claude/settings.json`, `~/.codex/config.toml`,
-  `~/.copilot/`, `~/.config/opencode/`, `~/.pi/agent/`) or a project's. Where duet's value replaces the user's own
-  (Codex's `developer_instructions`) or the user's own flag displaces duet's (Claude's `--settings`), the header
-  comment, the adapter's health and the manual say so.
+  `~/.copilot/`, `~/.config/opencode/`, `~/.pi/agent/`, `~/.kiro/`) or a project's. A plan's `mirrors`
+  (`duet.LaunchMirror`) are the one way to reach outside the run dir: a directory of links to another directory's
+  entries, made after the files, so the agent finds the user's own config next to duet's files (Kiro's `KIRO_HOME`).
+  Where duet's value replaces the user's own (Codex's `developer_instructions`) or the user's own flag displaces
+  duet's (Claude's `--settings`), the header comment, the adapter's health and the manual say so.
 - **The spec has only what the agent can take.** `duet.launch` fills `mcp`, `hooks`, `system_prompt`, `skills` and
   `tool_timeout_ms` only when `capabilities` allow them, so an adapter handles a missing field, not a capability check.
 - **`env`**: `vim.NIL` unsets a variable the agent would inherit. Adapters unset what would mislead the inner agent:

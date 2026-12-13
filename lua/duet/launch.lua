@@ -1,8 +1,9 @@
 ---@brief Launch planning: what the core gives an adapter and what it does with the answer.
 --- Builds the duet.LaunchSpec (optional parts only when the adapter's capabilities allow
 --- them), asks the adapter for its duet.LaunchPlan, checks it, writes its files (mode 0600)
---- into a new run dir (mode 0700) and adds `$NVIM`, `$DUET_SESSION`, `$DUET_LUA_DIR` and
---- `$DUET_LOG_LEVEL` to its env, which the agent's hooks inherit. The terminal spawns the plan.
+--- into a new run dir (mode 0700), then its mirrors' links (duet.LaunchMirror), and adds `$NVIM`,
+--- `$DUET_SESSION`, `$DUET_LUA_DIR` and `$DUET_LOG_LEVEL` to its env, which the agent's hooks
+--- inherit. The terminal spawns the plan.
 --- M.options() gives what a session offers the agent: duet's MCP server (the bridge,
 --- `nvim -l <bridge_dir>/mcp.lua`), the system prompt, the skills (M.register_skill()) and the
 --- tool timeout. M.bridge_dir() finds the bridge scripts: next to duet's Lua modules (a git
@@ -573,10 +574,11 @@ function M.spec(agent, opts)
   return spec
 end
 
----Check an adapter's launch plan. Pure. Every file must be strictly inside `run_dir`.
+---Check an adapter's launch plan. Pure. Every file and mirror's `path` must be strictly inside
+---`run_dir`, and a mirror's `source` an absolute path.
 ---@param plan any what the adapter's `launch` returned
 ---@param run_dir string
----@return duet.LaunchPlan|nil plan a new plan, with `env` and `files` defaulting to `{}`
+---@return duet.LaunchPlan|nil plan a new plan, with `env`, `files` and `mirrors` defaulting to `{}`
 ---@return string|nil err
 function M.check(plan, run_dir)
   if type(plan) ~= "table" then
@@ -609,10 +611,25 @@ function M.check(plan, run_dir)
       return nil, ("launch: file '%s' is outside the run dir %s"):format(file.path, run_dir)
     end
   end
+  if plan.mirrors ~= nil and type(plan.mirrors) ~= "table" then
+    return nil, "launch: plan mirrors must be a list"
+  end
+  for _, mirror in ipairs(plan.mirrors or {}) do
+    if type(mirror) ~= "table" or type(mirror.path) ~= "string" or type(mirror.source) ~= "string" then
+      return nil, "launch: plan has a malformed mirror entry"
+    end
+    if not is_inside(mirror.path, run_dir) then
+      return nil, ("launch: mirror '%s' is outside the run dir %s"):format(mirror.path, run_dir)
+    end
+    if not vim.startswith(mirror.source, "/") then
+      return nil, ("launch: mirror source '%s' is not an absolute path"):format(mirror.source)
+    end
+  end
   return {
     argv = vim.list_extend({}, plan.argv),
     env = vim.tbl_extend("force", {}, plan.env or {}),
     files = vim.list_extend({}, plan.files or {}),
+    mirrors = vim.list_extend({}, plan.mirrors or {}),
   }
 end
 
@@ -666,13 +683,51 @@ function M.job_env(env, environ, truecolor)
   return full, true
 end
 
----Write `files` with mode 0600 into a new run dir (mode 0700). A short write fails like a write
----error. On failure, a run dir this call created is removed again.
----@param run_dir string
----@param files duet.LaunchFile[] checked by check()
+---Link each entry of `mirror.source` in `mirror.path`, except a name `mirror.path` already holds
+---(lstat: a link there counts too, and is never followed). A missing source, or one that is not a
+---directory, links nothing.
+---@param mirror duet.LaunchMirror
 ---@return boolean|nil ok
 ---@return string|nil err
-function M.write(run_dir, files)
+local function link_mirror(mirror)
+  local iter, scan_err, scan_code = vim.uv.fs_scandir(mirror.source)
+  if not iter then
+    if scan_code == "ENOENT" or scan_code == "ENOTDIR" then
+      return true
+    end
+    return nil, ("launch: cannot link %s: %s"):format(mirror.source, scan_err)
+  end
+  while true do
+    local name, next_err = vim.uv.fs_scandir_next(iter)
+    if not name then
+      if next_err then
+        return nil, ("launch: cannot link %s: %s"):format(mirror.source, next_err)
+      end
+      break
+    end
+    local link = vim.fs.joinpath(mirror.path, name)
+    if not vim.uv.fs_lstat(link) then
+      local target = vim.fs.joinpath(mirror.source, name)
+      local ok, err = vim.uv.fs_symlink(target, link)
+      if not ok then
+        return nil, ("launch: cannot link %s to %s: %s"):format(link, target, err)
+      end
+    end
+  end
+  return true
+end
+
+---Write `files` with mode 0600 into a new run dir (mode 0700), then make the `mirrors`' links.
+---The order keeps every write inside the run dir: first the directories (the run dir and each
+---mirror's, mode 0700), then the files (and their directories), and only then the links, each
+---where no name is yet (duet.LaunchMirror). A short write fails like a write error. On failure,
+---a run dir this call created is removed again (its links, never what they point to).
+---@param run_dir string
+---@param files duet.LaunchFile[] checked by check()
+---@param mirrors? duet.LaunchMirror[] checked by check()
+---@return boolean|nil ok
+---@return string|nil err
+function M.write(run_dir, files, mirrors)
   local existed = vim.uv.fs_stat(run_dir) ~= nil
   local made, mkdir_err = require("duet.util").mkdir_private(run_dir)
   if not made then
@@ -683,6 +738,12 @@ function M.write(run_dir, files)
       vim.fn.delete(run_dir, "rf")
     end
     return nil, msg
+  end
+  for _, mirror in ipairs(mirrors or {}) do
+    local dir_ok, dir_err = require("duet.util").mkdir_private(mirror.path)
+    if not dir_ok then
+      return fail(("launch: cannot create %s: %s"):format(mirror.path, dir_err))
+    end
   end
   for _, file in ipairs(files) do
     local dir_ok, dir_err = require("duet.util").mkdir_private(vim.fs.dirname(file.path))
@@ -702,10 +763,17 @@ function M.write(run_dir, files)
       return fail(("launch: cannot write %s: %s"):format(file.path, write_err))
     end
   end
+  for _, mirror in ipairs(mirrors or {}) do
+    local ok, err = link_mirror(mirror)
+    if not ok then
+      return fail(err --[[@as string]])
+    end
+  end
   return true
 end
 
----Remove a run dir, but only one under run_root().
+---Remove a run dir, but only one under run_root(). A symlink in it (duet.LaunchMirror) is
+---removed, never followed: what it points to stays.
 ---@param run_dir string
 function M.remove(run_dir)
   if is_inside(run_dir, M.run_root()) then
@@ -735,7 +803,7 @@ function M.prepare(agent, spec)
   if not address then
     return nil, server_err
   end
-  local written, write_err = M.write(spec.run_dir, plan.files)
+  local written, write_err = M.write(spec.run_dir, plan.files, plan.mirrors)
   if not written then
     return nil, write_err
   end

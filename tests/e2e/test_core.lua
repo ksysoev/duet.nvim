@@ -298,7 +298,7 @@ dispatcher["completes subcommands, agent names and prompt names"] = function()
     "Duet annotate ask close history info open restart review review-pr send toggle walkthrough"
   )
   expect_cmdline(child, "Duet o<Tab>", "Duet open")
-  expect_cmdline(child, "Duet open <C-a>", "Duet open claude codex copilot fake opencode pi")
+  expect_cmdline(child, "Duet open <C-a>", "Duet open claude codex copilot fake kiro opencode pi")
   expect_cmdline(child, "Duet open f<Tab>", "Duet open fake")
   expect_cmdline(child, "Duet ask <C-a>", "Duet ask critique explain fix mine")
   expect_cmdline(child, "Duet ask m<Tab>", "Duet ask mine")

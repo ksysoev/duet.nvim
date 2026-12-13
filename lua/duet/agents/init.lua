@@ -51,11 +51,24 @@ local M = {}
 ---@field path string absolute path inside `spec.run_dir`
 ---@field content string
 
+---A directory of the run dir that mirrors another directory through symlinks: the core creates
+---`path` (mode 0700) and links each entry of `source` in it (`path/<name>` → `source/<name>`),
+---except a name `path` already holds (a file of the plan, a directory a file or an earlier mirror
+---made), after it has written the plan's files, so no file of the plan is written through a link.
+---A missing `source`, or one that is not a directory, links nothing. The links are the only way
+---a plan reaches outside the run dir: what the agent writes through them lands in the files they
+---point to. Removing the run dir removes the links, never what they point to.
+---@class duet.LaunchMirror
+---@field path string absolute path of a directory inside `spec.run_dir`
+---@field source string absolute path of the directory whose entries are linked
+
 ---@class duet.LaunchPlan
 ---@field argv string[]
 ---@field env? table<string, string|vim.NIL> environment for the agent, over the editor's; `vim.NIL`
 ---  unsets a variable the agent would inherit. Missing means none
 ---@field files? duet.LaunchFile[] written by the core (mode 0600) before spawning; missing means none
+---@field mirrors? duet.LaunchMirror[] directories of links the core makes after the files, in order;
+---  missing means none
 
 ---@class duet.Capabilities
 ---@field mcp boolean the agent can attach duet's MCP server
@@ -133,6 +146,7 @@ local builtin = {
   claude = "duet.agents.claude",
   codex = "duet.agents.codex",
   copilot = "duet.agents.copilot",
+  kiro = "duet.agents.kiro",
   opencode = "duet.agents.opencode",
   pi = "duet.agents.pi",
 }

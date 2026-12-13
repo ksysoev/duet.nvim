@@ -267,6 +267,36 @@ local check_errors = {
     plan = { argv = { "fake" }, files = { { path = RUN, content = "a" } } },
     err = ("launch: file '%s' is outside the run dir %s"):format(RUN, RUN),
   },
+  {
+    name = "mirrors wrong type",
+    plan = { argv = { "fake" }, mirrors = "a" },
+    err = "launch: plan mirrors must be a list",
+  },
+  {
+    name = "mirror entry not a table",
+    plan = { argv = { "fake" }, mirrors = { "a" } },
+    err = "launch: plan has a malformed mirror entry",
+  },
+  {
+    name = "mirror without a source",
+    plan = { argv = { "fake" }, mirrors = { { path = RUN .. "/home" } } },
+    err = "launch: plan has a malformed mirror entry",
+  },
+  {
+    name = "mirror path outside the run dir",
+    plan = { argv = { "fake" }, mirrors = { { path = "/home/u/.kiro", source = "/tmp" } } },
+    err = "launch: mirror '/home/u/.kiro' is outside the run dir " .. RUN,
+  },
+  {
+    name = "mirror path equal to the run dir",
+    plan = { argv = { "fake" }, mirrors = { { path = RUN, source = "/home/u/.kiro" } } },
+    err = ("launch: mirror '%s' is outside the run dir %s"):format(RUN, RUN),
+  },
+  {
+    name = "mirror source not absolute",
+    plan = { argv = { "fake" }, mirrors = { { path = RUN .. "/home", source = ".kiro" } } },
+    err = "launch: mirror source '.kiro' is not an absolute path",
+  },
 }
 
 for _, case in ipairs(check_errors) do
@@ -276,14 +306,24 @@ for _, case in ipairs(check_errors) do
 end
 
 T["check()"]["defaults env and files to empty tables"] = function()
-  eq(launch().check({ argv = { "fake", "-x" } }, RUN), { argv = { "fake", "-x" }, env = {}, files = {} })
+  eq(launch().check({ argv = { "fake", "-x" } }, RUN), { argv = { "fake", "-x" }, env = {}, files = {}, mirrors = {} })
+end
+
+T["check()"]["keeps the mirrors, in order"] = function()
+  local mirrors = {
+    { path = RUN .. "/home", source = "/home/u/.kiro" },
+    { path = RUN .. "/home/agents", source = "/home/u/.kiro/agents" },
+  }
+  local checked = assert(launch().check({ argv = { "fake" }, mirrors = mirrors }, RUN))
+  eq(checked.mirrors, mirrors)
+  eq(checked.mirrors ~= mirrors, true)
 end
 
 T["check()"]["returns a new plan and leaves the adapter's alone"] = function()
   local plan = { argv = { "fake" }, files = { { path = RUN .. "/a", content = "a" } } }
   local copy = vim.deepcopy(plan)
   local checked = assert(launch().check(plan, RUN))
-  eq(checked, { argv = copy.argv, env = {}, files = copy.files })
+  eq(checked, { argv = copy.argv, env = {}, files = copy.files, mirrors = {} })
   eq(checked ~= plan, true)
   eq(plan, copy)
   table.insert(checked.argv, "--more")
@@ -449,6 +489,161 @@ T["write()"]["reports a run dir it cannot create"] = function()
   eq(exists(run_dir), false)
 end
 
+---What `path` is, without following a link: "link -> <target>", "file: <content>", "directory"
+---or nil when nothing is there.
+---@param path string
+---@return string|nil
+local function entry(path)
+  local stat = vim.uv.fs_lstat(path)
+  if not stat then
+    return nil
+  end
+  if stat.type == "link" then
+    return "link -> " .. assert(vim.uv.fs_readlink(path))
+  end
+  if stat.type == "file" then
+    return "file: " .. table.concat(vim.fn.readfile(path), "\n")
+  end
+  return stat.type
+end
+
+---A user's home of `files` (relative path -> content) in a new temporary directory.
+---@param files table<string, string>
+---@return string
+local function user_home(files)
+  local home = h.tmp_dir()
+  for rel, content in pairs(files) do
+    h.write_file(home, rel, content)
+  end
+  return home
+end
+
+local USER_FILES = {
+  ["settings/cli.json"] = "{}",
+  ["steering/style.md"] = "mine",
+  ["agents/mine.json"] = "user's mine",
+  ["agents/duet.json"] = "user's duet",
+}
+
+---Every file of `files` under `home` still has its content.
+---@param home string
+---@param files table<string, string>
+local function intact(home, files)
+  for rel, content in pairs(files) do
+    eq({ rel, entry(vim.fs.joinpath(home, rel)) }, { rel, "file: " .. content })
+  end
+end
+
+T["write()"]["links each entry of a mirror's source, in a directory with mode 0700"] = function()
+  local home = user_home(USER_FILES)
+  assert(vim.uv.fs_symlink(home .. "/nowhere", home .. "/dangling"))
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local path = run_dir .. "/home"
+  eq({ launch().write(run_dir, {}, { { path = path, source = home } }) }, { true })
+  eq(mode(path), tonumber("700", 8))
+  for _, name in ipairs({ "settings", "steering", "agents", "dangling" }) do
+    eq(entry(path .. "/" .. name), "link -> " .. home .. "/" .. name)
+  end
+  eq(vim.fn.readfile(path .. "/steering/style.md"), { "mine" })
+  intact(home, USER_FILES)
+end
+
+T["write()"]["never writes a file of the plan through a link: the name is the plan's"] = function()
+  local home = user_home(USER_FILES)
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local path = run_dir .. "/home"
+  local ok = launch().write(run_dir, {
+    { path = path .. "/agents/duet.json", content = "duet's" },
+    { path = path .. "/steering", content = "duet's steering" },
+  }, {
+    { path = path, source = home },
+    { path = path .. "/agents", source = home .. "/agents" },
+  })
+  eq(ok, true)
+  -- A real directory, with the plan's file and a link to each other entry of the user's.
+  eq(entry(path .. "/agents"), "directory")
+  eq(mode(path .. "/agents"), tonumber("700", 8))
+  eq(entry(path .. "/agents/duet.json"), "file: duet's")
+  eq(mode(path .. "/agents/duet.json"), tonumber("600", 8))
+  eq(entry(path .. "/agents/mine.json"), "link -> " .. home .. "/agents/mine.json")
+  eq(entry(path .. "/steering"), "file: duet's steering")
+  eq(entry(path .. "/settings"), "link -> " .. home .. "/settings")
+  intact(home, USER_FILES)
+  eq(entry(home .. "/steering"), "directory")
+end
+
+T["write()"]["never replaces a name with a link: the first mirror's link stays"] = function()
+  local first = user_home({ x = "first", a = "a" })
+  local second = user_home({ x = "second", b = "b" })
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local path = run_dir .. "/home"
+  local ok = launch().write(run_dir, {}, { { path = path, source = first }, { path = path, source = second } })
+  eq(ok, true)
+  eq(entry(path .. "/x"), "link -> " .. first .. "/x")
+  eq(entry(path .. "/a"), "link -> " .. first .. "/a")
+  eq(entry(path .. "/b"), "link -> " .. second .. "/b")
+end
+
+T["write()"]["a missing source links nothing"] = function()
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local path = run_dir .. "/home"
+  local missing = h.tmp_dir() .. "/never"
+  local ok = launch().write(run_dir, { { path = path .. "/agents/duet.json", content = "duet's" } }, {
+    { path = path, source = missing },
+    { path = path .. "/agents", source = missing .. "/agents" },
+  })
+  eq(ok, true)
+  eq(vim.fn.readdir(path), { "agents" })
+  eq(vim.fn.readdir(path .. "/agents"), { "duet.json" })
+  eq(exists(missing), false)
+end
+
+T["write()"]["a source that is not a directory links nothing"] = function()
+  local not_dir = user_home({ f = "a file" }) .. "/f"
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local path = run_dir .. "/home"
+  local ok = launch().write(run_dir, {}, { { path = path, source = not_dir } })
+  eq(ok, true)
+  eq(vim.fn.readdir(path), {})
+  eq(entry(not_dir), "file: a file")
+end
+
+T["write()"]["fails on a source it cannot read, and removes the run dir, not what its links point to"] = function()
+  local home = user_home(USER_FILES)
+  local unreadable = user_home({ f = "a file" })
+  vim.uv.fs_chmod(unreadable, 0)
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  local ok, err = launch().write(run_dir, {}, {
+    { path = run_dir .. "/home", source = home },
+    { path = run_dir .. "/other", source = unreadable },
+  })
+  vim.uv.fs_chmod(unreadable, tonumber("700", 8))
+  eq(ok, nil)
+  ---@cast err string
+  eq(vim.startswith(err, ("launch: cannot link %s: "):format(unreadable)), true)
+  eq(exists(run_dir), false)
+  intact(home, USER_FILES)
+  eq(entry(unreadable .. "/f"), "file: a file")
+end
+
+T["write()"]["fails on an error reading a source's entries, and removes the run dir"] = function()
+  local home = user_home(USER_FILES)
+  local run_dir = vim.fs.joinpath(h.tmp_dir(), "s1")
+  -- A read error in the middle of a directory cannot be set up in a test: stub it.
+  local fs_scandir_next = vim.uv.fs_scandir_next
+  -- selene: allow(incorrect_standard_library_use)
+  vim.uv.fs_scandir_next = function()
+    return nil, "EIO: i/o error"
+  end
+  local ok, result, err = pcall(launch().write, run_dir, {}, { { path = run_dir .. "/home", source = home } })
+  -- selene: allow(incorrect_standard_library_use)
+  vim.uv.fs_scandir_next = fs_scandir_next
+  eq(ok, true)
+  eq({ result, err }, { nil, ("launch: cannot link %s: EIO: i/o error"):format(home) })
+  eq(exists(run_dir), false)
+  intact(home, USER_FILES)
+end
+
 -- prepare() ------------------------------------------------------------------
 
 local saved_level
@@ -487,6 +682,7 @@ T["prepare()"]["writes the files and adds $NVIM, $DUET_SESSION, $DUET_LUA_DIR an
       DUET_LUA_DIR = vim.fs.normalize(vim.fn.getcwd()) .. "/lua",
     },
     files = { { path = spec.run_dir .. "/a.json", content = "a" } },
+    mirrors = {},
   })
   eq(vim.v.servername ~= "", true)
   eq(mode(spec.run_dir), tonumber("700", 8))
@@ -1278,6 +1474,29 @@ T["remove()"]["deletes a run dir under run_root() and nothing outside it"] = fun
   )
   eq(result, { inside = false, root = true })
   eq(exists(outside), true)
+end
+
+T["remove()"]["removes the links of a run dir, never what they point to"] = function()
+  local home = user_home(USER_FILES)
+  local result = child.lua(
+    [[
+    local L = require("duet.launch")
+    local run_dir = vim.fs.joinpath(L.run_root(), "s1")
+    local home = ...
+    local ok, err = L.write(run_dir, { { path = run_dir .. "/home/agents/duet.json", content = "duet's" } }, {
+      { path = run_dir .. "/home", source = home },
+      { path = run_dir .. "/home/agents", source = home .. "/agents" },
+    })
+    local linked = vim.uv.fs_lstat(run_dir .. "/home/settings").type
+    L.remove(run_dir)
+    return { ok = ok, err = err, linked = linked, gone = vim.uv.fs_lstat(run_dir) == nil }
+  ]],
+    { home }
+  )
+  eq(result, { ok = true, linked = "link", gone = true })
+  intact(home, USER_FILES)
+  eq(vim.fn.readdir(home), { "agents", "settings", "steering" })
+  eq(vim.fn.readdir(home .. "/agents"), { "duet.json", "mine.json" })
 end
 
 -- agent_version() --------------------------------------------------------------
