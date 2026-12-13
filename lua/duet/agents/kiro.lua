@@ -10,16 +10,22 @@
 ---   (default `~/.kiro`; a relative path, `/`, the home dir or one of its ancestors is ignored) holds
 ---   all of Kiro's own state but the sign-in. So the session's `KIRO_HOME` is `kiro-home/` in the run
 ---   dir, a link to each entry of the user's Kiro home (`agents.kiro.env.KIRO_HOME`, else the
----   editor's `$KIRO_HOME`, else `~/.kiro`; a `KIRO_HOME` shaped like a session home,
----   `…/duet/<id>/kiro-home`, that of an outer duet session, counts as unset), with a real
----   `agents/`: duet's agent file `duet-nvim.json` and a link to each of the user's agents (a user
----   agent named `duet-nvim` does not replace duet's; a project's `.kiro/agents/duet-nvim.json`
----   would, as Kiro prefers a workspace agent of the same name). The links are the plan's `mirrors`, made by duet.launch
+---   editor's `$KIRO_HOME`, else `~/.kiro`), with a real `agents/`: duet's agent file
+---   `duet-nvim.json` and a link to each of the user's agents (a user agent named `duet-nvim` does
+---   not replace duet's; a project's `.kiro/agents/duet-nvim.json` would, as Kiro prefers a
+---   workspace agent of the same name). The links are the plan's `mirrors`, made by duet.launch
 ---   after the files. Kiro's own writes (sessions, settings, history) go through the links into the
 ---   user's home, so `kiro-cli chat --v3 --resume` finds a duet session later. A top-level entry
 ---   that the user's home did not have when the session started (`sessions/` on a first-ever run)
 ---   is made in the run dir and lost at exit, and so is an agent created during the session
 ---   (`/agent create`, `kiro-cli agent create`): it is saved in the session's `agents/`.
+---   An edit to one of the user's agents during the session (`/agent edit`) may not reach their
+---   file either, if Kiro saves it by replacing the link rather than writing through it.
+--- - The agent's env also has `DUET_KIRO_HOME`, the user's Kiro home the session mirrors. A Neovim
+---   started in the agent's terminal inherits both; when its `KIRO_HOME` is shaped like a session
+---   home (`…/duet/<id>/kiro-home`, under any run root) and `DUET_KIRO_HOME` is a valid Kiro home,
+---   its sessions mirror `DUET_KIRO_HOME`, not the outer session's home. The shape alone changes
+---   nothing.
 --- - The agent file (V3 format, no V2-only `toolsSettings`, `allowedTools`, `toolAliases` or object
 ---   `hooks`, which V3 would migrate): `prompt` duet's system prompt (Kiro's base system prompt
 ---   still applies); `mcpServers` duet's bridge (`command`, `args`, `env`; Kiro passes its own
@@ -64,6 +70,9 @@ M.HOME_DIR = "kiro-home"
 M.AGENT_NAME = "duet-nvim"
 M.AGENT_FILE = "kiro-home/agents/duet-nvim.json"
 M.SKILLS_DIR = "skills"
+-- In the agent's environment: the user's Kiro home the session home mirrors, so that a duet
+-- session started in the agent's terminal mirrors it too, not this session's home.
+M.MARKER = "DUET_KIRO_HOME"
 
 local DESCRIPTION = "duet.nvim: the Neovim this Kiro runs in: open files, show documents, ask for reviews"
 
@@ -85,35 +94,54 @@ local function is_session_home(path)
   return vim.fs.basename(path) == M.HOME_DIR and vim.fs.basename(vim.fs.dirname(run_dir)) == "duet"
 end
 
----The user's Kiro home, as Kiro finds it: `kiro_home` when it is an absolute path other than
----`/`, the home dir or one of its ancestors, else `~/.kiro`. A `kiro_home` shaped like a session
----home (`…/duet/<id>/kiro-home`) is that of an outer duet session (an agent's terminal inherits
----its `KIRO_HOME`, and its Neovim may have another run root), not the user's: `~/.kiro` too.
----Pure: reads no file.
----@param kiro_home? string the `KIRO_HOME` the user gives Kiro
----@return string
-function M.user_home(kiro_home)
-  local home = vim.fs.normalize(vim.uv.os_homedir() or "/", { expand_env = false })
-  local default = vim.fs.joinpath(home, ".kiro")
+---`kiro_home` under Kiro's rules: an absolute path other than `/`, the home dir or one of its
+---ancestors, normalized; else nil.
+---@param kiro_home? string
+---@param home string the home dir, normalized
+---@return string|nil
+local function valid_home(kiro_home, home)
   if type(kiro_home) ~= "string" or not vim.startswith(kiro_home, "/") then
-    return default
+    return nil
   end
   local path = vim.fs.normalize(kiro_home, { expand_env = false })
   local _, contains_home = require("duet.util").relpath(home, path)
   if contains_home then
-    return default
-  end
-  if is_session_home(path) then
-    return default
+    return nil
   end
   return path
 end
 
----The `KIRO_HOME` this adapter's instance gives Kiro: its `env`'s, else the editor's.
+---The user's Kiro home, as Kiro finds it: `kiro_home` when it is an absolute path other than
+---`/`, the home dir or one of its ancestors, else `~/.kiro`. When `kiro_home` is shaped like a
+---session home (`…/duet/<id>/kiro-home`) and `marker` (`DUET_KIRO_HOME`, which a session gives
+---its agent: the user's home it mirrors) is a valid Kiro home, `kiro_home` is that of an outer
+---duet session (an agent's terminal inherits its environment, and its Neovim may have another run
+---root): `marker` instead. Without the marker, the shape alone changes nothing. Pure: reads no
+---file.
+---@param kiro_home? string the `KIRO_HOME` the user gives Kiro
+---@param marker? string the `DUET_KIRO_HOME` the user gives Kiro
+---@return string
+function M.user_home(kiro_home, marker)
+  local home = vim.fs.normalize(vim.uv.os_homedir() or "/", { expand_env = false })
+  local path = valid_home(kiro_home, home)
+  if not path then
+    return vim.fs.joinpath(home, ".kiro")
+  end
+  local outer = valid_home(marker, home)
+  if outer and is_session_home(path) then
+    return outer
+  end
+  return path
+end
+
+---The `KIRO_HOME` and `DUET_KIRO_HOME` this adapter's instance gives Kiro: each its `env`'s, else
+---the editor's.
 ---@param env? table<string, string>
----@return string|nil
+---@return string|nil kiro_home
+---@return string|nil marker
 local function given_home(env)
-  return (env or {}).KIRO_HOME or vim.env.KIRO_HOME
+  env = env or {}
+  return env.KIRO_HOME or vim.env.KIRO_HOME, env[M.MARKER] or vim.env[M.MARKER]
 end
 
 ---The JSON text of `value`. A string in it that is not valid UTF-8 (which JSON text must be) is
@@ -143,6 +171,8 @@ function M.agent_config(spec, user_home)
     servers = {
       [spec.mcp.name] = {
         command = spec.mcp.command[1],
+        -- An array even when empty (a one-word command): vim.json.encode() writes an empty table
+        -- that is not vim.empty_dict() as `[]`.
         args = vim.list_slice(spec.mcp.command, 2),
         -- An object even when empty: `[]` is not one.
         env = next(env) == nil and vim.empty_dict() or vim.deepcopy(env),
@@ -187,8 +217,9 @@ function M:launch(spec)
   vim.list_extend(argv, vim.deepcopy(self.args or {}))
   local user_home = M.user_home(given_home(self.env))
   local session_home = vim.fs.joinpath(spec.run_dir, M.HOME_DIR)
-  -- duet's KIRO_HOME wins over the user's, which is the mirror's source.
-  local env = vim.tbl_extend("force", {}, self.env or {}, { KIRO_HOME = session_home })
+  -- duet's KIRO_HOME wins over the user's, which is the mirror's source, and the marker says
+  -- which home that is (M.user_home()).
+  local env = vim.tbl_extend("force", {}, self.env or {}, { KIRO_HOME = session_home, [M.MARKER] = user_home })
   local files = {
     { path = vim.fs.joinpath(spec.run_dir, M.AGENT_FILE), content = json(M.agent_config(spec, user_home)) },
   }

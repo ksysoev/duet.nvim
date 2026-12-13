@@ -2249,14 +2249,18 @@ Kiro home or the project:
 - The session home links each entry of your Kiro home: the one
   `KIRO_HOME` in |duet-config-agents-env| names, else the editor's
   `$KIRO_HOME`, else `~/.kiro` (as Kiro, duet ignores a relative path, `/`
-  and your home directory or one of its ancestors; duet also ignores a
-  path shaped like the session home of another duet session,
-  `…/duet/<id>/kiro-home`, which a Neovim started in its terminal
-  inherits). Its `agents/` is a directory of its own: duet's agent
-  `duet-nvim.json`, and a link to each of your agents. An agent of yours
-  named `duet-nvim` does not replace duet's, but a project's
+  and your home directory or one of its ancestors). Its `agents/` is a
+  directory of its own: duet's agent `duet-nvim.json`, and a link to each
+  of your agents. An agent of yours named `duet-nvim` does not replace
+  duet's, but a project's
   `.kiro/agents/duet-nvim.json` does: Kiro prefers a project's agent to
   one of the same name in its home.
+- Kiro's environment also has `DUET_KIRO_HOME`, the Kiro home the session
+  mirrors. A Neovim started in Kiro's terminal inherits both: when its
+  `KIRO_HOME` is shaped like a session home (`…/duet/<id>/kiro-home`) and
+  `DUET_KIRO_HOME` is a path Kiro would accept as its home, its sessions
+  mirror `DUET_KIRO_HOME` rather than the outer session's home. Without
+  it, a path of that shape is used as it is.
 - duet's agent file has duet's MCP server (|duet-launch|) in
   `mcpServers`, the system prompt (|duet-config-system_prompt|) as its
   `prompt`, which Kiro adds to its own, and each of duet's skills
@@ -2274,7 +2278,9 @@ not found and resumes with its default agent. A top-level entry your Kiro
 home does not have when the session starts (such as `sessions/` before
 Kiro's first run) is made in the run dir and gone when the session ends.
 So is an agent you create during a session (`/agent create` or
-`kiro-cli agent create`): it is saved in the session's `agents/`. Create
+`kiro-cli agent create`): it is saved in the session's `agents/`. An edit
+to one of your agents during a session (`/agent edit`) may not reach your
+file either, if Kiro saves it by replacing the link. Create and edit
 agents outside duet, or in the project's `.kiro/agents/`. Removing the run
 dir removes the links, never what they point to. When your Kiro home does
 not exist yet, the session home holds only duet's agent.

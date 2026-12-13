@@ -2,17 +2,17 @@ local MiniTest = require("mini.test")
 local h = dofile("tests/helpers.lua")
 local eq = MiniTest.expect.equality
 
-local saved_home
+local saved_home, saved_marker
 
 local T = MiniTest.new_set({
   hooks = {
     pre_case = function()
       h.reset_modules()
-      saved_home = vim.env.KIRO_HOME
-      vim.env.KIRO_HOME = nil
+      saved_home, saved_marker = vim.env.KIRO_HOME, vim.env.DUET_KIRO_HOME
+      vim.env.KIRO_HOME, vim.env.DUET_KIRO_HOME = nil, nil
     end,
     post_case = function()
-      vim.env.KIRO_HOME = saved_home
+      vim.env.KIRO_HOME, vim.env.DUET_KIRO_HOME = saved_home, saved_marker
     end,
   },
 })
@@ -173,7 +173,7 @@ for _, case in ipairs(launch_cases) do
     require("duet.config").setup({ agents = { kiro = case.opts } })
     local plan = kiro():launch(spec(case.spec))
     eq(plan.argv, case.argv)
-    eq(plan.env, vim.tbl_extend("force", case.env or {}, { KIRO_HOME = HOME }))
+    eq(plan.env, vim.tbl_extend("force", case.env or {}, { KIRO_HOME = HOME, DUET_KIRO_HOME = default_home() }))
     eq(agent_file(plan), case.config)
     local by_path = files(plan)
     by_path[AGENT_FILE] = nil
@@ -190,6 +190,12 @@ T["launch()"]["writes no V2-only field, and empty objects as objects"] = functio
     eq({ field, text:find('"' .. field .. '"', 1, true) }, { field, nil })
   end
   eq(files(kiro():launch(spec()))[AGENT_FILE]:find('"mcpServers":{}', 1, true) ~= nil, true)
+end
+
+T["launch()"]["writes args as an array for a one-word mcp command"] = function()
+  local plan = kiro():launch(spec({ mcp = vim.tbl_extend("force", MCP, { command = { "/bin/duet-mcp" } }) }))
+  eq(files(plan)[AGENT_FILE]:find('"args":[]', 1, true) ~= nil, true)
+  eq(agent_file(plan).mcpServers.duet, { command = "/bin/duet-mcp", args = {}, env = { NVIM = "/s.sock" } })
 end
 
 -- The user's Kiro home, as Kiro finds it: the session home mirrors it.
@@ -211,20 +217,64 @@ local home_cases = {
     end,
     want = default_home,
   },
-  -- The session home of an outer duet session, which an agent's terminal inherits: not the user's.
-  { name = "an outer duet session's home: ~/.kiro", vim_env = "/run/duet/s0/kiro-home", want = default_home },
+  -- The session home of an outer duet session, which an agent's terminal inherits with the
+  -- marker, DUET_KIRO_HOME: the home that session mirrors.
   {
-    name = "agents.kiro.env's KIRO_HOME, an outer duet session's home: ~/.kiro",
-    env = "/run/duet/s0/kiro-home",
-    want = default_home,
+    name = "an outer duet session's home, with the marker: the marker's",
+    vim_env = "/run/duet/s0/kiro-home",
+    vim_marker = "/cfg/kiro",
+    want = "/cfg/kiro",
   },
-  { name = "a sibling of duet's run root: kept", vim_env = "/run/duet-other/kiro", want = "/run/duet-other/kiro" },
+  {
+    name = "agents.kiro.env's outer session home and marker, over the editor's",
+    env = "/run/duet/s0/kiro-home",
+    marker = "/cfg/kiro/",
+    vim_env = "/data/kiro",
+    vim_marker = "/data/kiro",
+    want = "/cfg/kiro",
+  },
+  {
+    name = "agents.kiro.env's outer session home, the editor's marker",
+    env = "/run/duet/s0/kiro-home",
+    vim_marker = "/data/kiro",
+    want = "/data/kiro",
+  },
   -- An outer session's Neovim may have another run root than this one's: its home is known by its shape.
   {
-    name = "a session home under another run root: ~/.kiro",
+    name = "a session home under another run root, with the marker: the marker's",
     vim_env = "/var/folders/x/nvim.u/OTHER/duet/abc/kiro-home",
-    want = default_home,
+    vim_marker = "/cfg/kiro",
+    want = "/cfg/kiro",
   },
+  -- The shape alone changes nothing: a user's own home may have it.
+  {
+    name = "a session-shaped home without the marker: kept",
+    vim_env = "/run/duet/s0/kiro-home",
+    want = "/run/duet/s0/kiro-home",
+  },
+  {
+    name = "a session-shaped home with a relative marker: kept",
+    vim_env = "/run/duet/s0/kiro-home",
+    vim_marker = "kiro",
+    want = "/run/duet/s0/kiro-home",
+  },
+  {
+    name = "a session-shaped home with the home dir as the marker: kept",
+    vim_env = "/run/duet/s0/kiro-home",
+    vim_marker = function()
+      return assert(vim.uv.os_homedir())
+    end,
+    want = "/run/duet/s0/kiro-home",
+  },
+  -- The marker matters only for a session-shaped home.
+  {
+    name = "a home not session-shaped, with the marker: kept",
+    vim_env = "/data/kiro",
+    vim_marker = "/cfg/kiro",
+    want = "/data/kiro",
+  },
+  { name = "unset, with the marker: ~/.kiro", vim_marker = "/cfg/kiro", want = default_home },
+  { name = "a sibling of duet's run root: kept", vim_env = "/run/duet-other/kiro", want = "/run/duet-other/kiro" },
   { name = "a path ending in kiro-home only: kept", vim_env = "/data/kiro-home", want = "/data/kiro-home" },
   {
     name = "kiro-home not under duet/<id>: kept",
@@ -239,12 +289,15 @@ for _, case in ipairs(home_cases) do
       return type(v) == "function" and v() or v
     end
     vim.env.KIRO_HOME = value(case.vim_env)
-    require("duet.config").setup({ agents = { kiro = { env = case.env ~= nil and { KIRO_HOME = case.env } or nil } } })
+    vim.env.DUET_KIRO_HOME = value(case.vim_marker)
+    local env = (case.env or case.marker) and { KIRO_HOME = case.env, DUET_KIRO_HOME = case.marker } or nil
+    require("duet.config").setup({ agents = { kiro = { env = env } } })
     local plan = kiro():launch(spec({ skills = { SKILL } }))
     local want = value(case.want)
     eq(plan.mirrors, mirrors(want))
-    -- duet's KIRO_HOME wins over the user's, which is the mirror's source.
+    -- duet's KIRO_HOME wins over the user's, which is the mirror's source; the marker names it.
     eq(plan.env.KIRO_HOME, HOME)
+    eq(plan.env.DUET_KIRO_HOME, want)
     eq(agent_file(plan).resources[5], "skill://" .. want .. "/skills/*/SKILL.md")
   end
 end
@@ -469,12 +522,17 @@ T["health()"]["warns about a version before 3.0 and a missing sign-in; says the 
   eq(advice, { [2] = { "Update Kiro CLI (`kiro-cli update`)" }, [3] = { "Run `kiro-cli login`" } })
 end
 
-T["health()"]["reports ~/.kiro for an outer duet session's KIRO_HOME"] = function()
+T["health()"]["reports the marker's home for an outer duet session's KIRO_HOME"] = function()
+  local home = h.tmp_dir()
+  local outer = vim.fs.joinpath(require("duet.launch").run_root(), "s0", "kiro-home")
+  local reports = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = outer, DUET_KIRO_HOME = home })
+  eq(reports[#reports], "info: sessions mirror your Kiro home " .. home)
+end
+
+T["health()"]["keeps a session-shaped KIRO_HOME without the marker"] = function()
   local outer = vim.fs.joinpath(require("duet.launch").run_root(), "s0", "kiro-home")
   local reports = health_reports(fake_cli("3.10.2", SIGNED_IN), { KIRO_HOME = outer })
-  local last = reports[#reports]
-  eq(last:find(default_home(), 1, true) ~= nil, true)
-  eq(last:find(outer, 1, true), nil)
+  eq(reports[#reports]:find(outer, 1, true) ~= nil, true)
 end
 
 ---Run health_reports() with vim.system stubbed: a command whose last word is a key of `results`

@@ -116,6 +116,8 @@ T["kiro gets duet's agent in a session home that mirrors the user's; duet_ping a
   -- KIRO_HOME: the session home in the run dir, not the user's.
   local session_home = session.run_dir .. "/kiro-home"
   eq(info.env.KIRO_HOME, session_home)
+  -- DUET_KIRO_HOME: the user's home it mirrors, for a duet session started in Kiro's terminal.
+  eq(info.env.DUET_KIRO_HOME, home)
   eq(mode(session_home), tonumber("700", 8))
   eq(entry(session_home .. "/settings"), "link -> " .. home .. "/settings")
   eq(entry(session_home .. "/steering"), "link -> " .. home .. "/steering")
