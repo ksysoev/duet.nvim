@@ -35,6 +35,8 @@ in the PR that changes what it says.
 
 - Before changing `bridge/` (the MCP and hook bridge processes, the RPC client of the editor, the JSON-RPC protocol)
   or how duet writes JSON (`lua/duet/utf8.lua`): read `bridge/AGENTS.md`.
+- Before changing an agent adapter or adding one (`lua/duet/agents/`: the adapter contract, the registry, the
+  adapters and their screen readers): read `lua/duet/agents/AGENTS.md`.
 
 ## Architecture
 
@@ -94,53 +96,7 @@ lua/duet/
                            --   loads it too)
   version.lua              -- duet's version: parse (`rocks-*/duet.nvim/<ver>-<rev>` in a path → `<ver>`, pure), get
                            --   (the bridge dir's path resolved, else "dev"; the bridge loads it too)
-  agents/init.lua          -- adapter registry and user overrides; mcp_json (spec.mcp as the `mcpServers` JSON
-                           --   most CLIs read, pure; the Claude adapter's mcp.json, the manual's adapter recipe);
-                           --   skill_md (a skill's SKILL.md: YAML frontmatter, then its content; pure; the Claude
-                           --   and Copilot adapters' plugins)
-  agents/claude.lua        -- Claude Code adapter; its plan hook's formats (read_plan: tool_input.plan or
-                           --   planFilePath; plan_decision: the PreToolUse hookSpecificOutput JSON, an
-                           --   allow with tool_input as updatedInput); hook_events (plan_review:
-                           --   PreToolUse of ExitPlanMode; status: UserPromptSubmit, Stop, Notification,
-                           --   SessionStart, PostToolUse (busy, every tool: needs you clears once a granted tool
-                           --   has run), StopFailure only from 2.1.78 and PostToolUseFailure only from 2.1.119,
-                           --   has_stop_failure and has_post_tool_use_failure of spec.version); spec.hooks in one settings.json (hooks.<event>);
-                           --   no settings.json of its own when its cmd or args pass --settings (hook_off:
-                           --   every hook);
-                           --   its health warns about that, about other ExitPlanMode hooks in Claude's settings
-                           --   (plan_hook_conflicts, pure; the user's and the project root's files, each read once,
-                           --   never written) and about a settings file it cannot read; the sign-in
-                           --   (`auth status`, from 2.1.40: has_auth_status; auth_report, pure; the method only);
-                           --   skills as a plugin `duet` in the run dir (`--plugin-dir`, SKILL.md with YAML
-                           --   frontmatter), its health: `--help` lists `--plugin-dir` (has_plugin_dir, pure)
-  agents/claude/screen.lua -- Claude Code's screen: classify lines, parse the input box, busy (the spinner row
-                           --   above the box, `esc to interrupt` in its footer; nil: no footer row, a
-                           --   menu or picker open (rows in their layout), or a footer row cut with `…`) (pure)
-  agents/codex.lua         -- Codex CLI adapter: everything as `-c` TOML overrides (MCP server, its tool timeout,
-                           --   env_vars the bridge needs, developer_instructions), no files; a small TOML value
-                           --   encoder (M.toml); an MCP name that is not a bare key refused; no plan hook;
-                           --   the hook `status` as `-c notify=[…]` (status: done only; read_status,
-                           --   read_conversation: `thread-id`; hook_off: a `-c notify` of the user's in cmd or
-                           --   args); screen_busy (#484: a turn no notify ends ends as idle); an outer Codex
-                           --   session's variables (SESSION_ENV) and tmux's (TERMINAL_ENV, #503) unset in the
-                           --   agent's env and its health's; its health: the sign-in (`login status`:
-                           --   auth_report, pure), the status off
-  agents/codex/screen.lua  -- Codex's screen: the composer (the last `› ` row), its input rows, dialogs, busy (the
-                           --   footer's `esc to interrupt`, else the nearest first-column row above the composer:
-                           --   the status row `(0s • esc to interrupt)`; nil: without the hint or cut with `…`) (pure)
-  agents/copilot.lua       -- GitHub Copilot CLI adapter: duet's MCP server as `--additional-mcp-config @<run
-                           --   dir>/mcp.json` (mcp_config, pure: a `local` server, tools `*`, tool_timeout_ms as
-                           --   its timeout), the skills as a plugin `duet` (`--plugin-dir`, plugin.json at its
-                           --   root), the system prompt as `.github/instructions/duet.instructions.md` of a run
-                           --   dir directory named in `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (instructions_dirs: after
-                           --   the user's from agents.copilot.env); tmux's variables unset in the agent's env and
-                           --   its health's (TERMINAL_ENV); no read_screen, no hooks; its health: the version
-                           --   (parse_version), the sign-in not checked, the variable only in the editor's env
-  agents/opencode.lua      -- opencode adapter: duet's MCP server and the system prompt's file (`instructions`) in
-                           --   `OPENCODE_CONFIG_CONTENT` (config_content, pure: the user's value from
-                           --   agents.opencode.env merged in; not a JSON object: an error), the prompt in the run
-                           --   dir; no read_screen, no hooks; its health: the version (parse_version: v1 and v2),
-                           --   the user's value (check_user_config), one only in the editor's env
+  agents/                  -- the agent adapters (map and rules: lua/duet/agents/AGENTS.md)
   terminal.lua             -- agent sessions (spawn, show/hide, toggle, exit); session.skills and session.hooks (the
                            --   skills and duet hooks given at start), session.conversation_id (duet.status sets it)
   terminal/screen.lua      -- screen snapshot (pty height, screen lines) for the adapter's read_screen; last_line
@@ -509,87 +465,12 @@ tests/                     -- unit and integration tests; tests/run.sh runs a su
 
 These are the main interfaces. Change them only deliberately, and update #1 and this file when you do.
 
-**Agent adapter** (`lua/duet/agents/*.lua`):
+**Agent adapter** (`lua/duet/agents/*.lua`): the contract is the annotations in `lua/duet/agents/init.lua`
+(`duet.Agent`, `duet.Capabilities`, `duet.LaunchSpec`, `duet.LaunchPlan`, …), and its rules are in
+`lua/duet/agents/AGENTS.md`: the core branches on `capabilities`, never on the agent's name, calls adapters through
+the `agents.*` wrappers where one exists, and `launch` stays pure.
 
-```lua
----@class duet.Agent
----@field name string
----@field cmd string[]                                              -- before any arguments duet adds
----@field args? string[]                                            -- extra arguments after cmd (agents.<name>.args)
----@field env? table<string,string>                                 -- extra environment (agents.<name>.env)
----@field version_args? string[]                                    -- cmd + these print its version: spec.version
----@field capabilities { mcp: boolean, plan_hook: boolean, system_prompt: boolean, skills?: boolean, status?: duet.StatusEvent[], screen_busy?: boolean }  -- duet.Capabilities
----@field hook_events? table<string, duet.HookEvent[]>             -- per duet hook, the agent events that run it
----@field launch fun(self, spec: duet.LaunchSpec): duet.LaunchPlan   -- pure: argv, env, files to write
----@field read_screen? fun(self, lines: string[]): duet.ScreenState  -- one call per read of the screen
----@field format_ref? fun(self, path: string, range?: integer[]): string  -- e.g. "@path (lines 10-20)"
----@field submit_text? fun(self, text: string): string                 -- text to paste before Enter submits it
----@field health? fun(self)                                            -- extra vim.health reports
----@field read_plan? fun(self, payload: any): duet.HookPlan|nil, string|nil  -- pure; required with plan_hook
----@field plan_decision? fun(self, decision?: "allow"|"deny", reason?: string, payload?: any): duet.broker.HookResult  -- pure; ditto
----@field read_status? fun(self, payload: any): duet.StatusEvent|nil, string|nil  -- pure; required with capabilities.status
----@field hook_off? fun(self, name: string): string|false|nil          -- pure: why this instance can't run duet hook `name`
----@field read_conversation? fun(self, payload: any): string|nil      -- pure: the conversation id in a `status` payload
-
----@alias duet.StatusEvent "busy"|"done"|"needs_you"|"idle"
-
----@class duet.HookEvent              -- an agent event that runs a duet hook (hook_events[name])
----@field event string                  -- e.g. Claude's "PreToolUse"
----@field matcher? string               -- e.g. "ExitPlanMode"
-
----@class duet.HookPlan                -- returned by read_plan: the plan in the hook `plan_review`'s payload
----@field text? string
----@field path? string                  -- a file that holds it (absolute, or relative to the session's root)
-
----@class duet.ScreenState             -- returned by read_screen
----@field ready boolean                 -- the TUI accepts input (its prompt, not a dialog)
----@field input? string                 -- input box as shown; send waits for it to change. nil: can't read it
----@field reason? string                -- why not ready: logged, and in the error, when a wait times out
----@field busy? boolean                 -- the agent shows it works (true), shows it does not (false); nil: can't
-                                        --   tell. Read with capabilities.screen_busy only
-
----@class duet.LaunchSpec              -- built by the core
----@field cwd string
----@field session_id string
----@field run_dir string                -- stdpath("run")/duet/<session-id>; all plan files live here
----@field mcp? { name: string, command: string[], env: table<string,string> }
----@field hooks? { name: string, event: string, matcher?: string, command: string[], timeout_s?: integer, async?: boolean }[]  -- duet.HookSpec[]
----@field system_prompt? string
----@field skills? { name: string, description: string, content: string }[]  -- duet.LaunchSkill[]
----@field tool_timeout_ms? integer
----@field version? string               -- what cmd + version_args printed, trimmed (launch.agent_version())
-
----@class duet.LaunchPlan              -- returned by the adapter
----@field argv string[]
----@field env? table<string,string|vim.NIL>   -- over the editor's env; vim.NIL unsets one. missing: none
----@field files? { path: string, content: string }[]   -- duet.LaunchFile[], written by duet.launch (0600) before spawn
-```
-
-These blocks restate the annotations in `lua/duet/agents/init.lua`, field by field; change both together.
-`register` rejects an adapter with `is_ready` or `read_input` (removed: `read_screen` replaced them), with an error
-that names `read_screen`, one with a malformed `hook_events`, and one with `capabilities.plan_hook` but without
-`read_plan`, `plan_decision` and a non-empty `hook_events.plan_review`, and one whose `capabilities.status` is not a
-non-empty list of status events (`duet.StatusEvent`) or that lacks `read_status` and a non-empty `hook_events.status`,
-and one whose `hook_off` or `read_conversation` is not a function, and one whose `capabilities.screen_busy` is not a
-boolean or is true without `read_screen` (`agents.reads_busy(agent)`: both). `agents.hook_off(agent, name)` (nil for an adapter
-without it, for nil or false, and for a throw or a value that is not a string, logged) leaves a hook out of
-`launch.spec()` (the Codex adapter: `status` when the user's `cmd` or `args` set `notify`; the Claude adapter:
-`plan_review` and `status` when they pass `--settings`), and `agents.read_conversation(agent, payload)` gives only a
-non-empty string. The core
-calls those through `agents.read_plan(agent, payload)` (`nil, "plan: …"` for an adapter without it, one that throws or
-gives neither a non-blank `text` nor a non-empty `path`) and `agents.plan_decision(agent, decision?, reason?,
-payload?)` (`payload`: the hook's, which the Claude adapter's allow echoes as `updatedInput`, since Claude Code shows
-its own dialog for ExitPlanMode after an allow without it; an adapter that throws or gives no hook result:
-`{ exit_code = 0 }`, logged), so the hook's payload and answer stay in the adapter's format and `plan.lua` knows
-neither.
-
-The core branches on `capabilities`, never on `agent.name`. `if agent == "claude"` must not appear outside
-`agents/claude.lua`. `agents.get(name)` returns a fresh instance with the user's `config.agents[name]` overrides
-(`cmd`, `args`, `env`) already applied, so adapters read `self.cmd`, `self.args` and `self.env` rather than their
-defaults. `launch` must stay pure: what it needs from the CLI comes in the spec, such as `spec.version`
-(`launch.agent_version(agent, root)`, for an adapter with `version_args`; the Claude adapter names the hook event StopFailure
-only from 2.1.78 on, `has_stop_failure`, and PostToolUseFailure only from 2.1.119 on, `has_post_tool_use_failure`, as a Claude Code before 2.1.101 ignores a settings file with an event it does
-not know). `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
+**Launch** (`lua/duet/launch.lua`): `duet.launch` builds the spec (`mcp`, `hooks`, `system_prompt`, `skills` and
 `tool_timeout_ms` only when `capabilities` allow them; `hooks`: each duet hook the session offers (`duet.HookOffer`
 `{ name, command, timeout_s?, async? }`) whose capability the agent has (`HOOK_GATES` in `launch.lua`, `plan_review`:
 `plan_hook`; a hook without a gate is left out), once per event of the adapter's `hook_events[name]` (none: no
@@ -600,8 +481,7 @@ below) to `env` (the agent's hooks inherit them: `launch.hook_command(name)`
 gives an adapter `{ vim.v.progpath, "-l", <bridge_dir>/hook.lua, name }`); the terminal only spawns the prepared plan. `jobstart()` passes `vim.NIL` on as
 "v:null", so a plan that unsets a variable the editor has is spawned with `clear_env` and the environment the job
 would inherit (`launch.job_env(env, vim.fn.environ())`: without `TERM`, `NVIM`, `COLUMNS` and the others Neovim sets
-or drops for a terminal job, and `COLORTERM=truecolor` with `'termguicolors'`). The Claude adapter unsets the variables an outer Claude Code session sets
-(`CLAUDECODE`, `CLAUDE_PID`, …: its `SESSION_ENV`) unless the user sets them in `agents.claude.env`. What a session
+or drops for a terminal job, and `COLORTERM=truecolor` with `'termguicolors'`). What a session
 offers comes from `launch.options(agent, id, cwd)`: `mcp = { name = "duet", command = { vim.v.progpath, "-l", <bridge_dir>/mcp.lua },
 env = { NVIM, DUET_SESSION, DUET_LOG_LEVEL, DUET_LUA_DIR } }` (the level from `agent.env`, else `log.level_name()`;
 `launch.bridge_dir()`: `<root>/bridge` when it has `mcp.lua`, `<root>` the parent of `lua_dir()`, made absolute when
@@ -616,10 +496,8 @@ bottom of `launch.lua`; a feature adds its part there and describes only tools t
 with `capabilities.skills` and `capabilities.mcp` while the `skills` option is on, `skills` (the skills registered with
 `launch.register_skill(name, { description, content })`, a name of words of `a-z` and `0-9` joined by `-`; the built-in ones,
 `walkthrough` and `review-pr`, whose bodies are `review/walkthrough/prompt.lua`'s and `review/review_pr.lua`'s
-`skill()`, at the bottom of `launch.lua`). The Claude
-adapter writes them as a plugin `duet` in the run dir (`plugin/.claude-plugin/plugin.json`,
-`plugin/skills/<name>/SKILL.md`, `agents.skill_md()`) passed with `--plugin-dir`, so Claude Code shows `/duet:<name>`;
-the Copilot adapter the same with `plugin/plugin.json`, which Copilot shows as `/duet:<name>` too. The session keeps the
+`skill()`, at the bottom of `launch.lua`).
+`spec.version` is `launch.agent_version(agent, root)`, for an adapter with `version_args`. The session keeps the
 plan's `argv` and file paths for `:Duet info`, which shows them through `launch.redact()`.
 
 **Agent status** (`lua/duet/status.lua`, #446): `status.get(session)` is `"exited"` once the session no longer runs,
