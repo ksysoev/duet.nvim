@@ -1,0 +1,48 @@
+name: real 1.0.125 busy stream
+version: 1.0.125
+source: capture
+size: 80x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows a turn streaming its reply: `◎ Working · 1.1 KiB ctrl+c interrupt` in the footer.
+ready: true
+input: 36
+busy: true
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+| ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ ┃
+|  ❯ Write a 60-line poem about the sea. Do not use any tools.          19:38   ┃
+| ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀ ┃
+| ● Copilot Fusion selected MAI Code 2 Flash because it was the best choice out ┃
+|   of the models available in your plan.                                       ┃
+|                                                                               ┃
+| ❯ Thought for 1s                                                              ┃
+|                                                                               ┃
+| The sea wakes under a dimming sky,                                            ┃
+| A silver bell in the hush of evening.                                         ┃
+| Its breath moves over the patient sand,                                       ┃
+| Unfolding names the shore cannot keep.                                        ┃
+|                                                                               ┃
+| Far beyond, the daylight founders,                                            ┃
+| A gold ship sinking beyond the reeds.                                         ┃
+| The gulls write nothing on the wind,                                          ┃
+| Yet every wing is a sentence.                                                 ┃
+|                                                                               ┃
+| I have come here to be alone,                                                 ┃
+| But the sea keeps no solitude.                                                ┃
+| It gathers all the vanished rivers,                                           ┃
+| All the lost roads, all the prayers.                                          ┃
+|                                                                               ┃
+| It carries cold stars in its pockets,                                         ┃
+| And foam like small, unquiet moons.                                           ┃
+| The moon above is only an anchor,                                             ┃
+| Drawing the water toward itself.                                              ┃
+|                                                                               ┃
+| At dusk, the cliffs become dark figures,                                      ┃
+| Listening for something olde                                                  ┃
+|                                                                               ┃
+| ~/code/sandbox/copilot/runs/e2e/proj                       Session: 0 AIC used 
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃  
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ◎ Working · 1.1 KiB ctrl+c interrupt    Copilot Fusion · Standard → mai-code-… 

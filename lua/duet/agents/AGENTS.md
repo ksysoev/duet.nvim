@@ -24,7 +24,8 @@ codex.lua                  -- Codex CLI: every setting as a `-c` TOML override, 
                            --   (done only); health (sign-in)
 codex/screen.lua           -- Codex's screen: the composer, its input rows, dialogs, busy (pure)
 copilot.lua                -- GitHub Copilot CLI: MCP config, skills, status hooks (the plugin's hooks.json) and
-                           --   system prompt as files in the run dir; no read_screen; health (version)
+                           --   system prompt as files in the run dir; health (version)
+copilot/screen.lua         -- Copilot CLI's screen: the input box, its input rows, dialogs, busy (pure)
 opencode.lua               -- opencode: MCP server and system prompt file in `OPENCODE_CONFIG_CONTENT`; no
                            --   hooks; health (version, the user's config value)
 opencode/screen.lua        -- opencode's screen: the input box, its input rows, dialogs, busy (pure)
@@ -107,11 +108,12 @@ pi.lua                     -- pi: system prompt, skills and an extension that re
 - **Screen parsing lives in `<agent>/screen.lua`**, with no I/O and no other duet modules, so the adapter tests
   can load it on its own.
 - **Tested against captures.** `tests/captures/<agent>/*.screen` hold real screens (and hand-built variants) with
-  what the adapter must read; `tests/test_agents_claude.lua`, `tests/test_agents_codex.lua` and
-  `tests/test_agents_opencode.lua` run every one of their agent. A change to how the CLI draws a screen
-  comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the Claude or opencode reading
-  with the fake's mode updated to match (Claude-like: `tests/e2e/fixtures/claude_screen.lua`; opencode-like: its
-  mode in `tests/e2e/fixtures/fake_agent.lua`).
+  what the adapter must read; `tests/test_agents_claude.lua`, `tests/test_agents_codex.lua`,
+  `tests/test_agents_opencode.lua` and `tests/test_agents_copilot.lua` run every one of their agent. A change to
+  how the CLI draws a screen comes with a capture of it (`tests/AGENTS.md`, "Capture files"), and a change to the
+  Claude, opencode or Copilot reading with the fake's mode updated to match (Claude-like:
+  `tests/e2e/fixtures/claude_screen.lua`; opencode-like and Copilot-like: their modes in
+  `tests/e2e/fixtures/fake_agent.lua`).
 
 ### External facts
 

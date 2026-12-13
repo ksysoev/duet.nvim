@@ -1,0 +1,48 @@
+name: real 1.0.125 wide
+version: 1.0.125
+source: capture
+size: 120x38
+note: Taken from Copilot CLI 1.0.125 running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch folder.
+note: Shows the empty box in a 120-column terminal, `← open sidebar` in the footer.
+ready: true
+input: 36
+busy: false
+screen:
+|  Current   Sessions   Issues   Pull requests   Gists   
+|
+| She simply keeps changing across the sky.                                                                             ┃
+|                                                                                                                       ┃
+| Waxing, she gathers a curve, then a crown,                                                                            ┃
+| A crescent that glides from the dark and down.                                                                        ┃
+| Then fuller and fuller, she fills the air,                                                                            ┃
+| Till every window receives her care.                                                                                  ┃
+|                                                                                                                       ┃
+| Then one by one, the bright edges erode,                                                                              ┃
+| As she travels a path we cannot decode.                                                                               ┃
+| At last she is absent, veiled by the black,                                                                           ┃
+| And all of the stars seem to call her back.                                                                           ┃
+|                                                                                                                       ┃
+| But darkness itself makes the return plain,                                                                           ┃
+| A sliver appears in the night again.                                                                                  ┃
+| The cycle continues, serene and sure,                                                                                 ┃
+| Its distance from us both tender and pure.                                                                            ┃
+|                                                                                                                       ┃
+| We send our wishes through starlit halls,                                                                             ┃
+| Past drifting clouds and the satellites' calls.                                                                       ┃
+| The moon makes no promises, answers no plea,                                                                          ┃
+| Yet hope takes a shape by the sea, then the sea.                                                                      ┃
+|                                                                                                                       ┃
+| Some nights she is amber, heavy and low,                                                                              ┃
+| Some nights a coin in a river of snow.                                                                                ┃
+| Yet always we lift our uncertain eyes,                                                                                ┃
+| And find                                                                                                              ┃
+|                                                                                                                       ┃
+| Incomplete response                                                                                                   ┃
+|                                                                                                                       ┃
+| ● Operation cancelled by user                                                                                         ┃
+|                                                                                                                       ┃
+| ~/code/sandbox/copilot/runs/e2e/proj                                                            Session: 0.08 AIC used
+|╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+|┃  
+|╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+| ← open sidebar · Interactive · Manual Approval · / commands               Copilot Fusion · Standard → mai-code-2-flash

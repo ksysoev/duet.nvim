@@ -1,0 +1,229 @@
+---@brief GitHub Copilot CLI's screen, read in one pure pass (M.parse): the live input box and its
+--- rows, or the reason there is none, and whether a turn runs (M.busy). No I/O and no other duet
+--- modules, so the adapter tests can load it on their own.
+---
+--- Copilot CLI's TUI, as 1.0.125 draws it (real runs in duet, in tmux, December 2026;
+--- tests/captures/copilot holds them):
+--- - The input box, at the bottom, in the first column, or right after the sidebar's `│`
+---   (U+2502) when the sidebar is open on the left: a top row `╻` (U+257B) and a run of `▄`
+---   (U+2584); one row per input row, `┃` (U+2503), a space and the text (an empty input is `┃`
+---   and spaces; a longer input wraps, one row each); the edge, `╹` (U+2579) and a run of `▀`
+---   (U+2580). A paste of many lines shows as a summary, `[Paste #1 - 30 lines]`; a one-line
+---   paste of 200 characters shows as it is, wrapped.
+--- - The footer, right below the edge: `Interactive · Manual Approval · / commands …` when idle
+---   (`Plan ·`, `ctrl+c again to exit`, `← open sidebar · …`, cut with `…` when narrow); while a
+---   turn runs, `● Working ctrl+c interrupt` (`◎ Working · 1.1 KiB …`), or, with text typed
+---   meanwhile, `● ctrl+c interrupt · ctrl+enter enqueue`. A Ctrl+C mid-turn ends it with
+---   `● Operation cancelled by user` in the transcript and the idle footer.
+--- - With the sidebar focused, its footer says `→ focus timeline`: a paste would go to it.
+--- - Earlier prompts in the transcript are ` ▄▄▄…`, `  ❯ <text>` and ` ▀▀▀…`, one column in and
+---   with no corners: never the box. The popup of slash commands sits right above the box's top
+---   row, its rows `┃ ❯ /add-dir  …`: not the box's.
+--- - Dialogs replace the box: the folder trust and the permission request are a box `╭──╮`
+---   whose first row is its title (`│ Confirm folder trust │`; a permission request asks `Do
+---   you want to run this command?`), and end with `↑/↓ to navigate · enter to select · esc to
+---   cancel`; a question (ask_user) shows `Copilot needs information.` between rules, and
+---   `… esc cancel`; the model picker is full screen, with its own search box (no corners) and
+---   a hint that ends in `esc to cancel`, wrapped.
+--- - At start, before the box, only the tab row `[Current]  Sessions   Issues …` shows.
+--- Only 1.0.125 is checked: another version may draw it otherwise.
+
+local M = {}
+
+-- The sidebar's border (U+2502); the box's top corner (U+257B) and its run (U+2584); the box's
+-- left border (U+2503); its edge's corner (U+2579) and the edge's run (U+2580).
+M.SIDE = "\226\148\130"
+M.TOP = "\226\149\187"
+M.LOWER = "\226\150\132"
+M.BAR = "\226\148\131"
+M.CORNER = "\226\149\185"
+M.HALF = "\226\150\128"
+
+-- The reason given when there is no input box.
+local NO_BOX = "no input box on screen"
+
+-- The error of M.input and M.busy given a screen M.parse found no box on (a programmer error).
+local NOT_PARSED = "copilot screen: no input box parsed"
+
+---The parsed screen (see M.parse). Indexes are 1-based in the screen's lines.
+---@class duet.copilot.Screen
+---@field edge? integer the box's edge row; nil when there is no box
+---@field first? integer the input's first row
+---@field last? integer the input's last row
+---@field sidebar? boolean the box is right of the sidebar
+---@field reason? string why there is no input box; set when `edge` is nil
+
+---The bytes of `line` before `glyph`, when `glyph` starts it or follows the sidebar's `│`
+---(its first one in the row); nil otherwise.
+---@param line string
+---@param glyph string
+---@return string|nil
+local function before(line, glyph)
+  local at = line:find(glyph, 1, true)
+  if not at then
+    return nil
+  end
+  local prefix = line:sub(1, at - 1)
+  if prefix == "" or vim.endswith(prefix, M.SIDE) then
+    return prefix
+  end
+  return nil
+end
+
+---Whether `line` is the box's edge (`╹▀`) or top row (`╻▄`), as `corner` and `run` say, at the
+---first column or right after the sidebar; the bytes before it.
+---@param line string
+---@param corner string
+---@param run string
+---@return string|nil prefix
+local function rule_of(line, corner, run)
+  return before(line, corner .. run)
+end
+
+---Whether `line` is one of the box's input rows: `┃` at the first column or right after the
+---sidebar (as the edge, `sidebar`), then the end of the row or a space.
+---@param line string
+---@param sidebar boolean
+---@return boolean
+local function box_row(line, sidebar)
+  local prefix = before(line, M.BAR)
+  if not prefix or (prefix ~= "") ~= sidebar then
+    return false
+  end
+  local next_char = line:sub(#prefix + #M.BAR + 1, #prefix + #M.BAR + 1)
+  return next_char == "" or next_char == " "
+end
+
+---`line` without the borders of a box it sits in (`│`) and spaces at either end.
+---@param line string
+---@return string
+local function unboxed(line)
+  local text = vim.trim(line)
+  text = text:gsub("^" .. M.SIDE, ""):gsub(M.SIDE .. "$", "")
+  return vim.trim(text)
+end
+
+---Whether `lines` hint at a dialog: `esc to cancel` or `esc cancel`, also across two rows (a
+---wrapped hint).
+---@param lines string[]
+---@return boolean
+local function esc_hint(lines)
+  for i, line in ipairs(lines) do
+    local text = unboxed(line) .. " " .. unboxed(lines[i + 1] or "")
+    if text:find("esc to cancel", 1, true) or text:find("esc cancel", 1, true) then
+      return true
+    end
+  end
+  return false
+end
+
+---The title of a boxed dialog: the first row under a `╭` row that holds text.
+---@param lines string[]
+---@return string|nil
+local function boxed_title(lines)
+  for i, line in ipairs(lines) do
+    local next_line = lines[i + 1]
+    if vim.startswith(vim.trim(line), "\226\149\173") and next_line and vim.startswith(next_line, M.SIDE) then
+      local title = unboxed(next_line)
+      if title ~= "" then
+        return title
+      end
+    end
+  end
+  return nil
+end
+
+---Why there is no box, from what the screen shows instead.
+---@param lines string[]
+---@return string
+local function no_box_reason(lines)
+  for _, line in ipairs(lines) do
+    if vim.startswith(unboxed(line), "Do you want to") then
+      return "a permission request is open"
+    end
+  end
+  for _, line in ipairs(lines) do
+    if line:find("Copilot needs information", 1, true) then
+      return "a question is open"
+    end
+  end
+  if esc_hint(lines) then
+    local title = boxed_title(lines)
+    return title and ("a dialog is open: " .. title) or "a dialog is open"
+  end
+  return NO_BOX
+end
+
+---Parse the screen: the live input box (its input rows and its edge), or why there is none.
+--- - The edge: the last row that is `╹` and a run of `▀` at the first column or right after the
+---   sidebar's `│`. None: the reason from the screen, in this order: a row that asks `Do you
+---   want to …` (a permission request), `Copilot needs information` (a question), a dialog's
+---   `esc to cancel` or `esc cancel` (with a boxed dialog's title when it has one), else no box.
+--- - The box: the input rows right above the edge (`┃` and a space, or `┃` alone, in the edge's
+---   column), at least one, and right above them its top row (`╻▄…`).
+--- - The footer, the row below the edge, says `focus timeline`: the sidebar has focus.
+---@param lines string[]
+---@return duet.copilot.Screen
+function M.parse(lines)
+  local row, prefix
+  for i = #lines, 1, -1 do
+    prefix = rule_of(lines[i], M.CORNER, M.HALF)
+    if prefix then
+      row = i
+      break
+    end
+  end
+  if not row then
+    return { reason = no_box_reason(lines) }
+  end
+  local sidebar = prefix ~= ""
+  local top = row - 1
+  while top >= 1 and box_row(lines[top], sidebar) do
+    top = top - 1
+  end
+  local top_prefix = top >= 1 and rule_of(lines[top], M.TOP, M.LOWER) or nil
+  if not top_prefix or (top_prefix ~= "") ~= sidebar or row - top < 2 then
+    return { reason = NO_BOX }
+  end
+  local footer = lines[row + 1] or ""
+  if footer:find("focus timeline", 1, true) then
+    return { reason = "the sidebar has focus" }
+  end
+  return { edge = row, first = top + 1, last = row - 1, sidebar = sidebar }
+end
+
+---The input rows as shown, without the sidebar, the `┃` and the space after it, trailing
+---spaces removed, joined with "\n" (an empty box: "").
+---@param lines string[]
+---@param parsed duet.copilot.Screen with a box
+---@return string
+function M.input(lines, parsed)
+  local rows = {}
+  for k = assert(parsed.first, NOT_PARSED), assert(parsed.last, NOT_PARSED) do
+    local line = lines[k]
+    local at = assert(line:find(M.BAR, 1, true), NOT_PARSED)
+    rows[#rows + 1] = (line:sub(at + #M.BAR):gsub("^ ", ""):gsub("%s+$", ""))
+  end
+  return table.concat(rows, "\n")
+end
+
+---Whether the screen shows a turn running, for a parsed screen with a box (see M.parse): the
+---footer, the row below the edge (right of the sidebar's `│` when the box is), says `Working`
+---or `interrupt` (`ctrl+c interrupt`). nil when there is no footer (the edge is the last row,
+---or the row below it is blank): can't tell.
+---@param lines string[]
+---@param parsed duet.copilot.Screen with a box
+---@return boolean|nil busy nil: can't tell
+function M.busy(lines, parsed)
+  local footer = lines[assert(parsed.edge, NOT_PARSED) + 1] or ""
+  if parsed.sidebar then
+    local at = footer:find(M.SIDE, 1, true)
+    footer = at and footer:sub(at + #M.SIDE) or footer
+  end
+  if vim.trim(footer) == "" then
+    return nil
+  end
+  return footer:find("Working", 1, true) ~= nil or footer:find("interrupt", 1, true) ~= nil
+end
+
+return M
