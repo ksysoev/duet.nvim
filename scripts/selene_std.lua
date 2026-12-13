@@ -10,7 +10,7 @@
 --
 -- The output depends only on the Neovim version, so it refuses another version than PIN: the
 -- one CI's lint job runs the type check with (.github/workflows/ci.yml). Bump both together,
--- then run `mise run std` (AGENTS.md, Formatting and lint).
+-- then run `mise run std` (CONTRIBUTING.md, Tooling internals).
 
 local PIN = "0.12.6"
 
