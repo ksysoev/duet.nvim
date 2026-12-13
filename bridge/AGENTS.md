@@ -34,8 +34,8 @@ hook.lua                   -- the hook entry point (`nvim -l bridge/hook.lua <na
   result's `stdout`. Never `print`, `io.write` or `io.stdout:write` elsewhere (`tests/test_conventions.lua`'s
   `bridge-stdout`); diagnostics go to the log (`duet.log`, tagged `bridge:<pid>`) or stderr.
 - **Few duet modules.** A bridge requires only `duet.log` and (the MCP bridge) `duet.version`, plus what those load.
-  Bridge modules load each other with `dofile`, never `require`. They do not load `duet.util`, so timed checks use
-  luv timers and `vim.defer_fn`, not `util.poll`.
+  Bridge modules load each other with `dofile`, never `require`. Timed checks use luv timers and `vim.defer_fn`, not
+  `duet.util`'s `util.poll` (`duet.log` loads `duet.util` only to create a missing log directory).
 - **Module lookup.** `boot.lua` puts duet's modules first on `package.path`: `<plugin>/lua` when it holds
   `duet/launch.lua` (a git install: modules that match the bridge, whatever `$DUET_LUA_DIR` the agent's shell
   inherited), else `$DUET_LUA_DIR` (a LuaRocks install). `protocol.lua` finds `duet/utf8.lua` in the same order.
@@ -76,8 +76,8 @@ Details: `boot.lua`, `mcp.lua`, `hook.lua`.
 
 ### MCP protocol
 
-- **`protocol.lua` stays pure**: no stdin, stdout or editor; `mcp.lua` holds the I/O. It registers no module (it
-  loads `duet/utf8.lua` with `dofile`), so it runs in any Neovim.
+- **`protocol.lua` stays pure**: no stdin, stdout or editor; `mcp.lua` holds the I/O. So it runs in any Neovim,
+  `nvim -l` included. It registers no module: it loads `duet/utf8.lua` with `dofile`.
 - A tool call answers through `respond`, now or later, exactly once; **a cancelled call gets no response**. A failed
   tool is an `isError` result; a JSON-RPC error (e.g. an unknown tool or prompt, `INVALID_PARAMS`) is for the
   protocol's own failures.

@@ -77,8 +77,13 @@ local function module_map_gaps(lines, dir, exists)
   while lines[i] and lines[i] ~= "## Module map" do
     i = i + 1
   end
-  while lines[i] and lines[i] ~= "```" do
+  i = i + 1
+  -- The map is the section's first fenced block: a fence after the next heading is not its.
+  while lines[i] and lines[i] ~= "```" and not vim.startswith(lines[i], "## ") do
     i = i + 1
+  end
+  if lines[i] ~= "```" then
+    i = #lines + 1
   end
   local wrong, checked = {}, 0
   if not lines[i] then
@@ -329,8 +334,12 @@ T["module map: a path exists if and only if it is not marked planned"] = functio
   local wrong = {}
   for _, path in ipairs(files) do
     local dir = vim.fs.dirname(path)
-    local gaps, checked = module_map_gaps(vim.fn.readfile(path), dir == "." and "" or dir .. "/")
-    MiniTest.expect.no_equality(checked, 0)
+    local lines = vim.fn.readfile(path)
+    local gaps, checked = module_map_gaps(lines, dir == "." and "" or dir .. "/")
+    -- A file need not have a map, but one with the heading maps something.
+    if checked == 0 and (path == "AGENTS.md" or vim.tbl_contains(lines, "## Module map")) then
+      gaps = { path .. ": a `## Module map` with no paths" }
+    end
     vim.list_extend(wrong, gaps)
   end
   eq(wrong, {})
@@ -362,6 +371,13 @@ T["module map: the gaps of a map"] = MiniTest.new_set({
     {
       "no module map",
       { "# x", "", "```", "a.lua", "```" },
+      "bridge/",
+      {},
+      { wrong = {}, checked = 0 },
+    },
+    {
+      "a fence after the next heading is not the map",
+      { "## Module map", "No map yet.", "", "## Rules", "```", "a.lua", "```" },
       "bridge/",
       {},
       { wrong = {}, checked = 0 },
