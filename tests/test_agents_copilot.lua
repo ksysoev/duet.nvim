@@ -1,0 +1,301 @@
+local MiniTest = require("mini.test")
+local h = dofile("tests/helpers.lua")
+local eq = MiniTest.expect.equality
+
+local T = MiniTest.new_set({
+  hooks = {
+    pre_case = h.reset_modules,
+  },
+})
+
+local RUN = "/run/duet/s1"
+local MCP_FILE = RUN .. "/mcp.json"
+local PLUGIN = RUN .. "/plugin"
+local INSTRUCTIONS = RUN .. "/instructions"
+local PROMPT_FILE = INSTRUCTIONS .. "/.github/instructions/duet.instructions.md"
+local ENV = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS"
+
+local function copilot()
+  return assert(require("duet.agents").get("copilot"))
+end
+
+local function spec(extra)
+  return vim.tbl_extend("force", { cwd = "/work", session_id = "s1", run_dir = RUN }, extra or {})
+end
+
+local MCP = { name = "duet", command = { "/bin/nvim", "-l", "/p/bridge/mcp.lua" }, env = { NVIM = "/s.sock" } }
+
+local SKILL = { name = "walkthrough", description = 'Walk "them" through', content = "Do it.\n" }
+
+---duet's server entry of MCP above, with `extra` over it.
+local function server(extra)
+  return vim.tbl_extend("force", {
+    type = "local",
+    command = "/bin/nvim",
+    args = { "-l", "/p/bridge/mcp.lua" },
+    env = { NVIM = "/s.sock" },
+    tools = { "*" },
+  }, extra or {})
+end
+
+---The plan's files by path.
+---@param plan duet.LaunchPlan
+---@return table<string, string>
+local function files(plan)
+  local out = {}
+  for _, file in ipairs(plan.files or {}) do
+    out[file.path] = file.content
+  end
+  return out
+end
+
+T["launch()"] = MiniTest.new_set()
+
+local launch_cases = {
+  { name = "nothing offered", spec = {}, argv = { "copilot" }, files = {} },
+  {
+    name = "an mcp server: --additional-mcp-config @<file in the run dir>",
+    spec = { mcp = MCP },
+    argv = { "copilot", "--additional-mcp-config", "@" .. MCP_FILE },
+    files = { [MCP_FILE] = { mcpServers = { duet = server() } } },
+  },
+  {
+    name = "an mcp server with a tool timeout, in ms",
+    spec = { mcp = MCP, tool_timeout_ms = 3600000 },
+    argv = { "copilot", "--additional-mcp-config", "@" .. MCP_FILE },
+    files = { [MCP_FILE] = { mcpServers = { duet = server({ timeout = 3600000 }) } } },
+  },
+  {
+    name = "skills: --plugin-dir <plugin in the run dir>",
+    spec = { skills = { SKILL } },
+    argv = { "copilot", "--plugin-dir", PLUGIN },
+    files = {
+      [PLUGIN .. "/plugin.json"] = { name = "duet", description = "duet.nvim's skills for this session" },
+      [PLUGIN .. "/skills/walkthrough/SKILL.md"] = '---\nname: "walkthrough"\ndescription: "Walk \\"them\\" through"\n---\n\nDo it.\n',
+    },
+  },
+  { name = "no skills: no plugin", spec = { skills = {} }, argv = { "copilot" }, files = {} },
+  {
+    name = "the system prompt: an instructions file in the run dir, its directory in the env",
+    spec = { system_prompt = "Use duet." },
+    argv = { "copilot" },
+    env = { [ENV] = INSTRUCTIONS },
+    files = { [PROMPT_FILE] = "Use duet." },
+  },
+  {
+    name = "the user's instruction directories first, then duet's",
+    opts = { env = { [ENV] = "/mine,/theirs," } },
+    spec = { system_prompt = "x" },
+    argv = { "copilot" },
+    env = { [ENV] = "/mine,/theirs," .. INSTRUCTIONS },
+    files = { [PROMPT_FILE] = "x" },
+  },
+  {
+    name = "the user's instruction directories as they are without a system prompt",
+    opts = { env = { [ENV] = "/mine" } },
+    spec = {},
+    argv = { "copilot" },
+    env = { [ENV] = "/mine" },
+    files = {},
+  },
+  {
+    name = "everything, with the user's args after cmd and their env",
+    opts = { args = { "--model", "gpt-5" }, env = { EXTRA = "1" } },
+    spec = { mcp = MCP, skills = { SKILL }, system_prompt = "hi", tool_timeout_ms = 1000 },
+    argv = { "copilot", "--model", "gpt-5", "--additional-mcp-config", "@" .. MCP_FILE, "--plugin-dir", PLUGIN },
+    env = { EXTRA = "1", [ENV] = INSTRUCTIONS },
+  },
+  {
+    name = "a wrapper cmd",
+    opts = { cmd = { "npx", "@github/copilot" } },
+    spec = { mcp = MCP },
+    argv = { "npx", "@github/copilot", "--additional-mcp-config", "@" .. MCP_FILE },
+  },
+}
+
+for _, case in ipairs(launch_cases) do
+  T["launch()"][case.name] = function()
+    require("duet.config").setup({ agents = { copilot = case.opts } })
+    local plan = copilot():launch(spec(case.spec))
+    eq(plan.argv, case.argv)
+    eq(plan.env, case.env or (case.opts or {}).env or {})
+    if case.files then
+      local got = files(plan)
+      for path, content in pairs(got) do
+        if vim.endswith(path, ".json") then
+          got[path] = vim.json.decode(content)
+        end
+      end
+      eq(got, case.files)
+    end
+  end
+end
+
+T["launch()"]["gives an empty environment as an object"] = function()
+  local plan = copilot():launch(spec({ mcp = vim.tbl_extend("force", MCP, { env = {} }) }))
+  eq(files(plan)[MCP_FILE]:find('"env":{}', 1, true) ~= nil, true)
+end
+
+T["launch()"]["writes every file in the run dir"] = function()
+  local plan = copilot():launch(spec({ mcp = MCP, skills = { SKILL }, system_prompt = "hi" }))
+  eq(#plan.files, 4)
+  for _, file in ipairs(plan.files) do
+    eq(vim.startswith(file.path, RUN .. "/"), true)
+  end
+end
+
+T["launch()"]["refuses a value that is not UTF-8"] = MiniTest.new_set({
+  parametrize = {
+    {
+      "an mcp env value",
+      { mcp = vim.tbl_extend("force", MCP, { env = { NVIM = "/s\255" } }) },
+      "copilot: cannot write mcp.json: '/s\239\191\189' is not valid UTF-8, which a JSON file must be",
+    },
+    {
+      "a skill's content",
+      { skills = { { name = "tour", description = "d", content = "\255" } } },
+      "copilot: cannot write plugin/skills/tour/SKILL.md: the skill's content is not valid UTF-8",
+    },
+  },
+})
+
+T["launch()"]["refuses a value that is not UTF-8"]["works"] = function(_, extra, want)
+  local ok, err = pcall(copilot().launch, copilot(), spec(extra))
+  eq({ ok, err }, { false, want })
+end
+
+T["launch()"]["does no I/O"] = function()
+  local run_dir = vim.fn.tempname()
+  copilot():launch({
+    cwd = "/w",
+    session_id = "s",
+    run_dir = run_dir,
+    mcp = MCP,
+    skills = { SKILL },
+    system_prompt = "x",
+  })
+  eq(vim.uv.fs_stat(run_dir), nil)
+end
+
+T["launch()"]["requires run_dir"] = function()
+  MiniTest.expect.error(function()
+    ---@diagnostic disable-next-line: missing-fields -- no run_dir, on purpose
+    copilot():launch({ cwd = "/w", session_id = "s" })
+  end)
+end
+
+T["launch()"]["gets what duet.launch offers a copilot session"] = function()
+  local launch = require("duet.launch")
+  local s = launch.spec(copilot(), assert(launch.options(copilot(), "s1", "/work")))
+  eq(s.hooks, nil)
+  local names = vim.tbl_map(function(skill)
+    return skill.name
+  end, s.skills or {})
+  table.sort(names)
+  eq(names, { "review-pr", "walkthrough" })
+  local plan = copilot():launch(s)
+  local by_path = files(plan)
+  local mcp = vim.json.decode(by_path[vim.fs.joinpath(s.run_dir, "mcp.json")]).mcpServers.duet
+  eq(vim.list_extend({ mcp.command }, mcp.args), s.mcp.command)
+  eq(mcp.timeout, s.tool_timeout_ms)
+  eq(mcp.env, s.mcp.env)
+  local prompt = vim.fs.joinpath(s.run_dir, "instructions/.github/instructions/duet.instructions.md")
+  eq(by_path[prompt], s.system_prompt)
+  eq(plan.env[ENV], vim.fs.joinpath(s.run_dir, "instructions"))
+  eq(by_path[vim.fs.joinpath(s.run_dir, "plugin/skills/walkthrough/SKILL.md")] ~= nil, true)
+end
+
+T["format_ref()"] = MiniTest.new_set({
+  parametrize = {
+    { "file", { path = "src/a.lua" }, "@src/a.lua" },
+    { "one line", { path = "src/a.lua", range = { 7, 7 } }, "@src/a.lua (line 7)" },
+    { "lines", { path = "src/a.lua", range = { 10, 20 } }, "@src/a.lua (lines 10-20)" },
+  },
+})
+
+T["format_ref()"]["works"] = function(_, args, want)
+  eq(copilot():format_ref(args.path, args.range), want)
+end
+
+T["format_ref()"]["is what a {file} placeholder gives"] = function()
+  local ctx = { agent = copilot(), cwd = "/work" }
+  eq(require("duet.context").ref(ctx, "/work/src/a.lua", { 2, 4 }), "@src/a.lua (lines 2-4)")
+end
+
+T["parse_version()"] = MiniTest.new_set({
+  parametrize = {
+    { "1.0", "GitHub Copilot CLI 1.0.114.\nRun 'copilot version' to check for updates.\n", "1.0.114" },
+    { "a prerelease", "GitHub Copilot CLI 1.0.10-1.\n", "1.0.10-1" },
+    { "with colour", "\27[1mGitHub Copilot CLI\27[0m 1.0.3.\n", "1.0.3" },
+    { "no number: the first line", "\n  dev build\n", "dev build" },
+    { "nothing", "  \n", nil },
+  },
+})
+
+T["parse_version()"]["works"] = function(_, output, want)
+  eq(require("duet.agents.copilot").parse_version(output), want)
+end
+
+T["health()"] = MiniTest.new_set()
+
+---Run the adapter's health() with `cmd` a script of `lines` (after the shebang) and the adapter's
+---`env`; give its reports as "<kind>: <message>".
+---@param lines string[]
+---@param env? table<string, string>
+---@param editor? string the editor's COPILOT_CUSTOM_INSTRUCTIONS_DIRS while it runs
+---@return string[] reports
+local function health_reports(lines, env, editor)
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local script = dir .. "/copilot"
+  vim.fn.writefile(vim.list_extend({ "#!/bin/sh" }, lines), script)
+  vim.uv.fs_chmod(script, tonumber("755", 8))
+  require("duet.config").setup({ agents = { copilot = { cmd = { script }, env = env } } })
+  local reports = {}
+  local saved = { ok = vim.health.ok, warn = vim.health.warn, info = vim.health.info, error = vim.health.error }
+  for kind in pairs(saved) do
+    vim.health[kind] = function(msg)
+      reports[#reports + 1] = kind .. ": " .. msg
+    end
+  end
+  local before = vim.env[ENV]
+  vim.env[ENV] = editor
+  local ok, err = pcall(copilot().health, copilot())
+  vim.env[ENV] = before
+  for kind, fn in pairs(saved) do
+    vim.health[kind] = fn
+  end
+  vim.fn.delete(dir, "rf")
+  eq({ ok, err }, { true, nil })
+  return reports
+end
+
+local SIGN_IN =
+  "info: copilot sign-in not checked: sign in with `copilot login` or `/login` before you use it from duet"
+
+T["health()"]["reports the version, with the adapter's env"] = function()
+  eq(
+    health_reports({ 'echo "GitHub Copilot CLI $FAKE_VERSION."' }, { FAKE_VERSION = "1.0.114" }),
+    { "ok: copilot version: 1.0.114", SIGN_IN }
+  )
+end
+
+T["health()"]["warns when the version check fails"] = function()
+  local reports = health_reports({ "echo boom >&2; exit 3" })
+  eq(#reports, 2)
+  eq(reports[1]:find("^warn: .*/copilot %-%-version exited with 3: boom$") ~= nil, true)
+end
+
+T["health()"]["says nothing of instruction directories in agents.copilot.env"] = function()
+  eq(health_reports({ "echo 1.0.0" }, { [ENV] = "/mine" }, "/editor"), { "ok: copilot version: 1.0.0", SIGN_IN })
+end
+
+T["health()"]["warns that duet replaces instruction directories only in the editor's environment"] = function()
+  eq(health_reports({ "echo 1.0.0" }, nil, "/editor"), {
+    "ok: copilot version: 1.0.0",
+    SIGN_IN,
+    "warn: COPILOT_CUSTOM_INSTRUCTIONS_DIRS is set in Neovim's environment: duet's own replaces it in the sessions it starts",
+  })
+end
+
+return T
