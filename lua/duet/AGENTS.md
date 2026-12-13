@@ -3,8 +3,8 @@
 The core: the editor side of duet. It starts agent sessions in terminals, sends them text, reads their status, offers
 them tools and hooks through the broker, and opens what they ask for. Read the root `AGENTS.md` first (architecture,
 conventions) and, for the adapter contract, `agents/AGENTS.md`; this file holds the map and the rules of the core. The
-details are in each module's header and LuaLS annotations: read them before you change one. `agents/` has its own
-`AGENTS.md`; `review/` is mapped in the root `AGENTS.md`.
+details are in each module's header and LuaLS annotations: read them before you change one. `agents/` and `review/`
+have their own `AGENTS.md`.
 
 ## Module map
 

@@ -6,7 +6,9 @@
 --- a list item (`- `, `* `, `+ `, `1. `) keeps its bullet as written, and its rows after the first
 --- start under its text; a fenced block (``` or ~~~) is not parsed, fences included, its lines
 --- shown as written. Text with no markdown wraps as duet.buf.wrap() does. Pure (render_logged()
---- logs): no window or buffer.
+--- logs): no window or buffer. It also draws a review's description in the panel and the header
+--- (draw_parts()). fence_open() and fence_closes() are shared with duet.diagrams, so the two agree
+--- on what a fence is.
 
 local M = {}
 
