@@ -25,7 +25,7 @@
 --- - Status hook (|duet-status|), from the docs (…/reference/hooks-configuration,
 ---   …/how-tos/copilot-cli/customize-copilot/use-hooks, the CLI's changelog), not checked against
 ---   a CLI here: a plugin loads `hooks.json` at its root, `{ version = 1, hooks = { <event> = {
----   { type = "command", bash = <shell string>, timeoutSec } } } }`. duet uses PascalCase event
+---   { type = "command", bash = <shell string>, timeoutSec, env } } } }`. duet uses PascalCase event
 ---   names (since 1.0.6), whose input is the VS Code-compatible payload: `hook_event_name`,
 ---   `session_id` (a Notification's: `sessionId`), from 1.0.21. UserPromptSubmit (busy), Stop
 ---   (done: the main agent's turn ends; duet writes no `decision`, so it stops), Notification
@@ -34,6 +34,8 @@
 ---   PostToolUse and PostToolUseFailure of every tool (busy again once a permission is granted;
 ---   not of a subagent's tool call, whose input has `agentId`). A field may come camelCase
 ---   (`hookEventName`, `notificationType`): the docs give both spellings.
+---   Each entry's `env` has duet's variables (the MCP server's): Copilot cleans the environment of
+---   its MCP servers, and may of its hooks too.
 ---   Hooks other than Notification run synchronously: the agent waits for the hook bridge (a
 ---   short RPC), at most `timeoutSec`; a timeout or a failure fails open. In a folder the user has
 ---   not trusted, a plugin's hooks run from 1.0.119 (a regression before it skipped them). Whether
@@ -161,10 +163,14 @@ end
 
 ---The plugin's hooks file with every hook of the spec: one `command` entry each under
 ---`hooks.<event>`, in the spec's order, its `bash` the hook command quoted for the shell and its
----`timeoutSec` the hook's timeout (Copilot's default without one). Pure.
+---`timeoutSec` the hook's timeout (Copilot's default without one), and its `env` the variables
+---`env` gives (none when it is empty or nil). Pure.
 ---@param hooks duet.HookSpec[]
+---@param env? table<string, string> the variables of the hook bridge (the MCP server's: `NVIM`,
+---  `DUET_SESSION`, …)
 ---@return string
-function M.hooks_config(hooks)
+function M.hooks_config(hooks, env)
+  local hook_env = env and next(env) ~= nil and env or nil
   local by_event = {}
   for _, hook in ipairs(hooks) do
     by_event[hook.event] = by_event[hook.event] or {}
@@ -172,10 +178,11 @@ function M.hooks_config(hooks)
       type = "command",
       bash = shell_join(hook.command),
       timeoutSec = hook.timeout_s,
+      env = hook_env and vim.deepcopy(hook_env),
     })
   end
-  -- The hooks as given: an error names a command before it is quoted for the shell.
-  return json_file(M.HOOKS_FILE, { version = 1, hooks = by_event }, hooks)
+  -- The hooks and variables as given: an error names a command before it is quoted for the shell.
+  return json_file(M.HOOKS_FILE, { version = 1, hooks = by_event }, { hooks, env })
 end
 
 ---The text of a skill's SKILL.md (duet.agents.skill_md()), its error worded as this adapter's.
@@ -247,7 +254,9 @@ function M:launch(spec)
       add_file(("%s/skills/%s/SKILL.md"):format(M.PLUGIN_DIR, skill.name), skill_file(skill))
     end
     if #hooks > 0 then
-      add_file(M.PLUGIN_DIR .. "/" .. M.HOOKS_FILE, M.hooks_config(hooks))
+      -- Each hook gets the MCP server's variables too: Copilot may clean the environment of what
+      -- it starts (its MCP servers get only PATH and a few others), and the hook bridge needs them.
+      add_file(M.PLUGIN_DIR .. "/" .. M.HOOKS_FILE, M.hooks_config(hooks, spec.mcp and spec.mcp.env))
     end
     vim.list_extend(argv, { "--plugin-dir", vim.fs.joinpath(spec.run_dir, M.PLUGIN_DIR) })
   end
@@ -435,6 +444,13 @@ function M:health()
             M.UNTRUSTED_STATUS_VERSION
           ),
           { "Update Copilot CLI" }
+        )
+      elseif parsed and vim.version.lt(parsed, M.UNTRUSTED_STATUS_VERSION) then
+        vim.health.info(
+          ("copilot %s reports the agent status only in a folder you trust: in another it needs %s"):format(
+            version,
+            M.UNTRUSTED_STATUS_VERSION
+          )
         )
       end
     else

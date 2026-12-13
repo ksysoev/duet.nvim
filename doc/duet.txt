@@ -2084,7 +2084,8 @@ environment, from files in the session's run dir, and writes nothing to
   them as the slash commands `/duet:walkthrough` and `/duet:review-pr`.
   Its `hooks.json` runs duet's hook `status` (|duet-status|) on Copilot's
   `UserPromptSubmit`, `Stop`, `Notification`, `SessionStart`,
-  `PostToolUse` and `PostToolUseFailure` events.
+  `PostToolUse` and `PostToolUseFailure` events, each hook with the
+  server's variables in its `env`.
 - `COPILOT_CUSTOM_INSTRUCTIONS_DIRS`: the session's `instructions`
   directory, which holds the system prompt (|duet-config-system_prompt|)
   in `.github/instructions/duet.instructions.md`, the one place Copilot
@@ -2103,8 +2104,9 @@ Plan review (|duet-plan|) is not supported. The agent status
 (|duet-status|) comes from the plugin's hooks, from Copilot 1.0.21; in a
 folder you have not trusted, from 1.0.119, as an older Copilot runs no
 plugin hooks there. `:checkhealth duet` warns about a version before
-1.0.21. File references (|duet-context|) are `@path`, `@path (line 10)`
-or `@path (lines 10-20)`: Copilot attaches the file an `@path` names.
+1.0.21, and notes one before 1.0.119. File references (|duet-context|) are
+`@path`, `@path (line 10)` or `@path (lines 10-20)`: Copilot attaches the
+file an `@path` names.
 duet does not read Copilot's screen: a send that starts the session waits
 for Copilot to start up (its output going quiet), but no send waits for a
 dialog (what that means: |duet-agents-example|). Sign in to Copilot
@@ -3431,13 +3433,19 @@ through the hooks of the plugin duet gives it (|duet-agents-copilot|):
 its turn (`Stop`), `needs you` on a permission prompt or a question
 (`Notification`), `busy` again once a tool call has ended (`PostToolUse`,
 `PostToolUseFailure`; not one of a subagent), and `idle` when its session
-starts (`SessionStart`). Each also gives the
-session Copilot's session id (`session.conversation_id`, shown by
-|:Duet-info|). Copilot waits for each of these hooks but `Notification`
-before it goes on, a short call to the editor (at most 30 s). duet does not
-read Copilot's screen: a turn that runs no `Stop` (Copilot does not say
-whether an interrupt does) stays `busy` or `needs you` until Copilot's
-next report, such as the next prompt.
+starts (`SessionStart`). Each also gives the session Copilot's session id
+(`session.conversation_id`, shown by |:Duet-info|). As with Claude Code,
+after you grant a permission, `needs you` clears once a tool call ends, and
+any tool call of the main agent does: when Copilot runs tools side by side,
+one that ends while a prompt waits shows `busy` although the prompt is
+still there. A permission prompt of a subagent or a background agent that
+you grant keeps `needs you` until the main agent's next report (its next
+tool call, or the end of its turn), as duet ignores a subagent's tool
+calls. Copilot waits for each of these hooks but `Notification` before it
+goes on, a short call to the editor (at most 30 s). duet does not read
+Copilot's screen: a turn that runs no `Stop` (Copilot does not say whether
+an interrupt does) stays `busy` or `needs you` until Copilot's next report,
+such as the next prompt.
 
 Codex reports only `done`, through its `notify` program, which it runs at
 the end of each turn (|duet-agents-codex|). `busy` comes from duet: a send

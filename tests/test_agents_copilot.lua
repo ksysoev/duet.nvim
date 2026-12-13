@@ -132,6 +132,32 @@ local launch_cases = {
     },
   },
   {
+    name = "hooks and an mcp server: each hook gets the server's env",
+    spec = { mcp = MCP, hooks = { hook("Stop"), hook("Notification") } },
+    argv = { "copilot", "--additional-mcp-config", "@" .. MCP_FILE, "--plugin-dir", PLUGIN },
+    files = {
+      [MCP_FILE] = { mcpServers = { duet = server() } },
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = {
+        version = 1,
+        hooks = {
+          Stop = { { type = "command", bash = HOOK_BASH, timeoutSec = 30, env = { NVIM = "/s.sock" } } },
+          Notification = { { type = "command", bash = HOOK_BASH, timeoutSec = 30, env = { NVIM = "/s.sock" } } },
+        },
+      },
+    },
+  },
+  {
+    name = "hooks and an mcp server with no env: no env",
+    spec = { mcp = vim.tbl_extend("force", MCP, { env = {} }), hooks = { hook("Stop") } },
+    argv = { "copilot", "--additional-mcp-config", "@" .. MCP_FILE, "--plugin-dir", PLUGIN },
+    files = {
+      [MCP_FILE] = { mcpServers = { duet = server({ env = {} }) } },
+      [PLUGIN .. "/plugin.json"] = PLUGIN_JSON,
+      [HOOKS_FILE] = { version = 1, hooks = { Stop = { { type = "command", bash = HOOK_BASH, timeoutSec = 30 } } } },
+    },
+  },
+  {
     name = "the system prompt: an instructions file in the run dir, its directory in the env",
     spec = { system_prompt = "Use duet." },
     argv = { "copilot" },
@@ -290,6 +316,7 @@ T["launch()"]["gets what duet.launch offers a copilot session"] = function()
   local stop = hooks.hooks.Stop[1]
   eq(vim.endswith(stop.bash, "hook.lua status"), true)
   eq(stop.timeoutSec, s.hooks[2].timeout_s)
+  eq(stop.env, s.mcp.env)
   local plugin_dirs = vim.tbl_filter(function(word)
     return word == "--plugin-dir"
   end, plan.argv)
@@ -503,8 +530,8 @@ local SIGN_IN =
 
 T["health()"]["reports the version, with the adapter's env"] = function()
   eq(
-    health_reports({ 'echo "GitHub Copilot CLI $FAKE_VERSION."' }, { FAKE_VERSION = "1.0.114" }),
-    { "ok: copilot version: 1.0.114", SIGN_IN }
+    health_reports({ 'echo "GitHub Copilot CLI $FAKE_VERSION."' }, { FAKE_VERSION = "1.0.119" }),
+    { "ok: copilot version: 1.0.119", SIGN_IN }
   )
 end
 
@@ -515,8 +542,9 @@ T["health()"]["warns when the version check fails"] = function()
 end
 
 local OLD = "warn: copilot %s reports no agent status: it needs 1.0.21 (1.0.119 in a folder you have not trusted)"
+local TRUSTED = "info: copilot %s reports the agent status only in a folder you trust: in another it needs 1.0.119"
 
-T["health()"]["warns about a version too old for the agent status"] = MiniTest.new_set({
+T["health()"]["tells a version too old for the agent status"] = MiniTest.new_set({
   parametrize = {
     {
       "before 1.0.21: warns",
@@ -528,13 +556,23 @@ T["health()"]["warns about a version too old for the agent status"] = MiniTest.n
       "GitHub Copilot CLI 1.0.10-1.",
       { "ok: copilot version: 1.0.10-1", OLD:format("1.0.10-1"), SIGN_IN },
     },
-    { "1.0.21: nothing", "GitHub Copilot CLI 1.0.21.", { "ok: copilot version: 1.0.21", SIGN_IN } },
+    {
+      "1.0.21: a folder you trust",
+      "GitHub Copilot CLI 1.0.21.",
+      { "ok: copilot version: 1.0.21", TRUSTED:format("1.0.21"), SIGN_IN },
+    },
+    {
+      "1.0.118: a folder you trust",
+      "GitHub Copilot CLI 1.0.118.",
+      { "ok: copilot version: 1.0.118", TRUSTED:format("1.0.118"), SIGN_IN },
+    },
+    { "1.0.119: nothing", "GitHub Copilot CLI 1.0.119.", { "ok: copilot version: 1.0.119", SIGN_IN } },
     { "a later one: nothing", "GitHub Copilot CLI 2.0.0.", { "ok: copilot version: 2.0.0", SIGN_IN } },
     { "no version number: nothing", "dev build", { "ok: copilot version: dev build", SIGN_IN } },
   },
 })
 
-T["health()"]["warns about a version too old for the agent status"]["works"] = function(_, output, want)
+T["health()"]["tells a version too old for the agent status"]["works"] = function(_, output, want)
   -- The fake prints `output` as `copilot --version` would.
   eq(health_reports({ ('echo "%s"'):format(output) }), want)
 end

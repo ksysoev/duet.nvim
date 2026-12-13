@@ -1214,9 +1214,10 @@ function E.claude_hook(child, event, fields, session)
 end
 
 ---Run the hook of `event` that `:Duet` gave Copilot CLI in its plugin's `hooks.json`
----(`--plugin-dir`), as Copilot runs it: its `bash` string with `sh -c`, in the agent's
----environment (`NVIM`, `DUET_SESSION`, `DUET_LUA_DIR`), Copilot's PascalCase input with `fields`
----on stdin. Waits until it has exited and returns its exit code, stdout and stderr.
+---(`--plugin-dir`), as Copilot runs it: its `bash` string with `sh -c`, with the entry's `env`
+---(duet's variables), or without one the agent's environment (`NVIM`, `DUET_SESSION`,
+---`DUET_LUA_DIR`), Copilot's PascalCase input with `fields` on stdin. Waits until it has exited
+---and returns its exit code, stdout and stderr.
 ---@param child table
 ---@param event string e.g. "UserPromptSubmit"
 ---@param fields? table over the payload's session_id, timestamp, cwd and hook_event_name
@@ -1237,7 +1238,7 @@ function E.copilot_hook(child, event, fields)
   local env = info.env
   local hook = E.start_hook(child, nil, vim.json.encode(payload), {
     command = { "sh", "-c", entry.bash },
-    env = { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
+    env = entry.env or { NVIM = env.NVIM, DUET_SESSION = env.DUET_SESSION, DUET_LUA_DIR = env.DUET_LUA_DIR },
   })
   local code = hook:wait_exit()
   return { code = code, stdout = hook.stdout, stderr = hook.stderr }
