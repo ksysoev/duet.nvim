@@ -2,6 +2,12 @@
 
 Read [AGENTS.md](AGENTS.md) first: the architecture, the conventions, and how to work on an issue.
 
+Some directories have an `AGENTS.md` of their own, e.g. [bridge/AGENTS.md](bridge/AGENTS.md); the root one lists
+them. Claude Code 2.1.277 and later reads `AGENTS.md` files natively: the root one at start, a nested one when it reads
+a file in that directory. It skips them all when the project (or a directory above it) has a `CLAUDE.md` or
+`CLAUDE.local.md`, so don't add one (or set "Project instructions" in `/config` to read both). Codex reads the
+`AGENTS.md` files from the repo root down to its working directory.
+
 ## Development
 
 Tooling is managed with [mise](https://mise.jdx.dev):

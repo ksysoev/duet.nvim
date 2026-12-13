@@ -4,8 +4,10 @@
 --
 -- `call.submit(process, tool, args, opts)` gives a `duet.bridge.Call`, or `nil, err, kind` when
 -- the request was not made. The call settles once with `opts.on_settle(result, err)`: the
--- broker's result, or an error (the request failed or was cancelled in the editor, or the
--- editor could not be asked: `call.transport_error`). A poll that times out keeps the request,
+-- broker's result, or an error (the request failed, or was cancelled in the editor:
+-- "cancelled: <reason>", or the editor could not be asked: `call.transport_error`). The polls
+-- back off from POLL_FIRST_MS to POLL_MAX_MS, each through `client:when_idle()` (after the RPC
+-- call in progress, whose wait runs the main loop). A poll that times out keeps the request,
 -- and the call is polled again once the editor answers (`client:responding()`), so a blocked
 -- editor (a prompt, a `:!` command) does not end it. A poll that fails otherwise withdraws the
 -- request. `call:cancel(reason)` withdraws it for the caller (no settle); `call:fail(err)`

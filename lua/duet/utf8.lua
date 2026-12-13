@@ -2,6 +2,12 @@
 --- not JSON text, so every writer of JSON either repairs its strings (`repair`, `encode`) or, for
 --- a value that must stay byte-exact such as a path, refuses it (`find_invalid`).
 ---
+--- Who repairs: text that may be lossy, such as review comments (duet.review.store) and the MCP
+--- protocol's messages (bridge/protocol.lua's `encode`). Who refuses, with an error that names the
+--- value: the review store, an annotation on a file whose name is not UTF-8; the Claude adapter's
+--- `launch`, an MCP config or settings value that is not (it throws `error(msg, 0)`, which
+--- `duet.launch.prepare` reports as `launch: adapter error: …`).
+---
 --- Pure and without dependencies: the bridge processes (`nvim -l bridge/mcp.lua`) load it too.
 
 local M = {}

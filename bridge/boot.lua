@@ -45,9 +45,11 @@ if os.getenv("DUET_COVERAGE") == "1" then
 end
 
 local rpc = dofile(root .. "/bridge/rpc.lua")
--- The duet module every bridge requires (bridge/mcp.lua also requires duet.version). With
--- $DUET_LOG_LEVEL unset, it loads duet.config for the level, which is then the default one:
--- setup() never runs here.
+-- The duet module every bridge requires; of duet's modules a bridge requires only this one and
+-- (bridge/mcp.lua) duet.version, whose get(<bridge dir>) is serverInfo.version. With
+-- $DUET_LOG_LEVEL unset, duet.log loads duet.config for the level, which is then the default one
+-- (setup() never runs here), and it loads duet.util only to create a missing log directory
+-- (`util.mkdir_private`, mode 0700).
 local log = require("duet.log")
 if coverage_err then
   log.warn("bridge: no line coverage: %s", coverage_err)

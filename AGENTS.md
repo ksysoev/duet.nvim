@@ -26,6 +26,16 @@ Early development. Work through the issues in milestone order: M0, M1, M1.5 Stab
 M5. Before you start an issue, check that its dependencies are merged. If the code disagrees with this file or #1, the
 merged code wins. Update this file in the same PR when you change architecture or conventions.
 
+## Nested AGENTS.md
+
+Some directories have an `AGENTS.md` of their own with the map and rules of that directory. An agent that loads nested
+files (Claude Code) gets one when it reads a file in that directory; one that reads only the root (Codex, from the
+repo root) does not: read the nested file yourself before you change that directory. Update the nearest `AGENTS.md`
+in the PR that changes what it says.
+
+- Before changing `bridge/` (the MCP and hook bridge processes, the RPC client of the editor, the JSON-RPC protocol)
+  or how duet writes JSON (`lua/duet/utf8.lua`): read `bridge/AGENTS.md`.
+
 ## Architecture
 
 ```
@@ -58,7 +68,8 @@ merged code wins. Update this file in the same PR when you change architecture o
 ## Module map
 
 A module marked *planned* does not exist yet: the marker gives the milestone and the issue that add it. Every other
-path below exists. `tests/test_doc.lua` checks both, so the PR that adds a module drops its marker.
+path below exists. `tests/test_doc.lua` checks both, in the map of every `AGENTS.md` (a nested file's paths are
+relative to its directory), so the PR that adds a module drops its marker.
 
 ```
 plugin/duet.lua            -- defines :Duet and the <Plug>(duet-…) mappings; loads no duet module at startup
@@ -435,17 +446,7 @@ lua/duet/
                            --   file with it); :Duet history: one picker of the documents duet.show lists and the
                            --   project's reviews, newest first, labelled by kind (a review's file shown unlisted);
                            --   :Duet history {title} (a document), :Duet history resend (reviews only)
-bridge/                    -- the bridge processes, run with `nvim -l`
-  protocol.lua             -- MCP JSON-RPC over stdio: messages → tool/prompt providers (pure); duet/utf8.lua by dofile
-                           --   from <plugin>/lua, else package.path
-  rpc.lua                  -- RPC client of the parent via $NVIM: broker calls, all return values; closed check
-  boot.lua                 -- a bridge process's start and end: package.path (<plugin>/lua with duet's modules, else $DUET_LUA_DIR), log tag, $DUET_SESSION, connect,
-                           --   failure policy (exit 1, or fail open: exit 0, no output), main loop, flush, cquit
-  call.lua                 -- one broker request in flight: submit, poll with backoff, cancel, withdraw, transport errors
-  mcp.lua                  -- MCP entry point, run with `nvim -l`: stdio framing and the MCP glue over boot and call
-  hook.lua                 -- hook entry point, run with `nvim -l` and the hook's name: payload (its second argument,
-                           --   else stdin) → broker
-                           --   hook → its stdout and exit code; fails open
+bridge/                    -- the bridge processes, run with `nvim -l` (map and rules: bridge/AGENTS.md)
 doc/duet.txt
 scripts/selene_std.lua     -- writes selene's Neovim std (nvim.yml) from the pinned Neovim: `mise run std`
 scripts/release.sh         -- the release workflow's checks (POSIX sh): classify a tag, on main, CI succeeded (waits)
@@ -736,84 +737,14 @@ exit_code: integer 0..255 }` (`stdout = vim.NIL` is none; copied, other fields d
 another value fails the request (`"<key>: the handler returned …"`), and `resolve()` with one fails it, then raises.
 `builtin.lua`'s `hooks` are registered with the tools. `chan` is the
 bridge's RPC channel, a positive integer (Lua in the editor cannot see which channel called it, so the bridge
-learns its own when it connects: see Bridge): while requests have one, a watch on `util.poll` checks the channels every second and
+learns its own when it connects: `bridge/rpc.lua`): while requests have one, a watch on `util.poll` checks the channels every second and
 `cancel_channel(chan, "bridge gone")` the closed ones; a check that fails is logged and the watch goes on. A request
 without `chan` stays until polled or cancelled, so a bridge always passes it. Handlers must never wait synchronously
 for the user.
 
-**MCP protocol** (`bridge/protocol.lua`, pure): `Server.new{ name, version, instructions?, tools?, prompts? }`;
-`server:handle_line(line, send)` decodes one line and gives `send` each response as an encoded line, and
-`server:handle(msg, respond)` takes a decoded message and returns its response, except for a `tools/call`, which
-answers through `respond`, now or later. A tool provider has `list()`, `call(name, args, ctx, done)` and optional
-`cancel(id, reason)`; `done(text)` or `done({ text, is_error })`, `done(nil, "message")` (an `isError` result) or `done(nil, rpc_error(code, msg))`
-(a JSON-RPC error, e.g. an unknown tool). A prompt provider has `list()` and `get(name, args)`. A cancelled call gets
-no response. `encode(msg)` writes every line as valid UTF-8: `duet.utf8`'s `repair(s)` turns each invalid sequence in a
-string (keys included) into U+FFFD, since `vim.json.encode` passes invalid bytes through. protocol.lua loads
-`lua/duet/utf8.lua` with `dofile()` from its own path (else the `duet/utf8.lua` on `package.path`, a LuaRocks install,
-where `boot.lua` put `$DUET_LUA_DIR` first), so it registers no module.
-
-**JSON files** (`lua/duet/utf8.lua`): every JSON text duet writes is valid UTF-8. A writer repairs text that may be
-lossy (`utf8.encode`: comments, protocol messages) and refuses a value that must stay byte-exact, such as a path
-(`utf8.find_invalid`), with an error that names it: the review store refuses an annotation on a file whose name is not
-UTF-8; the Claude adapter's `launch` throws (`error(msg, 0)`) for an MCP config or settings value that is not, which
-`duet.launch.prepare` reports as `launch: adapter error: …`.
-
-**Bridge** (`bridge/rpc.lua`, `bridge/boot.lua`, `bridge/call.lua`, `bridge/mcp.lua`): `rpc.connect(address?, { timeout_ms?, connect_timeout_ms? })`
-(default `$NVIM`, 5000 ms per call, 4 times that to connect)
-gives a client or `nil, err`; `client:call(fn, ...)` runs `require("duet.broker")[fn](...)` in the parent with
-`nvim_exec_lua` and returns every value, nils in place (`{ n, ... }`), or `nil, "rpc: <fn>: <err>", kind` (`gone`,
-`timeout`, `closed`, `error`); call it on the main loop, never in a luv callback. Every exchange has the deadline
-`timeout_ms`, because `vim.rpcrequest` cannot be bounded: a call is an `rpcnotify` that the parent answers with an
-`rpcnotify` back (connect learns its channel id the same way, through `nvim_set_client_info`), waited for with
-`vim.wait()`; the parent skips a call past its deadline (an hrtime: bridge and editor on one machine), does not answer
-one that ends past it (and cancels a `submit`'s request), and a late answer is dropped (a `submit`'s withdraws its
-request). After a timeout the client pings the editor; until it answers (`client:responding()`, which pings again
-when no ping is out), a call waits 200 ms for that, then fails at once, so calls queued behind a timeout do not each wait out a deadline. That wait runs the main loop,
-so work that must keep its order or not nest goes through `client:when_idle(fn)`; `client:notify(fn, ...)` does
-not wait. `client.remote_chan` is the channel id the parent sees (for `submit`'s `chan`); `client:closed()` and
-`client:on_close(fn, ms?)` (a 200 ms check) tell the parent is gone; after `client:close()`, calls fail with `"rpc: <fn>: the client is closed"` and `on_close` never runs.
-
-Every bridge process starts with `boot.start{ fail_open? }` (`dofile(<root>/bridge/boot.lua)`, which puts
-`<root>/lua` when it holds `duet/launch.lua` (a git install: modules that match the bridge, whatever
-`$DUET_LUA_DIR` an agent's shell inherited), else `$DUET_LUA_DIR`, the directory of duet's modules the editor gives
-it (a LuaRocks install), first on `package.path`; `boot.lua_dir`; protocol.lua's order for `duet/utf8.lua` too): it tags the log `bridge:<pid>`, needs `DUET_SESSION` (the session id calls submit
-with) and connects to `$NVIM` with the deadline `$DUET_RPC_TIMEOUT_MS` (default 5000), and gives a process
-(`client`, `session_id`, `started`). A failure at start, or `process:fail(msg)`, follows the failure policy: strict
-(the MCP bridge) writes `duet bridge: <msg>` to stderr and exits 1 (a connect that times out too); `fail_open` (a
-hook) logs it and exits 0 with no output. `process:run{ on_end?, flush? }` is the main loop, `vim.wait()` in rounds of
-`0x7fffffff` ms (`math.huge` does not fit every build's int), until `process:shutdown(code, why)` (the first wins;
-`process:finished()`); then `on_end`, the `flush` pipe shut down (1 s at most), the client closed, and the exit with
-`cquit <code>`, not `os.exit()`, so Neovim removes the server socket `nvim -l` listens on. From duet's modules a bridge
-requires only `duet.log` and (the MCP bridge) `duet.version`, whose `get(<bridge dir>)` is `serverInfo.version`
-(the rock's version, else `"dev"`); `duet.log` loads `duet.config` for the level when `$DUET_LOG_LEVEL` is unset (no `setup()` runs
-there, so that is the default level), and `duet.util` to create the log directory when it is missing
-(`util.mkdir_private`, mode 0700). `call.submit(process, tool, args, { label?, on_settle })` submits a broker
-request and polls it on its own (25 ms, doubling to 200 ms, each poll through `when_idle`) until it settles once with
-`on_settle(result?, err?)` (`"cancelled: <reason>"` for a request the editor cancelled); it fails with `nil, err,
-kind` (`"transport"`, or the broker's kind, `"unknown"` for no such tool). A poll that times out keeps its request,
-and the call is polled again once `client:responding()` (no poll is sent before), so a blocked editor (a prompt, a
-`:!` command) does not end a waiting call; a poll that fails otherwise withdraws the request (`notify("cancel")`).
-`call:cancel(reason?)` withdraws it for the caller with `notify`, without a settle; `call:fail(err)` settles it at
-once. `call.transport_error(client, err, kind)` words an RPC failure: `"duet: the editor is gone"` once it is,
-`"duet: the editor is not responding"` for a timeout, else `"duet: <err>"`.
-
-`mcp.lua` holds the stdio framing and the MCP glue: it reads stdin and writes stdout through luv pipes on fd 0/1
-(stdout: protocol lines only), handles each line on the main loop in order through `when_idle`, and keeps a `Call`
-per tool call by JSON-RPC id. A call whose submit (or a list, or a prompt) the editor does not answer in time gets
-the `isError` result `"duet: the editor is not responding"`; an unknown tool is a JSON-RPC INVALID_PARAMS error, and
-so is a name with the hook prefix `"hook:"`, refused before any submit (hooks run through `hook.lua` only). The
-agent's cancel is `call:cancel`. stdin closed: exit 0 (the broker cancels its requests once the channel closes).
-Parent gone: each call in flight gets the `isError` result `"duet: the editor is gone"`, then exit 1.
-
-`hook.lua` (`nvim -l bridge/hook.lua <name> [<payload>]`, `launch.hook_command(name)`) takes the payload from its
-second argument when it has one (Codex's `notify` appends it; stdin is not read then), else reads its stdin to EOF
-with `io.stdin:read("*a")` (PUC Lua 5.1 too), before it boots (the payload: a JSON object, or empty for none; JSON null is
-`vim.NIL`), boots with `fail_open`, submits `"hook:<name>"` through `call.submit` with `started` (its hrtime taken
-first, before the read: the order the agent ran its hooks in, #477), and on the settle writes the
-result's `stdout` with `io.stdout` (flushed) and exits with its `exit_code`. Everything else fails open (exit 0,
-nothing on stdout or stderr, logged): no hook name, a payload that is not a JSON object, an unknown hook, an error, a
-cancel or timeout of the request, a result that is not a hook's, the parent gone (`client:on_close`), and a throw of
-the script itself (its body runs under `xpcall`, the settle's work under `pcall`; exit with `cquit 0`).
+**MCP protocol, bridge processes, JSON files**: the MCP protocol (`bridge/protocol.lua`), the bridge processes (their
+RPC client of the editor, start, failure policy and exit) and the UTF-8 rule of the JSON duet writes
+(`lua/duet/utf8.lua`) are in `bridge/AGENTS.md`.
 
 **Review source** (`duet.review.SourceLike`, the class in `review/ui.lua`; git's is `review/source.lua`'s
 `Source`): what a review shows, given to the review session (`source`; a `document` is made one), which gives it to
