@@ -122,4 +122,13 @@ T["the user's COPILOT_CUSTOM_INSTRUCTIONS_DIRS in agents.copilot.env comes befor
   eq(info.env.COPILOT_CUSTOM_INSTRUCTIONS_DIRS, "/mine," .. session.run_dir .. "/instructions")
 end
 
+-- In tmux, Copilot wraps its status escapes in tmux's passthrough, which Neovim's terminal shows
+-- as text: the agent does not get the editor's TMUX and TMUX_PANE.
+T["copilot started from a Neovim in tmux does not get TMUX nor TMUX_PANE"] = function()
+  child.lua([[vim.env.TMUX = "/tmp/tmux-1/default,1,0"; vim.env.TMUX_PANE = "%1"]])
+  setup_copilot()
+  local _, info = open()
+  eq({ info.env.TMUX, info.env.TMUX_PANE }, { nil, nil })
+end
+
 return T

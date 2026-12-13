@@ -12,8 +12,8 @@
 ---   `tool_timeout_ms`.
 --- - Skills: `--plugin-dir <dir>` (repeatable), a plugin with `plugin.json` (`name`) at its root and
 ---   `skills/<skill>/SKILL.md`, YAML frontmatter (`name`, `description`, both required) then the
----   instructions. Copilot shows a plugin's skill as `/<skill>`, not `/<plugin>:<skill>`; a
----   project's skill of the same name wins over it.
+---   instructions. Copilot 1.0.114 lists a skill of a `--plugin-dir` plugin as
+---   `/<plugin>:<skill>`: `/duet:walkthrough`, `/duet:review-pr`.
 --- - System prompt: no flag. `COPILOT_CUSTOM_INSTRUCTIONS_DIRS` (comma-separated) adds directories
 ---   to the custom instructions; of each, Copilot reads `.github/instructions/**/*.instructions.md`
 ---   (1.0.114 reads no `AGENTS.md` nor `copilot-instructions.md` there). duet's prompt is one such
@@ -24,6 +24,8 @@
 --- - The TUI: bracketed paste goes into its input, Enter submits; `@path` attaches a file.
 --- - No plan hook (no hook of its plan mode's end), no status hooks yet. duet does not read its
 ---   screen (no read_screen), so sends do not wait for it (|duet-agents-example|).
+--- - tmux: with `TMUX` set, Copilot wraps the escapes it writes (its OSC 7501 program status) in
+---   tmux's DCS passthrough, which Neovim's terminal shows as text (see M.TERMINAL_ENV).
 
 local utf8 = require("duet.utf8")
 
@@ -40,6 +42,13 @@ M.capabilities = {
 
 -- The variable Copilot reads extra instruction directories from, comma-separated.
 M.INSTRUCTIONS_ENV = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS"
+
+-- The variables that tell Copilot it runs in a tmux pane, which a Neovim run in tmux passes on.
+-- With them Copilot wraps the escapes it writes (`ESC ] 7501;state=…:app=copilot`, its status at
+-- each turn) in tmux's DCS passthrough; the agent's terminal is Neovim's, which shows that as text
+-- on the logo and in the input box (seen with 1.0.114). Each is unset in the agent's env, unless
+-- the user sets it in `agents.copilot.env`.
+M.TERMINAL_ENV = { "TMUX", "TMUX_PANE" }
 
 -- The name of the plugin that holds duet's skills.
 M.PLUGIN = "duet"
@@ -131,7 +140,11 @@ function M:launch(spec)
   vim.validate("spec", spec, "table")
   vim.validate("spec.run_dir", spec.run_dir, "string")
   local argv = vim.list_extend(vim.deepcopy(self.cmd), vim.deepcopy(self.args or {}))
-  local env = vim.tbl_extend("force", {}, self.env or {})
+  local env = {}
+  for _, name in ipairs(M.TERMINAL_ENV) do
+    env[name] = vim.NIL
+  end
+  env = vim.tbl_extend("force", env, self.env or {})
   local files = {}
 
   local function add_file(name, content)

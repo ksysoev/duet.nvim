@@ -118,7 +118,9 @@ for _, case in ipairs(launch_cases) do
     require("duet.config").setup({ agents = { copilot = case.opts } })
     local plan = copilot():launch(spec(case.spec))
     eq(plan.argv, case.argv)
-    eq(plan.env, case.env or (case.opts or {}).env or {})
+    local want =
+      vim.tbl_extend("force", { TMUX = vim.NIL, TMUX_PANE = vim.NIL }, case.env or (case.opts or {}).env or {})
+    eq(plan.env, want)
     if case.files then
       local got = files(plan)
       for path, content in pairs(got) do
@@ -129,6 +131,15 @@ for _, case in ipairs(launch_cases) do
       eq(got, case.files)
     end
   end
+end
+
+-- Copilot in tmux wraps its OSC 7501 in tmux's passthrough, which Neovim's terminal shows as text.
+T["launch()"]["unsets tmux's variables, unless the user sets them"] = function()
+  local plan = copilot():launch(spec())
+  eq({ plan.env.TMUX, plan.env.TMUX_PANE }, { vim.NIL, vim.NIL })
+  require("duet.config").setup({ agents = { copilot = { env = { TMUX = "/tmp/tmux-1/default,1,0" } } } })
+  plan = copilot():launch(spec())
+  eq({ plan.env.TMUX, plan.env.TMUX_PANE }, { "/tmp/tmux-1/default,1,0", vim.NIL })
 end
 
 T["launch()"]["gives an empty environment as an object"] = function()
