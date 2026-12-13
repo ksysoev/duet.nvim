@@ -1,0 +1,31 @@
+name: real 3.10.2 ready empty
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: The idle box after the folder was trusted: a rule, the `duet-nvim · auto · ◔ 1%` (agent · model · context) row, the cwd · (branch) row, a blank row, and the prompt row with its placeholder `›  ask a question or describe a task ↵`.
+ready: true
+input: 21
+busy: false
+screen:
+|                            
+|          ⣀⣤⣤⣶⣶⣤⣤⣄⡀         
+|        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄       
+|        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄      
+|       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+|       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|
+|▸ What's new   ctrl+o to expand
+|  Approve for me, cloud sessions, memory updates, local sandbox and specs.
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|›  ask a question or describe a task ↵

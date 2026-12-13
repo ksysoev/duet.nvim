@@ -1,0 +1,57 @@
+name: real 3.10.2 done
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: A turn ended: the turn summary `▸ Credits: turn 0.08 • session 0.12 | Time: 10s` above the idle box.
+ready: true
+input: 47
+busy: false
+screen:
+|  The sea wakes slow beneath a paling sky, A sheet of pewter folding into light,
+|  And gulls like scattered thoughts go wheeling by Above the hush of the
+|  retreating night.
+|  
+|  The tide draws in its breath along the shore, Then lets it go in lace across
+|  the sand, And every shell it leaves, and nothing more, Is a small letter in an
+|  ancient hand.
+|  
+|  Far out the swells roll on without a name, Each one a muscle in a body wide,
+|  They carry no complaint and no claim, Just weight and rhythm, pulling with the
+|  tide.
+|  
+|  The fishermen push off with salted hands, Their wooden hulls a whisper on the
+|  deep, And trust the stars, the wind, and distant lands To bring them home
+|  before the others sleep.
+|  
+|  At noon the water turns a glassy green, Then blue so deep it seems to hold the
+|  dome Of heaven in its palm, a silent scene Where light and depth have made
+|  their quiet home.
+|  
+|  Beneath the glitter, kelp forests sway, And silver schools turn all at once
+|  like thought, While in the dark, past reach of any day, Strange lanterns drift
+|  where no one's ever sought.
+|  
+|  The storm arrives with iron in its voice, The waves stand up like walls and
+|  fall in rage, And sailors learn, with little room for choice, How small a ship
+|  can be on such a stage.
+|  
+|  Yet even fury tires, and by the dawn The sea lies smooth, forgiving, vast and
+|  still, As if the night of thunder had withdrawn And left behind a peace beyond
+|  the will.
+|  
+|  So here I stand where land and water meet, With foam around my ankles, cold
+|  and bright, And feel the old tide tugging at my feet, A patient hand that
+|  never lets go quite.
+|  
+|  O sea, you keep the memory of the moon, You hum the songs the earth forgot to
+|  say, And when I'm gone, you'll still be singing soon The same low psalm at the
+|  edge of every day.
+| 
+|▸ Credits: turn 0.08 • session 0.12 | Time: 10s
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|›  ask a question or describe a task ↵

@@ -1,0 +1,57 @@
+name: real 3.10.2 cancelled typed
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: Esc mid-turn with `and rivers too` typed: `▸ Time: 5s` and `• Cancelled streaming` above the box; the typed text stays. No Stop hook ran.
+ready: true
+input: 47
+busy: false
+screen:
+|  dome Of heaven in its palm, a silent scene Where light and depth have made
+|  their quiet home.
+|  
+|  Beneath the glitter, kelp forests sway, And silver schools turn all at once
+|  like thought, While in the dark, past reach of any day, Strange lanterns drift
+|  where no one's ever sought.
+|  
+|  The storm arrives with iron in its voice, The waves stand up like walls and
+|  fall in rage, And sailors learn, with little room for choice, How small a ship
+|  can be on such a stage.
+|  
+|  Yet even fury tires, and by the dawn The sea lies smooth, forgiving, vast and
+|  still, As if the night of thunder had withdrawn And left behind a peace beyond
+|  the will.
+|  
+|  So here I stand where land and water meet, With foam around my ankles, cold
+|  and bright, And feel the old tide tugging at my feet, A patient hand that
+|  never lets go quite.
+|  
+|  O sea, you keep the memory of the moon, You hum the songs the earth forgot to
+|  say, And when I'm gone, you'll still be singing soon The same low psalm at the
+|  edge of every day.
+| 
+|▸ Credits: turn 0.08 • session 0.12 | Time: 10s
+|────────────────────────────────────────────────────────────────────────────────
+|  Write a 40-line poem about mountains. Do not use any tools.                   
+| 
+|• The Mountains
+|  
+|  The mountains rise before the break of day, Their shoulders draped in violet
+|  and grey, And watch the pale light slowly find its way Across the ridges where
+|  the shadows lay.
+|  
+|  The snow holds fast to every upper stair, A quiet crown of silver in the air,
+|  And rivers, born of ice and mountain prayer, Go tumbling down to meet the
+|  valleys there.
+|  
+|  The pine trees climb in dark and patient lines, Their roots wound deep in
+|  stone and tangled vines, And through their bo
+| 
+|▸ Time: 5s
+|• Cancelled streaming
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo · (main)
+|
+|› and rivers too 

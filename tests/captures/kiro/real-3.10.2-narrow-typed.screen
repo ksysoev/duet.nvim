@@ -1,0 +1,57 @@
+name: real 3.10.2 narrow typed
+version: 3.10.2
+source: capture
+size: 50x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: Idle in a 50-column window with a long line typed: it wraps onto a row indented by two spaces.
+ready: true
+input: 46-47
+busy: false
+screen:
+|  Each trunk a pillar in a dim green hall, And
+|  mist lies tangled in the ferns, withdrawn, Till
+|  light comes down in slats and covers all.
+|  
+|  The moss keeps time on every fallen log
+| 
+|▸ Time: 3s
+|──────────────────────────────────────────────────
+|  Run the shell command exactly: touch            
+|  made-by-kiro.txt                                
+| 
+|▸ ran 1 command                              21.5s
+|
+|• I ran touch made-by-kiro.txt in the workspace
+|  root. It exited with code 0, so the file now
+|  exists.
+| 
+|▸ Credits: turn 0.12 • session 0.24 | Time: 24s
+|──────────────────────────────────────────────────
+|  Run the shell command exactly: sleep 20         
+| 
+|▸ ran 1 command                              28.4s
+|
+|• sleep 20 finished with exit code 0.
+| 
+|▸ Credits: turn 0.06 • session 0.30 | Time: 31s
+|──────────────────────────────────────────────────
+|  Run the shell command exactly: touch second.txt 
+| 
+|• Cancelled touch second.txt
+| 
+|▸ Credits: turn 0.02 • session 0.33 | Time: 8s
+|──────────────────────────────────────────────────
+|  Reply with the single word: pong                
+| 
+|• pong
+| 
+|▸ Credits: turn 0.02 • session 0.35 | Time: 3s
+|
+|──────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/
+|kiro-e2e/repo
+|(main)
+|
+|› please read the file a.lua and explain the add 
+|  function 

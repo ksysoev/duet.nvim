@@ -1,0 +1,42 @@
+name: real 3.10.2 screen reader busy
+version: 3.10.2
+source: capture
+size: 80x48
+note: Taken from Kiro CLI 3.10.2 (`kiro-cli chat --v3`, signed in) running in duet (Neovim's terminal in tmux), its screen as duet.terminal.screen.snapshot reads it, in a scratch git repo.
+note: With `KIRO_SCREEN_READER=1` in the agent's env (setup `agents.kiro.env`): a reply streaming. The screen is drawn as without it (Kiro: the setting makes the cursor follow streaming replies).
+ready: true
+input: 32
+busy: true
+screen:
+|                            
+|          ⣀⣤⣤⣶⣶⣤⣤⣄⡀         
+|        ⢠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣄       
+|        ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄      
+|       ⢸⣿⣿⣿⣿⣿⣿⠁⢹⣿⠁⢹⣿⣿⣧        Welcome to Kiro CLI V3
+|       ⢸⣿⣿⣿⣿⣿⣿⣄⣼⣿⣄⣼⣿⣿⣿        Learn more: https://kiro.dev/docs/cli/v3/
+|       ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿         
+|      ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿        kiro-cli --v2   Launch the previous experience
+|      ⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠃                        instead
+|        ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁       
+|         ⠙⠛⠛⠛⠋⠁⠙⠛⠛⠉         
+|                            
+|
+|▸ What's new
+|  Approve for me, cloud sessions, memory updates, local sandbox and specs.
+|────────────────────────────────────────────────────────────────────────────────
+|  Write a 30-line poem about rain. Do not use any tools.                        
+| 
+|• Rain
+|  
+|  The sky unbuttons its gray coat tonight, and silver threads come stitching
+|  down the air. They tap the roof in patterns, soft then bright, a thousand
+|  small hands knocking everywhere.
+|  
+|  The gutters gather what the clouds let go and hurry it along in narrow
+|  streams. The puddles in
+|
+|────────────────────────────────────────────────────────────────────────────────
+|duet-nvim · auto · ◔ 1%
+|/Users/tester/dev/scratch/duet-e2e-projects/tests/kiro-e2e/repo2 · (main)
+|
+|›  Kiro is working · 4s · Type to steer · Ctrl+S to queue
